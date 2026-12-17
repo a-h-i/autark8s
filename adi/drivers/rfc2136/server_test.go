@@ -45,6 +45,9 @@ type nameServer struct {
 	updates int
 	// beforeUpdate runs before an update is judged.
 	beforeUpdate func(z contents)
+	// bare makes it answer NOTAUTH with no TSIG record for a zone it doesn't serve and for a key it doesn't take, as Knot
+	// and PowerDNS do.
+	bare bool
 	// answer, when set, replaces the server's answer to a request.
 	answer func(w dns.ResponseWriter, request *dns.Msg) (answered bool)
 }
@@ -124,8 +127,14 @@ func (s *nameServer) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 	}
 	signature := request.IsTsig()
 	reply := new(dns.Msg).SetReply(request)
+	name := dns.CanonicalName(request.Question[0].Name)
 	if signature == nil {
-		reply.Rcode = dns.RcodeRefused
+		s.query(reply, name)
+		_ = w.WriteMsg(reply)
+		return
+	}
+	if _, served := s.zones[name]; s.bare && (!served || w.TsigStatus() != nil || signature.Hdr.Name == stranger+".") {
+		reply.Rcode = dns.RcodeNotAuth
 		_ = w.WriteMsg(reply)
 		return
 	}
@@ -136,7 +145,6 @@ func (s *nameServer) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 		_ = w.WriteMsg(reply)
 		return
 	}
-	name := dns.CanonicalName(request.Question[0].Name)
 	z, served := s.zones[name]
 	switch {
 	case !served:
@@ -160,9 +168,33 @@ func (s *nameServer) ServeDNS(w dns.ResponseWriter, request *dns.Msg) {
 	_ = w.WriteMsg(reply)
 }
 
+func soaOf(zone string) dns.RR {
+	return must(dns.NewRR(zone + " 3600 IN SOA ns." + zone + " hostmaster." + zone + " 1 2 3 4 5"))
+}
+
+// query answers an unsigned question for a SOA record, from the closest zone that holds the name.
+func (s *nameServer) query(reply *dns.Msg, name string) {
+	reply.Rcode = dns.RcodeRefused
+	if reply.Question[0].Qtype != dns.TypeSOA {
+		return
+	}
+	for i, end := 0, false; !end; i, end = dns.NextLabel(name, i) {
+		if _, served := s.zones[name[i:]]; !served {
+			continue
+		}
+		reply.Rcode, reply.Authoritative = dns.RcodeSuccess, true
+		if i == 0 {
+			reply.Answer = []dns.RR{soaOf(name)}
+		} else {
+			reply.Rcode, reply.Ns = dns.RcodeNameError, []dns.RR{soaOf(name[i:])}
+		}
+		return
+	}
+}
+
 // transfer answers in several messages, the SOA record first and last.
 func (s *nameServer) transfer(w dns.ResponseWriter, request *dns.Msg, name string, z contents) {
-	soa := must(dns.NewRR(name + " 3600 IN SOA ns." + name + " hostmaster." + name + " 1 2 3 4 5"))
+	soa := soaOf(name)
 	records := []dns.RR{soa}
 	for _, rrs := range z {
 		records = append(records, rrs...)

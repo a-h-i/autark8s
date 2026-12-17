@@ -7,6 +7,7 @@ package rfc2136
 import (
 	"context"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,11 +22,6 @@ const (
 	// fudge is how far apart, in seconds, the server's clock and this one may be: what RFC 8945 recommends.
 	fudge = 300
 )
-
-// key is a TSIG key: its name and algorithm as they are in a message, and its secret in base64.
-type key struct{ name, algorithm, secret string }
-
-func (k key) String() string { return strings.TrimSuffix(k.name, ".") }
 
 // exchange sends a signed request over TCP and hands each answer to next, until next says it was the last. It fails on
 // an answer that is not signed with the key, and on one that is not a success; doing says what the request is for.
@@ -55,17 +51,17 @@ func (p *provider) exchange(ctx context.Context, doing string, request *dns.Msg,
 		if err := answer.Unpack(raw); err != nil || answer.Id != request.Id {
 			return sdk.Errorf(sdk.Internal, "%s: %s answered with something else than DNS to this request", doing, p.address)
 		}
-		if err := p.authentic(doing, answer); err != nil {
-			return err
+		signature := answer.IsTsig()
+		if signature == nil {
+			return p.unsigned(ctx, doing, request.Question[0].Name, answer.Rcode)
 		}
-		// The DNS library verifies no answer with this code.
-		if answer.Rcode == dns.RcodeNotAuth {
-			return p.refused(doing, answer.Rcode)
+		if signature.Error != dns.RcodeSuccess {
+			return p.keyRefused(doing, signature.Error)
 		}
-		if err := dns.TsigVerify(raw, p.key.secret, mac, !first); err != nil {
+		if err := p.key.verify(raw, mac, !first); err != nil {
 			return sdk.Errorf(sdk.Unauthenticated, "%s: the signature of the answer from %s is wrong: %v", doing, p.address, err)
 		}
-		mac = answer.IsTsig().MAC
+		mac = signature.MAC
 		if err := p.refused(doing, answer.Rcode); err != nil {
 			return err
 		}
@@ -83,19 +79,44 @@ func (p *provider) lost(ctx context.Context, doing string, err error) error {
 	return sdk.Errorf(sdk.Unavailable, "%s: no answer from %s: %v", doing, p.address, err)
 }
 
-// authentic tells whether the server took the request's signature and signed its answer.
-func (p *provider) authentic(doing string, answer *dns.Msg) error {
-	signature := answer.IsTsig()
-	if signature == nil {
-		if answer.Rcode != dns.RcodeSuccess {
-			return p.refused(doing, answer.Rcode)
-		}
-		return sdk.Errorf(sdk.Unauthenticated, "%s: %s did not sign its answer", doing, p.address)
-	}
-	why := ""
-	switch signature.Error {
+// unsigned is the error for an answer with no signature.
+func (p *provider) unsigned(ctx context.Context, doing, zone string, rcode int) error {
+	switch rcode {
 	case dns.RcodeSuccess:
-		return nil
+		return sdk.Errorf(sdk.Unauthenticated, "%s: %s did not sign its answer", doing, p.address)
+	case dns.RcodeNotAuth, dns.RcodeNameError:
+		return p.unserved(ctx, doing, zone, rcode)
+	}
+	return p.refused(doing, rcode)
+}
+
+// unserved is the error for an unsigned answer that the zone is not there. Some servers give it for a key they don't
+// take too, so it is not-found only when the server, asked with no key, answers for a zone above that the name has none.
+func (p *provider) unserved(ctx context.Context, doing, zone string, rcode int) error {
+	above := func(rr dns.RR) bool {
+		owner := rr.Header().Name
+		return rr.Header().Rrtype == dns.TypeSOA && dns.IsSubDomain(owner, zone) && !strings.EqualFold(owner, zone)
+	}
+	own := func(rr dns.RR) bool {
+		return rr.Header().Rrtype == dns.TypeSOA && strings.EqualFold(rr.Header().Name, zone)
+	}
+	asked := &dns.Client{Net: "tcp", Timeout: dialTimeout}
+	answer, _, err := asked.ExchangeContext(ctx, new(dns.Msg).SetQuestion(zone, dns.TypeSOA), p.address)
+	answered := p.address + " answered " + dns.RcodeToString[rcode] + ", unsigned"
+	switch {
+	case err != nil || !answer.Authoritative:
+	case slices.ContainsFunc(answer.Answer, own):
+		return sdk.Errorf(sdk.Unauthenticated, "%s: %s: it serves this zone, but doesn't take the key %s for it", doing, answered, p.key)
+	case len(answer.Answer) == 0 && slices.ContainsFunc(answer.Ns, above):
+		return p.refused(doing, dns.RcodeNotAuth)
+	}
+	return sdk.Errorf(sdk.Unauthenticated, "%s: %s: it doesn't take the key %s, or doesn't serve this zone", doing, answered, p.key)
+}
+
+// keyRefused is the error for an answer whose TSIG record holds one.
+func (p *provider) keyRefused(doing string, code uint16) error {
+	why := ""
+	switch code {
 	case dns.RcodeBadKey:
 		why = "it has no such key with this algorithm"
 	case dns.RcodeBadSig:
@@ -103,7 +124,7 @@ func (p *provider) authentic(doing string, answer *dns.Msg) error {
 	case dns.RcodeBadTime:
 		why = "its clock and this one are too far apart"
 	default:
-		why = dns.RcodeToString[int(signature.Error)]
+		why = dns.RcodeToString[int(code)]
 	}
 	return sdk.Errorf(sdk.Unauthenticated, "%s: %s refused the TSIG key %s: %s", doing, p.address, p.key, why)
 }
@@ -115,7 +136,7 @@ func (p *provider) refused(doing string, rcode int) error {
 	case dns.RcodeSuccess:
 		return nil
 	case dns.RcodeNotAuth, dns.RcodeNameError:
-		return sdk.Errorf(sdk.NotFound, "%s: %s: it doesn't serve this zone, or doesn't take the key %s for it", doing, answered, p.key)
+		return sdk.Errorf(sdk.NotFound, "%s: %s: it doesn't serve this zone", doing, answered)
 	case dns.RcodeRefused:
 		return sdk.Errorf(sdk.PermissionDenied, "%s: %s: the key %s may lack the right to transfer or update the zone, or the server doesn't take such a record", doing, answered, p.key)
 	case dns.RcodeYXRrset, dns.RcodeNXRrset:

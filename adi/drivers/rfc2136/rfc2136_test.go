@@ -176,9 +176,6 @@ func TestAnAnswersCode(t *testing.T) {
 		dns.RcodeNotImplemented: {sdk.Unsupported, false},
 		dns.RcodeFormatError:    {sdk.Internal, false},
 		dns.RcodeRefused:        {sdk.PermissionDenied, false},
-		// Knot and PowerDNS answer so for a zone they don't serve, and for a key they don't take.
-		dns.RcodeNotAuth:   {sdk.NotFound, false},
-		dns.RcodeNameError: {sdk.NotFound, false},
 	} {
 		s := serve(t, zone)
 		s.answer = func(w dns.ResponseWriter, request *dns.Msg) bool {
@@ -187,6 +184,93 @@ func TestAnAnswersCode(t *testing.T) {
 		}
 		_, err := list(t, s.account(t), zone)
 		wantError(t, err, want.code, want.retryable, dns.RcodeToString[rcode])
+	}
+}
+
+func TestConformanceOnAServerWhoseNotAuthIsBare(t *testing.T) {
+	s := serve(t, zone)
+	s.bare = true
+	conformance.Run(t, conformance.Setup{Driver: client.InProcess(Driver("test")), Provider: s.account(t), Zone: zone})
+}
+
+// Only a server that answers for the parent says that a zone is not there. A caller that believed it of a zone whose key
+// is wrong would write into the parent.
+func TestABareNotAuthIsSettledByAQuery(t *testing.T) {
+	const ask = "doesn't take the key"
+	other := func(change func(a *adiv1.Provider)) func(*testing.T, *nameServer) *adiv1.Provider {
+		return func(t *testing.T, s *nameServer) *adiv1.Provider {
+			a := s.account(t)
+			change(a)
+			return a
+		}
+	}
+	good := other(func(*adiv1.Provider) {})
+	reply := func(rcode int, change func(reply *dns.Msg)) func(w dns.ResponseWriter, request *dns.Msg) bool {
+		return func(w dns.ResponseWriter, request *dns.Msg) bool {
+			if request.IsTsig() != nil {
+				return false
+			}
+			answer := new(dns.Msg).SetRcode(request, rcode)
+			change(answer)
+			_ = w.WriteMsg(answer)
+			return true
+		}
+	}
+	for name, tc := range map[string]struct {
+		zone    string
+		account func(*testing.T, *nameServer) *adiv1.Provider
+		probe   func(w dns.ResponseWriter, request *dns.Msg) bool
+		code    sdk.Code
+		text    string
+	}{
+		"a served zone, another secret":  {zone, other(func(a *adiv1.Provider) { a.Credentials["tsig_secret"] = encoded("another secret") }), nil, sdk.Unauthenticated, ask},
+		"a served zone, an unknown key":  {zone, other(func(a *adiv1.Provider) { a.Credentials["tsig_key_name"] = "unknown" }), nil, sdk.Unauthenticated, ask},
+		"a served zone, another's key":   {zone, other(func(a *adiv1.Provider) { a.Credentials["tsig_key_name"] = stranger }), nil, sdk.Unauthenticated, ask},
+		"a name in a served zone":        {"child." + zone, good, nil, sdk.NotFound, "doesn't serve this zone"},
+		"a name in no served zone":       {"example.net", good, nil, sdk.Unauthenticated, "or doesn't serve"},
+		"a server that hides its SOA":    {"child." + zone, good, reply(dns.RcodeServerFailure, func(*dns.Msg) {}), sdk.Unauthenticated, "or doesn't serve"},
+		"a delegated name":               {"child." + zone, good, reply(dns.RcodeSuccess, func(m *dns.Msg) { m.Ns = []dns.RR{must(dns.NewRR("child." + zone + ". 60 IN NS ns.example.net."))} }), sdk.Unauthenticated, "or doesn't serve"},
+		"a resolver's missing name":      {"child." + zone, good, reply(dns.RcodeNameError, func(m *dns.Msg) { m.Ns = []dns.RR{soaOf(zone + ".")} }), sdk.Unauthenticated, "or doesn't serve"},
+		"a server that stops the second": {"child." + zone, good, func(w dns.ResponseWriter, request *dns.Msg) bool { return request.IsTsig() == nil && w.Close() == nil }, sdk.Unauthenticated, "or doesn't serve"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := serve(t, zone)
+			s.bare, s.answer = true, tc.probe
+			_, err := list(t, tc.account(t, s), tc.zone)
+			wantError(t, err, tc.code, false, tc.text)
+			set := &adiv1.RecordSet{Name: "a." + tc.zone, Type: "A", Values: []string{"192.0.2.1"}}
+			wantError(t, apply(t, tc.account(t, s), tc.zone, create(set)), tc.code, false, tc.text)
+		})
+	}
+}
+
+func TestASignedNotAuthIsVerified(t *testing.T) {
+	for _, algorithm := range algorithms {
+		for name, tc := range map[string]struct {
+			secret string
+			code   sdk.Code
+		}{
+			"the server's":   {secret, sdk.NotFound},
+			"someone else's": {encoded("another secret"), sdk.Unauthenticated},
+		} {
+			t.Run(algorithm+", "+name, func(t *testing.T) {
+				s := serve(t, zone)
+				s.answer = func(w dns.ResponseWriter, request *dns.Msg) bool {
+					answer := new(dns.Msg).SetRcode(request, dns.RcodeNotAuth)
+					answer.SetTsig(keyName+".", algorithm+".", fudge, time.Now().Unix())
+					raw, _, err := dns.TsigGenerate(answer, tc.secret, request.IsTsig().MAC, false)
+					if err != nil {
+						t.Error(err)
+					}
+					_, _ = w.Write(raw)
+					return true
+				}
+				a := s.account(t)
+				a.Credentials["tsig_algorithm"] = algorithm
+				_, err := list(t, a, zone)
+				wantError(t, err, tc.code, false, "")
+			})
+		}
 	}
 }
 
