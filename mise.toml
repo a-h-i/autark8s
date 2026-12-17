@@ -231,10 +231,10 @@ run = "images/bsd-userland/run"
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
 # is moved to <hook>.old.
-# Entering the repo and `mise install` both run `setup`, once no tool is missing.
+# Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections are missing or older than their pins.
 # In CI only the tasks that depend on `setup` run it: most jobs need none of it.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { [ ansible/collections/ansible_collections -nt ansible/requirements.yml ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
 postinstall = '[ -n "${CI:-}" ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup'
 
 [settings]
