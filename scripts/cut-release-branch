@@ -7,7 +7,7 @@
 #
 # Cuts the release branch of <tag>, a minor's first release vX.Y.0: creates release/vX.Y on origin
 # at the tag's commit, through the GitHub API, then starts macos, host-vm and install-vm on
-# it, so the gate has a run of each on the branch. It cuts none, saying why, for a candidate
+# it, so the gate has a run of each on the branch to read. It cuts none, saying why, for a candidate
 # (vX.Y.Z-rc.N) or a patch. When the branch already exists at the tag's commit it creates nothing,
 # and starts only those of the three with no run on the branch, so a rerun repairs a run that
 # created the branch but started none; at another commit it refuses. It needs the tag fetched,

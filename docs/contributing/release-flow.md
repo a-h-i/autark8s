@@ -95,15 +95,17 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
-- **Every push run on the tag's commit succeeded,** whatever the workflow.
+- **Every push run on the tag's commit succeeded,** whatever the workflow, except `macos`.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
-- **For `macos`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
+- **For `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
+
+`macos` is advisory, since GitHub can have no macOS runner to give: the gate prints a warning when its newest run isn't green. Read that run before you go on: a failure of the checks or tests is a fault on an adopter's Mac, and a run that got no runner can be rerun.
 
 "Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `macos`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
+- for `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
 
   ```sh
   gh workflow run host-vm.yaml --ref main
@@ -111,7 +113,7 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
 
-A run on `main` never stands in for a release branch's. The release workflow starts the three on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run them on is refused:
+A run on `main` never stands in for a release branch's. The release workflow starts the three on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run `host-vm` and `install-vm` on is refused:
 
 ```sh
 gh workflow run macos.yaml --ref release/vX.Y

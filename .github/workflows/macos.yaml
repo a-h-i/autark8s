@@ -1,6 +1,6 @@
 name: macos
 # The static checks and the script tests on macOS, with its own tools and Homebrew's bash.
-# Advisory: a red run shows but doesn't block a merge unless the branch rules require it.
+# Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
 # Started by hand with `tests`, it runs that file of tests/scripts/ alone:
 #   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
 on:
