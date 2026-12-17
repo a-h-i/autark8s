@@ -6,3 +6,5 @@ autark8s-dev: no-manual-page [usr/bin/autark8s-dev*]
 autark8s-dev: copyright-file-contains-full-apache-2-license
 # The package is not uploaded to Debian, whose bug tracker holds no request for it.
 autark8s-dev: initial-upload-closes-no-bugs [usr/share/doc/autark8s-dev/changelog.Debian.gz:1]
+# deb-systemd-invoke --user, for the engine of each user, carries what it found for one user over to the next.
+autark8s-dev: maintainer-script-calls-systemctl [*]

@@ -2,7 +2,10 @@
 set -e
 
 if [ "$1" = remove ] && [ -z "$DPKG_ROOT" ] && [ -d /run/systemd/system ]; then
-    deb-systemd-invoke --user stop autark8s-dev-engined.socket autark8s-dev-engined.service >/dev/null || true
+    for user in $(systemctl list-units 'user@*' --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
+        SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" stop autark8s-dev-engined.socket autark8s-dev-engined.service &
+    done
+    wait
 fi
 
 #DEBHELPER#

@@ -3,11 +3,34 @@ set -e
 
 #DEBHELPER#
 
-# The engine's socket listens from the install on, in the sessions that run too, unless the administrator disabled it.
+# allowed ACTION UNIT: whether the administrator's policy-rc.d lets the package do that.
+allowed() {
+    [ -x /usr/sbin/policy-rc.d ] || return 0
+    status=0
+    /usr/sbin/policy-rc.d "$2" "$1" || status=$?
+    [ "$status" -ne 101 ]
+}
+
+# in_sessions ACTION UNIT: does it in every running user manager at once. deb-systemd-invoke --user would act on a user
+# by what it found for the users before.
+in_sessions() {
+    for user in $(systemctl list-units 'user@*' --state=running --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
+        (
+            export SYSTEMD_BUS_TIMEOUT=15s
+            systemctl --user -M "$user@" daemon-reload && systemctl --user -M "$user@" "$1" "$2"
+        ) &
+    done
+    wait
+}
+
 if [ "$1" = configure ] && [ -z "$DPKG_ROOT" ] && [ -d /run/systemd/system ]; then
-    deb-systemd-invoke --user daemon-reload >/dev/null || true
-    deb-systemd-invoke --user start autark8s-dev-engined.socket >/dev/null || true
-    if [ -n "$2" ]; then
-        deb-systemd-invoke --user restart autark8s-dev-engined.service >/dev/null || true
+    if [ -e /run/autark8s-dev.installing ]; then
+        rm -f /run/autark8s-dev.installing
+        # The engine's socket listens from now on in the running sessions, unless the administrator disabled it.
+        if systemctl --global is-enabled --quiet autark8s-dev-engined.socket && allowed start autark8s-dev-engined.socket; then
+            in_sessions start autark8s-dev-engined.socket
+        fi
+    elif allowed restart autark8s-dev-engined.service; then
+        in_sessions try-restart autark8s-dev-engined.service
     fi
 fi
