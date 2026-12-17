@@ -88,6 +88,14 @@ func creates(names ...string) string {
 	return string(body)
 }
 
+func hosts(count int) []string {
+	var names []string
+	for i := range count {
+		names = append(names, fmt.Sprintf("host-%d.example.com", i))
+	}
+	return names
+}
+
 func TestARefusedRecordStopsOnlyItsOwnOwnershipRecord(t *testing.T) {
 	a := newAccount()
 	a.refused = "bad.example.com"
@@ -101,7 +109,8 @@ func TestAProviderThatIsDownIsAskedOnce(t *testing.T) {
 	a := newAccount()
 	a.down = true
 	p := a.provider("main", zone)
-	wantStatus(t, ask(t, p, "POST", "/records", creates("one.example.com", "two.example.com")), http.StatusInternalServerError, "the provider is down")
+	// Two batches' worth.
+	wantStatus(t, ask(t, p, "POST", "/records", creates(hosts(60)...)), http.StatusInternalServerError, "the provider is down")
 	if _, applies := a.calls(); applies != 1 {
 		t.Errorf("the driver was called %d times", applies)
 	}
@@ -110,11 +119,7 @@ func TestAProviderThatIsDownIsAskedOnce(t *testing.T) {
 
 func TestMoreChangesThanABatchTakes(t *testing.T) {
 	a := newAccount()
-	var names []string
-	for i := range 120 {
-		names = append(names, fmt.Sprintf("host-%d.example.com", i))
-	}
-	wantStatus(t, ask(t, a.provider("main", zone), "POST", "/records", creates(names...)), http.StatusNoContent, "")
+	wantStatus(t, ask(t, a.provider("main", zone), "POST", "/records", creates(hosts(120)...)), http.StatusNoContent, "")
 	if held := len(a.holds(zone)); held != 240 {
 		t.Errorf("the zone holds %d sets, not 240", held)
 	}

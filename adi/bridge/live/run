@@ -293,15 +293,31 @@ step "The DNS server stops answering for a minute"
 before=$(restarts)
 docker pause "$name-bind" >/dev/null
 route outage outage.adi-main.test
-certificate outage ClusterIssuer letsencrypt-dns01 outage.adi-second.test
 sleep 60
 docker unpause "$name-bind" >/dev/null
 eventually 180 "external-dns writes the record afterwards" has_record outage.adi-main.test A 192.0.2.20
-eventually 900 "cert-manager gets the certificate afterwards" issued outage
 [[ $(restarts) == "$before" ]] || fail "a pod of the namespace external-dns restarted"
 echo "ok: no pod restarted"
 
-step "What the driver's calls took, in milliseconds, the outage's included"
+step "The bridge's driver can't reach the DNS server"
+kubectl apply -f - <<'YAML'
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: stall, namespace: external-dns }
+spec:
+  endpointSelector: { matchLabels: { app.kubernetes.io/name: adi-bridge } }
+  enableDefaultDeny: { ingress: false, egress: false }
+  egressDeny: [{ toEntities: [world] }]
+YAML
+certificate stall ClusterIssuer letsencrypt-dns01 stall.adi-second.test
+eventually 120 "the challenge says SERVFAIL" challenge_says web SERVFAIL
+sleep 30
+kubectl -n external-dns delete ciliumnetworkpolicy stall
+eventually 900 "cert-manager gets the certificate afterwards" issued stall
+eventually 60 "no challenge record is left" no_record _acme-challenge.stall.adi-second.test TXT
+echo "cert-manager asked $(kubectl -n external-dns logs deployment/adi-bridge --tail=-1 | grep -c 'answer=SERVFAIL') times in vain"
+
+step "What the driver's calls took, in milliseconds, the outages' included"
 echo "external-dns's sidecar:"
 costs deployment/external-dns -c webhook
 echo "the RFC 2136 server:"
