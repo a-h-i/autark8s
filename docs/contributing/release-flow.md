@@ -195,6 +195,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 1. `scripts/prepare-release vX.Y.Z`, for a candidate or for the release, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
+   Read the last `scan-cluster-images` run on `main`. If it is red for an image, a newer one clears a critical finding: take it in this release, or leave it for the next. It never blocks the release.
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. Once the release is published, `reference-update` opens its pull request into `main`.
@@ -247,7 +248,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
-- **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled image scans. A CVE bump on the branch is a cherry-pick of `main`'s.
+- **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled scans. A CVE bump on the branch is a cherry-pick of `main`'s.
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### Cutting a branch

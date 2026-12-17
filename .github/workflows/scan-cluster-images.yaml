@@ -1,0 +1,24 @@
+name: scan-cluster-images
+# Scans the container images the clusters run for known vulnerabilities (scripts/scan-cluster-images), daily. It fails
+# when a newer image clears a critical finding. It never runs on a push, so the release gate doesn't count it.
+on:
+  schedule:
+    - cron: "57 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.7
+          cache: false
+          install_args: --locked
+      - name: Scan
+        shell: bash
+        run: mise exec -- scripts/scan-cluster-images | tee -a "$GITHUB_STEP_SUMMARY"
