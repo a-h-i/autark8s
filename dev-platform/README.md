@@ -69,7 +69,7 @@ autark8s-dev namespace ls
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
 - **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian it is open to the group `kvm`.
-- **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives; `server create` refuses an `nvme` one. The engine runs `qemu-system-x86_64` from the `PATH` when there is one, and otherwise AlmaLinux's `/usr/libexec/qemu-kvm`.
+- **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives (under [Servers](#servers)).
 - **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
@@ -363,6 +363,7 @@ A server is a local VM that stands in for a provider's dedicated server: hardwar
   | `AMD Ryzen 7 7700`    | `AMD Ryzen 7 7700 8-Core Processor`        | 8     | 16      |
   | `AMD Ryzen 9 7950X3D` | `AMD Ryzen 9 7950X3D 16-Core Processor`    | 16    | 32      |
 
+- **A drive is of a type the workstation's QEMU can make.** The engine asks QEMU, and `server create` refuses a description with a drive of another type before it records anything, saying which types QEMU makes; `server start` refuses a server with one, and starts nothing of it. AlmaLinux's QEMU makes no `nvme` drive. The engine runs `qemu-system-x86_64` from the `PATH`, and otherwise `/usr/libexec/qemu-kvm`, where AlmaLinux puts its QEMU.
 - **Memory and drives are taken as the guest uses them.** Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
 - **The engine makes what hardware comes with:** each drive's serial, from the server's ID, such as `SRV-7F3A-1`, and the uplink's MAC address, in the locally administered range `02:…`. The guest names a drive under `/dev/disk/by-id` as `nvme-QEMU_NVMe_Ctrl_<serial>` or `ata-QEMU_HARDDISK_<serial>`.
 - **The image** is an ordinary Linux disk image, as distributions publish for clouds: qcow2 or raw, with cloud-init, booting through UEFI, and with no backing file or external data file. The engine first copies the file into the server's folder, sharing its blocks where the file system can and keeping its holes, then checks that copy and writes it onto the first drive with `qemu-img`, so a change to the file named after the check never reaches the drive; it never changes the file named. The first drive must be at least the image's size; the guest grows its file system to the drive. A copy may take up to 30 minutes, and stops when its request ends: meanwhile the create waits, the server is listed as `creating`, and the engine answers other requests. Once the first drive holds the image, the file is no longer needed.
