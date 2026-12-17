@@ -46,10 +46,12 @@ protoc-gen-go-grpc = "1.6.2"
 
 [tasks.check]
 description = "Run the checks in parallel"
+depends = ["setup"]
 run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
 
 [tasks.check-platform]
 description = "Run autark8s-check on this repo"
+depends = ["setup"]
 run = "autark8s-check --root . --checks scripts/check.d"
 
 [tasks.check-fixture]
@@ -115,10 +117,12 @@ description = "Generate the Go code of ADI's schema"
 dir = "adi"
 run = "buf generate"
 
-# `mise run test`: the script tests, one per CPU at a time.
+# `mise run test [file...]`: the script tests, or the files named, one test per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
-run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush tests/scripts'
+depends = ["setup"]
+usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
+run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its Go files changed since its last run.
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
@@ -201,6 +205,7 @@ run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 # ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
 [tasks.format-ansible]
 description = "Format the Ansible YAML with ansible-lint"
+depends = ["setup"]
 sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
 dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
 env = { ANSIBLE_COLLECTIONS_PATH = "{{ config_root }}/ansible:{{ config_root }}/ansible/collections" }
@@ -211,25 +216,49 @@ run = "ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]"
 description = "Build the host collection's tarball into dist/"
 run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force"
 
+# `mise run setup`: what the checkout needs besides its tools, one task each.
+# The `mise install` and entering hooks run it, and each task that reads what it installs depends on it.
+[tasks.setup]
+description = "Install the checkout's dependencies, or restore them from mise's cache"
+depends = ["ansible-deps"]
+
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
+# Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
 [tasks.ansible-deps]
 description = "Install the Ansible collections into ansible/collections"
-run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
+sources = ["ansible/requirements.yml"]
+outputs = ["ansible/collections/ansible_collections"]
+cache = { enabled = true }
+lock = "{{ config_root }}/ansible/collections"
+env = { ANSIBLE_GALAXY_COLLECTIONS_PATH_WARNING = "false", PYTHONWARNINGS = "ignore" }
+run = [
+  "rm -rf ansible/collections/new",
+  "ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections/new >/dev/null",
+  "rm -rf ansible/collections/ansible_collections",
+  "mv ansible/collections/new/ansible_collections ansible/collections/",
+  "rmdir ansible/collections/new",
+]
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
 # (scripts/pre-push). The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
+depends = ["setup"]
 run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
 # is moved to <hook>.old.
+# Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections are missing or older than their pins.
+# In CI only the tasks that depend on `setup` run it: most jobs need none of it.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
+postinstall = '[ -n "${CI:-}" ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup'
 
 [settings]
+# A task's `cache` needs it.
+experimental = true
 # Tasks run in parallel print each task's output whole, in order, every line
 # prefixed with the task's name.
 task.output = "keep-order"

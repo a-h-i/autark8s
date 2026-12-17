@@ -10,7 +10,7 @@
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  co=$BATS_TEST_TMPDIR/checkout
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   seen=$BATS_TEST_TMPDIR/seen
   jq=$(command -v jq)
   mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
@@ -22,7 +22,8 @@ setup() {
   echo quiet >"$co/a.txt"
   git -C "$co" add -A
   git -C "$co" commit -q -m first
-  # The stub is called as: mise run --affected ... --affected-json 'format-*', then mise -C <tree> run --force <tasks>
+  # The stub is called as: mise run --affected ... --affected-json 'format-*', mise -C <checkout> run setup,
+  # then mise -C <tree> run --force --skip-deps <tasks>
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
 if [ "\$1" = run ]; then
@@ -36,6 +37,7 @@ if [ "\$1" = run ]; then
   exit 0
 fi
 echo "\$*" >> "$seen"
+[ "\$4" != setup ] || exit \${STUB_SETUP_STATUS:-0}
 find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
 find "\$2" -name '*.bak' -exec rm {} +
 if [ -d "\$2/gen" ]; then
@@ -123,7 +125,7 @@ hook() { (cd "$co" && "$co/scripts/pre-commit" "$@"); }
   git -C "$co" add b.txt
   STUB_TASKS='format-one format-two' run hook
   [ "$status" -eq 0 ]
-  grep -q -- 'run --force format-one ::: format-two$' "$seen"
+  grep -q -- 'run --force --skip-deps format-one ::: format-two$' "$seen"
 }
 
 @test "refuses the commit and shows the output when a formatter fails" {
@@ -144,4 +146,22 @@ hook() { (cd "$co" && "$co/scripts/pre-commit" "$@"); }
   run hook --install
   [ "$status" -eq 0 ]
   grep -qx 'echo mine' "$co/.git/hooks/pre-commit.old"
+}
+
+@test "a staged Ansible file has the checkout's collections installed before the formatters run" {
+  echo quiet >"$co/b.txt"
+  git -C "$co" add b.txt
+  STUB_TASKS="format-text format-ansible" run hook
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$seen")" = "-C $co run setup" ]
+  [[ "$(sed -n 2p "$seen")" == *"run --force --skip-deps format-text ::: format-ansible" ]]
+}
+
+@test "refuses the commit, and says why, when the collections can't be installed" {
+  echo quiet >"$co/b.txt"
+  git -C "$co" add b.txt
+  STUB_TASKS=format-ansible STUB_SETUP_STATUS=1 run hook
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"pre-commit: mise run setup failed"* ]]
+  [ "$(wc -l <"$seen")" -eq 1 ]
 }
