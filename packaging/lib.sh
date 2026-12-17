@@ -12,6 +12,10 @@
 #   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists, or with a
 #                            UNIT, for each of a distribution one of the units is built for
 #   require_release DIST RELEASE [UNIT...]  ends the script unless releases has that line
+#   public_key               the packages' public key: the file the host collection gives the hosts
+
+# shellcheck disable=SC2034 # Read by the scripts that source this file.
+public_key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
 
 units() {
   local file

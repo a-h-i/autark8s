@@ -20,7 +20,7 @@
 # PACKAGE_SIGNING_KEY: see packaging/sign-suite.
 #
 # PUBLISH_KEY (a path in the checkout) is the public key it publishes and verifies the signature against, by default
-# packaging/autark8s.asc. It is refused unless PUBLISH_TARGET is an existing local folder.
+# public_key of packaging/lib.sh. It is refused unless PUBLISH_TARGET is an existing local folder.
 set -euo pipefail
 source packaging/lib.sh
 [[ $# -eq 2 ]] || {
@@ -31,7 +31,7 @@ dist=$1
 suite=$2
 target=${PUBLISH_TARGET:-s3://deb}
 run=(images/"$dist"-build-tools/run --release "$suite")
-key=${PUBLISH_KEY:-packaging/autark8s.asc}
+key=${PUBLISH_KEY:-$public_key}
 [[ -z ${PUBLISH_KEY:-} || -d $target ]] || {
   echo "packaging/publish-deb: PUBLISH_KEY is only for an existing local folder as PUBLISH_TARGET, not $target" >&2
   exit 2

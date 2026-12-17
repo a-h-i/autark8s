@@ -41,7 +41,9 @@ jobs:
             --limit 1 --json headSha --jq '.[0].headSha // ""')
           echo "compared with: ${base:-nothing, so every check runs}" | tee -a "$GITHUB_STEP_SUMMARY"
           scripts/changed-workflows --all-on .github/workflows/deb-publish.yaml --all-on .github/workflows/ci.yaml \
-            --all-on scripts/changed-workflows "$base" deb-publish > matched
+            --all-on scripts/changed-workflows \
+            --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
+            "$base" deb-publish > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The releases to publish for

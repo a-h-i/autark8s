@@ -17,7 +17,6 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `require-checks`                                            | Refuses to publish while a unit has no check that the publishing workflow of its format waited for                                                                                                             |
 | `publish`, `sign-repo`, `verify-repo`                       | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
 | `publish-deb`, `sign-suite`, `verify-suite`                 | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
-| `autark8s.asc`                                              | The packages' public key, which `publish-deb` publishes. The `package-key` check holds it to the file the hosts get in the host collection                                                                     |
 | `rpmlint.toml`                                              | rpmlint's settings for every unit                                                                                                                                                                              |
 | `package-signing-key.asc.age`, `maintainers.age.recipients` | The signing key's primary, encrypted with age, and the maintainers it is encrypted to                                                                                                                          |
 
@@ -72,6 +71,7 @@ echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/de
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
+- **The key,** `autark8s.asc`, is the file the hosts get for the RPMs, `RPM-GPG-KEY-autark8s` in the host collection's `autark8s_repo` role.
 - **A release with no package has an empty suite,** which `apt update` accepts.
 
 ## Add or remove a release of a distribution

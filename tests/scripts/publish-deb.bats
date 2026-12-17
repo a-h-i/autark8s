@@ -63,7 +63,9 @@ setup() {
   mkdir -p "$tree/packaging/unit" "$tree/images/debian-build-tools" "$tree/bucket"
   cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-suite,test-install,verify-suite} "$tree/packaging/"
   cp "$BATS_TEST_DIRNAME/fixtures/deb-unit/unit.yaml" "$tree/packaging/unit/"
-  cp "$fixture/key.asc" "$tree/packaging/autark8s.asc"
+  key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
+  mkdir -p "$tree/$(dirname "$key")"
+  cp "$fixture/key.asc" "$tree/$key"
   echo 'debian: [trixie]' >"$tree/packaging/distributions.yaml"
   # The image of the one release this repo builds for signs and checks the suite of every release.
   cat >"$tree/images/debian-build-tools/run" <<RUN
@@ -106,7 +108,7 @@ versions() { # SUITE
   sed -n 's/^Version: //p' "bucket/debian/dists/$1/main/binary-amd64/Packages" | paste -sd' ' -
 }
 verify() { # TREE [KEY]
-  run images/debian-build-tools/run --base packaging/verify-suite "$1" trixie "${2:-packaging/autark8s.asc}"
+  run images/debian-build-tools/run --base packaging/verify-suite "$1" trixie "${2:-$key}"
 }
 
 # bucket: makes the target s3://deb, the folder bucket/ behind a stub `aws`, which writes each upload to the file
@@ -144,13 +146,29 @@ AWS
 @test "with no package built, the key and an empty suite are published, and a second run changes nothing" {
   publish
   [ "$status" -eq 0 ]
-  cmp packaging/autark8s.asc bucket/autark8s.asc
+  cmp "$key" bucket/autark8s.asc
   [[ -f $index/Packages && ! -s $index/Packages ]]
   grep -qx 'Codename: trixie' "$suite/InRelease"
   before=$(sums bucket)
   publish
   [ "$status" -eq 0 ]
   [[ $(sums bucket) == "$before" ]]
+}
+
+@test "the published key is replaced when it differs from the hosts' key, and only then" {
+  bucket
+  publish
+  [ "$status" -eq 0 ]
+  cp "$fixture/stranger.asc" bucket/autark8s.asc
+  : >uploads
+  publish
+  [ "$status" -eq 0 ]
+  [[ $(cat uploads) == autark8s.asc ]]
+  cmp "$key" bucket/autark8s.asc
+  : >uploads
+  publish
+  [ "$status" -eq 0 ]
+  [[ ! -s uploads ]]
 }
 
 @test "a release taken out of the file gets no new package, and its suite stays as it was" {
@@ -307,7 +325,7 @@ AWS
 }
 
 @test "nothing is uploaded when the signature is not the published key's" {
-  cp "$fixture/stranger.asc" packaging/autark8s.asc
+  cp "$fixture/stranger.asc" "$key"
   built v1
   publish
   [ "$status" -eq 1 ]
