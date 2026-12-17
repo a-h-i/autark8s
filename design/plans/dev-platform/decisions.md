@@ -576,10 +576,12 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Why:** a server must exist apart from the daemon that lists it, so an engine restart or upgrade stops nothing. Logs, stopping and killing are systemd's.
 - **Rejected:** the engine supervising child processes itself, which means writing a supervisor; libvirt, which brings a network model beside ours, resists the raw QEMU arguments the drive identities need, and does nothing for the services.
 - **Changes when (lead):** the engine has to run on a workstation without systemd.
-- **Known (review of #263):** logging out stops the user's units, and so every server, unless lingering is on. The engine does not turn it on. This bears on Q12. (2026-12-11)
 
 ### Servers
 
+- **Decided (Ahmed):** a user's last logout stops their servers unless lingering is on, and the dev platform does not turn it on. The README says so at the install, and the CLI says so when it starts a server, as information and not a warning. (2026-12-17)
+  - **When the CLI says it (the coordinator's reading):** only in a remote session, where a person disconnects and expects the servers to go on. It says nothing when lingering is on, or when systemd-logind does not tell.
+  - **The order matters:** the group first, then a new login, then lingering. With lingering on, a logout does not restart the user's systemd manager, so a later group does not reach the engine until `user@<uid>.service` is restarted (#386).
 - **Decided (Ahmed, on the lead's recommendation):** `server create` takes the base OS image as a path. The engine fetches and keeps no images in the first iteration. (2026-12-11; closed Q23)
   - **Cost (lead):** whoever calls the engine has an image on disk first. The repository's host tests already build one.
   - **Left open (lead):** an image store can be added later beside the path form.

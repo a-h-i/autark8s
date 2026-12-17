@@ -118,7 +118,7 @@ uuid=$(cryptsetup luksUUID "$root")
   || fail "the network profiles are: $(ls /etc/NetworkManager/system-connections | xargs)"
 # An RSA key's signature is in one header, any other key's in the other.
 [[ $(rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}\n' autark8s-host 2>/dev/null) == *'Key ID'* ]] || fail "autark8s-host is not installed, or not signed"
-for package in haproxy qemu-kvm atop; do
+for package in haproxy qemu-kvm atop sysstat; do
   rpm -q "$package" >/dev/null || fail "$package, which autark8s-host requires, is not installed"
 done
 [[ $(hostname) == vm-1 ]] || fail "the hostname is $(hostname)"

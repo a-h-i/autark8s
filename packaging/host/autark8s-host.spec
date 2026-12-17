@@ -1,5 +1,5 @@
 Name:           autark8s-host
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Every package an autark8s host needs
 License:        MPL-2.0
@@ -47,6 +47,8 @@ Requires:       iotop-c
 Requires:       virt-top
 # Diagnosis, history: every process's use, every minute.
 Requires:       atop
+# Diagnosis: per-device I/O, per-core and per-process counters (iostat, mpstat, pidstat), and sar.
+Requires:       sysstat
 # Diagnosis: the drives, the network, and everyday tools.
 Requires:       nvme-cli
 Requires:       tcpdump
@@ -65,6 +67,9 @@ On AlmaLinux some of them come from EPEL.
 %files
 
 %changelog
+* Thu Dec 17 2026 autark8s maintainers <maintainers@autark8s.org> - 0.4.0-1
+- sysstat, for iostat, mpstat, pidstat and sar.
+
 * Sat Dec 12 2026 autark8s maintainers <maintainers@autark8s.org> - 0.3.0-1
 - kexec-tools, for an install over the host.
 
