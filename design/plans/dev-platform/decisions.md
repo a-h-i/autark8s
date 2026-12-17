@@ -108,7 +108,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **`email_verified` is true with an email address, and both are absent without one.** `sub` is the user's name.
   - **Users are in the engine's record,** and `user add` needs the service to have been started, as a Git key needs its service. A stopped service takes the change at its start.
   - **`user add` does not change a user:** other roles or another address are refused, naming `user rm`.
-- **Not proven (#556):** Debian and Ubuntu, a restart of the workstation itself, a certificate that ends by time, and the sign-in of kubelogin, Grafana, Radar, OpenBao and Forgejo against this service.
+- **Not proven (#556):** Ubuntu, a restart of the workstation itself, a certificate that ends by time, and the sign-in of kubelogin, Grafana, Radar, OpenBao and Forgejo against this service.
 
 ### A local Git service and an OCI registry
 
@@ -174,7 +174,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **A new certificate is written in place and the running zot serves it.** The start then checks the certificate the registry sends, and restarts zot when it is not the new one.
   - **It is in the namespace's network, as every service is** (2026-12-16, #546), and its mirrors go out through the namespace's pasta. It listens on the gateway alone: on every address it would also answer at the way to the internet's.
   - **It looks the public registries up at the workstation's resolver,** where the other services ask the namespace's DNS service. Why: a mirror works while that one is stopped, and a zone the user adds, such as one for `ghcr.io`, does not change where a mirror goes.
-- **Not proven (#557):** a Talos node pulling through the mirrors (the patch in dev-platform/README.md is checked with `talosctl validate` only); the cache at its real times and over many builds, as the live proof shortens them; Debian and Ubuntu; a restart of the workstation itself; a certificate that ends by time.
+- **Not proven (#557):** a Talos node pulling through the mirrors (the patch in dev-platform/README.md is checked with `talosctl validate` only); the cache at its real times and over many builds, as the live proof shortens them; Ubuntu; a restart of the workstation itself; a certificate that ends by time.
 
 ### A private CA: a root the root daemon makes and keeps no key of, and the engine's intermediate
 
@@ -265,7 +265,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **`service rm acme` removes the CA and the accounts,** and what was issued is accepted until it ends: nothing revokes it. dev-platform/README.md says so.
   - **`ca rm` is unchanged:** it is refused while a namespace exists, so no ACME service can be there. When `ca show` replaces a broken CA, a running ACME service issues under the old one until its next start.
 - **Proven once, with lifetimes of 5 minutes (#516):** step-ca renews its own endpoint's certificate, and the engine replaces a certificate that expired, both in real time (findings.md, "step-ca below the engine's intermediate, tried"). The live proof in the repository moves the engine's clock instead.
-- **Not proven (#516):** Debian and Ubuntu.
+- **Not proven (#516):** Ubuntu.
 - **Needs from autark8s:** the issuer's ACME server and CA bundle as settings (#147), the `rfc2136` variant (#146), and trust for a private root in a cluster (#456).
 
 ### Object storage is RustFS, with its certificate from the ACME service
@@ -299,7 +299,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - **`bucket rm` removes only an empty bucket,** so no command but `service rm s3` and `namespace rm` deletes data. Those two remove locked objects too: the lock holds against S3 clients, not against the user whose files they are.
   - **A bucket's name in the CLI has no dot,** since the wildcard certificate covers one label.
   - **`bucket add` gives no object lock to a bucket that exists,** though a client can through S3 when its versioning is on.
-- **Not proven (#535):** Debian and Ubuntu, a restart of the workstation itself, a certificate that ends by time, and Loki, Mimir and Tempo as clients.
+- **Not proven (#535):** Ubuntu, a restart of the workstation itself, a certificate that ends by time, and Loki, Mimir and Tempo as clients.
 - **Needs from autark8s:** trust for a private root in the clients of object storage (#456).
 
 ## The root daemon
@@ -441,7 +441,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
   - **The DNS and ACME services' own network is gone:** they and every other service join the namespace's.
   - **An earlier build's record is refused,** with what to remove. Only one workstation ever ran one (Ahmed): nothing cleans up an earlier build's networks, and it is uninstalled first.
 - **Another user, tried (2026-12-16):** listening on the DNS and S3 services' addresses with `IP_FREEBIND`, and on every address of the workstation, beside a healthy service and while it was down, they received nothing sent to it. The live proofs `acme-live` and `s3-live` count it, and `registry-live` does for the registry. Closes #521.
-- **Not proven (2026-12-16):** `br_netfilter` loaded, whose rule is written and not run; `podman system migrate` while a namespace is held, after which Podman may make another user namespace and join no network made before it: stopping the holder's unit and `namespace up` would make the network again; Debian and Ubuntu.
+- **Not proven (2026-12-16):** `br_netfilter` loaded, whose rule is written and not run; `podman system migrate` while a namespace is held, after which Podman may make another user namespace and join no network made before it: stopping the holder's unit and `namespace up` would make the network again; Ubuntu.
 
 ### Names are under the user and the namespace
 

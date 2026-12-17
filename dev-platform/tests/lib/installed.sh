@@ -15,8 +15,7 @@ engine_paused=false
 PATH=$PATH:/usr/sbin
 # systemd-socket-activate starts the engine at once from systemd 258 on, and before at its first request.
 # shellcheck disable=SC2034 # read by the scripts that source this file
-activate_now=()
-if grep -q -- --now < <(systemd-socket-activate --help 2>/dev/null); then activate_now=(--now); fi
+mapfile -t activate_now < <(systemd-socket-activate --help 2>/dev/null | sed -n 's/^ *\(--now\)\b.*/\1/p')
 
 # in_group [user]: whether this session, or a user's next one, has the group.
 in_group() {
