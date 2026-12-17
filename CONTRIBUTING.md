@@ -134,7 +134,7 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | Guide                                                                                        | For                                                                |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | [docs/contributing/layout.md](docs/contributing/layout.md)                                   | Where a file goes                                                  |
-| [docs/contributing/testing.md](docs/contributing/testing.md)                                 | What is tested, where and when                                     |
+| [docs/contributing/testing.md](docs/contributing/testing.md)                                 | How the platform is tested, and what the tests can't prove         |
 | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md)           | Writing a test or a check                                          |
 | [docs/contributing/documentation-guide.md](docs/contributing/documentation-guide.md)         | Where a documentation page goes, and which pages the website shows |
 | [docs/contributing/runbook-writing-guide.md](docs/contributing/runbook-writing-guide.md)     | Writing a runbook, a procedure or a troubleshooting page           |
