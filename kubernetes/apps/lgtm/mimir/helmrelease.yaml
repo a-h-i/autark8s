@@ -196,7 +196,10 @@ spec:
       resources:
         requests:
           cpu: 5m
+    # The image is newer than the chart's default.
     memcachedExporter:
+      image:
+        tag: v0.18.0
       resources:
         requests:
           cpu: 5m
