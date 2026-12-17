@@ -65,7 +65,7 @@ func newCluster(t *testing.T) testCluster {
 		}
 	}
 	stub("helm", "echo \"helm $*\" >>$S/calls\n")
-	stub("sops", "case \"$*\" in *flux_deploy_key*) echo KEY ;; *cluster_age_key*) echo AGE ;; esac\n")
+	stub("sops", "[[ ! -e $S/no-key ]] || { echo no age key >&2; exit 1; }\ncase \"$*\" in *flux_deploy_key*) echo KEY ;; *cluster_age_key*) echo AGE ;; esac\n")
 	// late <name>: fails as often as the file <name>-fails says.
 	stub("kubectl", `echo "kubectl $*" >>$S/calls
 late() { left=$(cat $S/$1-fails 2>/dev/null || echo 0); ((left == 0)) && return; echo $((left - 1)) >$S/$1-fails; return 1; }
@@ -374,6 +374,28 @@ func TestAHostWithoutAKeyStopsBeforeTheClusterIsReached(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "autark8s repo host-keys") || c.called(t, " ") >= 0 {
 			t.Errorf("%s: %v, ran\n%s", url, err, strings.Join(c.calls(t), "\n"))
 		}
+	}
+}
+
+func TestKeysThatCannotBeDecryptedStopBeforeTheClusterIsChanged(t *testing.T) {
+	c := newCluster(t)
+	c.answer(t, "no-key", "")
+	_, err := c.run(t, Phases...)
+	if err == nil || !strings.Contains(err.Error(), "no age key") || c.called(t, "helm ") >= 0 || len(c.applied(t)) > 0 {
+		t.Errorf("%v, ran\n%s", err, strings.Join(c.calls(t), "\n"))
+	}
+}
+
+func TestThePlanSaysWhatFluxCannotReadOverHTTPS(t *testing.T) {
+	const says = "only if it is public"
+	c := newCluster(t)
+	if out, err := c.run(t, Flux); err != nil || strings.Contains(out, says) {
+		t.Errorf("over SSH: %v\n%s", err, out)
+	}
+	c = newCluster(t)
+	c.setRepo(t, "https://git.example.com/o/p")
+	if out, err := c.run(t, Flux); err != nil || !strings.Contains(out, says) {
+		t.Errorf("over HTTPS: %v\n%s", err, out)
 	}
 }
 

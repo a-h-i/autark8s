@@ -7,7 +7,6 @@ body: |-
   | --------------------------------------------------------------- | ------------------------------------------------------------- |
   | `autark8s-cluster-bootstrap <cluster>`                          | `autark8s cluster bootstrap <cluster>`                        |
   | `autark8s-cluster-bootstrap <cluster> --only security --force`  | `autark8s cluster bootstrap <cluster> --only security`        |
-  | `autark8s-cluster-bootstrap <cluster> --only cni`, with `--force` | none: Flux applies Cilium and itself once it manages them   |
 time: 2026-12-17T12:00:00.000000000+00:00
 custom:
   Title: |-

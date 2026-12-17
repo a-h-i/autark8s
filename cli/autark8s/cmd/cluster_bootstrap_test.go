@@ -40,7 +40,12 @@ func bootstrapProject(t *testing.T) (root, changes string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(root, "autark8s.yaml"), string(settings))
+	const url = "  url: ssh://git@github.com/a-h-i/autark8s\n"
+	known := url + "  known_hosts:\n"
+	for _, host := range []string{"github.com", "old.example.com"} {
+		known += "    - " + host + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+	}
+	writeFile(t, filepath.Join(root, "autark8s.yaml"), strings.Replace(string(settings), url, known, 1))
 	platform, err := filepath.Abs(filepath.Join(repository, "kubernetes"))
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +68,7 @@ func TestBootstrapShowsWhatItWouldDoUntilItIsAgreedTo(t *testing.T) {
 			t.Fatalf("%v\n%s", err, out)
 		}
 		contains(t, out, "cni: install Cilium ", "security: apply the policies of ", "flux: install the Flux Operator ",
-			"from ssh://git@github.com/a-h-i/autark8s", "Flux trusts github.com with ssh-ed25519 SHA256:", "nothing changed")
+			"from ssh://git@github.com/a-h-i/autark8s", "    github.com ssh-ed25519 SHA256:", "    old.example.com ssh-ed25519 SHA256:", "nothing changed")
 		if raw, err := os.ReadFile(changes); err == nil {
 			t.Fatalf("changed the cluster:\n%s", raw)
 		}

@@ -41,9 +41,9 @@ var Phases = []Phase{CNI, Security, Flux}
 
 // Bootstrap is what the phases install in one cluster, built from the project's files.
 type Bootstrap struct {
-	// Repo is where Flux will sync from, HostKeys the SSH keys it checks that host with.
-	Repo     project.Repo
-	HostKeys []gitrepo.Key
+	// Repo is where Flux will sync from, KnownHosts every known_hosts entry it gets, for other hosts too.
+	Repo       project.Repo
+	KnownHosts []gitrepo.KnownHost
 
 	env     tool.Env
 	cluster string
@@ -60,6 +60,8 @@ type Bootstrap struct {
 	instance        []byte
 	syncRef         string
 	knownHosts      string
+
+	deployKey, ageKey []byte
 }
 
 // Build reads and builds everything the phases need, in the private folder work. It reaches no cluster, and decrypts nothing.
@@ -121,7 +123,7 @@ func (b *Bootstrap) readRepo() error {
 		return nil
 	}
 	b.knownHosts = strings.Join(lines, "\n") + "\n"
-	b.HostKeys, err = gitrepo.KeysFor(b.Repo.URL, lines)
+	b.KnownHosts, err = gitrepo.KnownHosts(lines)
 	return err
 }
 

@@ -94,15 +94,23 @@ func (b *Bootstrap) Plan(ctx context.Context, c Cluster) (Plan, error) {
 				step("flux: install the Flux Operator %s", b.operatorVersion)
 			}
 			step("flux: apply the Secrets flux-system and sops-age, and the FluxInstance, which syncs %s from %s", b.syncRef, b.Repo.URL)
+			if !b.Repo.URL.SSH {
+				step("flux: it gets only the SSH deploy key, which is no use over HTTPS, so it can read the repository only if it is public")
+			}
 		}
 		p.install[phase] = !managed || phase == Security && force
 	}
 	return p, nil
 }
 
-// Install runs the phases, as the plan says, and says on log what it does.
+// Install decrypts the keys Flux gets, then runs the phases, as the plan says, and says on log what it does.
 func (b *Bootstrap) Install(ctx context.Context, c Cluster, p Plan, log io.Writer) error {
 	c.log = log
+	if slices.Contains(b.phases, Flux) {
+		if err := b.decryptKeys(ctx); err != nil {
+			return err
+		}
+	}
 	for _, phase := range b.phases {
 		run := map[Phase]func(context.Context, Cluster, bool) error{CNI: b.installCilium, Security: b.applyPolicies, Flux: b.installFlux}[phase]
 		if err := run(ctx, c, p.install[phase]); err != nil {
@@ -111,6 +119,15 @@ func (b *Bootstrap) Install(ctx context.Context, c Cluster, p Plan, log io.Write
 		c.say(phase, "done")
 	}
 	return nil
+}
+
+func (b *Bootstrap) decryptKeys(ctx context.Context) (err error) {
+	bundle := "talos/" + b.cluster + "/bootstrap.sops.yaml"
+	if b.deployKey, err = secrets.Value(ctx, b.env, bundle, "flux_deploy_key"); err != nil {
+		return err
+	}
+	b.ageKey, err = secrets.Value(ctx, b.env, bundle, "cluster_age_key")
+	return err
 }
 
 func (b *Bootstrap) installCilium(ctx context.Context, c Cluster, install bool) error {
@@ -177,23 +194,14 @@ func (b *Bootstrap) installFlux(ctx context.Context, c Cluster, installOperator 
 		}
 	}
 	c.say(Flux, "applying the Secrets flux-system and sops-age")
-	bundle := "talos/" + b.cluster + "/bootstrap.sops.yaml"
-	deployKey, err := secrets.Value(ctx, b.env, bundle, "flux_deploy_key")
-	if err != nil {
-		return err
-	}
-	ageKey, err := secrets.Value(ctx, b.env, bundle, "cluster_age_key")
-	if err != nil {
-		return err
-	}
-	source := map[string][]byte{"identity": deployKey}
+	source := map[string][]byte{"identity": b.deployKey}
 	if b.knownHosts != "" {
 		source["known_hosts"] = []byte(b.knownHosts)
 	}
 	for _, s := range []struct {
 		name string
 		data map[string][]byte
-	}{{namespace, source}, {"sops-age", map[string][]byte{"age.agekey": ageKey}}} {
+	}{{namespace, source}, {"sops-age", map[string][]byte{"age.agekey": b.ageKey}}} {
 		if err := c.applySecret(ctx, s.name, s.data); err != nil {
 			return err
 		}

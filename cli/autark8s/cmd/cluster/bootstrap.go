@@ -86,8 +86,11 @@ func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases [
 	for _, step := range plan.Steps {
 		fmt.Fprintf(out, "  %s\n", step)
 	}
-	for _, k := range b.HostKeys {
-		fmt.Fprintf(out, "  Flux trusts %s with %s\n", b.Repo.URL.KnownHostsName(), k)
+	if len(b.KnownHosts) > 0 {
+		fmt.Fprintln(out, "  the SSH host keys Flux gets:")
+	}
+	for _, h := range b.KnownHosts {
+		fmt.Fprintf(out, "    %s\n", h)
 	}
 
 	session := interact.New(cmd)

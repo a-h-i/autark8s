@@ -123,6 +123,7 @@ group_admin() {
   fi
   check "xorriso works (OpenTofu builds config ISOs with it)" xorriso -version
   # Prints the fingerprint of a public key: proves it runs, creates nothing.
+  check "ssh-keyscan is installed (autark8s repo set and repo host-keys fetch a Git host's keys with it)" command -v ssh-keyscan
   check "ssh-keygen works (the install playbook and autark8s-robot read keys with it)" ssh-keygen -l -f /dev/stdin <<<"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 }
 

@@ -64,6 +64,34 @@ func KeysFor(u URL, lines []string) ([]Key, error) {
 	return keys, nil
 }
 
+// KnownHost is one known_hosts line: the marker and host names as written, and the key.
+type KnownHost struct {
+	Names string
+	Key   Key
+}
+
+func (h KnownHost) String() string { return h.Names + " " + h.Key.String() }
+
+// KnownHosts are the entries of known_hosts lines, whatever host they are for.
+func KnownHosts(lines []string) ([]KnownHost, error) {
+	var hosts []KnownHost
+	for i, line := range lines {
+		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
+			continue
+		}
+		marker, names, key, _, _, err := ssh.ParseKnownHosts([]byte(line))
+		if err != nil {
+			return nil, fmt.Errorf("known_hosts line %d: %w", i+1, err)
+		}
+		name := strings.Join(names, ",")
+		if marker != "" {
+			name = "@" + marker + " " + name
+		}
+		hosts = append(hosts, KnownHost{name, Key{key}})
+	}
+	return hosts, nil
+}
+
 // keysOf are the keys one known_hosts line holds for the repository's host: none or one.
 func keysOf(u URL, line string) ([]Key, error) {
 	if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
