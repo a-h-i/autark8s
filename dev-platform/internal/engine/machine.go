@@ -27,8 +27,8 @@ import (
 
 // Machines starts and stops the servers' VMs, each a user unit of systemd that runs QEMU.
 type Machines interface {
-	// HasNVMe says whether the QEMU that Start runs can give a VM an NVMe drive.
-	HasNVMe(ctx context.Context) (bool, error)
+	// DriveTypes are the drives the QEMU that Start runs can give a VM.
+	DriveTypes(ctx context.Context) ([]protocol.DriveType, error)
 	// Start runs QEMU with args as a unit inside a namespace's network; a failed unit of that name is forgotten first.
 	Start(ctx context.Context, unit string, in Entry, args []string) error
 	// States reads each unit's state now; a unit systemd does not hold is stopped.
@@ -222,16 +222,24 @@ func qemuProgram() (string, error) {
 	return "", fail(protocol.CodeUnsupported, "QEMU is not installed: neither %s is there (install the package qemu-system-x86, or qemu-kvm)", strings.Join(qemuPrograms, " on the PATH nor "))
 }
 
-func (Systemd) HasNVMe(ctx context.Context) (bool, error) {
+func (Systemd) DriveTypes(ctx context.Context) ([]protocol.DriveType, error) {
 	qemu, err := qemuProgram()
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	out, err := exec.CommandContext(ctx, qemu, "-device", "help").Output()
 	if err != nil {
-		return false, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
+		return nil, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
 	}
-	return bytes.Contains(out, []byte(`name "nvme",`)), nil
+	has := func(device string) bool { return bytes.Contains(out, []byte(`name "`+device+`",`)) }
+	var types []protocol.DriveType
+	if has("nvme") {
+		types = append(types, protocol.DriveNVMe)
+	}
+	if has("ide-hd") && has("ich9-ahci") {
+		types = append(types, protocol.DriveSSD, protocol.DriveHDD)
+	}
+	return types, nil
 }
 
 func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {

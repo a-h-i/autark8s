@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -114,8 +115,12 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if hardware.MemoryMiB > e.memoryMiB {
 		return protocol.Server{}, fail(protocol.CodeRefused, "%d GiB of memory is more than this workstation has (%d MiB)", hardware.MemoryMiB>>10, e.memoryMiB)
 	}
-	if err := e.haveDrives(ctx, hardware.Drives); err != nil {
+	missing, err := e.missingDrive(ctx, hardware.Drives)
+	if err != nil {
 		return protocol.Server{}, err
+	}
+	if missing != "" {
+		return protocol.Server{}, fail(protocol.CodeUnsupported, "%s: order one of those", missing)
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
@@ -172,17 +177,22 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	return e.serverView(ctx, r)
 }
 
-// haveDrives refuses drives of a type the workstation's QEMU does not have.
-func (e *Engine) haveDrives(ctx context.Context, drives []protocol.Drive) error {
-	first := slices.IndexFunc(drives, func(d protocol.Drive) bool { return d.Type == protocol.DriveNVMe })
-	if first < 0 {
-		return nil
+// missingDrive says which of the drives the workstation's QEMU cannot make, and what it makes; empty when it makes them all.
+func (e *Engine) missingDrive(ctx context.Context, drives []protocol.Drive) (string, error) {
+	types, err := e.vms.machines.DriveTypes(ctx)
+	if err != nil {
+		return "", err
 	}
-	has, err := e.vms.machines.HasNVMe(ctx)
-	if err == nil && !has {
-		err = fail(protocol.CodeUnsupported, "drive %d: this workstation's QEMU has no NVMe drives: order the type ssd or hdd", first)
+	for i, d := range drives {
+		if !slices.Contains(types, d.Type) {
+			made := make([]string, len(types))
+			for j, t := range types {
+				made[j] = string(t)
+			}
+			return fmt.Sprintf("drive %d is of the type %s, which this workstation's QEMU cannot make (it makes %s)", i, d.Type, cmp.Or(strings.Join(made, ", "), "none")), nil
+		}
 	}
-	return err
+	return "", nil
 }
 
 // heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,
@@ -589,6 +599,13 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	r, err := e.recordedServer(ctx, id)
 	if err != nil {
 		return protocol.Server{}, err
+	}
+	missing, err := e.missingDrive(ctx, r.Hardware.Drives)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if missing != "" {
+		return protocol.Server{}, fail(protocol.CodeUnsupported, "server %s cannot start: %s", r.ID, missing)
 	}
 	if r, err = e.withDrive(ctx, r); err != nil {
 		return protocol.Server{}, err

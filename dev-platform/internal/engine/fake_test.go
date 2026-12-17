@@ -448,8 +448,8 @@ type fakeVM struct {
 type fakeMachines struct {
 	mu  sync.Mutex
 	vms map[string]*fakeVM
-	// noNVMe: a QEMU without NVMe drives.
-	noNVMe bool
+	// driveTypes: the drives QEMU makes, when not all.
+	driveTypes []protocol.DriveType
 	// ignoreShutdown: a guest that does not shut down when asked.
 	ignoreShutdown bool
 	// startFailure: the answer to every start.
@@ -477,7 +477,14 @@ func (m *fakeMachines) record(call string, ctx context.Context) {
 	}
 }
 
-func (m *fakeMachines) HasNVMe(context.Context) (bool, error) { return !m.noNVMe, nil }
+func (m *fakeMachines) DriveTypes(context.Context) ([]protocol.DriveType, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.driveTypes == nil {
+		return driveTypes, nil
+	}
+	return m.driveTypes, nil
+}
 
 func (m *fakeMachines) Start(ctx context.Context, unit string, in Entry, args []string) error {
 	m.mu.Lock()

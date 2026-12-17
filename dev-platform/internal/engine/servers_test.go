@@ -114,22 +114,44 @@ func size(t *testing.T, path string) int64 {
 	return info.Size()
 }
 
-func TestAnNVMeDriveIsRefusedWhereQEMUHasNone(t *testing.T) {
+func TestADriveQEMUCannotMakeIsRefusedAtCreateAndAtStart(t *testing.T) {
 	w := newWorld(t)
-	w.machines.noNVMe = true
 	w.mustCreate("dev", "198.51.100.1/24")
 	spec := w.spec("dev", "web", "198.51.100.10")
-	_, err := w.client.CreateServer(context.Background(), spec)
-	var refused *protocol.Error
-	if !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported || !strings.Contains(refused.Message, "drive 0") || !strings.Contains(refused.Message, "ssd") {
-		t.Fatalf("an NVMe drive: %v", err)
+	s := w.mustServer(spec)
+	if _, err := w.client.StopServer(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
 	}
-	if servers := w.listServers(""); len(servers) != 0 {
+	w.machines.driveTypes = []protocol.DriveType{protocol.DriveSSD, protocol.DriveHDD}
+	refusedSaying := func(err error, words ...string) {
+		t.Helper()
+		var refused *protocol.Error
+		if !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported {
+			t.Fatalf("not refused as unsupported: %v", err)
+		}
+		for _, w := range words {
+			if !strings.Contains(refused.Message, w) {
+				t.Fatalf("the refusal does not say %q: %s", w, refused.Message)
+			}
+		}
+	}
+
+	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "db", "198.51.100.11"))
+	refusedSaying(err, "drive 0 is of the type nvme", "it makes ssd, hdd")
+	if servers := w.listServers(""); len(servers) != 1 {
 		t.Fatalf("the refused server is recorded: %+v", servers)
 	}
+	starts, uplinks := w.machines.starts, w.insides.uplinkCount()
+	_, err = w.client.StartServer(context.Background(), s.ID)
+	refusedSaying(err, "server "+s.ID+" cannot start", "drive 0 is of the type nvme")
+	if listed := w.listServers(""); w.machines.starts != starts || w.insides.uplinkCount() != uplinks || listed[0].VM != protocol.VMStopped {
+		t.Fatalf("a refused start started something: %d starts, %d uplinks, %+v", w.machines.starts-starts, w.insides.uplinkCount()-uplinks, listed[0])
+	}
+
+	spec = w.spec("dev", "db", "198.51.100.11")
 	spec.Description = described("Intel Core i7-6700", 4, protocol.Drive{Type: protocol.DriveSSD, CapacityGiB: 20}, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 20})
 	if s := w.mustServer(spec); s.VM != protocol.VMRunning {
-		t.Fatalf("a server with SATA drives: %+v", s)
+		t.Fatalf("a server with drives QEMU makes: %+v", s)
 	}
 }
 
