@@ -73,7 +73,7 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\napi_hostname: api.c.example\nnode_pools: { cp: { role: controlplane, nodes: { n: { ip_last_octet: 10 } } } }\n", 0o644)

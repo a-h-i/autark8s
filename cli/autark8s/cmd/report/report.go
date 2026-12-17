@@ -10,6 +10,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 )
@@ -34,6 +35,14 @@ func Created(w io.Writer, root string, paths ...string) {
 func Changed(w io.Writer, root string, paths ...string) {
 	for _, path := range paths {
 		fmt.Fprintf(w, "changed %s\n", Path(root, path))
+	}
+}
+
+// Plan prints a line for each file the plan wrote or removed.
+func Plan(w io.Writer, p entail.Plan) {
+	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed"}
+	for _, c := range p.Changes {
+		fmt.Fprintf(w, "%s %s\n", done[c.Action], c.Path)
 	}
 }
 

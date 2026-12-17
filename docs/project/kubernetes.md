@@ -5,7 +5,9 @@ A project's `kubernetes/` folder says what each cluster runs. The platform's own
 ```text
 kubernetes/
 ├── settings/                    the project's settings, the same for every cluster
-│   ├── repo-vars.yaml           this repository's two URLs
+│   ├── repo-vars.yaml           generated: this repository's two URLs
+│   ├── image-automation-vars.yaml
+│   │                            optional: where image automation pushes, and as whom
 │   ├── dns-vars.yaml            your domain, the DNS region, the certificates' contact address
 │   ├── azure-dns-vars.yaml      only when a cluster's DNS is at Azure
 │   ├── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
@@ -31,7 +33,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
-- `cluster-vars.yaml`, `lb-pools.yaml` and `controllers/generated/` come from the cluster's topology file, its vSwitch file and its hosts' files; `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`. The `cluster-files` check fails while one is out of date.
+- `cluster-vars.yaml`, `lb-pools.yaml` and `controllers/generated/` come from the cluster's topology file, its vSwitch file and its hosts' files; `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
 - `--files-only` needs no age key and no cluster, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo). Without it, `autark8s cluster sync <cluster>` also shows OpenTofu's plan for the cluster's VMs, and makes both changes on your yes ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet
@@ -87,4 +89,18 @@ It builds every cluster as Flux would, validates the result against its schemas,
 
 ## The repository Flux syncs from
 
-`settings/repo-vars.yaml` holds the Git URL Flux syncs from, `REPO_SYNC_URL`, and the repository's HTTPS URL, `REPO_URL`, for what commits to it from a cluster ([image automation](../capabilities/image-automation.md)). Flux follows the branch `main`. The Git host is GitHub: Flux fetches over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#7-hand-the-cluster-to-flux)).
+Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](topology.md#autark8syaml-the-projects-settings), on the branch `main`, over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#7-hand-the-cluster-to-flux)).
+
+```sh
+autark8s repo set ssh://git@git.example.com:2222/org/project
+```
+
+- **It writes `repo.url` and the host's SSH keys,** `repo.known_hosts`, after it shows the keys' fingerprints and asks. Compare them with the ones the host's admin publishes: `ssh-keyscan` can't tell the host from something that answers in its place. GitHub's keys come from GitHub's API over HTTPS. It takes only Ed25519, ECDSA and RSA keys, the types Flux reads.
+- **Without a URL,** it takes the one of the git remote `origin`, or of the remote the branch follows. The deploy key is an SSH key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. For any other HTTPS remote, give the `ssh://` URL yourself.
+- **It renders `settings/repo-vars.yaml`,** as `autark8s cluster sync` does: `REPO_SYNC_URL`, the URL itself, and `REPO_URL`, its HTTPS form, which [image automation](../capabilities/image-automation.md) pushes to. Don't edit the file by hand.
+
+When the host changes its keys, Flux stops fetching. `autark8s repo host-keys` fetches the keys again, shows what differs and asks before it writes, and `--check` fails on a difference. It changes only the lines of the repository's host. Then give them to each cluster that runs already:
+
+```sh
+autark8s cluster bootstrap <cluster> --only flux
+```

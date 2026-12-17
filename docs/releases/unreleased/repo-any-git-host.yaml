@@ -1,0 +1,8 @@
+component: Added
+kind: cli
+body: |-
+  They keep the repository's URL and its host's SSH keys in `autark8s.yaml`, and `cluster bootstrap` gives both to Flux. A repository on github.com needs no keys of its own. `repo host-keys --check` fails when the host's keys have changed.
+time: 2026-12-17T14:00:00.000000000+00:00
+custom:
+  Title: |-
+    `autark8s repo set` and `autark8s repo host-keys`: Flux can sync from any Git host over SSH.

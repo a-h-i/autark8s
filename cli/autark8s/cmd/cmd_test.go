@@ -134,6 +134,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		t.Errorf("init's output %q does not name autark8s.yaml", out)
 	}
 	pathsUnderRoot(t, root, out)
+	setRepo(t, root)
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +193,17 @@ func testAgeRecipient(t *testing.T) string {
 	return id.Recipient().String()
 }
 
+// setRepo gives the project at root the repository it syncs from.
+func setRepo(t *testing.T, root string) {
+	t.Helper()
+	file := filepath.Join(root, "autark8s.yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, string(raw)+"repo:\n  url: ssh://git@github.com/example-org/example-project\n")
+}
+
 // clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
 func clusterArgs(name string, extra ...string) []string {
 	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".example.com",
@@ -206,6 +218,7 @@ func clusterProject(t *testing.T) string {
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
+	setRepo(t, root)
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}

@@ -158,3 +158,11 @@ setup() {
   [ "$status" -eq 1 ]
   [[ "$output" == *$'\n'"  FAIL  ssh-keygen works"* ]]
 }
+
+# `repo set` and `repo host-keys` fetch a Git host's keys with ssh-keyscan.
+@test "doctor admin checks for ssh-keyscan" {
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/bin/ssh-keyscan"
+  chmod +x "$BATS_TEST_TMPDIR/bin/ssh-keyscan"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-doctor" admin
+  [[ "$output" == *$'\n'"  OK    ssh-keyscan is installed"* ]]
+}

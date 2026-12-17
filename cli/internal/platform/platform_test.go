@@ -1,0 +1,207 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package platform
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+const (
+	sum    = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	commit = "0123456789abcdef0123456789abcdef01234567"
+	mirror = "oci://registry.test/autark8s/kubernetes"
+	ghcr   = "oci://ghcr.io/o/r/kubernetes"
+)
+
+func write(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lines(t *testing.T, path string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+// fixture is a project whose cluster p pins a release, with stubs of flux and cosign that record how they were run; cosign
+// accepts the subject ^good$ alone.
+type fixture struct {
+	root, cache, log string
+	github           update.GitHub
+	asked            []string
+}
+
+// newFixture pins tag of artifact, with a verify block for each subject; compare is what GitHub answers for a branch.
+func newFixture(t *testing.T, artifact, tag string, subjects []string, compare map[string]string) *fixture {
+	t.Helper()
+	f := &fixture{root: t.TempDir(), cache: t.TempDir(), log: t.TempDir()}
+	t.Setenv("XDG_CACHE_HOME", f.cache)
+	t.Setenv(FolderVar, "")
+	entry := fmt.Sprintf("kind: OCIRepository\nspec:\n  url: %s\n  ref:\n    tag: %s\n    digest: sha256:%s\n", artifact, tag, sum)
+	if len(subjects) > 0 {
+		entry += "  verify:\n    provider: cosign\n    matchOIDCIdentity:\n"
+	}
+	for _, s := range subjects {
+		entry += fmt.Sprintf("      - issuer: ^https://issuer$\n        subject: %s\n", s)
+	}
+	f.entry(t, "kind: ConfigMap\n---\n"+entry)
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "flux"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/pulls\n[ -z \"$STUB_RACE\" ] || { mkdir "+f.pulled()+"; echo other >"+f.pulled()+"/cluster; }\n"+
+		"while [ $# -gt 0 ]; do [ \"$1\" = --output ] && echo pulled >\"$2/cluster\"; shift; done\n", 0o755)
+	write(t, filepath.Join(bin, "cosign"), "#!/bin/sh\necho \"$*\" >>"+f.log+"/verifies\ncase \"$*\" in *'^good$'*) ;; *) echo no matching signature >&2; exit 1 ;; esac\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.asked = append(f.asked, r.URL.Path)
+		branch := strings.TrimPrefix(strings.Split(r.URL.Path, "...")[0], "/repos/o/r/compare/")
+		status, ok := compare[branch]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"status":%q,"merge_base_commit":{"sha":%q}}`, status, commit)
+	}))
+	t.Cleanup(server.Close)
+	f.github = update.GitHub{API: server.URL}
+	return f
+}
+
+func (f *fixture) entry(t *testing.T, text string) {
+	t.Helper()
+	write(t, filepath.Join(f.root, "kubernetes", "p", "p.autark8s.yaml"), text, 0o644)
+}
+
+func (f *fixture) pulled() string { return filepath.Join(f.cache, "autark8s", "kubernetes", sum) }
+
+func (f *fixture) dir() (string, error) {
+	return Dir(context.Background(), tool.For(f.root), f.github, "p")
+}
+
+// refused checks that the release was neither pulled nor kept, for a reason that holds want.
+func (f *fixture) refused(t *testing.T, want string) {
+	t.Helper()
+	if _, err := f.dir(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want an error with %q, got %v", want, err)
+	}
+	if pulls := lines(t, f.log+"/pulls"); pulls != nil {
+		t.Errorf("pulled %v", pulls)
+	}
+	if _, err := os.Stat(f.pulled()); !os.IsNotExist(err) {
+		t.Errorf("kept a release it refused: %v", err)
+	}
+}
+
+func TestDirVerifiesAndPullsThePinnedReleaseOnce(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", []string{"^bad$", "^good$"}, nil)
+	for range 2 {
+		dir, err := f.dir()
+		if err != nil || dir != f.pulled() || lines(t, dir+"/cluster")[0] != "pulled" {
+			t.Fatalf("%q, %v", dir, err)
+		}
+	}
+	want := "verify --certificate-oidc-issuer-regexp ^https://issuer$ --certificate-identity-regexp ^good$ registry.test/autark8s/kubernetes@sha256:" + sum
+	if got := lines(t, f.log+"/verifies"); len(got) != 2 || got[1] != want {
+		t.Errorf("cosign ran as %v", got)
+	}
+	if got := lines(t, f.log+"/pulls"); len(got) != 1 {
+		t.Errorf("pulled %v", got)
+	}
+	if left, _ := filepath.Glob(f.pulled() + ".*"); left != nil {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestDirKeepsWhatAnotherRunPulledFirst(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", nil, nil)
+	t.Setenv("STUB_RACE", "1")
+	dir, err := f.dir()
+	if err != nil || lines(t, dir+"/cluster")[0] != "other" {
+		t.Fatalf("%q, %v", dir, err)
+	}
+	if left, _ := filepath.Glob(f.pulled() + ".*"); left != nil {
+		t.Errorf("left %v", left)
+	}
+}
+
+func TestDirRefusesAReleaseItCannotVerify(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", []string{"^bad$"}, nil)
+	f.refused(t, "no matching signature")
+	f.entry(t, "kind: OCIRepository\nspec:\n  url: "+mirror+"\n  ref: { digest: \"sha256:"+sum+"\" }\n  verify: { provider: cosign, secretRef: { name: keys } }\n")
+	f.refused(t, "not keyless cosign")
+	f.entry(t, "kind: OCIRepository\nspec:\n  url: "+mirror+"\n  ref: { tag: v1.2.3 }\n")
+	f.refused(t, "kubernetes/p/p.autark8s.yaml pins no release by digest")
+}
+
+func TestDirBindsAGhcrReleaseToItsTagsCommit(t *testing.T) {
+	for name, compare := range map[string]map[string]string{
+		"on main":              {"main": "behind"},
+		"at main's tip":        {"main": "identical"},
+		"on its line's branch": {"main": "diverged", "release/v1.2": "behind"},
+	} {
+		f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, compare)
+		if _, err := f.dir(); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		want := " --certificate-github-workflow-repository o/r --certificate-github-workflow-ref refs/tags/v1.2.3 --certificate-github-workflow-sha " + commit + " ghcr.io/o/r/kubernetes@sha256:" + sum
+		if got := lines(t, f.log+"/verifies"); len(got) != 1 || !strings.HasSuffix(got[0], want) {
+			t.Errorf("%s: cosign ran as %v", name, got)
+		}
+	}
+}
+
+func TestDirRefusesAGhcrReleaseOffTheReleaseBranches(t *testing.T) {
+	for _, compare := range []map[string]string{{"main": "diverged", "release/v1.2": "ahead"}, {}} {
+		f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, compare)
+		f.refused(t, "is not verified")
+		if got := lines(t, f.log+"/verifies"); got != nil {
+			t.Errorf("cosign ran as %v", got)
+		}
+	}
+	for _, tag := range []string{"main", "v1", "v1.2.3/../x", "v1.2.3-evil"} {
+		f := newFixture(t, ghcr, tag, []string{"^good$"}, map[string]string{"main": "behind"})
+		f.refused(t, "is not a release")
+		if f.asked != nil {
+			t.Errorf("%s: asked GitHub %v", tag, f.asked)
+		}
+	}
+}
+
+func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
+	f := newFixture(t, mirror, "v1.2.3", nil, nil)
+	folder := t.TempDir()
+	t.Setenv(FolderVar, folder)
+	f.refused(t, "has no cluster/")
+	write(t, filepath.Join(folder, "cluster", "kustomization.yaml"), "platform\n", 0o644)
+	tree := t.TempDir()
+	if err := Compose(context.Background(), tool.For(f.root), f.github, "p", tree); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"p/p.autark8s.yaml", "autark8s/cluster/kustomization.yaml"} {
+		if _, err := os.Stat(filepath.Join(tree, "kubernetes", rel)); err != nil {
+			t.Error(err)
+		}
+	}
+}

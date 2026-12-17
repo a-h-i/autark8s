@@ -23,6 +23,7 @@ import (
 type Env struct {
 	root, dir string
 	vars      []string
+	only      *[]string
 }
 
 // For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when mise answers.
@@ -61,6 +62,12 @@ func (e Env) With(key, value string) Env {
 	return e
 }
 
+// OnlyVars returns a copy of e whose tools see only vars, as KEY=value; a tool is still found on e's PATH.
+func (e Env) OnlyVars(vars []string) Env {
+	e.only = &vars
+	return e
+}
+
 // Get returns the value of key, or "" when it is unset.
 func (e Env) Get(key string) string {
 	for _, kv := range e.vars {
@@ -86,6 +93,9 @@ func (e Env) Path(name string) string {
 func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, e.Path(name), args...)
 	cmd.Dir, cmd.Env = e.dir, e.Vars()
+	if e.only != nil {
+		cmd.Env = append([]string{}, *e.only...)
+	}
 	cmd.Cancel = func() error {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return cmd.Process.Kill()
