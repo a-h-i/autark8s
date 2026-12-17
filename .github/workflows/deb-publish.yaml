@@ -16,6 +16,7 @@ env:
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/*
     images/debian-build-tools/**
+    images/ubuntu-build-tools/**
     images/alma-build-tools/run
     .github/workflows/deb-publish.yaml
 jobs:
