@@ -68,6 +68,7 @@ func live(t *testing.T, account *adiv1.Provider, zone string) {
 		}
 	})
 	t.Run("a signed delegation", func(t *testing.T) { delegation(t, account, zone) })
+	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, client.InProcess(Driver("live")), account, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: client.InProcess(Driver("live")), Provider: account, Zone: zone})
 	})

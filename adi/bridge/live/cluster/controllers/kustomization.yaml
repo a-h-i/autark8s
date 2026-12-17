@@ -1,0 +1,27 @@
+# What a cluster that writes to two DNS providers through the ADI bridge lists in its controllers, with the platform's
+# own policies. adi/bridge/live/run substitutes BIND_ADDRESS and the cluster's settings.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../kubernetes/configs/security
+  - ../../../../../kubernetes/controllers/gateway-api-crds
+  - ../../../../../kubernetes/controllers/prometheus-operator-crds
+  - ../../../../../kubernetes/controllers/cert-manager
+  - ../../../../../kubernetes/controllers/external-dns
+  - ../../../../../kubernetes/controllers/adi-bridge
+  - flux-policy.yaml
+components:
+  - ../../../../../kubernetes/controllers/external-dns/provider/adi
+configMapGenerator:
+  - name: adi-bridge
+    namespace: external-dns
+    files:
+      - bridge.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - path: adi-bridge-patch.yaml
+  - path: external-dns-patch.yaml
+    target:
+      kind: HelmRelease
+      name: external-dns

@@ -1,6 +1,6 @@
 # DNS drivers: plan
 
-A plan, not a description of the repo. Built so far: the schema, the Go SDK and the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, in [adi/](../../../adi/README.md).
+A plan, not a description of the repo. Built so far: the schema, the Go SDK, the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, and the bridge that runs them in a cluster, in [adi/](../../../adi/README.md).
 
 **Goal:** a cluster's DNS is stated, and `cluster sync` makes it. That covers its zone, the delegation to it, its API record, its app zones and the credential external-dns and cert-manager write with. An adopter's repo holds no DNS code.
 
@@ -164,10 +164,10 @@ Steps 1 to 3 finish before `cluster bootstrap`, which reaches the API by its nam
 
 ### In the cluster: the ADI bridge
 
-external-dns and cert-manager reach DNS through the same drivers `sync` uses. The platform ships a bridge image with the drivers in it:
+external-dns and cert-manager reach DNS through the same drivers `sync` uses, in the bridge's image. The bridge and its manifests are built ([adi/README.md](../../../adi/README.md#the-bridge)); publishing the image, and `sync` writing each cluster's part, are not:
 
 - **For external-dns,** the bridge is its webhook provider, as a sidecar on `localhost` in each external-dns pod: external-dns's records turn into `records-list` and `records-apply` calls. The webhook protocol has no authentication, so it is never exposed beyond the pod.
-  - **It must be run with `--txt-wildcard-replacement`,** which puts a word in place of the star in the name of a wildcard's ownership record: ADI refuses a star that is not a name's first label, and so does Azure DNS. The word is in lower case, since external-dns compares it with names it has put in lower case, and is not a label an app uses: the wildcard's ownership record would share its name with that host's. The chart has no value of its own for it, so it goes in `extraArgs`.
+  - **The names of its ownership records are fixed from the first install:** the prefix `_%{record_type}-owner.` and the wildcard word `_wildcard`. ADI refuses a star that is not a name's first label, and so does Azure DNS. An underscore is in no app's host name, so neither can take an app's name. A change of either leaves every record without an owner.
 - **For cert-manager,** the bridge is a small RFC 2136 server, one Deployment for the cluster. cert-manager's own `rfc2136` solver sends it the challenge's TXT record with a TSIG key named after the provider; the bridge writes it through that provider's driver, for any driver, and refuses a zone that isn't the provider's. The TSIG secret is generated per cluster and provider; cert-manager never sees a cloud credential.
 - **Each runs the provider's driver** with its settings and the cluster's writer secret for that provider. Neither tool, nor the CLI, reads the secret's shape: only the driver does.
 - **Not an operator:** no custom resources and no control loop of its own. external-dns and cert-manager stay the controllers; each call to the bridge becomes one or two driver runs.
@@ -179,14 +179,14 @@ So the generated config is the same for every driver:
 # what kubernetes/ci/controllers/generated/ sets, per provider the cluster writes to
 external-dns:
   provider: webhook # the ADI bridge, as a sidecar
-  bridge: { provider: main, secret: dns-main } # the driver, its settings, its writer secret
+  bridge: { provider: main, secret: dns-main } # its driver and settings are in the ConfigMap adi-bridge
   domainFilters: [ci.infra.example.com, dev.example.com]
   txtOwnerId: ci-main # instances and clusters never claim each other's records
 cert-manager:
   solver: { rfc2136: adi-bridge, tsigKeyName: main, zones: [ci.infra.example.com, dev.example.com] }
 ```
 
-- **external-dns runs once per provider** the cluster writes to; the cluster gets a second instance only when it adds a zone at a second provider.
+- **external-dns runs once per provider** the cluster writes to; the cluster gets a second instance only when it adds a zone at a second provider. The platform's base holds one instance today, and `sync` needs it split first.
 - **One ClusterIssuer** holds a solver per provider, each limited to its zones.
 - **A new driver works in the cluster** with no change to the CLI, the bridge or the tools' config.
 - **The user doesn't choose or patch** external-dns or cert-manager: stating a zone brings them in.

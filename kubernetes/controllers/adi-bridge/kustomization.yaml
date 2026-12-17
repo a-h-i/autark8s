@@ -1,0 +1,16 @@
+# The ADI bridge as an RFC 2136 server: cert-manager's DNS-01 solver writes through it to any DNS provider that has an
+# ADI driver. It runs in external-dns's namespace, where both read one writer Secret per provider, so a cluster lists
+# external-dns too, with its provider Component adi.
+# The cluster brings, in the namespace external-dns:
+# - the ConfigMap adi-bridge, whose key bridge.yaml names each provider, its driver, the driver's settings and its zones;
+# - a Secret dns-<provider> for each, with the credentials its driver takes, and a patch that mounts it at
+#   /etc/adi-bridge/writers/<provider>;
+# - the Secret adi-bridge-tsig, with a key for each provider: a random TSIG secret in base64. The same Secret is in the
+#   namespace cert-manager, for the solver.
+# The bridge reads bridge.yaml when it starts, and the Secrets on each use.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - policies

@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: adi/bridge/live/run [--keep]
+#
+# Runs external-dns and cert-manager against the ADI bridge, in a kind cluster of its own: the platform's manifests as
+# cluster/ beside this script lists them, applied by Flux's controllers, with Cilium in default deny. The bridge's two
+# providers are zones of a BIND server in a container, through the RFC 2136 driver, and the certificates come from
+# Pebble, a test ACME server, which checks them over DNS.
+#
+# - It builds images/adi-bridge and loads it into the cluster under the version the manifests name.
+# - The TSIG keys are made for the run. The cluster, the containers, their network and the keys go when it ends.
+# - --keep leaves them, and prints how to reach and remove them.
+# - Prints what the driver's calls took. Takes about ten minutes.
+#
+# Needs docker, and the tools of mise.toml.
+set -euo pipefail
+node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
+pebble_image=ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+repo=$(cd -- "$here/../../.." && pwd -P)
+keep=false
+case ${1-} in
+  '') ;;
+  --keep) keep=true ;;
+  *) sed -n '6p' "$0" >&2 && exit 2 ;;
+esac
+
+name=adi-bridge-live-$$
+work=$(mktemp -d)
+export KUBECONFIG=$work/kubeconfig KIND_EXPERIMENTAL_DOCKER_NETWORK=$name
+cleanup() {
+  local status=$?
+  if ((status)); then diagnose >&2 || true; fi
+  if $keep; then
+    echo "kept: export KUBECONFIG=$KUBECONFIG"
+    echo "remove: kind delete cluster --name $name; docker rm -f -v $name-bind $name-pebble; docker network rm $name; rm -r $work"
+    return
+  fi
+  kind delete cluster --name "$name" >/dev/null 2>&1 || true
+  docker rm -f -v "$name-bind" "$name-pebble" >/dev/null 2>&1 || true
+  docker network rm "$name" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+}
+diagnose() {
+  echo "== the run failed; the cluster's state:"
+  kubectl get pods,helmreleases,challenges,certificates -A
+  kubectl get events -A --field-selector type=Warning | tail -n 30
+  echo "== adi-bridge"
+  kubectl -n external-dns logs deployment/adi-bridge --tail=40
+  echo "== external-dns"
+  kubectl -n external-dns logs deployment/external-dns --all-containers --tail=40
+  echo "== cert-manager"
+  kubectl -n cert-manager logs deployment/cert-manager --tail=40
+  echo "== bind"
+  docker logs "$name-bind" 2>&1 | tail -n 20
+}
+trap cleanup EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+fail() {
+  echo "run: $*" >&2
+  exit 1
+}
+
+# eventually <seconds> <what> <command...>: until the command succeeds.
+eventually() {
+  local deadline=$((SECONDS + $1)) what=$2
+  shift 2
+  until "$@" >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || fail "not in time: $what"
+    sleep 2
+  done
+  echo "ok: $what"
+}
+
+# records <name> <type>: what BIND answers.
+records() { docker exec "$name-bind" dig @127.0.0.1 +short +norecurse "$1" "$2"; }
+has_record() { [[ $(records "$1" "$2") == *"$3"* ]]; }
+no_record() {
+  local answer
+  answer=$(records "$1" "$2") && [[ -z $answer ]]
+}
+zone_texts() { docker exec "$name-bind" dig @127.0.0.1 +noall +answer "$1" AXFR | awk '$4 == "TXT" { print $1 }' | sort; }
+restarts() { kubectl -n external-dns get pods -o json | jq '[.items[].status.containerStatuses[].restartCount] | add'; }
+
+# secret <namespace> <name> <key=file>...
+secret() {
+  local namespace=$1 secret=$2 files=()
+  shift 2
+  for file in "$@"; do files+=("--from-file=$file"); done
+  kubectl -n "$namespace" create secret generic "$secret" "${files[@]}"
+}
+
+# route <name> <host>: an HTTPRoute the test's Gateway has accepted, as a gateway controller reports it.
+route() {
+  kubectl apply -f - <<YAML
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: $1, namespace: web }
+spec:
+  parentRefs: [{ name: web }]
+  hostnames: ["$2"]
+YAML
+  kubectl -n web patch httproute "$1" --subresource=status --type=merge -p '{"status": {"parents": [{
+    "parentRef": {"name": "web"}, "controllerName": "adi.test/none",
+    "conditions": [{"type": "Accepted", "status": "True", "reason": "Accepted", "message": "", "observedGeneration": 1, "lastTransitionTime": "2026-01-01T00:00:00Z"}]}]}}'
+}
+
+# certificate <name> <issuer kind> <issuer> <host>...
+certificate() {
+  local certificate=$1 kind=$2 issuer=$3 namespace=${namespace:-web}
+  shift 3
+  kubectl apply -f - <<YAML
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: $certificate, namespace: $namespace }
+spec:
+  secretName: $certificate
+  issuerRef: { kind: $kind, name: $issuer }
+  dnsNames: [$(printf '"%s",' "$@")]
+YAML
+}
+issued() { kubectl -n web wait certificate "$1" --for=condition=Ready --timeout=1s; }
+challenge_says() { [[ $(kubectl -n "$1" get challenges -o jsonpath='{.items[*].status.reason}') == *"$2"* ]]; }
+
+# costs <workload>: what each kind of driver call took in its bridge, in milliseconds.
+costs() {
+  kubectl -n external-dns logs "$@" --tail=-1 | sed -nE 's/.*driver call .*operation=([a-z-]+).* ms=([0-9]+).*/\1 \2/p' | sort -k1,1 -k2,2n \
+    | awk '{ n[$1]++; v[$1, n[$1]] = $2 } END { for (o in n) printf "%-14s %4d calls  median %d ms  slowest %d ms\n", o, n[o], v[o, int((n[o] + 1) / 2)], v[o, n[o]] }'
+}
+
+step "BIND and Pebble"
+docker network create "$name" >/dev/null
+# BIND's zones name its own address, so its files come once the container has one.
+docker run -d --name "$name-bind" --network "$name" --entrypoint sh "$bind_image" \
+  -c 'until [ -f /live/ready ]; do sleep 0.2; done; exec /usr/sbin/named -g -c /live/named.conf' >/dev/null
+address_of() { docker inspect "$1" | jq -r --arg network "$name" '.[0].NetworkSettings.Networks[$network].IPAddress'; }
+BIND_ADDRESS=$(address_of "$name-bind")
+docker run -d --name "$name-pebble" --network "$name" -e PEBBLE_VA_NOSLEEP=1 "$pebble_image" -dnsserver "$BIND_ADDRESS:53" >/dev/null
+PEBBLE_ADDRESS=$(address_of "$name-pebble")
+export BIND_ADDRESS PEBBLE_ADDRESS CLUSTER_NAME=live DNS_DOMAIN=adi-main.test ACME_EMAIL=admin@adi-main.test
+
+mkdir "$work/live" "$work/writer" "$work/tsig"
+openssl rand -base64 64 | tr -d '\n' >"$work/writer/tsig_secret"
+for provider in main second; do openssl rand -base64 64 | tr -d '\n' >"$work/tsig/$provider"; done
+{
+  echo 'options { directory "/live"; listen-on { any; }; listen-on-v6 { none; }; recursion no; pid-file none; session-keyfile none; };'
+  echo 'controls { };'
+  echo "key \"driver\" { algorithm hmac-sha512; secret \"$(<"$work/writer/tsig_secret")\"; };"
+  for zone in adi-main.test adi-second.test; do
+    echo "zone \"$zone\" { type primary; file \"$zone\"; allow-transfer { key \"driver\"; 127.0.0.1; };"
+    echo "  update-policy { deny driver name refused.$zone ANY; grant driver zonesub ANY; }; };"
+    printf '%s\n' '$TTL 5' '@ SOA ns hostmaster 1 3600 600 86400 5' '@ NS ns' "ns A $BIND_ADDRESS" 'by-hand TXT "not external-dns'"'"'s"' >"$work/live/$zone"
+  done
+} >"$work/live/named.conf"
+touch "$work/live/ready"
+# BIND gives up root's right to read another user's files.
+tar -C "$work" --owner=0 --group=0 -c live | docker cp - "$name-bind:/"
+eventually 60 "BIND answers" has_record ns.adi-main.test A "$BIND_ADDRESS"
+
+step "The cluster"
+version=$(yq .spec.template.spec.containers[0].image "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")
+docker buildx build --load -q -t "$version" -f "$repo/images/adi-bridge/Dockerfile" "$repo"
+kind create cluster --name "$name" --image "$node_image" --config - <<'YAML'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+YAML
+kind load docker-image --name "$name" "$version"
+helm install cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
+  --version "$(yq .spec.chart.spec.version "$repo/kubernetes/controllers/cilium/helmrelease.yaml")" \
+  --set ipam.mode=kubernetes --set operator.replicas=1 --set policyEnforcementMode=always >/dev/null
+flux install --components=source-controller,helm-controller --network-policy=false --export | kubectl apply --server-side -f - >/dev/null
+for crd in ciliumnetworkpolicies ciliumclusterwidenetworkpolicies; do
+  eventually 300 "the CRD $crd" kubectl get crd "$crd.cilium.io"
+done
+# The test's zones resolve at BIND, as public ones do at their own servers.
+kubectl -n kube-system get configmap coredns -o json \
+  | jq --arg bind "$BIND_ADDRESS" '.data.Corefile += "test:53 {\n    forward . \($bind)\n}\n"' | kubectl apply -f - 2>/dev/null
+kubectl -n kube-system rollout restart deployment/coredns
+
+step "The platform's manifests"
+applied() { kustomize build "$here/cluster/$1" | flux envsubst --strict | kubectl apply --server-side --force-conflicts -f -; }
+for namespace in external-dns cert-manager web; do kubectl create namespace "$namespace"; done
+unset namespace
+printf driver >"$work/writer/tsig_key_name"
+for provider in main second; do
+  secret external-dns "dns-$provider" "tsig_key_name=$work/writer/tsig_key_name" "tsig_secret=$work/writer/tsig_secret"
+done
+for namespace in external-dns cert-manager; do
+  secret "$namespace" adi-bridge-tsig "main=$work/tsig/main" "second=$work/tsig/second"
+done
+unset namespace
+# The first time, objects can come before their CRDs.
+eventually 120 "the controllers are applied" applied controllers
+for release in prometheus-operator-crds/prometheus-operator-crds cert-manager/cert-manager external-dns/external-dns; do
+  eventually 600 "the release $release is ready" kubectl -n "${release%/*}" wait helmrelease "${release#*/}" --for=condition=Ready --timeout=5s
+done
+eventually 120 "the bridge is ready" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
+eventually 120 "the configs are applied" applied configs
+eventually 60 "the issuer has an account" kubectl wait clusterissuer letsencrypt-dns01 --for=condition=Ready --timeout=5s
+
+step "external-dns writes records and their ownership records"
+kubectl apply -f - <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: web, namespace: web }
+spec:
+  gatewayClassName: none
+  listeners: [{ name: http, port: 80, protocol: HTTP }]
+YAML
+kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.10"}]}}'
+route apex adi-main.test
+route host www.adi-main.test
+route wildcard '*.apps.adi-main.test'
+for host in adi-main.test www.adi-main.test any.apps.adi-main.test; do
+  eventually 90 "$host resolves" has_record "$host" A 192.0.2.10
+done
+want=$(printf '%s\n' _a-owner._wildcard.apps.adi-main.test. _a-owner.adi-main.test. _a-owner.www.adi-main.test. by-hand.adi-main.test. | sort)
+got=$(zone_texts adi-main.test)
+[[ $got == "$want" ]] || fail "the zone's TXT records are at
+$got
+not at
+$want"
+echo "ok: the ownership records have the names the manifests set"
+kubectl -n web patch gateway web --subresource=status --type=merge -p '{"status": {"addresses": [{"type": "IPAddress", "value": "192.0.2.20"}]}}'
+eventually 90 "an update of the wildcard" has_record any.apps.adi-main.test A 192.0.2.20
+eventually 90 "an update of the apex" has_record adi-main.test A 192.0.2.20
+kubectl -n web delete httproute wildcard host
+eventually 90 "the deleted wildcard is gone" no_record any.apps.adi-main.test A
+eventually 90 "the deleted wildcard's ownership record is gone" no_record _a-owner._wildcard.apps.adi-main.test TXT
+has_record by-hand.adi-main.test TXT "not external-dns" || fail "a record external-dns doesn't own is gone"
+
+step "A record the server refuses stops no other"
+route refused refused.adi-main.test
+route good good.adi-main.test
+eventually 90 "good.adi-main.test resolves" has_record good.adi-main.test A 192.0.2.20
+eventually 60 "the bridge's log names the refused one" \
+  bash -c 'kubectl -n external-dns logs deployment/external-dns -c webhook --tail=-1 | grep -q "record not written.*name=refused.adi-main.test"'
+no_record refused.adi-main.test A || fail "the refused record was written"
+kubectl -n web delete httproute refused
+
+step "cert-manager gets certificates through both providers"
+certificate main ClusterIssuer letsencrypt-dns01 adi-main.test '*.adi-main.test'
+certificate second ClusterIssuer letsencrypt-dns01 www.adi-second.test
+eventually 600 "the certificate for an apex and its wildcard" issued main
+eventually 300 "the certificate at the second provider, over TCP" issued second
+for zone in adi-main.test adi-second.test; do
+  eventually 60 "no challenge record is left in $zone" no_record "_acme-challenge.$zone" TXT
+done
+no_record _acme-challenge.www.adi-second.test TXT || fail "a challenge record is left"
+
+step "A zone that is not the key's provider's is refused"
+kubectl create namespace refused
+secret refused adi-bridge-tsig "second=$work/tsig/second"
+kubectl apply -f - <<YAML
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: { name: wrong, namespace: refused }
+spec:
+  acme:
+    server: https://$PEBBLE_ADDRESS:14000/dir
+    skipTLSVerify: true
+    privateKeySecretRef: { name: wrong-account }
+    solvers:
+      - dns01:
+          rfc2136:
+            nameserver: adi-bridge.external-dns.svc.cluster.local:53
+            tsigKeyName: second
+            tsigAlgorithm: HMACSHA512
+            tsigSecretSecretRef: { name: adi-bridge-tsig, key: second }
+YAML
+namespace=refused certificate wrong Issuer wrong wrong.adi-main.test
+eventually 120 "the challenge says REFUSED" challenge_says refused REFUSED
+no_record _acme-challenge.wrong.adi-main.test TXT || fail "the bridge wrote another provider's zone"
+kubectl delete namespace refused --wait=false
+eventually 120 "the namespace with the refused challenge goes" bash -c '! kubectl get namespace refused'
+
+step "Only cert-manager reaches the bridge"
+kubectl run stranger --namespace web --image="$bind_image" --restart=Never --command -- sh -c \
+  'dig +tcp +time=5 +tries=1 @adi-bridge.external-dns.svc.cluster.local adi-main.test SOA; echo "dig ended with $?"'
+eventually 120 "another pod's query has ended" bash -c 'kubectl -n web logs stranger | grep "dig ended"'
+kubectl -n web logs stranger
+[[ $(kubectl -n web logs stranger) == *"dig ended with 9"* ]] || fail "another pod reached the bridge"
+
+step "The DNS server stops answering for a minute"
+before=$(restarts)
+docker pause "$name-bind" >/dev/null
+route outage outage.adi-main.test
+certificate outage ClusterIssuer letsencrypt-dns01 outage.adi-second.test
+sleep 60
+docker unpause "$name-bind" >/dev/null
+eventually 180 "external-dns writes the record afterwards" has_record outage.adi-main.test A 192.0.2.20
+eventually 900 "cert-manager gets the certificate afterwards" issued outage
+[[ $(restarts) == "$before" ]] || fail "a pod of the namespace external-dns restarted"
+echo "ok: no pod restarted"
+
+step "What the driver's calls took, in milliseconds, the outage's included"
+echo "external-dns's sidecar:"
+costs deployment/external-dns -c webhook
+echo "the RFC 2136 server:"
+costs deployment/adi-bridge
+kubectl -n external-dns get pods
+echo "passed in $((SECONDS / 60)) minutes"

@@ -1,0 +1,10 @@
+# external-dns on any DNS provider that has an ADI driver, through the ADI bridge as a sidecar. It reads the ConfigMap
+# adi-bridge, as controllers/adi-bridge does, and serves one of its providers.
+# The cluster's patch on this HelmRelease adds:
+# - the argument --provider=<provider> for the sidecar;
+# - the Secret dns-<provider>, mounted in the sidecar at /etc/adi-bridge/writers/<provider>;
+# - domainFilters, the provider's zones, and txtOwnerId, <cluster>-<provider>.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: helmrelease-patch.yaml

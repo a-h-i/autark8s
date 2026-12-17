@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: adi-bridge
+  namespace: external-dns
+spec:
+  selector:
+    app.kubernetes.io/name: adi-bridge
+    app.kubernetes.io/instance: adi-bridge
+  ports:
+    - name: dns-udp
+      port: 53
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: dns-tcp
+      protocol: TCP

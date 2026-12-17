@@ -5,6 +5,7 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 - **The schema,** [proto/autark8s/adi/v1/adi.proto](proto/autark8s/adi/v1/adi.proto), is the reference: the operations, the form of records, the errors, the time limits and both transports.
 - **The SDK,** `sdk/`, carries a driver written in Go over both transports.
 - **The drivers,** `drivers/<driver>/`, are a Go module each, so a driver outside this repo takes the SDK without any cloud's SDK.
+- **The bridge,** `bridge/`, runs the drivers in a cluster, for external-dns and cert-manager.
 
 ## Call a driver
 
@@ -129,6 +130,51 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 - **Revoke a zone's grants before you delete the zone.** Without the zone the driver can't name its policies, and they go on taking room.
 - **Route 53's limits are per account:** [10 requests and 100 changed records a second](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/throttling-api-requests.html), with room for bursts. Over one, the driver tries again while the operation's time limit allows it, and fails with unavailable otherwise.
 
+## The bridge
+
+`adi-bridge` lets external-dns and cert-manager write DNS through any ADI driver. Its image, `images/adi-bridge`, holds it and the drivers of this repo. It is not published yet.
+
+| Command                             | Serves                                                                                                   | Runs                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `adi-bridge webhook --provider <p>` | external-dns's webhook provider, for one provider, on `127.0.0.1:8888`: the protocol has no login        | as a sidecar of external-dns, `kubernetes/controllers/external-dns/provider/adi` |
+| `adi-bridge rfc2136`                | RFC 2136 updates from cert-manager's own `rfc2136` solver, for every provider, on port 5353, UDP and TCP | as one Deployment, `kubernetes/controllers/adi-bridge`                           |
+
+Both answer `/healthz` on port 8080. With `--debug` they log what each driver call took.
+
+**Its files** are in `/etc/adi-bridge`, or the folder `--config` names:
+
+```yaml
+# bridge.yaml, read when the bridge starts
+providers:
+  main: # the provider's name, and its TSIG key's
+    driver: azure # runs autark8s-dns-azure
+    settings: # passed to the driver as they are
+      subscription_id: 00000000-0000-0000-0000-000000000000
+      resource_group: infra-dns
+    zones: [ci.infra.example.com, dev.example.com] # it writes in no other
+```
+
+- `writers/<provider>/<key>`: a file for each credential of the driver, so a mounted Secret whose keys are the driver's. Read on each call.
+- `tsig/<provider>`: the TSIG secret, in base64, that cert-manager signs that provider's updates with. Read on each update.
+
+**The drivers:**
+
+- **A driver that offers gRPC keeps running,** one process for all its providers, and is started again when it exits. Another runs once for each call.
+- **The bridge logs every record it writes and every failure with its reason.** Neither external-dns nor cert-manager shows the reason.
+
+**For external-dns:**
+
+- **A record and its ownership record go together.** A batch that fails for what may be one record's fault is sent again in halves, so a record the provider refuses stops no other. A provider that can't be reached is not asked again until the next sync.
+- **Every failure is a 500,** which external-dns tries again at its next sync. It exits on any other failure, a late answer included: its webhook timeout is 90 seconds, and the bridge answers within 75.
+- **ADI has no routing policies and no provider-specific properties:** a record with a set identifier is left out, with an error in the log, and the properties are ignored.
+
+**For cert-manager:**
+
+- **It takes only single TXT records,** added or removed, signed with HMAC-SHA-256, 384 or 512 by the key named after the provider. An update for a zone that isn't that provider's gets REFUSED. A removal there succeeds and does nothing, since a refusal would keep the challenge, and its namespace, from being deleted.
+- **It answers within 1.5 seconds,** as cert-manager waits 2. A driver that takes longer goes on, the answer is SERVFAIL, and cert-manager's next try gets the result.
+- **Updates that come during a run go together in the next one,** so a slow driver gets no queue.
+- **It runs as one replica:** another would not know of the first one's runs.
+
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
@@ -162,4 +208,6 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 
 - **The RFC 2136 driver's live test** runs the conformance test on BIND, on a plain zone and a signed one, and fails where BIND refuses a request in another way than the fake does. `adi/drivers/rfc2136/live-bind` starts BIND in a container, makes the zones and the keys for the run, and removes all of it. The [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) workflow runs it when the schema, the SDK or this driver changes.
 
-- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.
+- **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone and a DNS server that stops answering, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
+
+- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`. The bridge's image takes it by itself.

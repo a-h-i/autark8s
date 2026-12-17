@@ -1,0 +1,170 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package bridge
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"time"
+
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/adi/sdk"
+)
+
+// transportTime is what a driver call may take beyond its operation's limit.
+const transportTime = 5 * time.Second
+
+// provider writes a provider's zones through its driver.
+type provider struct {
+	name    string
+	zones   []string
+	account func() (*adiv1.Provider, error)
+	client  func(ctx context.Context) (adiv1.DriverClient, error)
+}
+
+// Open finds the driver of every provider in configs. ctx ends the drivers that keep running, whose sockets go in the
+// folder sockets.
+func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
+	drivers := map[string]*driver{}
+	providers := map[string]*provider{}
+	for name, config := range configs {
+		d := drivers[config.Driver]
+		if d == nil {
+			var err error
+			if d, err = findDriver(ctx, config.Driver, sockets); err != nil {
+				return nil, err
+			}
+			drivers[config.Driver] = d
+		}
+		p := &provider{name: name, zones: config.Zones, client: d.client}
+		p.account = func() (*adiv1.Provider, error) { return files.account(name, config.settings) }
+		if _, err := p.account(); err != nil {
+			return nil, err
+		}
+		providers[name] = p
+	}
+	return providers, nil
+}
+
+// zoneOf is the longest of the provider's zones that holds a name, or empty.
+func (p *provider) zoneOf(name string) string {
+	longest := ""
+	for _, zone := range p.zones {
+		if inZone(name, zone) && len(zone) > len(longest) {
+			longest = zone
+		}
+	}
+	return longest
+}
+
+func (p *provider) list(ctx context.Context, zone string) ([]*adiv1.RecordSet, error) {
+	var sets []*adiv1.RecordSet
+	err := p.call(ctx, "records-list", zone, 0, func(ctx context.Context, driver adiv1.DriverClient, account *adiv1.Provider) error {
+		response, err := driver.RecordsList(ctx, &adiv1.RecordsListRequest{Provider: account, Zone: zone})
+		sets = response.GetRecords()
+		return err
+	})
+	return sets, err
+}
+
+// call runs one operation of the driver and logs it.
+func (p *provider) call(ctx context.Context, operation, zone string, changes int, run func(context.Context, adiv1.DriverClient, *adiv1.Provider) error) error {
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, sdk.TimeLimit(operation)+transportTime)
+	defer cancel()
+	err := func() error {
+		account, err := p.account()
+		if err != nil {
+			return err
+		}
+		driver, err := p.client(ctx)
+		if err != nil {
+			return err
+		}
+		return run(ctx, driver, account)
+	}()
+	log := slog.With("provider", p.name, "operation", operation, "zone", zone, "changes", changes, "ms", time.Since(started).Milliseconds())
+	if err != nil {
+		log.Error("driver call failed", "error", err)
+		return err
+	}
+	log.Debug("driver call")
+	return nil
+}
+
+// group is the changes that only make sense together, such as a record and its ownership record.
+type group []*adiv1.Change
+
+// apply makes the groups' changes in one zone, and gives each group's error. A group the provider refuses does not stop
+// the others.
+func (p *provider) apply(ctx context.Context, zone string, groups []group) []error {
+	a := applying{p: p, zone: zone, errs: make([]error, len(groups))}
+	for start := 0; start < len(groups); {
+		end, changes := start, 0
+		for end < len(groups) && (end == start || changes+len(groups[end]) <= sdk.MaxChanges) {
+			changes += len(groups[end])
+			end++
+		}
+		a.batch(ctx, groups, start, end)
+		start = end
+	}
+	return a.errs
+}
+
+type applying struct {
+	p    *provider
+	zone string
+	errs []error
+	// stopped is a failure every further call would meet too.
+	stopped error
+}
+
+// batch applies groups[start:end], and in halves when the batch fails for what may be one group's fault.
+func (a *applying) batch(ctx context.Context, groups []group, start, end int) {
+	err := a.stopped
+	if err == nil {
+		var changes []*adiv1.Change
+		for _, g := range groups[start:end] {
+			changes = append(changes, g...)
+		}
+		err = a.p.call(ctx, "records-apply", a.zone, len(changes), func(ctx context.Context, driver adiv1.DriverClient, account *adiv1.Provider) error {
+			_, err := driver.RecordsApply(ctx, &adiv1.RecordsApplyRequest{Provider: account, Zone: a.zone, Changes: changes})
+			return err
+		})
+		if err == nil {
+			for _, change := range changes {
+				logChange(a.p.name, a.zone, change)
+			}
+			return
+		}
+	}
+	switch sdk.AsError(err).Code {
+	case sdk.Unavailable, sdk.Unauthenticated, sdk.NotFound:
+		a.stopped = err
+	default:
+		if end-start > 1 {
+			middle := (start + end) / 2
+			a.batch(ctx, groups, start, middle)
+			a.batch(ctx, groups, middle, end)
+			return
+		}
+	}
+	for i := start; i < end; i++ {
+		a.errs[i] = err
+	}
+}
+
+func logChange(provider, zone string, change *adiv1.Change) {
+	action, set := "create", change.GetCreate()
+	switch {
+	case change.GetUpdate() != nil:
+		action, set = "update", change.GetUpdate().GetTo()
+	case change.GetDelete() != nil:
+		action, set = "delete", change.GetDelete()
+	}
+	slog.Info("record written", "provider", provider, "zone", zone, "action", action,
+		"name", set.GetName(), "type", set.GetType(), "ttl", set.GetTtl(), "values", strings.Join(set.GetValues(), " | "))
+}
