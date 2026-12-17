@@ -2205,3 +2205,139 @@ diagrams_tree() {
   last=$(sed -n '5,/^[^#]/p' "$repo/autark8s-tools/bin/autark8s-check" | grep '^#' | tail -1 | sed 's/^# \{0,1\}//')
   [ "${lines[${#lines[@]} - 1]}" = "$last" ]
 }
+
+# note_file <name> <component> <kind> <title> [<action> [<body>]]: a note file in the fixture's unreleased folder.
+note_file() {
+  mkdir -p "$fx/docs/releases/unreleased"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  {
+    printf 'component: %s\nkind: %s\ncustom:\n  Title: |-\n    %s\n' "$2" "$3" "$4"
+    [[ -z ${5:-} ]] || printf '  Action: |-\n    %s\n' "$5"
+    [[ -z ${6:-} ]] || {
+      printf 'body: |-\n'
+      sed 's/^/  /' <<<"$6"
+    }
+  } >"$fx/docs/releases/unreleased/$1.yaml"
+}
+
+@test "release-notes passes for notes with a listed component and kind, a title, and an action on a Breaking one" {
+  note_file ok Breaking cli "A title." "do this" "A sentence."
+  note_file fix Fixed adi "Another title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes passes for a tree with no changie configuration" {
+  echo x >"$fx/a.txt"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a note whose component is not a heading" {
+  note_file ok Fixed cli "Fine."
+  note_file odd Security cli "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output != *"ok.yaml"* ]]
+}
+
+@test "release-notes names a note whose kind is not an area an adopter runs" {
+  note_file odd Fixed ci "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: kind "ci" is not one of'* ]]
+}
+
+@test "release-notes names a note with no title" {
+  note_file odd Fixed cli ""
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is missing"* ]]
+}
+
+@test "release-notes names a Breaking note with no action" {
+  note_file odd Breaking host "A title." "" "A sentence."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+@test "release-notes names a note whose body opens with a table" {
+  note_file odd Changed cluster "A title." "" "$(printf '| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the body opens with a table"* ]]
+}
+
+@test "release-notes accepts a table after a sentence" {
+  note_file ok Changed cluster "A title." "" "$(printf 'Names:\n\n| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+# raw_note <path under the fixture> <yaml>: a note file with exactly this text.
+raw_note() {
+  mkdir -p "$(dirname "$fx/$1")"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  printf '%s\n' "$2" >"$fx/$1"
+}
+
+@test "release-notes names a file in unreleased that is not a .yaml note" {
+  raw_note docs/releases/unreleased/odd.yml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yml: only note files, *.yaml, belong"* ]]
+}
+
+@test "release-notes names a title written as a block with a line break" {
+  raw_note docs/releases/unreleased/odd.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: |\n    One line.'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is more than one line"* ]]
+}
+
+@test "release-notes names a body that opens with a code fence, a heading, a list or a quote" {
+  for opener in '```sh' '## Heading' '- item' '* item' '1. item' '> quote'; do
+    raw_note docs/releases/unreleased/odd.yaml "$(printf 'component: Fixed\nkind: cli\nbody: |-\n  %s\ncustom:\n  Title: x' "$opener")"
+    run autark8s_check --root "$fx" --only release-notes
+    [ "$status" -eq 1 ] || {
+      echo "passed: $opener"; return 1
+    }
+    [[ $output == *"the body opens with a table, code fence, heading, list or quote"* ]]
+  done
+}
+
+@test "release-notes names an Action on a note that is not Breaking" {
+  note_file odd Changed cli "A title." "do this"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking note has custom.Action"* ]]
+}
+
+@test "release-notes names a key outside the known set, at the top and under custom" {
+  raw_note docs/releases/unreleased/top.yaml $'component: Fixed\nkind: cli\ntitle: x\ncustom:\n  Title: x'
+  raw_note docs/releases/unreleased/inner.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x\n  Extra: y'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/top.yaml: the key title is not allowed"* ]]
+  [[ $output == *"docs/releases/unreleased/inner.yaml: the key custom.Extra is not allowed"* ]]
+}
+
+@test "release-notes allows the kind general under Notes only" {
+  note_file thanks Notes general "Thanks to a sponsor."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  note_file odd Fixed general "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the kind general is only for a Notes note"* ]]
+}
+
+@test "release-notes checks the note files of a version's folder too" {
+  raw_note docs/releases/v0.2.0/odd.yaml $'component: Breaking\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
