@@ -1414,9 +1414,15 @@ check "the server's key clones $b's app again" clones server-key "$b" "$gb" app 
 say "two servers in $b, from the image"
 s1_address=203.0.113.10 s2_address=203.0.113.11 s3_address=198.51.100.10
 s1_mac=02:a8:00:00:01:01 s2_mac=02:a8:00:00:01:02 s3_mac=02:a8:00:00:01:03
-s1_drives=("type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0001" "type=ssd,capacity_gib=4,model=ENGINE LIVE SSD,serial=ELS0001")
+# Debian 13's QEMU (10.0) cannot set an NVMe drive's model.
+nvme_model='ENGINE LIVE NVME' nvme_option=',model=ENGINE LIVE NVME'
+if [[ $(qemu-system-x86_64 -device nvme,help) != *$'\n  model='* ]]; then
+  nvme_model='QEMU NVMe Ctrl' nvme_option=''
+  findings+=("this workstation's QEMU cannot set an NVMe drive's model: the run's NVMe drives have QEMU's own")
+fi
+s1_drives=("type=nvme,capacity_gib=8$nvme_option,serial=ELN0001" "type=ssd,capacity_gib=4,model=ENGINE LIVE SSD,serial=ELS0001")
 s2_drives=("type=ssd,capacity_gib=8,model=ENGINE LIVE SSD,serial=ELS0002" "type=hdd,capacity_gib=16,model=ENGINE LIVE HDD,serial=ELH0002")
-s1_shows=(engine-live-s1 1024 1 "$s1_mac" "nvme|false|ENGINE LIVE NVME|ELN0001|8" "sata|false|ENGINE LIVE SSD|ELS0001|4")
+s1_shows=(engine-live-s1 1024 1 "$s1_mac" "nvme|false|$nvme_model|ELN0001|8" "sata|false|ENGINE LIVE SSD|ELS0001|4")
 check "create server engine-live-s1 in $b" create_server "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
 check "create server engine-live-s2 in $b" create_server "$b" engine-live-s2 "$s2_address" "$s2_mac" 1536 2 "${s2_drives[@]}"
 s1=$(server_id engine-live-s1) s2=$(server_id engine-live-s2)
@@ -1428,7 +1434,7 @@ check "s2 answers SSH on $s2_address" wait_ssh "$s2_address"
 gate "booting the servers"
 findings+=("uplink names: s1, an NVMe drive and an SSD, $(uplink "$s1_address" "$s1_mac"); s2, an SSD and an HDD, $(uplink "$s2_address" "$s2_mac")")
 check "s1 shows what was asked for" shows "$s1_address" "${s1_shows[@]}"
-check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e /dev/disk/by-id/nvme-ENGINE_LIVE_NVME_ELN0001
+check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e "/dev/disk/by-id/nvme-${nvme_model// /_}_ELN0001"
 check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$s2_mac" \
   "sata|false|ENGINE LIVE SSD|ELS0002|8" "sata|true|ENGINE LIVE HDD|ELH0002|16"
 check "s2 names its HDD by its model and serial" on "$s2_address" test -e /dev/disk/by-id/ata-ENGINE_LIVE_HDD_ELH0002
@@ -1621,7 +1627,7 @@ key_a=$(key_file "$a")
 check "$a has a new key" test "$(<"$key_a")" != "$old_key"
 check "an update signed with $a's new key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
 check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
-  "type=nvme,capacity_gib=8,model=ENGINE LIVE NVME,serial=ELN0003"
+  "type=nvme,capacity_gib=8$nvme_option,serial=ELN0003"
 s3=$(server_id engine-live-s3)
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
 check "s3 resolves web.$za, its own namespace's" server_resolves "$s3_address" "web.$za" 198.51.100.10
