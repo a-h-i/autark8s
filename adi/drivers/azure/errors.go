@@ -75,19 +75,25 @@ func isTemporary(status int) bool {
 	return status == http.StatusTooManyRequests || status == http.StatusRequestTimeout || status >= http.StatusInternalServerError
 }
 
-// reason is Azure's own code and message.
+// reason is Azure's own code and message, and how long it asks to wait.
 func reason(response *azcore.ResponseError) string {
 	var body struct {
 		Error struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
+	said := fmt.Sprintf("%s (HTTP %d)", response.ErrorCode, response.StatusCode)
 	if response.RawResponse != nil {
-		if text, err := runtime.Payload(response.RawResponse); err == nil && json.Unmarshal(text, &body) == nil && body.Error.Message != "" {
-			return response.ErrorCode + ": " + body.Error.Message
+		if text, err := runtime.Payload(response.RawResponse); err == nil && json.Unmarshal(text, &body) == nil {
+			if body.Error.Message != "" {
+				said = response.ErrorCode + ": " + body.Error.Message
+			}
 		}
 	}
-	return fmt.Sprintf("%s (HTTP %d)", response.ErrorCode, response.StatusCode)
+	if wait := retryAfter(response.RawResponse); wait > 0 {
+		said += fmt.Sprintf(" (Azure asks to wait %s)", wait)
+	}
+	return said
 }
 
 func isNotFound(err error) bool {

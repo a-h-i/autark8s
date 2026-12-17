@@ -11,6 +11,8 @@ package azure
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -30,13 +32,40 @@ type settings struct {
 // Driver is the Azure DNS driver at a version.
 func Driver(version string) sdk.Driver { return driver(version, nil) }
 
-// retries end well inside an operation's time limit. A Retry-After over MaxRetryDelay is not waited for: the call fails
-// with the throttling itself.
-var retries = policy.RetryOptions{MaxRetries: 2, RetryDelay: 500 * time.Millisecond, MaxRetryDelay: 2 * time.Second}
+var retries = policy.RetryOptions{MaxRetries: 2, RetryDelay: 500 * time.Millisecond, MaxRetryDelay: time.Minute}
+
+// lastCall is how long before an operation's time limit the last retry may start.
+const lastCall = 2 * time.Second
+
+// patience waits as long as Azure asks, unless the operation's time limit comes first: the call then fails at once, with
+// the throttling itself.
+type patience struct{}
+
+func (patience) Do(request *policy.Request) (*http.Response, error) {
+	ctx := request.Raw().Context()
+	options := retries
+	options.ShouldRetry = func(response *http.Response, err error) bool {
+		if err == nil && !isTemporary(response.StatusCode) {
+			return false
+		}
+		limit, limited := ctx.Deadline()
+		return !limited || time.Until(limit) > retryAfter(response)+lastCall
+	}
+	return request.WithContext(policy.WithRetryOptions(ctx, options)).Next()
+}
+
+// retryAfter is how long a response asks to wait, or 0.
+func retryAfter(response *http.Response) time.Duration {
+	if response == nil {
+		return 0
+	}
+	seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+	return time.Duration(seconds) * time.Second
+}
 
 // driver reaches Azure and Microsoft Entra ID through transport, or through the Azure SDK's own when it is nil.
 func driver(version string, transport policy.Transporter) sdk.Driver {
-	options := policy.ClientOptions{Retry: retries, Transport: transport}
+	options := policy.ClientOptions{Retry: retries, Transport: transport, PerCallPolicies: []policy.Policy{patience{}}}
 	return sdk.Driver{
 		Name:    "azure",
 		Version: version,

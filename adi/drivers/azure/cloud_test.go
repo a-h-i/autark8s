@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -342,6 +343,29 @@ func (t transport) Do(request *http.Request) (*http.Response, error) {
 		return t.roles.Do(request)
 	}
 	return t.dns.Do(request)
+}
+
+// busy lets a number of lists through each minute, as Azure does for each zone, and refuses the rest until the next.
+type busy struct {
+	policy.Transporter
+	lists, seen int
+	since       time.Time
+}
+
+func (b *busy) Do(request *http.Request) (*http.Response, error) {
+	if api, _ := request.Context().Value(runtime.CtxAPINameKey{}).(string); api != "RecordSetsClient.NewListAllByDNSZonePager" {
+		return b.Transporter.Do(request)
+	}
+	if time.Since(b.since) >= time.Minute {
+		b.since, b.seen = time.Now(), 0
+	}
+	if b.seen++; b.seen <= b.lists {
+		return b.Transporter.Do(request)
+	}
+	response := reply(http.StatusTooManyRequests, `{"code": "Throttled", "message": "Too many requests."}`)
+	response.Header.Set("Retry-After", strconv.Itoa(int(math.Ceil(time.Until(b.since.Add(time.Minute)).Seconds()))))
+	response.Request = request
+	return response, nil
 }
 
 // driver is the Azure driver on this cloud.

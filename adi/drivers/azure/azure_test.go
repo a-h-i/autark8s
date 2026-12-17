@@ -353,22 +353,36 @@ func TestAzuresMessageReachesTheCaller(t *testing.T) {
 	wantError(t, err, sdk.PermissionDenied, false, "listing the records of example.com: AuthorizationFailed: The client does not have authorization.")
 }
 
-// Azure's throttling reaches the caller as itself, long before the operation's time limit.
+func TestAListWaitsForAzuresLimitToPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := driver("test", &busy{Transporter: newCloud(zone).transport(), lists: 3})
+		for range 10 {
+			time.Sleep(10 * time.Second)
+			if err := list(t, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+// Azure's throttling reaches the caller as itself, when waiting as Azure asks would pass the operation's time limit.
 func TestThrottling(t *testing.T) {
 	for name, tc := range map[string]struct {
 		header http.Header
 		calls  int
 		within time.Duration
+		hint   string
 	}{
-		"with a long Retry-After":  {http.Header{"Retry-After": {"30"}}, 1, 0},
-		"with a short Retry-After": {http.Header{"Retry-After": {"1"}}, 3, 2 * time.Second},
-		"with none":                {nil, 3, 4 * time.Second},
+		"with a Retry-After over the limit": {http.Header{"Retry-After": {"60"}}, 1, 0, " (Azure asks to wait 1m0s)"},
+		"with one that fits once":           {http.Header{"Retry-After": {"30"}}, 2, 30 * time.Second, " (Azure asks to wait 30s)"},
+		"with a short Retry-After":          {http.Header{"Retry-After": {"1"}}, 3, 2 * time.Second, " (Azure asks to wait 1s)"},
+		"with none":                         {nil, 3, 4 * time.Second, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				calls, start := 0, time.Now()
 				answer := always{http.StatusTooManyRequests, tc.header, `{"error": {"code": "TooManyRequests", "message": "Slow down."}}`, &calls}
-				wantError(t, list(t, driver("test", transport{login: entra{}, dns: answer})), sdk.Unavailable, true, "TooManyRequests: Slow down.")
+				wantError(t, list(t, driver("test", transport{login: entra{}, dns: answer})), sdk.Unavailable, true, "TooManyRequests: Slow down."+tc.hint)
 				if took := time.Since(start); calls != tc.calls || took > tc.within {
 					t.Errorf("%d calls in %s, want %d within %s", calls, took, tc.calls, tc.within)
 				}
