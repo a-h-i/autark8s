@@ -46,6 +46,7 @@ func Run(t *testing.T, setup Setup) {
 	t.Run("version", s.version)
 	t.Run("records", func(t *testing.T) {
 		t.Run("every type keeps its values", s.recordTypes)
+		t.Run("a star inside a name is kept or refused", s.innerStar)
 		t.Run("a set's life", s.recordLife)
 		t.Run("a change that expects something else conflicts", s.recordConflicts)
 		t.Run("a batch leaves other sets alone", s.recordsUntouched)
@@ -173,21 +174,20 @@ func (s suite) recordTypes(t *testing.T) {
 	wildcard := s.set("", "A", 300, "192.0.2.9")
 	wildcard.Name = "*." + wildcard.Name
 	for name, set := range map[string]*adiv1.RecordSet{
-		"A":             s.set("-a", "A", 60, "192.0.2.1", "192.0.2.2"),
-		"AAAA":          s.set("-aaaa", "AAAA", 300, "2001:db8::1"),
-		"CAA":           s.set("-caa", "CAA", 300, `0 issue "ca.example.com"`, `128 issuewild ";"`),
-		"CNAME":         s.set("-cname", "CNAME", 300, "target.example.com"),
-		"MX":            s.set("-mx", "MX", 300, "10 mail.example.com"),
-		"NS":            s.set("-ns", "NS", 300, "ns1.example.com", "ns2.example.com"),
-		"PTR":           s.set("-ptr", "PTR", 300, "host.example.com"),
-		"SRV":           s.set("-srv", "SRV", 300, "1 2 443 host.example.com"),
-		"TXT":           s.set("-txt", "TXT", 300, `heritage=x,y="z" \ ;`, "second"),
-		"a long TXT":    s.set("-long", "TXT", 300, strings.Repeat("0123456789", 60)),
-		"the apex":      apex,
-		"a wildcard":    wildcard,
-		"a service":     {Name: "_acme-challenge.adi-conformance." + s.Zone, Type: "TXT", Ttl: 60, Values: []string{"token"}},
-		"an inner star": {Name: "a-owner.*.adi-conformance." + s.Zone, Type: "TXT", Ttl: 60, Values: []string{"owner"}},
-		"a given form":  s.set("-form", "CNAME", 300, "target.example.com"),
+		"A":            s.set("-a", "A", 60, "192.0.2.1", "192.0.2.2"),
+		"AAAA":         s.set("-aaaa", "AAAA", 300, "2001:db8::1"),
+		"CAA":          s.set("-caa", "CAA", 300, `0 issue "ca.example.com"`, `128 issuewild ";"`),
+		"CNAME":        s.set("-cname", "CNAME", 300, "target.example.com"),
+		"MX":           s.set("-mx", "MX", 300, "10 mail.example.com"),
+		"NS":           s.set("-ns", "NS", 300, "ns1.example.com", "ns2.example.com"),
+		"PTR":          s.set("-ptr", "PTR", 300, "host.example.com"),
+		"SRV":          s.set("-srv", "SRV", 300, "1 2 443 host.example.com"),
+		"TXT":          s.set("-txt", "TXT", 300, `heritage=x,y="z" \ ;`, "second"),
+		"a long TXT":   s.set("-long", "TXT", 300, strings.Repeat("0123456789", 60)),
+		"the apex":     apex,
+		"a wildcard":   wildcard,
+		"a service":    {Name: "_acme-challenge.adi-conformance." + s.Zone, Type: "TXT", Ttl: 60, Values: []string{"token"}},
+		"a given form": s.set("-form", "CNAME", 300, "target.example.com"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			given := proto.CloneOf(set)
@@ -198,6 +198,17 @@ func (s suite) recordTypes(t *testing.T) {
 			s.wantListed(t, set)
 		})
 	}
+}
+
+// Some providers take a star as a name's first label only.
+func (s suite) innerStar(t *testing.T) {
+	set := &adiv1.RecordSet{Name: "a-owner.*.adi-conformance." + s.Zone, Type: "TXT", Ttl: 60, Values: []string{"owner"}}
+	s.cleanUp(t, set)
+	if err := s.apply(t.Context(), create(set)); err != nil {
+		wantCode(t, err, sdk.InvalidArgument)
+		return
+	}
+	s.wantListed(t, set)
 }
 
 func (s suite) recordLife(t *testing.T) {
