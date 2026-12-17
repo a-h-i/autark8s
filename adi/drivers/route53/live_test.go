@@ -132,6 +132,8 @@ type run struct {
 	driver  adiv1.DriverClient
 	account *adiv1.Provider
 	aws     *provider
+	// patience is how long IAM may take to show a change. Its fake shows one at once.
+	patience time.Duration
 }
 
 func live(t *testing.T, transport aws.HTTPClient, account *adiv1.Provider) {
@@ -142,7 +144,10 @@ func live(t *testing.T, transport aws.HTTPClient, account *adiv1.Provider) {
 	}
 	watch := &stopwatch{ClientConnInterface: client.InProcess(d), took: map[string][]time.Duration{}}
 	t.Cleanup(func() { watch.report(t) })
-	r := run{watch, adiv1.NewDriverClient(watch), account, opened.(*provider)}
+	r := run{conn: watch, driver: adiv1.NewDriverClient(watch), account: account, aws: opened.(*provider)}
+	if transport == nil {
+		r.patience = 3 * time.Minute
+	}
 	r.sweep(t)
 
 	name := liveName(time.Now())
@@ -234,7 +239,7 @@ func (r run) makeUser(t *testing.T, name string) string {
 	}
 	t.Cleanup(func() { r.deleteUser(t, name) })
 	arn := aws.ToString(made.User.Arn)
-	within(t, "the user "+name+" is listed", func() error {
+	r.within(t, "the user "+name+" is listed", func() error {
 		listed, err := r.aws.iam.ListUsers(t.Context(), &iam.ListUsersInput{PathPrefix: aws.String(livePath), MaxItems: aws.Int32(1000)})
 		if err != nil {
 			return err
@@ -287,17 +292,16 @@ func (r run) putPolicy(t *testing.T, user, name, document string) {
 }
 
 // within waits for IAM, which takes a while to show a change everywhere, and logs how long it took.
-func within(t *testing.T, what string, check func() error) {
+func (r run) within(t *testing.T, what string, check func() error) {
 	t.Helper()
-	const patience = 3 * time.Minute
 	for start := time.Now(); ; time.Sleep(time.Second) {
 		err := check()
 		if err == nil {
 			t.Logf("%s after %s", what, time.Since(start).Round(time.Millisecond))
 			return
 		}
-		if time.Since(start) > patience {
-			t.Fatalf("not within %s: %s: %v", patience, what, err)
+		if time.Since(start) > r.patience {
+			t.Fatalf("not within %s: %s: %v", r.patience, what, err)
 		}
 	}
 }
@@ -496,8 +500,8 @@ func (r run) write(t *testing.T, d sdk.Driver, zone, writer string) {
 		_, err := own.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account, Zone: zone, Changes: []*adiv1.Change{change}})
 		return err
 	}
-	within(t, "the writer writes its zone", func() error { return change(zone, create(set)) })
-	within(t, "the writer deletes what it wrote", func() error { return change(zone, remove(set)) })
+	r.within(t, "the writer writes its zone", func() error { return change(zone, create(set)) })
+	r.within(t, "the writer deletes what it wrote", func() error { return change(zone, remove(set)) })
 
 	outside := &adiv1.RecordSet{Name: "written.other." + zone, Type: "TXT", Ttl: 60, Values: []string{"by the writer"}}
 	wantError(t, change("other."+zone, create(outside)), sdk.PermissionDenied, false, "AccessDenied")
