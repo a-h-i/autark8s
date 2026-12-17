@@ -1,0 +1,10 @@
+component: Breaking
+kind: cluster
+body: |-
+  No command adds it by hand. `autark8s cluster sync` lists TopoLVM, with its storage classes, in the cluster's new `kubernetes/<cluster>/controllers/generated/` folder, and takes it out with the last data disk. `autark8s update` makes the folder for each cluster and moves TopoLVM's entries and files into it; your own patches, such as the default class, stay where they are.
+time: 2026-12-13T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    A cluster runs TopoLVM exactly while one of its nodes has a data disk: the component `infra:topolvm` is gone.
+  Action: |-
+    before the last data disk goes, make sure no valuable data is left on its volumes. `autark8s update` names a cluster whose TopoLVM entries or files you changed and leaves it as it is: remove the entries, then run `autark8s cluster sync <cluster> --files-only`.

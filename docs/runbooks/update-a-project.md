@@ -1,7 +1,7 @@
 # Updating a project to a newer release
 
 - **The goal:** the project, its clusters and its hosts run a newer release of autark8s.
-- **Triggered by:** a new release, which its notes in `docs/releases/` announce, or a fix the project needs.
+- **Triggered by:** a new release, which its notes on [the GitHub release](https://github.com/a-h-i/autark8s/releases) announce, or a fix the project needs.
 
 `autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. A release's notes: <https://github.com/a-h-i/autark8s/releases>.
 

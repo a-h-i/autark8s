@@ -1,0 +1,20 @@
+component: Breaking
+kind: host
+body: |-
+  Each command shows its dry run, then asks in a terminal before it changes anything; `--apply` makes the change without asking.
+
+  | Before                                       | Now                                    |
+  | -------------------------------------------- | -------------------------------------- |
+  | `autark8s-ansible install <host>… [--apply]` | `autark8s host install <host>…`        |
+  | `autark8s-ansible host <host>… [--apply]`    | `autark8s host configure <host>…`      |
+  | `autark8s-ansible storage <host>… [--apply]` | `autark8s host configure <host>…`      |
+  | `autark8s-ansible update <host>… [--apply]`  | `autark8s host update <host>…`         |
+  | `autark8s-ansible reboot <host>… [--apply]`  | `autark8s host reboot <host>…`         |
+  | `autark8s-unlock <host>… [-- <ssh options>]` | `autark8s host unlock <host>…`         |
+  | `autark8s-host-luks-init`                    | `autark8s host add` and `host install` |
+time: 2026-12-06T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    The host scripts are now `autark8s host` commands, and the scripts are gone.
+  Action: |-
+    rename them in scripts, CI and runbooks. `autark8s update` changes the comment in your `mise.toml` that names `autark8s-ansible`.
