@@ -5,7 +5,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +41,9 @@ func generateCommand(build buildinfo.Build) *cobra.Command {
 			}
 			session := interact.New(cmd)
 			for _, name := range args {
-				ask := func() (bool, error) { return confirm(cmd, session, name) }
+				ask := func() (bool, error) {
+					return session.Confirm("replace "+name+"?", name+" exists and is kept")
+				}
 				existed := exists(filepath.Join(root, name))
 				wrote, err := project.Generate(root, name, tools, ask)
 				if err != nil {
@@ -64,21 +65,6 @@ func generateCommand(build buildinfo.Build) *cobra.Command {
 	interact.AddApply(cmd)
 	flags.AddTools(cmd, build)
 	return cmd
-}
-
-// confirm asks whether to replace name; no terminal or an answer of no keeps it.
-func confirm(cmd *cobra.Command, session *interact.Session, name string) (bool, error) {
-	switch err := session.Apply("replace " + name + "?"); {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, interact.ErrNotApplied):
-		if !session.Terminal() {
-			fmt.Fprintf(cmd.ErrOrStderr(), "%s exists; pass --apply to replace it\n", name)
-		}
-		return false, nil
-	default:
-		return false, err
-	}
 }
 
 func exists(path string) bool {

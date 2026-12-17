@@ -6,7 +6,6 @@ package host
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -131,7 +130,7 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 		}
 		return nil
 	}
-	if apply, _ := cmd.Flags().GetBool("apply"); apply {
+	if session.ApplyGiven() {
 		return play(false, extra)
 	}
 	dryArgs := extra
@@ -148,16 +147,8 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root str
 	if err := play(true, dryArgs); err != nil {
 		return err
 	}
-	if !session.Terminal() {
-		fmt.Fprintln(cmd.ErrOrStderr(), "dry run: nothing changed; pass --apply to make the change")
-		return nil
-	}
-	err := session.Apply(v.name + " " + strings.Join(hosts, ", ") + "?")
-	if errors.Is(err, interact.ErrNotApplied) {
-		fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
-		return nil
-	}
-	if err != nil {
+	yes, err := session.Confirm(v.name+" "+strings.Join(hosts, ", ")+"?", "nothing changed")
+	if err != nil || !yes {
 		return err
 	}
 	return play(false, extra)

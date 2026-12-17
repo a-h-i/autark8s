@@ -5,7 +5,6 @@
 package cluster
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -93,17 +92,8 @@ func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases [
 		fmt.Fprintf(out, "    %s\n", h)
 	}
 
-	session := interact.New(cmd)
-	if apply, _ := cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
-		fmt.Fprintln(errOut, "dry run: nothing changed; pass --apply to make the change")
-		return nil
-	}
-	err = session.Apply("bootstrap " + cluster + "?")
-	if errors.Is(err, interact.ErrNotApplied) {
-		fmt.Fprintln(errOut, "nothing changed")
-		return nil
-	}
-	if err != nil {
+	yes, err := interact.New(cmd).Confirm("bootstrap "+cluster+"?", "nothing changed")
+	if err != nil || !yes {
 		return err
 	}
 	return b.Install(ctx, c, plan, out)
