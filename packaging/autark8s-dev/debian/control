@@ -1,0 +1,36 @@
+Source: autark8s-dev
+Section: admin
+Priority: optional
+Maintainer: autark8s maintainers <maintainers@autark8s.org>
+# Go comes from the build image, at the version the repository pins.
+Build-Depends: debhelper-compat (= 13), dh-sequence-installsysusers
+Standards-Version: 4.7.2
+Homepage: https://autark8s.org
+Vcs-Git: https://github.com/a-h-i/autark8s.git
+Vcs-Browser: https://github.com/a-h-i/autark8s
+Rules-Requires-Root: no
+
+Package: autark8s-dev
+Architecture: amd64
+Depends:
+ ca-certificates,
+ dbus-user-session,
+ init-system-helpers (>= 1.66~),
+ iproute2,
+ nftables,
+ ovmf,
+ passt,
+ podman,
+ qemu-system-x86,
+ qemu-utils,
+ systemd-resolved,
+ udev,
+ uidmap,
+ ${misc:Depends}
+Description: run an autark8s project on a workstation, with local VMs as its hosts
+ The autark8s dev platform: namespaces with their networks and services, and
+ servers as local VMs, for running an autark8s project on one workstation.
+ .
+ It holds the command autark8s-dev, the engine each user runs, and the network
+ daemon, the one part that runs as root. Members of the group autark8s-dev,
+ which the package makes, may use the network daemon.

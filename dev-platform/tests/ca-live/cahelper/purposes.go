@@ -228,11 +228,9 @@ func pemOf(der []byte) []byte { return pem.EncodeToMemory(&pem.Block{Type: "CERT
 
 // nssDatabase is an NSS database in dir that reads the system trust store through p11-kit, or "" without one.
 func nssDatabase(dir string) string {
-	const module = "/usr/lib64/pkcs11/p11-kit-trust.so"
-	if _, err := exec.LookPath("certutil"); err != nil {
-		return ""
-	}
-	if _, err := os.Stat(module); err != nil {
+	modules := []string{"/usr/lib64/pkcs11/p11-kit-trust.so", "/usr/lib/x86_64-linux-gnu/pkcs11/p11-kit-trust.so"}
+	at := slices.IndexFunc(modules, func(module string) bool { _, err := os.Stat(module); return err == nil })
+	if _, err := exec.LookPath("certutil"); err != nil || at < 0 {
 		return ""
 	}
 	db := filepath.Join(dir, "nss")
@@ -240,7 +238,7 @@ func nssDatabase(dir string) string {
 		return ""
 	}
 	if exec.Command("certutil", "-N", "-d", "sql:"+db, "--empty-password").Run() != nil ||
-		exec.Command("modutil", "-dbdir", "sql:"+db, "-force", "-add", "p11-kit-trust", "-libfile", module).Run() != nil {
+		exec.Command("modutil", "-dbdir", "sql:"+db, "-force", "-add", "p11-kit-trust", "-libfile", modules[at]).Run() != nil {
 		return ""
 	}
 	return db

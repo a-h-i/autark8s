@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -z "$DPKG_ROOT" ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke --user stop autark8s-dev-engined.socket autark8s-dev-engined.service >/dev/null || true
+fi
+
+#DEBHELPER#
+
+if [ "$1" = remove ] && [ -z "$DPKG_ROOT" ]; then
+    /usr/bin/autark8s-dev-netd --remove-roots \
+        || echo "autark8s-dev: a root stays in the system trust store: remove /usr/local/share/ca-certificates/autark8s-dev-uid-*.crt, then run update-ca-certificates --fresh" >&2
+fi

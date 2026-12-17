@@ -9,34 +9,69 @@
 # package requires comes from the image's repositories.
 #
 # It upgrades to the package one Release on, puts a local build of the first Release over it, and the first package
-# back over that. No systemd runs in a container, so no unit starts here: only a workstation shows that.
+# back over that. Erasing a deb is a removal, then a purge. No systemd runs in a container, so no unit starts here: only a
+# workstation shows that.
 set -euo pipefail
+source packaging/lib.sh
 [[ $# -eq 2 ]] || {
   echo "usage: packaging/autark8s-dev/test DIST RELEASE" >&2
   exit 2
 }
 dist="$1 $2"
-rpm=(packaging/autark8s-dev/build/"$1$2"/rpm/RPMS/*/autark8s-dev-*.rpm)
-[[ -f ${rpm[0]} ]] || {
+format=$(package_format "$1")
+system_link=/etc/systemd/system/sockets.target.wants/autark8s-dev-netd.socket
+user_link=/etc/systemd/user/sockets.target.wants/autark8s-dev-engined.socket
+
+# For each format: built FOLDER, the package built there; put FILE, over any installed version; version FILE, and
+# installed_version, as the same text; changed, the installed files that are not the package's; erase, which leaves no
+# file of it; and the trust store's anchors, their suffix, its bundle and the tool that makes it.
+if [[ $format == deb ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  built() { realpath "$1"/autark8s-dev_*.deb; }
+  put() { apt-get -qq -y --no-install-recommends --allow-downgrades install "$1" >/dev/null; }
+  version() { dpkg-deb --show --showformat '${Version} installed' "$1"; }
+  installed_version() { dpkg-query --show --showformat '${Version} ${db:Status-Status}' autark8s-dev; }
+  changed() { dpkg --verify autark8s-dev; }
+  erase() {
+    apt-get -qq -y remove autark8s-dev >/dev/null
+    # What an administrator enabled or disabled outlives a removal, not a purge.
+    for link in "$system_link" "$user_link"; do
+      [[ -L $link ]] || fail "$link is gone before the purge"
+    done
+    gone /usr/bin/autark8s-dev-netd /run/autark8s-dev
+    apt-get -qq -y purge autark8s-dev >/dev/null
+  }
+  anchors=/usr/local/share/ca-certificates suffix=crt bundle=/etc/ssl/certs/ca-certificates.crt
+  rebuild=(update-ca-certificates --fresh)
+  apt-get -qq update
+  apt-get -qq -y --no-install-recommends install ca-certificates >/dev/null
+else
+  built() { realpath "$1"/RPMS/*/autark8s-dev-*.rpm; }
+  put() { dnf -y -q --setopt=install_weak_deps=False install "$1"; }
+  version() { rpm -qp "$1"; }
+  installed_version() { rpm -q autark8s-dev; }
+  changed() { rpm -V autark8s-dev || true; }
+  erase() { dnf -y -q --disablerepo='*' remove autark8s-dev; }
+  anchors=/etc/pki/ca-trust/source/anchors suffix=pem bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+  rebuild=(update-ca-trust extract)
+fi
+
+package=$(built "packaging/autark8s-dev/build/$1$2/$format" 2>/dev/null) || {
   echo "no package built for $dist: run packaging/build-unit $dist autark8s-dev" >&2
   exit 1
 }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 for build in next local; do
-  packaging/build-rpm "--$build" autark8s-dev "$work/$build" >"$work/$build.log" 2>&1 || {
+  "packaging/build-$format" "--$build" autark8s-dev "$work/$build" >"$work/$build.log" 2>&1 || {
     cat "$work/$build.log" >&2
     exit 1
   }
 done
-next=("$work"/next/RPMS/*/*.rpm)
-local_build=("$work"/local/RPMS/*/*.rpm)
+next=$(built "$work/next")
+local_build=$(built "$work/local")
 
 group=autark8s-dev member=dev-member
-anchors=/etc/pki/ca-trust/source/anchors
-bundle=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
-system_link=/etc/systemd/system/sockets.target.wants/autark8s-dev-netd.socket
-user_link=/etc/systemd/user/sockets.target.wants/autark8s-dev-engined.socket
 
 failed=0
 fail() {
@@ -49,59 +84,66 @@ store() {
   sha256sum <"$bundle"
 }
 
-# installed RPM: the package of that file is the one installed, whole, with its group and both sockets on.
+# gone PATH...: nothing is at any of the paths.
+gone() {
+  local path
+  for path in "$@"; do
+    [[ ! -e $path && ! -L $path ]] || fail "$path is left"
+  done
+}
+
+# installed PACKAGE: the package of that file is the one installed, whole, with its group and both sockets on.
 installed() {
-  local want got
-  want=$(rpm -qp "$1") got=$(rpm -q autark8s-dev || true)
+  local want got differ
+  want=$(version "$1") got=$(installed_version || true)
   [[ $got == "$want" ]] || fail "the package installed is $got, not $want"
-  rpm -V autark8s-dev || fail "the installed files are not the package's"
+  differ=$(changed)
+  [[ -z $differ ]] || fail "installed files are not the package's: $differ"
   getent group "$group" >/dev/null || fail "there is no group $group"
   [[ -L $system_link ]] || fail "the network daemon's socket is not on"
   [[ -L $user_link ]] || fail "the engine's socket is not on for every user"
 }
 
 step="a root of someone else's in the store"
-awk '/BEGIN CERT/ { n++ } n == 1 { print } /END CERT/ { if (n == 1) exit }' "$bundle" >"$anchors/someone-else.pem"
-update-ca-trust extract
+awk '/BEGIN CERT/ { n++ } n == 1 { print } /END CERT/ { if (n == 1) exit }' "$bundle" >"$anchors/someone-else.$suffix"
+"${rebuild[@]}" >/dev/null
 store >"$work/store"
 
 step=install
-dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
-installed "${rpm[0]}"
+put "$package"
+installed "$package"
 # As the network daemon's socket makes it.
 mkdir -p /run/autark8s-dev
 useradd "$member"
 gpasswd -a "$member" "$group" >/dev/null
 
 step=upgrade
-root=$anchors/autark8s-dev-uid-4242.pem
+root=$anchors/autark8s-dev-uid-4242.$suffix
 awk '/BEGIN CERT/ { n++ } n == 2 { print } /END CERT/ { if (n == 2) exit }' "$bundle" >"$root"
-update-ca-trust extract
-dnf -y -q --setopt=install_weak_deps=False install "${next[0]}"
-installed "${next[0]}"
+"${rebuild[@]}" >/dev/null
+put "$next"
+installed "$next"
 [[ -e $root ]] || fail "a user's root left the trust store"
 is_member || fail "$member left the group"
 
 step="a local build over a newer package"
-dnf -y -q --setopt=install_weak_deps=False install "${local_build[0]}"
-installed "${local_build[0]}"
+put "$local_build"
+installed "$local_build"
 [[ -e $root ]] || fail "a user's root left the trust store"
 
 step="the first package over a local build"
-dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
-installed "${rpm[0]}"
+put "$package"
+installed "$package"
 
 step=erase
-dnf -y -q --disablerepo='*' remove autark8s-dev
-for path in "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev; do
-  [[ ! -e $path && ! -L $path ]] || fail "$path is left"
-done
+erase
+gone "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev
 diff "$work/store" <(store) || fail "the trust store is not as before the install"
 is_member || fail "$member left the group"
 
 step="install again"
-dnf -y -q --setopt=install_weak_deps=False install "${rpm[0]}"
-installed "${rpm[0]}"
+put "$package"
+installed "$package"
 is_member || fail "$member is not in the group"
 
 if [[ $failed -eq 0 ]]; then

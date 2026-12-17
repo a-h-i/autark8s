@@ -278,7 +278,7 @@ start_engine() {
   local command pid deadline=$((SECONDS + 10))
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
-  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR --setenv=HTTPS_PROXY="$offline" --setenv=HTTP_PROXY="$offline")"
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate "${activate_now[@]}" --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR --setenv=HTTPS_PROXY="$offline" --setenv=HTTP_PROXY="$offline")"
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
   command+=$(printf '%q' "$engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &

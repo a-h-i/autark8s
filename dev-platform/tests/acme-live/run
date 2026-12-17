@@ -5,7 +5,7 @@
 
 # Usage: dev-platform/tests/acme-live/run
 #
-# Proves a namespace's ACME service on this Fedora workstation, with the installed dev platform, step-ca and BIND. Run it
+# Proves a namespace's ACME service on this workstation, with the installed dev platform, step-ca and BIND. Run it
 # as yourself: it calls `sudo` to read the workstation's network rules. The network daemon puts your root in this
 # workstation's trust store, and the run takes it out.
 #
@@ -72,7 +72,6 @@ record=$state/state/autark8s-dev
 work=$state/work
 engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
 cache=${HOST_VM_CACHE:-$root/.cache/host-vm}/engine-live
-anchors=/etc/pki/ca-trust/source/anchors
 a=acme-live-a b=acme-live-b
 a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
 za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
@@ -99,6 +98,8 @@ source "$module/tests/lib/installed.sh"
 source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/trust-store.sh
+source "$module/tests/lib/trust-store.sh"
 # shellcheck source=dev-platform/tests/lib/image.sh
 source "$module/tests/lib/image.sh"
 
@@ -162,7 +163,7 @@ start_engine() {
   local command deadline=$((SECONDS + 15))
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
-  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH \
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate "${activate_now[@]}" --listen="$engine_socket" --setenv=HOME --setenv=PATH \
     --setenv=XDG_RUNTIME_DIR --setenv=XDG_STATE_HOME="$state/state" "$engined")"
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
   engine_pid=$!
@@ -454,18 +455,12 @@ gone() {
   ! listens "$1" "$at" tcp
 }
 
-# store_sums: the anchors of the trust store, and the sums of its bundles.
-store_sums() {
-  ls -1A "$anchors"
-  sha256sum /etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
-}
-
 left_behind() {
   systemctl --user list-units --all --no-legend --plain 'autark8s-dev-acme-*' 'autark8s-dev-dns-*' 'autark8s-dev-srv-*' | awk '{ print "unit " $1 }'
   podman ps -a --format 'container {{.Names}}' --filter name='^autark8s-dev-'
   networks_left
   links_left
-  find "$anchors" -name "autark8s-dev-uid-$UID.pem"
+  if [[ -e $(anchor_of "$UID") ]]; then anchor_of "$UID"; fi
   if [[ -e $state/state ]]; then echo "$state/state"; fi
 }
 
@@ -481,7 +476,7 @@ cleanup() {
       keep_engine && cli namespace rm "$name" >/dev/null 2>&1
     done
   fi
-  if [[ -e $anchors/autark8s-dev-uid-$UID.pem ]]; then keep_engine && cli ca rm >/dev/null; fi
+  if [[ -e $(anchor_of "$UID") ]]; then keep_engine && cli ca rm >/dev/null; fi
   stop_engine
   rm -f "$engine_socket"
   if [[ -n $made_server ]]; then systemctl --user stop "autark8s-dev-$made_server.service" 2>/dev/null; fi
@@ -501,7 +496,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors)"
+require_store
 for tool in go curl jq openssl podman nsupdate dig resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
@@ -509,7 +504,7 @@ done
 take_live_lock
 require_installed
 [[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove them first"
-[[ ! -e $anchors/autark8s-dev-uid-$UID.pem ]] || die "your root is in the trust store: remove it first, with autark8s-dev ca rm"
+[[ ! -e $(anchor_of "$UID") ]] || die "your root is in the trust store: remove it first, with autark8s-dev ca rm"
 
 mkdir -p "$state" && rm -rf "$state/state" "$work" "$state/engine.log" && mkdir -m 0700 "$work" || die "$state could not be made"
 image=${SERVER_IMAGE:-}

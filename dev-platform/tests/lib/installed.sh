@@ -11,6 +11,12 @@ group=autark8s-dev
 socket=/run/autark8s-dev/net.sock
 netd=/usr/bin/autark8s-dev-netd engined=/usr/bin/autark8s-dev-engined cli_bin=/usr/bin/autark8s-dev
 engine_paused=false
+# Debian keeps root's tools, nft among them, off a user's PATH.
+PATH=$PATH:/usr/sbin
+# systemd-socket-activate starts the engine at once from systemd 258 on, and before at its first request.
+# shellcheck disable=SC2034 # read by the scripts that source this file
+activate_now=()
+if grep -q -- --now < <(systemd-socket-activate --help 2>/dev/null); then activate_now=(--now); fi
 
 # in_group [user]: whether this session, or a user's next one, has the group.
 in_group() {
@@ -48,8 +54,10 @@ under_test() {
   local package
   if package=$(rpm -qf "$engined" 2>/dev/null); then
     echo "$package"
+  elif package=$(dpkg-query --search "$engined" 2>/dev/null); then
+    dpkg-query --show --showformat '${Package}_${Version}_${Architecture}\n' "${package%%:*}"
   else
-    echo "programs in ${engined%/*} that no RPM package owns"
+    echo "programs in ${engined%/*} that no package owns"
   fi
 }
 
