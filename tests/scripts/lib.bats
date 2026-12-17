@@ -6,6 +6,7 @@
 # Unit tests for autark8s-tools/lib/lib.sh.
 
 load macos-stubs
+load memory-dir
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -56,12 +57,6 @@ teardown() {
 # mode_of <path>: the permission bits in octal, such as 700 (GNU stat, else BSD stat).
 mode_of() {
   stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
-}
-
-# A fresh directory on tmpfs, or skip when the machine has none at /dev/shm.
-tmpfs_dir() {
-  [[ $(findmnt -no FSTYPE --target /dev/shm 2>/dev/null) == tmpfs ]] || skip "/dev/shm is not tmpfs"
-  shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
 }
 
 @test "project_root finds autark8s.yaml in the working folder" {
@@ -247,7 +242,7 @@ tmpfs_dir() {
 }
 
 @test "runtime_dir creates autark8s/<cluster> with mode 0700 and prints it" {
-  tmpfs_dir
+  memory_dir
   XDG_RUNTIME_DIR=$shm_dir run runtime_dir t
   [ "$status" -eq 0 ]
   [ "$output" = "$shm_dir/autark8s/t" ]
@@ -256,7 +251,7 @@ tmpfs_dir() {
 }
 
 @test "runtime_dir tightens an existing directory to 0700" {
-  tmpfs_dir
+  memory_dir
   mkdir -p "$shm_dir/autark8s/t"
   chmod 0755 "$shm_dir/autark8s" "$shm_dir/autark8s/t"
   XDG_RUNTIME_DIR=$shm_dir run runtime_dir t

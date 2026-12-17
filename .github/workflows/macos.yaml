@@ -55,6 +55,9 @@ jobs:
           key: ansible-collections-${{ hashFiles('ansible/requirements.yml') }}
       - name: Ansible collections
         run: mise run ansible-deps
+      # The tests of decrypted files keep them where an adopter's Mac does.
+      - name: The RAM disk
+        run: autark8s-tools/bin/autark8s-ramdisk
       - name: Static checks and script tests
         if: ${{ !inputs.tests }}
         run: "mise run --continue-on-error check ::: test"
