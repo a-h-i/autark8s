@@ -66,7 +66,7 @@ run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 [tasks.lint-go]
 description = "Vet the Go modules (go vet)"
 sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
+run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd adi/drivers/rfc2136 && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.scan-images]
@@ -112,7 +112,7 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 [tasks.test-go]
 description = "Run the Go tests with a coverage report (go test)"
 sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
-run = "scripts/go-coverage cli dev-platform adi adi/drivers/azure scripts/diagrams scripts/playbook-docs"
+run = "scripts/go-coverage cli dev-platform adi adi/drivers/azure adi/drivers/rfc2136 scripts/diagrams scripts/playbook-docs"
 
 # `mise run test-python`: the Python unit tests, with a line and branch coverage report.
 [tasks.test-python]
@@ -160,13 +160,13 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.

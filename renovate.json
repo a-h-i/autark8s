@@ -160,6 +160,15 @@
         "apiserver_image=(?<depName>registry\\.k8s\\.io/kube-apiserver):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The BIND image the RFC 2136 driver's live test runs",
+      "managerFilePatterns": ["/^adi/drivers/rfc2136/live-bind$/"],
+      "matchStrings": [
+        "image=docker\\.io/(?<depName>internetsystemsconsortium/bind9):(?<currentValue>[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

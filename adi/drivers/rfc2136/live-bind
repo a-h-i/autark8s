@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: adi/drivers/rfc2136/live-bind
+#
+# Runs the RFC 2136 driver's live test on a BIND server in a container, which it starts with two new zones, one of them
+# signed, and with TSIG keys whose secret it makes for this run. The container and the keys go when it ends.
+# IMAGE_RUNTIME picks podman or docker; otherwise docker, else podman. Needs Go and openssl.
+set -euo pipefail
+image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+runtime=${IMAGE_RUNTIME:-$(command -v docker || command -v podman)} || {
+  echo "live-bind needs docker or podman" >&2
+  exit 1
+}
+container=
+work=$(mktemp -d)
+mkdir "$work/live"
+cleanup() {
+  [[ -z $container ]] || "$runtime" rm -f -v "$container" >/dev/null
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+secret=$(openssl rand -base64 64 | tr -d '\n')
+zones=(adi-live.invalid adi-live-signed.invalid)
+readers='key "driver"; key "driver-sha256"; key "driver-sha384";'
+writers='grant driver zonesub ANY; grant driver-sha256 zonesub ANY; grant driver-sha384 zonesub ANY;'
+{
+  echo 'options { directory "/live"; listen-on port 5353 { any; }; listen-on-v6 { none; }; recursion no; pid-file none; session-keyfile none; };'
+  echo 'controls { };'
+  for key in driver:hmac-sha512 driver-sha256:hmac-sha256 driver-sha384:hmac-sha384 stranger:hmac-sha512; do
+    echo "key \"${key%:*}\" { algorithm ${key#*:}; secret \"$secret\"; };"
+  done
+  for zone in "${zones[@]}"; do
+    signing=
+    [[ $zone != *signed* ]] || signing='dnssec-policy default; inline-signing no;'
+    echo "zone \"$zone\" { type primary; file \"$zone\"; allow-transfer { $readers }; update-policy { $writers }; $signing };"
+    printf '%s\n' '$TTL 300' '@ SOA ns hostmaster 1 3600 600 86400 300' '@ NS ns' 'ns A 127.0.0.1' >"$work/live/$zone"
+  done
+} >"$work/live/named.conf"
+
+container=$("$runtime" create -p 127.0.0.1::5353/tcp --entrypoint /usr/sbin/named "$image" -g -c /live/named.conf)
+# BIND gives up root's right to read another user's files.
+tar -C "$work" --owner=0 --group=0 -c live | "$runtime" cp - "$container:/"
+"$runtime" start "$container" >/dev/null
+for ((i = 0; ; i++)); do
+  log=$("$runtime" logs "$container" 2>&1)
+  [[ $log != *"all zones loaded"* ]] || break
+  if ((i == 60)); then
+    echo "BIND does not start:" >&2
+    echo "$log" >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+address=$("$runtime" port "$container" 5353/tcp)
+
+ADI_RFC2136_LIVE=1 ADI_RFC2136_SERVER=${address%:*} ADI_RFC2136_PORT=${address##*:} \
+  ADI_RFC2136_TSIG_SECRET=$secret ADI_RFC2136_ZONES=${zones[*]} \
+  go test -count=1 -timeout 15m -run '^TestLive$' -v . || {
+    "$runtime" logs "$container" 2>&1 | tail -n 50 >&2
+    exit 1
+  }
