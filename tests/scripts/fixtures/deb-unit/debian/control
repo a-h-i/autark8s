@@ -1,0 +1,13 @@
+Source: publish-test
+Section: misc
+Priority: optional
+Maintainer: autark8s packages <maintainers@autark8s.org>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://autark8s.org
+
+Package: publish-test
+Architecture: all
+Depends: ${misc:Depends}
+Description: package for the tests of the deb repository
+ It installs one file, and is never published.

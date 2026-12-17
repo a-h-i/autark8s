@@ -2,7 +2,11 @@
 
 ## Supported versions
 
-Only the latest release gets security fixes. A fix ships in a new release; earlier releases are not patched. Move to the latest release to take a fix.
+A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v0.1`. Move to the line's latest patch to take it.
+
+- **The newest minor line** gets security fixes and other fixes.
+- **An older minor line** gets security fixes and fixes for data loss until 90 days after the next minor line's first release. After that it gets none.
+- **A fix from upstream** reaches a line only while upstream still patches the version that line uses. When a project autark8s builds on, such as Kubernetes, Talos Linux or Cilium, fixes a problem only in a version an older line cannot take, the fix ships in a newer line.
 
 ## Reporting a vulnerability
 
@@ -30,7 +34,7 @@ Include what is affected (the component, file or release), how to reproduce it, 
 In scope: everything in this repository and what it publishes:
 
 - The platform's Kubernetes manifests, OpenTofu modules, the host Ansible collection, the `autark8s` CLI and the tools.
-- The SELinux policy packages and the package repository at `rpm.autark8s.org`.
+- The SELinux policy packages and the package repositories at `rpm.autark8s.org` and `deb.autark8s.org`.
 - The release artifacts and how they are signed.
 - How autark8s configures the projects it uses: a default that leaves a cluster or host exposed.
 

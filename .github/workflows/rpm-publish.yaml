@@ -3,7 +3,7 @@ name: rpm-publish
 # It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so the
 # changes of a run that failed or was cancelled are checked again before anything is published. All of them run
 # when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
-# Only a push to main publishes, after every check it called has passed, and nothing while a unit has no check here
+# Only a push to main publishes, after every check it called has passed, and nothing while a unit with an RPM has no check here
 # (packaging/require-checks); a release branch runs the checks alone.
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
@@ -22,6 +22,7 @@ jobs:
       host: ${{ steps.match.outputs.host-pkg-check }}
       libvirt-exporter: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
       smartctl-exporter: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
+      autark8s-dev: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       releases: ${{ steps.releases.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,13 +40,14 @@ jobs:
           scripts/changed-workflows --all-on .github/workflows/rpm-publish.yaml --all-on .github/workflows/ci.yaml \
             --all-on scripts/changed-workflows \
             --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
-            "$base" selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check > matched
+            "$base" selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+            autark8s-dev-pkg-check > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The releases to publish for
         id: releases
         run: |
-          releases=$(packaging/releases --json)
+          releases=$(packaging/releases --json --format rpm)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
   selinux:
     needs: changes
@@ -63,8 +65,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.smartctl-exporter == 'true'
     uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
+  autark8s-dev:
+    needs: changes
+    if: needs.changes.outputs.autark8s-dev == 'true'
+    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   publish:
-    needs: [changes, selinux, host, libvirt-exporter, smartctl-exporter]
+    needs: [changes, selinux, host, libvirt-exporter, smartctl-exporter, autark8s-dev]
     # Some check ran, and none failed or was cancelled.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
@@ -81,10 +87,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Every unit has a check this run waited for
+      - name: Every unit with an RPM has a check this run waited for
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: packaging/require-checks
+        run: packaging/require-checks rpm
       - name: Build
         env:
           IMAGE_RUNTIME: docker

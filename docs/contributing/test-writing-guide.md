@@ -83,9 +83,10 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - `rg --hidden` and `fd --hidden` (`-H`) include hidden files;
   - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
   - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
-- **Code that runs on a host stays Linux:** the probes `autark8s-robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux and the GNU tools: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
+- **Code that runs on a host stays Linux:** the probes `autark8s-robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
 - **The macOS RAM disk is tested with stubs** of `uname`, `df`, `hdiutil` and `diskutil` from [macos-stubs.bash](../../tests/scripts/macos-stubs.bash), so those tests run on Linux too.
-- **The BSD job isn't macOS.** It can't see macOS-only behaviour such as the `/var` symlink, `hdiutil` and `diskutil`. A change in those areas still needs a run on a Mac. The job skips `talos-validate`, which needs podman or Docker.
+- **Decrypted files are tested in memory:** `load memory-dir`, then `memory_dir` ([memory-dir.bash](../../tests/scripts/memory-dir.bash)) makes a folder on `/dev/shm`, or on the RAM disk of `autark8s-ramdisk` on a Mac.
+- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. On a pull request it runs when scripts, tests or tool pins change. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats`. It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
 
 ### Bash pitfalls
 
@@ -103,21 +104,22 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 ## 4. Writing a check
 
-| Rule                                                                                                                                                                                           | Enforced by                                                                                                     |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A check is one file, `<name>.sh`, that defines `check_<name>`: in `autark8s-tools/lib/check.d/` when it checks a project's files, in `scripts/check.d/` when it checks this repo's own         | The runner, [autark8s-check](../../autark8s-tools/bin/autark8s-check), which sources every file in both folders |
-| A check writes only to its own `mktemp` folder, to a download cache under `.cache/`, or installs the locked packages it reads into an ignored folder, and depends on no other check having run | Review; the checks run in parallel                                                                              |
-| A check's `mktemp` folders go when the run ends, also when it is stopped by INT, TERM or HUP                                                                                                   | The runner, which points `TMPDIR` into its own folder and removes it                                            |
-| A check prints each offending path and returns non-zero to fail                                                                                                                                | Review                                                                                                          |
-| A check has a passing fixture and a failing one that asserts the message                                                                                                                       | Review, in [tests/scripts/check.bats](../../tests/scripts/check.bats)                                           |
+| Rule                                                                                                                                                                                   | Enforced by                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| A check is one file, `<name>.sh`, that defines `check_<name>`: in `autark8s-tools/lib/check.d/` when it checks a project's files, in `scripts/check.d/` when it checks this repo's own | The runner, [autark8s-check](../../autark8s-tools/bin/autark8s-check), which sources every file in both folders |
+| A check writes only to its own `mktemp` folder, or to a download cache under `.cache/`, and depends on no other check having run                                                       | Review; the checks run in parallel                                                                              |
+| A check's `mktemp` folders go when the run ends, also when it is stopped by INT, TERM or HUP                                                                                           | The runner, which points `TMPDIR` into its own folder and removes it                                            |
+| A check prints each offending path and returns non-zero to fail                                                                                                                        | Review                                                                                                          |
+| A check has a passing fixture and a failing one that asserts the message                                                                                                               | Review, in [tests/scripts/check.bats](../../tests/scripts/check.bats)                                           |
 
+- **A check installs nothing.** One that reads what `mise run setup` installs fails when it is missing, with a message that names the command.
 - **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored.
 - **A new check is trusted only after it has failed on a case that must fail.** A query that prints nothing makes a check pass on everything.
 
 ## 5. Adding a test with a change
 
 - **A change that adds a check** adds its file in one of the two folders and its two fixtures in `tests/scripts/check.bats` ([§4](#4-writing-a-check)).
-- **A change to a script** adds or extends a test in `tests/scripts/<script>.bats`, and runs `mise run check-bsd` when the script's behaviour could differ on BSD tools.
+- **A change to a script** adds or extends a test in `tests/scripts/<script>.bats`, and is proven on BSD tools by the pull request's `macos` job.
 - **A change to a module** adds an assertion to the module's `tests/*.tftest.hcl`.
 - **A change to a filter plugin** of the host collection adds or extends its unit test in `tests/unit/plugins/filter/test_<plugin>.py` ([§6](#6-python-unit-tests)).
 - **A change that adds a test layer or a kind of check** updates the layers and what a change must pass in [docs/contributing/testing.md](testing.md).

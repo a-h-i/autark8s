@@ -1,0 +1,69 @@
+name: macos
+# The static checks and the script tests on macOS, with its own tools and Homebrew's bash.
+# Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
+# Started by hand with `tests`, it runs that file of tests/scripts/ alone:
+#   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
+on:
+  push:
+    branches: [main, "release/**"]
+    paths: &paths
+      - scripts/**
+      - autark8s-tools/**
+      - tests/**
+      - mise.toml
+      - mise.lock
+      - .mise/**
+      - .github/workflows/macos.yaml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: A file of tests/scripts/ to run alone, such as lib.bats; empty runs everything
+        type: string
+        default: ""
+permissions:
+  contents: read
+# A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
+concurrency:
+  group: macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # macOS's own bash is 3.2, which the scripts refuse.
+      - name: Homebrew's bash
+        run: brew install --quiet bash
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.7
+          cache: false
+          install_args: --locked
+      # On GNU tools everything would pass and prove nothing.
+      - name: The tools are macOS's, and bash is 5 or later
+        run: |
+          if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
+          bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
+      # mise's task cache, as in the check workflow. Its entries are for one operating system.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/mise-tasks
+          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
+      # The tests of decrypted files keep them where an adopter's Mac does.
+      - name: The RAM disk
+        run: autark8s-tools/bin/autark8s-ramdisk
+      - name: Static checks and script tests
+        if: ${{ !inputs.tests }}
+        run: "mise run --continue-on-error check ::: test"
+      - name: One file of script tests
+        if: ${{ inputs.tests }}
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: mise run test "tests/scripts/$TESTS"

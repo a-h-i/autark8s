@@ -7,7 +7,6 @@
 # the example topology and web-docs/components.yaml: each committed SVG equals the generator's output.
 # - components.yaml matches web-docs/components.schema.json.
 # - Every component the reference clusters deploy has an entry, and every logo file exists.
-# - The npm packages the module pins are installed first, when they are not.
 # Passes when the tree has no scripts/diagrams module.
 check_diagrams() {
   local dir=$REPO_ROOT/scripts/diagrams tmp out bad=0 name
@@ -15,11 +14,6 @@ check_diagrams() {
   if ! out=$(jv -f "$REPO_ROOT/web-docs/components.schema.json" "$REPO_ROOT/web-docs/components.yaml" 2>&1); then
     echo "web-docs/components.yaml: does not match web-docs/components.schema.json"
     { grep -E '^ *- at ' <<<"$out" || echo "$out"; } | sed 's/^/  /'
-    return 1
-  fi
-  if ! out=$("$dir/install.sh" 2>&1); then
-    echo "scripts/diagrams: the npm packages did not install"
-    sed 's/^/  /' <<<"$out"
     return 1
   fi
   tmp=$(mktemp -d)

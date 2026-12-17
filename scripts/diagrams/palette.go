@@ -73,7 +73,7 @@ func loadPalette(path string) (palette, error) {
 	var p palette
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return p, fmt.Errorf("%s: the brand package is not installed; run `mise run diagrams-deps`", path)
+		return p, fmt.Errorf("%s: the brand package is not installed; run `mise run setup`", path)
 	}
 	if err != nil {
 		return p, err

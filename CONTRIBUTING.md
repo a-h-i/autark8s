@@ -7,13 +7,17 @@ Everyone who takes part in autark8s follows its [Code of Conduct](CODE_OF_CONDUC
 A machine for autark8s itself needs what a project's `repo` role needs ([setting up a workstation](docs/runbooks/set-up-a-workstation.md), steps 3 and 6), from this repo's root, and:
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
-- **npm packages:** the diagram generator reads its colours from [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), pinned in `scripts/diagrams/`. `mise run diagrams`, the `diagrams` check and the test tasks install it with mise's `npm` when it is missing or its lockfile changed, which needs the network. `mise run diagrams-deps` does only that. It is public: no npm token.
+- **The dependencies that are not tools:** `mise run setup` installs the Ansible collections that `ansible-lint` and the tests read, into `ansible/collections/`, and the npm package [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), the diagrams' colours, into `scripts/diagrams/node_modules/`.
+  - `mise install` runs it, and so does entering the repo in a shell with `mise activate`, when one of them is missing or older than its pins. The tasks that read them, such as `check`, `test`, `format` and `diagrams`, depend on it, so a checkout where neither happened works too.
+  - mise's [task cache](https://mise.jdx.dev/tasks/caching.html) keeps what it installed: another checkout with the same pins, `mise.toml` and tool versions gets a copy in under a second, with no download.
+  - To add a dependency, give it a task in [mise.toml](mise.toml) like `ansible-deps`, with its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`, and name the task in the `depends` of `setup`.
 - **The hooks:** entering the repo in a shell with `mise activate` installs the pre-commit and pre-push hooks. A different existing hook is moved to `<hook>.old`.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change, or that lacks a file it generates from them, such as a playbook's reference page, and writes them.
   - The `format` check fails CI and the pre-push hook on any file `mise run format` would change, so a commit made without the hook doesn't get through.
-  - The pre-push hook (`scripts/pre-push`) runs `mise run pre-push` on a copy of the tip of each pushed branch, once. An uncommitted change or an untracked file does not count. One hook runs at a time on a machine: a second waits, and says so.
+  - The pre-push hook (`scripts/pre-push`) runs `mise run pre-push` on a copy of the tip of each pushed branch, once. The copy gets the dependencies that commit pins. An uncommitted change or an untracked file does not count. One hook runs at a time on a machine: a second waits, and says so.
   - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine): the hook then says it was skipped. Run the check that covers the change, push, and read the pull request's checks. `--no-verify` stays off limits.
 - **The checks:** `mise run check` runs, in parallel, `autark8s-check` on the platform and on the `forgejo` fixture project, and the linters: `jsonschema lint` on the JSON Schemas, `go vet`, `shellcheck`, and `actionlint` and `zizmor` on the workflows, each only when a file it reads changed. `mise run test` runs the script tests (`bats tests/scripts`), `mise run test-go` the Go tests and `mise run test-python` the Python unit tests. `mise run pre-push` runs all four in parallel, and stops the others at the first failure. CI runs the same four, the Go and Python tests only when their files changed.
+- **Known vulnerabilities:** `mise run scan-go` runs `govulncheck` on each Go module, and fails when its code calls a vulnerable function. `mise run scan-images` scans the images under `images/`. No hook runs either: CI does, each day and on a pull request that changes what they scan.
 
 ## Branches
 
@@ -56,12 +60,21 @@ The pull request description serves two readers and becomes the body of the squa
 The first lines hold:
 
 - **What changed and why,** in plain text.
-- **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A breaking change also has its line in `docs/releases/next.md`.
+- **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A change an adopter must act on, or that behaves differently for them, also has its note file in `docs/releases/unreleased/` ([release notes](#release-notes)).
 - **`Proven live:`** says whether a real cluster or host ran the change, or only tests and checks.
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
 - **A pull request that must not merge yet** carries the `DO NOT MERGE` label, whatever its checks and reviews say, not a line in the description. Whoever put it there removes it. No check enforces it: do not turn on auto-merge for a pull request that carries it.
+
+### Release notes
+
+Release notes are for adopters only: people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release. Nothing about developing autark8s goes in one: tests, CI, refactors, contributor docs, the dev platform, or a fix to something never released.
+
+- **A note is one YAML file** in `docs/releases/unreleased/`, added in the change that needs it. Its name is free text ending in `.yaml`, with no pull request number.
+- **It has a heading, an area and a title,** and an action line for a breaking change. The area is `cli`, `host` or `cluster`, never `ci`, `docs`, `dev-platform` or `adi`; a sponsor's thanks under `Notes` uses `general`.
+- **The release flow** has the file's fields, an example and how a release collects the files: [the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release). The `release-notes` check refuses a file that would not render.
+- **Adopters read the notes** on the GitHub release.
 
 ## How work is planned
 
@@ -103,11 +116,13 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | Label               | Covers                                        |
 | ------------------- | --------------------------------------------- |
 | `area/dev-platform` | `dev-platform/`                               |
+| `area/adi`          | `adi/`: the ADI schema, SDK and DNS drivers   |
 | `area/cli`          | `cli/` and `autark8s-tools/`                  |
 | `area/host`         | The Ansible host collection and host installs |
 | `area/cluster`      | `tofu/modules/` and `kubernetes/`             |
 | `area/docs`         | `docs/`, `design/` and the website            |
 | `area/ci`           | Workflows, checks, hooks and the release flow |
+| `area/adi`          | The ADI schema, SDK and DNS drivers           |
 
 - **One area per issue,** or two when the work spans two parts.
 - **A kind label sits beside it:** `bug`, `enhancement` or `security`.

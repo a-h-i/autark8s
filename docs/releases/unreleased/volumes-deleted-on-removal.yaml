@@ -1,0 +1,10 @@
+component: Breaking
+kind: cluster
+body: |-
+  It happens when `autark8s cluster sync --apply` runs, or on a yes after its dry run. So does renaming one, or moving a node to another host, and the new volume is empty. Changing a disk's storage pool replaces its volume with an empty one too. Before, `prevent_destroy` on the data disks and the control planes' system disks made such a plan fail. `autark8s update` rewrites the `prevent_destroy` rule of your project's `AGENTS.md`: an agent never applies a plan that deletes a volume you haven't confirmed.
+time: 2026-12-14T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    Removing a data disk or a node from the topology now deletes its volumes.
+  Action: |-
+    read the dry run, which lists each volume first, and make sure no valuable data is left on it. `autark8s cluster tofu <cluster> -- apply` gives no such list, so read its plan. If you edited the `prevent_destroy` rule by hand, the update leaves it and says so: change it yourself.

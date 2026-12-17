@@ -57,9 +57,15 @@ git checkout-index -a --prefix="$tree/" && git checkout-index -a --prefix="$tmp/
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 # A checkout of its own, so that the formatters' `!@gitignore` holds in the copy.
 git -C "$tree" init -q || die "can't make the copy a checkout"
-# The copy borrows the Ansible collections the checkout has downloaded, which ansible-lint reads.
+# ansible-lint reads the Ansible collections: the copy borrows the checkout's, which `mise run setup` installs.
+if [[ " ${tasks[*]} " == *" format-ansible "* ]]; then
+  mise -C "$root" run setup </dev/null >"$tmp/setup.log" 2>&1 || {
+    cat -- "$tmp/setup.log" >&2
+    die "pre-commit: mise run setup failed"
+  }
+fi
 [[ ! -d $root/ansible/collections || ! -d $tree/ansible ]] || ln -s -- "$root/ansible/collections" "$tree/ansible/collections"
-if ! MISE_TRUSTED_CONFIG_PATHS=$tree mise -C "$tree" run --force "${run[@]}" </dev/null >"$tmp/format.log" 2>&1; then
+if ! MISE_TRUSTED_CONFIG_PATHS=$tree mise -C "$tree" run --force --skip-deps "${run[@]}" </dev/null >"$tmp/format.log" 2>&1; then
   cat -- "$tmp/format.log" >&2
   die "pre-commit: the formatters failed on the staged files"
 fi

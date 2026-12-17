@@ -16,7 +16,7 @@ setup() {
   echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
   printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
   echo 'distributions: [fedora, arch]' >packaging/three/unit.yaml
-  for dist in alma fedora; do
+  for dist in alma fedora debian; do
     mkdir -p "images/$dist-build-tools"
     printf '#!/usr/bin/env bash\necho "%s: $*"\n' "$dist" >"images/$dist-build-tools/run"
     chmod +x "images/$dist-build-tools/run"
@@ -30,9 +30,28 @@ setup() {
   [[ $output == "fedora 45" ]]
 }
 
-@test "with no unit, the releases are those some unit is built for" {
-  run packaging/releases --json
+@test "with no unit, the releases are all those the file lists, or those with one format of package" {
+  run packaging/releases
+  [[ $output == $'alma 10\nalma 11\ndebian trixie\nfedora 45' ]]
+  run packaging/releases --json --format rpm
   [[ $output == '[{"dist":"alma","release":"10"},{"dist":"alma","release":"11"},{"dist":"fedora","release":"45"}]' ]]
+  run packaging/releases --json --format deb
+  [[ $output == '[{"dist":"debian","release":"trixie"}]' ]]
+  run packaging/releases --format tar
+  [ "$status" -eq 2 ]
+}
+
+@test "a unit built for Debian has a deb, and one that is not has nothing to build there" {
+  run packaging/build-unit debian trixie
+  [ "$status" -eq 0 ]
+  [[ -z $output ]]
+  echo 'distributions: [fedora, debian]' >packaging/three/unit.yaml
+  run packaging/build-unit debian trixie
+  [ "$status" -eq 0 ]
+  [[ $(grep '^debian:' <<<"$output") == 'debian: --release trixie packaging/build-deb three packaging/three/build/debiantrixie/deb' ]]
+  run packaging/build-unit debian trixie one
+  [ "$status" -eq 1 ]
+  [[ $output == *"lists no release trixie of debian that one is built for"* ]]
 }
 
 @test "with no unit, every unit of the distribution is built, for the release named" {
@@ -46,6 +65,15 @@ setup() {
   [[ $(grep -c '^alma:' <<<"$output") == 1 ]]
   run packaging/build-unit --with-needs alma 10 two
   [[ $(sed -nE 's/^alma: .*build-rpm ([a-z]+) .*/\1/p' <<<"$output") == $'two\none' ]]
+}
+
+@test "--local builds a unit alone, where nothing publishes it from" {
+  run packaging/build-unit --local alma 10 two
+  [ "$status" -eq 0 ]
+  [[ $(grep '^alma:' <<<"$output") == 'alma: --release 10 packaging/build-rpm --local two packaging/two/build/local/alma10/rpm' ]]
+  run packaging/build-unit --local debian trixie three
+  [ "$status" -eq 2 ]
+  [[ $output == *"--local builds RPMs alone"* ]]
 }
 
 @test "a release the file does not list is refused, and nothing is built" {
@@ -87,15 +115,15 @@ refused() {
   [[ $output == $'alma 10\nalma 11' ]]
 }
 
-# needs FILTER: what `toJSON(needs)` gives the publish job when the check of unit one ran and the others' had nothing
-# to check, changed by a jq filter.
+# needs FILTER [FORMAT]: what `toJSON(needs)` gives the publish job when the check of unit one ran and the others' had nothing
+# to check, changed by a jq filter; then packaging/require-checks for FORMAT, by default rpm.
 needs() {
   NEEDS=$(jq -n '{
     changes: {result: "success", outputs: {one: "true", two: "false", three: "false", releases: "[]"}},
     one: {result: "success", outputs: {}}, two: {result: "skipped", outputs: {}}, three: {result: "skipped", outputs: {}}
   } | '"$1")
   export NEEDS
-  run packaging/require-checks
+  run packaging/require-checks "${2:-rpm}"
 }
 
 @test "units whose checks passed, or had nothing to check, may be published" {
@@ -119,12 +147,25 @@ needs() {
   [[ $output == *"two: "* ]]
 }
 
+@test "each publishing workflow needs the checks of the units with its format alone" {
+  needs 'del(.one, .two, .three)' deb
+  [ "$status" -eq 0 ]
+  echo 'distributions: [debian]' >packaging/two/unit.yaml
+  needs 'del(.two)'
+  [ "$status" -eq 0 ]
+  needs 'del(.two)' deb
+  [ "$status" -eq 1 ]
+  [[ $output == *"two: "*"deb-publish.yaml"* ]]
+  run packaging/require-checks
+  [ "$status" -eq 2 ]
+}
+
 @test "a check that had to run and did not pass stops the publish, and so does a run with no needs" {
   for result in skipped failure cancelled; do
     needs ".one.result = \"$result\""
     [ "$status" -eq 1 ]
     [[ $output == *"one: "*"$result"* ]]
   done
-  NEEDS='' run packaging/require-checks
+  NEEDS='' run packaging/require-checks rpm
   [ "$status" -ne 0 ]
 }

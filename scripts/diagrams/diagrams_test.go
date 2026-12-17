@@ -768,7 +768,7 @@ func TestRunWithoutTheBrandPackageNamesTheCommandThatInstallsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := runDiagrams(root, t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "run `mise run diagrams-deps`") {
+	if err == nil || !strings.Contains(err.Error(), "run `mise run setup`") {
 		t.Fatalf("got %v", err)
 	}
 }

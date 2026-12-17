@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Write the source autark8s-dev.spec builds, DIR/autark8s-dev.tar: the Go module dev-platform/ of this checkout, with
+# the modules it needs vendored, each checked against its go.sum.
+# Usage: packaging/autark8s-dev/sources DIR, from the repository's root, in a build-tools image; packaging/build-rpm runs it.
+set -euo pipefail
+[[ $# -eq 1 ]] || {
+  echo "usage: packaging/autark8s-dev/sources DIR" >&2
+  exit 2
+}
+pinned=$(sed -nE 's/^go = "([^"]+)"$/\1/p' mise.toml)
+[[ $(go env GOVERSION) == "go$pinned" ]] || {
+  echo "the image's Go is $(go env GOVERSION), and mise.toml pins $pinned: set the golang image of images/*-build-tools/Dockerfile to it" >&2
+  exit 1
+}
+work=$(mktemp -d)
+trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
+tree=$work/autark8s-dev
+mkdir "$tree"
+cp -R dev-platform/{go.mod,go.sum,README.md,cmd,internal,protocol,systemd} "$tree/"
+GOFLAGS=-mod=readonly GOMODCACHE=$work/modules go -C "$tree" mod vendor
+cp "$(go env GOROOT)/LICENSE" "$tree/vendor/LICENSE-GO"
+tar --create --file "$1/autark8s-dev.tar" --directory "$work" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 autark8s-dev

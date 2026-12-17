@@ -179,7 +179,7 @@ autark8s_check() {
   [[ "$output" == *"main.tf"* ]]
 }
 
-# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force format`. Its formatter turns
+# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force --skip-deps 'format-*'`. Its formatter turns
 # "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
 format_stub() {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -807,6 +807,19 @@ role() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"roles/bad/tasks/main.yml"* ]]
   [[ "$output" == *"name[missing]"* ]]
+}
+
+@test "ansible-lint and format name the command when the pinned collections are not installed, and install nothing" {
+  format_stub
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  echo 'collections: []' >"$fx/ansible/requirements.yml"
+  ANSIBLE_COLLECTIONS_PATH='' run autark8s_check --root "$fx" --only ansible-lint --only format
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'the Ansible collections are not installed: run `mise run setup`' <<<"$output")" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/seen" ]
+  [ ! -e "$fx/ansible/collections" ]
 }
 
 # Lesson: on the real repo, `check_files | grep -q` under pipefail took SIGPIPE and skipped ansible-lint.
@@ -2020,6 +2033,58 @@ cli_docs_tree() {
   [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
 }
 
+# adi_proto_tree: ADI's schema and the Go code generated from it in the fixture.
+adi_proto_tree() {
+  mkdir -p "$fx/adi"
+  cp "$repo/adi/buf.yaml" "$repo/adi/buf.gen.yaml" "$fx/adi/"
+  cp -R "$repo/adi/proto" "$fx/adi/proto"
+  adi_go=adi/proto/autark8s/adi/v1
+}
+
+@test "adi-proto passes for a tree with no schema, and when the Go code is what the schema gives" {
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ]
+  adi_proto_tree
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "adi-proto writes nothing to the home folder" {
+  adi_proto_tree
+  mkdir "$BATS_TEST_TMPDIR/home"
+  chmod 555 "$BATS_TEST_TMPDIR/home"
+  unset XDG_CACHE_HOME BUF_CACHE_DIR
+  HOME=$BATS_TEST_TMPDIR/home run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/home")" ]
+}
+
+@test "adi-proto fails when the schema changed, and for a generated file that is missing or left over" {
+  adi_proto_tree
+  sed 's/string name_prefix = 2;/string prefix = 2;/' "$repo/$adi_go/adi.proto" >"$fx/$adi_go/adi.proto"
+  rm "$fx/$adi_go/adi_grpc.pb.go"
+  echo 'package adiv1' >"$fx/$adi_go/gone.pb.go"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  for file in adi.pb.go adi_grpc.pb.go gone.pb.go; do
+    [[ "$output" == *"$adi_go/$file: not what buf generates from the schema; run 'mise run adi-proto'"* ]] || {
+      echo "no line for $file in: $output"; return 1
+    }
+  done
+}
+
+@test "adi-proto fails with buf's message when the schema does not compile" {
+  adi_proto_tree
+  echo 'message {' >>"$fx/$adi_go/adi.proto"
+  run autark8s_check --root "$fx" --only adi-proto
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"adi/proto: buf failed"*"adi.proto:"* ]]
+}
+
 # tools_docs_tree: the tools, their generator and the page it writes in the fixture.
 tools_docs_tree() {
   cp -R "$repo/autark8s-tools" "$fx/autark8s-tools"
@@ -2106,7 +2171,6 @@ diagrams_tree() {
   mkdir -p "$fx/web-docs"
   cp "$repo/web-docs/components.yaml" "$repo/web-docs/components.schema.json" "$fx/web-docs/"
   cp -R "$repo/design" "$fx/design"
-  "$fx/scripts/diagrams/install.sh"
   (cd "$fx/scripts/diagrams" && go run . --root "$fx")
 }
 
@@ -2127,6 +2191,15 @@ diagrams_tree() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"design/assets/architecture-overview.svg: not what scripts/diagrams generates"* ]]
   [[ "$output" != *"architecture-layers.svg"* ]]
+}
+
+@test "diagrams fails without the brand package, names the command, and installs nothing" {
+  diagrams_tree
+  rm -r "$fx/scripts/diagrams/node_modules"
+  run autark8s_check --root "$fx" --only diagrams
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the brand package is not installed; run \`mise run setup\`"* ]]
+  [ ! -e "$fx/scripts/diagrams/node_modules" ]
 }
 
 @test "diagrams fails when a cluster has no caption" {
@@ -2192,4 +2265,140 @@ CHECK
   [ "$rc" -ne 0 ]
   [ ! -e "$started.after-sleep" ]
   [ -z "$(ls -A "$tmp")" ]
+}
+
+# note_file <name> <component> <kind> <title> [<action> [<body>]]: a note file in the fixture's unreleased folder.
+note_file() {
+  mkdir -p "$fx/docs/releases/unreleased"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  {
+    printf 'component: %s\nkind: %s\ncustom:\n  Title: |-\n    %s\n' "$2" "$3" "$4"
+    [[ -z ${5:-} ]] || printf '  Action: |-\n    %s\n' "$5"
+    [[ -z ${6:-} ]] || {
+      printf 'body: |-\n'
+      sed 's/^/  /' <<<"$6"
+    }
+  } >"$fx/docs/releases/unreleased/$1.yaml"
+}
+
+@test "release-notes passes for notes with a listed component and kind, a title, and an action on a Breaking one" {
+  note_file ok Breaking cli "A title." "do this" "A sentence."
+  note_file fix Fixed host "Another title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes passes for a tree with no changie configuration" {
+  echo x >"$fx/a.txt"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+@test "release-notes names a note whose component is not a heading" {
+  note_file ok Fixed cli "Fine."
+  note_file odd Security cli "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output != *"ok.yaml"* ]]
+}
+
+@test "release-notes names a note whose kind is not an area an adopter runs" {
+  note_file odd Fixed ci "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/unreleased/odd.yaml: kind "ci" is not one of'* ]]
+}
+
+@test "release-notes names a note with no title" {
+  note_file odd Fixed cli ""
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is missing"* ]]
+}
+
+@test "release-notes names a Breaking note with no action" {
+  note_file odd Breaking host "A title." "" "A sentence."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+@test "release-notes names a note whose body opens with a table" {
+  note_file odd Changed cluster "A title." "" "$(printf '| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the body opens with a table"* ]]
+}
+
+@test "release-notes accepts a table after a sentence" {
+  note_file ok Changed cluster "A title." "" "$(printf 'Names:\n\n| a | b |\n| - | - |\n| 1 | 2 |')"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+}
+
+# raw_note <path under the fixture> <yaml>: a note file with exactly this text.
+raw_note() {
+  mkdir -p "$(dirname "$fx/$1")"
+  cp "$repo/.changie.yaml" "$fx/.changie.yaml"
+  printf '%s\n' "$2" >"$fx/$1"
+}
+
+@test "release-notes names a file in unreleased that is not a .yaml note" {
+  raw_note docs/releases/unreleased/odd.yml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yml: only note files, *.yaml, belong"* ]]
+}
+
+@test "release-notes names a title written as a block with a line break" {
+  raw_note docs/releases/unreleased/odd.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: |\n    One line.'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: custom.Title is more than one line"* ]]
+}
+
+@test "release-notes names a body that opens with a code fence, a heading, a list or a quote" {
+  for opener in '```sh' '## Heading' '- item' '* item' '1. item' '> quote'; do
+    raw_note docs/releases/unreleased/odd.yaml "$(printf 'component: Fixed\nkind: cli\nbody: |-\n  %s\ncustom:\n  Title: x' "$opener")"
+    run autark8s_check --root "$fx" --only release-notes
+    [ "$status" -eq 1 ] || {
+      echo "passed: $opener"; return 1
+    }
+    [[ $output == *"the body opens with a table, code fence, heading, list or quote"* ]]
+  done
+}
+
+@test "release-notes names an Action on a note that is not Breaking" {
+  note_file odd Changed cli "A title." "do this"
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking note has custom.Action"* ]]
+}
+
+@test "release-notes names a key outside the known set, at the top and under custom" {
+  raw_note docs/releases/unreleased/top.yaml $'component: Fixed\nkind: cli\ntitle: x\ncustom:\n  Title: x'
+  raw_note docs/releases/unreleased/inner.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x\n  Extra: y'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/top.yaml: the key title is not allowed"* ]]
+  [[ $output == *"docs/releases/unreleased/inner.yaml: the key custom.Extra is not allowed"* ]]
+}
+
+@test "release-notes allows the kind general under Notes only" {
+  note_file thanks Notes general "Thanks to a sponsor."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  note_file odd Fixed general "A title."
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/unreleased/odd.yaml: the kind general is only for a Notes note"* ]]
+}
+
+@test "release-notes checks the note files of a version's folder too" {
+  raw_note docs/releases/v0.2.0/odd.yaml $'component: Breaking\nkind: cli\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
 }

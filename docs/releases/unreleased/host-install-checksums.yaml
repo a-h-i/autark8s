@@ -1,0 +1,10 @@
+component: Breaking
+kind: host
+body: |-
+  It reads them from `install_tree`, in the dry run too.
+time: 2026-12-10T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    `autark8s host install` reads the installer's checksums on the workstation.
+  Action: |-
+    make sure the workstation reaches `install_tree`, as the server does.

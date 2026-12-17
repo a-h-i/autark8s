@@ -1,0 +1,18 @@
+component: Breaking
+kind: cluster
+body: |-
+  The commands and scripts it replaces are gone:
+
+  | Before                                                                                                             | Now                                                                                    |
+  | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+  | `autark8s add cluster:topology`, `add cluster:talos`, `add cluster:tofu`, `add cluster:kubernetes`                 | `autark8s cluster add <name> …`, which writes all four parts                           |
+  | `autark8s-cluster-key-init`, `autark8s-talos-secrets-init`, `autark8s-tofu-state-init`, `autark8s-deploy-key-init` | `autark8s cluster add`, which makes the keys and secrets they made                     |
+  | `autark8s cluster add:age <cluster> <recipient>`                                                                   | `autark8s cluster add` sets the new cluster's key; nothing else does                   |
+  | `autark8s state set --bucket … --endpoint … --region …`                                                            | `autark8s cluster add … --state-s3-bucket … --state-s3-endpoint … --state-s3-region …` |
+  | `add cluster:tofu --state-bucket`, `--state-endpoint`, `--state-region`                                            | `cluster add --state-s3-bucket`, `--state-s3-endpoint`, `--state-s3-region`            |
+time: 2026-12-02T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    `autark8s cluster add` makes a whole cluster in one run.
+  Action: |-
+    change anything of yours that calls them, such as scripts and CI.

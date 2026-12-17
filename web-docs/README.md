@@ -133,6 +133,6 @@ A cluster's components are the ids found in `examples/reference/kubernetes/<clus
 - a logo file named in the catalogue is missing under `design/assets/`;
 - a committed diagram differs from what `scripts/diagrams` generates.
 
-It installs the generator's npm package first, when it is missing: the diagrams' colours are the brand tokens of [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), at the version `scripts/diagrams/package.json` pins. A new version that changes a colour fails the check until you run `mise run diagrams` and commit the SVGs.
+It installs nothing: `mise run setup` installs the generator's npm package, and without it the check fails. The diagrams' colours are the brand tokens of [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), at the version `scripts/diagrams/package.json` pins. A new version that changes a colour fails the check until you run `mise run diagrams` and commit the SVGs.
 
 When you add a component to a cluster, add its entry here and run `mise run diagrams`.

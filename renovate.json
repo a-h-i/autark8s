@@ -46,6 +46,14 @@
     },
     {
       "customType": "regex",
+      "description": "The govulncheck the scan-go task runs",
+      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "matchStrings": ["golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v[0-9.]+)"],
+      "depNameTemplate": "golang.org/x/vuln",
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
       "description": "The Flux version a FluxInstance installs",
       "managerFilePatterns": ["/^kubernetes/cluster/.+\\.ya?ml$/"],
       "matchStrings": ["version: \"(?<currentValue>[0-9.]+)\"\\n\\s+registry: ghcr\\.io/fluxcd"],
@@ -91,6 +99,30 @@
       "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+memcached:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
       "depNameTemplate": "memcached",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Mimir chart's memcached exporter image tag",
+      "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
+      "matchStrings": ["\\n\\s+memcachedExporter:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
+      "depNameTemplate": "prom/memcached-exporter",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "metrics-server's image tag",
+      "managerFilePatterns": ["/^kubernetes/controllers/metrics-server/helmrelease\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
+      "depNameTemplate": "registry.k8s.io/metrics-server/metrics-server",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Forgejo's image tag, where a project starts before Flux's image automation moves it",
+      "managerFilePatterns": ["/(^|/)forgejo/image-patch\\.yaml$/"],
+      "matchStrings": ["\\n\\s+tag: (?<currentValue>\\S+) # \\{\"\\$imagepolicy\": \"flux-system:forgejo:tag\"\\}"],
+      "depNameTemplate": "code.forgejo.org/forgejo/forgejo",
       "datasourceTemplate": "docker"
     },
     {
@@ -143,17 +175,6 @@
     },
     {
       "customType": "regex",
-      "description": "The mise the BSD-userland image installs, and the checksum of each build",
-      "managerFilePatterns": ["/^images/bsd-userland/Dockerfile$/"],
-      "matchStrings": [
-        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64}) --chmod=755 \\\\\\n\\s+https://github\\.com/jdx/mise/releases/download/(?<currentValue>v[0-9.]+)/mise-v[0-9.]+-linux-(?<depType>x64|arm64)-musl"
-      ],
-      "depNameTemplate": "jdx/mise",
-      "datasourceTemplate": "github-release-attachments",
-      "autoReplaceStringTemplate": "--checksum=sha256:{{{newDigest}}} --chmod=755 \\\n  https://github.com/jdx/mise/releases/download/{{{newValue}}}/mise-{{{newValue}}}-linux-{{{depType}}}-musl"
-    },
-    {
-      "customType": "regex",
       "description": "The kube-apiserver image the Talos validation runs: the clusters' Kubernetes version",
       "managerFilePatterns": ["/^tests/talos/validate\\.sh$/"],
       "matchStrings": [
@@ -163,6 +184,11 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "The generators of ADI's Go code in mise.toml and the runtime it imports: one pull request, and `mise run adi-proto` writes the code again by hand (the adi-proto check)",
+      "matchDepNames": ["buf", "protoc-gen-go", "protoc-gen-go-grpc", "google.golang.org/protobuf"],
+      "groupName": "adi-proto"
+    },
     {
       "description": "The Flux Operator in the ResourceSet and the flux-operator CLI in mise.toml must be the same version (the lb-pools check): one pull request",
       "matchDepNames": ["flux-operator", "controlplaneio-fluxcd/flux-operator"],
@@ -177,6 +203,11 @@
       "description": "Alloy on the hosts, the Alloy chart on the clusters and the alloy CLI in mise.toml: one pull request",
       "matchDepNames": ["alloy", "grafana/alloy", "aqua:grafana/alloy"],
       "groupName": "alloy"
+    },
+    {
+      "description": "Go in mise.toml and in the build-tools images must be the same version (packaging/autark8s-dev/sources): one pull request",
+      "matchDepNames": ["go", "golang", "docker.io/library/golang"],
+      "groupName": "go"
     },
     {
       "description": "The ARC controller and the runner scale set charts must be the same version: one pull request",
@@ -229,9 +260,14 @@
       "groupName": "kubernetes"
     },
     {
-      "description": "mise in the workflows and in the BSD-userland image: one pull request",
+      "description": "mise in the workflows: one pull request",
       "matchDepNames": ["jdx/mise"],
       "groupName": "mise"
+    },
+    {
+      "description": "Forgejo's major version as its image policy has it (image-automation.yaml)",
+      "matchDepNames": ["code.forgejo.org/forgejo/forgejo"],
+      "allowedVersions": "/^15\\.[0-9]+\\.[0-9]+$/"
     },
     {
       "description": "nginx's stable line only: an even minor version",
