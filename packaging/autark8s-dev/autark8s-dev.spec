@@ -79,6 +79,8 @@ install -d %{buildroot}/run/%{name}
 %systemd_user_post autark8s-dev-engined.socket
 # The sockets listen from the install on, the engine's in the sessions that run too, unless the administrator's preset turned them off.
 if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
+    # AlmaLinux's rpm makes the socket's group only after this scriptlet.
+    systemd-sysusers %{name}.conf || :
     if systemctl is-enabled --quiet autark8s-dev-netd.socket; then
         systemctl daemon-reload && systemctl start autark8s-dev-netd.socket || :
     fi
