@@ -478,7 +478,7 @@ var samples = map[types.RRType][]string{
 	"SPF":   {`"v=spf1 -all"`},
 	"SSHFP": {"1 1 " + digest1, "4 2 " + strings.ToLower(digest256)},
 	"SVCB":  {`1 Svc.Example.net. port="853" alpn="dot"`, "1 svc.example.net alpn=dot"},
-	"TLSA":  {"3 1 1 " + digest256, "3 01 1 " + strings.ToLower(digest256)},
+	"TLSA":  {"3 1 1 " + digest256, "2 0 1 " + strings.ToLower(digest256)},
 }
 
 // everyType makes a set of each type the conformance test leaves out, and deletes it, sending each batch twice.
