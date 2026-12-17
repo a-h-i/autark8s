@@ -70,6 +70,7 @@ install -D -p -m 0644 -t %{buildroot}%{_userunitdir} systemd/autark8s-dev-engine
 install -D -p -m 0644 %{SOURCE2} %{buildroot}%{_sysusersdir}/%{name}.conf
 install -D -p -m 0644 %{SOURCE3} %{buildroot}%{_presetdir}/80-%{name}.preset
 install -D -p -m 0644 %{SOURCE4} %{buildroot}%{_userpresetdir}/80-%{name}.preset
+install -D -p -m 0644 -t %{buildroot}%{_datadir}/%{name} server.schema.json
 install -d %{buildroot}/run/%{name}
 (cd vendor && find . -type f \( -name 'LICENSE*' -o -name 'PATENTS*' \) ! -name LICENSE-LOGO -exec install -D -p -m 0644 {} ../licenses/{} \;)
 
@@ -84,8 +85,9 @@ if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
     if systemctl --global is-enabled --quiet autark8s-dev-engined.socket; then
         for user in $(systemctl list-units 'user@*' --state=running --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
             (
+                # A reload has a timeout of its own, 3 minutes, so timeout ends it.
                 export SYSTEMD_BUS_TIMEOUT=15s
-                systemctl --user -M "$user@" daemon-reload && systemctl --user -M "$user@" start autark8s-dev-engined.socket
+                timeout 15s systemctl --user -M "$user@" daemon-reload && systemctl --user -M "$user@" start autark8s-dev-engined.socket
             ) &
         done
         wait
@@ -118,6 +120,7 @@ fi
 %{_userunitdir}/autark8s-dev-engined.service
 %{_userunitdir}/autark8s-dev-engined.socket
 %{_sysusersdir}/%{name}.conf
+%{_datadir}/%{name}/
 %{_presetdir}/80-%{name}.preset
 %{_userpresetdir}/80-%{name}.preset
 %ghost %dir /run/%{name}

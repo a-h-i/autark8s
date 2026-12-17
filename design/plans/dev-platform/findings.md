@@ -531,6 +531,16 @@ Read in the repository, not run.
 
 Not determined: the name a SATA drive with no model gets on the engine.
 
+## A CPU sold under another name, tried (2026-12-17)
+
+On one Intel workstation, an i7-13700H with 20 threads, with QEMU 11.1.3, and with trixie's QEMU 10.0.13 in a container. The guest was Debian 13, booted through UEFI. **Not tried on an AMD workstation.**
+
+- **The arguments:** `-cpu host,model-id=<name> -smp <n>,sockets=1,cores=<c>,threads=<t>`.
+- **The guest shows the name and the layout,** here an i7-6700 with 4 cores of 2 threads. A core's two threads have adjacent CPU numbers: 0 and 1, 2 and 3.
+- **The vendor and the features are the workstation's:** the CPU flags are those of a plain `-cpu host` guest. KVM works in the guest, where a small VM ran.
+- **32 threads on the 20 of the workstation** boot and run VMs. QEMU warns that the number exceeds what KVM recommends.
+- **With AMD's vendor ID, on the same Intel workstation,** an EPYC model shows two threads a core, with and without the feature `topoext`; without it QEMU warns. The engine does not set it.
+
 ## The dev platform on Debian trixie, from its deb (2026-12-17)
 
 Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor 4.1.0 as Debian ships it: kernel 6.12, systemd 257.13, Podman 5.4.2, passt 0.0~git20250503, QEMU 10.0.13, nftables 1.1.3, OVMF 2025.02. The proofs ran on the installed deb.

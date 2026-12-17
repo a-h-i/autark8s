@@ -11,12 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -35,9 +33,8 @@ type ServerHost struct {
 	Firmware []Firmware
 	// StopLimit is how long a stop waits for the guest to shut down before it cuts the power.
 	StopLimit time.Duration
-	// MemoryMiB and CPUs are the workstation's; a server may not ask for more.
+	// MemoryMiB is the workstation's; a server may not ask for more.
 	MemoryMiB int
-	CPUs      int
 }
 
 // NewServerHost runs servers as transient units of the user's systemd session, with their files in a folder of the
@@ -55,7 +52,6 @@ func NewServerHost(state, sockets string) (ServerHost, error) {
 		Firmware:  DefaultFirmware,
 		StopLimit: protocol.StopLimit,
 		MemoryMiB: memory,
-		CPUs:      runtime.NumCPU(),
 	}, nil
 }
 
@@ -70,8 +66,8 @@ func driveSerial(id string, position int) string {
 	return fmt.Sprintf("%s-%d", strings.ToUpper(id), position)
 }
 
-// checkSpec holds a server's request to what the engine runs, without reading the record or the image.
-func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
+// checkOrder holds what an order chooses beside its hardware to what the engine runs, without reading the record or the image.
+func checkOrder(spec *protocol.ServerOrder) error {
 	invalid := func(format string, args ...any) error { return fail(protocol.CodeInvalid, format, args...) }
 	if err := checkName(spec.Namespace); err != nil {
 		return err
@@ -82,37 +78,6 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	}
 	if !filepath.IsAbs(spec.Image) {
 		return invalid("the image %q is not an absolute path", spec.Image)
-	}
-	if spec.MemoryMiB < protocol.MinMemoryMiB {
-		return invalid("a server has at least %d MiB of memory", protocol.MinMemoryMiB)
-	}
-	if spec.MemoryMiB > e.memoryMiB {
-		return fail(protocol.CodeRefused, "%d MiB of memory is more than this workstation has (%d MiB)", spec.MemoryMiB, e.memoryMiB)
-	}
-	if spec.CPUs < 1 || spec.CPUs > e.cpus {
-		return fail(protocol.CodeRefused, "a server has 1 to %d CPUs, as many as this workstation has", e.cpus)
-	}
-	if len(spec.Drives) == 0 || len(spec.Drives) > protocol.MaxDrives {
-		return invalid("a server has 1 to %d drives", protocol.MaxDrives)
-	}
-	for i, d := range spec.Drives {
-		if !slices.Contains([]protocol.DriveType{protocol.DriveNVMe, protocol.DriveSSD, protocol.DriveHDD}, d.Type) {
-			return invalid("drive %d: the type %q is not nvme, ssd or hdd", i, d.Type)
-		}
-		if d.CapacityGiB < 1 || d.CapacityGiB > protocol.MaxDriveGiB {
-			return invalid("drive %d: a drive holds 1 to %d GiB", i, protocol.MaxDriveGiB)
-		}
-		if !printable(d.Model, protocol.MaxModel) || !printable(d.Serial, protocol.MaxSerial) {
-			return invalid("drive %d: a model is up to %d and a serial up to %d printable ASCII characters, not starting or ending with a space",
-				i, protocol.MaxModel, protocol.MaxSerial)
-		}
-	}
-	if spec.MAC != "" {
-		mac, err := net.ParseMAC(spec.MAC)
-		if err != nil || len(mac) != 6 || mac[0]&1 == 1 {
-			return invalid("%q is not a unicast MAC address, such as 02:00:00:00:00:01", spec.MAC)
-		}
-		spec.MAC = mac.String()
 	}
 	if !spec.Address.Is4() {
 		return invalid("a server's address is an IPv4 address")
@@ -132,38 +97,38 @@ func (e *Engine) checkSpec(spec *protocol.ServerSpec) error {
 	return nil
 }
 
-func printable(text string, most int) bool {
-	if len(text) > most || strings.TrimSpace(text) != text {
-		return false
-	}
-	return !strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' })
-}
-
 // CreateServer records a server, makes its files, and starts it. A server whose request names no resolver is given its
 // namespace's first gateway, where the namespace's DNS service answers. The same request again, for a server its namespace
 // holds by name or, without a name, by address, answers that server: it finishes a creation that was cut off, and
 // starts the server when it does not run.
 func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (protocol.Server, error) {
-	spec.Drives = slices.Clone(spec.Drives)
-	spec.SSHKeys = slices.Clone(spec.SSHKeys)
-	if err := e.checkSpec(&spec); err != nil {
+	order := spec.ServerOrder
+	order.SSHKeys = slices.Clone(order.SSHKeys)
+	if err := checkOrder(&order); err != nil {
 		return protocol.Server{}, err
+	}
+	hardware, err := readDescription(spec.Description)
+	if err != nil {
+		return protocol.Server{}, err
+	}
+	if hardware.MemoryMiB > e.memoryMiB {
+		return protocol.Server{}, fail(protocol.CodeRefused, "%d GiB of memory is more than this workstation has (%d MiB)", hardware.MemoryMiB>>10, e.memoryMiB)
 	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	r, held, found, err := e.heldServer(ctx, spec)
+	r, held, found, err := e.heldServer(ctx, order, hardware)
 	if err != nil {
 		return protocol.Server{}, err
 	}
 	if !found {
-		imageErr := e.unlocked(func() error { return e.firstRead(ctx, spec) })
+		imageErr := e.unlocked(func() error { return e.firstRead(ctx, order.Image, hardware.Drives[0].CapacityGiB) })
 		if err := ctx.Err(); err != nil {
-			return protocol.Server{}, requestEnded(spec.Image, err)
+			return protocol.Server{}, requestEnded(order.Image, err)
 		}
-		if r, held, found, err = e.heldServer(ctx, spec); err != nil {
+		if r, held, found, err = e.heldServer(ctx, order, hardware); err != nil {
 			return protocol.Server{}, err
 		}
 		if !found && imageErr != nil {
@@ -176,14 +141,14 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 			if err != nil {
 				return err
 			}
-			if !spec.Resolver.IsValid() {
-				ns, found, err := tx.namespace(ctx, spec.Namespace)
+			if !order.Resolver.IsValid() {
+				ns, found, err := tx.namespace(ctx, order.Namespace)
 				if err != nil || !found {
 					return errors.Join(err, errNamespaceGone)
 				}
-				spec.Resolver = ns.Gateways[0].Addr()
+				order.Resolver = ns.Gateways[0].Addr()
 			}
-			if r, err = newServer(spec, held, all, e.copying); err != nil {
+			if r, err = newServer(order, hardware, held, all, e.copying); err != nil {
 				return err
 			}
 			return tx.insertServer(ctx, r)
@@ -206,40 +171,40 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 
 // heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,
 // with the servers of its namespace.
-func (e *Engine) heldServer(ctx context.Context, spec protocol.ServerSpec) (serverRecord, []serverRecord, bool, error) {
-	ns, err := e.readyNamespace(ctx, spec.Namespace, "create the server")
+func (e *Engine) heldServer(ctx context.Context, order protocol.ServerOrder, hardware protocol.Hardware) (serverRecord, []serverRecord, bool, error) {
+	ns, err := e.readyNamespace(ctx, order.Namespace, "create the server")
 	if err != nil {
 		return serverRecord{}, nil, false, err
 	}
-	held, err := e.store.servers(ctx, spec.Namespace)
+	held, err := e.store.servers(ctx, order.Namespace)
 	if err != nil {
 		return serverRecord{}, nil, false, err
 	}
 	same := func(h serverRecord) bool {
-		if spec.Name != "" {
-			return h.Spec.Name == spec.Name
+		if order.Name != "" {
+			return h.Order.Name == order.Name
 		}
-		return h.Spec.Address == spec.Address
+		return h.Order.Address == order.Address
 	}
 	i := slices.IndexFunc(held, same)
 	switch {
-	case i >= 0 && sameSpec(spec, held[i].Spec):
+	case i >= 0 && sameServer(order, hardware, held[i]):
 		return held[i], held, true, nil
-	case i >= 0 && spec.Name != "":
+	case i >= 0 && order.Name != "":
 		return serverRecord{}, nil, false, fail(protocol.CodeConflict, "namespace %s holds a server %s (%s) made with another request: remove it first to make it again",
-			spec.Namespace, spec.Name, held[i].ID)
+			order.Namespace, order.Name, held[i].ID)
 	}
-	return serverRecord{}, held, false, checkAddress(ns, held, spec.Address)
+	return serverRecord{}, held, false, checkAddress(ns, held, order.Address)
 }
 
 // firstRead reads the image a new server names, without the lock, to refuse a bad one early; only the check of the
 // engine's private copy guards the drive.
-func (e *Engine) firstRead(ctx context.Context, spec protocol.ServerSpec) error {
-	image, err := e.images.Inspect(ctx, spec.Image)
+func (e *Engine) firstRead(ctx context.Context, path string, capacityGiB int) error {
+	image, err := e.images.Inspect(ctx, path)
 	if err != nil {
 		return err
 	}
-	return holdImage(spec.Image, image, spec.Drives[0].CapacityGiB)
+	return holdImage(path, image, capacityGiB)
 }
 
 // prepare refuses a server being removed, and finishes one whose creation was cut off.
@@ -261,7 +226,7 @@ func (e *Engine) withDrive(ctx context.Context, r serverRecord) (serverRecord, e
 		return r, err
 	}
 	defer delete(e.copying, r.ID)
-	copyErr := e.unlocked(func() error { return e.copyDrive(ctx, r.ID, r.Spec.Image, r.Spec.Drives[0].CapacityGiB) })
+	copyErr := e.unlocked(func() error { return e.copyDrive(ctx, r.ID, r.Order.Image, r.Hardware.Drives[0].CapacityGiB) })
 	return e.afterCopy(ctx, r.ID, copyErr)
 }
 
@@ -325,29 +290,17 @@ func (e *Engine) copyDrive(ctx context.Context, id, image string, capacityGiB in
 	})
 }
 
-// sameSpec says whether a request asks for what a server was made with; a MAC address, serial or resolver it leaves
-// out is the one the engine made.
-func sameSpec(asked, made protocol.ServerSpec) bool {
-	if asked.MAC == "" {
-		asked.MAC = made.MAC
+// sameServer says whether an order asks for what a server was made with; a resolver it leaves out is the one the server has.
+func sameServer(order protocol.ServerOrder, hardware protocol.Hardware, made serverRecord) bool {
+	if !order.Resolver.IsValid() {
+		order.Resolver = made.Order.Resolver
 	}
-	if !asked.Resolver.IsValid() {
-		asked.Resolver = made.Resolver
-	}
-	if len(asked.Drives) != len(made.Drives) {
-		return false
-	}
-	for i := range asked.Drives {
-		if asked.Drives[i].Serial == "" {
-			asked.Drives[i].Serial = made.Drives[i].Serial
-		}
-		if asked.Drives[i] != made.Drives[i] {
-			return false
-		}
-	}
-	return asked.Namespace == made.Namespace && asked.Name == made.Name && asked.Image == made.Image &&
-		asked.MemoryMiB == made.MemoryMiB && asked.CPUs == made.CPUs && asked.MAC == made.MAC &&
-		asked.Address == made.Address && asked.Resolver == made.Resolver && slices.Equal(asked.SSHKeys, made.SSHKeys)
+	return order.Namespace == made.Order.Namespace && order.Name == made.Order.Name && order.Image == made.Order.Image &&
+		order.Address == made.Order.Address && order.Resolver == made.Order.Resolver && slices.Equal(order.SSHKeys, made.Order.SSHKeys) &&
+		hardware.CPU == made.Hardware.CPU && hardware.MemoryMiB == made.Hardware.MemoryMiB &&
+		slices.EqualFunc(hardware.Drives, made.Hardware.Drives, func(asked, has protocol.Drive) bool {
+			return asked.Type == has.Type && asked.CapacityGiB == has.CapacityGiB
+		})
 }
 
 // checkAddress holds a server's address to a range of its namespace, apart from the range's gateway, its network and
@@ -361,7 +314,7 @@ func checkAddress(ns namespaceRecord, held []serverRecord, address netip.Addr) e
 	if address == gateway.Addr() || (gateway.Bits() < 31 && (address == network || address == lastAddress(gateway.Masked()))) {
 		return fail(protocol.CodeRefused, "%s is the gateway, network or broadcast address of %s", address, gateway.Masked())
 	}
-	if i := slices.IndexFunc(held, func(h serverRecord) bool { return h.Spec.Address == address }); i >= 0 {
+	if i := slices.IndexFunc(held, func(h serverRecord) bool { return h.Order.Address == address }); i >= 0 {
 		return fail(protocol.CodeConflict, "%s is taken by server %s in namespace %s", address, held[i].ID, ns.Name)
 	}
 	return nil
@@ -392,35 +345,33 @@ func lastAddress(prefix netip.Prefix) netip.Addr {
 	return netip.AddrFrom4(b)
 }
 
-// newServer gives a request its ID, apart from every recorded server's and every one being copied, its uplink's host
-// number, and the MAC address and serials it leaves out.
-func newServer(spec protocol.ServerSpec, held, all []serverRecord, copying map[string]bool) (serverRecord, error) {
-	r := serverRecord{Spec: spec, State: protocol.ServerCreating, Host: -1}
+// newServer gives an order its ID, apart from every recorded server's and every one being copied, its uplink's host
+// number, a MAC address no server of its namespace has, and a serial for each drive.
+func newServer(order protocol.ServerOrder, hardware protocol.Hardware, held, all []serverRecord, copying map[string]bool) (serverRecord, error) {
+	r := serverRecord{Order: order, Hardware: hardware, State: protocol.ServerCreating, Host: -1}
 	for host := 0; host <= protocol.MaxHostID && r.Host < 0; host++ {
 		if !slices.ContainsFunc(held, func(h serverRecord) bool { return h.Host == host }) {
 			r.Host = host
 		}
 	}
 	if r.Host < 0 {
-		return serverRecord{}, fail(protocol.CodeConflict, "namespace %s holds %d servers, as many as one network takes", spec.Namespace, protocol.MaxHostID+1)
+		return serverRecord{}, fail(protocol.CodeConflict, "namespace %s holds %d servers, as many as one network takes", order.Namespace, protocol.MaxHostID+1)
 	}
 	for r.ID == "" || copying[r.ID] || slices.ContainsFunc(all, func(h serverRecord) bool { return h.ID == r.ID }) {
 		r.ID = drawServerID()
 	}
-	if r.Spec.MAC == "" {
-		for r.Spec.MAC == "" || slices.ContainsFunc(held, func(h serverRecord) bool { return h.Spec.MAC == r.Spec.MAC }) {
-			r.Spec.MAC = "02:" + strings.Join(splitHex(randomHex(5)), ":")
-		}
-	} else if i := slices.IndexFunc(held, func(h serverRecord) bool { return h.Spec.MAC == r.Spec.MAC }); i >= 0 {
-		return serverRecord{}, fail(protocol.CodeConflict, "the MAC address %s is taken by server %s in namespace %s", r.Spec.MAC, held[i].ID, spec.Namespace)
+	for r.Hardware.MAC == "" || slices.ContainsFunc(held, func(h serverRecord) bool { return h.Hardware.MAC == r.Hardware.MAC }) {
+		r.Hardware.MAC = drawMAC()
 	}
-	for i := range r.Spec.Drives {
-		if r.Spec.Drives[i].Serial == "" {
-			r.Spec.Drives[i].Serial = driveSerial(r.ID, i)
-		}
+	r.Hardware.Drives = slices.Clone(hardware.Drives)
+	for i := range r.Hardware.Drives {
+		r.Hardware.Drives[i].Serial = driveSerial(r.ID, i)
 	}
 	return r, nil
 }
+
+// drawMAC draws a locally administered MAC address at random.
+var drawMAC = func() string { return "02:" + strings.Join(splitHex(randomHex(5)), ":") }
 
 // drawServerID draws a server's ID at random.
 var drawServerID = func() string { return "srv-" + randomHex(2) }
@@ -446,7 +397,7 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	for i, d := range r.Spec.Drives[1:] {
+	for i, d := range r.Hardware.Drives[1:] {
 		i++
 		path := e.files.drive(r.ID, i)
 		_, err := os.Stat(path)
@@ -476,23 +427,23 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 			return err
 		}
 	}
-	ns, _, err := e.store.namespace(ctx, r.Spec.Namespace)
+	ns, _, err := e.store.namespace(ctx, r.Order.Namespace)
 	if err != nil {
 		return err
 	}
-	gateway, _ := gatewayOf(ns.Gateways, r.Spec.Address)
-	hostname := r.Spec.Name
+	gateway, _ := gatewayOf(ns.Gateways, r.Order.Address)
+	hostname := r.Order.Name
 	if hostname == "" {
 		hostname = r.ID
 	}
 	seed := seedImage(seedFiles(seedConfig{
 		InstanceID: r.ID,
 		Hostname:   hostname,
-		MAC:        r.Spec.MAC,
-		Address:    netip.PrefixFrom(r.Spec.Address, gateway.Bits()),
+		MAC:        r.Hardware.MAC,
+		Address:    netip.PrefixFrom(r.Order.Address, gateway.Bits()),
 		Gateway:    gateway.Addr(),
-		Resolver:   r.Spec.Resolver,
-		Keys:       r.Spec.SSHKeys,
+		Resolver:   r.Order.Resolver,
+		Keys:       r.Order.SSHKeys,
 	}))
 	if err := whole(e.files.seed(r.ID), func(part string) error { return os.WriteFile(part, seed, 0o400) }); err != nil {
 		return err
@@ -504,7 +455,7 @@ func (e *Engine) finish(ctx context.Context, r *serverRecord) error {
 // start makes the server's namespace's network and its uplink when missing, starts its namespace's DNS service when it
 // does not run, puts the uplink on the vSwitches the server is attached to, and starts its VM when it does not run.
 func (e *Engine) start(ctx context.Context, r serverRecord) error {
-	name := r.Spec.Namespace
+	name := r.Order.Namespace
 	if err := e.ensureNetwork(ctx, name); err != nil {
 		return err
 	}
@@ -528,7 +479,7 @@ func (e *Engine) start(ctx context.Context, r serverRecord) error {
 	if err != nil {
 		return err
 	}
-	return e.vms.Start(ctx, r.ID, r.Spec, protocol.TapName(r.Host), in)
+	return e.vms.Start(ctx, r.ID, r.Hardware, protocol.TapName(r.Host), in)
 }
 
 // cutServers cuts the power of a namespace's servers that run.
@@ -569,13 +520,13 @@ func (e *Engine) removeServers(ctx context.Context, records []serverRecord) erro
 		return err
 	}
 	for _, r := range records {
-		held, err := e.insides.Held(ctx, r.Spec.Namespace)
+		held, err := e.insides.Held(ctx, r.Order.Namespace)
 		if err != nil {
 			return err
 		}
 		if held {
-			if err := e.insides.RemoveUplink(ctx, r.Spec.Namespace, r.Host); err != nil {
-				return insideFailed(r.Spec.Namespace, err)
+			if err := e.insides.RemoveUplink(ctx, r.Order.Namespace, r.Host); err != nil {
+				return insideFailed(r.Order.Namespace, err)
 			}
 		}
 		if err := e.files.remove(r.ID); err != nil {
@@ -747,16 +698,17 @@ func (e *Engine) serverViews(ctx context.Context, records []serverRecord) ([]pro
 	out := make([]protocol.Server, 0, len(records))
 	for _, r := range records {
 		s := protocol.Server{
-			ID:         r.ID,
-			ServerSpec: r.Spec,
-			State:      r.State,
-			VM:         states[r.ID],
-			Unit:       unit(r.ID),
-			Files:      e.files.folder(r.ID),
-			Uplink:     protocol.TapName(r.Host),
+			ID:          r.ID,
+			ServerOrder: r.Order,
+			Hardware:    r.Hardware,
+			State:       r.State,
+			VM:          states[r.ID],
+			Unit:        unit(r.ID),
+			Files:       e.files.folder(r.ID),
+			Uplink:      protocol.TapName(r.Host),
 		}
-		if i := slices.IndexFunc(namespaces, func(ns namespaceRecord) bool { return ns.Name == r.Spec.Namespace }); i >= 0 {
-			s.Gateway, _ = gatewayOf(namespaces[i].Gateways, r.Spec.Address)
+		if i := slices.IndexFunc(namespaces, func(ns namespaceRecord) bool { return ns.Name == r.Order.Namespace }); i >= 0 {
+			s.Gateway, _ = gatewayOf(namespaces[i].Gateways, r.Order.Address)
 		}
 		if s.VM == "" {
 			s.VM = protocol.VMStopped

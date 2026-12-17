@@ -1,0 +1,1 @@
+{ "cpu": "Intel Core i7-6700", "memory_gib": 4.0, "drives": [{ "type": "ssd", "capacity_gib": 1.0 }] }

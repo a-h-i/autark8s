@@ -6,11 +6,11 @@ The dev platform is a local provider of dedicated servers. A person drives it th
 
 How a project runs on it:
 
-1. **Order the project's hardware.** Create a namespace, each host of the project's topology as a server, and its vSwitches, with the hardware and addresses the host files declare.
+1. **Order the project's hardware.** Create a namespace, each host of the project's topology as a server, and its vSwitches. A server's hardware is ordered from a description file, as a buyer orders from a provider: a CPU by its model, memory, and drives by kind and capacity. autark8s then probes each server, and the host files take their hardware from the probe.
 2. **Use autark8s as on real hosts:** render cluster vars, run the OpenTofu roots, bootstrap clusters.
 3. **Reach every public ingress from the workstation** under the domain name the project's clusters declare.
 
-**An end-to-end test is a script** of CLI commands that repeats what the project's host files say, followed by the ordinary autark8s commands. The script and the host files can drift apart; that is accepted for the first iteration.
+**An end-to-end test is a script** of CLI commands that order the servers, followed by the ordinary autark8s commands, the first of which probe the servers into the host files. Nothing writes a host file's hardware by hand, so it cannot drift from the server's.
 
 **First target:** the whole fixture project, with any number of clusters.
 
@@ -38,11 +38,14 @@ What the engine holds:
 
 ## 3. Hosts
 
-A host VM presents what was ordered for it, and autark8s reads its hardware from it as from any server ([decisions.md](decisions.md), "A server is ordered from a buyer's description, and autark8s probes it"). The lines below describe the engine as built, which still takes a drive's model and serial and the uplink's MAC address.
+A host VM presents what was ordered for it, and autark8s reads its hardware from it as from any server ([decisions.md](decisions.md), "A server is ordered from a buyer's description, and autark8s probes it").
 
-- **Memory and CPUs** as declared. Memory is taken from the workstation only when touched, so the workstation is overcommitted.
-- **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. QEMU gives an NVMe drive a model and a serial, and a SATA drive a model, a serial and a rotation rate; the guest then shows the ID a host file carries, and the right type. Tried: [findings.md](findings.md).
-- **The uplink** with the MAC address the host file declares.
+- **A description file orders it:** a CPU by its model, 4, 8, 16 or 32 GiB of memory, and 1 to 16 drives by kind and capacity. A JSON Schema is published for the file, and the engine holds every file to the same rules itself.
+- **The CPU** shows the name, the cores and the threads of the model ordered, from a small table in the engine. Its vendor and features are the workstation's, so the host runs its nodes whatever model it is sold as. A model with more threads than the workstation has is allowed. One model has one thread a core, so pinning is tested on that layout too. Tried on an Intel workstation, not on an AMD one: [findings.md](findings.md).
+- **Memory** is taken from the workstation only when touched, so the workstation is overcommitted.
+- **Drives** are sparse files: NVMe, SATA SSD and HDD. The engine makes each one's serial from the server's ID, and the model is QEMU's. The guest shows a name under `/dev/disk/by-id` that ends in the serial, and the right kind.
+- **The uplink** has a MAC address the engine makes.
+- **The serials and the MAC address stay the same** for as long as the server exists, across stops, starts and resets, so a host file probed once keeps naming the right drives and card.
 - **The first-boot seed stays attached.** A server reads its SSH key and its address on first boot from a small read-only CD-ROM (cloud-init's NoCloud), and the engine never detaches it. A provider's server has no such drive: a minor difference. A system installed later that runs cloud-init could read it again.
 - **Size is not what matters.** A fixture's hosts can be small, as long as each fits a couple of nodes.
 - **Fixtures are small.** Maintainers do not run 128 GiB hosts for local fixtures and end-to-end tests. The fixtures the dev platform runs declare small hosts, sized for a workstation; fidelity comes from the mechanisms in the list below, not from size.

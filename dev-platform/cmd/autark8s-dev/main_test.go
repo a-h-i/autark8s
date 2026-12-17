@@ -226,7 +226,9 @@ func TestWrongUseSendsNothing(t *testing.T) {
 		{"server", "ls", "extra"},
 		{"server", "show"},
 		{"server", "create", "--namespace", "dev"},
-		{"server", "create", "--drive", "type=nvme"},
+		{"server", "create", "--namespace", "dev", "--image", "/i.img", "--address", "198.51.100.10", "--ssh-key", "/dev/null"},
+		{"server", "create", "--namespace", "dev", "--image", "/i.img", "--address", "198.51.100.10", "--ssh-key", "/dev/null", "--description", "missing.json"},
+		{"server", "create", "--namespace", "dev", "--image", "/i.img", "--address", "198.51.100.10", "--ssh-key", "/dev/null", "--description", "/dev/null"},
 		{"server", "rm", "a", "b"},
 		{"namespace", "create"},
 		{"namespace", "create", "a", "b"},
@@ -287,13 +289,16 @@ func TestWithJSONAFailureIsTheErrorBody(t *testing.T) {
 
 var web = protocol.Server{
 	ID: "srv-7f3a",
-	ServerSpec: protocol.ServerSpec{
-		Namespace: "dev", Name: "web-1", Image: "/images/debian.qcow2", MemoryMiB: 2048, CPUs: 2,
+	Hardware: protocol.Hardware{
+		CPU: "Intel Core i7-6700", CPUShown: "Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz", Cores: 4, ThreadsPerCore: 2, MemoryMiB: 16384,
 		Drives: []protocol.Drive{
-			{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME", Serial: "S1"},
+			{Type: protocol.DriveNVMe, CapacityGiB: 20, Serial: "SRV-7F3A-0"},
 			{Type: protocol.DriveHDD, CapacityGiB: 4000, Serial: "SRV-7F3A-1"},
 		},
-		MAC: "02:00:00:00:00:01", Address: netip.MustParseAddr("198.51.100.10"), Resolver: netip.MustParseAddr("1.1.1.1"),
+		MAC: "02:00:00:00:00:01",
+	},
+	ServerOrder: protocol.ServerOrder{
+		Namespace: "dev", Name: "web-1", Image: "/images/debian.qcow2", Address: netip.MustParseAddr("198.51.100.10"), Resolver: netip.MustParseAddr("1.1.1.1"),
 		SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtest me@example"},
 	},
 	Gateway: netip.MustParsePrefix("198.51.100.1/24"), State: protocol.ServerCreated, VM: protocol.VMRunning,
@@ -308,9 +313,12 @@ func TestServerCreateSendsTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
+	const description = `{"cpu": "Intel Core i7-6700", "unknown": [1.0]}`
+	if err := os.WriteFile("server.json", []byte(description+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	status, stdout, stderr := cli("server", "create", "--namespace", "dev", "--name", "web-1", "--image", "debian.qcow2",
-		"--memory-mib", "2048", "--cpus", "2", "--drive", "type=nvme,capacity_gib=20,model=EXAMPLE NVME,serial=S1",
-		"--drive", "type=hdd,capacity_gib=4000", "--address", "198.51.100.10", "--ssh-key", keys)
+		"--description", "server.json", "--address", "198.51.100.10", "--ssh-key", keys)
 	if status != 0 {
 		t.Fatalf("exit %d: %s", status, stderr)
 	}
@@ -319,13 +327,12 @@ func TestServerCreateSendsTheRequest(t *testing.T) {
 		json.Unmarshal([]byte((*requests)[0].body), &spec) != nil {
 		t.Fatalf("sent %+v", *requests)
 	}
-	if spec.Image != filepath.Join(dir, "debian.qcow2") || len(spec.Drives) != 2 || spec.Drives[0].Model != "EXAMPLE NVME" ||
-		spec.Drives[1].Type != protocol.DriveHDD || spec.Drives[1].CapacityGiB != 4000 || spec.Resolver.IsValid() ||
+	if spec.Image != filepath.Join(dir, "debian.qcow2") || string(spec.Description) != strings.ReplaceAll(strings.ReplaceAll(description, ": ", ":"), ", ", ",") || spec.Resolver.IsValid() ||
 		strings.Join(spec.SSHKeys, "|") != "ssh-ed25519 AAAA one|ssh-rsa BBBB two" {
 		t.Fatalf("sent %+v", spec)
 	}
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "srv-7f3a web-1 dev 198.51.100.10 2 CPUs, 2048 MiB, nvme 20G + hdd 4000G running" {
+	if len(lines) != 2 || strings.Join(strings.Fields(lines[1]), " ") != "srv-7f3a web-1 dev 198.51.100.10 Intel Core i7-6700, 16 GiB, nvme 20G + hdd 4000G running" {
 		t.Fatalf("printed:\n%s", stdout)
 	}
 }
@@ -336,8 +343,11 @@ func TestServerCreateRefusesAPrivateKeyAndSendsNothing(t *testing.T) {
 	if err := os.WriteFile(key, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nsecret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img", "--memory-mib", "512", "--cpus", "1",
-		"--drive", "type=nvme,capacity_gib=4", "--address", "198.51.100.10", "--ssh-key", key)
+	description := filepath.Join(filepath.Dir(key), "server.json")
+	if err := os.WriteFile(description, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img", "--description", description, "--address", "198.51.100.10", "--ssh-key", key)
 	if status != 2 || !strings.Contains(stderr, "is a private key") || strings.Contains(stderr, "secret") || len(*requests) != 0 {
 		t.Fatalf("exit %d: %q, sent %+v", status, stderr, *requests)
 	}
@@ -365,11 +375,29 @@ func TestServerListShowsTheStatus(t *testing.T) {
 func TestServerShowPrintsEveryField(t *testing.T) {
 	fakeEngine(t, answer(web))
 	_, stdout, _ := cli("server", "show", "srv-7f3a")
-	for _, want := range []string{"Address:    198.51.100.10/24 via 198.51.100.1", "Drive 1:    hdd, 4000 GiB, model QEMU's, serial SRV-7F3A-1",
+	for _, want := range []string{"Address:    198.51.100.10/24 via 198.51.100.1", "CPU:        Intel Core i7-6700, 4 cores, 8 threads", "Memory:     16 GiB",
+		"MAC:        02:00:00:00:00:01", "Drive 1:    hdd, 4000 GiB, serial SRV-7F3A-1",
 		"SSH key:    ssh-ed25519 AAAAC3NzaC1l... me@example", "Console:    /state/servers/srv-7f3a/console.log", "Unit:       autark8s-dev-srv-7f3a.service"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("printed no %q:\n%s", want, stdout)
 		}
+	}
+}
+
+func TestAServerOfVersion010IsShownAsItWasMade(t *testing.T) {
+	old := web
+	old.Hardware = protocol.Hardware{Cores: 2, ThreadsPerCore: 1, MemoryMiB: 1536, MAC: "02:00:00:00:00:01",
+		Drives: []protocol.Drive{{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME", Serial: "S1"}}}
+	fakeEngine(t, answer(old))
+	_, stdout, _ := cli("server", "show", "srv-7f3a")
+	for _, want := range []string{"CPU:        the workstation's, 2 cores, 2 threads", "Memory:     1536 MiB", "Drive 0:    nvme, 20 GiB, model EXAMPLE NVME, serial S1"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("printed no %q:\n%s", want, stdout)
+		}
+	}
+	fakeEngine(t, answer(protocol.ServerList{Servers: []protocol.Server{old}}))
+	if _, stdout, _ = cli("server", "ls"); !strings.Contains(stdout, "2 CPUs, 1536 MiB, nvme 20G") {
+		t.Fatalf("printed:\n%s", stdout)
 	}
 }
 

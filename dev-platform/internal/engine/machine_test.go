@@ -45,8 +45,8 @@ func TestTheVMShowsEachDriveAsAsked(t *testing.T) {
 	for i := range 5 {
 		drives = append(drives, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 1, Serial: fmt.Sprintf("H%d", i)})
 	}
-	v := vm{ID: "srv-7f3a", MemoryMiB: 1024, CPUs: 2, Drives: drives, DrivePath: func(i int) string { return fmt.Sprintf("/d/drive%d.raw", i) },
-		Firmware: Firmware{Code: "/fw/code.fd"}, Vars: "/s/efivars.fd", Seed: "/s/seed.iso", Tap: "a8s3-h0", MAC: "02:00:00:00:00:01",
+	v := vm{ID: "srv-7f3a", Hardware: protocol.Hardware{MemoryMiB: 1024, Cores: 2, ThreadsPerCore: 1, Drives: drives, MAC: "02:00:00:00:00:01"}, DrivePath: func(i int) string { return fmt.Sprintf("/d/drive%d.raw", i) },
+		Firmware: Firmware{Code: "/fw/code.fd"}, Vars: "/s/efivars.fd", Seed: "/s/seed.iso", Tap: "a8s3-h0",
 		Console: "/s/console.log", QMP: "/r/srv-7f3a.qmp"}
 	args := v.args()
 	got := devices(args)

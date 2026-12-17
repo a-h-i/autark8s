@@ -23,17 +23,17 @@ import (
 // Engine carries out the protocol's requests on its record and the network daemon, one at a time, apart from the copy
 // of a server's image, which runs without the lock.
 type Engine struct {
-	mu              sync.Mutex
-	store           *Store
-	networks        Networks
-	kernel          Kernel
-	insides         Insides
-	images          Images
-	firmware        []Firmware
-	memoryMiB, cpus int
-	files           serverFiles
-	vms             vms
-	services        ServiceHost
+	mu        sync.Mutex
+	store     *Store
+	networks  Networks
+	kernel    Kernel
+	insides   Insides
+	images    Images
+	firmware  []Firmware
+	memoryMiB int
+	files     serverFiles
+	vms       vms
+	services  ServiceHost
 	// uid is the user the engine runs as, whose root it holds.
 	uid uint32
 	// copying names the servers whose image a request is copying without the lock: no other request copies it, and no
@@ -55,7 +55,6 @@ func New(store *Store, client *protocol.NetClient, kernel Kernel, insides Inside
 		images:    serverHost.Images,
 		firmware:  serverHost.Firmware,
 		memoryMiB: serverHost.MemoryMiB,
-		cpus:      serverHost.CPUs,
 		files:     files,
 		vms:       vms{machines: serverHost.Machines, files: files, firmware: serverHost.Firmware, stopLimit: serverHost.StopLimit},
 		copying:   map[string]bool{},

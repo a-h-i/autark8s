@@ -17,7 +17,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -37,11 +36,10 @@ var usage = "Usage: autark8s-dev namespace|server|vswitch|service|zone|repo|git-
 	"  namespace rm <name> [--json]\n" +
 	"      remove a namespace's servers, vSwitches and network, then the namespace\n\n" +
 	"Servers:\n" +
-	"  server create --namespace <name> [--name <name>] --image <path> --memory-mib <MiB> --cpus <n>\n" +
-	"                --drive type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>] [--drive ...]\n" +
-	"                --address <address> --ssh-key <public key file> [--ssh-key ...]\n" +
-	"                [--mac <MAC address>] [--resolver <address>] [--json]\n" +
-	"      create a server from a base OS image, and start it; the first drive holds the image\n" +
+	"  server create --namespace <name> [--name <name>] --description <file> --image <path>\n" +
+	"                --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]\n" +
+	"      create a server with the hardware a description orders, and start it from a base OS image on its first drive;\n" +
+	"      the description is JSON: {\"cpu\": \"Intel Core i7-6700\", \"memory_gib\": 16, \"drives\": [{\"type\": \"nvme\", \"capacity_gib\": 512}]}\n" +
 	"  server ls [--namespace <name>] [--json]\n" +
 	"      list every server, or one namespace's\n" +
 	"  server show <id> [--json]\n" +
@@ -288,22 +286,19 @@ func namespaceCommand(command string, flags *flag.FlagSet) request {
 // serverCommand declares a server command's flags, and returns what sends its request.
 func serverCommand(command string, flags *flag.FlagSet) request {
 	var (
-		spec      protocol.ServerSpec
-		drives    driveList
-		keys      stringList
-		namespace string
-		address   addrFlag
-		resolver  addrFlag
+		spec        protocol.ServerSpec
+		description string
+		keys        stringList
+		namespace   string
+		address     addrFlag
+		resolver    addrFlag
 	)
 	switch command {
 	case "create":
 		flags.StringVar(&spec.Namespace, "namespace", "", "the namespace the server is in")
 		flags.StringVar(&spec.Name, "name", "", "the server's name, unique in its namespace, and its hostname; optional")
 		flags.StringVar(&spec.Image, "image", "", "the base OS image, qcow2 or raw, copied onto the first drive")
-		flags.IntVar(&spec.MemoryMiB, "memory-mib", 0, "the server's memory in MiB")
-		flags.IntVar(&spec.CPUs, "cpus", 0, "the server's CPUs")
-		flags.Var(&drives, "drive", "a drive: type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>]; repeat for more")
-		flags.StringVar(&spec.MAC, "mac", "", "the uplink's MAC address; a locally administered one is made when left out")
+		flags.StringVar(&description, "description", "", "a JSON file of the server's hardware as a buyer orders it: its cpu, memory_gib and drives")
 		flags.Var(&address, "address", "the server's address, in one of its namespace's ranges")
 		flags.Var(&keys, "ssh-key", "a public key file whose keys root accepts; repeat for more")
 		flags.Var(&resolver, "resolver", "the DNS server the server uses (default: its namespace's DNS service, on the first gateway)")
@@ -316,7 +311,7 @@ func serverCommand(command string, flags *flag.FlagSet) request {
 		}
 		switch {
 		case command == "create" && len(names) == 0:
-			if err := completeSpec(&spec, drives, keys, address, resolver); err != nil {
+			if err := completeSpec(&spec, description, keys, address, resolver); err != nil {
 				return nil, err
 			}
 			return shown(client.CreateServer(ctx, spec))
@@ -625,17 +620,16 @@ func gitKeySpec(keyFile, access string) (protocol.GitKeySpec, error) {
 	return protocol.GitKeySpec{Key: keys[0], Access: protocol.GitAccess(access)}, nil
 }
 
-// completeSpec checks that a create names what it needs, and reads its image's absolute path and its key files.
-func completeSpec(spec *protocol.ServerSpec, drives driveList, keyFiles stringList, address, resolver addrFlag) error {
+// completeSpec checks that a create names what it needs, and reads its image's absolute path, its description and its
+// key files.
+func completeSpec(spec *protocol.ServerSpec, description string, keyFiles stringList, address, resolver addrFlag) error {
 	switch {
 	case spec.Namespace == "":
 		return wrongUse("server create needs --namespace")
 	case spec.Image == "":
 		return wrongUse("server create needs --image, the path of a base OS image")
-	case spec.MemoryMiB == 0 || spec.CPUs == 0:
-		return wrongUse("server create needs --memory-mib and --cpus")
-	case len(drives) == 0:
-		return wrongUse("server create needs at least one --drive, such as --drive type=nvme,capacity_gib=20")
+	case description == "":
+		return wrongUse("server create needs --description, a JSON file of the server's cpu, memory_gib and drives")
 	case !address.IsValid():
 		return wrongUse("server create needs --address, the server's address in its namespace")
 	case len(keyFiles) == 0:
@@ -645,7 +639,13 @@ func completeSpec(spec *protocol.ServerSpec, drives driveList, keyFiles stringLi
 	if err != nil {
 		return err
 	}
-	spec.Image, spec.Drives, spec.Address, spec.Resolver = image, drives, address.Addr, resolver.Addr
+	if spec.Description, err = os.ReadFile(description); err != nil {
+		return wrongUse("the description: %v", err)
+	}
+	if !json.Valid(spec.Description) {
+		return wrongUse("the description %s is not JSON", description)
+	}
+	spec.Image, spec.Address, spec.Resolver = image, address.Addr, resolver.Addr
 	for _, path := range keyFiles {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -721,41 +721,6 @@ func (a *addrFlag) Set(value string) error {
 	return nil
 }
 
-type driveList []protocol.Drive
-
-func (d *driveList) String() string { return fmt.Sprint(*d) }
-
-// Set reads one drive, as comma-separated keys and values: type and capacity_gib, and optionally model and serial.
-func (d *driveList) Set(value string) error {
-	var drive protocol.Drive
-	for field := range strings.SplitSeq(value, ",") {
-		key, val, ok := strings.Cut(field, "=")
-		switch {
-		case !ok:
-			return fmt.Errorf("%q is not key=value", field)
-		case key == "type":
-			drive.Type = protocol.DriveType(val)
-		case key == "capacity_gib":
-			gib, err := strconv.Atoi(val)
-			if err != nil {
-				return fmt.Errorf("capacity_gib %q is not a whole number", val)
-			}
-			drive.CapacityGiB = gib
-		case key == "model":
-			drive.Model = val
-		case key == "serial":
-			drive.Serial = val
-		default:
-			return fmt.Errorf("a drive has no %q: it takes type, capacity_gib, model and serial", key)
-		}
-	}
-	if drive.Type == "" || drive.CapacityGiB == 0 {
-		return errors.New("a drive needs a type and a capacity_gib, such as type=nvme,capacity_gib=20")
-	}
-	*d = append(*d, drive)
-	return nil
-}
-
 func printJSON(w io.Writer, answer any) error {
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
@@ -804,13 +769,34 @@ func showServers(w io.Writer, asJSON bool, answer any, servers []protocol.Server
 	return table.Flush()
 }
 
-// hardware is a server's CPUs, memory and drives in short, such as "2 CPUs, 2048 MiB, nvme 20G + hdd 4000G".
+// hardware is a server's CPU, memory and drives in short, such as "Intel Core i7-6700, 16 GiB, nvme 512G + hdd 4000G".
 func hardware(s protocol.Server) string {
+	cpu := s.CPU
+	if cpu == "" {
+		cpu = fmt.Sprintf("%d CPUs", s.Cores*s.ThreadsPerCore)
+	}
 	drives := make([]string, len(s.Drives))
 	for i, d := range s.Drives {
 		drives[i] = fmt.Sprintf("%s %dG", d.Type, d.CapacityGiB)
 	}
-	return fmt.Sprintf("%d CPUs, %d MiB, %s", s.CPUs, s.MemoryMiB, strings.Join(drives, " + "))
+	return fmt.Sprintf("%s, %s, %s", cpu, memory(s.MemoryMiB), strings.Join(drives, " + "))
+}
+
+// memory is a size in GiB when it is a whole number of them, and in MiB otherwise.
+func memory(mib int) string {
+	if mib%1024 == 0 {
+		return fmt.Sprintf("%d GiB", mib/1024)
+	}
+	return fmt.Sprintf("%d MiB", mib)
+}
+
+// cpu is a server's CPU in full, such as "Intel Core i7-6700, 4 cores, 8 threads".
+func cpu(s protocol.Server) string {
+	layout := fmt.Sprintf("%d cores, %d threads", s.Cores, s.Cores*s.ThreadsPerCore)
+	if s.CPU == "" {
+		return "the workstation's, " + layout
+	}
+	return s.CPU + ", " + layout
 }
 
 // serverStatus is the VM's state, or "creating" or "removing" for a server whose creation or removal has not ended.
@@ -839,14 +825,14 @@ func showServer(w io.Writer, asJSON bool, s protocol.Server) error {
 	row("Address", "%s/%d via %s", s.Address, s.Gateway.Bits(), s.Gateway.Addr())
 	row("Resolver", "%s", s.Resolver)
 	row("MAC", "%s", s.MAC)
-	row("CPUs", "%d", s.CPUs)
-	row("Memory", "%d MiB", s.MemoryMiB)
+	row("CPU", "%s", cpu(s))
+	row("Memory", "%s", memory(s.MemoryMiB))
 	for i, d := range s.Drives {
-		model := d.Model
-		if model == "" {
-			model = "QEMU's"
+		model := ""
+		if d.Model != "" {
+			model = ", model " + d.Model
 		}
-		row(fmt.Sprintf("Drive %d", i), "%s, %d GiB, model %s, serial %s", d.Type, d.CapacityGiB, model, d.Serial)
+		row(fmt.Sprintf("Drive %d", i), "%s, %d GiB%s, serial %s", d.Type, d.CapacityGiB, model, d.Serial)
 	}
 	row("Image", "%s", s.Image)
 	for _, key := range s.SSHKeys {

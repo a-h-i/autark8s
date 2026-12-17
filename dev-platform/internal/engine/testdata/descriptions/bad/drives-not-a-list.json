@@ -1,0 +1,8 @@
+{
+  "cpu": "Intel Core i7-6700",
+  "memory_gib": 16,
+  "drives": {
+    "type": "nvme",
+    "capacity_gib": 512
+  }
+}

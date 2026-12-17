@@ -131,6 +131,7 @@ go vet ./...
 
 ```text
 dev-platform/
+├── server.schema.json           the JSON Schema of a server's description, which the package installs
 ├── protocol/                    the wire types every component shares, and the socket transport both clients hold: JSON over HTTP on a Unix domain socket
 ├── cmd/autark8s-dev-netd/       the network daemon's command: takes the socket from systemd, serves, exits when idle
 ├── cmd/autark8s-dev-engined/    the engine's command: takes the socket from systemd, opens the record, serves, exits when idle
@@ -153,6 +154,7 @@ dev-platform/
 │   ├── store.go                 the record in SQLite, and its schema's migrations
 │   ├── inside.go                a namespace's network: its holder, its way to the internet, its bridge, taps and vSwitches
 │   ├── containers.go            the services' containers, in their namespace's network
+│   ├── description.go           a server's description: its rules, and the CPU models it can name
 │   ├── servers.go               each server request: the record, the server's files, its uplink, its VM
 │   ├── vswitches.go             each vSwitch request, and attaching and detaching servers
 │   ├── git.go                   the Git service: Soft Serve's container, its keys, and its sync with the record over SSH
@@ -171,7 +173,7 @@ dev-platform/
 │   └── netdaemon.go             the network daemon's failures, as what to do next
 ├── systemd/                     the network daemon's system units, and the engine's user units
 └── tests/
-    ├── lib/                     what the live proofs share: the installed dev platform, a namespace's network read and entered, the lock, the servers' image
+    ├── lib/                     what the live proofs share: the installed dev platform, a namespace's network read and entered, the lock, the servers' image and description
     ├── with-lock                runs a command, such as an install and a proof, under the live proofs' lock
     ├── net-live/                the network daemon's proof on a real workstation
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
@@ -316,8 +318,30 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 
 A server is a local VM that stands in for a provider's dedicated server: hardware, a base OS image and an address go in, a provider ID such as `srv-7f3a` comes out. It exists until it is removed, and a listing shows it whether it runs or not.
 
-- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; memory in MiB, 256 or more and no more than the workstation has; CPUs, no more than the workstation has; 1 to 16 drives; the uplink's MAC address, made in the locally administered range `02:…` when left out; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
-- **A drive** is `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm), with a capacity in GiB, and optionally a model (up to 40 printable ASCII characters) and a serial (up to 20). A serial left out is made from the ID, such as `SRV-7F3A-1`. The guest names it as a host file does: `nvme-<model>_<serial>` or `ata-<model>_<serial>` under `/dev/disk/by-id`, with spaces as underscores. Debian 13's QEMU (10.0) cannot set an NVMe drive's model: leave it out there, or the server does not start. Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
+- **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; the description of its hardware; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
+- **The description** is a JSON file that orders the hardware as a buyer does. Each field is required, and there are no others; [server.schema.json](server.schema.json) is its JSON Schema, which the package installs as `/usr/share/autark8s-dev/server.schema.json` for an editor or a script. The engine checks every description itself, by the same rules, and says what is wrong with one it refuses.
+
+  | Field          | Takes                                                                     |
+  | -------------- | ------------------------------------------------------------------------- |
+  | `cpu`          | A model of the table below                                                |
+  | `memory_gib`   | 4, 8, 16 or 32, and no more than the workstation has                      |
+  | `drives`       | 1 to 16 drives, in order; the first takes the image                       |
+  | `type`         | A drive's: `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm) |
+  | `capacity_gib` | A drive's: 1 to 65536                                                     |
+
+- **The CPU** is one of these models. The guest shows the model's name, cores and threads; the CPU's vendor and features stay the workstation's, so a server runs VMs whatever it is sold as. A model with more threads than the workstation has runs too: QEMU warns in its journal, and the threads share the workstation's.
+
+  | `cpu`                 | The guest shows                            | Cores | Threads |
+  | --------------------- | ------------------------------------------ | ----- | ------- |
+  | `Intel Core i5-9600K` | `Intel(R) Core(TM) i5-9600K CPU @ 3.70GHz` | 6     | 6       |
+  | `Intel Core i7-6700`  | `Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz`  | 4     | 8       |
+  | `Intel Core i7-8700`  | `Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz`  | 6     | 12      |
+  | `AMD Ryzen 5 3600`    | `AMD Ryzen 5 3600 6-Core Processor`        | 6     | 12      |
+  | `AMD Ryzen 7 7700`    | `AMD Ryzen 7 7700 8-Core Processor`        | 8     | 16      |
+  | `AMD Ryzen 9 7950X3D` | `AMD Ryzen 9 7950X3D 16-Core Processor`    | 16    | 32      |
+
+- **Memory and drives are taken as the guest uses them.** Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
+- **The engine makes what hardware comes with:** each drive's serial, from the server's ID, such as `SRV-7F3A-1`, and the uplink's MAC address, in the locally administered range `02:…`. The guest names a drive under `/dev/disk/by-id` as `nvme-QEMU_NVMe_Ctrl_<serial>` or `ata-QEMU_HARDDISK_<serial>`.
 - **The image** is an ordinary Linux disk image, as distributions publish for clouds: qcow2 or raw, with cloud-init, booting through UEFI, and with no backing file or external data file. The engine first copies the file into the server's folder, sharing its blocks where the file system can and keeping its holes, then checks that copy and writes it onto the first drive with `qemu-img`, so a change to the file named after the check never reaches the drive; it never changes the file named. The first drive must be at least the image's size; the guest grows its file system to the drive. A copy may take up to 30 minutes, and stops when its request ends: meanwhile the create waits, the server is listed as `creating`, and the engine answers other requests. Once the first drive holds the image, the file is no longer needed.
 - **The guest learns its address, gateway, resolver, hostname and root's keys** from cloud-init's NoCloud data source: a small read-only ISO 9660 drive labelled `cidata`, which the engine writes itself, on a SATA CD-ROM, so the guest sees no extra disk. It has no other user: log in as root with a key.
 - **Each server has UEFI firmware with its own variables,** copied from OVMF's template when it is created, so what an install leaves in them survives a stop and a start. No drive has a boot index: the firmware boots the first drive that boots, and keeps the boot order an install writes.
@@ -329,7 +353,8 @@ A server is a local VM that stands in for a provider's dedicated server: hardwar
 - **Reset** is a provider's hardware reset: the guest is not asked, so nothing is flushed, and a guest that hangs or ignores a shutdown comes back. The VM boots again from its drives with the same hardware, address and firmware variables. QEMU resets it in place, through the QMP socket. When the socket does not answer within 5 seconds, the power is cut and the server started again. A stopped server is refused, with a message that says to start it, and so is one stopping, being created or being removed. A reset repeated resets the server again.
 - **Remove** stops the VM, removes its unit, then its uplink, which detaches it from every vSwitch, then its files, then its record with its attachments. Removing a server that is not recorded succeeds.
 - **A request that is cut off is finished by the next one.** A server whose creation was cut off is listed as `creating`; the same create again, or `start`, finishes it, and `rm` removes it. A server whose removal was cut off is listed as `removing`, and the next `rm` finishes it. Each file is written beside its name and moved there once whole.
-- **The record holds what was asked for,** with the MAC address and serials the engine made.
+- **The record holds the hardware the description ordered,** with the MAC address and serials the engine made. They stay the same for as long as the server exists. The record keeps no path to the description: a change to the file changes no server.
+- **A server made by version 0.1.0 keeps the hardware it was made with:** its count of CPUs, its memory, and its drives' models and serials. It names no CPU model, so it shows the workstation's. The record is brought to the new schema when the engine first starts, and an older engine no longer opens it.
 
 A server's files are in `$XDG_STATE_HOME/autark8s-dev/servers/<id>/`, by default `~/.local/state/autark8s-dev/servers/<id>/`:
 
@@ -625,7 +650,7 @@ One private CA per user's engine, shared by all of the user's namespaces, whose 
 
 A namespace is `{"name":"dev","gateways":["198.51.100.1/24"],"state":"created","network_exists":true,"suffix":"dev.u1000.autark8s.internal"}`. `state` is `creating` until its network was made once, then `created`; `network_exists` says whether its network is held and its link is on the workstation now. A client accepts a `state` it does not know.
 
-A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","memory_mib":2048,"cpus":2,"drives":[{"type":"nvme","capacity_gib":20,"model":"EXAMPLE NVME","serial":"S0001"}],"mac":"02:00:00:00:00:01","address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name`, `mac`, `resolver`, `model` and `serial` may be left out. A server is its request with what the engine made filled in, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
+A server's request is `{"namespace":"dev","name":"web-1","image":"/images/debian-13.qcow2","description":{"cpu":"Intel Core i7-6700","memory_gib":16,"drives":[{"type":"nvme","capacity_gib":512}]},"address":"198.51.100.10","resolver":"1.1.1.1","ssh_keys":["ssh-ed25519 AAAA… me@example"]}`; `name` and `resolver` may be left out. A server is its request with its hardware in place of the description, and `id`, `gateway` (the namespace's, with its prefix length), `state` (`creating`, `created` or `removing`), `vm` (the state systemd shows), `unit`, `uplink`, `files` and `vswitches` (the IDs of the vSwitches it is attached to). Its hardware is `{"cpu":"Intel Core i7-6700","cpu_shown":"Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz","cores":4,"threads_per_core":2,"memory_mib":16384,"drives":[{"type":"nvme","capacity_gib":512,"serial":"SRV-7F3A-0"}],"mac":"02:00:00:00:00:01"}`, in the server itself; a server made by version 0.1.0 has no `cpu` or `cpu_shown`, and its drives may have a `model`. A client accepts a `state` or `vm` it does not know. The same create again answers the server it made, finishing it and starting it: the server its namespace holds by that name or, without a name, at that address. Another request for a taken name or address is refused, naming the server that holds it.
 
 A vSwitch's request is `{"namespace":"dev","name":"private","vlan":4000,"gateways":["192.0.2.1/24"]}`; `name` may be left out. A vSwitch is its request with `id`, `state` (`creating`, `created` or `removing`), `servers` (the IDs of the servers attached to it) and `interface` (its VLAN interface in the namespace's network, left out while it is not there). An attachment is a sub-resource of the vSwitch, named by the server's ID: `PUT` makes it and `DELETE` takes it away, each safe to repeat, and each answers the vSwitch.
 
@@ -649,9 +674,8 @@ autark8s-dev namespace ls [--json]
 autark8s-dev namespace up <name> [--json]
 autark8s-dev namespace rm <name> [--json]
 
-autark8s-dev server create --namespace <name> [--name <name>] --image <path> --memory-mib <MiB> --cpus <n> \
-  --drive type=nvme|ssd|hdd,capacity_gib=<GiB>[,model=<model>][,serial=<serial>] [--drive ...] \
-  --address <address> --ssh-key <public key file> [--ssh-key ...] [--mac <MAC address>] [--resolver <address>] [--json]
+autark8s-dev server create --namespace <name> [--name <name>] --image <path> --description <file> \
+  --address <address> --ssh-key <public key file> [--ssh-key ...] [--resolver <address>] [--json]
 autark8s-dev server ls [--namespace <name>] [--json]
 autark8s-dev server show <id> [--json]
 autark8s-dev server stop <id> [--json]
@@ -767,17 +791,28 @@ autark8s-dev user add carol --namespace dev
 curl "$(autark8s-dev service show oidc --namespace dev --json | jq -r .issuer)/.well-known/openid-configuration"
 ```
 
-For example, a server of one NVMe drive for the image and an HDD beside it:
+For example, a server with an NVMe drive for the image and an HDD beside it, described in `web-1.json`:
+
+```json
+{
+  "cpu": "Intel Core i7-6700",
+  "memory_gib": 16,
+  "drives": [
+    { "type": "nvme", "capacity_gib": 512 },
+    { "type": "hdd", "capacity_gib": 4000 }
+  ]
+}
+```
 
 ```sh
 autark8s-dev server create --namespace dev --name web-1 --image ~/images/debian-13-genericcloud-amd64.qcow2 \
-  --memory-mib 2048 --cpus 2 \
-  --drive type=nvme,capacity_gib=20,model="EXAMPLE NVME 960GB",serial=S0000001 --drive type=hdd,capacity_gib=4000 \
-  --address 198.51.100.10 --mac 02:00:00:00:00:01 --ssh-key ~/.ssh/id_ed25519.pub
+  --description web-1.json --address 198.51.100.10 --ssh-key ~/.ssh/id_ed25519.pub
 ssh root@198.51.100.10
 ```
 
-And a vSwitch it is attached to, which the guest then tags itself on its uplink. The uplink's name depends on the image and on the server's drives, because QEMU puts each NVMe drive on a PCI slot before the NIC: on Debian 13's generic cloud image it is `enp0s1` with no NVMe drive, `enp0s2` with one and `enp0s3` with two. The guest finds it by the server's MAC address:
+In an autark8s project, the host's file then takes its hardware from the server, as from any provider's: `autark8s host add <name> --address 198.51.100.10 --region <region> --read-hardware`.
+
+And a vSwitch it is attached to, which the guest then tags itself on its uplink. The uplink's name depends on the image and on the server's drives, because QEMU puts each NVMe drive on a PCI slot before the NIC: on Debian 13's generic cloud image it is `enp0s1` with no NVMe drive, `enp0s2` with one and `enp0s3` with two. The guest finds it by the server's MAC address, which `server show` prints:
 
 ```sh
 autark8s-dev vswitch create --namespace dev --name public --vlan 4000 --gateway 192.0.2.1/24
@@ -786,7 +821,7 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 ```
 
 - `namespace ls` prints a table of each namespace's name, gateways, suffix and status: `up`, `down` (its network or its link is gone) or `creating`.
-- `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches.
+- `server ls` prints a table of each server's ID, name, namespace, address, hardware in short, and status: the VM's state, or `creating` or `removing`. `server show` prints every field of one server, with its unit, uplink, files, console and vSwitches, and the MAC address and serials the engine made: the guest finds its uplink by the one, and its drives' names end in the others.
 - `vswitch ls` prints a table of each vSwitch's ID, name, namespace, VLAN ID, gateways, attached servers and state. `vswitch show` prints one in full, with the ID, name and address of each server attached to it.
 - `service ls` prints a table of each service's namespace, kind, status, address and zones. `service show` prints one in full: its address and port, for DNS its zones, key name, algorithm and secret, for Git its `known_hosts` line, for ACME its directory's URL and, last, the root, for S3 its endpoint, key pair and its certificate's end, for the registry its endpoint, user, password and its certificate's end, for OIDC its issuer's URL, its certificate's end and, last, the root, and its image, unit and files.
 - `repo ls`, `repo add` and `repo rm` print a table of the namespace's repositories and their URLs; `git-key ls`, `git-key add` and `git-key rm` a table of its keys' names, access and fingerprints.

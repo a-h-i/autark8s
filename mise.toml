@@ -61,7 +61,7 @@ run = "scripts/check-fixture"
 # `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
 [tasks.schema-lint]
 description = "Lint the JSON Schemas (jsonschema lint)"
-sources = ["autark8s-tools/share/schemas/*.json", "web-docs/*.schema.json"]
+sources = ["autark8s-tools/share/schemas/*.json", "web-docs/*.schema.json", "dev-platform/*.schema.json"]
 run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 
 # `mise run lint-go`: go vet on each Go module, only when its Go files changed since its last run.

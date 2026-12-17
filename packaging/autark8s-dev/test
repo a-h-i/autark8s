@@ -71,7 +71,7 @@ done
 next=$(built "$work/next")
 local_build=$(built "$work/local")
 
-group=autark8s-dev member=dev-member
+group=autark8s-dev member=dev-member schema=/usr/share/autark8s-dev/server.schema.json
 
 failed=0
 fail() {
@@ -99,6 +99,7 @@ installed() {
   [[ $got == "$want" ]] || fail "the package installed is $got, not $want"
   differ=$(changed)
   [[ -z $differ ]] || fail "installed files are not the package's: $differ"
+  [[ -r $schema ]] || fail "there is no $schema"
   getent group "$group" >/dev/null || fail "there is no group $group"
   [[ -L $system_link ]] || fail "the network daemon's socket is not on"
   [[ -L $user_link ]] || fail "the engine's socket is not on for every user"
@@ -137,7 +138,7 @@ installed "$package"
 
 step=erase
 erase
-gone "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev
+gone "$system_link" "$user_link" /usr/bin/autark8s-dev-netd /run/autark8s-dev "${schema%/*}"
 diff "$work/store" <(store) || fail "the trust store is not as before the install"
 is_member || fail "$member left the group"
 
