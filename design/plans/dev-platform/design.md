@@ -38,7 +38,7 @@ What the engine holds:
 
 ## 3. Hosts
 
-A host VM presents what its host file declares.
+A host VM presents what was ordered for it, and autark8s reads its hardware from it as from any server ([decisions.md](decisions.md), "A server is ordered from a buyer's description, and autark8s probes it"). The lines below describe the engine as built, which still takes a drive's model and serial and the uplink's MAC address.
 
 - **Memory and CPUs** as declared. Memory is taken from the workstation only when touched, so the workstation is overcommitted.
 - **Drives** by type, model, serial and capacity, as sparse files: NVMe, SATA SSD and HDD. QEMU gives an NVMe drive a model and a serial, and a SATA drive a model, a serial and a rotation rate; the guest then shows the ID a host file carries, and the right type. Tried: [findings.md](findings.md).

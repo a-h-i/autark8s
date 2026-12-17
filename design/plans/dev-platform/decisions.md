@@ -539,20 +539,20 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### Names
 
-| Name                                                                                                          | What                                       | Decided                                                                           |
-| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------- |
-| `autark8s-dev`, with the nouns `namespace`, `server`, `vswitch`, `service`, `zone`                            | The CLI                                    | Ahmed, from the lead's sketch (Q22); `zone`: Ahmed, on the lead's proposal (#377) |
-| `autark8s-dev-engined`                                                                                        | The engine daemon                          | The lead, in the brief for #254; Ahmed merged it                                  |
-| A kind and a short random part: `srv-7f3a`, `vsw-91c2`                                                        | Provider IDs of servers and vSwitches      | Ahmed, from the lead's sketch                                                     |
-| `--gateway 198.51.100.1/24`                                                                                   | A namespace's addresses, given as gateways | The lead, in the brief for #254; Ahmed merged it                                  |
-| `server create\|ls\|show\|stop\|start\|rm`                                                                    | Server commands                            | Ahmed (#263)                                                                      |
-| `--namespace`, `--name`, `--image`, `--memory-mib`, `--cpus`, `--address`, `--ssh-key`, `--mac`, `--resolver` | `server create`'s flags                    | Ahmed (#263)                                                                      |
-| `--drive type=nvme\|ssd\|hdd,capacity_gib=,model=,serial=`                                                    | A drive                                    | Ahmed (#263)                                                                      |
-| `~/.local/state/autark8s-dev/servers/<id>/`                                                                   | A server's files                           | Ahmed (#263)                                                                      |
-| `server reset <id>`, `POST /v1/servers/{id}/reset`                                                            | Force reboot                               | Ahmed, on the worker's proposal (#269)                                            |
-| `vswitch create\|ls\|show\|attach\|detach\|rm`                                                                | vSwitch commands                           | Ahmed (#281)                                                                      |
-| `--namespace`, `--name`, `--vlan`, `--gateway`                                                                | `vswitch create`'s flags                   | Ahmed (#281)                                                                      |
-| `vswitch attach\|detach <vSwitch ID> <server ID>`                                                             | Attach and detach                          | Ahmed (#281)                                                                      |
+| Name                                                                                                                                             | What                                       | Decided                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------- |
+| `autark8s-dev`, with the nouns `namespace`, `server`, `vswitch`, `service`, `zone`                                                               | The CLI                                    | Ahmed, from the lead's sketch (Q22); `zone`: Ahmed, on the lead's proposal (#377) |
+| `autark8s-dev-engined`                                                                                                                           | The engine daemon                          | The lead, in the brief for #254; Ahmed merged it                                  |
+| A kind and a short random part: `srv-7f3a`, `vsw-91c2`                                                                                           | Provider IDs of servers and vSwitches      | Ahmed, from the lead's sketch                                                     |
+| `--gateway 198.51.100.1/24`                                                                                                                      | A namespace's addresses, given as gateways | The lead, in the brief for #254; Ahmed merged it                                  |
+| `server create\|ls\|show\|stop\|start\|rm`                                                                                                       | Server commands                            | Ahmed (#263)                                                                      |
+| `--namespace`, `--name`, `--image`, `--memory-mib`, `--cpus`, `--address`, `--ssh-key`, `--mac`, `--resolver`                                    | `server create`'s flags                    | Ahmed (#263)                                                                      |
+| `--drive type=nvme\|ssd\| Ahmed (#263); replaced by a description file, "A server is ordered from a buyer's description, and autark8s probes it" | A drive                                    | Ahmed (#263)                                                                      |
+| `~/.local/state/autark8s-dev/servers/<id>/`                                                                                                      | A server's files                           | Ahmed (#263)                                                                      |
+| `server reset <id>`, `POST /v1/servers/{id}/reset`                                                                                               | Force reboot                               | Ahmed, on the worker's proposal (#269)                                            |
+| `vswitch create\|ls\|show\|attach\|detach\|rm`                                                                                                   | vSwitch commands                           | Ahmed (#281)                                                                      |
+| `--namespace`, `--name`, `--vlan`, `--gateway`                                                                                                   | `vswitch create`'s flags                   | Ahmed (#281)                                                                      |
+| `vswitch attach\|detach <vSwitch ID> <server ID>`                                                                                                | Attach and detach                          | Ahmed (#281)                                                                      |
 
 - **Why `reset`:** it is a provider's word for a hardware reset and QEMU's own. `restart` would suggest a clean reboot.
 
@@ -585,6 +585,22 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (the lead, in the brief and after review of #269):** a reset is QEMU's reset in place, and a power cut and a start when QEMU's control socket does not answer within 5 seconds. A stop asks the guest to shut down and cuts the power after 30 seconds, or at once when the socket does not answer within 5 seconds (dev-platform/README.md, "Servers"). (2026-12-11)
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is a minor difference from a provider's server. Nothing detaches it for now. (2026-12-12)
   - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
+
+### A server is ordered from a buyer's description, and autark8s probes it
+
+- **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: CPUs, memory, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
+  - **The file replaces the `--drive`, `--memory-mib`, `--cpus` and `--mac` flags:** one way to describe a server.
+  - **A JSON Schema is published for the file,** and the engine refuses a file that does not follow it.
+  - **What an order still chooses stays a flag:** the namespace, the name, the image, the SSH keys, the address and the resolver.
+  - **Working names, to confirm before the build:** the flag `--description <file>`, the schema `server.schema.json`.
+- **Decided (Ahmed):** the hardware in a host file comes from autark8s's probe of the server, as in a real project: `autark8s host add --read-hardware` and `autark8s host pull`. Nothing writes it by hand to match the engine. (2026-12-17)
+  - **Why:** every adopter buys a server and probes it; a test that sets each drive's model and serial and writes the host file to match skips that step, and the two can drift, the cost accepted under "The engine is a local provider". This removes that cost.
+  - **The probe needs no provider:** SSH as root to any Linux (findings.md, "What the probe reads, and what uses it").
+  - **What it means for the end-to-end script:** a host's file is made by the probe, and its `storage` names the drives the probe found.
+  - **Also gone with it:** trixie's QEMU cannot set an NVMe drive's model; with no model to set, that limit does not matter.
+- **Kept:** a server's drives and uplink keep the serials and the MAC address the engine made for as long as the server exists, so a host's probed names hold across stops, starts and resets.
+- **Later (Ahmed):** a catalogue of ready-made descriptions, as a provider has server types.
+- **Rejected:** the engine refusing or dropping a model where QEMU cannot set one, and the package requiring a newer QEMU from backports: both keep an option no adopter has.
 
 ### A host install on the dev platform uses the serial console
 
