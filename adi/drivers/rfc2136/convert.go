@@ -6,6 +6,7 @@ package rfc2136
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -56,7 +57,7 @@ func fromDNS(k setKey, rrs []dns.RR) *adiv1.RecordSet {
 				return set
 			}
 		case *dns.RFC3597:
-			value = fmt.Sprintf(`\# %d %s`, len(r.Rdata)/2, r.Rdata)
+			value = strings.TrimSpace(fmt.Sprintf(`\# %d %s`, len(r.Rdata)/2, r.Rdata))
 		default:
 			value = undot(strings.TrimPrefix(rr.String(), rr.Header().String()))
 		}
@@ -77,12 +78,56 @@ func toDNS(set *adiv1.RecordSet) ([]dns.RR, error) {
 		}
 		// NewRR takes a host name with no trailing dot as fully qualified.
 		rr, err := dns.NewRR(fmt.Sprintf("%s %d IN %s %s", name, set.GetTtl(), set.GetType(), value))
+		if err == nil && rr != nil {
+			rr, err = onWire(rr)
+		}
 		if err != nil || rr == nil {
 			return nil, sdk.Errorf(sdk.InvalidArgument, "%s %s: %q is not a value of this type", set.GetType(), set.GetName(), value)
 		}
 		rrs = append(rrs, rr)
 	}
 	return rrs, nil
+}
+
+// normal gives a change with its values as a server's answer spells them, so they compare with what a zone holds.
+func normal(change *adiv1.Change) (*adiv1.Change, error) {
+	switch c := change.GetChange().(type) {
+	case *adiv1.Change_Create:
+		set, err := normalSet(c.Create)
+		return &adiv1.Change{Change: &adiv1.Change_Create{Create: set}}, err
+	case *adiv1.Change_Delete:
+		set, err := normalSet(c.Delete)
+		return &adiv1.Change{Change: &adiv1.Change_Delete{Delete: set}}, err
+	case *adiv1.Change_Update_:
+		from, err := normalSet(c.Update.GetFrom())
+		if err != nil {
+			return nil, err
+		}
+		to, err := normalSet(c.Update.GetTo())
+		return &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: from, To: to}}}, err
+	}
+	return change, nil
+}
+
+func normalSet(set *adiv1.RecordSet) (*adiv1.RecordSet, error) {
+	rrs, err := toDNS(set)
+	if err != nil {
+		return nil, err
+	}
+	values := fromDNS(setKey{}, rrs).GetValues()
+	slices.Sort(values)
+	return &adiv1.RecordSet{Name: set.GetName(), Type: set.GetType(), Ttl: set.GetTtl(), Values: slices.Compact(values)}, nil
+}
+
+// onWire is a record as it is read from a message, which spells some data in another way than a zone file may.
+func onWire(rr dns.RR) (dns.RR, error) {
+	message := make([]byte, dns.MaxMsgSize)
+	end, err := dns.PackRR(rr, message, 0, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	read, _, err := dns.UnpackRR(message[:end], 0)
+	return read, err
 }
 
 // split cuts a text into a TXT record's strings, in the escaped form the DNS library packs.

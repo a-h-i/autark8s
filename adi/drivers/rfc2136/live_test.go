@@ -67,9 +67,30 @@ func live(t *testing.T, account *adiv1.Provider, zone string) {
 			}
 		}
 	})
+	t.Run("a signed delegation", func(t *testing.T) { delegation(t, account, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: client.InProcess(Driver("live")), Provider: account, Zone: zone})
 	})
+}
+
+// delegation makes a child zone's NS and DS sets, and one of a type with data in hexadecimal, in the spelling a server
+// does not use, then takes them away. Each batch is sent twice.
+func delegation(t *testing.T, account *adiv1.Provider, zone string) {
+	set := func(label, kind, value string) *adiv1.RecordSet {
+		return &adiv1.RecordSet{Name: label + "." + zone, Type: kind, Ttl: 60, Values: []string{value}}
+	}
+	sets := []*adiv1.RecordSet{
+		set("adi-child", "DS", "12345 13 2 "+strings.Repeat("ab", 32)),
+		set("adi-child", "NS", "ns.example.net"),
+		set("adi-hash", "TLSA", "3 1 1 "+strings.Repeat("AB", 32)),
+	}
+	for _, change := range []func(*adiv1.RecordSet) *adiv1.Change{create, remove} {
+		for range 2 {
+			if err := apply(t, account, zone, change(sets[0]), change(sets[1]), change(sets[2])); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // refusals gives the code of each error the driver counts on a server to cause.

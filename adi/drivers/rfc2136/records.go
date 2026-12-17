@@ -134,6 +134,9 @@ func plan(held contents, change *adiv1.Change) (write, error) {
 	if err != nil {
 		return write{}, err
 	}
+	if change, err = normal(change); err != nil {
+		return write{}, err
+	}
 	w := write{setKey: setKey{dns.Fqdn(target.GetName()), kind}}
 	w.existing = held[w.setKey]
 	if w.step, err = sdk.Decide(held.set(w.setKey), change); err != nil || w.step.Put == nil {

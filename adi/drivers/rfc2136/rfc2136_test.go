@@ -474,6 +474,52 @@ func TestWhatIsListed(t *testing.T) {
 	}
 }
 
+func TestAValueTheServerSpellsInAnotherWay(t *testing.T) {
+	for name, tc := range map[string]struct{ kind, given, other, listed string }{
+		"a DS digest in lower case":   {"DS", "12345 13 2 " + strings.Repeat("ab", 32), "12345 13 2 " + strings.Repeat("cd", 32), "12345 13 2 " + strings.Repeat("AB", 32)},
+		"a TLSA hash in upper case":   {"TLSA", "3 1 1 ABCDEF", "3 1 1 ABCD00", "3 1 1 abcdef"},
+		"an SSHFP hash in upper case": {"SSHFP", "4 2 ABCDEF", "4 2 ABCD00", "4 2 ABCDEF"},
+		"a numbered type":             {"TYPE65280", `\# 2 ABCD`, `\# 2 AB00`, `\# 2 abcd`},
+		"an empty value":              {"TYPE65280", `\# 0`, `\# 2 AB00`, `\# 0`},
+		"a CAA value beyond ASCII":    {"CAA", `0 issue "é"`, `0 issue "è"`, `0 issue "\195\169"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := serve(t, zone)
+			given, other := record("a", tc.kind, tc.given), record("a", tc.kind, tc.other)
+			for _, step := range []struct {
+				name   string
+				change *adiv1.Change
+			}{
+				{"create", create(given)},
+				{"create, again", create(given)},
+				{"update", update(given, other)},
+				{"update back", update(other, given)},
+				{"update back, again", update(other, given)},
+			} {
+				if err := apply(t, s.account(t), zone, step.change); err != nil {
+					t.Fatalf("%s: %v", step.name, err)
+				}
+			}
+			got, err := list(t, s.account(t), zone)
+			if err != nil || len(got) != 1 || !slices.Equal(got[0].GetValues(), []string{tc.listed}) {
+				t.Fatalf("got %v, %v, want %q", got, err, tc.listed)
+			}
+			wantError(t, apply(t, s.account(t), zone, remove(other)), sdk.Conflict, false, "it should hold")
+			if err := apply(t, s.account(t), zone, remove(given)); err != nil {
+				t.Errorf("delete: %v", err)
+			}
+		})
+	}
+}
+
+// Two spellings of one value are one record.
+func TestAValueGivenInTwoSpellingsIsOne(t *testing.T) {
+	s := serve(t, zone)
+	if err := apply(t, s.account(t), zone, create(record("a", "TLSA", "3 1 1 ABCDEF", "3 1 1 abcdef", "3 1 1 00ff"))); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestATypeThatIsNoRecordIsUnsupported(t *testing.T) {
 	s := serve(t, zone)
 	for _, kind := range []string{"ANY", "AXFR", "OPT", "RRSIG", "NONSENSE", "TYPE1", "TYPE65534", "TYPE70000"} {
