@@ -720,13 +720,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora and Debian: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The packages for AlmaLinux (#575) and Ubuntu (#577) are designed, not built.
+Built for Fedora, AlmaLinux and Debian: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The package for Ubuntu (#577) is designed, not built.
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.
 - **Decided (Ahmed):** it is an RPM and a deb. The RPM is built for Fedora and for AlmaLinux and published at `rpm.autark8s.org`; the deb is published at a repository of its own beside it. (2026-12-16; part of Q12)
-  - **Not proven:** the dev platform on AlmaLinux. Its proofs run on Fedora, Debian and Ubuntu.
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
+- **Decided (the worker of #575, when the lead gave no answer; for Ahmed to confirm):** on AlmaLinux, whose only QEMU has no NVMe drives, the engine refuses an `nvme` drive at `server create` and runs `qemu-system-x86_64` from the `PATH` when one is installed. The README has the user turn systemd-resolved on, which AlmaLinux leaves off; the package does not. (2026-12-17)
+  - **Rejected:** requiring the CentOS Hyperscale SIG's QEMU, a repository outside the distribution and EPEL; making an `nvme` drive a SATA one there, which gives a server other than the one ordered; the package turning systemd-resolved on, which changes the whole workstation's DNS against the distribution's preset.
 - **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
   - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
 - **Decided (Ahmed):** a package is published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)

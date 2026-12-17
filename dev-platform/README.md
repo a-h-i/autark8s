@@ -20,6 +20,19 @@ sudo gpasswd -a "$USER" autark8s-dev
 
 [The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key.
 
+On AlmaLinux 10, which needs no repository but its own and autark8s's, and has systemd-resolved off:
+
+```sh
+sudo dnf config-manager --add-repo https://rpm.autark8s.org/almalinux/autark8s.repo
+sudo dnf install autark8s-dev
+sudo gpasswd -a "$USER" autark8s-dev
+sudo systemctl enable --now systemd-resolved
+sudo ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+sudo systemctl restart NetworkManager
+```
+
+The last three have systemd-resolved answer the workstation's DNS, which the dev platform needs: without it, `namespace create` fails, naming systemd-resolved.
+
 On Debian 13, trixie:
 
 ```sh
@@ -55,7 +68,8 @@ autark8s-dev namespace ls
 
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
-- **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian it is open to the group `kvm`.
+- **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian it is open to the group `kvm`.
+- **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives; `server create` refuses an `nvme` one. The engine runs `qemu-system-x86_64` from the `PATH` when there is one, and otherwise AlmaLinux's `/usr/libexec/qemu-kvm`.
 - **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
@@ -851,6 +865,13 @@ packaging/build-unit --local fedora 45 autark8s-dev
 sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
 ```
 
+On AlmaLinux:
+
+```sh
+packaging/build-unit --local alma 10 autark8s-dev
+sudo dnf install ./packaging/autark8s-dev/build/local/alma10/rpm/RPMS/x86_64/autark8s-dev-*.rpm
+```
+
 On Debian:
 
 ```sh
@@ -896,7 +917,7 @@ Each part has a live proof, below. They run on the installed dev platform, as yo
 dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm && dev-platform/tests/net-live/run'
 ```
 
-They run on Fedora and on Debian, with the package of each.
+They run on Fedora, AlmaLinux and Debian, with the package of each. Where QEMU has no NVMe drives, as on AlmaLinux, their servers have an SSD in its place.
 
 - **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
 - **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.
