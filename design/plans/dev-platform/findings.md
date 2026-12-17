@@ -59,7 +59,7 @@ A spike on the workstation, without root: the mock server 6.1.1 over HTTPS from 
 - **The signing key needs a setting.** The image bundles five RSA keys, which are public, and hands them to issuers in the order they are first asked. `tokenProvider.keyProvider.initialKeys` sets one key of our own, which survives a restart for the first issuer only. So: one issuer per server, with a key the engine generates.
 - **A changed key needs no restart of the cluster:** the API server fetches the JWKS again and refuses the old tokens.
 - **The platform has no setting for trusting a private CA,** for any issuer with a private certificate:
-  - The authenticator the Talos patch renders has no `certificateAuthority`, and at Talos v1.14.7 the API server's pod does not mount the node's trusted roots.
+  - The authenticator the Talos patch renders has no `certificateAuthority`. On Talos the API server's pod reads the node's trusted roots: "A node's trusted roots reach the API server on Talos, tried".
   - Grafana's OAuth settings carry no CA.
   - `autark8s-kubeconfig` passes kubelogin no CA for the issuer. The spike used `SSL_CERT_FILE`.
 
@@ -486,6 +486,35 @@ Tried on the test laptop for #556, in rootless Podman with a throwaway key: mock
 - **It held 213 MB of memory.**
 
 Not tried: Debian and Ubuntu; the arm64 image.
+
+## Which callers add a root, and which replace their roots (2026-12-17)
+
+Read in upstream sources at the versions the platform pins, not run.
+
+- **Add to the roots they have:** Talos's trusted roots document and its registry settings, Flux's `OCIRepository` (`certSecretRef`) and `GitRepository` (`ca.crt`), zot's sync, and the Actions runners (`githubServerTLS`).
+- **Replace them for that connection:**
+  - cert-manager's `caBundle`, and the API server's `certificateAuthority`.
+  - Loki (`ca_file`), Mimir and Tempo (`tls_ca_path`).
+  - The Postgres backups (`endpointCA`) and the OpenBao snapshot job (the AWS CLI's `AWS_CA_BUNDLE`).
+  - OpenBao (`oidc_discovery_ca_pem`), Grafana (`tls_client_ca`) and Radar (`auth.oidc.caCert`).
+  - Alloy's `tls_config`, on a host and in a cluster.
+- **No setting, the image's store only:** Forgejo's sign-in and its object storage client.
+- **A setting that replaces, given a bundle of the public roots and the private one, behaves as one that adds.**
+- **Alloy on a host reads the system store** when no CA is set.
+- **trust-manager v0.26.0** writes one bundle, its own public roots and the sources named, as a ConfigMap or a Secret into the namespaces a selector picks. Its public roots change only with its chart's package image. It mounts nothing into a pod. The platform runs cert-manager v1.21.3 and no trust-manager.
+
+Not determined: BuildKit's registry CA; Alloy's `mimir.rules.kubernetes` and `loki.rules.kubernetes` clients; the git side of Flux's `GitRepository`.
+
+## A node's trusted roots reach the API server on Talos, tried (2026-12-17)
+
+Tried on the test laptop: one Talos v1.14.7 node with Kubernetes v1.37.3 in Docker, a throwaway root, and an HTTPS issuer with a certificate from it, set as the platform's Talos patch renders an issuer, with no `certificateAuthority`.
+
+- **The API server's pod mounts the node's `/etc/ssl/certs`,** read-only.
+- **Without the root** the API server logged `x509: certificate signed by unknown authority` for the issuer every 10 seconds.
+- **With a trusted roots document applied and the pod replaced,** it logged that it uses the host's roots, the errors stopped, and the issuer served its discovery document to the node.
+- **A running API server does not read a root added to its node.** Talos did not replace the pod when the roots changed.
+
+Not tried: a node in a VM; a sign-in with a signed token; a control plane of three.
 
 ## The dev platform on Debian trixie, from its deb (2026-12-17)
 

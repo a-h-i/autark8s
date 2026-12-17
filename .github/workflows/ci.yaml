@@ -28,6 +28,7 @@ jobs:
       install-vm: ${{ steps.match.outputs.install-vm }}
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
       adi-live-google: ${{ steps.match.outputs.adi-live-google }}
+      adi-live-rfc2136: ${{ steps.match.outputs.adi-live-rfc2136 }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +40,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-google > matched
+            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-google adi-live-rfc2136 > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -111,6 +112,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  adi-live-rfc2136:
+    needs: changes
+    if: needs.changes.outputs.adi-live-rfc2136 == 'true'
+    uses: ./.github/workflows/adi-live-rfc2136.yaml
   gate:
     if: always()
     needs:
@@ -129,6 +134,7 @@ jobs:
       - install-vm
       - adi-live-azure
       - adi-live-google
+      - adi-live-rfc2136
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

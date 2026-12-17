@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Scan the container images the clusters run for known vulnerabilities, with trivy.
+# Usage: scripts/scan-cluster-images [IMAGE...] | --list
+#
+# With no IMAGE it scans every image --list prints: those of the forgejo fixture's clusters, with their
+# charts rendered, and those Flux, the Flux Operator and Envoy Gateway start themselves. It fails when the
+# fixture takes no cluster part of kubernetes/controllers or kubernetes/apps, whose images it would miss.
+# Prints a Markdown table of each image's critical and high findings that have a fixed version.
+# Fails when the newest image of the same major version that renovate.json allows clears a critical finding
+# of the one in use, or when an image can't be scanned. A finding that no newer image clears is listed and never fails.
+# `mise run scan-cluster-images` and the scan-cluster-images workflow run this. Needs the network.
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export TMPDIR=$work
+fail() {
+  echo "scan-cluster-images: $*" >&2
+  exit 1
+}
+
+# retry <command...>: up to three times, for a registry that answers with an error.
+retry() {
+  "$@" || { sleep "${RETRY_DELAY-10}" && "$@"; } || { sleep "${RETRY_DELAY-30}" && "$@"; }
+}
+
+# images_of: the images named in the manifests on stdin, tests of a chart and CRDs aside.
+images_of() {
+  yq -o=json -I0 '.' | jq -r '
+    select(type == "object" and .kind != "CustomResourceDefinition"
+      and ((.metadata.annotations["helm.sh/hook"]? // "") | startswith("test") | not))
+    | (.. | objects | .image?, .imageName? | strings),
+      (.. | strings
+        | scan("(?:^|[\\s\"=])((?:[a-z0-9-]+\\.)+[a-z]{2,}/[a-z0-9._/-]+:[A-Za-z0-9_][A-Za-z0-9_.-]*(?:@sha256:[a-f0-9]{64})?)(?=$|[\\s\",])")[0],
+          scan("image: *\"?([^\\s\"]+)")[0])
+    | select(test("^[a-z0-9][^\\s:]*:[A-Za-z0-9_][A-Za-z0-9_.-]*(@sha256:[a-f0-9]{64})?$"))'
+}
+
+# substitute <cluster>: stdin as Flux substitutes it from the cluster's settings.
+substitute() {
+  local vars=() f manifests off='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
+  for f in "kubernetes/$1/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
+    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
+  done
+  manifests=$(cat)
+  yq "select(($off) | not)" <<<"$manifests" | env -i "${vars[@]}" "$(command -v flux)" envsubst
+  echo ---
+  yq "select($off)" <<<"$manifests"
+}
+
+# chart <cluster> <objects> <HelmRelease>: the release's chart, rendered with its values.
+chart() {
+  local cluster=$1 objects=$2 release=$3 ns name source url ref=() args=() key cm target n=0
+  ns=$(jq -r .metadata.namespace <<<"$release")
+  name=$(jq -r .metadata.name <<<"$release")
+  source=$(jq -c --argjson r "$release" '
+    ($r.spec.chartRef // $r.spec.chart.spec.sourceRef) as $s
+    | select(.kind == $s.kind and .metadata.name == $s.name and .metadata.namespace == ($s.namespace // $r.metadata.namespace))' "$objects")
+  url=$(jq -r .spec.url <<<"$source")
+  if [[ $(jq -r .kind <<<"$source") == OCIRepository ]]; then
+    ref=("$url" --version "$(jq -r .spec.ref.tag <<<"$source")")
+  else
+    ref=("$(jq -r .spec.chart.spec.chart <<<"$release")" --repo "$url" --version "$(jq -r .spec.chart.spec.version <<<"$release")")
+    [[ $url != oci://* ]] || ref=("$url/${ref[0]}" --version "${ref[4]}")
+  fi
+  # A value with a targetPath is one setting, such as an address: it names no image.
+  while IFS=$'\t' read -r cm key target; do
+    [[ -n $cm && -z $target ]] || continue
+    n=$((n + 1))
+    jq -r --arg n "$cm" --arg ns "$ns" --arg k "$key" \
+      'select(.kind == "ConfigMap" and .metadata.name == $n and .metadata.namespace == $ns) | .data[$k]' "$objects" >"$work/values-$n"
+    args+=(--values "$work/values-$n")
+  done < <(jq -r '.spec.valuesFrom[]? | [.name, .valuesKey // "values.yaml", .targetPath // ""] | @tsv' <<<"$release")
+  jq '.spec.values // {}' <<<"$release" >"$work/values"
+  retry helm template "$name" "${ref[@]}" --namespace "$ns" "${args[@]}" --values "$work/values" \
+    --kube-version "$(yq .kubernetes_version "topology/clusters/$cluster.yaml")" \
+    --api-versions monitoring.coreos.com/v1 --api-versions monitoring.coreos.com/v1/ServiceMonitor 2>"$work/helm.err" || {
+      cat "$work/helm.err" >&2
+      fail "$cluster: the chart of $ns/$name can't be rendered"
+    }
+}
+
+list() {
+  local cluster tree layer part release version base
+  go build -C "$repo/cli" -o "$work/bin/autark8s" ./autark8s
+  export PATH=$work/bin:$PATH AUTARK8S_PLATFORM=$repo/kubernetes
+  export REPO_ROOT=$repo/fixture-projects/forgejo AUTARK8S_PROJECT=$repo/fixture-projects/forgejo
+  # shellcheck source=../autark8s-tools/lib/lib.sh
+  source "$repo/autark8s-tools/lib/lib.sh"
+  cd "$REPO_ROOT"
+  for part in "$repo"/kubernetes/{controllers,apps}/*/; do
+    part=${part#"$repo/kubernetes/"}
+    grep -rqE "autark8s/${part%/}(/|\$)" kubernetes || fail "the fixture takes no ${part%/}, so its images can't be listed"
+  done
+  for cluster in $(flux_clusters); do
+    tree=$work/$cluster
+    mkdir "$tree"
+    compose_cluster "$cluster" "$tree"
+    for layer in controllers configs apps; do
+      [[ -f $tree/kubernetes/$cluster/$layer/kustomization.yaml ]] || continue
+      kustomize build "$tree/kubernetes/$cluster/$layer" | substitute "$cluster"
+      echo ---
+    done >"$tree/manifests.yaml"
+    yq -o=json -I0 '.' "$tree/manifests.yaml" >"$tree/objects.json"
+    images_of <"$tree/manifests.yaml" >>"$work/images"
+    while IFS= read -r release; do
+      chart "$cluster" "$tree/objects.json" "$release" >"$tree/chart.yaml"
+      images_of <"$tree/chart.yaml" >>"$work/images"
+    done < <(jq -c 'select(.kind == "HelmRelease")' "$tree/objects.json")
+    # The platform's cluster/ folder, with the Components the cluster takes.
+    base=$tree/kubernetes/base
+    mkdir "$base"
+    {
+      printf 'resources: [../autark8s/cluster]\ncomponents:\n'
+      yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "kubernetes/$cluster/$cluster.autark8s.yaml"
+    } >"$base/kustomization.yaml"
+    kustomize build "$base" | substitute "$cluster" >"$tree/base.yaml"
+    yq 'select(.kind == "FluxInstance")' "$tree/base.yaml" >"$tree/instance.yaml"
+    retry flux-operator build instance -f "$tree/instance.yaml" | images_of >>"$work/images"
+    version=$(yq 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' "$tree/base.yaml")
+    echo "ghcr.io/controlplaneio-fluxcd/flux-operator:v$version" >>"$work/images"
+  done
+  # The proxy Envoy Gateway starts is a constant of its release.
+  version=$(sed -nE 's|^docker\.io/envoyproxy/gateway:||p' "$work/images" | head -n 1)
+  retry curl -fsSL "https://raw.githubusercontent.com/envoyproxy/gateway/$version/api/v1alpha1/shared_types.go" \
+    | sed -nE 's/.*DefaultEnvoyProxyImage *= *"([^"]+)".*/\1/p' >"$work/envoy"
+  [[ -s $work/envoy ]] || fail "Envoy Gateway $version names no default proxy image"
+  sort -u "$work/images" "$work/envoy"
+}
+
+# scan <image> <file>: trivy's findings with a fixed version, critical or high, one `<severity> <id>` a line.
+scan() {
+  retry trivy image --quiet --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --image-src remote \
+    --platform linux/amd64 --cache-backend memory --skip-db-update --skip-java-db-update --timeout 15m \
+    --format json "$1" >"$2.json" 2>"$2.err" || return 1
+  jq -r '[.Results[]?.Vulnerabilities[]? | select((.FixedVersion // "") != "") | .Severity + " " + .VulnerabilityID] | unique[]' "$2.json" >"$2"
+  rm -f "$2.json"
+}
+
+# newest <image>: the newest tag of the image's repository with its major version and the same text around the version,
+# within the allowedVersions renovate.json has for it.
+newest() {
+  local name=${1%%@*} tag repository tags version prefix suffix allowed
+  tag=${name##*:}
+  repository=${name%:*}
+  [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || return 0
+  prefix=${BASH_REMATCH[1]} version=${BASH_REMATCH[2]} suffix=${BASH_REMATCH[4]}
+  allowed=$(jq -r --arg name "${repository#docker.io/}" '
+    [.packageRules[]? | select(.allowedVersions and (.matchDepNames // [] | index($name))) | .allowedVersions | ltrimstr("/") | rtrimstr("/")][0] // ""' \
+    "$repo/renovate.json")
+  # Docker Hub's short names.
+  [[ $repository == */* ]] || repository=library/$repository
+  [[ ${repository%%/*} == *.* ]] || repository=docker.io/$repository
+  tags=$(retry oras repo tags "$repository" 2>"$work/oras.$BASHPID") || {
+    tail -n 1 "$work/oras.$BASHPID" >&2; return 1
+  }
+  tags=$(jq -Rr --arg allowed "$allowed" 'select(test($allowed))' <<<"$tags")
+  while IFS= read -r tag; do
+    [[ $tag =~ ^([^0-9]*)([0-9]+(\.[0-9]+)+)(.*)$ ]] || continue
+    [[ ${BASH_REMATCH[1]} == "$prefix" && ${BASH_REMATCH[4]} == "$suffix" && ${BASH_REMATCH[2]%%.*} == "${version%%.*}" ]] || continue
+    echo "${BASH_REMATCH[2]}"
+  done <<<"$tags"$'\n'"${name##*:}" | sort -V | tail -n 1 | while IFS= read -r tag; do
+    [[ $tag == "$version" ]] || echo "$prefix$tag$suffix"
+  done
+}
+
+# judge <image> <file>: writes the image's table row to <file>.row, and what fails to <file>.bad.
+judge() {
+  local image=$1 out=$2 name=${1%%@*} critical high new='' cleared
+  if ! scan "$image" "$out"; then
+    echo "$name: not scanned: $(tail -n 1 "$out.err")" >"$out.bad"
+    return
+  fi
+  critical=$(grep -c '^CRITICAL ' "$out" || true)
+  high=$(grep -c '^HIGH ' "$out" || true)
+  if ((critical)); then
+    if ! new=$(newest "$image" 2>"$out.err"); then
+      echo "$name: its tags can't be listed: $(tail -n 1 "$out.err")" >"$out.bad"
+    elif [[ -n $new ]]; then
+      if scan "${name%:*}:$new" "$out.new"; then
+        cleared=$(comm -23 <(grep '^CRITICAL ' "$out") <(grep '^CRITICAL ' "$out.new" || true) | cut -d' ' -f2 | paste -sd, -)
+        [[ -z $cleared ]] || echo "$name: $new clears $cleared" >"$out.bad"
+      else
+        echo "${name%:*}:$new: not scanned: $(tail -n 1 "$out.new.err")" >"$out.bad"
+      fi
+    fi
+    new=${new:-none}
+  fi
+  echo "| \`$name\` | $critical | $high | $new |" >"$out.row"
+}
+
+if [[ ${1-} == --list ]]; then
+  list
+  exit 0
+fi
+if [[ $# -eq 0 ]]; then
+  # In a file, so a failed listing ends the script.
+  (list) >"$work/listed"
+  mapfile -t images <"$work/listed"
+  set -- "${images[@]}"
+fi
+
+retry trivy image --quiet --download-db-only
+retry trivy image --quiet --download-java-db-only
+mkdir "$work/out"
+n=0
+for image in "$@"; do
+  # Four at a time.
+  while [[ $(jobs -rp | wc -l) -ge 4 ]]; do wait -n || true; done
+  n=$((n + 1))
+  judge "$image" "$work/out/$n" &
+done
+wait
+
+echo "Findings with a fixed version. The newest image of the same major version is looked up for an image with a critical one."
+echo
+echo "| Image | Critical | High | Newest |"
+echo "| --- | --- | --- | --- |"
+find "$work/out" -name '*.row' -exec cat {} + | sort -t'|' -k3,3nr -k4,4nr -k2,2
+bad=$(find "$work/out" -name '*.bad' -exec cat {} + | sort)
+[[ -n $bad ]] || exit 0
+echo
+sed 's/^/- /' <<<"$bad"
+exit 1
