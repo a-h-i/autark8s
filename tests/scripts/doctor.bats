@@ -13,6 +13,8 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/no-such-keys.txt
   export AUTARK8S_PROJECT=$repo/fixture-projects/forgejo
+  # The doctor runs `mise install`, whose hook installs into the real checkout.
+  export MISE_NO_HOOKS=1
   mkdir -p "$BATS_TEST_TMPDIR/bin"
 }
 
