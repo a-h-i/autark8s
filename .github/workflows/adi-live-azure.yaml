@@ -3,25 +3,26 @@ name: adi-live-azure
 # driver changes: another driver's live test is a workflow of its own. Each run's zone has a random name, and its grants are on that zone.
 # It logs in with the job's OIDC token, which the sandbox's service principal trusts for the environment adi-live.
 # That environment's protection rules decide whether a pull request's run waits for an approval.
+# ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
 # The environment's variables name the account: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID and
 # ADI_AZURE_RESOURCE_GROUP. With one unset, the job fails.
 # ADI has versions of its own, so autark8s's release gate does not read it.
 on:
-  pull_request:
-    paths: &paths
+  push:
+    branches: [main]
+    paths:
       - adi/proto/**
       - adi/sdk/**
       - adi/drivers/azure/**
       - adi/go.mod
       - adi/go.sum
       - .github/workflows/adi-live-azure.yaml
-  push:
-    branches: [main]
-    paths: *paths
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-# One run at a time, and every waiting one keeps its turn: a cancelled run would leave its zone.
+# One run at a time, and every waiting one keeps its turn. A newer push to a pull request cancels its ci run, and with it
+# this one: the zone that leaves is deleted by a run an hour or more later.
 concurrency:
   group: adi-live-azure
   queue: max
