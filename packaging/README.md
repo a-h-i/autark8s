@@ -50,7 +50,7 @@ packaging/build-unit --local debian trixie autark8s-dev
 sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/debiantrixie/deb/autark8s-dev_*.deb
 ```
 
-Its release ends in `.local.<time>`, so it goes over any installed version, an earlier local build included. `publish` never reads that folder.
+Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish` never reads that folder.
 
 In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it.
 

@@ -523,7 +523,9 @@ Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor
 - **QEMU 10.0 cannot set an NVMe drive's model:** its `nvme` device has no `model` property, and a server asked for with one never starts (`Property 'nvme.model' not found`). Fedora's 11.1 has it, and trixie-backports carries 11.1.4. The proof leaves the model out there; a SATA drive takes one.
 - **`/dev/kvm` is closed to a user outside the group `kvm`,** where Fedora opens it to everyone.
 - **systemd-resolved is a package of its own,** which Debian does not install by default. The deb depends on it, and it takes over the workstation's DNS.
-- **debhelper does not start a user unit** at its stable level: it only enables it. The package's own scripts start, restart and stop the engine in running sessions, with `deb-systemd-invoke --user`, which heeds an administrator's `policy-rc.d`.
+- **debhelper does not start a user unit** at its stable level: it only enables it. The package's own scripts start, restart and stop the engine in running sessions, as the RPM's do.
+- **`deb-systemd-invoke --user start` and `restart` carry one user's result over to the next** (init-system-helpers 1.69): an upgrade started an engine for a user who had none, and a user who had masked the socket ended the loop for the users after. The scripts call `systemctl --user -M` for each user instead.
+- **`systemctl daemon-reload` waits 3 minutes for a user manager that hangs,** whatever `SYSTEMD_BUS_TIMEOUT` says, so the deb ends it after 15 seconds.
 - **Debian enables units from the package's scripts,** not by a preset. `apt remove` keeps which sockets are on, and `apt purge` forgets it.
 - **The trust store is one bundle for every purpose,** so the root's own limits alone keep it to TLS servers. Debian's GnuTLS 3.8.9 ignores the URI limit.
 - **`nft` and the other tools in `/usr/sbin` are not on a user's `PATH`.** The engine looks there itself; the proofs add it.

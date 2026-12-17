@@ -18,10 +18,19 @@ sudo dnf install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
 ```
 
+[The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key.
+
 On Debian 13, trixie:
 
 ```sh
+sudo apt install curl gpg
 curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
+gpg --show-keys /etc/apt/keyrings/autark8s.asc
+```
+
+Check the fingerprint it prints against the one [the host design](../design/hosts.md) names: nothing asks you again. Then:
+
+```sh
 echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/debian trixie main" | sudo tee /etc/apt/sources.list.d/autark8s.list
 sudo apt update
 sudo apt install autark8s-dev
@@ -29,7 +38,7 @@ sudo gpasswd -a "$USER" autark8s-dev
 sudo gpasswd -a "$USER" kvm
 ```
 
-Then log out of every session, or reboot: the engine has the groups your systemd user session started with. [The host design](../design/hosts.md) names the fingerprint to check, when `dnf` asks to import the packages' key, or on Debian with `gpg --show-keys /etc/apt/keyrings/autark8s.asc`. From your next login on:
+Then log out of every session, or reboot: the engine has the groups your systemd user session started with. From your next login on:
 
 ```sh
 autark8s-dev namespace ls
@@ -38,7 +47,7 @@ autark8s-dev namespace ls
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
 - **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian it is open to the group `kvm`.
-- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS.
+- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
 
