@@ -3,7 +3,7 @@ name: rpm-publish
 # It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so the
 # changes of a run that failed or was cancelled are checked again before anything is published. All of them run
 # when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
-# Only a push to main publishes, after every check it called has passed, and nothing while a unit has no check here
+# Only a push to main publishes, after every check it called has passed, and nothing while a unit with an RPM has no check here
 # (packaging/require-checks); a release branch runs the checks alone.
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
@@ -47,7 +47,7 @@ jobs:
       - name: The releases to publish for
         id: releases
         run: |
-          releases=$(packaging/releases --json)
+          releases=$(packaging/releases --json --format rpm)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
   selinux:
     needs: changes
@@ -87,10 +87,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Every unit has a check this run waited for
+      - name: Every unit with an RPM has a check this run waited for
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: packaging/require-checks
+        run: packaging/require-checks rpm
       - name: Build
         env:
           IMAGE_RUNTIME: docker

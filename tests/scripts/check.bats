@@ -179,7 +179,7 @@ autark8s_check() {
   [[ "$output" == *"main.tf"* ]]
 }
 
-# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force format`. Its formatter turns
+# format_stub: a stub `mise` first on PATH, called as `mise -C <copy> run --force --skip-deps 'format-*'`. Its formatter turns
 # "LOUD" into "quiet" in every .txt file of the copy, logs the folder it ran in, and exits STUB_STATUS.
 format_stub() {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
@@ -807,6 +807,19 @@ role() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"roles/bad/tasks/main.yml"* ]]
   [[ "$output" == *"name[missing]"* ]]
+}
+
+@test "ansible-lint and format name the command when the pinned collections are not installed, and install nothing" {
+  format_stub
+  role ok '- name: Say hello
+  ansible.builtin.debug:
+    msg: hello'
+  echo 'collections: []' >"$fx/ansible/requirements.yml"
+  ANSIBLE_COLLECTIONS_PATH='' run autark8s_check --root "$fx" --only ansible-lint --only format
+  [ "$status" -eq 1 ]
+  [ "$(grep -c 'the Ansible collections are not installed: run `mise run setup`' <<<"$output")" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/seen" ]
+  [ ! -e "$fx/ansible/collections" ]
 }
 
 # Lesson: on the real repo, `check_files | grep -q` under pipefail took SIGPIPE and skipped ansible-lint.

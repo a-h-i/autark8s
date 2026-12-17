@@ -214,7 +214,7 @@
       "groupName": "alloy"
     },
     {
-      "description": "Go in mise.toml and in Fedora's build-tools image must be the same version (packaging/autark8s-dev/sources): one pull request",
+      "description": "Go in mise.toml and in the build-tools images must be the same version (packaging/autark8s-dev/sources): one pull request",
       "matchDepNames": ["go", "golang", "docker.io/library/golang"],
       "groupName": "go"
     },

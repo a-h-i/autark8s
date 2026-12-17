@@ -1,5 +1,5 @@
 ---
-# Ansible collections, pinned. Install with `mise run ansible-deps`.
+# Ansible collections, pinned. Install with `mise run setup`.
 collections:
   - name: ansible.posix
     version: 2.2.2
@@ -11,3 +11,6 @@ collections:
     version: 2.4.0
   - name: community.sops
     version: 2.5.2
+  # community.general depends on it, at any version.
+  - name: community.library_inventory_filtering_v1
+    version: 1.1.5

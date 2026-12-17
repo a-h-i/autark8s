@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for which targets packaging/publish takes PUBLISH_KEY for. A distribution packaging/distributions.yaml does not list
+# Tests for which targets packaging/publish and packaging/publish-deb take PUBLISH_KEY for. A distribution packaging/distributions.yaml does not list
 # stops a run that gets past the check, before it reaches a target.
 
 setup() {
@@ -39,4 +39,18 @@ setup() {
   run env PUBLISH_TARGET="$BATS_TEST_TMPDIR" PUBLISH_KEY=other.pub packaging/publish nodist 1
   [ "$status" -ne 2 ]
   [[ "$output" != *"PUBLISH_KEY is only for"* ]]
+}
+
+@test "publish-deb takes PUBLISH_KEY for an existing folder alone" {
+  for target in s3://deb gs://other "$BATS_TEST_TMPDIR/missing"; do
+    run env PUBLISH_TARGET="$target" PUBLISH_KEY=other.pub packaging/publish-deb nodist 1
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"PUBLISH_KEY is only for an existing local folder as PUBLISH_TARGET, not $target"* ]]
+  done
+  run env -u PUBLISH_TARGET PUBLISH_KEY=other.pub packaging/publish-deb nodist 1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not s3://deb"* ]]
+  run env PUBLISH_TARGET="$BATS_TEST_TMPDIR" PUBLISH_KEY=other.pub packaging/publish-deb nodist 1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lists no release 1 of nodist"* ]]
 }

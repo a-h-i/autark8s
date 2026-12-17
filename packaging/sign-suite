@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Add packages to a suite of an apt repository and sign its index, in a build-tools image. packaging/publish-deb runs it.
+# Usage: packaging/sign-suite TREE SUITE KEY [DEB...]
+#
+# TREE is the repository, with dists/SUITE as it is published, or without it for a new suite. What the suite lists
+# is read from the index its InRelease names, once KEY, the public key, verifies that: never from which files a
+# bucket holds. A DEB whose file name the suite lists is skipped. Each other one is copied to
+# pool/SUITE/main/<package>/ and listed, and the index is written: Packages, Packages.xz, a copy of both under
+# by-hash/, and InRelease. With nothing to add to a published suite, nothing is written.
+# PACKAGE_SIGNING_KEY holds the signing subkey as `gpg --export-secret-subkeys` writes it. The key lives only in a
+# gpg home under /tmp for the run.
+set -euo pipefail
+[[ $# -ge 3 ]] || {
+  echo "usage: packaging/sign-suite TREE SUITE KEY [DEB...]" >&2
+  exit 2
+}
+tree=$(realpath "$1")
+suite=$2
+key=$(realpath "$3")
+shift 3
+: "${PACKAGE_SIGNING_KEY:?the signing subkey, from gpg --export-secret-subkeys}"
+arch=amd64
+index=main/binary-$arch
+dists=$tree/dists/$suite
+die() {
+  echo "sign-suite: $suite: $*" >&2
+  exit 1
+}
+
+work=$(mktemp -d)
+export GNUPGHOME=$work/gnupg
+trap 'gpgconf --kill all 2>/dev/null; rm -rf "$work"' EXIT
+mkdir -m 700 "$GNUPGHOME"
+
+touch "$work/Packages"
+if [[ -f $dists/InRelease ]]; then
+  gpg --batch --quiet --dearmor --output "$work/key.gpg" "$key"
+  gpgv --quiet --keyring "$work/key.gpg" --output "$work/published" "$dists/InRelease" 2>"$work/out" \
+    || die "the published InRelease is not signed by $key: $(tr '\n' ' ' <"$work/out")"
+  sum=$(awk -v file="$index/Packages" '/^[^ ]/ { section = $1 } section == "SHA256:" && $3 == file { print $1 }' "$work/published")
+  [[ -f $dists/$index/by-hash/SHA256/$sum ]] || die "the index the published InRelease names is missing: $index/by-hash/SHA256/$sum"
+  cp "$dists/$index/by-hash/SHA256/$sum" "$work/Packages"
+  sha256sum --check --status <<<"$sum  $work/Packages" || die "the published index is not the one its InRelease names"
+fi
+
+# SHA256 alone: the by-hash folder then has the one hash the index names its files by.
+ftparchive=(apt-ftparchive -o APT::FTPArchive::MD5=false -o APT::FTPArchive::SHA1=false -o APT::FTPArchive::SHA512=false)
+added=0
+for deb in "$@"; do
+  file=$(basename "$deb")
+  listed=$(awk -v file="/$file" '
+    /^Filename:/ { found = substr($2, length($2) - length(file) + 1) == file }
+    /^SHA256:/ { sum = $2 }
+    /^$/ { if (found) print sum; found = 0 }' "$work/Packages")
+  if [[ -n $listed ]]; then
+    if sha256sum --check --status <<<"$listed  $deb"; then
+      echo "$suite: $file is published; skipped"
+    else
+      echo "${GITHUB_ACTIONS:+::warning::}$suite: $file is published with other contents; the published one stays"
+    fi
+    continue
+  fi
+  case $(dpkg-deb --field "$deb" Architecture) in
+    all | "$arch") ;;
+    *) die "$file is not for $arch or all" ;;
+  esac
+  pool=pool/$suite/main/$(dpkg-deb --field "$deb" Package)
+  mkdir -p "$tree/$pool"
+  cp "$deb" "$tree/$pool/$file"
+  (cd "$tree" && "${ftparchive[@]}" packages "$pool/$file") >>"$work/Packages"
+  added=$((added + 1))
+done
+if [[ -f $dists/InRelease && $added -eq 0 ]]; then
+  echo "$suite: every package is listed; unchanged"
+  exit 0
+fi
+
+mkdir -p "$dists/$index/by-hash/SHA256"
+cp "$work/Packages" "$dists/$index/Packages"
+xz --keep --force "$dists/$index/Packages"
+for file in Packages Packages.xz; do
+  sum=$(sha256sum <"$dists/$index/$file")
+  cp "$dists/$index/$file" "$dists/$index/by-hash/SHA256/${sum%% *}"
+done
+release=(-o APT::FTPArchive::Release::Origin=autark8s -o APT::FTPArchive::Release::Label=autark8s)
+release+=(-o APT::FTPArchive::Release::Suite="$suite" -o APT::FTPArchive::Release::Codename="$suite")
+release+=(-o APT::FTPArchive::Release::Architectures="$arch" -o APT::FTPArchive::Release::Components=main)
+release+=(-o APT::FTPArchive::Release::Acquire-By-Hash=yes)
+"${ftparchive[@]}" "${release[@]}" release "$dists" >"$work/Release"
+gpg --batch --quiet --import <<<"$PACKAGE_SIGNING_KEY"
+primary=$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')
+gpg --batch --yes --local-user "$primary" --clearsign --output "$dists/InRelease" "$work/Release"
