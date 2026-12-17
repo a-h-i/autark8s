@@ -664,6 +664,7 @@ check "its metrics, search and management are not there" \
 check "its profiles are refused without a credential" test "$(for path in "${profiles[@]}"; do nobody_answer GET "/v2/_zot/pprof/$path"; done)" = 401401401401401
 check "and with the credential" test "$(for path in "${profiles[@]}"; do answer GET "/v2/_zot/pprof/$path" --config "$work/$a.curl"; done)" = 403403403403403
 check "service show does tell the password" grep -qF -f "$work/$a.password" "$work/$a.json"
+keep_engine
 for place in list journal container unit processes engine configuration; do
   check "the password is not in: $place" silent_on_password "$place"
 done
