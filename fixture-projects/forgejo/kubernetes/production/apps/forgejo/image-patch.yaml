@@ -7,4 +7,4 @@ metadata:
 spec:
   values:
     image:
-      tag: 15.0.12 # {"$imagepolicy": "flux-system:forgejo:tag"}
+      tag: 15.0.13 # {"$imagepolicy": "flux-system:forgejo:tag"}
