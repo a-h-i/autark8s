@@ -38,11 +38,20 @@ sudo gpasswd -a "$USER" autark8s-dev
 sudo gpasswd -a "$USER" kvm
 ```
 
-Then log out of every session, or reboot: the engine has the groups your systemd user session started with. From your next login on:
+Then log out of every session, or reboot: the engine has the groups your systemd user session started with. At your next login, check that you have the group, and let your servers run on after you log out:
 
 ```sh
+id -nG                          # names autark8s-dev
+loginctl enable-linger "$USER"  # optional: see below
 autark8s-dev namespace ls
 ```
+
+- **Your servers stop at your last logout,** as at a power cut, unless lingering is on for you. The dev platform does not turn it on. In a remote session, `server create` and `server start` say so while it is off.
+- **Join the group before you turn lingering on.** With lingering on, a logout no longer restarts your systemd user session, so a group you join afterwards does not reach the engine, though `id` names it. A reboot brings it, or this, which stops everything your systemd user session runs, servers included:
+
+  ```sh
+  sudo systemctl restart "user@$(id -u).service"
+  ```
 
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
@@ -322,7 +331,7 @@ A server is a local VM that stands in for a provider's dedicated server: hardwar
 - **The guest learns its address, gateway, resolver, hostname and root's keys** from cloud-init's NoCloud data source: a small read-only ISO 9660 drive labelled `cidata`, which the engine writes itself, on a SATA CD-ROM, so the guest sees no extra disk. It has no other user: log in as root with a key.
 - **Each server has UEFI firmware with its own variables,** copied from OVMF's template when it is created, so what an install leaves in them survives a stop and a start. No drive has a boot index: the firmware boots the first drive that boots, and keeps the boot order an install writes.
 - **The uplink** is a tap on the namespace's bridge, `br0-h<n>`, where the engine picks `n`, 0 to 999. It is made again on each start.
-- **systemd keeps the VM running,** as a transient unit of the user's systemd session, `autark8s-dev-<id>.service`, made on each start. QEMU runs as the user, with KVM, and logs to the journal. The engine may exit and the VM runs on; a new engine sees it. **The user's systemd session ends at their last logout, and stops every server with it, as a power cut,** unless lingering is on for the user (`loginctl enable-linger`); neither the engine nor the live proof turns it on. A unit that exists only while the VM runs leaves nothing to install and nothing stale after a restart of the workstation, and QEMU's arguments are made afresh on each start, in the network its namespace has then. QEMU runs inside that network, with no capability in it. The unit denies QEMU `io_uring_setup`, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and leave a guest's boot stalled until something reaches the VM.
+- **systemd keeps the VM running,** as a transient unit of the user's systemd session, `autark8s-dev-<id>.service`, made on each start. QEMU runs as the user, with KVM, and logs to the journal. The engine may exit and the VM runs on; a new engine sees it. **The user's systemd session ends at their last logout, and stops every server with it, as a power cut,** unless lingering is on for the user (`loginctl enable-linger`, under [Install it](#install-it)); neither the engine nor the live proof turns it on. A unit that exists only while the VM runs leaves nothing to install and nothing stale after a restart of the workstation, and QEMU's arguments are made afresh on each start, in the network its namespace has then. QEMU runs inside that network, with no capability in it. The unit denies QEMU `io_uring_setup`, so QEMU runs its event loop on epoll: on io_uring, QEMU 11.1 can miss a wakeup and leave a guest's boot stalled until something reaches the VM.
 - **The state** is what systemd shows now: `running`, `stopped`, `failed`, `starting` or `stopping`. After a restart of the workstation every server is `stopped`.
 - **Stop** is a provider's power-off: it asks the guest to shut down through QEMU's QMP socket, and cuts the power after 30 seconds. When the socket does not answer within 5 seconds, as when another client holds it (QEMU serves one at a time), the power is cut at once. Cutting the power stops the unit, whose QEMU systemd ends with SIGKILL, so a wedged QEMU is stopped too. A stop of a stopped server, or a start of a running one, answers it as it is.
 - **Start** boots the server again from its drives, with the same hardware, address and firmware variables. When its namespace's network is missing, as after a restart of the workstation, it makes the network and the uplink again first. It makes each vSwitch the server is attached to again, and the uplink carries its VLAN, before the VM starts. When one cannot be made, the server does not start, and the failure names the vSwitch and the command that detaches the server from it; a server not attached to that vSwitch starts.

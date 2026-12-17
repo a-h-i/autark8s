@@ -236,6 +236,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return report(stderr, *asJSON, explain(err, socket))
 	}
+	if noun == "server" && (command == "create" || command == "start") {
+		tellOfLogout(ctx, stderr)
+	}
 	return 0
 }
 
