@@ -54,7 +54,7 @@ The host playbook installs all of it, in this order (`ansible/ansible_collection
 - **What doesn't run there:** no container runtime, no Kubernetes component, no agent that changes the host by itself, and no app.
 - **Nothing reconciles a host.** Ansible sets it up when someone runs it. A change is a commit and then a run, and a host that drifts stays drifted until the next run.
 - **Updates are a procedure, at a time you choose** ([update-a-host.md](../docs/procedures/update-a-host.md)): the reboot stops every VM on the host until it is back and unlocked.
-- **The diagnosis tools are there before they are needed,** from the install on. `atop` records every process each minute and keeps two weeks, so what led up to a fault can be replayed afterwards. Installing a tool during an incident is too late for its history.
+- **The diagnosis tools are there before they are needed,** from the install on. `atop` records every process each minute and keeps two weeks, so what led up to a fault can be replayed afterwards. sysstat adds `iostat -x` for each device's latency and queue, `mpstat` and `pidstat` for each core and process, and `sar`, whose history the distribution's preset records every 10 minutes. Installing a tool during an incident is too late for its history.
 
 ## 4. Memory
 
