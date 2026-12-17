@@ -87,7 +87,7 @@ runs() {
 }
 
 @test "a change to the ADI schema, the SDK or one driver runs the live test, and another driver's does not" {
-  for driver in azure google; do
+  for driver in azure google rfc2136; do
     for file in adi/proto/autark8s/adi/v1/adi.proto adi/sdk/client/client.go "adi/drivers/$driver/go.mod" adi/go.mod adi/go.sum; do
       change "$file"
       [[ $("$repo/scripts/changed-workflows" HEAD^ "adi-live-$driver") == "adi-live-$driver=true" ]]
