@@ -567,6 +567,7 @@ Ubuntu 26.04 from its server cloud image, in a QEMU VM with nested KVM, AppArmor
 - **No AppArmor denial of the dev platform's.** Ubuntu's own profile for `who` is denied `/etc/passwd`, apart from the dev platform.
 - **Ubuntu's lintian refuses a changelog that names a Debian release,** so the build names the release it builds for in the changelog's newest entry, from one `debian/`.
 - **Ubuntu's container image has dpkg leave documentation out** (`/etc/dpkg/dpkg.cfg.d/excludes`), which `dpkg --verify` then reports as missing files. The build-tools image takes the file out.
+- **Canonical's image carries `/usr/bin/pebble`, its service manager, outside dpkg,** built with an older Go and `golang.org/x/net` that the image scan fails on. Nothing here uses it; the build-tools image deletes it.
 - **Ubuntu's pasta corrupts a TCP stream when the round trip takes over about a second:** passt 0.0~git20260120 there, through curl alone in `pasta --config-net` with `tc netem` delaying what the namespace sends: fine at 0.9 s more, `bad record type` from OpenSSL at 1.2 s and 1.5 s, for Docker Hub, ghcr.io and registry.k8s.io. Fedora's pasta of 2026-12-04, run in the same VM, works at 1.5 s, and so did trixie's of 2025-05-03. registry-live fails its three checks over a slowed way out there (134 passed, 3 failed, twice); the README says so.
 - **systemd-resolved is installed and running,** and `/dev/kvm` is open to the group `kvm`, as on Debian.
 - **The engine's socket, the remove and the purge behave as on Debian:** the same maintainer scripts.
