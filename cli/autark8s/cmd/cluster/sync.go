@@ -7,7 +7,6 @@ package cluster
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -172,17 +171,8 @@ func (s sync) run() error {
 		return nil
 	}
 
-	session := interact.New(s.cmd)
-	if apply, _ := s.cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
-		fmt.Fprintf(errOut, "dry run: %s; pass --apply to make the change\n", nothing)
-		return nil
-	}
-	err = session.Apply("make these changes to " + s.cluster + "?")
-	if errors.Is(err, interact.ErrNotApplied) {
-		fmt.Fprintln(errOut, nothing)
-		return nil
-	}
-	if err != nil {
+	yes, err := interact.New(s.cmd).Confirm("make these changes to "+s.cluster+"?", nothing)
+	if err != nil || !yes {
 		return err
 	}
 

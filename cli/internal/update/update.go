@@ -7,7 +7,6 @@
 package update
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -39,22 +38,21 @@ type Options struct {
 	Verify    Verifier
 	Snapshots Snapshots
 	Run       Runner
-	In        io.Reader
-	// Terminal says In is a terminal, which may be asked whether to install.
-	Terminal bool
-	Out      io.Writer
+	// Confirm asks the person the question; an update without Apply needs it.
+	Confirm func(question string) (bool, error)
+	Out     io.Writer
 }
 
 // TargetRunEnv is the environment variable that marks a run started as the target's CLI; its value is the
 // release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
-// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify.
-func Defaults(root string, build buildinfo.Build, in io.Reader, out io.Writer) Options {
+// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify and Confirm.
+func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 	return Options{
 		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
 		Releases: GitHub{}, Digests: Registry{},
-		Snapshots: Registered(), Run: Exec, In: in, Out: out,
+		Snapshots: Registered(), Run: Exec, Out: out,
 	}
 }
 
@@ -416,12 +414,11 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 func (o Options) install() error {
 	commands := [][]string{{"mise", "install"}, {"mise", "run", "ansible-deps"}}
 	if !o.Apply {
-		answer := ""
-		if o.Terminal {
-			fmt.Fprint(o.Out, "install the new versions now, with `mise install` and `mise run ansible-deps`? [y/N] ")
-			answer, _ = bufio.NewReader(o.In).ReadString('\n')
+		yes, err := o.Confirm("install the new versions now, with `mise install` and `mise run ansible-deps`?")
+		if err != nil {
+			return err
 		}
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		if !yes {
 			fmt.Fprintln(o.Out, "\nnot installed; run them yourself:")
 			for _, c := range commands {
 				fmt.Fprintf(o.Out, "  %s\n", strings.Join(c, " "))

@@ -21,9 +21,6 @@ import (
 	"golang.org/x/term"
 )
 
-// ErrNotApplied says a change was not made: the answer was no, or there was no terminal to ask on and no --apply.
-var ErrNotApplied = errors.New("not applied")
-
 // asTerminal is a reader that says it is a terminal.
 type asTerminal struct{ io.Reader }
 
@@ -71,9 +68,6 @@ func New(cmd *cobra.Command) *Session {
 	in := cmd.InOrStdin()
 	return &Session{cmd: cmd, in: bufio.NewReader(in), terminal: isTerminal(in)}
 }
-
-// Terminal says whether the session may prompt.
-func (s *Session) Terminal() bool { return s.terminal }
 
 // Value is one value a command needs: a flag or an argument.
 type Value struct {
@@ -203,22 +197,38 @@ func (s *Session) line() (string, error) {
 	}
 }
 
-// Apply asks the question, after the command has printed its plan. It returns nil when --apply is given or the
-// answer in a terminal is yes, and ErrNotApplied otherwise.
-func (s *Session) Apply(question string) error {
-	if apply, _ := s.cmd.Flags().GetBool("apply"); apply {
-		return nil
+// ApplyGiven says whether --apply was given.
+func (s *Session) ApplyGiven() bool {
+	apply, _ := s.cmd.Flags().GetBool("apply")
+	return apply
+}
+
+// Ask says whether to make the change: yes on --apply, else the answer in a terminal, else no.
+func (s *Session) Ask(question string) (bool, error) {
+	if s.ApplyGiven() {
+		return true, nil
 	}
 	if !s.terminal {
-		return fmt.Errorf("%w: pass --apply to make the change", ErrNotApplied)
+		return false, nil
 	}
 	fmt.Fprintf(s.cmd.ErrOrStderr(), "%s [y/N] ", question)
 	answer, err := s.line()
 	if err != nil && !errors.Is(err, io.EOF) {
-		return err
+		return false, err
 	}
-	if a := strings.ToLower(answer); a != "y" && a != "yes" {
-		return ErrNotApplied
+	a := strings.ToLower(answer)
+	return a == "y" || a == "yes", nil
+}
+
+// Confirm is Ask that says on a no that the change was not made: unchanged, or without a terminal how to make it.
+func (s *Session) Confirm(question, unchanged string) (bool, error) {
+	yes, err := s.Ask(question)
+	switch {
+	case yes || err != nil:
+	case s.terminal:
+		fmt.Fprintln(s.cmd.ErrOrStderr(), unchanged)
+	default:
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "dry run: %s; pass --apply to make the change\n", unchanged)
 	}
-	return nil
+	return yes, err
 }

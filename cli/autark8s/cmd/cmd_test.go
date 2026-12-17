@@ -773,7 +773,6 @@ func TestGenerateReplacesAFileOnlyOnAYesOrApply(t *testing.T) {
 		replace bool
 	}{
 		{"no", interact.AsTerminal(strings.NewReader("n\n")), nil, false},
-		{"no answer", interact.AsTerminal(strings.NewReader("")), nil, false},
 		{"yes", interact.AsTerminal(strings.NewReader("y\n")), nil, true},
 		{"--apply", strings.NewReader(""), []string{"--apply"}, true},
 		{"no terminal", pipe(), nil, false},

@@ -55,9 +55,9 @@ func updateCommandRunning(build buildinfo.Build, verify func(root string) update
 			if err != nil {
 				return err
 			}
-			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
+			opts := update.Defaults(root, build, cmd.OutOrStdout())
 			opts.To, opts.Apply, opts.Verify = to, apply || yes, verify(root)
-			opts.Terminal = interact.New(cmd).Terminal()
+			opts.Confirm = interact.New(cmd).Ask
 			switch {
 			case goOn:
 				return update.Continue(opts)

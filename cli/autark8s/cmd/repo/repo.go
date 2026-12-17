@@ -6,7 +6,6 @@
 package repo
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -52,16 +51,8 @@ func write(cmd *cobra.Command, session *interact.Session, root string, r project
 	if err := entail.CheckRepoVars(root); err != nil {
 		return err
 	}
-	if apply, _ := cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
-		fmt.Fprintln(cmd.ErrOrStderr(), "dry run: nothing changed; pass --apply to make the change")
-		return nil
-	}
-	err := session.Apply("write this to " + project.File + "?")
-	if errors.Is(err, interact.ErrNotApplied) {
-		fmt.Fprintln(cmd.ErrOrStderr(), "nothing changed")
-		return nil
-	}
-	if err != nil {
+	yes, err := session.Confirm("write this to "+project.File+"?", "nothing changed")
+	if err != nil || !yes {
 		return err
 	}
 	if err := project.SetRepo(root, r); err != nil {
