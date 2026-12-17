@@ -191,6 +191,36 @@ func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
 	}
 }
 
+// The stubs print what QEMU 11.1 and AlmaLinux's qemu-kvm 10.1 print of their devices.
+func TestHasNVMeAsksTheFirstQEMUInstalled(t *testing.T) {
+	full, trimmed, missing := filepath.Join(t.TempDir(), "qemu-full"), filepath.Join(t.TempDir(), "qemu-kvm"), filepath.Join(t.TempDir(), "none")
+	for path, devices := range map[string]string{
+		full:    `name "nvme", bus PCI, desc "Non-Volatile Memory Express"` + "\n" + `name "nvme-ns", bus nvme-bus, desc "Virtual NVMe namespace"`,
+		trimmed: `name "ide-hd", bus IDE, desc "virtual IDE disk"`,
+	} {
+		script := "#!/bin/sh\n[ \"$*\" = '-device help' ] || exit 1\ncat <<'END'\n" + devices + "\nEND\n"
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed := qemuPrograms
+	t.Cleanup(func() { qemuPrograms = installed })
+	for _, c := range []struct {
+		programs []string
+		has      bool
+	}{{[]string{full, trimmed}, true}, {[]string{missing, trimmed}, false}} {
+		qemuPrograms = c.programs
+		if has, err := (Systemd{}).HasNVMe(context.Background()); err != nil || has != c.has {
+			t.Fatalf("%v: %v, %v", c.programs, has, err)
+		}
+	}
+	qemuPrograms = []string{missing}
+	var refused *protocol.Error
+	if _, err := (Systemd{}).HasNVMe(context.Background()); !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported {
+		t.Fatalf("with no QEMU: %v", err)
+	}
+}
+
 func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")

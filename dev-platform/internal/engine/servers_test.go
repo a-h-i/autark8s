@@ -114,6 +114,25 @@ func size(t *testing.T, path string) int64 {
 	return info.Size()
 }
 
+func TestAnNVMeDriveIsRefusedWhereQEMUHasNone(t *testing.T) {
+	w := newWorld(t)
+	w.machines.noNVMe = true
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	_, err := w.client.CreateServer(context.Background(), spec)
+	var refused *protocol.Error
+	if !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported || !strings.Contains(refused.Message, "drive 0") || !strings.Contains(refused.Message, "ssd") {
+		t.Fatalf("an NVMe drive: %v", err)
+	}
+	if servers := w.listServers(""); len(servers) != 0 {
+		t.Fatalf("the refused server is recorded: %+v", servers)
+	}
+	spec.Description = described("Intel Core i7-6700", 4, protocol.Drive{Type: protocol.DriveSSD, CapacityGiB: 20}, protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 20})
+	if s := w.mustServer(spec); s.VM != protocol.VMRunning {
+		t.Fatalf("a server with SATA drives: %+v", s)
+	}
+}
+
 func TestServerCreateListStopStartRemove(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")

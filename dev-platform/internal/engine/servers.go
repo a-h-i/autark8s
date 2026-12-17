@@ -114,6 +114,9 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if hardware.MemoryMiB > e.memoryMiB {
 		return protocol.Server{}, fail(protocol.CodeRefused, "%d GiB of memory is more than this workstation has (%d MiB)", hardware.MemoryMiB>>10, e.memoryMiB)
 	}
+	if err := e.haveDrives(ctx, hardware.Drives); err != nil {
+		return protocol.Server{}, err
+	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
@@ -167,6 +170,19 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
+}
+
+// haveDrives refuses drives of a type the workstation's QEMU does not have.
+func (e *Engine) haveDrives(ctx context.Context, drives []protocol.Drive) error {
+	first := slices.IndexFunc(drives, func(d protocol.Drive) bool { return d.Type == protocol.DriveNVMe })
+	if first < 0 {
+		return nil
+	}
+	has, err := e.vms.machines.HasNVMe(ctx)
+	if err == nil && !has {
+		err = fail(protocol.CodeUnsupported, "drive %d: this workstation's QEMU has no NVMe drives: order the type ssd or hdd", first)
+	}
+	return err
 }
 
 // heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,

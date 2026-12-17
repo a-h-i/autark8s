@@ -27,6 +27,8 @@ import (
 
 // Machines starts and stops the servers' VMs, each a user unit of systemd that runs QEMU.
 type Machines interface {
+	// HasNVMe says whether the QEMU that Start runs can give a VM an NVMe drive.
+	HasNVMe(ctx context.Context) (bool, error)
 	// Start runs QEMU with args as a unit inside a namespace's network; a failed unit of that name is forgotten first.
 	Start(ctx context.Context, unit string, in Entry, args []string) error
 	// States reads each unit's state now; a unit systemd does not hold is stopped.
@@ -204,13 +206,38 @@ type Image struct {
 	} `json:"format-specific"`
 }
 
-// Systemd runs VMs as transient units of the user's systemd session, with QEMU from the PATH.
+// Systemd runs VMs as transient units of the user's systemd session, with the workstation's QEMU.
 type Systemd struct{}
 
-func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {
-	qemu, err := exec.LookPath("qemu-system-x86_64")
+// qemuPrograms is QEMU as Fedora, Debian and Ubuntu, and then as AlmaLinux, installs it; the first one found runs.
+var qemuPrograms = []string{"qemu-system-x86_64", "/usr/libexec/qemu-kvm"}
+
+// qemuProgram is the path of the QEMU that runs the VMs.
+func qemuProgram() (string, error) {
+	for _, program := range qemuPrograms {
+		if path, err := exec.LookPath(program); err == nil {
+			return path, nil
+		}
+	}
+	return "", fail(protocol.CodeUnsupported, "QEMU is not installed: neither %s is there (install the package qemu-system-x86, or qemu-kvm)", strings.Join(qemuPrograms, " on the PATH nor "))
+}
+
+func (Systemd) HasNVMe(ctx context.Context) (bool, error) {
+	qemu, err := qemuProgram()
 	if err != nil {
-		return fail(protocol.CodeUnsupported, "QEMU is not installed: qemu-system-x86_64 is not on the PATH (install the package qemu-system-x86, or qemu-kvm)")
+		return false, err
+	}
+	out, err := exec.CommandContext(ctx, qemu, "-device", "help").Output()
+	if err != nil {
+		return false, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
+	}
+	return bytes.Contains(out, []byte(`name "nvme",`)), nil
+}
+
+func (Systemd) Start(ctx context.Context, unit string, in Entry, args []string) error {
+	qemu, err := qemuProgram()
+	if err != nil {
+		return err
 	}
 	kvm, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
 	if err != nil {
@@ -433,7 +460,7 @@ type Firmware struct {
 	Vars string
 }
 
-// DefaultFirmware is OVMF as Fedora, and as Debian and Ubuntu, package it.
+// DefaultFirmware is OVMF as Fedora and AlmaLinux, and as Debian and Ubuntu, package it.
 var DefaultFirmware = []Firmware{
 	{Code: "/usr/share/edk2/ovmf/OVMF_CODE.fd", Vars: "/usr/share/edk2/ovmf/OVMF_VARS.fd"},
 	{Code: "/usr/share/OVMF/OVMF_CODE_4M.fd", Vars: "/usr/share/OVMF/OVMF_VARS_4M.fd"},
