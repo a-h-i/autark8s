@@ -1,8 +1,7 @@
 name: images
 # Builds every image under images/ and scans it with trivy (scripts/scan-image): on pull requests
 # that touch one, and daily, since advisories appear for an unchanged image.
-# Every finding goes to code scanning; a finding with a fixed version fails the job, except in
-# bsd-userland, which tests compatibility and is never released.
+# Every finding goes to code scanning; a finding with a fixed version fails the job.
 on:
   push:
     branches: [main, "release/**"]

@@ -70,10 +70,10 @@ run_of() {
     '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: $st, conclusion: $c}' >>"$RUNS"
 }
 
-# green <branch> <sha>: a green push run of check and of each VM workflow on the commit.
+# green <branch> <sha>: a green push run of each workflow the gate reads, on the commit.
 green() {
   local workflow
-  for workflow in check bsd-userland host-vm install-vm; do
+  for workflow in check macos host-vm install-vm; do
     run_of "$workflow" "$1" "$2" push success
   done
 }
@@ -149,7 +149,7 @@ green() {
 @test "a branch tag with no run of install-vm on the branch is refused, though main's is green" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
-  for workflow in check bsd-userland host-vm; do
+  for workflow in check host-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run "$repo/scripts/release-gate" v0.0.4
@@ -157,12 +157,42 @@ green() {
   [[ $output == *"no run of install-vm on release/v0.0 at or before $branch_tip; start it on the branch: gh workflow run install-vm.yaml --ref release/v0.0"* ]]
 }
 
-@test "a run of bsd-userland started by hand on the branch counts" {
+@test "a failed push run of macos on the tag's commit is a warning that names the run" {
+  green main "$main_tip"
+  git tag v0.1.0 "$main_tip"
+  run_of macos main "$main_tip" push failure
+  GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 0 ]
+  [[ $output == *"::warning::release-gate: macos is advisory: the newest run of macos on main at or before $main_tip is run 104 (push, on ${main_tip:0:7}): completed failure"* ]]
+  [[ $output != *"::error::"* ]]
+  [ "${lines[-1]}" = main ]
+}
+
+@test "a branch with no run of macos is a warning" {
   git tag v0.0.4 "$branch_tip"
   for workflow in check host-vm install-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
-  run_of bsd-userland release/v0.0 "$branch_tip" workflow_dispatch success
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 0 ]
+  [[ $output == *"release-gate: macos is advisory: no run of macos on release/v0.0 at or before $branch_tip"* ]]
+  [ "${lines[-1]}" = release/v0.0 ]
+}
+
+@test "a green newest run of macos gives no warning" {
+  green main "$main_tip"
+  git tag v0.1.0 "$main_tip"
+  run "$repo/scripts/release-gate" v0.1.0
+  [ "$status" -eq 0 ]
+  [[ $output != *advisory* ]]
+}
+
+@test "a run of host-vm started by hand on the branch counts" {
+  git tag v0.0.4 "$branch_tip"
+  for workflow in check install-vm; do
+    run_of "$workflow" release/v0.0 "$branch_tip" push success
+  done
+  run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
   [ "${lines[-1]}" = release/v0.0 ]

@@ -6,10 +6,11 @@
 # Tests for autark8s-cluster-bootstrap, with stub kubectl, helm and sops that
 # record their arguments and what they're asked to apply.
 
+load memory-dir
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  [[ $(findmnt -no FSTYPE --target /dev/shm 2>/dev/null) == tmpfs ]] || skip "/dev/shm is not tmpfs"
-  shm_dir=$(mktemp -d /dev/shm/autark8s-test.XXXXXX)
+  memory_dir
   export XDG_RUNTIME_DIR=$shm_dir
   export CALLS=$BATS_TEST_TMPDIR/calls APPLIED=$BATS_TEST_TMPDIR/applied READYZ=$BATS_TEST_TMPDIR/readyz CRDS=$BATS_TEST_TMPDIR/crds NODES=$BATS_TEST_TMPDIR/nodes
   : >"$CALLS"

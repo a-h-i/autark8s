@@ -66,7 +66,7 @@ run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 [tasks.lint-go]
 description = "Vet the Go modules (go vet)"
 sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
+run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.scan-images]
@@ -160,13 +160,13 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
@@ -209,13 +209,6 @@ run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
 run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
-
-# `mise run check-bsd`: the static checks and the script tests on BSD tools,
-# in a container with podman or docker (images/bsd-userland/).
-# What macOS as it ships runs; CI's bsd-userland job runs the same.
-[tasks.check-bsd]
-description = "Run the checks and script tests on BSD tools, in a container"
-run = "images/bsd-userland/run"
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
