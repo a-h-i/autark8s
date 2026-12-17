@@ -22,6 +22,7 @@ jobs:
       host: ${{ steps.match.outputs.host-pkg-check }}
       libvirt-exporter: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
       smartctl-exporter: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
+      autark8s-dev: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       releases: ${{ steps.releases.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +40,8 @@ jobs:
           scripts/changed-workflows --all-on .github/workflows/rpm-publish.yaml --all-on .github/workflows/ci.yaml \
             --all-on scripts/changed-workflows \
             --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
-            "$base" selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check > matched
+            "$base" selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+            autark8s-dev-pkg-check > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The releases to publish for
@@ -63,8 +65,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.smartctl-exporter == 'true'
     uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
+  autark8s-dev:
+    needs: changes
+    if: needs.changes.outputs.autark8s-dev == 'true'
+    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   publish:
-    needs: [changes, selinux, host, libvirt-exporter, smartctl-exporter]
+    needs: [changes, selinux, host, libvirt-exporter, smartctl-exporter, autark8s-dev]
     # Some check ran, and none failed or was cancelled.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}

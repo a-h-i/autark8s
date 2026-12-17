@@ -3,19 +3,17 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: dev-platform/tests/engine-live/run [--replace] [--br-netfilter]
+# Usage: dev-platform/tests/engine-live/run [--br-netfilter]
 #
-# Proves autark8s-dev-engined and the autark8s-dev CLI on this workstation, with the real network daemon.
-# Run it as yourself, not as root: it calls `sudo` only to install and remove the network daemon, and to make the
-# group autark8s-dev and add you to it when needed.
+# Proves autark8s-dev-engined and the autark8s-dev CLI on this workstation, with the installed dev platform.
+# Run it as yourself, not as root: it calls `sudo` only to read the workstation's network rules.
 #
 # How it starts the engine depends on your systemd user session, whose groups are fixed when it starts:
 #
-# - In the group autark8s-dev: it installs the engine's user units without root, in ~/.local/bin and
-#   ~/.config/systemd/user, and its socket starts the engine, as an install does.
-# - Not in it, as just after joining: it starts the engine itself with `sg autark8s-dev`, through
-#   systemd-socket-activate on the same socket, and says so in its result: that run does not prove socket activation
-#   with the group.
+# - In the group autark8s-dev: the engine's own socket starts it, as for every user.
+# - Not in it, as just after joining: it stops that socket while it runs, and starts the engine itself with
+#   `sg autark8s-dev`, through systemd-socket-activate on the same socket, and says so in its result: that run does not
+#   prove socket activation with the group.
 #
 # With the real CLI it checks:
 #
@@ -119,8 +117,7 @@
 #   service is listed as failed
 # - after both namespaces are removed: no Git unit, container or files; the image is kept
 #
-# Then it removes what it made: its namespaces and their servers, the engine's units and binary, the record when it
-# made it, the network daemon, and the group, or your membership of it, if it added them.
+# Then it removes what it made: its namespaces and their servers. The record is yours, and stays.
 #
 # `--br-netfilter` loads the kernel module br_netfilter, which hands what bridges switch to the firewall rules, as
 # Kubernetes tools do, and unloads it at the end if it was not loaded before.
@@ -128,36 +125,30 @@
 # The servers boot the image in SERVER_IMAGE, a path to a qcow2 or raw image with cloud-init. Without it, the run
 # fetches Debian 13's generic cloud image into the cache (.cache/host-vm/engine-live, or under $HOST_VM_CACHE) and
 # checks it against Debian's published SHA-512 sums before use.
-# It refuses to run when the network daemon, the engine or the engine's record is already installed, since it
-# installs its own build and removes it at the end; `--replace` lets it run over the daemon's and the engine's files,
-# and then it leaves the record. It needs Go, curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, Podman with
-# pasta, nft, nsupdate and resolvectl, and for the second way `sg` and systemd-socket-activate. It pulls the DNS
+# It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
+# hold the lock from then on with dev-platform/tests/with-lock. It ends before it makes anything when you have a
+# namespace, or when another live proof holds the lock. It needs curl, jq, KVM, QEMU with qemu-img, OVMF, ssh, Podman
+# with pasta, nft, nsupdate and resolvectl, and for the second way `sg` and systemd-socket-activate. It pulls the DNS
 # service's image before it starts, when it is missing, and then keeps the registry from the engine with a proxy on a
 # closed port. Its files are in `.cache/engine-live`.
-# While another live proof runs on the workstation, whoever started it, it says who holds the lock in
-# dev-platform/tests/lib/live-lock.sh and ends before it changes anything.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 module=$(cd -- "$here/../.." && pwd -P)
 root=$(cd -- "$module/.." && pwd -P)
 
-replace=false br_netfilter=false loaded_br_netfilter=false
+br_netfilter=false loaded_br_netfilter=false
 for option in "$@"; do
   case $option in
-    --replace) replace=true ;;
     --br-netfilter) br_netfilter=true ;;
     *)
-      echo "usage: dev-platform/tests/engine-live/run [--replace] [--br-netfilter]" >&2
+      echo "usage: dev-platform/tests/engine-live/run [--br-netfilter]" >&2
       exit 2
       ;;
   esac
 done
 
 state=$root/.cache/engine-live
-user_bin=$HOME/.local/bin
-user_units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 engine_socket=${XDG_RUNTIME_DIR:-}/autark8s-dev/engine.sock
-cli_bin=$state/autark8s-dev
 a=engine-live-a b=engine-live-b
 a_gateway=198.51.100.1/24 b_gateway=203.0.113.1/24
 vlan=4000 va_gateway=192.0.2.129/25 vb_gateway=192.0.2.1/25
@@ -172,12 +163,12 @@ git_image=$(sed -n 's/^const GitImage = "\(.*\)"$/\1/p' "$module/internal/engine
 git_port=$(sed -n 's/^const GitPort = \([0-9]*\)$/\1/p' "$module/internal/engine/git.go")
 gitkeys=$state/git
 offline=http://127.0.0.1:9
-offline_dropin=$user_units/autark8s-dev-engined.service.d/engine-live-offline.conf
+offline_dropin=${XDG_RUNTIME_DIR:-}/systemd/user/autark8s-dev-engined.service.d/engine-live-offline.conf
 za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
 
 passed=0 failed=0
 findings=()
-engine_installed=false made_record=false by_sg=false
+engine_started=false by_sg=false
 
 say() { echo "engine-live: $*"; }
 die() {
@@ -185,8 +176,8 @@ die() {
   exit 1
 }
 
-# shellcheck source=dev-platform/tests/lib/netd.sh
-source "$module/tests/lib/netd.sh"
+# shellcheck source=dev-platform/tests/lib/installed.sh
+source "$module/tests/lib/installed.sh"
 # shellcheck source=dev-platform/tests/lib/inside.sh
 source "$module/tests/lib/inside.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
@@ -285,13 +276,11 @@ refused_naming() {
 # its PID in a file, so that a start from a pipeline or a command substitution is known to the rest of the run.
 start_engine() {
   local command pid deadline=$((SECONDS + 10))
-  engine_installed=true
-  [[ -e $record ]] || made_record=true
   [[ -d ${engine_socket%/*} ]] || mkdir -m 0700 "${engine_socket%/*}" || return 1
   rm -f "$engine_socket"
   command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$engine_socket" --setenv=HOME --setenv=PATH --setenv=XDG_RUNTIME_DIR --setenv=HTTPS_PROXY="$offline" --setenv=HTTP_PROXY="$offline")"
   [[ -z ${XDG_STATE_HOME:-} ]] || command+=$(printf '%q ' --setenv=XDG_STATE_HOME)
-  command+=$(printf '%q' "$state/autark8s-dev-engined")
+  command+=$(printf '%q' "$engined")
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
   pid=$!
   echo "$pid" >"$state/engine.pid" || return 1
@@ -323,36 +312,33 @@ engine_runs() {
   [[ -n $pid ]] && [[ $(ps -o comm= -p "$pid") == autark8s-dev-en* ]]
 }
 
-install_engine() {
+# ready_engine: has the engine this run uses answer, with no way to the registry.
+ready_engine() {
+  engine_started=true
   if $by_sg; then
+    pause_engine
     start_engine
     return
   fi
-  engine_installed=true
-  [[ -e $record ]] || made_record=true
-  mkdir -p "$user_bin" "$user_units" || return 1
-  install -m 0755 "$state/autark8s-dev-engined" "$user_bin/autark8s-dev-engined" || return 1
-  install -m 0644 "$module/systemd/autark8s-dev-engined.socket" "$module/systemd/autark8s-dev-engined.service" "$user_units/" || return 1
   mkdir -p "${offline_dropin%/*}" || return 1
   printf '[Service]\nEnvironment=HTTPS_PROXY=%s HTTP_PROXY=%s\n' "$offline" "$offline" >"$offline_dropin" || return 1
   systemctl --user daemon-reload || return 1
-  systemctl --user enable --now autark8s-dev-engined.socket
+  systemctl --user stop autark8s-dev-engined.service || return 1
+  systemctl --user start autark8s-dev-engined.socket
 }
 
-remove_engine() {
+# restore_engine: leaves the user's engine as it was installed.
+restore_engine() {
   if $by_sg; then
     if engine_runs; then kill "$(engine_pid)"; fi
     rm -f "$engine_socket" "$state/engine.pid"
-    if $made_record; then rm -rf -- "$record"; fi
+    resume_engine
     return
   fi
-  systemctl --user disable --now autark8s-dev-engined.socket
-  systemctl --user stop autark8s-dev-engined.service
-  rm -f "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined" "$offline_dropin"
+  rm -f "$offline_dropin"
   rmdir "${offline_dropin%/*}" 2>/dev/null
   systemctl --user daemon-reload
-  systemctl --user reset-failed autark8s-dev-engined.socket autark8s-dev-engined.service 2>/dev/null
-  if $made_record; then rm -rf -- "$record"; fi
+  systemctl --user stop autark8s-dev-engined.service
 }
 
 # create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,
@@ -1093,7 +1079,7 @@ undo() {
 
 # left_behind: what the run made that is still there, each with the command that removes it.
 left_behind() {
-  local id file
+  local id
   for id in $(systemctl --user list-units --all --no-legend --plain 'autark8s-dev-srv-*' | awk '{ print $1 }'); do
     echo "the VM $id: systemctl --user stop $id"
   done
@@ -1116,22 +1102,7 @@ left_behind() {
   for id in $(links_left); do
     echo "the link $id: sudo ip link delete $id"
   done
-  if $engine_installed && ! $by_sg; then
-    for file in "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$user_bin/autark8s-dev-engined"; do
-      if [[ -e $file ]]; then echo "the engine's $file: systemctl --user disable --now autark8s-dev-engined.socket && rm $file"; fi
-    done
-    if [[ -e $offline_dropin ]]; then echo "the engine's $offline_dropin: rm $offline_dropin"; fi
-  fi
-  if $made_record && [[ -e $record ]]; then echo "the engine's record $record: rm -r $record"; fi
-  if $installed; then
-    for file in "$binary" "$units/autark8s-dev-netd.socket" "$units/autark8s-dev-netd.service"; do
-      if [[ -e $file ]]; then echo "the network daemon's $file: sudo systemctl disable --now autark8s-dev-netd.socket && sudo rm $file"; fi
-    done
-  fi
-  if $joined_group && [[ " $(id -nG "$USER") " == *" $group "* ]]; then
-    echo "your membership of $group: sudo gpasswd -d $USER $group"
-  fi
-  if $made_group && getent group "$group" >/dev/null; then echo "the group $group: sudo groupdel $group"; fi
+  if [[ -e $offline_dropin ]]; then echo "the engine's $offline_dropin: rm $offline_dropin"; fi
 }
 
 cleanup() {
@@ -1141,7 +1112,7 @@ cleanup() {
   if $loaded_br_netfilter; then sudo rmmod br_netfilter; fi
   if [[ -n ${qmp_holder:-} ]]; then release_qmp; fi
   if [[ -n ${wedger:-} ]]; then unwedge; fi
-  if $engine_installed; then
+  if $engine_started; then
     for name in "$a" "$b"; do
       undo "removing namespace $name" cli namespace rm "$name"
     done
@@ -1155,13 +1126,7 @@ cleanup() {
   done
   rm -f "$key" "$key.pub" "$state/known_hosts" "$state/$a.tsig" "$state/$b.tsig"
   rm -rf "$gitkeys"
-  if [[ -n $(networks_left) ]]; then
-    say "networks of yours are left, so the network daemon and the engine stay installed"
-  else
-    if $engine_installed; then undo "removing the engine" remove_engine; fi
-    if $installed; then undo "removing the network daemon" remove_daemon; fi
-    undo "undoing the group" remove_group
-  fi
+  if $engine_started; then undo "restoring the engine" restore_engine; fi
   sudo_fresh_stop
   left=$(left_behind)
   if [[ -n $left ]]; then
@@ -1173,7 +1138,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in go curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman pasta nft nsenter nsupdate resolvectl dig git ss; do
+for tool in curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman pasta nft nsenter nsupdate resolvectl dig git ss; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -1181,15 +1146,12 @@ systemctl --user show-environment >/dev/null 2>&1 || die "your systemd user sess
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
 [[ -e /usr/share/edk2/ovmf/OVMF_VARS.fd || -e /usr/share/OVMF/OVMF_VARS_4M.fd ]] || die "OVMF is not installed (the package edk2-ovmf, or ovmf)"
 take_live_lock
+require_installed
 session_groups=$(systemd-run --user --quiet --wait --pipe -- id -Gn 2>/dev/null) || die "systemd-run could not start a unit in your user session"
 if [[ " $session_groups " != *" $group "* ]]; then
   by_sg=true
   for tool in sg systemd-socket-activate; do
     command -v "$tool" >/dev/null || die "$tool is not installed"
-  done
-  for unit in autark8s-dev-engined.socket autark8s-dev-engined.service; do
-    ! systemctl --user is-active --quiet "$unit" \
-      || die "$unit is active: starting a second engine with sg would take its socket. Stop it first: systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service"
   done
 fi
 # The record is where the engine looks: the user session's XDG_STATE_HOME for the units, this shell's for sg.
@@ -1200,12 +1162,6 @@ else
 fi
 record=${state_home:-$HOME/.local/state}/autark8s-dev
 [[ -z $(networks_left) ]] || die "networks of yours exist ($(networks_left | paste -sd' ')): remove their namespaces first"
-if ! $replace; then
-  refuse_installed
-  for file in "$user_bin/autark8s-dev-engined" "$user_units/autark8s-dev-engined.socket" "$user_units/autark8s-dev-engined.service" "$record"; do
-    [[ ! -e $file ]] || die "the engine is already installed ($file): this run would install its own build over it and remove it at the end. Remove it as dev-platform/README.md says, or pass --replace"
-  done
-fi
 
 mkdir -p "$state"
 rm -f "$state/engine.pid"
@@ -1230,10 +1186,7 @@ rm -rf "$gitkeys" && mkdir -m 700 "$gitkeys" || die "$gitkeys could not be made"
 for name in writer reader stranger other server-key pusher renamer; do
   ssh-keygen -q -t ed25519 -N '' -C "engine-live-$name" -f "$gitkeys/$name" || die "ssh-keygen failed"
 done
-say "building the network daemon, the engine and the CLI"
-(cd "$module" && go build -o "$state/" ./cmd/autark8s-dev-netd ./cmd/autark8s-dev-engined ./cmd/autark8s-dev) || die "the build failed"
 
-say "sudo is needed to install the network daemon"
 sudo_fresh || die "sudo refused"
 trap cleanup EXIT
 if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
@@ -1242,8 +1195,12 @@ if $br_netfilter && [[ ! -d /proc/sys/net/bridge ]]; then
 fi
 if [[ -d /proc/sys/net/bridge ]]; then findings+=("br_netfilter is loaded"); else findings+=("br_netfilter is not loaded"); fi
 started=$(date '+%Y-%m-%d %H:%M:%S')
-install_daemon || die "the network daemon was not installed"
-install_engine || die "the engine was not started"
+ready_engine || die "the engine was not started"
+list_empty >/dev/null || {
+  engine_started=false
+  restore_engine
+  die "you have a namespace: remove it first"
+}
 if $by_sg; then
   say "the engine is started by sg, not by its systemd socket: your systemd user session is not in the group $group"
   findings+=("the engine was started by sg, not by its systemd socket: socket activation with the group is NOT proven in this run")
