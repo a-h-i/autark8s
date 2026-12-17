@@ -70,7 +70,7 @@ func (p *provider) changePolicy(ctx context.Context, name string, change func(*d
 		}
 		policy.Version = conditions
 		_, err = p.dns.ManagedZones.SetIamPolicy(resource, &dns.GoogleIamV1SetIamPolicyRequest{Policy: policy}).Context(ctx).Do()
-		if !hasStatus(err, http.StatusConflict, http.StatusPreconditionFailed) {
+		if !hasStatus(err, http.StatusConflict, http.StatusPreconditionFailed, http.StatusInternalServerError) || !fits(ctx, firstPause) || sleep(ctx, firstPause) != nil {
 			return failed(err, "changing who may write the zone %s", name)
 		}
 	}

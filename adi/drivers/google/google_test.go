@@ -384,14 +384,32 @@ func TestAGrantLetsAWriterWriteItsZoneAndNothingElse(t *testing.T) {
 }
 
 func TestAGrantMadeDuringTheCallIsKept(t *testing.T) {
-	c := newCloud(zone)
-	c.beforeWrite = func() { c.zone(zone).bind("roles/dns.reader", nil, "user:someone@example.com") }
-	if err := grant(t, c, principal); err != nil {
-		t.Fatal(err)
-	}
-	if got := c.zone(zone).policy.Bindings; len(got) != 3 || got[0].Members[0] != "user:someone@example.com" || !slices.Equal(grants(t, c), []string{principal}) {
-		t.Errorf("got %d bindings and the grants %v, want the other's and both of the driver's", len(got), grants(t, c))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		c := newCloud(zone)
+		c.beforeWrite = func() { c.zone(zone).bind("roles/dns.reader", nil, "user:someone@example.com") }
+		if err := grant(t, c, principal); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.zone(zone).policy.Bindings; len(got) != 3 || got[0].Members[0] != "user:someone@example.com" || !slices.Equal(grants(t, c), []string{principal}) {
+			t.Errorf("got %d bindings and the grants %v, want the other's and both of the driver's", len(got), grants(t, c))
+		}
+	})
+}
+
+func TestAGrantEndsWithinItsTimeLimitWhileCloudDNSFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, start := newCloud(zone), time.Now()
+		c.refuse = func(request *http.Request) *http.Response {
+			if !strings.HasSuffix(request.URL.Path, ":setIamPolicy") {
+				return nil
+			}
+			return answer{http.StatusInternalServerError, "backendError", "Internal error encountered."}.response()
+		}
+		wantError(t, grant(t, c, principal), sdk.Unavailable, true, "Internal error encountered. (backendError)")
+		if took := time.Since(start); took > sdk.TimeLimit("writer-grant") {
+			t.Errorf("it took %s", took)
+		}
+	})
 }
 
 func TestRevokeTakesOnlyTheDriversBindings(t *testing.T) {

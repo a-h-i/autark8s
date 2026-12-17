@@ -281,7 +281,7 @@ func (c *cloud) createZone(body []byte) (any, *answer) {
 func (c *cloud) deleteZone(zone *managedZone) (any, *answer) {
 	c.write()
 	if len(zone.sets) > 2 {
-		return nil, &answer{http.StatusBadRequest, "containerNotEmpty", "The resource named '" + zone.Name + "' cannot be deleted because it is not empty"}
+		return nil, &answer{http.StatusBadRequest, "containerNotEmpty", "The resource named '" + zone.Name + "' cannot be deleted because it contains one or more 'resource records'."}
 	}
 	delete(c.zones, zone.Name)
 	return nil, nil
@@ -315,23 +315,23 @@ func (c *cloud) change(zone *managedZone, body []byte) (any, *answer) {
 		return nil, &answer{http.StatusForbidden, "quotaExceeded", "The change has too many deletions."}
 	}
 	after := maps.Clone(zone.sets)
-	for i, set := range wanted.Deletions {
+	for _, set := range wanted.Deletions {
 		existing := after[keyOf(set)]
 		switch {
 		case existing == nil:
-			return nil, &answer{http.StatusNotFound, "notFound", fmt.Sprintf("The 'entity.change.deletions[%d]' resource named '%s (%s)' does not exist.", i, set.Name, set.Type)}
+			return nil, &answer{http.StatusNotFound, "notFound", fmt.Sprintf("The 'entity.change.deletions[%[1]s][%[2]s]' resource named '%[1]s (%[2]s)' does not exist.", set.Name, set.Type)}
 		case existing.Ttl != set.Ttl || !slices.Equal(existing.Rrdatas, set.Rrdatas):
-			return nil, &answer{http.StatusPreconditionFailed, "conditionNotMet", fmt.Sprintf("Precondition not met for 'entity.change.deletions[%d]'", i)}
+			return nil, &answer{http.StatusPreconditionFailed, "conditionNotMet", fmt.Sprintf("Precondition not met for 'entity.change.deletions[%s][%s]'", set.Name, set.Type)}
 		}
 		delete(after, keyOf(set))
 	}
-	for i, set := range wanted.Additions {
+	for _, set := range wanted.Additions {
 		if after[keyOf(set)] != nil {
-			return nil, &answer{http.StatusConflict, "alreadyExists", fmt.Sprintf("The resource 'entity.change.additions[%d]' named '%s (%s)' already exists", i, set.Name, set.Type)}
+			return nil, &answer{http.StatusConflict, "alreadyExists", fmt.Sprintf("The resource 'entity.change.additions[%[1]s][%[2]s]' named '%[1]s (%[2]s)' already exists", set.Name, set.Type)}
 		}
 		for _, other := range after {
 			if other.Name == set.Name && (other.Type == "CNAME") != (set.Type == "CNAME") {
-				return nil, &answer{http.StatusBadRequest, "cnameResourceRecordSetConflict", fmt.Sprintf("The resource record set 'entity.change.additions[%d]' is invalid because the DNS name '%s' may have either one CNAME resource record set or resource record sets of other types, but not both.", i, set.Name)}
+				return nil, &answer{http.StatusBadRequest, "cnameResourceRecordSetConflict", fmt.Sprintf("The resource record set 'entity.change.additions[%[1]s][%[2]s]' is invalid because the DNS name '%[1]s' has a resource record set of the type 'CNAME'. A DNS name may have either one CNAME resource record set or resource record sets of other types, but not both.", set.Name, set.Type)}
 			}
 		}
 		after[keyOf(set)] = set
@@ -353,7 +353,7 @@ func (c *cloud) iam(zone *managedZone, action string, body []byte) (any, *answer
 		panic(err)
 	}
 	if wanted.Policy.Etag != strconv.Itoa(zone.etag) {
-		return nil, &answer{http.StatusConflict, "aborted", "There were concurrent policy changes. Please retry the whole read-modify-write with exponential backoff."}
+		return nil, &answer{http.StatusInternalServerError, "backendError", "Internal error encountered."}
 	}
 	for _, binding := range wanted.Policy.Bindings {
 		if binding.Condition != nil && wanted.Policy.Version != 3 {

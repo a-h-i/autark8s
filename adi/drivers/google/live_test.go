@@ -339,9 +339,22 @@ func probe(t *testing.T, p *provider, zone, principal string) map[string]answere
 	}
 	reader := &dns.GoogleIamV1Binding{Role: "roles/dns.reader", Members: []string{memberPrefix + principal}}
 	bind(t, p, zone, reader)
+	stale.Version = conditions
 	stale.Bindings = append(stale.Bindings, reader)
-	_, err = p.dns.ManagedZones.SetIamPolicy(p.resource(&dns.ManagedZone{Name: resource}), &dns.GoogleIamV1SetIamPolicyRequest{Policy: stale}).Context(ctx).Do()
-	ask("writing over a policy that changed", err)
+	write := func() error {
+		_, err := p.dns.ManagedZones.SetIamPolicy(p.resource(&dns.ManagedZone{Name: resource}), &dns.GoogleIamV1SetIamPolicyRequest{Policy: stale}).Context(ctx).Do()
+		return err
+	}
+	ask("writing over a policy that changed", write())
+	fresh, err := p.policy(ctx, zone, p.resource(&dns.ManagedZone{Name: resource}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the etag differs, so it is what the refusal was for.
+	stale.Etag = fresh.Etag
+	if err := write(); err != nil {
+		t.Errorf("the same write with the policy's own etag fails: %v", err)
+	}
 	return answers
 }
 

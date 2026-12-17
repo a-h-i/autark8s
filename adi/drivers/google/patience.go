@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"google.golang.org/api/googleapi"
@@ -35,7 +36,7 @@ func (p patience) RoundTrip(request *http.Request) (*http.Response, error) {
 		response, err := p.next.RoundTrip(request)
 		// Half of the pause is random, so that callers refused together don't come back together.
 		wait := max(retryAfter(response), pause/2+rand.N(pause/2))
-		if try == maxTries || !passes(response, err) || !fits(ctx, wait) {
+		if try == maxTries || isStalePolicy(request, response) || !passes(response, err) || !fits(ctx, wait) {
 			return response, err
 		}
 		next := request.Clone(ctx)
@@ -49,12 +50,24 @@ func (p patience) RoundTrip(request *http.Request) (*http.Response, error) {
 		if response != nil {
 			_ = response.Body.Close()
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(wait):
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
 		}
 		request, pause = next, min(2*pause, longestPause)
+	}
+}
+
+// isStalePolicy tells what Cloud DNS answers when a policy is no longer as it was read: the same write fails again.
+func isStalePolicy(request *http.Request, response *http.Response) bool {
+	return response != nil && response.StatusCode == http.StatusInternalServerError && strings.HasSuffix(request.URL.Path, ":setIamPolicy")
+}
+
+func sleep(ctx context.Context, pause time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(pause):
+		return nil
 	}
 }
 
