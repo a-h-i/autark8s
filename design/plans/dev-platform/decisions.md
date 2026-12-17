@@ -305,11 +305,11 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 ### A project names its private root once, and an optional component hands it to the pods
 
 - **Decided (Ahmed):** a project names its private roots once, for every cluster and host: a setting in `autark8s.yaml` that lists PEM files in the project. Not once for each cluster, and not once for each caller. (2026-12-17)
-  - **Working names, to confirm before the build:** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`.
+  - **Its name (Ahmed, 2026-12-17):** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`. The CLI gets no `trust` command; the word is kept for CA roots, and the command that reads a Git host's SSH keys is `autark8s repo host-keys` (#440).
   - **Why once:** about fifteen callers need the root (#456), and an adopter with a company CA has one answer for all of them.
   - **Rejected:** a fixed path with no setting, which `autark8s.yaml` would not show; the PEM text inline in `autark8s.yaml`, which is long and awkward to compare.
 - **Decided (Ahmed):** the pods get the root through an optional component that a cluster takes when its project names a root. A project that names none runs as it does today. (2026-12-17)
-  - **Working name, to confirm before the build:** `private-root`.
+  - **Its name (Ahmed, 2026-12-17):** `trust-roots`.
   - **What it holds:** trust-manager, with one bundle of its public roots and the project's, written as a ConfigMap into each namespace that has a caller; and for each caller the patch that points its CA setting at that bundle.
   - **Why a bundle with the public roots:** twelve of the callers replace their roots when given a CA (findings.md, "Which callers add a root, and which replace their roots"). Given the private root alone, a caller whose party has a public certificate would refuse it: an internal identity provider beside a provider's object storage.
   - **Rejected, always on:** every cluster running trust-manager and every caller reading its bundle. It is one shape to test, and it changes which public roots every adopter's callers trust, for a setting most never use.
