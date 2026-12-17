@@ -216,7 +216,22 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 	if r, err := remote(); err != nil || r.Name != "origin" || r.URL.String() != "ssh://git@git.example.com:2222/org/p" {
 		t.Errorf("origin's: %v, %v", r, err)
 	}
-	for address, says := range map[string]string{"https://ada:hunter2@github.com/o/p": "over HTTPS", "/srv/git/p.git": "not an SSH address"} {
+	for address, want := range map[string]string{
+		"https://github.com/org/p":           "ssh://git@github.com/org/p.git",
+		"https://github.com/org/p.js.git":    "ssh://git@github.com/org/p.js.git",
+		"git@github.com:org/p.git":           "ssh://git@github.com/org/p.git",
+		"forge@git.example.com:a/b/p":        "ssh://forge@git.example.com/a/b/p",
+		"git@git.example.com:/srv/git/p.git": "ssh://git@git.example.com/srv/git/p.git",
+	} {
+		git("remote", "set-url", "origin", address)
+		if r, err := remote(); err != nil || r.URL.String() != want {
+			t.Errorf("%s: %v, %v", address, r, err)
+		}
+	}
+	for address, says := range map[string]string{
+		"https://git.example.com/org/p.git": "over HTTPS", "https://github.com.example.com/org/p": "over HTTPS",
+		"https://ada:hunter2@github.com/o/p": "over HTTPS", "/srv/git/p.git": "not an SSH address",
+	} {
 		git("remote", "set-url", "origin", address)
 		if _, err := remote(); err == nil || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", says, err)

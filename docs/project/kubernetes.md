@@ -96,7 +96,7 @@ autark8s repo set ssh://git@git.example.com:2222/org/project
 ```
 
 - **It writes `repo.url` and the host's SSH keys,** `repo.known_hosts`, after it shows the keys' fingerprints and asks. Compare them with the ones the host's admin publishes: `ssh-keyscan` can't tell the host from something that answers in its place. GitHub's keys come from GitHub's API over HTTPS. It takes only Ed25519, ECDSA and RSA keys, the types Flux reads.
-- **Without a URL,** it takes the one of the git remote `origin`, or of the remote the branch follows. It doesn't take an HTTPS remote, because the deploy key is an SSH key.
+- **Without a URL,** it takes the one of the git remote `origin`, or of the remote the branch follows. The deploy key is an SSH key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. For any other HTTPS remote, give the `ssh://` URL yourself.
 - **It renders `settings/repo-vars.yaml`,** as `autark8s cluster sync` does: `REPO_SYNC_URL`, the URL itself, and `REPO_URL`, its HTTPS form, which [image automation](../capabilities/image-automation.md) pushes to. Don't edit the file by hand.
 
 When the host changes its keys, Flux stops fetching. `autark8s repo host-keys` fetches the keys again, shows what differs and asks before it writes, and `--check` fails on a difference. It changes only the lines of the repository's host. Then give them to each cluster that runs already:
