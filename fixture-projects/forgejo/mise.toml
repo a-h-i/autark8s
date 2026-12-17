@@ -5,7 +5,7 @@ include = ["../../autark8s-tools/mise.toml"]
 _.path = ["{{config_root}}/../../autark8s-tools/bin"]
 
 [tools]
-prettier = "3.10.2"
+prettier = "3.10.3"
 
 
 # `mise run check`: the static checks and the admin key checks, in parallel.

@@ -73,6 +73,39 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 - **A set with a routing policy** is listed with no values, and no change touches it.
 - **Cloud DNS takes [1,200 requests a minute](https://cloud.google.com/dns/docs/error-messages) from one account in a project,** and refuses bursts. The driver tries again, with growing waits, when the operation's time limit allows it, and fails with unavailable otherwise. A batch takes a request for each of its sets and two more.
 
+## The RFC 2136 driver
+
+It writes to any DNS server that takes dynamic updates signed with a TSIG key, such as BIND, Knot, PowerDNS or Technitium.
+
+| Key              | In          | What                                                                     |
+| ---------------- | ----------- | ------------------------------------------------------------------------ |
+| `server`         | settings    | The zones' primary server: a host name or an address                     |
+| `port`           | settings    | Its port, a number; 53 when absent                                       |
+| `tsig_key_name`  | credentials | The TSIG key's name on the server                                        |
+| `tsig_secret`    | credentials | The key's secret, in base64                                              |
+| `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384` or `hmac-sha512`; `hmac-sha512` when absent |
+
+- **It declares no capability.** A server makes zones and keys in its own configuration, not over DNS, so the zones must exist.
+- **The server must let the key transfer and update the zone,** both over TCP. On BIND:
+
+  ```text
+  key "autark8s" { algorithm hmac-sha512; secret "…"; };
+  zone "example.com" {
+    type primary;
+    file "example.com.db";
+    allow-transfer { key "autark8s"; };
+    update-policy { grant autark8s zonesub ANY; };
+  };
+  ```
+
+- **`server` is the primary itself,** not a secondary that forwards updates: the driver reads the zone there again right after it writes. The two clocks may be 5 minutes apart at most.
+- **A writer** is a second key that the operator makes on the server, with the same two rights on the cluster's zone or on less of it. A key that may not transfer the zone can't write it through the driver.
+- **Each batch reads the whole zone twice:** to check what the changes expect, and to see that the server holds what was written. A server answers success for a record it ignores, such as a CNAME beside another set; the driver fails with conflict then, and the rest of the batch stays written.
+- **A batch that fits in one DNS message of 64 KB is one update,** on the condition that every set is still as it was read: a conflict changes nothing. A longer batch takes several updates, and an error then says how many the server had made.
+- **An answer must be signed with the key,** each message of a transfer included.
+- **A NOTAUTH with no signature is settled by one more query.** Knot and PowerDNS give it for a zone they don't serve and for a key they don't take. The driver asks for the zone's SOA record with no key. It fails with not-found only when the server answers, for a zone above, that the name has none, and with unauthenticated otherwise. For a zone with no parent on that server, the message names both causes.
+- **It neither lists nor writes the records a server makes itself** when it signs a zone, such as RRSIG and DNSKEY, or ZONEMD, its digest of the zone.
+
 ## The Route 53 driver
 
 | Key                       | In          | What                                                                                                                                       |
@@ -99,7 +132,7 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider.
+- **Tests:** `mise run test-go` and `mise run lint-go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
 - **Azure's live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
 
   ```sh
@@ -126,5 +159,7 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
   ```
 
   Set `AWS_REGION`, and either `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` or `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Besides the driver's rights it needs, on `user/adi-live/*`, `iam:CreateUser`, `iam:DeleteUser`, `iam:CreateAccessKey`, `iam:ListAccessKeys` and `iam:DeleteAccessKey`. The [adi-live-route53](../.github/workflows/adi-live-route53.yaml) workflow runs it, with GitHub's OIDC token, whose audience is `sts.amazonaws.com` and whose subject, which the role trusts, is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live-aws`.
+
+- **The RFC 2136 driver's live test** runs the conformance test on BIND, on a plain zone and a signed one, and fails where BIND refuses a request in another way than the fake does. `adi/drivers/rfc2136/live-bind` starts BIND in a container, makes the zones and the keys for the run, and removes all of it. The [adi-live-rfc2136](../.github/workflows/adi-live-rfc2136.yaml) workflow runs it when the schema, the SDK or this driver changes.
 
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.
