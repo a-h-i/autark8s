@@ -26,6 +26,7 @@ jobs:
       images: ${{ steps.match.outputs.images }}
       install-vm: ${{ steps.match.outputs.install-vm }}
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
+      adi-live-google: ${{ steps.match.outputs.adi-live-google }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,7 +38,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images install-vm adi-live-azure > matched
+            autark8s-dev-pkg-check host-vm images install-vm adi-live-azure adi-live-google > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -98,6 +99,13 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  adi-live-google:
+    needs: changes
+    if: needs.changes.outputs.adi-live-google == 'true'
+    uses: ./.github/workflows/adi-live-google.yaml
+    permissions:
+      contents: read
+      id-token: write
   gate:
     if: always()
     needs:
@@ -114,6 +122,7 @@ jobs:
       - images
       - install-vm
       - adi-live-azure
+      - adi-live-google
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
