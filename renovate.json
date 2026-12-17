@@ -95,6 +95,30 @@
     },
     {
       "customType": "regex",
+      "description": "Mimir chart's memcached exporter image tag",
+      "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
+      "matchStrings": ["\\n\\s+memcachedExporter:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
+      "depNameTemplate": "prom/memcached-exporter",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "metrics-server's image tag",
+      "managerFilePatterns": ["/^kubernetes/controllers/metrics-server/helmrelease\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
+      "depNameTemplate": "registry.k8s.io/metrics-server/metrics-server",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Forgejo's image tag, where a project starts before Flux's image automation moves it",
+      "managerFilePatterns": ["/(^|/)forgejo/image-patch\\.yaml$/"],
+      "matchStrings": ["\\n\\s+tag: (?<currentValue>\\S+) # \\{\"\\$imagepolicy\": \"flux-system:forgejo:tag\"\\}"],
+      "depNameTemplate": "code.forgejo.org/forgejo/forgejo",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Mimir chart's Kafka image tag",
       "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+kafka:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
@@ -231,6 +255,11 @@
       "description": "mise in the workflows: one pull request",
       "matchDepNames": ["jdx/mise"],
       "groupName": "mise"
+    },
+    {
+      "description": "Forgejo's major version as its image policy has it (image-automation.yaml)",
+      "matchDepNames": ["code.forgejo.org/forgejo/forgejo"],
+      "allowedVersions": "/^15\\.[0-9]+\\.[0-9]+$/"
     },
     {
       "description": "nginx's stable line only: an even minor version",
