@@ -1,0 +1,5 @@
+autark8s-dev (0.1.0-1) trixie; urgency=medium
+
+  * The dev platform's first package.
+
+ -- autark8s maintainers <maintainers@autark8s.org>  Thu, 17 Dec 2026 12:00:00 +0000

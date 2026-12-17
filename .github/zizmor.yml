@@ -15,6 +15,7 @@ rules:
     ignore:
       - autark8s-dev-pkg-check.yaml
       - ci.yaml
+      - deb-publish.yaml
       - host-pkg-check.yaml
       - host-vm-nightly.yaml
       - libvirt-exporter-pkg-check.yaml

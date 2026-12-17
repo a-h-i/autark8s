@@ -10,7 +10,7 @@ Three parts exist:
 
 ## Install it
 
-On Fedora, for amd64, from the packages' repository:
+For amd64, from the packages' repository. On Fedora:
 
 ```sh
 sudo dnf config-manager addrepo --from-repofile=https://rpm.autark8s.org/fedora/autark8s.repo
@@ -18,7 +18,27 @@ sudo dnf install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
 ```
 
-Then log out of every session, or reboot: the engine has the groups your systemd user session started with. [The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key. From your next login on:
+[The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key.
+
+On Debian 13, trixie:
+
+```sh
+sudo apt install curl gpg
+curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
+gpg --show-keys /etc/apt/keyrings/autark8s.asc
+```
+
+Check the fingerprint it prints against the one [the host design](../design/hosts.md) names: nothing asks you again. Then:
+
+```sh
+echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/debian trixie main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+sudo apt update
+sudo apt install autark8s-dev
+sudo gpasswd -a "$USER" autark8s-dev
+sudo gpasswd -a "$USER" kvm
+```
+
+Then log out of every session, or reboot: the engine has the groups your systemd user session started with. From your next login on:
 
 ```sh
 autark8s-dev namespace ls
@@ -26,7 +46,8 @@ autark8s-dev namespace ls
 
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
-- **Servers need KVM open to you** (`/dev/kvm`), as it is on Fedora.
+- **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian it is open to the group `kvm`.
+- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
 
@@ -39,7 +60,7 @@ sudo systemctl restart autark8s-dev-netd.socket
 
 ## A new version
 
-`sudo dnf upgrade` brings it, and nothing needs doing after it. It restarts the network daemon and each user's engine, if they run; the next request starts the new one.
+`sudo dnf upgrade`, or `sudo apt upgrade`, brings it, and nothing needs doing after it. It restarts the network daemon and each user's engine, if they run; the next request starts the new one.
 
 - **What runs goes on:** namespaces, their networks, servers and services are units of their own, and are not restarted. A server or a service has what a new version changed in it from its next start.
 - **A request under way is finished first,** for up to 90 seconds; one that takes longer is cut off, and can be repeated.
@@ -51,11 +72,12 @@ Remove each namespace first, with `autark8s-dev namespace rm <name>`, which remo
 
 ```sh
 autark8s-dev ca rm
-sudo dnf remove autark8s-dev
+sudo dnf remove autark8s-dev # on Debian: sudo apt purge autark8s-dev
 ```
 
 - **The package takes every user's root CA out of the system trust store,** and leaves nothing of the network daemon.
 - **What is yours stays:** your record, the group and its members, and a namespace you did not remove, which runs until your systemd session ends. Installed again, the dev platform finds them as they were; `autark8s-dev ca show` puts your root back in the store.
+- **On Debian, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
 
 To remove your record and the services' images too:
 
@@ -153,11 +175,11 @@ dev-platform/
     ├── with-lock                runs a command, such as an install and a proof, under the live proofs' lock
     ├── net-live/                the network daemon's proof on a real workstation
     ├── engine-live/             the engine's and the CLI's proof on a real workstation
-    ├── acme-live/               the ACME service's proof on a real Fedora workstation
-    ├── s3-live/                 the S3 service's proof on a real Fedora workstation
-    ├── registry-live/           the registry's proof on a real Fedora workstation
-    ├── oidc-live/               the OIDC service's proof on a real Fedora workstation
-    └── ca-live/                 the CA's proof on a real Fedora workstation, and in Fedora, Debian and Ubuntu containers
+    ├── acme-live/               the ACME service's proof on a real workstation
+    ├── s3-live/                 the S3 service's proof on a real workstation
+    ├── registry-live/           the registry's proof on a real workstation
+    ├── oidc-live/               the OIDC service's proof on a real workstation
+    └── ca-live/                 the CA's proof on a real workstation, and in Fedora, Debian and Ubuntu containers
 ```
 
 ## The network daemon
@@ -295,7 +317,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 A server is a local VM that stands in for a provider's dedicated server: hardware, a base OS image and an address go in, a provider ID such as `srv-7f3a` comes out. It exists until it is removed, and a listing shows it whether it runs or not.
 
 - **What a create takes:** a namespace whose network was made (`namespace up` makes it when its creation was cut off); a name, optional, unique in the namespace, and the guest's hostname (the ID when it has none); the image's path; memory in MiB, 256 or more and no more than the workstation has; CPUs, no more than the workstation has; 1 to 16 drives; the uplink's MAC address, made in the locally administered range `02:…` when left out; the address, in one of the namespace's ranges and not its gateway, network or broadcast address, nor another server's; a resolver, the namespace's first gateway when left out, where its DNS service answers; and 1 to 16 SSH public keys for root.
-- **A drive** is `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm), with a capacity in GiB, and optionally a model (up to 40 printable ASCII characters) and a serial (up to 20). A serial left out is made from the ID, such as `SRV-7F3A-1`. The guest names it as a host file does: `nvme-<model>_<serial>` or `ata-<model>_<serial>` under `/dev/disk/by-id`, with spaces as underscores. Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
+- **A drive** is `nvme`, `ssd` (SATA, not rotational) or `hdd` (SATA, 7200 rpm), with a capacity in GiB, and optionally a model (up to 40 printable ASCII characters) and a serial (up to 20). A serial left out is made from the ID, such as `SRV-7F3A-1`. The guest names it as a host file does: `nvme-<model>_<serial>` or `ata-<model>_<serial>` under `/dev/disk/by-id`, with spaces as underscores. Debian 13's QEMU (10.0) cannot set an NVMe drive's model: leave it out there, or the server does not start. Each drive is a sparse file: it takes the workstation's disk only as the guest writes.
 - **The image** is an ordinary Linux disk image, as distributions publish for clouds: qcow2 or raw, with cloud-init, booting through UEFI, and with no backing file or external data file. The engine first copies the file into the server's folder, sharing its blocks where the file system can and keeping its holes, then checks that copy and writes it onto the first drive with `qemu-img`, so a change to the file named after the check never reaches the drive; it never changes the file named. The first drive must be at least the image's size; the guest grows its file system to the drive. A copy may take up to 30 minutes, and stops when its request ends: meanwhile the create waits, the server is listed as `creating`, and the engine answers other requests. Once the first drive holds the image, the file is no longer needed.
 - **The guest learns its address, gateway, resolver, hostname and root's keys** from cloud-init's NoCloud data source: a small read-only ISO 9660 drive labelled `cidata`, which the engine writes itself, on a SATA CD-ROM, so the guest sees no extra disk. It has no other user: log in as root with a key.
 - **Each server has UEFI firmware with its own variables,** copied from OVMF's template when it is created, so what an install leaves in them survives a stop and a start. No drive has a boot index: the firmware boots the first drive that boots, and keeps the boot order an install writes.
@@ -778,16 +800,23 @@ ssh root@198.51.100.10 'dev=$(grep -lx 02:00:00:00:00:01 /sys/class/net/*/addres
 
 ## Build it from source
 
-On Fedora, build the package from your checkout and install it over the one you have, whatever its version. It needs rootless Podman or Docker, and no Go:
+Build the package from your checkout and install it over the one you have, whatever its version. It needs rootless Podman or Docker, and no Go. On Fedora:
 
 ```sh
 packaging/build-unit --local fedora 45 autark8s-dev
 sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
 ```
 
-`dnf upgrade` replaces it once a version or release higher than the checkout's spec is published. `sudo dnf install autark8s-dev-<version>` puts a published one back.
+On Debian:
 
-**On Debian and Ubuntu,** put the files where the package does. It needs Go at the version in `mise.toml`, systemd-resolved, and `iproute2 podman passt nftables util-linux qemu-system-x86 qemu-utils ovmf`:
+```sh
+packaging/build-unit --local debian trixie autark8s-dev
+sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/debiantrixie/deb/autark8s-dev_*.deb
+```
+
+`dnf upgrade` or `apt upgrade` replaces it once a version or release higher than the checkout's is published. `sudo dnf install autark8s-dev-<version>`, or `sudo apt install --allow-downgrades autark8s-dev=<version>`, puts a published one back.
+
+**On Ubuntu,** put the files where the package does. It needs Go at the version in `mise.toml`, systemd-resolved, and `iproute2 podman passt nftables util-linux qemu-system-x86 qemu-utils ovmf`:
 
 ```sh
 cd dev-platform
@@ -823,6 +852,8 @@ Each part has a live proof, below. They run on the installed dev platform, as yo
 dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm && dev-platform/tests/net-live/run'
 ```
 
+They run on Fedora and on Debian, with the package of each.
+
 - **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
 - **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.
 - **`engine-live` runs on your own engine and record.** The proofs of the CA and the services run an engine of their own, with its record in `.cache/<proof>` and started with `sg autark8s-dev`; the services' stop yours while they run.
@@ -850,7 +881,7 @@ When your systemd user session is in the group, the engine's socket starts it. W
 
 ### Proof of the CA
 
-The Go tests check the rule, the network daemon against a trust store in memory and in a temporary folder, and the engine against a fake network daemon. This proves it on a Fedora workstation's own trust store, with the real network daemon, an engine and the CLI:
+The Go tests check the rule, the network daemon against a trust store in memory and in a temporary folder, and the engine against a fake network daemon. This proves it on the workstation's own trust store, with the real network daemon, an engine and the CLI:
 
 ```sh
 dev-platform/tests/ca-live/run
@@ -868,7 +899,7 @@ It changes nothing on the workstation, and removes the images it pulled. Both pr
 
 ### Proof of the registry
 
-The Go tests run the engine against a stand-in for zot. This proves it on a Fedora workstation, with the real network daemon, zot, step-ca, BIND and the CLI:
+The Go tests run the engine against a stand-in for zot. This proves it on a workstation, with the real network daemon, zot, step-ca, BIND and the CLI:
 
 ```sh
 dev-platform/tests/registry-live/run
@@ -878,7 +909,7 @@ It needs oras, flux and cosign, the platform's release tag in this clone, and th
 
 ### Proof of the S3 service
 
-The Go tests run the engine against a stand-in for RustFS. This proves it on a Fedora workstation, with the real network daemon, RustFS, step-ca, BIND and the CLI:
+The Go tests run the engine against a stand-in for RustFS. This proves it on a workstation, with the real network daemon, RustFS, step-ca, BIND and the CLI:
 
 ```sh
 dev-platform/tests/s3-live/run
@@ -888,7 +919,7 @@ It needs OpenTofu and uv, which fetches the AWS CLI. It makes two namespaces and
 
 ### Proof of the OIDC service
 
-The Go tests run the engine against a stand-in for mock-oauth2-server. This proves it on a Fedora workstation, with the real network daemon, mock-oauth2-server, step-ca, BIND and the CLI:
+The Go tests run the engine against a stand-in for mock-oauth2-server. This proves it on a workstation, with the real network daemon, mock-oauth2-server, step-ca, BIND and the CLI:
 
 ```sh
 dev-platform/tests/oidc-live/run
@@ -898,7 +929,7 @@ It makes two namespaces and a server, signs three users in by the code flow with
 
 ### Proof of the ACME service
 
-The Go tests run the engine against a stand-in for step-ca, and its ACME client against a small ACME server and DNS server of their own. This proves it on a Fedora workstation, with the real network daemon, step-ca, BIND and the CLI:
+The Go tests run the engine against a stand-in for step-ca, and its ACME client against a small ACME server and DNS server of their own. This proves it on a workstation, with the real network daemon, step-ca, BIND and the CLI:
 
 ```sh
 dev-platform/tests/acme-live/run

@@ -68,12 +68,19 @@ setup() {
 }
 
 @test "--local builds a unit alone, where nothing publishes it from" {
+  mkdir -p packaging/two/build/local/alma10/rpm/RPMS/x86_64
+  touch packaging/two/build/local/alma10/rpm/RPMS/x86_64/two-1.local.1.rpm
   run packaging/build-unit --local alma 10 two
   [ "$status" -eq 0 ]
   [[ $(grep '^alma:' <<<"$output") == 'alma: --release 10 packaging/build-rpm --local two packaging/two/build/local/alma10/rpm' ]]
+  [[ ${lines[-1]} == packaging/two/build/local/alma10/rpm/RPMS/x86_64/two-1.local.1.rpm ]]
+  echo 'distributions: [debian]' >packaging/three/unit.yaml
+  mkdir -p packaging/three/build/local/debiantrixie/deb
+  touch packaging/three/build/local/debiantrixie/deb/three_1.local.1_amd64.deb
   run packaging/build-unit --local debian trixie three
-  [ "$status" -eq 2 ]
-  [[ $output == *"--local builds RPMs alone"* ]]
+  [ "$status" -eq 0 ]
+  [[ $(grep '^debian:' <<<"$output") == 'debian: --release trixie packaging/build-deb --local three packaging/three/build/local/debiantrixie/deb' ]]
+  [[ ${lines[-1]} == packaging/three/build/local/debiantrixie/deb/three_1.local.1_amd64.deb ]]
 }
 
 @test "a release the file does not list is refused, and nothing is built" {

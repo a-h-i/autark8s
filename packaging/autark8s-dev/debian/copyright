@@ -1,0 +1,9 @@
+The autark8s dev platform, from https://github.com/a-h-i/autark8s
+
+Copyright 2026 the autark8s authors
+
+It is under the Mozilla Public License 2.0, whose full text is in
+/usr/share/common-licenses/MPL-2.0.
+
+Its programs hold Go's library and the Go modules named in modules.txt. The
+licence of each, as it ships it, follows.

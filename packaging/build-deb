@@ -4,13 +4,22 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build a unit's packages from the debian/ of its folder, and lint them, in a build-tools image.
-# packaging/build-unit runs it. Usage: packaging/build-deb UNIT OUT, from the repository's root.
+# packaging/build-unit runs it. Usage: packaging/build-deb [--next | --local] UNIT OUT, from the repository's root.
 #
 # OUT is made anew: the debs are in it, beside the source tree they are built from, OUT/source, which holds the
-# unit's debian/, the files of its folder and LICENSE. A warning of lintian fails the build.
+# unit's debian/, the files of its folder, LICENSE and what the unit's executable `sources`, if it has one, writes into
+# the folder it is given. A warning of lintian fails the build. --next builds the packages one revision on, for a test
+# to upgrade to. --local builds them with the time in the version, above the published package of that version and every
+# local build before it. Neither is linted.
 set -euo pipefail
+version=''
+case ${1-} in
+  --next) version='last + 1' ;;
+  --local) version="last \".local.$(date -u +%Y%m%d%H%M%S)\"" ;;
+esac
+[[ -z $version ]] || shift
 [[ $# -eq 2 ]] || {
-  echo "usage: packaging/build-deb UNIT OUT" >&2
+  echo "usage: packaging/build-deb [--next | --local] UNIT OUT" >&2
   exit 2
 }
 unit=$1
@@ -24,5 +33,11 @@ mkdir -p "$out/source"
 find "packaging/$unit" -maxdepth 1 -type f -exec cp {} "$out/source/" \;
 cp -R "packaging/$unit/debian" "$out/source/"
 cp LICENSE "$out/source/"
+[[ ! -x packaging/$unit/sources ]] || "packaging/$unit/sources" "$out/source"
+if [[ -n $version ]]; then
+  # The last number of the version the changelog's first line names.
+  awk "NR == 1 { match(\$0, /[0-9]+\)/); last = substr(\$0, RSTART, RLENGTH - 1); \$0 = substr(\$0, 1, RSTART - 1) ($version) substr(\$0, RSTART + RLENGTH - 1) } 1" \
+    "packaging/$unit/debian/changelog" >"$out/source/debian/changelog"
+fi
 (cd "$out/source" && dpkg-buildpackage --build=binary --no-sign)
-lintian --fail-on error,warning "$out"/*.changes
+[[ -n $version ]] || lintian --fail-on error,warning "$out"/*.changes

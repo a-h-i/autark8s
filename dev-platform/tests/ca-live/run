@@ -5,7 +5,7 @@
 
 # Usage: dev-platform/tests/ca-live/run
 #
-# Proves the private CA on this Fedora workstation: the root daemon makes the user's root and signs the engine's
+# Proves the private CA on this workstation: the root daemon makes the user's root and signs the engine's
 # intermediate, and the system trust store holds the root. Run it as yourself: it calls `sudo` to run a request as a
 # second user, and to take a root out of the store behind the engine. It writes roots into this workstation's own trust store, each made
 # by the daemon, within the rule and with no key left, and removes every root it added, also when it fails halfway.
@@ -23,8 +23,8 @@
 #   user's name and refuse leaves for example.com, a name of another user, a name that only ends like the suffix,
 #   autark8s.internal, another .internal name, documentation, private and public IPv4 addresses, IPv6 addresses (the
 #   loopback, a global one, and IPv4-mapped forms), an email address, code signing, a client by its subject or by a name
-#   of the user, and a public URI; the store keeps the root out of its email and code-signing
-#   bundles. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, and OpenSSL
+#   of the user, and a public URI; Fedora's store keeps the root out of its email and code-signing
+#   bundles; Debian's has one bundle for every purpose. Java accepting the code-signing and client leaves, since it does not check a CA's purpose, and OpenSSL
 #   accepting the code-signing leaf through its default paths, which hold the TLS roots, are reported as known gaps
 # - the root daemon refuses keys outside the rule: none, bytes that are not a key, a key with bytes after it, a PEM key,
 #   an RSA, an Ed25519 and a P-384 key; the store is unchanged after them
@@ -42,13 +42,13 @@
 #   after the run are those before it
 #
 # Not here: `ca rm` refused while a namespace exists (the engine's unit tests); `autark8s-dev-netd --remove-roots`, which
-# takes out every user's root (the containers' proof and the package's test); the Debian and Ubuntu store, the spike's
+# takes out every user's root (the containers' proof and the package's test); the spike's
 # other clients and the distributions' own JDKs (dev-platform/tests/ca-live/containers).
 #
 # It runs on the installed dev platform, and installs and removes none of it: put the build to prove in place first, and
 # hold the lock from then on with dev-platform/tests/with-lock. It ends before it changes anything when you or
 # the second user have a root in the store, or when another live proof holds the lock. Another user's root stays. It makes no network. It needs Go,
-# curl, sg, setpriv, systemd-socket-activate, Java 21 or later and Fedora's update-ca-trust. Its files are in
+# curl, sg, setpriv, systemd-socket-activate, Java 21 or later and p11-kit's trust. Its files are in
 # `.cache/ca-live`.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -62,7 +62,6 @@ root=$(cd -- "$module/.." && pwd -P)
 
 state=$root/.cache/ca-live
 export CA_JAVA=${CA_JAVA:-$HOME/.sdkman/candidates/java/current/bin/java} CA_PROBE=$here/probe/Probe.java CA_JAVA_STORE=scratch
-anchors=/etc/pki/ca-trust/source/anchors
 second=64999
 passed=0 failed=0
 findings=()
@@ -78,6 +77,8 @@ die() {
 source "$module/tests/lib/installed.sh"
 # shellcheck source=dev-platform/tests/lib/live-lock.sh
 source "$module/tests/lib/live-lock.sh"
+# shellcheck source=dev-platform/tests/lib/trust-store.sh
+source "$module/tests/lib/trust-store.sh"
 
 pass() {
   passed=$((passed + 1))
@@ -126,7 +127,7 @@ engine_runs() {
 start_engine() {
   local command deadline=$((SECONDS + 15))
   rm -f "$runtime/autark8s-dev/engine.sock"
-  command="umask 077; exec $(printf '%q ' systemd-socket-activate --now --listen="$runtime/autark8s-dev/engine.sock" --setenv=HOME --setenv=PATH \
+  command="umask 077; exec $(printf '%q ' systemd-socket-activate "${activate_now[@]}" --listen="$runtime/autark8s-dev/engine.sock" --setenv=HOME --setenv=PATH \
     --setenv=XDG_RUNTIME_DIR="$runtime" --setenv=XDG_STATE_HOME="$state/state" "$engined")"
   sg "$group" -c "$command" >>"$state/engine.log" 2>&1 &
   engine_pid=$!
@@ -166,7 +167,7 @@ shown_again() {
 
 # untrust_behind: deletes the user's anchor behind the engine, and rebuilds the store.
 untrust_behind() {
-  sudo rm "$(anchor_of "$(id -u)")" && sudo update-ca-trust extract && ! listed "$(id -u)"
+  sudo rm "$(anchor_of "$(id -u)")" && rebuild_store && ! listed "$(id -u)"
 }
 
 # cut_off: as this user, sends a request for a root and stops the helper before the answer; the daemon finishes it,
@@ -190,10 +191,6 @@ record_keys() {
 # member <command...>: runs a command as this user with the group.
 member() {
   sg "$group" -c "$(printf '%q ' "$@")"
-}
-
-anchor_of() {
-  echo "$anchors/autark8s-dev-uid-$1.pem"
 }
 
 # listed <uid>: whether `trust list` lists a root of the user.
@@ -277,12 +274,14 @@ clients() {
   done <"$state/ports"
 }
 
-# only_in_tls_bundle: the root ca show printed is in the store's TLS bundle and not in its email or code-signing ones.
+# only_in_tls_bundle: the root ca show printed is in the store's TLS bundle and in none of another purpose.
 only_in_tls_bundle() {
-  local line extracted=/etc/pki/ca-trust/extracted/pem
+  local line other
   line=$(sed -n 2p "$state/shown.pem")
-  grep -qF "$line" "$extracted/tls-ca-bundle.pem" && ! grep -qF "$line" "$extracted/email-ca-bundle.pem" \
-    && ! grep -qF "$line" "$extracted/objsign-ca-bundle.pem"
+  grep -qF "$line" "$bundle" || return 1
+  for other in "${purpose_bundles[@]}"; do
+    ! grep -qF "$line" "$other" || return 1
+  done
 }
 
 # purposes <command...>: OpenSSL, GnuTLS, NSS, a new Go program and Java accept an intermediate's leaf for a name of its
@@ -304,14 +303,12 @@ as_second() {
   sudo setpriv --reuid="$second" --regid="$second" --groups="$(getent group "$group" | cut -d: -f3)" --inh-caps=-all "$runtime/cahelper" "$@"
 }
 
-# store_files: the names in the anchors' folder, the anchors `trust list` lists, the sums of the PEM bundles, and the
-# fingerprints in the Java keystore, which each rebuild writes with new dates.
+# store_files: the store's anchors and bundles, the anchors `trust list` lists, and the fingerprints in the Java keystore,
+# which each rebuild writes with new dates.
 store_files() {
-  local extracted=/etc/pki/ca-trust/extracted
-  ls -1A "$anchors"
+  store_sums
   trust list --filter=ca-anchors
-  sha256sum "$extracted/pem/tls-ca-bundle.pem" "$extracted/pem/email-ca-bundle.pem" "$extracted/pem/objsign-ca-bundle.pem"
-  "$(dirname -- "$CA_JAVA")/keytool" -list -keystore "$extracted/java/cacerts" -storepass changeit | grep 'fingerprint' | sort
+  [[ ! -e $java_store ]] || "$(dirname -- "$CA_JAVA")/keytool" -list -keystore "$java_store" -storepass changeit | grep 'fingerprint' | sort
 }
 
 cleanup() {
@@ -330,7 +327,7 @@ cleanup() {
   rm -rf "$state/state"
   store_files >"$state/store-after"
   if diff "$state/store-before" "$state/store-after" >"$state/store.diff"; then
-    say "the store's anchors and bundles are those before the run ($(find "$anchors" -mindepth 1 -maxdepth 1 | wc -l) files, $(grep -c '^pkcs11:' "$state/store-after") anchors listed, TLS bundle $(grep -m1 tls-ca-bundle "$state/store-after" | cut -c1-12)…)"
+    say "the store's anchors and bundles are those before the run ($(find "$anchors" -mindepth 1 -maxdepth 1 | wc -l) files, $(grep -c '^pkcs11:' "$state/store-after") anchors listed, TLS bundle $(grep -m1 -F "$bundle" "$state/store-after" | cut -c1-12)…)"
   else
     failed=$((failed + 1))
     say "FAIL: the store's anchors differ from those before the run:"
@@ -343,7 +340,7 @@ cleanup() {
   ((failed == 0 && status == 0)) || exit 1
 }
 
-[[ -x /usr/bin/update-ca-trust && -d $anchors ]] || die "this proof needs Fedora's trust store (update-ca-trust, $anchors); the Debian and Ubuntu store is proven by dev-platform/tests/ca-live/containers"
+require_store
 for tool in go curl sg setpriv systemd-socket-activate trust "$CA_JAVA"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
@@ -380,7 +377,8 @@ start_server || die "the test server did not start: $(cat "$state/server.log")"
 clients accept
 say "leaves of the intermediate for other names and purposes, against the system trust store"
 purposes no_ca_env "$state/cahelper" purposes "$state/state/autark8s-dev"
-check "the store holds the root in its TLS bundle, not in its email or code-signing bundles" only_in_tls_bundle
+check "the store holds the root in its TLS bundle, and in none of another purpose" only_in_tls_bundle
+((${#purpose_bundles[@]} > 0)) || findings+=("this workstation's store has one bundle for every purpose: the root's own limits alone keep it to TLS servers")
 
 say "keys the daemon must refuse, sent by a member of the group"
 check "the root daemon refuses every key outside the rule" member "$state/cahelper" refuse

@@ -26,6 +26,7 @@ jobs:
       contents: read
     outputs:
       repository: ${{ steps.match.outputs.deb-publish }}
+      autark8s-dev: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       releases: ${{ steps.releases.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +44,7 @@ jobs:
           scripts/changed-workflows --all-on .github/workflows/deb-publish.yaml --all-on .github/workflows/ci.yaml \
             --all-on scripts/changed-workflows \
             --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
-            "$base" deb-publish > matched
+            "$base" deb-publish autark8s-dev-pkg-check > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The releases to publish for
@@ -51,8 +52,12 @@ jobs:
         run: |
           releases=$(packaging/releases --json --format deb)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
+  autark8s-dev:
+    needs: changes
+    if: needs.changes.outputs.autark8s-dev == 'true'
+    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   publish:
-    needs: [changes]
+    needs: [changes, autark8s-dev]
     # The repository or a unit changed, and no check failed or was cancelled.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}

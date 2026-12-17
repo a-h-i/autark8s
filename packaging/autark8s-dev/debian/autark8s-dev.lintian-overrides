@@ -1,0 +1,8 @@
+# The programs are built without cgo: each is a static PIE, which needs no library.
+autark8s-dev: shared-library-lacks-prerequisites [usr/bin/autark8s-dev*]
+# The command's --help and README.md are its documentation, and systemd alone starts the two daemons.
+autark8s-dev: no-manual-page [usr/bin/autark8s-dev*]
+# Each vendored module's licence is given as the module ships it, one of them quoting Apache-2.0 in full.
+autark8s-dev: copyright-file-contains-full-apache-2-license
+# The package is not uploaded to Debian, whose bug tracker holds no request for it.
+autark8s-dev: initial-upload-closes-no-bugs [usr/share/doc/autark8s-dev/changelog.Debian.gz:1]

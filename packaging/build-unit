@@ -9,8 +9,8 @@
 # With no UNIT it builds every unit that is built for DIST. --with-needs also builds the units a UNIT's
 # unit.yaml lists as its needs. A unit's packages go to packaging/<unit>/build/<dist><release>/rpm/RPMS
 # (packaging/build-rpm), or where the distribution's packages are debs, to packaging/<unit>/build/<dist><release>/deb
-# (packaging/build-deb). --local builds RPMs to install on this machine, over the published ones, to
-# packaging/<unit>/build/local/<dist><release>/rpm/RPMS, which nothing publishes, and prints their paths.
+# (packaging/build-deb). --local builds packages to install on this machine, over the published ones, under
+# packaging/<unit>/build/local/<dist><release>, which nothing publishes, and prints their paths.
 set -euo pipefail
 source packaging/lib.sh
 with_needs='' local=()
@@ -37,15 +37,14 @@ elif [[ -n $with_needs ]]; then
   done
 fi
 format=$(package_format "$dist")
-[[ ${#local[@]} -eq 0 || $format == rpm ]] || {
-  echo "packaging/build-unit: --local builds RPMs alone, and the packages for $dist are debs" >&2
-  exit 2
-}
 mapfile -t build < <(printf '%s\n' "$@" | awk 'NF && !seen[$0]++')
 require_release "$dist" "$release" "${build[@]}"
 for unit in "${build[@]}"; do
   echo "== $unit, for $dist $release"
   out=packaging/$unit/build/${local:+local/}$dist$release/$format
   "images/$dist-build-tools/run" --release "$release" "packaging/build-$format" "${local[@]}" "$unit" "$out"
-  [[ ${#local[@]} -eq 0 ]] || printf '%s\n' "built:" "$out"/RPMS/*/*.rpm
+  [[ ${#local[@]} -eq 0 ]] || {
+    echo "built:"
+    find "$out" -name "*.$format" | sort
+  }
 done

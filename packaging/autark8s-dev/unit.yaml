@@ -1,2 +1,2 @@
 # The distributions of packaging/distributions.yaml its package is built for.
-distributions: [fedora]
+distributions: [fedora, debian]

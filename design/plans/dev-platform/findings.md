@@ -530,3 +530,18 @@ Read in the repository, not run.
 - **No test compares a committed host file with a probe's output.** The fixture project's hand-written drive names are asserted by the installer's script tests, which run without the engine.
 
 Not determined: the name a SATA drive with no model gets on the engine.
+
+## The dev platform on Debian trixie, from its deb (2026-12-17)
+
+Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor 4.1.0 as Debian ships it: kernel 6.12, systemd 257.13, Podman 5.4.2, passt 0.0~git20250503, QEMU 10.0.13, nftables 1.1.3, OVMF 2025.02. The proofs ran on the installed deb.
+
+- **QEMU 10.0 cannot set an NVMe drive's model:** its `nvme` device has no `model` property, and a server asked for with one never starts (`Property 'nvme.model' not found`). Fedora's 11.1 has it, and trixie-backports carries 11.1.4. The proof leaves the model out there; a SATA drive takes one.
+- **`/dev/kvm` is closed to a user outside the group `kvm`,** where Fedora opens it to everyone.
+- **systemd-resolved is a package of its own,** which Debian does not install by default. The deb depends on it, and it takes over the workstation's DNS.
+- **debhelper does not start a user unit** at its stable level: it only enables it. The package's own scripts start, restart and stop the engine in running sessions, as the RPM's do.
+- **`deb-systemd-invoke --user start` and `restart` carry one user's result over to the next** (init-system-helpers 1.69): an upgrade started an engine for a user who had none, and a user who had masked the socket ended the loop for the users after. The scripts call `systemctl --user -M` for each user instead.
+- **`systemctl daemon-reload` waits 3 minutes for a user manager that hangs,** whatever `SYSTEMD_BUS_TIMEOUT` says, so the deb ends it after 15 seconds.
+- **Debian enables units from the package's scripts,** not by a preset. `apt remove` keeps which sockets are on, and `apt purge` forgets it.
+- **The trust store is one bundle for every purpose,** so the root's own limits alone keep it to TLS servers. Debian's GnuTLS 3.8.9 ignores the URI limit.
+- **`nft` and the other tools in `/usr/sbin` are not on a user's `PATH`.** The engine looks there itself; the proofs add it.
+- **`systemd-socket-activate` has no `--now`** at systemd 257. Only the proofs use it.

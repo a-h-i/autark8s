@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ] && [ -z "$DPKG_ROOT" ] && [ -d /run/systemd/system ]; then
+    for user in $(systemctl list-units 'user@*' --legend=no | sed -n -r 's/.*user@([0-9]+).service.*/\1/p'); do
+        SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" stop autark8s-dev-engined.socket autark8s-dev-engined.service &
+    done
+    wait
+    # Together, so that the socket starts no new daemon.
+    deb-systemd-invoke stop autark8s-dev-netd.socket autark8s-dev-netd.service || true
+fi
+
+#DEBHELPER#
+
+if [ "$1" = remove ] && [ -z "$DPKG_ROOT" ]; then
+    /usr/bin/autark8s-dev-netd --remove-roots \
+        || echo "autark8s-dev: a root stays in the system trust store: remove /usr/local/share/ca-certificates/autark8s-dev-uid-*.crt, then run update-ca-certificates --fresh" >&2
+fi
