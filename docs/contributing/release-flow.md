@@ -95,7 +95,7 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
-- **Every push run on the tag's commit succeeded,** whatever the workflow, except `adi-live-azure`: ADI has versions of its own.
+- **Every push run on the tag's commit succeeded,** whatever the workflow, except the `adi-live-*` workflows: ADI has versions of its own.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
 - **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
 
