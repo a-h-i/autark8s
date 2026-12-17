@@ -167,17 +167,14 @@ func (s *nameServer) transfer(w dns.ResponseWriter, request *dns.Msg, name strin
 	for _, rrs := range z {
 		records = append(records, rrs...)
 	}
-	messages := make(chan *dns.Envelope)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = new(dns.Transfer).Out(w, request, messages)
-	}()
-	for part := range slices.Chunk(append(records, soa), 20) {
+	parts := slices.Collect(slices.Chunk(append(records, soa), 20))
+	// Out stops receiving when the client is gone, so the channel holds every part.
+	messages := make(chan *dns.Envelope, len(parts))
+	for _, part := range parts {
 		messages <- &dns.Envelope{RR: part}
 	}
 	close(messages)
-	<-done
+	_ = new(dns.Transfer).Out(w, request, messages)
 }
 
 func keyOf(rr dns.RR) setKey {

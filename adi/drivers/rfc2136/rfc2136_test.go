@@ -216,6 +216,87 @@ func TestAnAnswerThatIsNotTheServersIsRefused(t *testing.T) {
 	}
 }
 
+// signed is a message as it goes on the wire, signed with a secret over the MAC of the message before it.
+func signed(t *testing.T, message *dns.Msg, secret, before string) (raw []byte, mac string) {
+	t.Helper()
+	message.SetTsig(keyName+".", dns.HmacSHA512, fudge, time.Now().Unix())
+	raw, mac, err := dns.TsigGenerate(message, secret, before, message.Question == nil)
+	if err != nil {
+		t.Error(err)
+	}
+	return raw, mac
+}
+
+func TestEachMessageOfATransferIsVerified(t *testing.T) {
+	soa, address := must(dns.NewRR(zone+". 60 IN SOA ns. host. 1 2 3 4 5")), must(dns.NewRR("a."+zone+". 60 IN A 192.0.2.1"))
+	for name, second := range map[string]func(message *dns.Msg, requestMAC, firstMAC string) []byte{
+		"signed": func(message *dns.Msg, _, firstMAC string) []byte {
+			raw, _ := signed(t, message, secret, firstMAC)
+			return raw
+		},
+		"unsigned": func(message *dns.Msg, _, _ string) []byte {
+			raw, err := message.Pack()
+			if err != nil {
+				t.Error(err)
+			}
+			return raw
+		},
+		"signed with another secret": func(message *dns.Msg, _, firstMAC string) []byte {
+			raw, _ := signed(t, message, encoded("another secret"), firstMAC)
+			return raw
+		},
+		"signed over another message": func(message *dns.Msg, requestMAC, _ string) []byte {
+			raw, _ := signed(t, message, secret, requestMAC)
+			return raw
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := serve(t, zone)
+			s.answer = func(w dns.ResponseWriter, request *dns.Msg) bool {
+				first, last := new(dns.Msg).SetReply(request), new(dns.Msg).SetReply(request)
+				first.Answer, last.Answer, last.Question = []dns.RR{soa}, []dns.RR{address, soa}, nil
+				requestMAC := request.IsTsig().MAC
+				raw, firstMAC := signed(t, first, secret, requestMAC)
+				_, _ = w.Write(raw)
+				_, _ = w.Write(second(last, requestMAC, firstMAC))
+				return true
+			}
+			got, err := list(t, s.account(t), zone)
+			if name == "signed" {
+				if err != nil || len(got) != 1 {
+					t.Errorf("got %v, %v, want one set", got, err)
+				}
+				return
+			}
+			wantError(t, err, sdk.Unauthenticated, false, "sign")
+		})
+	}
+}
+
+func TestTheFakeOutlivesAnEndedTransfer(t *testing.T) {
+	s := serve(t, zone)
+	for i := range 3000 {
+		s.put(zone, fmt.Sprintf(`many-%d.%s. 60 IN TXT %s`, i, zone, strings.Repeat(`"`+strings.Repeat("x", 250)+`" `, 8)))
+	}
+	request := new(dns.Msg).SetAxfr(zone + ".")
+	raw, _ := signed(t, request, secret, "")
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", s.address.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := &dns.Conn{Conn: conn}
+	if _, err := wire.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wire.ReadMsgHeader(nil); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if _, err := list(t, s.account(t), zone); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAClockApartIsSaid(t *testing.T) {
 	s := serve(t, zone)
 	s.answer = func(w dns.ResponseWriter, request *dns.Msg) bool {
