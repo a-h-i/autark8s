@@ -13,8 +13,9 @@ FROM release-${RELEASE}
 ARG RELEASE
 RUN . /etc/os-release && [ "${VERSION_CODENAME}" = "${RELEASE}" ]
 # Upgraded at build, so the image has the release's fixes without a pin per package. The base has dpkg leave
-# documentation out; here a package is installed whole, as on a workstation.
-RUN rm /etc/dpkg/dpkg.cfg.d/excludes \
+# documentation out; here a package is installed whole, as on a workstation. Pebble, Canonical's service manager
+# outside dpkg, is not used here.
+RUN rm -r /etc/dpkg/dpkg.cfg.d/excludes /usr/bin/pebble /var/lib/pebble \
   && export DEBIAN_FRONTEND=noninteractive \
   && apt-get update \
   && apt-get -y upgrade \
