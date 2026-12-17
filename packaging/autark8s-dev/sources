@@ -13,7 +13,7 @@ set -euo pipefail
 }
 pinned=$(sed -nE 's/^go = "([^"]+)"$/\1/p' mise.toml)
 [[ $(go env GOVERSION) == "go$pinned" ]] || {
-  echo "the image's Go is $(go env GOVERSION), and mise.toml pins $pinned: set the golang image of images/*-build-tools/Dockerfile to it" >&2
+  echo "the image's Go is $(go env GOVERSION), and mise.toml pins $pinned: build images/*-build-tools again" >&2
   exit 1
 }
 work=$(mktemp -d)

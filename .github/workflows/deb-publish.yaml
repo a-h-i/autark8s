@@ -17,6 +17,7 @@ env:
     packaging/*
     images/debian-build-tools/**
     images/alma-build-tools/run
+    images/install-go
     .github/workflows/deb-publish.yaml
 jobs:
   changes:

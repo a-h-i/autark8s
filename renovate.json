@@ -219,11 +219,6 @@
       "groupName": "alloy"
     },
     {
-      "description": "Go in mise.toml and in the build-tools images must be the same version (packaging/autark8s-dev/sources): one pull request",
-      "matchDepNames": ["go", "golang", "docker.io/library/golang"],
-      "groupName": "go"
-    },
-    {
       "description": "The ARC controller and the runner scale set charts must be the same version: one pull request",
       "matchDepNames": [
         "ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set-controller",

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Download the linux-x64 Go tarball mise.lock names, check it against the SHA-256 there and unpack it into DIR/go.
+# Usage: images/install-go MISE_LOCK DIR; the build-tools images with Go run it as they build.
+set -euo pipefail
+die() {
+  echo "install-go: $*" >&2
+  exit 1
+}
+[[ $# -eq 2 ]] || die "usage: images/install-go MISE_LOCK DIR"
+
+# pinned KEY: its value in the lock's table for Go on linux-x64.
+pinned() {
+  sed -n '/^\[tools\.go\."platforms\.linux-x64"\]$/,/^\[/s/^'"$1"' = "\(.*\)"$/\1/p' "$lock"
+}
+lock=$1
+url=$(pinned url)
+checksum=$(pinned checksum)
+[[ -n $url && $checksum == sha256:* ]] || die "$lock: no url and sha256 checksum for Go on linux-x64"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl --fail --silent --show-error --location --retry 3 --output "$work/go.tar.gz" "$url"
+echo "${checksum#sha256:}  $work/go.tar.gz" | sha256sum --check --quiet - || die "$url does not match $lock's checksum"
+tar --extract --gzip --file "$work/go.tar.gz" --directory "$2"

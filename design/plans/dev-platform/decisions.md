@@ -751,7 +751,7 @@ Built for the RPMs and for the deb repository: [packaging/README.md](../../../pa
   - **Why there:** a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
   - **Rejected:** a file of paths beside the spec (a second place); each unit's workflow calling the publishing at its end (Ahmed); one workflow for every package with the policy's checks as a job (it keeps every unit's paths in one list).
 - **Decided (Ahmed):** every unit is built in the one build-tools image of its distribution, `images/<distro>-build-tools`, as the packages are today, and no unit has an image of its own. They then all build alike. (2026-12-16)
-  - **What the dev platform adds to them:** Go, at the version the repository pins and not the distribution's, which differs between Fedora and AlmaLinux. The deb needs such an image for its distribution.
+  - **What the dev platform adds to them:** Go, at the version the repository pins and not the distribution's: every distribution builds with the one Go the repository tests with. The deb needs such an image for its distribution.
 - **Decided (Ahmed):** the releases the packages are built for are named in one file, `packaging/distributions.yaml`: each distribution with its list of major versions, such as `fedora: [45]` and `debian: [trixie]`. Each check and each publishing workflow builds for every release the file lists. (2026-12-16)
   - **Why:** when a distribution publishes a new release, it is added beside the old one, and the old one is kept for a limited time and then taken out.
   - **The first list (Ahmed, on the lead's proposal):** `alma: [10]`, `fedora: [45]`, `debian: [trixie]`, `ubuntu: [resolute]`.
