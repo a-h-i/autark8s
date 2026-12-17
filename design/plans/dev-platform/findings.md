@@ -557,3 +557,27 @@ Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor
 - **The trust store is one bundle for every purpose,** so the root's own limits alone keep it to TLS servers. Debian's GnuTLS 3.8.9 ignores the URI limit.
 - **`nft` and the other tools in `/usr/sbin` are not on a user's `PATH`.** The engine looks there itself; the proofs add it.
 - **`systemd-socket-activate` has no `--now`** at systemd 257. Only the proofs use it.
+
+## The dev platform on AlmaLinux 10, from its RPM (2026-12-17)
+
+AlmaLinux 10.3 from its generic cloud image, in a QEMU VM with nested KVM, SELinux enforcing throughout: kernel 6.12.0, systemd 257, rpm 4.19 and dnf 4, Podman 6.1.4, passt 0^20260728, qemu-kvm 10.1.0, nftables 1.1.5, edk2-ovmf 20260221, NetworkManager 1.58.0, selinux-policy 42.1.27. Every package the RPM requires comes from BaseOS and AppStream; it needs no EPEL. The proofs ran on the installed package; the only SELinux denial in the VM's life was of a pasta started by hand, outside the platform.
+
+- **QEMU is `/usr/libexec/qemu-kvm`,** with no `qemu-system-x86_64`, and it has no emulated `nvme` device. No AlmaLinux repository, nor EPEL, has a fuller QEMU; the CentOS Hyperscale SIG's does. The engine takes QEMU from either path, asks it which drives it makes, and refuses a server with a drive it cannot make, at create and at start (decisions.md, Servers). The proofs order SATA SSDs there.
+- **rpm does not run sysusers.d files itself** (`%__systemd_sysusers` is unset): systemd's file trigger makes the group at the end of the transaction, after `%post`, so the network daemon's socket, owned by the group, failed to start on install. The RPM's `%post` runs `systemd-sysusers` for its file.
+- **systemd-resolved is installed but off,** by the preset `disable *`, and NetworkManager writes `/etc/resolv.conf` itself. The README's install turns it on (decisions.md).
+- **The journal is kept in memory:** AlmaLinux's systemd ships no `/var/log/journal`. Only `wheel`, `adm` and `systemd-journal` read a volatile journal, so a user cannot read even their own engine's log. The README says how to keep it on disk; `journalctl --flush` is needed after making the folder, a restart of journald alone was not enough.
+- **The reverse-path filter is strict by default** (`/usr/lib/sysctl.d/50-redhat.conf`: `default` and `*` at 1; Fedora's is 2). A new network namespace takes the workstation's IPv4 defaults, so a namespace's bridge dropped a server's reply from its vSwitch address through its uplink, before the namespace's rules saw it. The namespace now sets its own filter loose, whatever it took.
+- **pasta 0^20260728 garbles a connection whose round trip takes a second or more:** TLS reads fail with `bad record type`. 0.9 seconds works. The same script, pasta alone with a netem delay, works on Fedora's pasta 0^20261204. Upstream fixed a slot of `tcp_buf` that sent the guest the first segment's payload in place of the last (b6453be, 2026-11-25), likely the cause; not bisected. `registry-live` fails its three checks of a slow upstream there, a limit the README states.
+- **`/dev/kvm` is open to everyone,** as on Fedora.
+- **The cloud image has no firewalld;** a workstation install has it. It was installed and on for every proof, and needed nothing.
+- **`dnf remove autark8s-dev` also removes what it pulled in,** Podman and QEMU among them (dnf 4's `clean_requirements_on_remove`). A user's servers and services ran on, and were there after the package was installed again.
+- **Upgrades:** each one failed 2 of 91 client commands with `systemctl --user show: exit status 1` while the user manager re-executed, as on Fedora.
+
+### DNS without systemd-resolved
+
+What a default AlmaLinux 10 workstation resolves with, looked at on the VM:
+
+- **No local resolver:** `hosts: files dns myhostname`, NetworkManager at `dns=default` writes the upstream servers into `/etc/resolv.conf`, and glibc asks them. Nothing there sends one domain to one server on one link.
+- **NetworkManager's dnsmasq plugin can:** with `dnsmasq` (AppStream, 2.90) installed, `dns=dnsmasq` in a NetworkManager `conf.d` file, and `server=/probe.u1000.autark8s.internal/198.51.100.1@a8s0` in `/etc/NetworkManager/dnsmasq.d/`, the namespace's names resolved through its link and the rest as before. It takes root to write that file for each namespace and to restart NetworkManager, which reloads dnsmasq; the network daemon would do that in place of the per-link domain it now gives systemd-resolved over D-Bus.
+- **NetworkManager also offers `dns=dnsconfd`:** dnsconfd 1.7.5 (BaseOS) is a local unbound cache with a D-Bus API, set by NetworkManager's connections. Not tried.
+- **What the platform does instead:** the README turns systemd-resolved on, which a Fedora workstation runs by default.
