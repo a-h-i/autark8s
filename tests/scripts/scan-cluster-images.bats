@@ -76,7 +76,7 @@ findings() {
   findings app:1.4.1 CVE-1:CRITICAL:9
   findings app:1.5.0
   printf '%s\n' 1.2.0 1.4.1 1.5.0 >"$TAGS"
-  echo '{"packageRules": [{"matchDepNames": ["example.org/app"], "allowedVersions": "/^1\\.\\d*[02468]\\./"}]}' >"$BATS_TEST_TMPDIR/renovate.json"
+  printf '%s\n' '{"packageRules": [{"matchDepNames": ["example.org/app"], "allowedVersions": "/^1\\.\\d*[02468]\\./"}]}' >"$BATS_TEST_TMPDIR/renovate.json"
   run "$scan" example.org/app:1.2.0
   [ "$status" -eq 0 ]
   [[ $output == *"| \`example.org/app:1.2.0\` | 1 | 0 | 1.4.1 |"* ]]
