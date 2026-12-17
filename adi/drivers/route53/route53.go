@@ -71,8 +71,8 @@ type provider struct {
 const (
 	// maxWait is the longest wait before a retry.
 	maxWait = 2 * time.Second
-	// lastCall is how long before an operation's time limit the last retry may start.
-	lastCall = time.Second
+	// lastCall is how long the last retry has before the operation's time limit. AWS answers sooner.
+	lastCall = 2 * time.Second
 )
 
 // patience is a retryer that gives up while the operation still has time to say why.

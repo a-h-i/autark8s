@@ -455,14 +455,17 @@ func TestAThrottledCallGoesAgain(t *testing.T) {
 	})
 }
 
-// Route 53's refusal reaches the caller as itself, when slow answers leave no time for every retry.
+// Route 53's refusal reaches the caller as itself, when slow answers leave no time for every retry. The waits between
+// tries are random, so the call is made many times.
 func TestAThrottledCallEndsInTimeToSaySo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, start := newCloud(zone), time.Now()
-		c.latency, c.refuse = 1500*time.Millisecond, &awsError{http.StatusBadRequest, "Throttling", "Rate exceeded"}
-		wantError(t, apply(t, c, create(address("a", "192.0.2.1"))), sdk.Unavailable, true, "Throttling: Rate exceeded")
-		if took := time.Since(start); took >= sdk.TimeLimit("records-apply") {
-			t.Errorf("it took %s", took)
+		for range 500 {
+			c, start := newCloud(zone), time.Now()
+			c.latency, c.refuse = 1500*time.Millisecond, &awsError{http.StatusBadRequest, "Throttling", "Rate exceeded"}
+			wantError(t, apply(t, c, create(address("a", "192.0.2.1"))), sdk.Unavailable, true, "Throttling: Rate exceeded")
+			if took := time.Since(start); took >= sdk.TimeLimit("records-apply") {
+				t.Errorf("it took %s", took)
+			}
 		}
 	})
 }
