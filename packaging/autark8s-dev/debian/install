@@ -1,3 +1,4 @@
 autark8s-dev/bin/* usr/bin
+autark8s-dev/server.schema.json usr/share/autark8s-dev
 autark8s-dev/systemd/autark8s-dev-engined.* usr/lib/systemd/user
 autark8s-dev/systemd/autark8s-dev-netd.* usr/lib/systemd/system

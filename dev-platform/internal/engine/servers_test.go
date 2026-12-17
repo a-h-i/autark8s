@@ -7,6 +7,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -35,21 +36,29 @@ func (w *world) image(name string, size int) string {
 	return path
 }
 
+// described is a description of a CPU, memory in GiB and drives, each as its type and capacity.
+func described(cpu string, memory int, drives ...protocol.Drive) []byte {
+	var list []string
+	for _, d := range drives {
+		list = append(list, fmt.Sprintf(`{"type": %q, "capacity_gib": %d}`, d.Type, d.CapacityGiB))
+	}
+	return fmt.Appendf(nil, `{"cpu": %q, "memory_gib": %d, "drives": [%s]}`, cpu, memory, strings.Join(list, ", "))
+}
+
 // spec is a server's request in a namespace, with an NVMe drive for the image and an SSD and an HDD beside it.
 func (w *world) spec(namespace, name, address string) protocol.ServerSpec {
 	return protocol.ServerSpec{
-		Namespace: namespace,
-		Name:      name,
-		Image:     w.image("base.img", 4096),
-		MemoryMiB: 2048,
-		CPUs:      2,
-		Drives: []protocol.Drive{
-			{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "EXAMPLE NVME", Serial: "S0001"},
-			{Type: protocol.DriveSSD, CapacityGiB: 100, Model: "EXAMPLE SSD"},
-			{Type: protocol.DriveHDD, CapacityGiB: 4000},
+		ServerOrder: protocol.ServerOrder{
+			Namespace: namespace,
+			Name:      name,
+			Image:     w.image("base.img", 4096),
+			Address:   netip.MustParseAddr(address),
+			SSHKeys:   []string{testKey},
 		},
-		Address: netip.MustParseAddr(address),
-		SSHKeys: []string{testKey},
+		Description: described("Intel Core i7-6700", 4,
+			protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: 20},
+			protocol.Drive{Type: protocol.DriveSSD, CapacityGiB: 100},
+			protocol.Drive{Type: protocol.DriveHDD, CapacityGiB: 4000}),
 	}
 }
 
@@ -138,7 +147,8 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 	}
 	vm, _ := w.machines.vm(unit(s.ID))
 	tap := "tap,id=uplink,ifname=br0-h0,script=no,downscript=no"
-	for _, want := range []string{tap, "virtio-net-pci,netdev=uplink,mac=" + s.MAC, "2048M",
+	for _, want := range []string{tap, "virtio-net-pci,netdev=uplink,mac=" + s.MAC, "4096M",
+		"host,model-id=Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz", "8,sockets=1,cores=4,threads=2",
 		"file=" + filepath.Join(dir, "seed.iso") + ",if=none,id=seed,format=raw,readonly=on,media=cdrom",
 		"file," + "id=console,path=" + filepath.Join(dir, "console.log") + ",append=on"} {
 		if !slices.Contains(vm.args, want) {
@@ -154,7 +164,7 @@ func TestServerCreateListStopStartRemove(t *testing.T) {
 
 	listed := w.listServers("")
 	if len(listed) != 1 || listed[0].ID != s.ID || listed[0].Name != "web-1" || listed[0].Namespace != "dev" || listed[0].VM != protocol.VMRunning ||
-		listed[0].Drives[1].Serial == "" || listed[0].Drives[0].Serial != "S0001" {
+		listed[0].CPU != "Intel Core i7-6700" || listed[0].Drives[1].Serial != strings.ToUpper(s.ID)+"-1" {
 		t.Fatalf("listed: %+v", listed)
 	}
 
@@ -282,20 +292,17 @@ func TestARequestTheWorkstationCannotHoldIsRefused(t *testing.T) {
 	if err := os.Truncate(w.image("big.img", 0), 1<<30+1); err != nil {
 		t.Fatal(err)
 	}
+	small := protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: 1}
 	for name, change := range map[string]func(s *protocol.ServerSpec){
 		"no namespace":         func(s *protocol.ServerSpec) { s.Namespace = "nope" },
-		"more memory":          func(s *protocol.ServerSpec) { s.MemoryMiB = 9000 },
-		"more CPUs":            func(s *protocol.ServerSpec) { s.CPUs = 5 },
-		"a small first drive":  func(s *protocol.ServerSpec) { s.Image = big; s.Drives[0].CapacityGiB = 1 },
+		"more memory":          func(s *protocol.ServerSpec) { s.Description = described("Intel Core i7-6700", 16, small) },
+		"no description":       func(s *protocol.ServerSpec) { s.Description = nil },
+		"a small first drive":  func(s *protocol.ServerSpec) { s.Image = big; s.Description = described("Intel Core i7-6700", 4, small) },
 		"a folder as image":    func(s *protocol.ServerSpec) { s.Image = w.dir },
 		"a relative image":     func(s *protocol.ServerSpec) { s.Image = "base.img" },
-		"a multicast MAC":      func(s *protocol.ServerSpec) { s.MAC = "01:00:5e:00:00:01" },
 		"no key":               func(s *protocol.ServerSpec) { s.SSHKeys = nil },
 		"a private key":        func(s *protocol.ServerSpec) { s.SSHKeys = []string{"-----BEGIN OPENSSH PRIVATE KEY-----"} },
 		"two keys in one":      func(s *protocol.ServerSpec) { s.SSHKeys = []string{testKey + "\n" + testKey} },
-		"a model with a tab":   func(s *protocol.ServerSpec) { s.Drives[1].Model = "EXAMPLE\tSSD" },
-		"a long serial":        func(s *protocol.ServerSpec) { s.Drives[1].Serial = strings.Repeat("S", 21) },
-		"a floppy":             func(s *protocol.ServerSpec) { s.Drives[1].Type = "floppy" },
 		"a name with capitals": func(s *protocol.ServerSpec) { s.Name = "Web" },
 		"an IPv6 resolver":     func(s *protocol.ServerSpec) { s.Resolver = netip.MustParseAddr("2001:db8::1") },
 		"a backing file": func(s *protocol.ServerSpec) {
@@ -349,7 +356,7 @@ func TestTheImageCheckedIsTheEnginesCopyAndNotTheFileAtThePath(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
 	spec := w.spec("dev", "web", "198.51.100.10")
-	spec.Drives[0].CapacityGiB = 1
+	spec.Description = described("Intel Core i7-6700", 4, protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: 1})
 	small := w.image("small.img", 4096)
 	big := w.image("big.img", 0)
 	if err := os.Truncate(big, 1<<30+1); err != nil {
@@ -485,9 +492,16 @@ func TestARepeatedCreateAnswersTheServer(t *testing.T) {
 	if again.ID != first.ID || again.MAC != first.MAC || len(w.listServers("dev")) != 1 || w.machines.starts != 1 {
 		t.Fatalf("the repeat made %+v beside %+v", again, first)
 	}
-	spec.MemoryMiB = 4096
-	if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
-		t.Fatalf("a create with other memory under the same name: %v", err)
+	drive := protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: 20}
+	for name, description := range map[string][]byte{
+		"memory": described("Intel Core i7-6700", 8, first.Drives...),
+		"CPU":    described("Intel Core i7-8700", 4, first.Drives...),
+		"drives": described("Intel Core i7-6700", 4, drive, drive, drive),
+	} {
+		spec.Description = description
+		if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
+			t.Fatalf("a create with another %s under the same name: %v", name, err)
+		}
 	}
 	unnamed := w.spec("dev", "", "198.51.100.11")
 	if a, b := w.mustServer(unnamed), w.mustServer(w.spec("dev", "", "198.51.100.12")); a.ID == b.ID || a.MAC == b.MAC {
@@ -526,17 +540,66 @@ func TestARepeatedCreateAnswersAtOnceWithoutReadingItsImage(t *testing.T) {
 	}
 }
 
-func TestMadeMACsAreLocallyAdministered(t *testing.T) {
+func TestServersOfANamespaceHaveTheirOwnLocalMACs(t *testing.T) {
+	draws := []string{"02:00:00:00:00:01", "02:00:00:00:00:01", "02:00:00:00:00:02"}
+	defer func(was func() string) { drawMAC = was }(drawMAC)
+	drawMAC = func() string {
+		mac := draws[0]
+		draws = draws[1:]
+		return mac
+	}
 	w := newWorld(t)
 	w.mustCreate("dev", "198.51.100.1/24")
-	s := w.mustServer(w.spec("dev", "", "198.51.100.10"))
-	if !strings.HasPrefix(s.MAC, "02:") || len(s.MAC) != 17 {
-		t.Fatalf("made the MAC %s", s.MAC)
+	a, b := w.mustServer(w.spec("dev", "", "198.51.100.10")), w.mustServer(w.spec("dev", "", "198.51.100.11"))
+	if a.MAC != "02:00:00:00:00:01" || b.MAC != "02:00:00:00:00:02" {
+		t.Fatalf("made the MACs %s and %s", a.MAC, b.MAC)
 	}
-	spec := w.spec("dev", "", "198.51.100.11")
-	spec.MAC = strings.ToUpper(s.MAC)
+}
+
+func TestAServerOfVersion010WorksOnAsItWas(t *testing.T) {
+	w := newWorld(t)
+	w.mustCreate("dev", "198.51.100.1/24")
+	spec := w.spec("dev", "web", "198.51.100.10")
+	id := w.mustServer(spec).ID
+	if _, err := w.client.StopServer(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	w.stop()
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, "state", "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE servers RENAME COLUMN cores TO cpus;
+		ALTER TABLE servers DROP COLUMN threads_per_core;
+		ALTER TABLE servers DROP COLUMN cpu;
+		ALTER TABLE servers DROP COLUMN cpu_shown;
+		UPDATE servers SET memory_mib = 1536, cpus = 2, mac = '52:54:00:00:00:01';
+		UPDATE drives SET model = 'EXAMPLE NVME', serial = 'S0001' WHERE position = 0;
+		PRAGMA user_version = 12`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.start(w.netSock)
+
+	s, err := w.client.StartServer(context.Background(), id)
+	if err != nil || s.VM != protocol.VMRunning || s.CPU != "" || s.Cores != 2 || s.ThreadsPerCore != 1 || s.MemoryMiB != 1536 ||
+		s.MAC != "52:54:00:00:00:01" || s.Drives[0].Model != "EXAMPLE NVME" || s.Drives[0].Serial != "S0001" {
+		t.Fatalf("started: %+v, %v", s, err)
+	}
+	vm, _ := w.machines.vm(unit(id))
+	for _, want := range []string{"host", "2,sockets=1,cores=2,threads=1", "1536M", "nvme,drive=drive0,serial=S0001,model=EXAMPLE NVME",
+		"virtio-net-pci,netdev=uplink,mac=52:54:00:00:00:01"} {
+		if !slices.Contains(vm.args, want) {
+			t.Errorf("QEMU's arguments lack %q: %q", want, vm.args)
+		}
+	}
 	if _, err := w.client.CreateServer(context.Background(), spec); code(err) != protocol.CodeConflict {
-		t.Fatalf("a MAC another server holds: %v", err)
+		t.Fatalf("a create of its name from a description: %v", err)
+	}
+	if err := w.client.RemoveServer(context.Background(), id); err != nil || len(w.listServers("")) != 0 {
+		t.Fatalf("removed: %v, left %+v", err, w.listServers(""))
 	}
 }
 
@@ -693,12 +756,12 @@ func TestTheSameRequestAgainAnswersTheServer(t *testing.T) {
 		t.Fatalf("the same unnamed request again made %+v beside %+v", again, first)
 	}
 	other := w.spec("dev", "", "198.51.100.10")
-	other.CPUs = 1
+	other.Description = described("Intel Core i5-9600K", 4, first.Drives...)
 	if _, err := w.client.CreateServer(context.Background(), other); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "taken by server "+first.ID) {
 		t.Fatalf("another request for the address: %v", err)
 	}
 	named := other
-	named.Name, named.CPUs = "web", 2
+	named.Name, named.Description = "web", unnamed.Description
 	if _, err := w.client.CreateServer(context.Background(), named); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), first.ID) {
 		t.Fatalf("a named request for the address: %v", err)
 	}

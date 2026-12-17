@@ -5,6 +5,7 @@
 package protocol
 
 import (
+	"encoding/json"
 	"net/netip"
 	"net/url"
 	"time"
@@ -13,12 +14,7 @@ import (
 // The bounds of a server's request.
 const (
 	MaxServerName = 63
-	MinMemoryMiB  = 256
-	MaxDrives     = 16
 	MaxSSHKeys    = 16
-	MaxDriveGiB   = 64 << 10
-	MaxModel      = 40
-	MaxSerial     = 20
 )
 
 // StopLimit is how long the engine waits for a server's guest to shut down before it cuts the power.
@@ -40,31 +36,47 @@ const (
 type Drive struct {
 	Type        DriveType `json:"type"`
 	CapacityGiB int       `json:"capacity_gib"`
-	// Model is what the guest reads as the drive's model; QEMU's own when empty.
+	// Model is what the guest reads as the drive's model, on a server made from version 0.1.0's flags; QEMU's own when empty.
 	Model string `json:"model,omitempty"`
-	// Serial is what the guest reads as the drive's serial; made from the server's ID when empty in a request.
-	Serial string `json:"serial,omitempty"`
+	// Serial is what the guest reads as the drive's serial.
+	Serial string `json:"serial"`
 }
 
-// ServerSpec is the body of POST /v1/servers. A request naming a server its namespace already holds with the same
-// spec answers with that server, finishing its creation when it was cut off and starting it when it does not run.
-type ServerSpec struct {
+// Hardware is what a server has: what its description ordered, and the serials and MAC address the engine made.
+type Hardware struct {
+	// CPU is the CPU's model as a description names it; empty on a server made from version 0.1.0's flags.
+	CPU string `json:"cpu,omitempty"`
+	// CPUShown is the model name the guest reads; the workstation's own when empty.
+	CPUShown       string  `json:"cpu_shown,omitempty"`
+	Cores          int     `json:"cores"`
+	ThreadsPerCore int     `json:"threads_per_core"`
+	MemoryMiB      int     `json:"memory_mib"`
+	Drives         []Drive `json:"drives"`
+	// MAC is the uplink's MAC address.
+	MAC string `json:"mac"`
+}
+
+// ServerOrder is what an order of a server chooses beside its hardware.
+type ServerOrder struct {
 	Namespace string `json:"namespace"`
 	// Name is the person's name for the server, unique in its namespace, and the guest's hostname; optional.
 	Name string `json:"name,omitempty"`
 	// Image is the absolute path of the base OS image, qcow2 or raw, copied onto the first drive.
-	Image     string  `json:"image"`
-	MemoryMiB int     `json:"memory_mib"`
-	CPUs      int     `json:"cpus"`
-	Drives    []Drive `json:"drives"`
-	// MAC is the uplink's MAC address; a locally administered one is made when empty.
-	MAC string `json:"mac,omitempty"`
+	Image string `json:"image"`
 	// Address is the server's address on its namespace's network, in one of the namespace's ranges.
 	Address netip.Addr `json:"address"`
 	// Resolver is the DNS server the guest is given.
 	Resolver netip.Addr `json:"resolver"`
 	// SSHKeys are root's authorized public keys, one key per entry.
 	SSHKeys []string `json:"ssh_keys"`
+}
+
+// ServerSpec is the body of POST /v1/servers. A request naming a server its namespace already holds with the same
+// spec answers with that server, finishing its creation when it was cut off and starting it when it does not run.
+type ServerSpec struct {
+	ServerOrder
+	// Description is the hardware as a buyer orders it, a JSON document that follows server.schema.json.
+	Description json.RawMessage `json:"description"`
 }
 
 // ServerState says how far a server's creation or removal has come. A client accepts a state it does not know.
@@ -94,7 +106,8 @@ const (
 type Server struct {
 	// ID is the server's provider ID, such as srv-7f3a.
 	ID string `json:"id"`
-	ServerSpec
+	ServerOrder
+	Hardware
 	// Gateway is the namespace's gateway on the server's range, with the range's prefix length.
 	Gateway netip.Prefix `json:"gateway"`
 	State   ServerState  `json:"state"`

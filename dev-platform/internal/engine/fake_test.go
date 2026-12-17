@@ -724,7 +724,6 @@ func newWorld(t *testing.T) *world {
 		Firmware:  []Firmware{{Code: filepath.Join(w.dir, "missing"), Vars: filepath.Join(w.dir, "missing")}, firmware},
 		StopLimit: 300 * time.Millisecond,
 		MemoryMiB: 8192,
-		CPUs:      4,
 	}
 	w.services = ServiceHost{
 		Containers: w.containers,

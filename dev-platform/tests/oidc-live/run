@@ -564,8 +564,8 @@ check "which refuses the token from before" refused_with "verification error" he
 
 say "a server of $a"
 keep_engine
-made_server=$(cli server create --namespace "$a" --name oidc-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
-  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:04 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+made_server=$(cli server create --namespace "$a" --name oidc-live --image "$(realpath -- "$image")" \
+  --description "$module/tests/lib/server.json" --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
 check "it is created" test -n "$made_server"
 check "it answers SSH" wait_ssh "$server_address"
 check "it reads the discovery document by name through its gateway" server_reads

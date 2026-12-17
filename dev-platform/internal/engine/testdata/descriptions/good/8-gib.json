@@ -1,0 +1,14 @@
+{
+  "cpu": "Intel Core i7-6700",
+  "memory_gib": 8,
+  "drives": [
+    {
+      "type": "nvme",
+      "capacity_gib": 512
+    },
+    {
+      "type": "hdd",
+      "capacity_gib": 4000
+    }
+  ]
+}

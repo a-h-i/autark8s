@@ -94,7 +94,7 @@ func TestTheSameCreateWhileItsImageIsCopiedIsRefused(t *testing.T) {
 		t.Fatalf("the same create while copying: %v", err)
 	}
 	other := spec
-	other.CPUs = 4
+	other.Description = described("Intel Core i7-8700", 4, protocol.Drive{Type: protocol.DriveNVMe, CapacityGiB: 20})
 	if _, err := w.client.CreateServer(ctx, other); code(err) != protocol.CodeConflict || !strings.Contains(err.Error(), "made with another request") {
 		t.Fatalf("another create of the name while copying: %v", err)
 	}

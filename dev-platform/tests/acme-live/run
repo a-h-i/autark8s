@@ -676,8 +676,8 @@ check "no challenge's record is left in the zone" test -z "$(lookup TXT "_acme-c
 
 say "a server of $a"
 keep_engine
-made_server=$(cli server create --namespace "$a" --name acme-live --image "$(realpath -- "$image")" --memory-mib 2048 --cpus 2 \
-  --drive type=nvme,capacity_gib=8 --mac 52:54:00:ac:3e:01 --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+made_server=$(cli server create --namespace "$a" --name acme-live --image "$(realpath -- "$image")" \
+  --description "$module/tests/lib/server.json" --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
 check "it is created" test -n "$made_server"
 check "it answers SSH" wait_ssh "$server_address"
 check "it reads the directory through its gateway, by its name" server_reads

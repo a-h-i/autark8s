@@ -137,6 +137,11 @@ var migrations = []string{
 		PRIMARY KEY (namespace, name),
 		FOREIGN KEY (namespace, kind) REFERENCES services (namespace, kind) ON DELETE CASCADE
 	) STRICT;`,
+	// A server recorded before has no CPU model, and one thread for each of its CPUs.
+	`ALTER TABLE servers RENAME COLUMN cpus TO cores;
+	ALTER TABLE servers ADD COLUMN threads_per_core INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE servers ADD COLUMN cpu TEXT NOT NULL DEFAULT '';
+	ALTER TABLE servers ADD COLUMN cpu_shown TEXT NOT NULL DEFAULT '';`,
 }
 
 // unreadable is the last schema version this engine does not read: a record of one is an earlier build's.
@@ -361,12 +366,13 @@ func (t storeTx) removeNamespace(ctx context.Context, name string) error {
 	return err
 }
 
-// serverRecord is a server as the store holds it: what was asked for, with its MAC address and serials made.
+// serverRecord is a server as the store holds it.
 type serverRecord struct {
-	ID    string
-	Host  int
-	Spec  protocol.ServerSpec
-	State protocol.ServerState
+	ID       string
+	Host     int
+	Order    protocol.ServerOrder
+	Hardware protocol.Hardware
+	State    protocol.ServerState
 }
 
 // servers reads every server, or one namespace's when it is named, by ID.
@@ -385,8 +391,8 @@ func (r reader) server(ctx context.Context, id string) (serverRecord, bool, erro
 
 // serversWhere reads the servers a WHERE clause selects, by ID, each with its drives and keys.
 func (r reader) serversWhere(ctx context.Context, where string, args ...any) ([]serverRecord, error) {
-	rows, err := r.q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), host, image, memory_mib, cpus, mac, address, resolver, state
-		FROM servers `+where+` ORDER BY id`, args...)
+	rows, err := r.q.QueryContext(ctx, `SELECT id, namespace, coalesce(name, ''), host, image, cpu, cpu_shown, cores, threads_per_core,
+		memory_mib, mac, address, resolver, state FROM servers `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -394,13 +400,13 @@ func (r reader) serversWhere(ctx context.Context, where string, args ...any) ([]
 	for rows.Next() {
 		var s serverRecord
 		var address, resolver string
-		if err := rows.Scan(&s.ID, &s.Spec.Namespace, &s.Spec.Name, &s.Host, &s.Spec.Image, &s.Spec.MemoryMiB, &s.Spec.CPUs,
-			&s.Spec.MAC, &address, &resolver, &s.State); err != nil {
+		if err := rows.Scan(&s.ID, &s.Order.Namespace, &s.Order.Name, &s.Host, &s.Order.Image, &s.Hardware.CPU, &s.Hardware.CPUShown, &s.Hardware.Cores,
+			&s.Hardware.ThreadsPerCore, &s.Hardware.MemoryMiB, &s.Hardware.MAC, &address, &resolver, &s.State); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		if s.Spec.Address, err = netip.ParseAddr(address); err == nil {
-			s.Spec.Resolver, err = netip.ParseAddr(resolver)
+		if s.Order.Address, err = netip.ParseAddr(address); err == nil {
+			s.Order.Resolver, err = netip.ParseAddr(resolver)
 		}
 		if err != nil {
 			_ = rows.Close()
@@ -431,7 +437,7 @@ func (r reader) serverLists(ctx context.Context, s *serverRecord) error {
 			_ = rows.Close()
 			return err
 		}
-		s.Spec.Drives = append(s.Spec.Drives, d)
+		s.Hardware.Drives = append(s.Hardware.Drives, d)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
@@ -446,28 +452,28 @@ func (r reader) serverLists(ctx context.Context, s *serverRecord) error {
 		if err := rows.Scan(&key); err != nil {
 			return err
 		}
-		s.Spec.SSHKeys = append(s.Spec.SSHKeys, key)
+		s.Order.SSHKeys = append(s.Order.SSHKeys, key)
 	}
 	return rows.Err()
 }
 
 func (t storeTx) insertServer(ctx context.Context, s serverRecord) error {
 	var name sql.NullString
-	if s.Spec.Name != "" {
-		name = sql.NullString{String: s.Spec.Name, Valid: true}
+	if s.Order.Name != "" {
+		name = sql.NullString{String: s.Order.Name, Valid: true}
 	}
-	if _, err := t.tx.ExecContext(ctx, `INSERT INTO servers (id, namespace, name, host, image, memory_mib, cpus, mac, address, resolver, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.ID, s.Spec.Namespace, name, s.Host, s.Spec.Image, s.Spec.MemoryMiB, s.Spec.CPUs,
-		s.Spec.MAC, s.Spec.Address.String(), s.Spec.Resolver.String(), string(s.State)); err != nil {
+	if _, err := t.tx.ExecContext(ctx, `INSERT INTO servers (id, namespace, name, host, image, cpu, cpu_shown, cores, threads_per_core, memory_mib, mac,
+		address, resolver, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, s.ID, s.Order.Namespace, name, s.Host, s.Order.Image, s.Hardware.CPU,
+		s.Hardware.CPUShown, s.Hardware.Cores, s.Hardware.ThreadsPerCore, s.Hardware.MemoryMiB, s.Hardware.MAC, s.Order.Address.String(), s.Order.Resolver.String(), string(s.State)); err != nil {
 		return err
 	}
-	for i, d := range s.Spec.Drives {
+	for i, d := range s.Hardware.Drives {
 		if _, err := t.tx.ExecContext(ctx, "INSERT INTO drives (server, position, type, capacity_gib, model, serial) VALUES (?, ?, ?, ?, ?, ?)",
 			s.ID, i, string(d.Type), d.CapacityGiB, d.Model, d.Serial); err != nil {
 			return err
 		}
 	}
-	for i, key := range s.Spec.SSHKeys {
+	for i, key := range s.Order.SSHKeys {
 		if _, err := t.tx.ExecContext(ctx, "INSERT INTO ssh_keys (server, position, key) VALUES (?, ?, ?)", s.ID, i, key); err != nil {
 			return err
 		}

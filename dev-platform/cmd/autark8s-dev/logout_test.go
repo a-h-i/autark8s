@@ -59,12 +59,15 @@ func TestAStartedServerSaysWhenALogoutStopsIt(t *testing.T) {
 	t.Run("a create", func(t *testing.T) {
 		fakeEngine(t, answer(web))
 		fakeLoginctl(t, remote, off)
-		key := filepath.Join(t.TempDir(), "key.pub")
-		if err := os.WriteFile(key, []byte("ssh-ed25519 AAAA me@example\n"), 0o600); err != nil {
-			t.Fatal(err)
+		dir := t.TempDir()
+		key, description := filepath.Join(dir, "key.pub"), filepath.Join(dir, "server.json")
+		for file, content := range map[string]string{key: "ssh-ed25519 AAAA me@example\n", description: "{}"} {
+			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
-		status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img", "--memory-mib", "2048", "--cpus", "2",
-			"--drive", "type=nvme,capacity_gib=20", "--address", "198.51.100.10", "--ssh-key", key)
+		status, _, stderr := cli("server", "create", "--namespace", "dev", "--image", "/i.img",
+			"--description", description, "--address", "198.51.100.10", "--ssh-key", key)
 		if status != 0 || stderr != line {
 			t.Fatalf("exit %d, %q", status, stderr)
 		}

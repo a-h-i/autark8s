@@ -20,7 +20,7 @@ work=$(mktemp -d)
 trap 'chmod -R u+w "$work" && rm -rf "$work"' EXIT
 tree=$work/autark8s-dev
 mkdir "$tree"
-cp -R dev-platform/{go.mod,go.sum,README.md,cmd,internal,protocol,systemd} "$tree/"
+cp -R dev-platform/{go.mod,go.sum,README.md,server.schema.json,cmd,internal,protocol,systemd} "$tree/"
 GOFLAGS=-mod=readonly GOMODCACHE=$work/modules go -C "$tree" mod vendor
 cp "$(go env GOROOT)/LICENSE" "$tree/vendor/LICENSE-GO"
 tar --create --file "$1/autark8s-dev.tar" --directory "$work" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 autark8s-dev

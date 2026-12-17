@@ -269,7 +269,7 @@ func (e *Engine) Attach(ctx context.Context, vswitchID, serverID string) (protoc
 	if exists {
 		err := e.makeAgain(ctx, v, fmt.Sprintf("Remove it with autark8s-dev vswitch rm %s, or attach the server again once the network daemon takes it", v.ID))
 		if err == nil {
-			err = insideFailed(s.Spec.Namespace, e.insides.Attach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host))
+			err = insideFailed(s.Order.Namespace, e.insides.Attach(ctx, s.Order.Namespace, v.Spec.VLAN, s.Host))
 		}
 		if err != nil {
 			if added && madeNothing(err) {
@@ -296,8 +296,8 @@ func (e *Engine) Detach(ctx context.Context, vswitchID, serverID string) (protoc
 		return protocol.ProviderVSwitch{}, err
 	}
 	if exists {
-		if err := e.insides.Detach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host); err != nil {
-			return protocol.ProviderVSwitch{}, insideFailed(s.Spec.Namespace, err)
+		if err := e.insides.Detach(ctx, s.Order.Namespace, v.Spec.VLAN, s.Host); err != nil {
+			return protocol.ProviderVSwitch{}, insideFailed(s.Order.Namespace, err)
 		}
 	}
 	if err := e.store.inTx(ctx, func(tx storeTx) error { return tx.detach(ctx, v.ID, s.ID) }); err != nil {
@@ -316,17 +316,17 @@ func (e *Engine) pair(ctx context.Context, vswitchID, serverID string) (vswitchR
 	if err != nil {
 		return vswitchRecord{}, serverRecord{}, err
 	}
-	if v.Spec.Namespace != s.Spec.Namespace {
+	if v.Spec.Namespace != s.Order.Namespace {
 		return vswitchRecord{}, serverRecord{}, fail(protocol.CodeRefused,
 			"server %s is in namespace %s and vSwitch %s in namespace %s: a server is attached only to a vSwitch of its own namespace",
-			s.ID, s.Spec.Namespace, v.ID, v.Spec.Namespace)
+			s.ID, s.Order.Namespace, v.ID, v.Spec.Namespace)
 	}
 	return v, s, nil
 }
 
 // hasUplink says whether a server's uplink exists now.
 func (e *Engine) hasUplink(ctx context.Context, s serverRecord) (bool, error) {
-	return e.insideLink(ctx, s.Spec.Namespace, protocol.TapName(s.Host))
+	return e.insideLink(ctx, s.Order.Namespace, protocol.TapName(s.Host))
 }
 
 // insideLink says whether a namespace's network is there now, with an interface of a name inside.
@@ -360,8 +360,8 @@ func (e *Engine) reattach(ctx context.Context, s serverRecord) error {
 		if err := e.makeAgain(ctx, v, todo); err != nil {
 			return err
 		}
-		if err := e.insides.Attach(ctx, s.Spec.Namespace, v.Spec.VLAN, s.Host); err != nil {
-			return aboutVSwitch(insideFailed(s.Spec.Namespace, err), v, "did not take server "+s.ID, todo)
+		if err := e.insides.Attach(ctx, s.Order.Namespace, v.Spec.VLAN, s.Host); err != nil {
+			return aboutVSwitch(insideFailed(s.Order.Namespace, err), v, "did not take server "+s.ID, todo)
 		}
 	}
 	return nil

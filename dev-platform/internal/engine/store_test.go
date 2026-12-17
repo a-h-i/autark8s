@@ -30,14 +30,16 @@ func filledStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	server := func(id, namespace, name string, host int, address string, keys ...string) serverRecord {
-		return serverRecord{ID: id, Host: host, State: protocol.ServerCreated, Spec: protocol.ServerSpec{
-			Namespace: namespace, Name: name, Image: "/images/" + id + ".raw", MemoryMiB: 1024 * (host + 1), CPUs: host + 1,
-			MAC: "52:54:00:00:00:0" + id[len(id)-1:], Address: netip.MustParseAddr(address), Resolver: netip.MustParseAddr("1.1.1.1"),
+		return serverRecord{ID: id, Host: host, State: protocol.ServerCreated, Order: protocol.ServerOrder{
+			Namespace: namespace, Name: name, Image: "/images/" + id + ".raw", SSHKeys: keys,
+			Address: netip.MustParseAddr(address), Resolver: netip.MustParseAddr("1.1.1.1"),
+		}, Hardware: protocol.Hardware{
+			CPU: "sold " + id, CPUShown: "shown " + id, Cores: host + 1, ThreadsPerCore: 2, MemoryMiB: 1024 * (host + 1),
+			MAC: "52:54:00:00:00:0" + id[len(id)-1:],
 			Drives: []protocol.Drive{
 				{Type: protocol.DriveNVMe, CapacityGiB: 20, Model: "first", Serial: id + "-0"},
 				{Type: protocol.DriveHDD, CapacityGiB: 100, Model: "second", Serial: id + "-1"},
 			},
-			SSHKeys: keys,
 		}}
 	}
 	vswitch := func(id, namespace, name string, vlan int, gateways ...string) vswitchRecord {
@@ -126,7 +128,7 @@ func TestAServerReadByIDIsItsRowOfEveryServer(t *testing.T) {
 	eachReader(t, filledStore(t), func(t *testing.T, r reader) {
 		ctx := context.Background()
 		every, err := r.servers(ctx, "")
-		if err != nil || len(every) != 3 || len(every[2].Spec.Drives) != 2 || !reflect.DeepEqual(every[2].Spec.SSHKeys, []string{"ssh-ed25519 AAAA b", "ssh-ed25519 AAAA a"}) {
+		if err != nil || len(every) != 3 || len(every[2].Hardware.Drives) != 2 || !reflect.DeepEqual(every[2].Order.SSHKeys, []string{"ssh-ed25519 AAAA b", "ssh-ed25519 AAAA a"}) {
 			t.Fatalf("servers: %+v, %v", every, err)
 		}
 		for _, want := range every {

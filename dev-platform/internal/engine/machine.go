@@ -78,7 +78,7 @@ func (v vms) States(ctx context.Context, ids []string) (map[string]protocol.VMSt
 
 // Start starts a server's VM on its files, with the firmware its variables were made from, on its uplink's tap
 // inside its namespace's network.
-func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap string, in Entry) error {
+func (v vms) Start(ctx context.Context, id string, hardware protocol.Hardware, tap string, in Entry) error {
 	vars, err := os.Stat(v.files.vars(id))
 	if err != nil {
 		return fail(protocol.CodeConflict, "server %s lacks its firmware variables: %v", id, err)
@@ -92,15 +92,12 @@ func (v vms) Start(ctx context.Context, id string, spec protocol.ServerSpec, tap
 	}
 	machine := vm{
 		ID:        id,
-		MemoryMiB: spec.MemoryMiB,
-		CPUs:      spec.CPUs,
+		Hardware:  hardware,
 		Firmware:  firmware,
 		Vars:      v.files.vars(id),
-		Drives:    spec.Drives,
 		DrivePath: func(i int) string { return v.files.drive(id, i) },
 		Seed:      v.files.seed(id),
 		Tap:       tap,
-		MAC:       spec.MAC,
 		Console:   v.files.console(id),
 		QMP:       v.files.qmp(id),
 	}
@@ -464,15 +461,12 @@ func firmwareFor(candidates []Firmware, size int64) (Firmware, error) {
 // vm is what a server's QEMU command line is made from.
 type vm struct {
 	ID        string
-	MemoryMiB int
-	CPUs      int
+	Hardware  protocol.Hardware
 	Firmware  Firmware
 	Vars      string
-	Drives    []protocol.Drive
 	DrivePath func(i int) string
 	Seed      string
 	Tap       string
-	MAC       string
 	Console   string
 	QMP       string
 }
@@ -483,9 +477,15 @@ const sataPorts = 6
 // args is QEMU's command line for a VM. No drive has a boot index: the firmware falls back to the first drive that
 // boots, and keeps the boot order an install leaves in its variables.
 func (v vm) args() []string {
+	h := v.Hardware
+	cpu := "host"
+	if h.CPUShown != "" {
+		cpu += ",model-id=" + option(h.CPUShown)
+	}
 	args := []string{
-		"-name", option(v.ID), "-machine", "q35,accel=kvm", "-cpu", "host",
-		"-smp", fmt.Sprint(v.CPUs), "-m", fmt.Sprintf("%dM", v.MemoryMiB),
+		"-name", option(v.ID), "-machine", "q35,accel=kvm", "-cpu", cpu,
+		"-smp", fmt.Sprintf("%d,sockets=1,cores=%d,threads=%d", h.Cores*h.ThreadsPerCore, h.Cores, h.ThreadsPerCore),
+		"-m", fmt.Sprintf("%dM", h.MemoryMiB),
 		"-display", "none", "-nodefaults", "-no-user-config",
 		"-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + option(v.Firmware.Code),
 		"-drive", "if=pflash,format=raw,unit=1,file=" + option(v.Vars),
@@ -502,7 +502,7 @@ func (v vm) args() []string {
 		}
 		return fmt.Sprintf("sata%d.%d", controller, n)
 	}
-	for i, d := range v.Drives {
+	for i, d := range h.Drives {
 		id := fmt.Sprintf("drive%d", i)
 		args = append(args, "-drive", fmt.Sprintf("file=%s,if=none,id=%s,format=raw,discard=unmap", option(v.DrivePath(i)), id))
 		device := "nvme,drive=" + id
@@ -523,7 +523,7 @@ func (v vm) args() []string {
 		"-drive", "file="+option(v.Seed)+",if=none,id=seed,format=raw,readonly=on,media=cdrom",
 		"-device", "ide-cd,drive=seed,bus="+sata(),
 		"-netdev", "tap,id=uplink,ifname="+option(v.Tap)+",script=no,downscript=no",
-		"-device", "virtio-net-pci,netdev=uplink,mac="+v.MAC,
+		"-device", "virtio-net-pci,netdev=uplink,mac="+h.MAC,
 		"-chardev", "file,id=console,path="+option(v.Console)+",append=on", "-serial", "chardev:console",
 		"-qmp", "unix:"+option(v.QMP)+",server=on,wait=off",
 	)

@@ -26,8 +26,12 @@
 # - after the process that holds its network is killed, the list says its network is down and its services have stopped,
 #   and `namespace up` makes it again with them
 # - two servers in the second namespace, from a real image, answer SSH on their addresses with only a key this run
-#   makes, and each shows the memory, CPUs, drive types, models, serials and MAC asked for; one reaches the other, and
+#   makes, and each shows what its description ordered: the CPU's name, with its cores and threads, on the workstation's
+#   own CPU, the memory and the drives, with the serials and the MAC address the engine made; one reaches the other, and
 #   the internet by name
+# - `autark8s host pull`, built from this repository, reads each one's hardware into a host file: the drives' kinds,
+#   capacities and names, the MAC address, the memory, and CPU pools that hold each CPU of the model ordered; after the
+#   resets and a start the file still matches
 # - a server reaches no TCP or UDP port of the workstation, which serves both on every address it has
 # - a server reaches another from a pod address, which the other sees unchanged, and over IPv6 link-local: what the
 #   bridge switches between servers passes whatever its source; what a server sends to the internet from a pod address
@@ -162,6 +166,7 @@ dns_port=$(sed -n 's/^const DNSPort = \([0-9]*\)$/\1/p' "$module/internal/engine
 git_image=$(sed -n 's/^const GitImage = "\(.*\)"$/\1/p' "$module/internal/engine/git.go")
 git_port=$(sed -n 's/^const GitPort = \([0-9]*\)$/\1/p' "$module/internal/engine/git.go")
 gitkeys=$state/git
+descriptions=$state/descriptions probe=$state/probe
 offline=http://127.0.0.1:9
 offline_dropin=${XDG_RUNTIME_DIR:-}/systemd/user/autark8s-dev-engined.service.d/engine-live-offline.conf
 za=$a.u$UID.autark8s.internal zb=$b.u$UID.autark8s.internal
@@ -341,16 +346,33 @@ restore_engine() {
   systemctl --user stop autark8s-dev-engined.service
 }
 
-# create_server <namespace> <name> <address> <MAC> <memory MiB> <CPUs> <drive...>: creates a server from the image,
-# with root's key this run made, and adds its ID to those the cleanup stops.
+# describe <CPU> <memory GiB> <type:GiB...>: writes a server's description, and prints its path.
+describe() {
+  local cpu=$1 memory=$2 file
+  shift 2
+  mkdir -p "$descriptions" || return 1
+  file=$(mktemp "$descriptions/XXXXXX.json") || return 1
+  jq -n --arg cpu "$cpu" --argjson memory "$memory" \
+    '{cpu: $cpu, memory_gib: $memory, drives: [$ARGS.positional[] | split(":") | {type: .[0], capacity_gib: (.[1] | tonumber)}]}' \
+    --args "$@" >"$file" || return 1
+  echo "$file"
+}
+
+# create_server <namespace> <name> <address> <CPU> <memory GiB> <type:GiB...>: creates a server from the image, with
+# root's key this run made, and adds its ID to those the cleanup stops.
 create_server() {
-  local namespace=$1 name=$2 address=$3 mac=$4 memory=$5 cpus=$6 drive drives=() out
-  shift 6
-  for drive in "$@"; do drives+=(--drive "$drive"); done
-  out=$(cli server create --namespace "$namespace" --name "$name" --image "$image" --memory-mib "$memory" \
-    --cpus "$cpus" "${drives[@]}" --mac "$mac" --address "$address" --ssh-key "$key.pub" --json) || return 1
+  local namespace=$1 name=$2 address=$3 description out
+  shift 3
+  description=$(describe "$@") || return 1
+  out=$(cli server create --namespace "$namespace" --name "$name" --image "$image" --description "$description" \
+    --address "$address" --ssh-key "$key.pub" --json) || return 1
   made_servers+=("$(jq -r .id <<<"$out")")
   jq -c '{id, name, address, state, vm}' <<<"$out"
+}
+
+# mac_of <id>: the MAC address the engine made for a server.
+mac_of() {
+  cli server show "$1" --json | jq -er .mac
 }
 
 # same_server <id> <create_server's arguments...>: whether the same create again answers the server of that ID.
@@ -377,12 +399,11 @@ not_listed_server() {
   cli server ls --json | jq -e --arg id "$1" '[.servers[] | select(.id == $id)] | length == 0'
 }
 
-# start_copy <namespace> <name> <address> <MAC>: sends a server's create on its way, writing its answer to copy.out,
+# start_copy <namespace> <name> <address>: sends a server's create on its way, writing its answer to copy.out,
 # and returns once the engine copies its image: the server's ID is in copied, and the create's PID in copier.
 start_copy() {
   local deadline=$((SECONDS + 60))
-  cli server create --namespace "$1" --name "$2" --image "$image" --memory-mib 1024 --cpus 1 \
-    --drive "type=nvme,capacity_gib=8" --mac "$4" --address "$3" --ssh-key "$key.pub" --json >"$state/copy.out" 2>&1 &
+  cli server create --namespace "$1" --name "$2" --image "$image" --description "$module/tests/lib/server.json" --address "$3" --ssh-key "$key.pub" --json >"$state/copy.out" 2>&1 &
   copier=$!
   until copied=$(server_id "$2" 2>/dev/null) && [[ -e $record/servers/$copied/drive0.raw.part ]]; do
     ((SECONDS < deadline)) && kill -0 "$copier" 2>/dev/null || return 1
@@ -616,29 +637,92 @@ kernel_unheard() {
   findings+=("$1, started again, showed its kernel after $((SECONDS - start)) s, with nothing contacting it")
 }
 
-# shows <address> <hostname> <memory MiB> <CPUs> <MAC> <drive...>: whether a server shows the hostname, memory, CPUs,
-# MAC and drives asked for. A drive is "transport|rotational|model|serial|GiB", as lsblk shows it.
+# shows <address> <id> <hostname> <CPU shown> <cores> <threads a core> <memory GiB> <type:GiB...>: whether a server
+# shows its hostname, what its description ordered, the workstation's CPU vendor, and the MAC address and serials the
+# engine made.
 shows() {
-  local address=$1 hostname=$2 memory=$3 cpus=$4 mac=$5 got kib want
-  shift 5
+  local address=$1 id=$2 hostname=$3 cpu=$4 cores=$5 threads=$6 memory=$7 got kib want drive position=0
+  shift 7
   got=$(on "$address" hostname) || return 1
   echo "hostname: $got"
   [[ $got == "$hostname" ]] || return 1
   kib=$(on "$address" awk "'/^MemTotal:/ { print \$2 }'" /proc/meminfo) || return 1
-  echo "memory: $kib kB, of $memory MiB asked"
-  ((kib <= memory * 1024 && kib >= memory * 1024 * 8 / 10)) || return 1
-  got=$(on "$address" nproc) || return 1
-  echo "CPUs: $got"
-  [[ $got == "$cpus" ]] || return 1
+  echo "memory: $kib kB, of $memory GiB ordered"
+  ((kib <= memory << 20 && kib >= (memory << 20) * 9 / 10)) || return 1
+  got=$(on "$address" LC_ALL=C lscpu) || return 1
+  grep -E '^(Vendor ID|Model name|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)):' <<<"$got"
+  [[ $(lscpu_field 'Model name' <<<"$got") == "$cpu" && $(lscpu_field 'Core(s) per socket' <<<"$got") == "$cores"
+    && $(lscpu_field 'Thread(s) per core' <<<"$got") == "$threads" && $(lscpu_field 'Socket(s)' <<<"$got") == 1
+    && $(lscpu_field 'Vendor ID' <<<"$got") == "$(LC_ALL=C lscpu | lscpu_field 'Vendor ID')" ]] || return 1
   got=$(on "$address" "cat /sys/class/net/*/address") || return 1
   echo "MACs: $got"
-  grep -qx "$mac" <<<"$got" || return 1
-  want=$(printf '%s\n' "$@" | sort)
-  got=$(on "$address" lsblk --json --bytes --nodeps --exclude 7,11 --output TRAN,ROTA,MODEL,SERIAL,SIZE \
-    | jq -r '.blockdevices[] | [.tran, (.rota | tostring), .model, .serial, (.size / 1073741824 | tostring)] | join("|")' | sort)
+  grep -qx "$(mac_of "$id")" <<<"$got" || return 1
+  want=$(for drive in "$@"; do
+    case $drive in
+      nvme:*) echo "nvme|false|${id^^}-$position|${drive#*:}" ;;
+      ssd:*) echo "sata|false|${id^^}-$position|${drive#*:}" ;;
+      hdd:*) echo "sata|true|${id^^}-$position|${drive#*:}" ;;
+    esac
+    position=$((position + 1))
+  done | sort)
+  got=$(on "$address" lsblk --json --bytes --nodeps --exclude 7,11 --output TRAN,ROTA,SERIAL,SIZE \
+    | jq -r '.blockdevices[] | [.tran, (.rota | tostring), .serial, (.size / 1073741824 | tostring)] | join("|")' | sort)
   echo "drives:"
   echo "$got"
   [[ $got == "$want" ]]
+}
+
+# lscpu_field <name>: the value of a field of lscpu's output.
+lscpu_field() {
+  awk -F ':[[:space:]]*' -v name="$1" '$1 == name { print $2 }'
+}
+
+# autark8s_cli <command...>: runs autark8s, built from this repository, in the run's project, with an ssh that uses only this run's key.
+autark8s_cli() {
+  PATH=$probe/bin:$PATH "$probe/autark8s" --project "$probe" "$@"
+}
+
+# make_probe: builds autark8s, and makes a project of no host and the ssh its probe runs.
+make_probe() {
+  rm -rf "$probe"
+  mkdir -p "$probe/bin" "$probe/topology/hosts" || return 1
+  (cd "$root/cli" && CGO_ENABLED=0 go build -o "$probe/" ./autark8s) || return 1
+  : >"$probe/autark8s.yaml"
+  printf '#!/bin/sh\nexec %s -F /dev/null -i %q -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null -o LogLevel=ERROR "$@"\n' \
+    "$(command -v ssh)" "$key" "$state/known_hosts" >"$probe/bin/ssh"
+  chmod 0755 "$probe/bin/ssh"
+}
+
+# probed <address> <id> <name> <CPUs> <memory GiB> <type:GiB...>: whether `host pull` reads a server's hardware into a
+# host file as its description ordered it, and finds in it each CPU of the file's pools and no other.
+probed() {
+  local address=$1 id=$2 name=$3 cpus=$4 memory=$5 file=$probe/topology/hosts/$3.yaml want got mib drive position=0
+  shift 5
+  printf 'name: %s\naddress: %s\ncpus:\n  exclusive: []\n  shared: [%s]\nhardware:\n  memory_mib: 1\n' \
+    "$name" "$address" "$(seq -s ', ' 0 $((cpus - 1)))" >"$file"
+  autark8s_cli host pull "$name" || return 1
+  echo "--- the host file"
+  cat "$file"
+  mib=$(awk '$1 == "memory_mib:" { print $2 }' "$file")
+  ((mib <= memory * 1024 && mib >= memory * 1024 * 9 / 10)) || return 1
+  grep -qF "mac: \"$(mac_of "$id")\"" "$file" || return 1
+  want=$(for drive in "$@"; do
+    case $drive in
+      nvme:*) echo "nvme-QEMU_NVMe_Ctrl_${id^^}-$position ${drive#*:} nvme" ;;
+      *) echo "ata-QEMU_HARDDISK_${id^^}-$position ${drive#*:} ${drive%%:*}" ;;
+    esac
+    position=$((position + 1))
+  done | sort)
+  got=$(awk '$2 == "id:" { id = $3 } $1 == "capacity_gib:" { size = $2 } $1 == "type:" { print id, size, $2 }' "$file" | sort)
+  [[ $got == "$want" ]]
+}
+
+# still_probed <name>: whether `host pull` finds a host file's hardware as it wrote it.
+still_probed() {
+  local out
+  out=$(autark8s_cli host pull "$1") || return 1
+  echo "$out"
+  [[ $out == *"matches the server"* ]]
 }
 
 # efi_var: the path of the firmware variable the run writes in a guest, with the attributes non-volatile, boot service
@@ -1125,7 +1209,7 @@ cleanup() {
     fi
   done
   rm -f "$key" "$key.pub" "$state/known_hosts" "$state/$a.tsig" "$state/$b.tsig"
-  rm -rf "$gitkeys"
+  rm -rf "$gitkeys" "$descriptions" "$probe"
   if $engine_started; then undo "restoring the engine" restore_engine; fi
   sudo_fresh_stop
   left=$(left_behind)
@@ -1138,7 +1222,7 @@ cleanup() {
 }
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
-for tool in curl jq sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman pasta nft nsenter nsupdate resolvectl dig git ss; do
+for tool in curl go jq lscpu sudo ip systemctl systemd-run journalctl qemu-system-x86_64 qemu-img ssh ssh-keygen ssh-keyscan sha512sum python3 podman pasta nft nsenter nsupdate resolvectl dig git ss; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -n ${XDG_RUNTIME_DIR:-} ]] || die "XDG_RUNTIME_DIR is not set: run it in your login session"
@@ -1413,31 +1497,27 @@ check "the server's key clones $b's app again" clones server-key "$b" "$gb" app 
 
 say "two servers in $b, from the image"
 s1_address=203.0.113.10 s2_address=203.0.113.11 s3_address=198.51.100.10
-s1_mac=02:a8:00:00:01:01 s2_mac=02:a8:00:00:01:02 s3_mac=02:a8:00:00:01:03
-# Debian 13's QEMU (10.0) cannot set an NVMe drive's model.
-nvme_model='ENGINE LIVE NVME' nvme_option=',model=ENGINE LIVE NVME'
-if [[ $(qemu-system-x86_64 -device nvme,help) != *$'\n  model='* ]]; then
-  nvme_model='QEMU NVMe Ctrl' nvme_option=''
-  findings+=("this workstation's QEMU cannot set an NVMe drive's model: the run's NVMe drives have QEMU's own")
-fi
-s1_drives=("type=nvme,capacity_gib=8$nvme_option,serial=ELN0001" "type=ssd,capacity_gib=4,model=ENGINE LIVE SSD,serial=ELS0001")
-s2_drives=("type=ssd,capacity_gib=8,model=ENGINE LIVE SSD,serial=ELS0002" "type=hdd,capacity_gib=16,model=ENGINE LIVE HDD,serial=ELH0002")
-s1_shows=(engine-live-s1 1024 1 "$s1_mac" "nvme|false|$nvme_model|ELN0001|8" "sata|false|ENGINE LIVE SSD|ELS0001|4")
-check "create server engine-live-s1 in $b" create_server "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
-check "create server engine-live-s2 in $b" create_server "$b" engine-live-s2 "$s2_address" "$s2_mac" 1536 2 "${s2_drives[@]}"
+s1_order=("Intel Core i7-6700" 4 nvme:8 ssd:4) s2_order=("Intel Core i5-9600K" 4 ssd:8 hdd:16)
+small=("Intel Core i5-9600K" 4 nvme:8)
+check "build autark8s, for its probe" make_probe
+check "create server engine-live-s1 in $b" create_server "$b" engine-live-s1 "$s1_address" "${s1_order[@]}"
+check "create server engine-live-s2 in $b" create_server "$b" engine-live-s2 "$s2_address" "${s2_order[@]}"
 s1=$(server_id engine-live-s1) s2=$(server_id engine-live-s2)
-check "the same create again answers s1 ($s1)" same_server "$s1" "$b" engine-live-s1 "$s1_address" "$s1_mac" 1024 1 "${s1_drives[@]}"
+s1_mac=$(mac_of "$s1") s2_mac=$(mac_of "$s2")
+s1_shows=("$s1" engine-live-s1 "Intel(R) Core(TM) i7-6700 CPU @ 3.40GHz" 4 2 "${s1_order[@]:1}")
+check "the same create again answers s1 ($s1)" same_server "$s1" "$b" engine-live-s1 "$s1_address" "${s1_order[@]}"
 cli server ls | sed 's/^/      /'
 gate "creating the servers"
 check "s1 answers SSH on $s1_address" wait_ssh "$s1_address"
 check "s2 answers SSH on $s2_address" wait_ssh "$s2_address"
 gate "booting the servers"
 findings+=("uplink names: s1, an NVMe drive and an SSD, $(uplink "$s1_address" "$s1_mac"); s2, an SSD and an HDD, $(uplink "$s2_address" "$s2_mac")")
-check "s1 shows what was asked for" shows "$s1_address" "${s1_shows[@]}"
-check "s1 names its NVMe drive by its model and serial" on "$s1_address" test -e "/dev/disk/by-id/nvme-${nvme_model// /_}_ELN0001"
-check "s2 shows what was asked for" shows "$s2_address" engine-live-s2 1536 2 "$s2_mac" \
-  "sata|false|ENGINE LIVE SSD|ELS0002|8" "sata|true|ENGINE LIVE HDD|ELH0002|16"
-check "s2 names its HDD by its model and serial" on "$s2_address" test -e /dev/disk/by-id/ata-ENGINE_LIVE_HDD_ELH0002
+check "s1 shows what was ordered" shows "$s1_address" "${s1_shows[@]}"
+check "s2 shows what was ordered" shows "$s2_address" "$s2" engine-live-s2 "Intel(R) Core(TM) i5-9600K CPU @ 3.70GHz" 6 1 "${s2_order[@]:1}"
+check "autark8s reads s1's hardware as it was ordered" probed "$s1_address" "$s1" s1 8 "${s1_order[@]:1}"
+sed 's/^/      /' "$state/last.log"
+check "autark8s reads s2's hardware as it was ordered" probed "$s2_address" "$s2" s2 6 "${s2_order[@]:1}"
+sed 's/^/      /' "$state/last.log"
 check "s1's default route is via ${b_gateway%/*}" on "$s1_address" "ip -4 route show default | grep -q 'via ${b_gateway%/*} '"
 check "s1 reaches s2" on "$s1_address" timeout 5 bash -c "'</dev/tcp/$s2_address/22'"
 check "s1's resolver is $b's gateway" test "$(cli server show "$s1" --json | jq -r .resolver)" = "${b_gateway%/*}"
@@ -1570,9 +1650,9 @@ check "s1 still runs" server_is "$s1" running
 check "s1 still answers SSH" on "$s1_address" true
 
 say "a server removed while its image is copied"
-copy_address=203.0.113.14 copy_mac=02:a8:00:00:01:06
+copy_address=203.0.113.14
 check "create server engine-live-copied in $b, and catch its image being copied" \
-  start_copy "$b" engine-live-copied "$copy_address" "$copy_mac"
+  start_copy "$b" engine-live-copied "$copy_address"
 copy_uplink=$(cli server show "$copied" --json | jq -r .uplink)
 check "remove it while its image is copied" cli server rm "$copied"
 check "its create is refused, saying it was removed meanwhile" copy_refused
@@ -1604,6 +1684,7 @@ check "$b's bridge holds $b_gateway again" inside_holds "$b" br0 "$b_gateway"
 check "s1 answers SSH again" wait_ssh "$s1_address"
 check "the file written before the stop is there" on "$s1_address" grep -qx engine-live /root/marker
 check "s1 shows the same hardware" shows "$s1_address" "${s1_shows[@]}"
+check "autark8s finds its hardware as the host file has it" still_probed s1
 gate "stopping and starting s1"
 
 say "what holds $b's network killed while s1 runs"
@@ -1626,9 +1707,9 @@ old_key=$(<"$key_a")
 key_a=$(key_file "$a")
 check "$a has a new key" test "$(<"$key_a")" != "$old_key"
 check "an update signed with $a's new key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
-check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "$s3_mac" 1024 1 \
-  "type=nvme,capacity_gib=8$nvme_option,serial=ELN0003"
+check "create server engine-live-s3 in $a" create_server "$a" engine-live-s3 "$s3_address" "${small[@]}"
 s3=$(server_id engine-live-s3)
+s3_mac=$(mac_of "$s3")
 check "s3 answers SSH on $s3_address" wait_ssh "$s3_address"
 check "s3 resolves web.$za, its own namespace's" server_resolves "$s3_address" "web.$za" 198.51.100.10
 check "s3 is told web.$zb, of $b, does not exist, within 3 seconds" server_unknown "$s3_address" "web.$zb"
@@ -1655,11 +1736,11 @@ cli vswitch ls | sed 's/^/      /'
 gate "creating the vSwitches"
 
 say "servers attached to $vb, and one that is not"
-s4_address=203.0.113.12 s5_address=203.0.113.13 s4_mac=02:a8:00:00:01:04 s5_mac=02:a8:00:00:01:05
-check "create server engine-live-s4 in $b" create_server "$b" engine-live-s4 "$s4_address" "$s4_mac" 1024 1 "type=nvme,capacity_gib=8"
-check "create server engine-live-s5 in $b" create_server "$b" engine-live-s5 "$s5_address" "$s5_mac" 1024 1 "type=nvme,capacity_gib=8" \
-  "type=nvme,capacity_gib=8"
+s4_address=203.0.113.12 s5_address=203.0.113.13
+check "create server engine-live-s4 in $b" create_server "$b" engine-live-s4 "$s4_address" "${small[@]}"
+check "create server engine-live-s5 in $b" create_server "$b" engine-live-s5 "$s5_address" "${small[@]}" nvme:8
 s4=$(server_id engine-live-s4) s5=$(server_id engine-live-s5)
+s4_mac=$(mac_of "$s4") s5_mac=$(mac_of "$s5")
 check "s4 answers SSH on $s4_address" wait_ssh "$s4_address"
 check "s5 answers SSH on $s5_address" wait_ssh "$s5_address"
 gate "booting s4 and s5"
