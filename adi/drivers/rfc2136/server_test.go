@@ -5,6 +5,7 @@
 package rfc2136
 
 import (
+	"encoding/base64"
 	"maps"
 	"net"
 	"slices"
@@ -21,8 +22,12 @@ const (
 	keyName = "driver"
 	// stranger is a key the server knows, with no right on any zone.
 	stranger = "stranger"
-	secret   = "c2VudGluZWwtdHNpZy1zZWNyZXQ="
 )
+
+// secret is the made-up secret of every key of the fake.
+var secret = encoded("sentinel-tsig-secret")
+
+func encoded(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 
 // keys are the names of the keys that may transfer and update every zone, by their algorithm.
 var keys = map[string]string{

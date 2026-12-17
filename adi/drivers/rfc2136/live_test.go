@@ -93,7 +93,7 @@ func refusals(t *testing.T, account *adiv1.Provider, zone string) map[string]sdk
 	address := &adiv1.RecordSet{Name: "adi-refusals." + zone, Type: "A", Ttl: 60, Values: []string{"192.0.2.1"}}
 	alias := &adiv1.RecordSet{Name: address.GetName(), Type: "CNAME", Ttl: 60, Values: []string{"target.example.net"}}
 
-	_, err := list(t, with(map[string]string{"tsig_secret": "YW5vdGhlciBzZWNyZXQ="}), zone)
+	_, err := list(t, with(map[string]string{"tsig_secret": encoded("another secret")}), zone)
 	answered("a key with another secret", err)
 	_, err = list(t, with(map[string]string{"tsig_key_name": "unknown"}), zone)
 	answered("a key it doesn't know", err)
