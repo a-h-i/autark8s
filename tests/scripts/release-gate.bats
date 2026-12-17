@@ -70,10 +70,10 @@ run_of() {
     '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: $st, conclusion: $c}' >>"$RUNS"
 }
 
-# green <branch> <sha>: a green push run of check and of each VM workflow on the commit.
+# green <branch> <sha>: a green push run of each workflow the gate reads, on the commit.
 green() {
   local workflow
-  for workflow in check bsd-userland host-vm install-vm; do
+  for workflow in check macos host-vm install-vm; do
     run_of "$workflow" "$1" "$2" push success
   done
 }
@@ -149,7 +149,7 @@ green() {
 @test "a branch tag with no run of install-vm on the branch is refused, though main's is green" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
-  for workflow in check bsd-userland host-vm; do
+  for workflow in check macos host-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
   run "$repo/scripts/release-gate" v0.0.4
@@ -157,12 +157,12 @@ green() {
   [[ $output == *"no run of install-vm on release/v0.0 at or before $branch_tip; start it on the branch: gh workflow run install-vm.yaml --ref release/v0.0"* ]]
 }
 
-@test "a run of bsd-userland started by hand on the branch counts" {
+@test "a run of macos started by hand on the branch counts" {
   git tag v0.0.4 "$branch_tip"
   for workflow in check host-vm install-vm; do
     run_of "$workflow" release/v0.0 "$branch_tip" push success
   done
-  run_of bsd-userland release/v0.0 "$branch_tip" workflow_dispatch success
+  run_of macos release/v0.0 "$branch_tip" workflow_dispatch success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
   [ "${lines[-1]}" = release/v0.0 ]

@@ -97,13 +97,13 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
 - **Every push run on the tag's commit succeeded,** whatever the workflow.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
-- **For `bsd-userland`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
+- **For `macos`, `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
 
 "Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `bsd-userland`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
+- for `macos`, `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
 
   ```sh
   gh workflow run host-vm.yaml --ref main
@@ -114,7 +114,7 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 A run on `main` never stands in for a release branch's. The release workflow starts the three on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run them on is refused:
 
 ```sh
-gh workflow run bsd-userland.yaml --ref release/vX.Y
+gh workflow run macos.yaml --ref release/vX.Y
 gh workflow run host-vm.yaml --ref release/vX.Y
 gh workflow run install-vm.yaml --ref release/vX.Y
 ```
@@ -149,7 +149,7 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 | `smoke`            | Uses what was built as an adopter would: the tools and the CLI in a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                  |
 | `release`          | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
 | `website`          | Tells the website's repository that a release was published.                                                                                                                                                                    |
-| `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `bsd-userland`, `host-vm` and `install-vm` on it.                                                                  |
+| `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `macos`, `host-vm` and `install-vm` on it.                                                                         |
 | `notes-to-main`    | For a published patch whose gate branch is a `release/vX.Y`: opens a pull request into `main` that adds the patch's notes.                                                                                                      |
 | `reference-update` | For a published release or candidate not below the highest published full release: opens a pull request into `main` that moves `examples/reference` to it with its own `autark8s update`.                                       |
 
@@ -259,7 +259,7 @@ The release workflow's `release-branch` job cuts the branch. Cut it by hand only
   ```sh
   git fetch origin --tags
   git push origin vX.Y.0^{commit}:refs/heads/release/vX.Y
-  gh workflow run bsd-userland.yaml --ref release/vX.Y
+  gh workflow run macos.yaml --ref release/vX.Y
   gh workflow run host-vm.yaml --ref release/vX.Y
   gh workflow run install-vm.yaml --ref release/vX.Y
   ```

@@ -143,17 +143,6 @@
     },
     {
       "customType": "regex",
-      "description": "The mise the BSD-userland image installs, and the checksum of each build",
-      "managerFilePatterns": ["/^images/bsd-userland/Dockerfile$/"],
-      "matchStrings": [
-        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64}) --chmod=755 \\\\\\n\\s+https://github\\.com/jdx/mise/releases/download/(?<currentValue>v[0-9.]+)/mise-v[0-9.]+-linux-(?<depType>x64|arm64)-musl"
-      ],
-      "depNameTemplate": "jdx/mise",
-      "datasourceTemplate": "github-release-attachments",
-      "autoReplaceStringTemplate": "--checksum=sha256:{{{newDigest}}} --chmod=755 \\\n  https://github.com/jdx/mise/releases/download/{{{newValue}}}/mise-{{{newValue}}}-linux-{{{depType}}}-musl"
-    },
-    {
-      "customType": "regex",
       "description": "The kube-apiserver image the Talos validation runs: the clusters' Kubernetes version",
       "managerFilePatterns": ["/^tests/talos/validate\\.sh$/"],
       "matchStrings": [
@@ -234,7 +223,7 @@
       "groupName": "kubernetes"
     },
     {
-      "description": "mise in the workflows and in the BSD-userland image: one pull request",
+      "description": "mise in the workflows: one pull request",
       "matchDepNames": ["jdx/mise"],
       "groupName": "mise"
     },

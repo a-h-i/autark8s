@@ -3,7 +3,6 @@ rules:
   # These workflows run tests on a push to main; they publish nothing a cache could poison.
   cache-poisoning:
     ignore:
-      - bsd-userland.yaml
       - check.yaml
       - go-unit.yaml
       - host-vm.yaml
