@@ -25,27 +25,32 @@ const (
 )
 
 // writerBindings let a writer read the zone and write its records, and neither delete the zone nor change its policy.
-var writerBindings = []struct{ role, condition string }{
+var writerBindings = []writerBinding{
 	{adminRole, "resource.type == 'dns.googleapis.com/ResourceRecordSet' || resource.type == 'dns.googleapis.com/Change'"},
 	{"roles/dns.reader", "resource.type != 'dns.googleapis.com/ResourceRecordSet'"},
 }
+
+type writerBinding struct{ role, condition string }
 
 var serviceAccount = regexp.MustCompile(`^[a-z0-9.-]+@[a-z0-9.-]+\.gserviceaccount\.com$`)
 
 const memberPrefix = "serviceAccount:"
 
-func isOurs(binding *dns.GoogleIamV1Binding) bool {
-	return binding.Condition != nil && binding.Condition.Title == grantMark
+// is tells the driver's own binding: a title alone is also on one that someone edited to give more.
+func (w writerBinding) is(binding *dns.GoogleIamV1Binding) bool {
+	return binding.Role == w.role && binding.Condition != nil && binding.Condition.Title == grantMark && binding.Condition.Expression == w.condition
 }
 
-// ours gives the driver's own binding of a role, or nil.
-func ours(policy *dns.GoogleIamV1Policy, role string) *dns.GoogleIamV1Binding {
-	for _, binding := range policy.Bindings {
-		if binding.Role == role && isOurs(binding) {
-			return binding
-		}
+// in gives the driver's own binding in a policy, or nil.
+func (w writerBinding) in(policy *dns.GoogleIamV1Policy) *dns.GoogleIamV1Binding {
+	if at := slices.IndexFunc(policy.Bindings, w.is); at >= 0 {
+		return policy.Bindings[at]
 	}
 	return nil
+}
+
+func isOurs(binding *dns.GoogleIamV1Binding) bool {
+	return slices.ContainsFunc(writerBindings, func(w writerBinding) bool { return w.is(binding) })
 }
 
 func (p *provider) policy(ctx context.Context, name, resource string) (*dns.GoogleIamV1Policy, error) {
@@ -63,14 +68,14 @@ func (p *provider) changePolicy(ctx context.Context, name string, change func(*d
 		return err
 	}
 	resource := p.resource(zone)
-	for {
+	for pause := firstPause; ; pause = min(2*pause, longestPause) {
 		policy, err := p.policy(ctx, name, resource)
 		if err != nil || !change(policy) {
 			return err
 		}
 		policy.Version = conditions
 		_, err = p.dns.ManagedZones.SetIamPolicy(resource, &dns.GoogleIamV1SetIamPolicyRequest{Policy: policy}).Context(ctx).Do()
-		if !hasStatus(err, http.StatusConflict, http.StatusPreconditionFailed, http.StatusInternalServerError) || !fits(ctx, firstPause) || sleep(ctx, firstPause) != nil {
+		if !hasStatus(err, http.StatusConflict, http.StatusPreconditionFailed, http.StatusInternalServerError) || !fits(ctx, pause) || sleep(ctx, pause) != nil {
 			return failed(err, "changing who may write the zone %s", name)
 		}
 	}
@@ -90,7 +95,7 @@ func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
 		return nil, err
 	}
 	var principals []string
-	admins := ours(policy, adminRole)
+	admins := writerBindings[0].in(policy)
 	if admins == nil {
 		return nil, nil
 	}
@@ -104,7 +109,7 @@ func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
 
 func holdsAll(policy *dns.GoogleIamV1Policy, member string) bool {
 	for _, writer := range writerBindings {
-		if binding := ours(policy, writer.role); binding == nil || !slices.Contains(binding.Members, member) {
+		if binding := writer.in(policy); binding == nil || !slices.Contains(binding.Members, member) {
 			return false
 		}
 	}
@@ -123,7 +128,7 @@ func (p *provider) Grant(ctx context.Context, name, principal string) error {
 			return false
 		}
 		for _, writer := range writerBindings {
-			binding := ours(policy, writer.role)
+			binding := writer.in(policy)
 			if binding == nil {
 				binding = &dns.GoogleIamV1Binding{Role: writer.role, Condition: &dns.Expr{Title: grantMark, Expression: writer.condition}}
 				policy.Bindings = append(policy.Bindings, binding)

@@ -59,16 +59,17 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
 ## The Google Cloud DNS driver
 
-| Key                | In          | What                                                                                                                                                                                         |
-| ------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `project_id`       | settings    | The project that holds the zones                                                                                                                                                             |
-| `credentials_json` | credentials | A service account's key, or an external account's configuration (workload identity federation), which names the file of its own token. Its `type` is `service_account` or `external_account` |
+| Key                | In          | What                                                                                                                                                                                                                                        |
+| ------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project_id`       | settings    | The project that holds the zones                                                                                                                                                                                                            |
+| `credentials_json` | credentials | A service account's key, or an external account's configuration (workload identity federation), which names the file of its own token: the driver takes no other `credential_source`. Its `type` is `service_account` or `external_account` |
 
 - **It declares** `zones`, `writer-grants` and `atomic-batch`: a batch is one change of Cloud DNS.
 - **Its account needs** `roles/dns.admin` on the project.
-- **It finds a zone by its DNS name** among the project's public zones, and refuses two with the same one. The zone it makes for a name always has the same resource name, such as `autark8s-ci-infra-example-com-1a2b3c4d`, so two calls at once can't make two.
-- **A writer grant** is for a service account's email, and is two bindings in the zone's own IAM policy: `roles/dns.admin`, with a condition that leaves it only the records, and `roles/dns.reader`. The writer can neither delete the zone nor change its policy. The driver knows its own bindings by their condition's title, `autark8s-dns-google: writer grant`, and lists and revokes no other. Where the account already holds `roles/dns.admin` on the zone with no condition, the grant succeeds and adds nothing.
+- **It finds a zone by its DNS name** among the project's public zones, and refuses two with the same one. The zone it makes for a name always has the same resource name, such as `autark8s-ci-infra-example-com-1a2b3c4d`, so two calls at once can't make two. When Google's answer to the making of a zone is lost, the driver finds the zone on its next try and says it did not make it.
+- **A writer grant** is for a service account's email, and is two bindings in the zone's own IAM policy: `roles/dns.admin`, with a condition that leaves it only the records, and `roles/dns.reader`. The writer can neither delete the zone nor change its policy. The driver knows its own bindings by their role, their condition and its title, `autark8s-dns-google: writer grant`, and lists and revokes no other. Where the account already holds `roles/dns.admin` on the zone with no condition, the grant succeeds and adds nothing.
 - **A writer finds only the zones the driver made,** by their resource name: the right to list zones exists only on the project. For another zone, give it `roles/dns.reader` on the project too, with which it reads every zone there.
+- **It writes every record type of Cloud DNS** but DNSKEY, which is only for a zone that moves between providers, and SPF, which TXT replaces. It lists a value in one spelling, whichever one Cloud DNS holds: host names and digests in lower case, and a service's parameters in the order of their keys.
 - **A set with a routing policy** is listed with no values, and no change touches it.
 - **Cloud DNS takes [1,200 requests a minute](https://cloud.google.com/dns/docs/error-messages) from one account in a project,** and refuses bursts. The driver tries again, with growing waits, when the operation's time limit allows it, and fails with unavailable otherwise. A batch takes a request for each of its sets and two more.
 
@@ -85,13 +86,13 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
   Set `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADI_AZURE_RESOURCE_GROUP`, and either `AZURE_FEDERATED_TOKEN_FILE` or `AZURE_CLIENT_SECRET`. The [adi-live-azure](../.github/workflows/adi-live-azure.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject is `repo:a-h-i@26918344/autark8s@1476631536:environment:adi-live`: the owner and the repository with their ids, which `gh api repos/a-h-i/autark8s/actions/oidc/customization/sub` prints.
 
-- **Google's live test** does the same on a zone at Cloud DNS. It also acts as a service account that has only a writer grant, where the account may create its tokens, and skips that part otherwise. It runs only with `ADI_GOOGLE_LIVE=1`:
+- **Google's live test** does the same on a zone at Cloud DNS. It also acts as a service account that has only a writer grant, where the account may create its tokens, and otherwise skips that part with a warning on the workflow's run. It runs only with `ADI_GOOGLE_LIVE=1`:
 
   ```sh
   cd adi/drivers/google
   ADI_GOOGLE_LIVE=1 go test -count=1 -timeout 40m -run '^TestLive$' -v .
   ```
 
-  Set `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`), `ADI_GOOGLE_TOKEN_FILE` (an OIDC token that provider trusts) and `ADI_GOOGLE_WRITER` (a service account's email). The [adi-live-google](../.github/workflows/adi-live-google.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject ends in `environment:adi-live-gcp`.
+  Set `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`), `ADI_GOOGLE_TOKEN_FILE` (an OIDC token that provider trusts) and `ADI_GOOGLE_WRITER` (a service account's email). The [adi-live-google](../.github/workflows/adi-live-google.yaml) workflow runs it when the schema, the SDK or this driver changes, with GitHub's OIDC token, whose subject ends in `environment:adi-live-gcp`. The sandbox's provider takes only tokens of this repository.
 
 - **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`.

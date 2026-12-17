@@ -29,13 +29,19 @@ func login(config string, client *http.Client) (*auth.Credentials, error) {
 		return nil, sdk.Errorf(sdk.InvalidArgument, "the credential credentials_json is missing")
 	}
 	var file struct {
-		Type googlecredentials.CredType `json:"type"`
+		Type   googlecredentials.CredType `json:"type"`
+		Source map[string]any             `json:"credential_source"`
 	}
 	if json.Unmarshal([]byte(config), &file) != nil {
 		return nil, sdk.Errorf(sdk.InvalidArgument, "the credential credentials_json is not a JSON object")
 	}
 	if file.Type != googlecredentials.ServiceAccount && file.Type != googlecredentials.ExternalAccount {
 		return nil, sdk.Errorf(sdk.InvalidArgument, "the type in the credential credentials_json must be service_account or external_account")
+	}
+	for source := range file.Source {
+		if source != "file" && source != "format" {
+			return nil, sdk.Errorf(sdk.InvalidArgument, "the credential_source in the credential credentials_json must be a file")
+		}
 	}
 	given, err := googlecredentials.NewCredentialsFromJSON(file.Type, []byte(config), &googlecredentials.DetectOptions{
 		Scopes: []string{dns.CloudPlatformScope}, Client: client,

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"strings"
 
@@ -96,7 +97,10 @@ func (p *provider) EnsureZone(ctx context.Context, name string) (*adiv1.Zone, bo
 		Name: resourceName(name), DnsName: name + ".", Description: "Made by autark8s-dns-google", Visibility: "public",
 	}).Context(ctx).Do()
 	if hasStatus(err, http.StatusConflict) {
-		found, err = p.Zone(ctx, name)
+		taken := failed(err, "making the zone %s", name)
+		if found, err = p.Zone(ctx, name); is(err, sdk.NotFound) {
+			err = taken
+		}
 		return found, false, err
 	}
 	if err != nil {
@@ -109,13 +113,14 @@ func (p *provider) EnsureZone(ctx context.Context, name string) (*adiv1.Zone, bo
 // right to delete it loses no record.
 func (p *provider) DeleteZone(ctx context.Context, name string) error {
 	zone, err := p.findZone(ctx, name)
+	var refused *dns.Change
 	for err == nil {
 		err = p.dns.ManagedZones.Delete(p.ProjectID, zone.Name).Context(ctx).Do()
 		if !hasReason(err, "containerNotEmpty") {
 			err = failed(err, "deleting the zone %s", name)
 			break
 		}
-		err = p.empty(ctx, name, zone)
+		refused, err = p.empty(ctx, name, zone, refused)
 	}
 	if is(err, sdk.NotFound) {
 		return nil
@@ -131,8 +136,9 @@ const (
 
 var errFull = errors.New("the change is full")
 
-// empty deletes what a change can hold of a zone's sets, but for its own SOA and NS sets.
-func (p *provider) empty(ctx context.Context, name string, zone *dns.ManagedZone) error {
+// empty deletes what a change can hold of a zone's sets, but for its own SOA and NS sets. It gives the change back when
+// the zone no longer was as it was read, and fails when that is the change which was refused before.
+func (p *provider) empty(ctx context.Context, name string, zone *dns.ManagedZone, refused *dns.Change) (*dns.Change, error) {
 	change, size := &dns.Change{}, 0
 	err := p.dns.ResourceRecordSets.List(p.ProjectID, zone.Name).Pages(ctx, func(page *dns.ResourceRecordSetsListResponse) error {
 		for _, set := range page.Rrsets {
@@ -153,16 +159,19 @@ func (p *provider) empty(ctx context.Context, name string, zone *dns.ManagedZone
 		return nil
 	})
 	if err != nil && !errors.Is(err, errFull) {
-		return failed(err, "listing the records of %s", name)
+		return nil, failed(err, "listing the records of %s", name)
 	}
 	if len(change.Deletions) == 0 {
-		return nil
+		return nil, sdk.Errorf(sdk.Unavailable, "deleting the zone %s: Cloud DNS says it holds records, and lists none; try again", name)
 	}
 	_, err = p.dns.Changes.Create(p.ProjectID, zone.Name, change).Context(ctx).Do()
 	if changedMeanwhile(err) {
-		return nil
+		if reflect.DeepEqual(change, refused) {
+			return nil, refusedTwice(err, "emptying the zone %s", name)
+		}
+		return change, nil
 	}
-	return failed(err, "emptying the zone %s", name)
+	return nil, failed(err, "emptying the zone %s", name)
 }
 
 func describe(name string, zone *dns.ManagedZone) *adiv1.Zone {

@@ -326,6 +326,9 @@ func (c *cloud) change(zone *managedZone, body []byte) (any, *answer) {
 		delete(after, keyOf(set))
 	}
 	for _, set := range wanted.Additions {
+		if set.Type == "TXT" && slices.ContainsFunc(set.Rrdatas, hasLongString) {
+			return nil, &answer{http.StatusBadRequest, "invalid", fmt.Sprintf("Invalid value for 'entity.change.additions[%s][%s].rrdata[0]'", set.Name, set.Type)}
+		}
 		if after[keyOf(set)] != nil {
 			return nil, &answer{http.StatusConflict, "alreadyExists", fmt.Sprintf("The resource 'entity.change.additions[%[1]s][%[2]s]' named '%[1]s (%[2]s)' already exists", set.Name, set.Type)}
 		}
@@ -339,6 +342,11 @@ func (c *cloud) change(zone *managedZone, body []byte) (any, *answer) {
 	zone.sets = after
 	c.changes++
 	return &dns.Change{Id: strconv.Itoa(c.changes), Status: "pending", Additions: wanted.Additions, Deletions: wanted.Deletions}, nil
+}
+
+// hasLongString says whether a TXT record's data has a string over 255 bytes, which no TXT record can hold.
+func hasLongString(data string) bool {
+	return slices.ContainsFunc(fieldsOf(data), func(part string) bool { return len(textOf(part)) > 255 })
 }
 
 func (c *cloud) iam(zone *managedZone, action string, body []byte) (any, *answer) {

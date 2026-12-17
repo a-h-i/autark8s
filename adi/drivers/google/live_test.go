@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -38,6 +39,10 @@ import (
 type sandbox struct {
 	admin, writer *adiv1.Provider
 	principal     string
+	// propagation is how long a policy may take until it works.
+	propagation time.Duration
+	// warnings takes what a run should tell beside its result, as commands of a GitHub workflow.
+	warnings io.Writer
 }
 
 // TestLive runs the conformance test on a throwaway zone at Google, logs what each operation takes, compares Google's
@@ -55,7 +60,7 @@ func fakeSandbox(t *testing.T) sandbox {
 	if err := os.WriteFile(file, []byte("token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return sandbox{admin: federated(t, file, ""), writer: federated(t, file, principal), principal: principal}
+	return sandbox{admin: federated(t, file, ""), writer: federated(t, file, principal), principal: principal, warnings: io.Discard}
 }
 
 // TestLiveOnTheFake keeps the live test itself working, and its clean-up with it.
@@ -64,9 +69,17 @@ func TestLiveOnTheFake(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := newCloud()
 			c.mayImpersonate = may
-			t.Run("live", func(t *testing.T) { live(t, c, fakeSandbox(t)) })
+			var warnings strings.Builder
+			t.Run("live", func(t *testing.T) {
+				s := fakeSandbox(t)
+				s.warnings = &warnings
+				live(t, c, s)
+			})
 			if len(c.zones) != 0 {
 				t.Errorf("%d zones are left", len(c.zones))
+			}
+			if got := strings.HasPrefix(warnings.String(), "\n::warning title=adi-live-google::"); got == may {
+				t.Errorf("the warnings are %q", warnings.String())
 			}
 		})
 	}
@@ -125,7 +138,7 @@ func environment(t *testing.T) sandbox {
 		return &adiv1.Provider{Settings: settings, Credentials: map[string]string{"credentials_json": string(text)}}
 	}
 	writer := variable("ADI_GOOGLE_WRITER")
-	return sandbox{admin: account(""), writer: account(writer), principal: writer}
+	return sandbox{admin: account(""), writer: account(writer), principal: writer, propagation: 10 * time.Minute, warnings: os.Stdout}
 }
 
 func live(t *testing.T, transport http.RoundTripper, s sandbox) {
@@ -147,13 +160,14 @@ func live(t *testing.T, transport http.RoundTripper, s sandbox) {
 	}
 
 	t.Run("errors", func(t *testing.T) { compareErrors(t, p, zone, s.principal) })
-	t.Run("text keeps its bytes", func(t *testing.T) { textBytes(t, conn, s.admin, zone) })
+	t.Run("every type keeps its values", func(t *testing.T) { everyType(t, p, conn, s.admin, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: conn, Provider: s.admin, Zone: zone, NewZone: "new." + zone, Principal: s.principal})
 	})
 	// Before the grant from someone else, which lets the writer do more and can work for a while after it is gone.
 	t.Run("as the writer", func(t *testing.T) {
 		if refusal != nil {
+			_, _ = fmt.Fprintf(s.warnings, "\n::warning title=adi-live-google::what a writer may do is not tested: %s can't be acted as\n", s.principal)
 			t.Skipf("the right to act as %s is missing: %v", s.principal, refusal)
 		}
 		asWriter(t, conn, s, zone)
@@ -342,6 +356,9 @@ func probe(t *testing.T, p *provider, zone, principal string) map[string]answere
 	stale.Version = conditions
 	stale.Bindings = append(stale.Bindings, reader)
 	write := func() error {
+		// A refusal that passed for one that ends would go again until then.
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		_, err := p.dns.ManagedZones.SetIamPolicy(p.resource(&dns.ManagedZone{Name: resource}), &dns.GoogleIamV1SetIamPolicyRequest{Policy: stale}).Context(ctx).Do()
 		return err
 	}
@@ -379,25 +396,103 @@ func bind(t *testing.T, p *provider, zone string, added *dns.GoogleIamV1Binding)
 	})
 }
 
-func textBytes(t *testing.T, conn grpc.ClientConnInterface, account *adiv1.Provider, zone string) {
+const (
+	digest1   = "C8761BA5DEFC26AC7B78E076D7C47FA9F86B9FBA"
+	digest256 = "D4B7D520E7BB5F0F67674A0CCEB1E3E0614B93C4F9E99B8383F6A1E4469DA50A"
+)
+
+// samples are values of each type the driver writes, with another spelling of the same record where there is one.
+var samples = map[string][][]string{
+	"A":     {{"192.0.2.1"}},
+	"AAAA":  {{"2001:DB8:0::0001", "2001:db8::1"}},
+	"ALIAS": {{"Target.Example.NET", "target.example.net."}},
+	"CAA":   {{`0 issue "ca.example.com"`}, {`128 iodef "mailto:ca@example.com"`}},
+	"CNAME": {{"Target.Example.NET", "target.example.net."}},
+	"DS":    {{"31523 8 1 " + digest1, "31523 8 1 " + strings.ToLower(digest1)}, {"31523 13 2 " + strings.ToLower(digest256), "31523 13 2 " + digest256}},
+	"HTTPS": {
+		{"1 . alpn=h2,h3", `1 . alpn="h2,h3"`},
+		{"2 svc.example.net alpn=h3 port=8443 ipv4hint=192.0.2.1,192.0.2.2 ipv6hint=2001:DB8::1", `2 Svc.example.net. port=8443 ipv6hint="2001:db8::1" alpn=h3 ipv4hint=192.0.2.1,192.0.2.2`},
+		{"1 . mandatory=alpn alpn=h2 no-default-alpn"},
+		{"0 svc.example.net"},
+	},
+	"IPSECKEY": {
+		{"10 1 2 192.0.2.1 AQNRU3mG7TVTO2BkR47usntb102uFJtugbo6BSGvgqt4AQ=="},
+		{"10 3 2 GW.example.net AQNRU3mG7TVTO2BkR47usntb102uFJtugbo6BSGvgqt4AQ==", "10 3 2 gw.example.net. AQNRU3mG7TVTO2BkR47usntb 102uFJtugbo6BSGvgqt4AQ=="},
+		{"10 0 2 . AQNRU3mG7TVTO2BkR47usntb102uFJtugbo6BSGvgqt4AQ=="},
+	},
+	"MX": {{"10 Mail.example.net", "10 mail.example.net."}, {"0 ."}},
+	"NAPTR": {
+		{`100 10 "S" "SIP+D2U" "" _sip._udp.example.net`, `100 10 S SIP+D2U "" _SIP._udp.example.net.`},
+		{`100 10 "u" "E2U+sip" "!^(.*)$!sip:\\1@example.com!" .`},
+	},
+	"NS":    {{"NS1.example.net", "ns1.example.net."}},
+	"PTR":   {{"Host.example.net", "host.example.net."}},
+	"SRV":   {{"1 2 443 Host.example.net", "1 2 443 host.example.net."}, {"0 0 0 ."}},
+	"SSHFP": {{"1 1 " + digest1, "1 1 " + strings.ToLower(digest1)}, {"4 2 " + strings.ToLower(digest256), "4 2 " + digest256}},
+	"SVCB":  {{"1 svc.example.net alpn=dot port=853", `1 svc.example.net. port="853" alpn="dot"`}, {"0 svc.example.net"}},
+	"TLSA":  {{"3 1 1 " + digest256, "3 1 1 " + strings.ToLower(digest256)}},
+	"TXT":   {{"x" + strings.Repeat("é", 300)}, {"tab\tand\nline"}, {`a"b\c;d  e`}},
+}
+
+// everyType makes a set of each type, lists it and makes it again, in each spelling: the last must find nothing to do.
+func everyType(t *testing.T, p *provider, conn grpc.ClientConnInterface, account *adiv1.Provider, zone string) {
 	d := adiv1.NewDriverClient(conn)
-	for _, text := range []string{"x" + strings.Repeat("é", 300), "tab\tand\nline"} {
-		set := &adiv1.RecordSet{Name: "adi-live-text." + zone, Type: "TXT", Ttl: 60, Values: []string{text}}
-		for _, step := range []struct {
-			change *adiv1.Change
-			want   int
-		}{{create(set), 1}, {remove(set), 0}} {
-			if _, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account, Zone: zone, Changes: []*adiv1.Change{step.change}}); err != nil {
-				t.Fatal(err)
-			}
-			listed, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account, Zone: zone})
-			if err != nil {
-				t.Fatal(err)
-			}
-			held := slices.ContainsFunc(listed.GetRecords(), func(got *adiv1.RecordSet) bool { return proto.Equal(got, set) })
-			if held != (step.want == 1) {
-				t.Errorf("%.20q: the zone holds %v", text, listed.GetRecords())
-			}
+	apply := func(changes ...*adiv1.Change) error {
+		_, err := d.RecordsApply(t.Context(), &adiv1.RecordsApplyRequest{Provider: account, Zone: zone, Changes: changes})
+		return err
+	}
+	for _, kind := range types {
+		if len(samples[kind]) == 0 {
+			t.Errorf("no sample of the type %s", kind)
+		}
+		for i, spellings := range samples[kind] {
+			t.Run(fmt.Sprintf("%s %d", kind, i+1), func(t *testing.T) {
+				name := fmt.Sprintf("adi-live-%s-%d.%s", strings.ToLower(kind), i+1, zone)
+				if kind == "ALIAS" {
+					name = zone
+				}
+				set := func(value string) *adiv1.RecordSet {
+					return &adiv1.RecordSet{Name: name, Type: kind, Ttl: 60, Values: []string{value}}
+				}
+				if kind == "DS" {
+					// A DS set stands beside the delegation it is for.
+					delegation := &adiv1.RecordSet{Name: name, Type: "NS", Ttl: 60, Values: []string{"ns.example.net"}}
+					if err := apply(create(delegation)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := apply(create(set(spellings[0]))); err != nil {
+					t.Fatalf("making %q: %v", spellings[0], err)
+				}
+				made, err := p.recordSet(t.Context(), resourceName(zone), set(spellings[0]))
+				if err != nil || made == nil {
+					t.Fatalf("reading it: %v, %v", made, err)
+				}
+				t.Logf("%.90q is at Cloud DNS as %.90q", spellings[0], made.Rrdatas)
+				listed, err := d.RecordsList(t.Context(), &adiv1.RecordsListRequest{Provider: account, Zone: zone})
+				if err != nil {
+					t.Fatal(err)
+				}
+				at := slices.IndexFunc(listed.GetRecords(), func(got *adiv1.RecordSet) bool { return got.GetName() == name && got.GetType() == kind })
+				if at < 0 {
+					t.Fatal("it is not listed")
+				}
+				found := listed.GetRecords()[at]
+				for _, spelt := range append(slices.Clone(spellings), found.GetValues()...) {
+					if err := apply(create(set(spelt))); err != nil {
+						t.Errorf("making it again as %q: %v", spelt, err)
+					}
+				}
+				if len(found.GetValues()) != 1 || found.GetValues()[0] != inOneSpelling(create(set(spellings[0]))).GetCreate().GetValues()[0] {
+					// The SDK lower-cases and shortens the values of the common types.
+					if !slices.Contains([]string{"AAAA", "CAA"}, kind) {
+						t.Errorf("it is listed as %q", found.GetValues())
+					}
+				}
+				if err := apply(remove(set(spellings[len(spellings)-1]))); err != nil {
+					t.Errorf("deleting it as %q: %v", spellings[len(spellings)-1], err)
+				}
+			})
 		}
 	}
 }
@@ -428,9 +523,6 @@ func foreignGrant(t *testing.T, p *provider, conn grpc.ClientConnInterface, s sa
 	}
 }
 
-// propagation is how long Google may take until a policy works.
-const propagation = 10 * time.Minute
-
 // asWriter acts as the service account that has only a writer grant, through the driver.
 func asWriter(t *testing.T, conn grpc.ClientConnInterface, s sandbox, zone string) {
 	d := adiv1.NewDriverClient(conn)
@@ -449,7 +541,7 @@ func asWriter(t *testing.T, conn grpc.ClientConnInterface, s sandbox, zone strin
 	}
 	start := time.Now()
 	err := write(create(set))
-	for is(err, sdk.PermissionDenied) && time.Since(start) < propagation {
+	for is(err, sdk.PermissionDenied) && time.Since(start) < s.propagation {
 		time.Sleep(5 * time.Second)
 		err = write(create(set))
 	}

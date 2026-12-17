@@ -201,6 +201,89 @@ func TestAChangeOfTheTTLDuringTheCallIsNoConflict(t *testing.T) {
 	}
 }
 
+// refuseChanges answers every change, though what the zone lists is what the change expects.
+func refuseChanges(refusal answer) func(*http.Request) *http.Response {
+	return func(request *http.Request) *http.Response {
+		if !isChange(request) {
+			return nil
+		}
+		return refusal.response()
+	}
+}
+
+func TestAChangeRefusedTwiceForNoReasonEnds(t *testing.T) {
+	for _, refusal := range []answer{
+		{http.StatusPreconditionFailed, "conditionNotMet", "Precondition not met"},
+		{http.StatusNotFound, "notFound", "The resource does not exist."},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			c := newCloud(zone)
+			c.zone(zone).put(addressAtGoogle("a", "192.0.2.1"))
+			changes := 0
+			refuse := refuseChanges(refusal)
+			c.refuse = func(request *http.Request) *http.Response {
+				response := refuse(request)
+				if response != nil {
+					changes++
+				}
+				if changes > 10 {
+					return answer{http.StatusForbidden, "forbidden", "Enough."}.response()
+				}
+				return response
+			}
+			wantError(t, apply(t, c, remove(address("a", "192.0.2.1"))), sdk.Unavailable, true, "the zone lists what the change expects")
+			_, err := connect(c).ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: accountOf(t, admin), Zone: zone})
+			wantError(t, err, sdk.Unavailable, true, "emptying the zone example.com")
+			if changes != 4 {
+				t.Errorf("%d changes were sent, want each twice", changes)
+			}
+		})
+	}
+}
+
+func TestAZoneWithRecordsItDoesNotListIsNotDeleted(t *testing.T) {
+	c, deletes := newCloud(zone), 0
+	c.refuse = func(request *http.Request) *http.Response {
+		if request.Method != http.MethodDelete {
+			return nil
+		}
+		if deletes++; deletes > 10 {
+			return answer{http.StatusForbidden, "forbidden", "Enough."}.response()
+		}
+		return answer{http.StatusBadRequest, "containerNotEmpty", "It is not empty."}.response()
+	}
+	_, err := connect(c).ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: accountOf(t, admin), Zone: zone})
+	wantError(t, err, sdk.Unavailable, true, "says it holds records, and lists none")
+	if deletes != 1 {
+		t.Errorf("the zone was asked to go %d times, want once", deletes)
+	}
+}
+
+func TestAZoneIsDeletedWhileItsRecordsChange(t *testing.T) {
+	c := newCloud(zone)
+	c.zone(zone).put(addressAtGoogle("a", "192.0.2.1"))
+	c.zone(zone).put(addressAtGoogle("b", "192.0.2.1"))
+	done := false
+	c.refuse = func(request *http.Request) *http.Response {
+		if isChange(request) && !done {
+			done = true
+			delete(c.zone(zone).sets, "a."+zone+"./A")
+		}
+		return nil
+	}
+	_, err := connect(c).ZoneDelete(t.Context(), &adiv1.ZoneDeleteRequest{Provider: accountOf(t, admin), Zone: zone})
+	if err != nil || len(c.zones) != 0 || !done {
+		t.Errorf("got %v with %d zones left", err, len(c.zones))
+	}
+}
+
+func TestAZonesResourceNameThatAnotherZoneHasIsAConflict(t *testing.T) {
+	c := newCloud()
+	c.addZone(resourceName(zone), "other.example")
+	_, err := connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: accountOf(t, admin), Zone: zone})
+	wantError(t, err, sdk.Conflict, false, resourceName(zone)+"' already exists")
+}
+
 func TestACNAMEBesideAnotherSetIsAConflict(t *testing.T) {
 	c := newCloud(zone)
 	alias := &adiv1.RecordSet{Name: "a." + zone, Type: "CNAME", Ttl: 60, Values: []string{"target.example.net"}}
@@ -253,6 +336,39 @@ func TestTextThatIsWrittenOtherwise(t *testing.T) {
 	}
 }
 
+// Cloud DNS may give a value back in another spelling than it got.
+func TestAnotherSpellingIsTheSameRecord(t *testing.T) {
+	for kind, spellings := range map[string][]string{
+		"AAAA":     {"2001:db8::1", "2001:DB8:0::1"},
+		"ALIAS":    {"target.example.net", "Target.Example.NET."},
+		"DS":       {"31523 8 1 c8761ba5defc26ac7b78e076d7c47fa9f86b9fba", "31523 8 1 C8761BA5DEFC26AC7B78 E076D7C47FA9F86B9FBA"},
+		"SSHFP":    {"1 1 c8761ba5defc26ac7b78e076d7c47fa9f86b9fba", "1 1 C8761BA5DEFC26AC7B78E076D7C47FA9F86B9FBA"},
+		"TLSA":     {"3 1 1 abcdef", "3 1 1 ABCDEF"},
+		"HTTPS":    {"1 . alpn=h2,h3 port=443 ipv6hint=2001:db8::1", `1 . ipv6hint="2001:DB8::1" port="443" alpn="h2,h3"`},
+		"SVCB":     {"1 svc.example.net alpn=dot", `1 Svc.Example.net. ALPN="dot"`},
+		"IPSECKEY": {"10 3 2 gw.example.net AQNRU3mG", "10 3 2 GW.example.net. AQNR U3mG"},
+		"NAPTR":    {`100 10 "u" "E2U+sip" "!^(.*)$!sip:\\1@example.com!" .`, `100 10 u E2U+sip "!^(.*)$!sip:\\1@example.com!" .`},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			for i, atGoogle := range spellings {
+				given := spellings[1-i]
+				c := newCloud(zone)
+				c.zone(zone).put(&dns.ResourceRecordSet{Name: "a." + zone + ".", Type: kind, Ttl: 60, Rrdatas: []string{atGoogle}})
+				set := &adiv1.RecordSet{Name: "a." + zone, Type: kind, Ttl: 60, Values: []string{given}}
+				if err := apply(t, c, create(set)); err != nil || c.changes != 0 {
+					t.Errorf("creating %s over %s: got %v and %d changes, want success and none", given, atGoogle, err, c.changes)
+				}
+				if got, err := list(t, c, accountOf(t, admin)); err != nil || len(got) != 1 || got[0].GetValues()[0] != spellings[0] {
+					t.Errorf("%s is listed as %v, %v, want %s", atGoogle, got, err, spellings[0])
+				}
+				if err := apply(t, c, remove(set)); err != nil || c.changes != 1 {
+					t.Errorf("deleting %s as %s: got %v and %d changes", atGoogle, given, err, c.changes)
+				}
+			}
+		})
+	}
+}
+
 func TestHostsInOtherTypesHaveNoTrailingDot(t *testing.T) {
 	c := newCloud(zone)
 	for kind, pair := range map[string][2]string{
@@ -276,7 +392,7 @@ func TestHostsInOtherTypesHaveNoTrailingDot(t *testing.T) {
 
 func TestATypeCloudDNSLacksIsUnsupported(t *testing.T) {
 	set := &adiv1.RecordSet{Name: "a." + zone, Type: "LOC", Values: []string{"x"}}
-	wantError(t, apply(t, newCloud(zone), create(set)), sdk.Unsupported, false, "no record type LOC")
+	wantError(t, apply(t, newCloud(zone), create(set)), sdk.Unsupported, false, "writes no record type LOC")
 }
 
 func TestZonesWithOneDNSName(t *testing.T) {
@@ -383,9 +499,50 @@ func TestAGrantLetsAWriterWriteItsZoneAndNothingElse(t *testing.T) {
 	wantError(t, err, sdk.PermissionDenied, false, "other.example")
 }
 
+func TestABindingWithOurTitleAndMoreRightsIsNotOurs(t *testing.T) {
+	c := newCloud(zone)
+	c.zone(zone).bind(adminRole, &dns.Expr{Title: grantMark, Expression: "true"}, "serviceAccount:"+foreign)
+	c.zone(zone).bind("roles/dns.reader", &dns.Expr{Title: grantMark, Expression: writerBindings[1].condition}, "serviceAccount:"+foreign)
+	c.zone(zone).bind("roles/owner", &dns.Expr{Title: grantMark, Expression: writerBindings[0].condition}, "serviceAccount:"+foreign)
+	if got := grants(t, c); len(got) != 0 {
+		t.Errorf("the grants are %v, want none", got)
+	}
+	if err := grant(t, c, principal); err != nil {
+		t.Fatal(err)
+	}
+	if got := grants(t, c); !slices.Equal(got, []string{principal}) {
+		t.Errorf("the grants are %v, want the one made", got)
+	}
+	if err := revoke(t, c, foreign); err != nil {
+		t.Fatal(err)
+	}
+	for _, binding := range c.zone(zone).policy.Bindings {
+		edited := binding.Condition.Expression == "true" || binding.Role == "roles/owner"
+		if want := []string{"serviceAccount:" + foreign}; edited && !slices.Equal(binding.Members, want) {
+			t.Errorf("the edited binding of %s holds %v, want %v", binding.Role, binding.Members, want)
+		}
+	}
+}
+
+func TestHalfAGrantIsNotOneAndIsCompleted(t *testing.T) {
+	for _, half := range writerBindings {
+		c := newCloud(zone)
+		c.zone(zone).bind(half.role, &dns.Expr{Title: grantMark, Expression: half.condition}, "serviceAccount:"+principal)
+		if got := grants(t, c); len(got) != 0 {
+			t.Errorf("with only %s the grants are %v, want none", half.role, got)
+		}
+		if err := grant(t, c, principal); err != nil {
+			t.Fatal(err)
+		}
+		if got := grants(t, c); !slices.Equal(got, []string{principal}) || len(c.zone(zone).policy.Bindings) != 2 {
+			t.Errorf("the grants are %v in %d bindings, want the principal in 2", got, len(c.zone(zone).policy.Bindings))
+		}
+	}
+}
+
 func TestAGrantMadeDuringTheCallIsKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newCloud(zone)
+		c, start := newCloud(zone), time.Now()
 		c.beforeWrite = func() { c.zone(zone).bind("roles/dns.reader", nil, "user:someone@example.com") }
 		if err := grant(t, c, principal); err != nil {
 			t.Fatal(err)
@@ -393,21 +550,25 @@ func TestAGrantMadeDuringTheCallIsKept(t *testing.T) {
 		if got := c.zone(zone).policy.Bindings; len(got) != 3 || got[0].Members[0] != "user:someone@example.com" || !slices.Equal(grants(t, c), []string{principal}) {
 			t.Errorf("got %d bindings and the grants %v, want the other's and both of the driver's", len(got), grants(t, c))
 		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("it took %s, want the policy read again after one refusal", took)
+		}
 	})
 }
 
 func TestAGrantEndsWithinItsTimeLimitWhileCloudDNSFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c, start := newCloud(zone), time.Now()
+		c, start, writes := newCloud(zone), time.Now(), 0
 		c.refuse = func(request *http.Request) *http.Response {
 			if !strings.HasSuffix(request.URL.Path, ":setIamPolicy") {
 				return nil
 			}
+			writes++
 			return answer{http.StatusInternalServerError, "backendError", "Internal error encountered."}.response()
 		}
 		wantError(t, grant(t, c, principal), sdk.Unavailable, true, "Internal error encountered. (backendError)")
-		if took := time.Since(start); took > sdk.TimeLimit("writer-grant") {
-			t.Errorf("it took %s", took)
+		if took := time.Since(start); took > sdk.TimeLimit("writer-grant") || writes > 10 {
+			t.Errorf("%d writes in %s, want growing pauses within the time limit", writes, took)
 		}
 	})
 }
@@ -558,6 +719,7 @@ func TestTheAccountIsChecked(t *testing.T) {
 		"a missing credential":  {func(p *adiv1.Provider) { delete(p.Credentials, "credentials_json") }, "the credential credentials_json is missing"},
 		"not JSON":              {config(sentinel), "is not a JSON object"},
 		"another type":          {config(`{"type": "authorized_user", "refresh_token": "` + sentinel + `"}`), "must be service_account or external_account"},
+		"another source":        {config(`{"type": "external_account", "credential_source": {"url": "` + sentinel + `"}}`), "must be a file"},
 		"an incomplete account": {config(`{"type": "external_account", "subject_token_type": "` + sentinel + `"}`), "is not a complete external_account configuration"},
 		"an unreadable key":     {config(`{"type": "service_account", "client_email": "a", "private_key": "` + sentinel + `"}`), "the key or the token of credentials_json can't be read"},
 	} {

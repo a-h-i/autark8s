@@ -21,9 +21,10 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
-// types are the record types Cloud DNS takes in a public zone.
+// types are the record types a change takes. Cloud DNS also has DNSKEY, for a zone that moves between providers, and SPF,
+// which TXT replaces.
 var types = []string{
-	"A", "AAAA", "ALIAS", "CAA", "CNAME", "DNSKEY", "DS", "HTTPS", "IPSECKEY", "MX", "NAPTR", "NS", "PTR", "SPF", "SRV", "SSHFP", "SVCB", "TLSA", "TXT",
+	"A", "AAAA", "ALIAS", "CAA", "CNAME", "DS", "HTTPS", "IPSECKEY", "MX", "NAPTR", "NS", "PTR", "SRV", "SSHFP", "SVCB", "TLSA", "TXT",
 }
 
 // parallel is how many sets a batch reads at once. Cloud DNS refuses many calls at the same time.
@@ -47,10 +48,12 @@ func (p *provider) Records(ctx context.Context, name string) ([]*adiv1.RecordSet
 // Apply makes the batch as one change of Cloud DNS, which takes all of it or nothing. Where a set is no longer as it was
 // read, it reads the sets again: what is there by then is right, in conflict, or takes another change.
 func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Change) error {
+	wanted := make([]*adiv1.Change, 0, len(changes))
 	for _, change := range changes {
 		if set := sdk.Target(change); !slices.Contains(types, set.GetType()) {
-			return sdk.Errorf(sdk.Unsupported, "%s: Cloud DNS has no record type %s", set.GetName(), set.GetType())
+			return sdk.Errorf(sdk.Unsupported, "%s: the driver writes no record type %s", set.GetName(), set.GetType())
 		}
+		wanted = append(wanted, inOneSpelling(change))
 	}
 	zone, err := p.findZone(ctx, name)
 	if err != nil {
@@ -58,13 +61,16 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 	}
 	var refused *dns.Change
 	for {
-		change, err := p.plan(ctx, zone.Name, changes)
+		change, err := p.plan(ctx, zone.Name, wanted)
 		if err != nil || len(change.Additions)+len(change.Deletions) == 0 {
 			return err
 		}
 		_, err = p.dns.Changes.Create(p.ProjectID, zone.Name, change).Context(ctx).Do()
-		if !changedMeanwhile(err) || reflect.DeepEqual(change, refused) {
+		if !changedMeanwhile(err) {
 			return failed(err, "changing the records of %s", name)
+		}
+		if reflect.DeepEqual(change, refused) {
+			return refusedTwice(err, "changing the records of %s", name)
 		}
 		refused = change
 	}
@@ -73,6 +79,11 @@ func (p *provider) Apply(ctx context.Context, name string, changes []*adiv1.Chan
 // changedMeanwhile says whether a change was refused for what the zone holds.
 func changedMeanwhile(err error) bool {
 	return hasStatus(err, http.StatusNotFound, http.StatusConflict, http.StatusPreconditionFailed)
+}
+
+// refusedTwice is a change that Cloud DNS refused for what the zone holds, although it was made for what the zone lists.
+func refusedTwice(err error, format string, args ...any) error {
+	return sdk.Errorf(sdk.Unavailable, "%s; the zone lists what the change expects, try again", sdk.AsError(failed(err, format, args...)).Message)
 }
 
 // plan reads the sets the changes are about and works out what to write.
@@ -139,12 +150,7 @@ func fromGoogle(set *dns.ResourceRecordSet) *adiv1.RecordSet {
 				return converted
 			}
 		}
-		converted.Values = append(converted.Values, withHost(set.Type, data, func(host string) string {
-			if host == "." {
-				return host
-			}
-			return strings.TrimSuffix(host, ".")
-		}))
+		converted.Values = append(converted.Values, spelling(set.Type, data))
 	}
 	return converted
 }
@@ -161,24 +167,6 @@ func toGoogle(set *adiv1.RecordSet) *dns.ResourceRecordSet {
 		}))
 	}
 	return converted
-}
-
-// withHost changes the host name in a record's data, when its type has one.
-func withHost(kind, data string, change func(string) string) string {
-	fields := strings.Fields(data)
-	at := len(fields) - 1
-	switch kind {
-	case "ALIAS", "CNAME", "MX", "NAPTR", "NS", "PTR", "SRV":
-	case "HTTPS", "SVCB":
-		at = min(at, 1)
-	default:
-		return data
-	}
-	if at < 0 {
-		return data
-	}
-	fields[at] = change(fields[at])
-	return strings.Join(fields, " ")
 }
 
 // maxString is the longest string of a TXT record, in bytes.
