@@ -709,10 +709,10 @@ specifiers = ["2.22.1"]
 uv = { path = ".mise/locks/pipx-ansible-core/2.22.1", digest = "sha256:02002306f0c13082c517b43dc3d7d8c3987a590de965a99f243788c09b815696" }
 
 [[tools.prettier]]
-version = "3.10.2"
-aube = { path = ".mise/locks/prettier/3.10.2", digest = "sha256:209c0e8400414cc9892572f8300eacebc8f0fb37c406e8e664dc523dc6c240b4" }
+version = "3.10.3"
+aube = { path = ".mise/locks/prettier/3.10.3", digest = "sha256:60536422fe59a2a25a90be783d6349c55d26a8f0d987d253e639e6470f3efe5a" }
 backend = "npm:prettier"
-specifiers = ["3.10.2"]
+specifiers = ["3.10.3"]
 
 [[tools.python]]
 version = "3.13.18"
