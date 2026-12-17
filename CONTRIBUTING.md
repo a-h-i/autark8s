@@ -67,7 +67,7 @@ The first lines hold:
 Release notes are for adopters only: people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release. Nothing about developing autark8s goes in one: tests, CI, refactors, contributor docs, the dev platform, or a fix to something never released.
 
 - **A note is one YAML file** in `docs/releases/unreleased/`, added in the change that needs it. Its name is free text ending in `.yaml`, with no pull request number.
-- **It has a heading, an area and a title,** and an action line for a breaking change. The area is `cli`, `host`, `cluster` or `adi`, never `ci`, `docs` or `dev-platform`; a sponsor's thanks under `Notes` uses `general`.
+- **It has a heading, an area and a title,** and an action line for a breaking change. The area is `cli`, `host` or `cluster`, never `ci`, `docs`, `dev-platform` or `adi`; a sponsor's thanks under `Notes` uses `general`.
 - **The release flow** has the file's fields, an example and how a release collects the files: [the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release). The `release-notes` check refuses a file that would not render.
 - **Adopters read the notes** on the GitHub release.
 

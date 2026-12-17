@@ -16,8 +16,6 @@ kinds:
     label: Hosts
   - key: cluster
     label: Clusters
-  - key: adi
-    label: ADI
   - key: general
     label: General
 custom:
