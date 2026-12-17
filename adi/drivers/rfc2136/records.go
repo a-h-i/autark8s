@@ -120,9 +120,13 @@ func (p *provider) send(ctx context.Context, zone string, writes []write) error 
 	if err != nil {
 		return err
 	}
-	for _, message := range messages {
-		if err := p.exchange(ctx, "updating the zone "+zone, message, func(*dns.Msg) (bool, error) { return true, nil }); err != nil {
-			return err
+	for i, message := range messages {
+		err := p.exchange(ctx, "updating the zone "+zone, message, func(*dns.Msg) (bool, error) { return true, nil })
+		if failure := sdk.AsError(err); failure != nil {
+			if i > 0 {
+				failure.Message += fmt.Sprintf("; before that, the server made %d of the batch's %d updates", i, len(messages))
+			}
+			return failure
 		}
 	}
 	return nil

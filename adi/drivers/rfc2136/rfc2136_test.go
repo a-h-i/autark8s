@@ -497,6 +497,25 @@ func TestABatchLongerThanAMessageIsSplit(t *testing.T) {
 	}
 }
 
+func TestAFailureAfterTheFirstUpdateSaysWhatWasWritten(t *testing.T) {
+	s := serve(t, zone)
+	var creates []*adiv1.Change
+	for i := range sdk.MaxChanges {
+		creates = append(creates, create(record(fmt.Sprintf("many-%d", i), "TXT", strings.Repeat("0123456789", 200))))
+	}
+	last := fmt.Sprintf("many-%d.%s.", sdk.MaxChanges-1, zone)
+	s.beforeUpdate = func(z contents) {
+		if s.updates > 0 {
+			z[setKey{last, dns.TypeTXT}] = []dns.RR{must(dns.NewRR(last + " 60 IN TXT theirs"))}
+		}
+	}
+	err := apply(t, s.account(t), zone, creates...)
+	wantError(t, err, sdk.Conflict, true, fmt.Sprintf("the server made %d of the batch's", s.updates))
+	if s.updates == 0 {
+		t.Error("the server took no update")
+	}
+}
+
 func TestASetLongerThanAMessageIsRefused(t *testing.T) {
 	s := serve(t, zone)
 	long := create(record("long", "TXT", strings.Repeat("x", 70_000)))
@@ -527,6 +546,7 @@ func TestWhatIsListed(t *testing.T) {
 		"the root, and a quoted dot": {`a.example.com. 60 IN NAPTR 1 2 "u" "E2U+sip" "!^.*$!sip:x@y .!" .`, record("a", "NAPTR", `1 2 "u" "E2U+sip" "!^.*$!sip:x@y .!" .`)},
 		"a type with no name":        {`a.example.com. 60 IN TYPE65280 \# 4 0a000001`, record("a", "TYPE65280", `\# 4 0a000001`)},
 		"a signature":                {`a.example.com. 60 IN RRSIG A 8 3 60 20300101000000 20200101000000 1 example.com. AAAA`, nil},
+		"a digest of the zone":       {`example.com. 60 IN ZONEMD 1 1 1 ` + strings.Repeat("ab", 48), nil},
 		"a name in upper case":       {`A.Example.COM. 60 IN A 192.0.2.1`, record("a", "A", "192.0.2.1")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -606,7 +626,7 @@ func TestAValueGivenInTwoSpellingsIsOne(t *testing.T) {
 
 func TestATypeThatIsNoRecordIsUnsupported(t *testing.T) {
 	s := serve(t, zone)
-	for _, kind := range []string{"ANY", "AXFR", "OPT", "RRSIG", "NONSENSE", "TYPE1", "TYPE65534", "TYPE70000"} {
+	for _, kind := range []string{"ANY", "AXFR", "OPT", "RRSIG", "NONSENSE", "ZONEMD", "TYPE1", "TYPE65534", "TYPE70000"} {
 		wantError(t, apply(t, s.account(t), zone, create(record("a", kind, "x"))), sdk.Unsupported, false, kind)
 	}
 	wantError(t, apply(t, s.account(t), zone, create(record("a", "SSHFP", "x"))), sdk.InvalidArgument, false, "not a value")

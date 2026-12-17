@@ -85,10 +85,10 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 - **`server` is the primary itself,** not a secondary that forwards updates: the driver reads the zone there again right after it writes. The two clocks may be 5 minutes apart at most.
 - **A writer** is a second key that the operator makes on the server, with the same two rights on the cluster's zone or on less of it. A key that may not transfer the zone can't write it through the driver.
 - **Each batch reads the whole zone twice:** to check what the changes expect, and to see that the server holds what was written. A server answers success for a record it ignores, such as a CNAME beside another set; the driver fails with conflict then, and the rest of the batch stays written.
-- **A batch that fits in one DNS message of 64 KB is one update,** on the condition that every set is still as it was read: a conflict changes nothing. A longer batch takes several updates.
+- **A batch that fits in one DNS message of 64 KB is one update,** on the condition that every set is still as it was read: a conflict changes nothing. A longer batch takes several updates, and an error then says how many the server had made.
 - **An answer must be signed with the key,** each message of a transfer included.
 - **A NOTAUTH with no signature is settled by one more query.** Knot and PowerDNS give it for a zone they don't serve and for a key they don't take. The driver asks for the zone's SOA record with no key. It fails with not-found only when the server answers, for a zone above, that the name has none, and with unauthenticated otherwise. For a zone with no parent on that server, the message names both causes.
-- **It neither lists nor writes the records of the server's own DNSSEC signing,** such as RRSIG and DNSKEY.
+- **It neither lists nor writes the records a server makes itself** when it signs a zone, such as RRSIG and DNSKEY, or ZONEMD, its digest of the zone.
 
 ## Change it
 

@@ -23,10 +23,10 @@ const maxString = 255
 // signerState is the private type BIND keeps a zone's signing state in.
 const signerState = 65534
 
-// signers are the types that the server's own DNSSEC signing writes. The driver neither lists nor writes them.
+// signers are the types that the server writes itself: its DNSSEC signing, and its digest of the zone. The driver neither lists nor writes them.
 var signers = map[uint16]bool{
 	dns.TypeRRSIG: true, dns.TypeNSEC: true, dns.TypeNSEC3: true, dns.TypeNSEC3PARAM: true,
-	dns.TypeDNSKEY: true, dns.TypeCDS: true, dns.TypeCDNSKEY: true, signerState: true,
+	dns.TypeDNSKEY: true, dns.TypeCDS: true, dns.TypeCDNSKEY: true, dns.TypeZONEMD: true, signerState: true,
 }
 
 // typeOf is the number of a type that a zone can hold and a caller may write.
