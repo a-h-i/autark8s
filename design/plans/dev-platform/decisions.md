@@ -720,7 +720,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora and Debian: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The packages for AlmaLinux (#575) and Ubuntu (#577) are designed, not built.
+Built for Fedora, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The package for AlmaLinux (#575) is designed, not built.
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.

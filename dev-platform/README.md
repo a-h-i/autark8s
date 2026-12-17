@@ -20,7 +20,7 @@ sudo gpasswd -a "$USER" autark8s-dev
 
 [The host design](../design/hosts.md) names the fingerprint to check when `dnf` asks to import the packages' key.
 
-On Debian 13, trixie:
+On Debian 13, trixie, and Ubuntu 26.04, resolute:
 
 ```sh
 sudo apt install curl gpg
@@ -31,7 +31,8 @@ gpg --show-keys /etc/apt/keyrings/autark8s.asc
 Check the fingerprint it prints against the one [the host design](../design/hosts.md) names: nothing asks you again. Then:
 
 ```sh
-echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/debian trixie main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+. /etc/os-release # debian and trixie, or ubuntu and resolute
+echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
 sudo apt update
 sudo apt install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
@@ -55,8 +56,9 @@ autark8s-dev namespace ls
 
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
-- **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian it is open to the group `kvm`.
-- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
+- **Servers need KVM open to you** (`/dev/kvm`): on Fedora it is, and on Debian and Ubuntu it is open to the group `kvm`.
+- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that. Ubuntu has it already.
+- **On Ubuntu the package turns off the reverse-path filter's setting for every interface** (`net.ipv4.conf.all.rp_filter=0`, in `/usr/lib/sysctl.d/60-autark8s-dev.conf`). Ubuntu sets it loose, which would win over the strict filter of each link the network daemon makes, and the daemon refuses a link then. Each other interface keeps its own filter, loose on Ubuntu. A file of the same name in `/etc/sysctl.d/` overrides it. After a removal it stays until the next boot.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
 
@@ -81,12 +83,12 @@ Remove each namespace first, with `autark8s-dev namespace rm <name>`, which remo
 
 ```sh
 autark8s-dev ca rm
-sudo dnf remove autark8s-dev # on Debian: sudo apt purge autark8s-dev
+sudo dnf remove autark8s-dev # on Debian and Ubuntu: sudo apt purge autark8s-dev
 ```
 
 - **The package takes every user's root CA out of the system trust store,** and leaves nothing of the network daemon.
 - **What is yours stays:** your record, the group and its members, and a namespace you did not remove, which runs until your systemd session ends. Installed again, the dev platform finds them as they were; `autark8s-dev ca show` puts your root back in the store.
-- **On Debian, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
+- **On Debian and Ubuntu, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
 
 To remove your record and the services' images too:
 
@@ -851,42 +853,15 @@ packaging/build-unit --local fedora 45 autark8s-dev
 sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
 ```
 
-On Debian:
+On Debian or Ubuntu:
 
 ```sh
-packaging/build-unit --local debian trixie autark8s-dev
-sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/debiantrixie/deb/autark8s-dev_*.deb
+. /etc/os-release
+packaging/build-unit --local "$ID" "$VERSION_CODENAME" autark8s-dev
+sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/"$ID$VERSION_CODENAME"/deb/autark8s-dev_*.deb
 ```
 
 `dnf upgrade` or `apt upgrade` replaces it once a version or release higher than the checkout's is published. `sudo dnf install autark8s-dev-<version>`, or `sudo apt install --allow-downgrades autark8s-dev=<version>`, puts a published one back.
-
-**On Ubuntu,** put the files where the package does. It needs Go at the version in `mise.toml`, systemd-resolved, and `iproute2 podman passt nftables util-linux qemu-system-x86 qemu-utils ovmf`:
-
-```sh
-cd dev-platform
-build=$(mktemp -d)
-go build -o "$build/" ./cmd/...
-sudo groupadd --system autark8s-dev
-sudo gpasswd -a "$USER" autark8s-dev
-sudo install -m 0755 "$build"/autark8s-dev* /usr/bin/
-sudo install -m 0644 systemd/autark8s-dev-netd.* /etc/systemd/system/
-sudo install -m 0644 systemd/autark8s-dev-engined.* /etc/systemd/user/
-sudo systemctl daemon-reload
-sudo systemctl enable --now autark8s-dev-netd.socket
-sudo systemctl --global enable autark8s-dev-engined.socket
-```
-
-Then log out of every session, or reboot. To remove it, remove each namespace and the CA first, as above, then:
-
-```sh
-sudo systemctl --global disable autark8s-dev-engined.socket
-systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service
-sudo systemctl disable --now autark8s-dev-netd.socket
-sudo systemctl stop autark8s-dev-netd.service
-sudo autark8s-dev-netd --remove-roots
-sudo rm /etc/systemd/system/autark8s-dev-netd.* /etc/systemd/user/autark8s-dev-engined.* /usr/bin/autark8s-dev /usr/bin/autark8s-dev-netd /usr/bin/autark8s-dev-engined
-sudo systemctl daemon-reload
-```
 
 ## Prove it on a workstation
 
@@ -896,7 +871,7 @@ Each part has a live proof, below. They run on the installed dev platform, as yo
 dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm && dev-platform/tests/net-live/run'
 ```
 
-They run on Fedora and on Debian, with the package of each.
+They run on Fedora, Debian and Ubuntu, with the package of each.
 
 - **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
 - **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.

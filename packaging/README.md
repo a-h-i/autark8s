@@ -27,7 +27,7 @@ distributions: [alma, fedora]
 needs: [selinux, libvirt-exporter, smartctl-exporter]
 ```
 
-A distribution's packages have one format, which `package_format` in `lib.sh` names: a unit built for `debian` has a deb, built from its `debian/` with `dpkg-buildpackage` and linted with lintian, and one built for another distribution has RPMs.
+A distribution's packages have one format, which `package_format` in `lib.sh` names: a unit built for `debian` or `ubuntu` has a deb, built from its `debian/` with `dpkg-buildpackage` and linted with lintian, and one built for another distribution has RPMs.
 
 ## Build and check a unit
 
@@ -46,8 +46,8 @@ A unit's RPMs go to `packaging/<unit>/build/<distribution><release>/rpm/RPMS/`, 
 packaging/build-unit --local fedora 45 autark8s-dev
 sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm
 
-packaging/build-unit --local debian trixie autark8s-dev
-sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/debiantrixie/deb/autark8s-dev_*.deb
+packaging/build-unit --local ubuntu resolute autark8s-dev
+sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubunturesolute/deb/autark8s-dev_*.deb
 ```
 
 Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish` never reads that folder.
@@ -71,6 +71,8 @@ curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/au
 echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/debian trixie main" | sudo tee /etc/apt/sources.list.d/autark8s.list
 ```
 
+On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/ubuntu resolute main`.
+
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
@@ -79,7 +81,7 @@ echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/de
 
 ## Add or remove a release of a distribution
 
-- **To add one,** add it to the distribution's line in `distributions.yaml`, and a base for it to `images/<distribution>-build-tools/Dockerfile`: a line `FROM <image>:<tag>@sha256:<digest> AS release-<release>`, which Renovate then keeps current. Every unit built for the distribution is published for it. A Debian release is its codename, in both files.
+- **To add one,** add it to the distribution's line in `distributions.yaml`, and a base for it to `images/<distribution>-build-tools/Dockerfile`: a line `FROM <image>:<tag>@sha256:<digest> AS release-<release>`, which Renovate then keeps current. Every unit built for the distribution is published for it. A Debian or Ubuntu release is its codename, in both files.
 - **To remove one,** take both lines out, and move the Dockerfile's `ARG RELEASE` to a release that stays. Nothing more is published for it, and what was published stays.
 
 ## Add a unit

@@ -133,11 +133,12 @@ hold_mine() {
   pid_in "$file"
 }
 
-# hold_theirs: the same in a user namespace of the second user's.
+# hold_theirs: the same in a user namespace of the second user's, made with CAP_SYS_ADMIN, which Ubuntu's AppArmor asks for.
 hold_theirs() {
   local file=$tools/theirs
-  # shellcheck disable=SC2016 # the shell inside expands it
-  as_other unshare --user --map-root-user --net sh -c 'echo $$; exec sleep 1800' >"$file" 2>/dev/null &
+  # shellcheck disable=SC2016,SC2024 # the shell inside expands it; the file is the caller's
+  sudo setpriv --reuid="$other" --regid="$(getent group "$group" | cut -d: -f3)" --clear-groups \
+    --inh-caps=+sys_admin --ambient-caps=+sys_admin -- unshare --user --map-root-user --net sh -c 'echo $$; exec sleep 1800' >"$file" 2>/dev/null &
   pid_in "$file"
 }
 

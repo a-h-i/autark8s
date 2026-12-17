@@ -12,10 +12,10 @@ FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d
 FROM release-${RELEASE}
 ARG RELEASE
 RUN . /etc/os-release && [ "${VERSION_CODENAME}" = "${RELEASE}" ]
-# The base has dpkg leave documentation out; here a package is installed whole, as on a workstation.
-RUN rm /etc/dpkg/dpkg.cfg.d/excludes
-# Upgraded at build, so the image has the release's fixes without a pin per package.
-RUN export DEBIAN_FRONTEND=noninteractive \
+# Upgraded at build, so the image has the release's fixes without a pin per package. The base has dpkg leave
+# documentation out; here a package is installed whole, as on a workstation.
+RUN rm /etc/dpkg/dpkg.cfg.d/excludes \
+  && export DEBIAN_FRONTEND=noninteractive \
   && apt-get update \
   && apt-get -y upgrade \
   && apt-get -y install --no-install-recommends \
