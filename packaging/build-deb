@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Build a unit's packages from the debian/ of its folder, and lint them, in a build-tools image.
+# packaging/build-unit runs it. Usage: packaging/build-deb UNIT OUT, from the repository's root.
+#
+# OUT is made anew: the debs are in it, beside the source tree they are built from, OUT/source, which holds the
+# unit's debian/, the files of its folder and LICENSE. A warning of lintian fails the build.
+set -euo pipefail
+[[ $# -eq 2 ]] || {
+  echo "usage: packaging/build-deb UNIT OUT" >&2
+  exit 2
+}
+unit=$1
+out=$2
+[[ -f packaging/$unit/debian/control ]] || {
+  echo "no deb to build: packaging/$unit/debian/control" >&2
+  exit 1
+}
+rm -rf "$out"
+mkdir -p "$out/source"
+find "packaging/$unit" -maxdepth 1 -type f -exec cp {} "$out/source/" \;
+cp -R "packaging/$unit/debian" "$out/source/"
+cp LICENSE "$out/source/"
+(cd "$out/source" && dpkg-buildpackage --build=binary --no-sign)
+lintian --fail-on error,warning "$out"/*.changes

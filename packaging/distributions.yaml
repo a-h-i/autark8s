@@ -1,5 +1,6 @@
-# The releases the packages are built for: each distribution of images/<distribution>-build-tools, and its major versions.
+# The releases the packages are built for: each distribution of images/<distribution>-build-tools, and its major versions, Debian's by codename.
 # Each is one line, `<distribution>: [<release>, ...]`: packaging/lib.sh refuses another form.
 # A release taken out gets no new package; what was published for it stays.
 alma: [10]
 fedora: [45]
+debian: [trixie]

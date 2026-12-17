@@ -32,6 +32,8 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +41,7 @@ jobs:
       # macOS's own bash is 3.2, which the scripts refuse.
       - name: Homebrew's bash
         run: brew install --quiet bash
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: 2026.12.7
           cache: false
@@ -49,12 +51,11 @@ jobs:
         run: |
           if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
           bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
+      # mise's task cache, as in the check workflow. Its entries are for one operating system.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ansible/collections
-          key: ansible-collections-${{ hashFiles('ansible/requirements.yml') }}
-      - name: Ansible collections
-        run: mise run ansible-deps
+          path: /tmp/mise-tasks
+          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml') }}
       # The tests of decrypted files keep them where an adopter's Mac does.
       - name: The RAM disk
         run: autark8s-tools/bin/autark8s-ramdisk
@@ -65,4 +66,4 @@ jobs:
         if: ${{ inputs.tests }}
         env:
           TESTS: ${{ inputs.tests }}
-        run: mise exec -- bats "tests/scripts/$TESTS"
+        run: mise run test "tests/scripts/$TESTS"

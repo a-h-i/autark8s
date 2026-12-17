@@ -4,10 +4,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Print the releases packages are built for: a line `DIST RELEASE` for each that packaging/distributions.yaml
-# lists, of the distributions UNIT's unit.yaml names, or with no UNIT of those any unit names.
-# Usage: packaging/releases [--json] [UNIT], from the repository's root.
+# lists, with a UNIT only those of the distributions its unit.yaml names.
+# Usage: packaging/releases [--json] [--format rpm|deb] [UNIT], from the repository's root.
 #
 # --json prints them as a workflow's matrix takes them: [{"dist":"alma","release":"10"}, ...].
+# --format prints only those of the distributions whose packages have that format.
 set -euo pipefail
 source packaging/lib.sh
 json=''
@@ -15,11 +16,21 @@ if [[ ${1-} == --json ]]; then
   json=1
   shift
 fi
-[[ $# -le 1 ]] || {
-  echo "usage: packaging/releases [--json] [UNIT]" >&2
+format=''
+if [[ ${1-} == --format && (${2-} == rpm || ${2-} == deb) ]]; then
+  format=$2
+  shift 2
+fi
+[[ $# -le 1 && ${1-} != -* ]] || {
+  echo "usage: packaging/releases [--json] [--format rpm|deb] [UNIT]" >&2
   exit 2
 }
 listed=$(releases "$@")
+if [[ -n $format ]]; then
+  listed=$(while read -r dist release; do
+    [[ $(package_format "$dist") != "$format" ]] || echo "$dist $release"
+  done <<<"$listed")
+fi
 if [[ -z $json ]]; then
   echo "$listed"
 else
