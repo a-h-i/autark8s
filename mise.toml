@@ -37,6 +37,10 @@ trivy = "0.77.0"
 # actionlint and zizmor lint the GitHub workflows (the lint-workflows task).
 actionlint = "1.7.12"
 zizmor = "1.33.1"
+# buf runs protoc-gen-go and protoc-gen-go-grpc on ADI's schema (the adi-proto task).
+buf = "1.76.0"
+protoc-gen-go = "1.36.12"
+protoc-gen-go-grpc = "1.6.2"
 
 # `mise run check`: the static checks, each part in parallel.
 
@@ -61,8 +65,8 @@ run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 # `mise run lint-go`: go vet on each Go module, only when its Go files changed since its last run.
 [tasks.lint-go]
 description = "Vet the Go modules (go vet)"
-sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
+sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
+run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.scan-images]
@@ -92,6 +96,12 @@ description = "Generate the autark8s command's reference"
 dir = "cli"
 run = "go run ./gendocs > ../docs/cli/autark8s.md"
 
+# `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
+[tasks.adi-proto]
+description = "Generate the Go code of ADI's schema"
+dir = "adi"
+run = "buf generate"
+
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
@@ -101,8 +111,8 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
 [tasks.test-go]
 description = "Run the Go tests with a coverage report (go test)"
-sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
-run = "scripts/go-coverage cli dev-platform scripts/diagrams scripts/playbook-docs"
+sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
+run = "scripts/go-coverage cli dev-platform adi adi/drivers/azure scripts/diagrams scripts/playbook-docs"
 
 # `mise run test-python`: the Python unit tests, with a line and branch coverage report.
 [tasks.test-python]
@@ -162,8 +172,8 @@ run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
 [tasks.lint-workflows]
 description = "Lint the GitHub workflows (actionlint, zizmor)"
-sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml"]
-run = ["actionlint .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
+sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/actionlint.yaml"]
+run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]
 description = "Format Python with ruff"

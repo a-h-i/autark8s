@@ -1,0 +1,274 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// ADI, the Autark8s DNS Interface, protocol version 1.0.
+//
+// A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport; the gRPC one is
+// optional:
+//
+// - exec: `autark8s-dns-<driver> <operation>`. The operation is the method's name in kebab case (RecordsList is
+//   records-list). The request is on stdin and the response on stdout, both in the proto3 JSON mapping. On failure the
+//   exit code is not zero and stdout holds an Error. stderr is free for logs.
+// - gRPC: `autark8s-dns-<driver> serve --socket <path>` serves Driver on a Unix socket until it is told to stop. A
+//   failure's status carries an Error in its details.
+//
+// Rules for every operation:
+//
+// - Running it twice leaves the same result as running it once.
+// - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
+// - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
+//   sending it again carries on.
+// - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
+//   with one elsewhere in a name fails with invalid-argument.
+// - A receiver ignores fields it does not know.
+// - No message of an Error, and no log line, holds a credential.
+syntax = "proto3";
+
+package autark8s.adi.v1;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1;adiv1";
+
+service Driver {
+  // Required of every driver.
+
+  // What the driver speaks. Needs no provider.
+  rpc Version(VersionRequest) returns (VersionResponse);
+  // The optional operations the driver supports with these settings. Reaches no provider.
+  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+  // A zone's record sets, without the SOA and NS sets at its apex: those are the provider's.
+  rpc RecordsList(RecordsListRequest) returns (RecordsListResponse);
+  // Applies a batch of changes to one zone. After a failure some of the changes may have been made, unless the driver
+  // declares atomic-batch; the same batch can be sent again.
+  rpc RecordsApply(RecordsApplyRequest) returns (RecordsApplyResponse);
+
+  // Capability `zones`.
+
+  // A zone by name. Fails with not-found when there is none.
+  rpc ZoneGet(ZoneGetRequest) returns (ZoneGetResponse);
+  // Makes a zone, or returns the one that exists as it is.
+  rpc ZoneEnsure(ZoneEnsureRequest) returns (ZoneEnsureResponse);
+  // Deletes a zone with every record in it. Succeeds when there is none.
+  rpc ZoneDelete(ZoneDeleteRequest) returns (ZoneDeleteResponse);
+
+  // Capability `writers`: identities at the provider, which have no rights until a writer grant gives them some.
+
+  // The writers whose name starts with a prefix.
+  rpc WriterList(WriterListRequest) returns (WriterListResponse);
+  // Makes a writer by name, or returns the one that exists.
+  rpc WriterEnsure(WriterEnsureRequest) returns (WriterEnsureResponse);
+  // Deletes a writer and its credentials. Succeeds when there is none.
+  rpc WriterDelete(WriterDeleteRequest) returns (WriterDeleteResponse);
+
+  // Capability `writer-grants`: a principal's right to write one zone's records. A driver lists and revokes only the
+  // grants it made itself.
+
+  // The grants the driver made on a zone.
+  rpc WriterGrantList(WriterGrantListRequest) returns (WriterGrantListResponse);
+  // Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
+  // someone else; that one is not in the driver's list, and the driver never revokes it.
+  rpc WriterGrant(WriterGrantRequest) returns (WriterGrantResponse);
+  // Takes back a grant the driver made. Succeeds when there is none.
+  rpc WriterRevoke(WriterRevokeRequest) returns (WriterRevokeResponse);
+}
+
+// One account at a DNS provider. Only the driver knows the keys.
+message Provider {
+  google.protobuf.Struct settings = 1;
+  map<string, string> credentials = 2 [debug_redact = true];
+}
+
+// Why an operation failed.
+message Error {
+  // One of:
+  //
+  // - unsupported: the driver does not have the operation, or the provider not the record type
+  // - invalid-argument: the request, the settings or the credentials are malformed
+  // - unauthenticated: the provider refused the credentials
+  // - permission-denied: the credentials lack a right
+  // - not-found: the zone does not exist
+  // - conflict: what exists is not what the request expects
+  // - unavailable: the provider could not be reached, or refused for now
+  // - internal: anything else
+  string code = 1;
+  // For a person: what failed, and what to do about it when the driver knows.
+  string message = 2;
+  // Whether the same request could succeed later.
+  bool retryable = 3;
+}
+
+// All the records of one name and type. Operations work on whole sets: a caller that adds one value to a set updates it
+// from the values it has read to those values and one more.
+message RecordSet {
+  string name = 1;
+  // In upper case: A, AAAA, CAA, CNAME, MX, NS, PTR, SRV, TXT, or another type the provider has.
+  string type = 2;
+  // In seconds. 0 in a change means 300.
+  uint32 ttl = 3;
+  // One per record, in no order, each as a zone file writes it, except that:
+  //
+  // - a host name in it has no trailing dot
+  // - a TXT value is the whole text, with no quotes or escapes; the driver splits it into strings of at most 255 bytes
+  //
+  // Empty in a list when the set holds something a value can't express, such as an alias to a cloud resource. No
+  // change matches such a set.
+  repeated string values = 4;
+}
+
+// One change to a record set. A change states what it expects to find, so it never overwrites what its sender has not
+// seen. "Matches" compares values, not the TTL.
+message Change {
+  oneof change {
+    // Makes a set. Conflicts when one exists, unless it is this one already.
+    RecordSet create = 1;
+    // Replaces a set's values and TTL.
+    Update update = 2;
+    // Deletes a set. Conflicts when the one that exists does not match. Succeeds when there is none.
+    RecordSet delete = 3;
+  }
+
+  message Update {
+    // Conflicts when the set that exists does not match, unless it is `to` already.
+    RecordSet from = 1;
+    // Has the name and type of `from`.
+    RecordSet to = 2;
+  }
+}
+
+message Zone {
+  string name = 1;
+  repeated string name_servers = 2;
+}
+
+message Writer {
+  string name = 1;
+  // The provider's identifier, as writer grants take it.
+  string principal = 2;
+}
+
+message Grant {
+  // The provider's identifier of who holds the right, such as an object id on Azure.
+  string principal = 1;
+}
+
+message VersionRequest {}
+
+message VersionResponse {
+  // The driver's name: `azure` for autark8s-dns-azure.
+  string driver = 1;
+  string driver_version = 2;
+  // The protocol versions it speaks, such as "1.0".
+  repeated string protocols = 3;
+  // `exec`, and `grpc` when the driver has it.
+  repeated string transports = 4;
+}
+
+message CapabilitiesRequest {
+  // Only the settings are read.
+  Provider provider = 1;
+}
+
+message CapabilitiesResponse {
+  // `zones`, `writers` and `writer-grants`, each for its whole group of operations, and `atomic-batch`: RecordsApply
+  // makes all of a batch or none of it. A caller ignores a capability it does not know.
+  repeated string capabilities = 1;
+}
+
+message RecordsListRequest {
+  Provider provider = 1;
+  string zone = 2;
+}
+
+message RecordsListResponse {
+  repeated RecordSet records = 1;
+}
+
+message RecordsApplyRequest {
+  Provider provider = 1;
+  string zone = 2;
+  // At most 100, and at most one for each name and type. In no order: the driver deletes before it creates.
+  repeated Change changes = 3;
+}
+
+message RecordsApplyResponse {}
+
+message ZoneGetRequest {
+  Provider provider = 1;
+  string zone = 2;
+}
+
+message ZoneGetResponse {
+  Zone zone = 1;
+}
+
+message ZoneEnsureRequest {
+  Provider provider = 1;
+  string zone = 2;
+}
+
+message ZoneEnsureResponse {
+  Zone zone = 1;
+  // Whether this call made the zone.
+  bool created = 2;
+}
+
+message ZoneDeleteRequest {
+  Provider provider = 1;
+  string zone = 2;
+}
+
+message ZoneDeleteResponse {}
+
+message WriterListRequest {
+  Provider provider = 1;
+  string name_prefix = 2;
+}
+
+message WriterListResponse {
+  repeated Writer writers = 1;
+}
+
+message WriterEnsureRequest {
+  Provider provider = 1;
+  string name = 2;
+}
+
+message WriterEnsureResponse {
+  Writer writer = 1;
+  // The credentials of a Provider that acts as this writer. Only in the response of the call that made it.
+  map<string, string> credentials = 2 [debug_redact = true];
+}
+
+message WriterDeleteRequest {
+  Provider provider = 1;
+  string name = 2;
+}
+
+message WriterDeleteResponse {}
+
+message WriterGrantListRequest {
+  Provider provider = 1;
+  string zone = 2;
+}
+
+message WriterGrantListResponse {
+  repeated Grant grants = 1;
+}
+
+message WriterGrantRequest {
+  Provider provider = 1;
+  string zone = 2;
+  string principal = 3;
+}
+
+message WriterGrantResponse {}
+
+message WriterRevokeRequest {
+  Provider provider = 1;
+  string zone = 2;
+  string principal = 3;
+}
+
+message WriterRevokeResponse {}
