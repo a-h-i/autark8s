@@ -529,7 +529,7 @@ Read in the repository, not run.
 - **On the engine, a drive given no model** shows QEMU's: an NVMe drive is `nvme-QEMU_NVMe_Ctrl_<serial>`. The engine always gives a serial.
 - **No test compares a committed host file with a probe's output.** The fixture project's hand-written drive names are asserted by the installer's script tests, which run without the engine.
 
-Not determined: the name a SATA drive with no model gets on the engine.
+A SATA drive given no model is `ata-QEMU_HARDDISK_<serial>` on the engine.
 
 ## A CPU sold under another name, tried (2026-12-17)
 
@@ -540,6 +540,8 @@ On one Intel workstation, an i7-13700H with 20 threads, with QEMU 11.1.3, and wi
 - **The vendor and the features are the workstation's:** the CPU flags are those of a plain `-cpu host` guest. KVM works in the guest, where a small VM ran.
 - **32 threads on the 20 of the workstation** boot and run VMs. QEMU warns that the number exceeds what KVM recommends.
 - **With AMD's vendor ID, on the same Intel workstation,** an EPYC model shows two threads a core, with and without the feature `topoext`; without it QEMU warns. The engine does not set it.
+- **On the engine as built,** `autark8s host pull` writes a host file's `hardware` block from a server as its description ordered it: the kinds and capacities of NVMe, SSD and HDD drives, and their names, such as `nvme-QEMU_NVMe_Ctrl_SRV-EB13-0` and `ata-QEMU_HARDDISK_SRV-EB13-1`. CPU pools of 8 threads for the i7-6700 and of 6 for the i5-9600K match the servers. Of 4 GiB, the guest has 3915 MiB.
+- **An upgrade from the published 0.1.0-1** leaves a running server, its services and its network as they were, on Fedora 45 and on Debian 13. The server then stops, starts, resets and is removed, with the same drives, MAC address and CPUs.
 
 ## The dev platform on Debian trixie, from its deb (2026-12-17)
 
