@@ -13,7 +13,7 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
   - The pre-push hook (`scripts/pre-push`) runs `mise run pre-push` on a copy of the tip of each pushed branch, once. An uncommitted change or an untracked file does not count. One hook runs at a time on a machine: a second waits, and says so.
   - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine): the hook then says it was skipped. Run the check that covers the change, push, and read the pull request's checks. `--no-verify` stays off limits.
 - **The checks:** `mise run check` runs, in parallel, `autark8s-check` on the platform and on the `forgejo` fixture project, and the linters: `jsonschema lint` on the JSON Schemas, `go vet`, `shellcheck`, and `actionlint` and `zizmor` on the workflows, each only when a file it reads changed. `mise run test` runs the script tests (`bats tests/scripts`), `mise run test-go` the Go tests and `mise run test-python` the Python unit tests. `mise run pre-push` runs all four in parallel, and stops the others at the first failure. CI runs the same four, the Go and Python tests only when their files changed.
-- **Known vulnerabilities:** `mise run scan-go` runs `govulncheck` on each Go module, and fails when its code calls a vulnerable function. `mise run scan-images` scans the images under `images/`. No hook runs either.
+- **Known vulnerabilities:** `mise run scan-go` runs `govulncheck` on each Go module, and fails when its code calls a vulnerable function. `mise run scan-images` scans the images under `images/`. No hook runs either: CI does, each day and on a pull request that changes what they scan.
 
 ## Branches
 
