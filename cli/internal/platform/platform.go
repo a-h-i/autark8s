@@ -1,0 +1,212 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package platform gives the platform's Kubernetes files for the release a cluster pins: verified, pulled once into a
+// cache, and laid out with the project's own as Flux builds them.
+package platform
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// FolderVar is the variable that names a folder to take the platform's files from, instead of the pinned release.
+const FolderVar = "AUTARK8S_PLATFORM"
+
+var (
+	digestPattern  = regexp.MustCompile(`^sha256:([0-9a-f]{64})$`)
+	releasePattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`)
+)
+
+// identity is one signer Flux accepts: regexps over the issuer and the subject of its certificate.
+type identity struct {
+	Issuer  string `yaml:"issuer"`
+	Subject string `yaml:"subject"`
+}
+
+// source is the OCIRepository of a cluster's entry file.
+type source struct {
+	Kind string `yaml:"kind"`
+	Spec struct {
+		URL string `yaml:"url"`
+		Ref struct {
+			Tag    string `yaml:"tag"`
+			Digest string `yaml:"digest"`
+		} `yaml:"ref"`
+		Insecure bool `yaml:"insecure"`
+		Verify   *struct {
+			Provider   string     `yaml:"provider"`
+			SecretRef  any        `yaml:"secretRef"`
+			Identities []identity `yaml:"matchOIDCIdentity"`
+		} `yaml:"verify"`
+	} `yaml:"spec"`
+}
+
+// Compose lays out in the new folder dir the tree Flux builds the cluster from: the project's kubernetes/ folder, with the
+// platform's files as kubernetes/autark8s/.
+func Compose(ctx context.Context, env tool.Env, github update.GitHub, cluster, dir string) error {
+	files, err := Dir(ctx, env, github, cluster)
+	if err != nil {
+		return err
+	}
+	if err := os.CopyFS(filepath.Join(dir, "kubernetes"), os.DirFS(filepath.Join(env.Root(), "kubernetes"))); err != nil {
+		return err
+	}
+	return os.CopyFS(filepath.Join(dir, "kubernetes", "autark8s"), os.DirFS(files))
+}
+
+// Dir is the folder that holds the platform's Kubernetes files for the cluster: the one FolderVar names, or the release the
+// cluster's entry file pins by digest, verified when the file has a verify block and pulled once into the user's cache.
+func Dir(ctx context.Context, env tool.Env, github update.GitHub, cluster string) (string, error) {
+	if folder := env.Get(FolderVar); folder != "" {
+		if info, err := os.Stat(filepath.Join(folder, "cluster")); err != nil || !info.IsDir() {
+			return "", fmt.Errorf("%s (%s) is not the platform's kubernetes folder: it has no cluster/", FolderVar, folder)
+		}
+		return filepath.Abs(folder)
+	}
+	file := topology.EntryFile(env.Root(), cluster)
+	rel, err := filepath.Rel(env.Root(), file)
+	if err != nil {
+		return "", err
+	}
+	s, err := readSource(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("no %s", rel)
+	} else if err != nil {
+		return "", fmt.Errorf("%s: %w", rel, err)
+	}
+	digest := digestPattern.FindStringSubmatch(s.Spec.Ref.Digest)
+	if !strings.HasPrefix(s.Spec.URL, "oci://") || digest == nil {
+		return "", fmt.Errorf("%s pins no release by digest", rel)
+	}
+	parent, err := cacheDir(env)
+	if err != nil {
+		return "", err
+	}
+	cache := filepath.Join(parent, digest[1])
+	if _, err := os.Stat(cache); err == nil {
+		return cache, nil
+	}
+	if err := s.verify(ctx, env, github); err != nil {
+		return "", fmt.Errorf("%s: %w", rel, err)
+	}
+	return cache, s.pull(ctx, env, cache)
+}
+
+func readSource(file string) (source, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return source{}, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var s source
+		if err := dec.Decode(&s); errors.Is(err, io.EOF) {
+			return source{}, errors.New("it has no OCIRepository")
+		} else if err != nil {
+			return source{}, err
+		}
+		if s.Kind == "OCIRepository" {
+			return s, nil
+		}
+	}
+}
+
+// cacheDir is where the pulled releases are, each in a folder named after its digest.
+func cacheDir(env tool.Env) (string, error) {
+	base := env.Get("XDG_CACHE_HOME")
+	if base == "" {
+		home := env.Get("HOME")
+		if home == "" {
+			return "", errors.New("neither XDG_CACHE_HOME nor HOME is set")
+		}
+		base = filepath.Join(home, ".cache")
+	}
+	return filepath.Join(base, "autark8s", "kubernetes"), nil
+}
+
+// ref is the release by digest, as cosign names it.
+func (s source) ref() string {
+	return strings.TrimPrefix(s.Spec.URL, "oci://") + "@" + s.Spec.Ref.Digest
+}
+
+// verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
+// release on ghcr.io must also be signed by the workflow run on its tag, at that tag's commit on main or its line's release branch.
+func (s source) verify(ctx context.Context, env tool.Env, github update.GitHub) error {
+	v := s.Spec.Verify
+	if v == nil {
+		return nil
+	}
+	if v.Provider != "cosign" || v.SecretRef != nil || len(v.Identities) == 0 {
+		return errors.New("its verify block is not keyless cosign with matchOIDCIdentity, which is all autark8s verifies")
+	}
+	var bound []string
+	if s.Spec.Insecure {
+		bound = append(bound, "--allow-insecure-registry", "--allow-http-registry")
+	}
+	if owner, repo, ok := release.ParseArtifact(s.Spec.URL); ok {
+		tag := s.Spec.Ref.Tag
+		if !releasePattern.MatchString(tag) {
+			return fmt.Errorf("its tag %q is not a release, vX.Y.Z or vX.Y.Z-rc.N", tag)
+		}
+		repository := owner + "/" + repo
+		_, commit, err := github.BranchIn(repository, tag)
+		if err != nil {
+			return fmt.Errorf("%s is not verified: %w", s.ref(), err)
+		}
+		bound = append(bound, "--certificate-github-workflow-repository", repository,
+			"--certificate-github-workflow-ref", "refs/tags/"+tag, "--certificate-github-workflow-sha", commit)
+	}
+	var refused error
+	for _, id := range v.Identities {
+		args := append([]string{"verify", "--certificate-oidc-issuer-regexp", id.Issuer, "--certificate-identity-regexp", id.Subject}, bound...)
+		if _, refused = env.Output(ctx, nil, "cosign", append(args, s.ref())...); refused == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return fmt.Errorf("%s has no valid signature from the identities of its verify block: %w", s.ref(), refused)
+}
+
+// pull fetches the release into cache. Of two runs that pull at once, the first to finish keeps the name.
+func (s source) pull(ctx context.Context, env tool.Env, cache string) error {
+	if err := os.MkdirAll(filepath.Dir(cache), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(cache), filepath.Base(cache)+".")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	address := s.Spec.URL + "@" + s.Spec.Ref.Digest
+	args := []string{"pull", "artifact", address, "--output", tmp}
+	if s.Spec.Insecure {
+		args = append(args, "--insecure-registry")
+	}
+	if _, err := env.Output(ctx, nil, "flux", args...); err != nil {
+		return fmt.Errorf("cannot pull %s: %w", address, err)
+	}
+	if err := os.Rename(tmp, cache); err != nil {
+		if _, taken := os.Stat(cache); taken != nil {
+			return err
+		}
+	}
+	return nil
+}

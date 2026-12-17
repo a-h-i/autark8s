@@ -48,7 +48,7 @@ func read(t *testing.T, root, rel string) string {
 func newProject(t *testing.T, nodes ...string) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\n")
+	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n")
 	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestNamesThatReadAsBooleansAreQuoted(t *testing.T) {
 
 func TestTheFirstDataDiskListsTopoLVMAndTheLastOneGoneRemovesIt(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
-	base := []string{"create t/cluster-vars.yaml", "create t/lb-pools.yaml", "create settings/observability-vars.yaml", "create t/controllers/generated/kustomization.yaml", "change t/controllers/kustomization.yaml"}
+	base := []string{"create t/cluster-vars.yaml", "create t/lb-pools.yaml", "create settings/observability-vars.yaml", "create t/controllers/generated/kustomization.yaml", "create settings/repo-vars.yaml", "change t/controllers/kustomization.yaml"}
 	if p := sync(t, root); !slices.Equal(changes(p), base) || p.RemovesTopoLVM {
 		t.Errorf("first: %v", changes(p))
 	}
@@ -378,6 +378,10 @@ func TestVariablesAndPoolsComeFromTheTopologyAndTheSettings(t *testing.T) {
 	ingest := documents[object](t, read(t, root, "kubernetes/settings/observability-vars.yaml"))[0]
 	if ingest.Data["OBSERVABILITY_REMOTE_URL"] != "https://ingest.example.com/acme" || ingest.Data["OBSERVABILITY_REMOTE_HOST"] != "ingest.example.com" {
 		t.Errorf("observability-vars %+v", ingest)
+	}
+	repo := documents[object](t, read(t, root, RepoVars))[0]
+	if repo.Metadata.Name != "repo-vars" || len(repo.Data) != 2 || repo.Data["REPO_SYNC_URL"] != "ssh://git@git.example.com:2222/o/p" || repo.Data["REPO_URL"] != "https://git.example.com/o/p.git" {
+		t.Errorf("repo-vars %+v", repo)
 	}
 }
 

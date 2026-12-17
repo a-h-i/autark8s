@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools, and
-// TopoLVM with its storage classes when a node has a data disk.
+// TopoLVM with its storage classes when a node has a data disk. It renders the settings every cluster shares from the project file too.
 package entail
 
 import (
@@ -58,6 +58,27 @@ type Plan struct {
 	root string
 	// list is the cluster's own kustomization when it doesn't list the generated one, else "".
 	list string
+}
+
+// RepoVars is the settings file rendered from the project file's repo block.
+const RepoVars = "kubernetes/settings/repo-vars.yaml"
+
+// ForRepo compares the settings file of the project's repository with the project file. It changes nothing.
+func ForRepo(root string) (Plan, error) {
+	p := Plan{root: root}
+	return p, p.compareRepo()
+}
+
+func (p *Plan) compareRepo() error {
+	repo, err := project.ReadRepo(p.root)
+	if err != nil {
+		return err
+	}
+	content, err := render(project.File, []any{repoVars(repo.URL)})
+	if err != nil {
+		return err
+	}
+	return p.compare(RepoVars, content)
 }
 
 // For compares the cluster's files with what its topology entails. It changes nothing.
@@ -120,6 +141,9 @@ func For(root, cluster string) (Plan, error) {
 		if err := p.compare(f.path, content); err != nil {
 			return p, err
 		}
+	}
+	if err := p.compareRepo(); err != nil {
+		return p, err
 	}
 	if p.list != "" {
 		p.Changes = append(p.Changes, Change{Path: p.list, Action: Update})

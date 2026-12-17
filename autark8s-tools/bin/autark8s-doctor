@@ -122,8 +122,8 @@ group_admin() {
     check "XDG_RUNTIME_DIR is on tmpfs" runtime_on_tmpfs
   fi
   check "xorriso works (OpenTofu builds config ISOs with it)" xorriso -version
-  # Lists the fingerprints of GitHub's host keys: proves it runs, creates nothing.
-  check "ssh-keygen works (the install playbook and autark8s-robot read keys with it)" ssh-keygen -l -f "$(tools_root)/share/known_hosts.github"
+  # Prints the fingerprint of a public key: proves it runs, creates nothing.
+  check "ssh-keygen works (the install playbook and autark8s-robot read keys with it)" ssh-keygen -l -f /dev/stdin <<<"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 }
 
 group_repo

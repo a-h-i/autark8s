@@ -40,9 +40,9 @@ It changes two files of the cluster:
 - **`kubernetes/<cluster>/<cluster>.autark8s.yaml`** lists the Flux component `flux-system/image-automation`, which runs the two image controllers on this cluster only.
 - **`kubernetes/<cluster>/configs/kustomization.yaml`** lists the platform's `configs/image-automation`, which holds the source Flux pushes through and the automation, and the Secret of step 2.
 
-The automation commits to `REPO_URL`, from `kubernetes/settings/repo-vars.yaml`, on the branch `main`. It changes only files under `kubernetes/<cluster>/apps/`, so a cluster never changes another's. Each commit is by "Flux image automation", names every image with its old and new tag, and carries `[skip ci]`, which keeps it from starting a CI run where the CI honours it, as GitHub Actions does.
+The automation commits to `REPO_URL`, the HTTPS form of `repo.url` in `autark8s.yaml`, on the branch `main`. It changes only files under `kubernetes/<cluster>/apps/`, so a cluster never changes another's. Each commit is by "Flux image automation", names every image with its old and new tag, and carries `[skip ci]`, which keeps it from starting a CI run where the CI honours it, as GitHub Actions does.
 
-To differ from those defaults, set any of these in `kubernetes/settings/repo-vars.yaml`. Every cluster reads them:
+To differ from those defaults, set any of these in a ConfigMap `image-automation-vars`. Every cluster reads them:
 
 | Key                             | Default                 |
 | ------------------------------- | ----------------------- |
@@ -50,6 +50,18 @@ To differ from those defaults, set any of these in `kubernetes/settings/repo-var
 | `IMAGE_AUTOMATION_BRANCH`       | `main`                  |
 | `IMAGE_AUTOMATION_AUTHOR_NAME`  | `Flux image automation` |
 | `IMAGE_AUTOMATION_AUTHOR_EMAIL` | `flux@example.com`      |
+
+Write it in `kubernetes/settings/image-automation-vars.yaml`, and add the file to `resources` in `kubernetes/settings/kustomization.yaml`:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: image-automation-vars
+  namespace: flux-system
+data:
+  IMAGE_AUTOMATION_BRANCH: deploy
+```
 
 ## 2. Give Flux a way to push
 

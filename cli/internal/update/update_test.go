@@ -158,6 +158,9 @@ func git(t *testing.T, root string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// testRepo is the repository newProject's project syncs from.
+const testRepo = "ssh://git@github.com/example-org/example-project"
+
 // newProject renders a project at v0.0.2 with a cluster each of the names, a git repository with
 // everything committed. The first cluster's OCIRepository pins a digest; the modules are by tag, as v0.0.2 wrote them.
 func newProject(t *testing.T, tools string, clusters ...string) string {
@@ -170,6 +173,7 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	}
 	root := t.TempDir()
 	autark8s(t, "init", "--tools", tools, root)
+	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"repo:\n  url: "+testRepo+"\n")
 	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
 	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
 		t.Fatal(err)

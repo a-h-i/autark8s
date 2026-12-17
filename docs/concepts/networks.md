@@ -35,7 +35,7 @@ A cluster has networks of its own, and its API and its public addresses reach th
   - `quay.io`: Cilium's agent, operator and Envoy images.
   - `helm.cilium.io`: Cilium's chart.
   - `rekor.sigstore.dev`: Flux checks the artifact's signature there.
-  - `github.com`: Flux fetches your project's repository over SSH (port 22), with the cluster's deploy key.
+  - `github.com`, or the Git host of your `repo.url`: Flux fetches your project's repository over SSH (port 22, or the URL's), with the cluster's deploy key.
 - **That list is the fixed part, not all of it.** The Talos and Kubernetes images come from the Talos and Kubernetes versions in your cluster's topology file, and the Cilium and Flux ones from the chart and Flux versions in `kubernetes/`, so a version bump can change the hosts. `talosctl image default` prints Talos's list for its version.
 - **The rest follows the components your project takes:** the hosts their charts are fetched from, the registries of the images those charts run, and providers such as an ACME server and your DNS provider's API.
 - **To allow-list by name,** build the list from your project's manifests: `kustomize build` a cluster's layer for the chart sources and the policy hosts, and `helm template` each chart for the images it runs. Check the list again after each release or chart bump you take.

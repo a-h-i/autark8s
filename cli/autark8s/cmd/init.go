@@ -50,8 +50,8 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
+			fmt.Fprintln(out, "before a cluster is made, name this repository: `autark8s repo set <url>`")
 			fmt.Fprintln(out, "the settings are placeholders; before a cluster is made, change:")
-			fmt.Fprintln(out, "  kubernetes/settings/repo-vars.yaml: this repository's two URLs")
 			fmt.Fprintln(out, "  kubernetes/settings/dns-vars.yaml: your domain and the certificates' contact address")
 			fmt.Fprintln(out, "  kubernetes/settings/operator-oidc-vars.yaml and talos/oidc.yaml: your OpenID Connect provider")
 			fmt.Fprintln(out, "  kubernetes/settings/azure-dns-vars.yaml: only when a cluster's DNS is at Azure")

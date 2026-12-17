@@ -1,0 +1,10 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s update` moves your `REPO_SYNC_URL` there. It moves the `IMAGE_AUTOMATION_*` settings, and a `REPO_URL` that is not the HTTPS form of the sync URL, into `kubernetes/settings/image-automation-vars.yaml`. It names what it can't move and leaves the file as it is.
+time: 2026-12-17T13:00:00.000000000+00:00
+custom:
+  Title: |-
+    The repository Flux syncs from is now `repo.url` in `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` is rendered from it.
+  Action: |-
+    if your repository is not on github.com, run `autark8s repo host-keys` after the update and compare the fingerprints with your Git host's. If the update left `repo-vars.yaml` as it is, do what its message says, then run `autark8s repo set <url>`.

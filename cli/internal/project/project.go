@@ -36,7 +36,11 @@ type Settings struct {
 	Clusters map[string]struct {
 		AgeKey string `yaml:"age_key"`
 	} `yaml:"clusters"`
-	State         StateSettings `yaml:"state"`
+	State StateSettings `yaml:"state"`
+	Repo  struct {
+		URL        string   `yaml:"url"`
+		KnownHosts []string `yaml:"known_hosts"`
+	} `yaml:"repo"`
 	Observability struct {
 		BaseRemoteURL string `yaml:"base_remote_url"`
 	} `yaml:"observability"`

@@ -1,0 +1,125 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+)
+
+const (
+	forge    = "ssh://git@git.example.com:2222/o/p"
+	forgeKey = "[git.example.com]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ"
+	newKey   = "[git.example.com]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+)
+
+// repoProject is a project, as init makes it, beside a Git host that answers with the key.
+func repoProject(t *testing.T, key string) string {
+	t.Helper()
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	hostAnswers(t, key)
+	return root
+}
+
+func hostAnswers(t *testing.T, key string) {
+	t.Helper()
+	stubTool(t, "ssh-keyscan", "#!/bin/sh\necho '"+key+"'\n")
+}
+
+func projectFile(t *testing.T, root string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, "autark8s.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestRepoSetWritesOnlyOnceAgreedTo(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	before := projectFile(t, root)
+	for _, in := range []io.Reader{noTerminal(), interact.AsTerminal(strings.NewReader("n\n"))} {
+		out, err := runIn(t, in, "--project", root, "repo", "set", forge)
+		if err != nil || projectFile(t, root) != before {
+			t.Fatalf("%v, wrote\n%s", err, projectFile(t, root))
+		}
+		contains(t, out, "[git.example.com]:2222", "ssh-ed25519 SHA256:", "would set repo.url to "+forge)
+	}
+	out, err := runIn(t, interact.AsTerminal(strings.NewReader(forge+"\ny\n")), "--project", root, "repo", "set")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "changed autark8s.yaml", "created kubernetes/settings/repo-vars.yaml")
+	contains(t, projectFile(t, root), "repo:\n  url: "+forge+"\n  known_hosts:\n    - '"+forgeKey+"'\n", "# dns.default.host: ")
+	vars, err := os.ReadFile(filepath.Join(root, "kubernetes/settings/repo-vars.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, string(vars), "REPO_SYNC_URL: "+forge)
+	if out, err := run(t, "--project", root, "repo", "set", forge); err != nil || !strings.Contains(out, "already") {
+		t.Errorf("a second set: %v, %s", err, out)
+	}
+}
+
+func TestRepoSetTakesTheGitRemoteWithoutAURL(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	root := repoProject(t, forgeKey)
+	remote := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", root, "remote"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	remote("add", "origin", "https://git.example.com/o/p.git")
+	before := projectFile(t, root)
+	out, err := run(t, "--project", root, "repo", "set", "--apply")
+	if err == nil || projectFile(t, root) != before {
+		t.Fatalf("took an HTTPS remote: %v\n%s", err, out)
+	}
+	contains(t, out, "origin is over HTTPS")
+	contains(t, err.Error(), "<url>")
+
+	remote("set-url", "origin", forge)
+	if out, err = run(t, "--project", root, "repo", "set", "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	contains(t, out, "taking "+forge+" from the git remote origin")
+	contains(t, projectFile(t, root), "url: "+forge)
+}
+
+func TestRepoHostKeysShowsAndRenewsAChangedKey(t *testing.T) {
+	root := repoProject(t, forgeKey)
+	if out, err := run(t, "--project", root, "repo", "set", forge, "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, err := run(t, "--project", root, "repo", "host-keys", "--check"); err != nil {
+		t.Fatalf("unchanged: %v\n%s", err, out)
+	}
+	hostAnswers(t, newKey)
+	before := projectFile(t, root)
+	out, err := run(t, "--project", root, "repo", "host-keys", "--check")
+	if err == nil || projectFile(t, root) != before {
+		t.Fatalf("a changed key passed the check: %v", err)
+	}
+	contains(t, out, "new keys of [git.example.com]:2222", "no longer has")
+	if out, err := run(t, "--project", root, "repo", "host-keys", "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := projectFile(t, root); !strings.Contains(got, newKey) || strings.Contains(got, forgeKey) {
+		t.Errorf("wrote\n%s", got)
+	}
+}

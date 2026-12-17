@@ -32,11 +32,11 @@ tools_docs() {
 @test "a tool's usage lines are a sh block, and its body follows as written" {
   run tools_docs
   [ "$status" -eq 0 ]
-  section=$(awk '/^### autark8s-cluster-bootstrap$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-cluster-bootstrap <cluster> [--only cni|security|flux] [--force]'$'\n''```'* ]]
+  section=$(awk '/^### autark8s-prove-public-reply$/{f=1; next} f && /^##/{exit} f' <<<"$output")
+  [[ "$section" == *'```sh'$'\n''autark8s-prove-public-reply <cluster> <hostname>'$'\n''```'* ]]
   [[ "$section" != *"Usage:"* ]]
-  [[ "$section" == *'One-off install of what must exist before Flux can run.'* ]]
-  [[ "$section" == *'- `cni`: Cilium with the chart version'* ]]
+  [[ "$section" == *'Proves that a public address answers on the node NIC.'* ]]
+  [[ "$section" == *'Changes nothing on the cluster.'* ]]
 }
 
 @test "a tool with several forms has one usage line per form in one block" {
