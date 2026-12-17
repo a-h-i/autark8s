@@ -365,6 +365,18 @@ func TestAListWaitsForAzuresLimitToPass(t *testing.T) {
 	})
 }
 
+func TestAzuresMessageReachesTheCaller(t *testing.T) {
+	for name, body := range map[string]string{
+		"as Azure Resource Manager writes it": `{"error": {"code": "BadRequest", "message": "The name is wrong."}}`,
+		"as Azure DNS writes it":              `{"code": "BadRequest", "message": "The name is wrong."}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := always{status: http.StatusBadRequest, body: body}
+			wantError(t, list(t, driver("test", transport{login: entra{}, dns: answer})), sdk.InvalidArgument, false, "BadRequest: The name is wrong.")
+		})
+	}
+}
+
 // Azure's throttling reaches the caller as itself, when waiting as Azure asks would pass the operation's time limit.
 func TestThrottling(t *testing.T) {
 	for name, tc := range map[string]struct {

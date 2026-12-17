@@ -5,6 +5,7 @@
 package azure
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,16 +78,18 @@ func isTemporary(status int) bool {
 
 // reason is Azure's own code and message, and how long it asks to wait.
 func reason(response *azcore.ResponseError) string {
+	type message struct {
+		Message string `json:"message"`
+	}
 	var body struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
+		message
+		Error message `json:"error"`
 	}
 	said := fmt.Sprintf("%s (HTTP %d)", response.ErrorCode, response.StatusCode)
 	if response.RawResponse != nil {
 		if text, err := runtime.Payload(response.RawResponse); err == nil && json.Unmarshal(text, &body) == nil {
-			if body.Error.Message != "" {
-				said = response.ErrorCode + ": " + body.Error.Message
+			if given := cmp.Or(body.Error.Message, body.Message); given != "" {
+				said = response.ErrorCode + ": " + given
 			}
 		}
 	}
