@@ -21,9 +21,9 @@ func fakeLoginctl(t *testing.T, session, user string) {
 case $1 in show-session) shown='%s' ;; show-user) shown='%s' ;; esac
 [ -n "$shown" ] || exit 1
 echo "$shown" | while read -r line; do
-  for flag in "$@"; do
-    [ "$flag" = "--property=${line%%%%=*}" ] && echo "$line"
-  done
+	for flag in "$@"; do
+		[ "$flag" = "--property=${line%%%%=*}" ] && echo "$line"
+	done
 done
 exit 0
 `, session, user)
