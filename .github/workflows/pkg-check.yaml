@@ -47,5 +47,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: ${{ inputs.unit }}-${{ matrix.dist }}${{ matrix.release }}
-          path: packaging/${{ inputs.unit }}/build/*/rpm/RPMS/*/*.rpm
+          path: |
+            packaging/${{ inputs.unit }}/build/*/rpm/RPMS/*/*.rpm
+            packaging/${{ inputs.unit }}/build/*/deb/*.deb
           if-no-files-found: ignore

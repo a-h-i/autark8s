@@ -173,13 +173,13 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.

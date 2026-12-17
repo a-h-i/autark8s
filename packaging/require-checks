@@ -3,22 +3,29 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Fail unless every unit of packaging/ has a check that the rpm-publish workflow's publish job waited for.
-# Usage: NEEDS=<toJSON(needs)> packaging/require-checks, from the repository's root, in that job.
+# Fail unless every unit of packaging/ with packages of a format has a check that the format's publishing workflow,
+# rpm-publish or deb-publish, waited for in its publish job.
+# Usage: NEEDS=<toJSON(needs)> packaging/require-checks rpm|deb, from the repository's root, in that job.
 #
 # A unit's check is the job of its name. It passes when the job `changes` has an output of that name which is
 # `true` and the check succeeded, or `false` and the check was skipped. Needs jq.
 set -euo pipefail
 source packaging/lib.sh
+format=${1-}
+[[ $# -eq 1 && ($format == rpm || $format == deb) ]] || {
+  echo "usage: NEEDS=<toJSON(needs)> packaging/require-checks rpm|deb" >&2
+  exit 2
+}
 : "${NEEDS:?toJSON(needs) of the publish job}"
 
 failed=0
 for unit in $(units); do
+  built_for_format "$unit" "$format" || continue
   state=$(jq -r --arg unit "$unit" '"\(.changes.outputs[$unit]) \(.[$unit].result)"' <<<"$NEEDS")
   case $state in
     'true success' | 'false skipped') ;;
     *)
-      echo "${GITHUB_ACTIONS:+::error::}$unit: no passed check in rpm-publish.yaml's publish job (its paths changed: ${state% *}, its check: ${state#* }); see packaging/README.md, Add a unit" >&2
+      echo "${GITHUB_ACTIONS:+::error::}$unit: no passed check in $format-publish.yaml's publish job (its paths changed: ${state% *}, its check: ${state#* }); see packaging/README.md, Add a unit" >&2
       failed=1
       ;;
   esac
