@@ -59,12 +59,21 @@ The pull request description serves two readers and becomes the body of the squa
 The first lines hold:
 
 - **What changed and why,** in plain text.
-- **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A breaking change also has its line in `docs/releases/next.md`.
+- **`Adopter impact:`** says whether an adopter must act or sees different behaviour. A change an adopter must act on, or that behaves differently for them, also has its note file in `docs/releases/unreleased/` ([release notes](#release-notes)).
 - **`Proven live:`** says whether a real cluster or host ran the change, or only tests and checks.
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
 - **A pull request that must not merge yet** carries the `DO NOT MERGE` label, whatever its checks and reviews say, not a line in the description. Whoever put it there removes it. No check enforces it: do not turn on auto-merge for a pull request that carries it.
+
+### Release notes
+
+Release notes are for adopters only: people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release. Nothing about developing autark8s goes in one: tests, CI, refactors, contributor docs, the dev platform, or a fix to something never released.
+
+- **A note is one YAML file** in `docs/releases/unreleased/`, added in the change that needs it. Its name is free text ending in `.yaml`, with no pull request number.
+- **It has a heading, an area and a title,** and an action line for a breaking change. The area is `cli`, `host` or `cluster`, never `ci`, `docs`, `dev-platform` or `adi`; a sponsor's thanks under `Notes` uses `general`.
+- **The release flow** has the file's fields, an example and how a release collects the files: [the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release). The `release-notes` check refuses a file that would not render.
+- **Adopters read the notes** on the GitHub release.
 
 ## How work is planned
 
@@ -106,11 +115,13 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | Label               | Covers                                        |
 | ------------------- | --------------------------------------------- |
 | `area/dev-platform` | `dev-platform/`                               |
+| `area/adi`          | `adi/`: the ADI schema, SDK and DNS drivers   |
 | `area/cli`          | `cli/` and `autark8s-tools/`                  |
 | `area/host`         | The Ansible host collection and host installs |
 | `area/cluster`      | `tofu/modules/` and `kubernetes/`             |
 | `area/docs`         | `docs/`, `design/` and the website            |
 | `area/ci`           | Workflows, checks, hooks and the release flow |
+| `area/adi`          | The ADI schema, SDK and DNS drivers           |
 
 - **One area per issue,** or two when the work spans two parts.
 - **A kind label sits beside it:** `bug`, `enhancement` or `security`.

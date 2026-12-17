@@ -4,9 +4,7 @@
 
 # Loaded by the tests that run host code here (`load linux-only`).
 
-# linux_only <why>: skips the test unless this machine has Linux and the GNU tools, as a host
-# and the rescue system do. `uname` alone isn't enough: Chimera Linux, which the BSD-userland job
-# runs on, reports Linux and has BSD tools. GNU sed answers --version; BSD sed doesn't.
+# linux_only <why>: skips the test unless this machine has Linux, as a host and the rescue system do.
 linux_only() {
-  [ "$(uname -s)" = Linux ] && sed --version >/dev/null 2>&1 || skip "$1"
+  [ "$(uname -s)" = Linux ] || skip "$1"
 }

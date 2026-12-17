@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: ""
+time: 2026-12-15T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    The checks `cluster-vars` and `storage-classes` are now one, `cluster-files`.
+  Action: |-
+    change a script or CI job that passes either to `autark8s-check --only` or `--skip`.

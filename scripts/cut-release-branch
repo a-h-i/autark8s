@@ -6,8 +6,8 @@
 # Usage: scripts/cut-release-branch <tag>
 #
 # Cuts the release branch of <tag>, a minor's first release vX.Y.0: creates release/vX.Y on origin
-# at the tag's commit, through the GitHub API, then starts bsd-userland, host-vm and install-vm on
-# it, so the gate has a run of each on the branch. It cuts none, saying why, for a candidate
+# at the tag's commit, through the GitHub API, then starts macos, host-vm and install-vm on
+# it, so the gate has a run of each on the branch to read. It cuts none, saying why, for a candidate
 # (vX.Y.Z-rc.N) or a patch. When the branch already exists at the tag's commit it creates nothing,
 # and starts only those of the three with no run on the branch, so a rerun repairs a run that
 # created the branch but started none; at another commit it refuses. It needs the tag fetched,
@@ -40,7 +40,7 @@ if [[ ${BASH_REMATCH[2]} != 0 ]]; then
   echo "cut-release-branch: $tag is a patch; $branch is cut at v${BASH_REMATCH[1]}.0" >&2
   exit 0
 fi
-workflows=(bsd-userland.yaml host-vm.yaml install-vm.yaml)
+workflows=(macos.yaml host-vm.yaml install-vm.yaml)
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
 found=$(git ls-remote origin "refs/heads/$branch") || fail "could not list origin's branches"

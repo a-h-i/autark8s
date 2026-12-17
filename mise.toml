@@ -22,6 +22,8 @@ shfmt = "3.15.0"
 shellcheck = "0.12.0"
 ruff = "0.17.7"
 oras = "1.4.0"
+# changie collects docs/releases/unreleased into a release's notes (scripts/prepare-release).
+"aqua:miniscruff/changie" = "1.27.0"
 go = "1.27.5"
 # rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
 ripgrep = "16.0.0"
@@ -35,6 +37,10 @@ trivy = "0.77.0"
 # actionlint and zizmor lint the GitHub workflows (the lint-workflows task).
 actionlint = "1.7.12"
 zizmor = "1.33.1"
+# buf runs protoc-gen-go and protoc-gen-go-grpc on ADI's schema (the adi-proto task).
+buf = "1.76.0"
+protoc-gen-go = "1.36.12"
+protoc-gen-go-grpc = "1.6.2"
 
 # `mise run check`: the static checks, each part in parallel.
 
@@ -61,8 +67,8 @@ run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 # `mise run lint-go`: go vet on each Go module, only when its Go files changed since its last run.
 [tasks.lint-go]
 description = "Vet the Go modules (go vet)"
-sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
+sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
+run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd adi && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.scan-images]
@@ -92,6 +98,12 @@ description = "Generate the autark8s command's reference"
 dir = "cli"
 run = "go run ./gendocs > ../docs/cli/autark8s.md"
 
+# `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
+[tasks.adi-proto]
+description = "Generate the Go code of ADI's schema"
+dir = "adi"
+run = "buf generate"
+
 # `mise run test`: the script tests, one per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
@@ -102,8 +114,8 @@ run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush te
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
 [tasks.test-go]
 description = "Run the Go tests with a coverage report (go test)"
-sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
-run = "scripts/go-coverage cli dev-platform scripts/diagrams scripts/playbook-docs"
+sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "adi/**/*.go", "adi/go.mod", "adi/go.sum", "adi/drivers/*/go.mod", "adi/drivers/*/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum", "scripts/go-coverage"]
+run = "scripts/go-coverage cli dev-platform adi adi/drivers/azure scripts/diagrams scripts/playbook-docs"
 
 # `mise run test-python`: the Python unit tests, with a line and branch coverage report.
 [tasks.test-python]
@@ -151,20 +163,20 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "images/bsd-userland/suite.sh", "!@gitignore"]
+sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "autark8s-tools/bin/*", "tests/host-vm/*", "dev-platform/tests/*/run", "images/*/run", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/test-install", "packaging/verify-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
 
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
 [tasks.lint-workflows]
 description = "Lint the GitHub workflows (actionlint, zizmor)"
-sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml"]
-run = ["actionlint .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
+sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/actionlint.yaml"]
+run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]
 description = "Format Python with ruff"
@@ -220,13 +232,6 @@ run = [
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
 depends = ["setup"]
 run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
-
-# `mise run check-bsd`: the static checks and the script tests on BSD tools,
-# in a container with podman or docker (images/bsd-userland/).
-# What macOS as it ships runs; CI's bsd-userland job runs the same.
-[tasks.check-bsd]
-description = "Run the checks and script tests on BSD tools, in a container"
-run = "images/bsd-userland/run"
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

@@ -2,8 +2,9 @@ name: backport
 # A merged pull request into main labelled backport/vX.Y gets a pull request into release/vX.Y that
 # cherry-picks its squash commit with `git cherry-pick -x`, under the same title, from a branch
 # backport/<number>-to-release/vX.Y. A label added after the merge backports to that label's branch
-# only. When the cherry-pick conflicts, or the branch is missing, the action says so in a comment
-# on the merged pull request, and the cherry-pick is made by hand. It opens the pull request with
+# only. A change's release note is its own file in docs/releases/unreleased/, so the cherry-pick carries it
+# and the release branch's notes cannot conflict. When the cherry-pick conflicts, or the branch is missing,
+# the action says so in a comment on the merged pull request, and the cherry-pick is made by hand. It opens the pull request with
 # the release GitHub App's token, so the gate runs on it. It runs on pull_request, so a pull request
 # from a fork has no secrets and gets no backport. The checkout is main's, and the action runs only
 # git fetch, switch, cherry-pick and push in it: no code of the pull request is run.

@@ -21,8 +21,8 @@ How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/):
 
 - **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. Renovate opens the same change as a pull request.
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
-- **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl, which the BSD-userland image runs.
-- **mise's own version is pinned where it is installed for you:** in the workflows and in the BSD-userland image.
+- **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
+- **mise's own version is pinned where it is installed for you:** in the workflows.
 
 ## 4. What it costs
 

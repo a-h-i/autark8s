@@ -143,17 +143,6 @@
     },
     {
       "customType": "regex",
-      "description": "The mise the BSD-userland image installs, and the checksum of each build",
-      "managerFilePatterns": ["/^images/bsd-userland/Dockerfile$/"],
-      "matchStrings": [
-        "--checksum=sha256:(?<currentDigest>[a-f0-9]{64}) --chmod=755 \\\\\\n\\s+https://github\\.com/jdx/mise/releases/download/(?<currentValue>v[0-9.]+)/mise-v[0-9.]+-linux-(?<depType>x64|arm64)-musl"
-      ],
-      "depNameTemplate": "jdx/mise",
-      "datasourceTemplate": "github-release-attachments",
-      "autoReplaceStringTemplate": "--checksum=sha256:{{{newDigest}}} --chmod=755 \\\n  https://github.com/jdx/mise/releases/download/{{{newValue}}}/mise-{{{newValue}}}-linux-{{{depType}}}-musl"
-    },
-    {
-      "customType": "regex",
       "description": "The kube-apiserver image the Talos validation runs: the clusters' Kubernetes version",
       "managerFilePatterns": ["/^tests/talos/validate\\.sh$/"],
       "matchStrings": [
@@ -163,6 +152,11 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "The generators of ADI's Go code in mise.toml and the runtime it imports: one pull request, and `mise run adi-proto` writes the code again by hand (the adi-proto check)",
+      "matchDepNames": ["buf", "protoc-gen-go", "protoc-gen-go-grpc", "google.golang.org/protobuf"],
+      "groupName": "adi-proto"
+    },
     {
       "description": "The Flux Operator in the ResourceSet and the flux-operator CLI in mise.toml must be the same version (the lb-pools check): one pull request",
       "matchDepNames": ["flux-operator", "controlplaneio-fluxcd/flux-operator"],
@@ -234,7 +228,7 @@
       "groupName": "kubernetes"
     },
     {
-      "description": "mise in the workflows and in the BSD-userland image: one pull request",
+      "description": "mise in the workflows: one pull request",
       "matchDepNames": ["jdx/mise"],
       "groupName": "mise"
     },

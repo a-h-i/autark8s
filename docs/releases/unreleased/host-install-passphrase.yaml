@@ -1,0 +1,10 @@
+component: Breaking
+kind: host
+body: |-
+  `autark8s host install --apply`, or a yes after its dry run, installs over a server's running VMs. Run bare, the install playbook still halts for them unless `autark8s_yes` is set. A real install replaces the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` before it starts, and makes one for a host that has none. `autark8s host passphrase <host>` prints a host's passphrase. `autark8s update` rewrites the secrets rule of your project's `AGENTS.md`, which now lets an agent pipe a secret into the command that needs it but never print it.
+time: 2026-12-08T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    `host install` has no `--yes`, and every real install replaces the host's LUKS passphrase.
+  Action: |-
+    commit the host's secrets file after each install: git's history then holds the only copy of the passphrase it replaced. If you edited the secrets rule in `AGENTS.md` by hand, change it yourself.
