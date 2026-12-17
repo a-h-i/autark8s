@@ -39,7 +39,7 @@ func removeCommand() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			if removed.Finished {
-				fmt.Fprintf(out, "%s has no admins.%s any more: finishing its removal from the secrets\n", project.File, name)
+				fmt.Fprintf(out, "%s has no admins.%s: bringing the secrets in line with it, as an earlier run did not\n", project.File, name)
 			} else {
 				fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
 			}

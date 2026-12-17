@@ -33,6 +33,8 @@ type Drift struct {
 type Failure struct {
 	Path string
 	Err  error
+	// Retry says an admin who can decrypt the file can re-encrypt it; else Err says what the file needs.
+	Retry bool
 }
 
 // Drifts compares every secrets file git lists in the project at root, tracked or not yet added, with .sops.yaml, and
@@ -73,7 +75,7 @@ func ReEncrypt(root string) ([]string, []Failure, error) {
 			_, err = env.Output(context.Background(), nil, "sops", d.fix(root)...)
 		}
 		if err != nil {
-			failed = append(failed, Failure{d.Path, err})
+			failed = append(failed, Failure{d.Path, err, d.Err == nil})
 			continue
 		}
 		done = append(done, d.Path)
@@ -103,7 +105,7 @@ func compare(root, rel string, rules []rule) Drift {
 	}
 	i := slices.IndexFunc(rules, func(r rule) bool { return r.path.MatchString(rel) })
 	if i < 0 {
-		d.Err = fmt.Errorf("no rule of %s matches its path", sopsConfig)
+		d.Err = fmt.Errorf("no rule of %s matches its path, so a removed admin may still read it: move it to a path a rule matches, or delete it", sopsConfig)
 		return d
 	}
 	d.Extra, d.Missing = without(have, rules[i].recipients), without(rules[i].recipients, have)
@@ -132,7 +134,7 @@ func fileRecipients(path string) ([]string, error) {
 		return nil, err
 	}
 	if file.SOPS == nil {
-		return nil, errors.New("it is not encrypted")
+		return nil, errors.New("it is not encrypted: encrypt it with `sops encrypt -i`, and change its values if it was ever committed")
 	}
 	var keys []string
 	for _, a := range file.SOPS.Age {

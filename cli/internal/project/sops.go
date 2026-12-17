@@ -121,14 +121,14 @@ func syncAfterChange(root string) (SecretsSync, error) {
 }
 
 // CheckSecrets returns what keeps the secrets of the project at root from what its project file says, one line per
-// file: a SOPS configuration that is not current, or a secret whose recipients are not its rule's.
+// problem, with its fix: a SOPS configuration that is not current, or a secret whose recipients are not its rule's.
 func CheckSecrets(root string) ([]string, error) {
 	current, err := SOPSIsCurrent(root)
 	if err != nil {
 		return nil, err
 	}
 	if !current {
-		return []string{fmt.Sprintf("%s is not what %s gives", SOPSFile, File)}, nil
+		return []string{fmt.Sprintf("%s is not what %s gives: run `autark8s sops render`", SOPSFile, File)}, nil
 	}
 	drifts, err := secrets.Drifts(root)
 	if err != nil {
@@ -140,10 +140,10 @@ func CheckSecrets(root string) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s: %v", d.Path, d.Err))
 		}
 		if len(d.Extra) > 0 {
-			problems = append(problems, fmt.Sprintf("%s: still encrypted to %s", d.Path, strings.Join(d.Extra, ", ")))
+			problems = append(problems, fmt.Sprintf("%s: still encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Extra, ", ")))
 		}
 		if len(d.Missing) > 0 {
-			problems = append(problems, fmt.Sprintf("%s: not encrypted to %s", d.Path, strings.Join(d.Missing, ", ")))
+			problems = append(problems, fmt.Sprintf("%s: not encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Missing, ", ")))
 		}
 	}
 	return problems, nil

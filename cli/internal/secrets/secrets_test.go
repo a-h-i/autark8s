@@ -126,7 +126,7 @@ func TestReEncryptMovesEveryFileItCanDecryptToTheNewRecipientsAndNamesTheRest(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(done, []string{"secrets/mine.sops.yaml"}) || len(failed) != 1 || failed[0].Path != "secrets/lost.sops.yaml" {
+	if !slices.Equal(done, []string{"secrets/mine.sops.yaml"}) || len(failed) != 1 || failed[0].Path != "secrets/lost.sops.yaml" || !failed[0].Retry {
 		t.Fatalf("done %v, failed %v", done, failed)
 	}
 	want := []string{recipient, other}

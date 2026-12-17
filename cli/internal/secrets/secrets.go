@@ -9,6 +9,7 @@ package secrets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -72,6 +73,10 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 func secretFiles(root string) ([]string, error) {
 	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
 		"--", "*.sops.yaml", "*.sops.yml").Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = errors.New(strings.TrimSpace(string(exit.Stderr)))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list the secrets files with git in %s: %w", root, err)
 	}

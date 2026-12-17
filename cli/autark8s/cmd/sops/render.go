@@ -39,7 +39,7 @@ func renderCommand() *cobra.Command {
 				return err
 			}
 			if len(problems) > 0 {
-				return fmt.Errorf("run `autark8s sops render`:\n  %s", strings.Join(problems, "\n  "))
+				return fmt.Errorf("the secrets are not in line with %s:\n  %s", project.File, strings.Join(problems, "\n  "))
 			}
 			return report.Secrets(cmd.OutOrStdout(), project.SecretsSync{})
 		},

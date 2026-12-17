@@ -22,7 +22,7 @@ A plan, not a description of the repo. Where each part stands: [iterations.md](i
 - **Decided (2026-12-17):** `autark8s.yaml` is edited before the secrets.
   - **Rejected:** re-encrypting first. One secret the admin can't decrypt would keep the removed admin's SSH key in the project.
 - **Decided (2026-12-17):** what is left to do is read from each file's own recipients, and `sops rotate --rm-age` drops a key and renews the data key in one write.
-  - **Rejected:** a record of rotations still owed, which the files make unnecessary.
+  - **Rejected:** a record of rotations still owed, which the files make unnecessary. The exception is an admin removed with v0.1.1 or older, which ran only `sops updatekeys`: the release note gives the command that rotates every file once.
 - **Decided (2026-12-17):** a secret whose path no rule matches fails `autark8s sops render` and its `--check`: nobody controls who can read it.
 
 ### Tools
