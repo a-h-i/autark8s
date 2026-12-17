@@ -28,6 +28,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Every plugin of the marketplace
+        id: marketplace
+        shell: bash
+        run: |
+          plugins=$(curl -fsSL --retry 3 https://raw.githubusercontent.com/a-h-i/claude-plugins/main/.claude-plugin/marketplace.json |
+            jq -er '.name as $marketplace | .plugins[] | "\(.name)@\($marketplace)"')
+          printf 'plugins<<EOF\n%s\nEOF\n' "$plugins" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -36,9 +43,7 @@ jobs:
           additional_permissions: |
             actions: read
           plugin_marketplaces: https://github.com/a-h-i/claude-plugins.git
-          plugins: |
-            groundwork@ahi
-            flow@ahi
+          plugins: ${{ steps.marketplace.outputs.plugins }}
           claude_args: |
             --max-turns 30
             --append-system-prompt "You run in CI, and nobody can answer during the run. Where a skill says to ask the user, put the question and your recommendation in your comment, then stop or carry on with what does not depend on it. When asked to review, put the findings in your comment, do not commit a review list, and do not change code. The tools in mise.toml are not installed here: say which checks you could not run, and leave them to the checks of the pull request."
