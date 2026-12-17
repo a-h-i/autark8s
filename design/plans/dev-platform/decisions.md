@@ -668,7 +668,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The packages for AlmaLinux (#575), Debian and Ubuntu (#576) are designed, not built.
+Built for Fedora and Debian: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The packages for AlmaLinux (#575) and Ubuntu (#577) are designed, not built.
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.
@@ -688,7 +688,7 @@ Built for Fedora: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). T
 
 ### The packages' flow is made one before the dev platform joins it
 
-Built for the RPMs and for the deb repository: [packaging/README.md](../../../packaging/README.md) says how it works. The dev platform's deb is designed, not built.
+Built for the RPMs and for the deb repository: [packaging/README.md](../../../packaging/README.md) says how it works.
 
 - **Decided (Ahmed):** each unit that is packaged has a folder under `packaging/`, with its spec, its sources and its tests. `selinux/` becomes `packaging/selinux/`; the host's package and the two exporters get `packaging/host/`, `packaging/libvirt-exporter/` and `packaging/smartctl-exporter/`; the dev platform's is `packaging/autark8s-dev/`. What serves every package stays in `packaging/` itself: `publish`, `sign-repo`, `verify-repo`, the lint settings and the key. (2026-12-16)
 - **Decided (Ahmed):** each unit has a workflow of its own, `<name>-pkg-check.yaml`, which only another workflow calls. It builds, lints and tests that unit's packages. (2026-12-16)
