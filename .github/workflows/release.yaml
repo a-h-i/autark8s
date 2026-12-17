@@ -10,7 +10,7 @@ name: release
 # gh workflow run release.yaml --ref <tag> -f tag=<tag>. A tag below the highest published full release
 # is published with --latest=false (scripts/release-latest). Only the website event and notes-to-main use
 # the GitHub App: a published patch from a release/vX.Y branch gets a pull request into main that adds its
-# notes (scripts/notes-to-main), opened with the app's token so main's CI runs on it.
+# notes and deletes the note files it moved into its folder (scripts/notes-to-main), opened with the app's token so main's CI runs on it.
 # The tag must be signed by a key in .github/release-signing-keys/*.asc, as the keys and the
 # verifier stand on main: removing a key there stops it counting for any tag, old commits included.
 on:
