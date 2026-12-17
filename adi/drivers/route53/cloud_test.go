@@ -44,6 +44,8 @@ type cloud struct {
 	latency time.Duration
 	// beforeChange runs once, before a batch or a new zone.
 	beforeChange func()
+	// beforeDelete runs before a zone's deletion.
+	beforeDelete func()
 	// loseAnswers is how many batches are made and then answered with an HTTP 500.
 	loseAnswers int
 	// calls counts the calls by operation.
@@ -53,9 +55,10 @@ type cloud struct {
 }
 
 type fakeZone struct {
-	id, name string
-	private  bool
-	sets     []xmlSet
+	id, name  string
+	reference string
+	private   bool
+	sets      []xmlSet
 }
 
 type awsError struct {
@@ -119,7 +122,7 @@ func seconds(ttl int) *int { return &ttl }
 
 func (c *cloud) addZone(name string) *fakeZone {
 	c.made++
-	zone := &fakeZone{id: fmt.Sprintf("Z%020d", c.made), name: name + "."}
+	zone := &fakeZone{id: fmt.Sprintf("Z%020d", c.made), name: name + ".", reference: "by-hand"}
 	zone.sets = []xmlSet{
 		{Name: zone.name, Type: "NS", TTL: seconds(172800), Values: []string{"ns-1.awsdns-01.com.", "ns-2.awsdns-02.net.", "ns-3.awsdns-03.org.", "ns-4.awsdns-04.co.uk."}},
 		{Name: zone.name, Type: "SOA", TTL: seconds(900), Values: []string{"ns-1.awsdns-01.com. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 86400"}},
@@ -262,7 +265,7 @@ type xmlZone struct {
 }
 
 func (z *fakeZone) describe() xmlZone {
-	described := xmlZone{Id: "/hostedzone/" + z.id, Name: z.name, CallerReference: "x", ResourceRecordSetCount: len(z.sets)}
+	described := xmlZone{Id: "/hostedzone/" + z.id, Name: z.name, CallerReference: z.reference, ResourceRecordSetCount: len(z.sets)}
 	described.Config.PrivateZone = z.private
 	return described
 }
@@ -299,6 +302,9 @@ func (c *cloud) route53(method, resource string, query url.Values, body []byte) 
 		}{HostedZone: zone.describe(), DelegationSet: zone.delegation()}, nil
 	case "DELETE ":
 		c.calls["DeleteHostedZone"]++
+		if c.beforeDelete != nil {
+			c.beforeDelete()
+		}
 		if len(zone.sets) > 2 {
 			return nil, &awsError{http.StatusBadRequest, "HostedZoneNotEmpty", "The specified hosted zone contains non-required resource record sets and so cannot be deleted."}
 		}
@@ -368,6 +374,7 @@ func (c *cloud) createZone(body []byte) (any, error) {
 	}
 	c.references[request.CallerReference] = true
 	zone := c.addZone(request.Name)
+	zone.reference = request.CallerReference
 	return struct {
 		XMLName       xml.Name `xml:"CreateHostedZoneResponse"`
 		HostedZone    xmlZone

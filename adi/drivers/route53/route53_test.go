@@ -128,13 +128,14 @@ func TestZoneEnsureAtOnceMakesOneZone(t *testing.T) {
 		ensure := func() (*adiv1.ZoneEnsureResponse, error) {
 			return connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(), Zone: zone})
 		}
+		time.Sleep(30 * time.Second)
 		c.beforeChange = func() {
-			c.references[reference(zone, time.Now())] = true
+			c.references[reference(zone, time.Now().Add(-20*time.Second))] = true
 			c.addZone(zone)
 		}
 		got, err := ensure()
-		if err != nil || got.GetCreated() || len(got.GetZone().GetNameServers()) != 4 || len(c.zones) != 1 {
-			t.Errorf("got %v, %v with %d zones, want the other call's zone", got, err, len(c.zones))
+		if err != nil || got.GetCreated() || len(got.GetZone().GetNameServers()) != 4 || len(c.zones) != 1 || c.made != 1 {
+			t.Errorf("got %v, %v with %d zones of %d made, want the other call's zone alone", got, err, len(c.zones), c.made)
 		}
 		// A zone deleted within the minute can be made again once it has passed.
 		c.zones = nil
@@ -145,6 +146,83 @@ func TestZoneEnsureAtOnceMakesOneZone(t *testing.T) {
 			t.Errorf("a minute later: got %v, %v, want a new zone", got, err)
 		}
 	})
+}
+
+// Each call takes the reference of its own minute, so Route 53 makes both zones.
+func TestZoneEnsureAcrossAMinuteMakesOneZone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for apart := range 40 {
+			c, created := newCloud(), make(chan bool, 2)
+			c.latency = 100 * time.Millisecond
+			ensure := func() {
+				got, err := connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(), Zone: zone})
+				if err != nil || len(got.GetZone().GetNameServers()) != 4 {
+					t.Errorf("%d0 ms apart: got %v, %v", apart, got, err)
+				}
+				created <- got.GetCreated()
+			}
+			time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(2*time.Minute - 105*time.Millisecond)))
+			go ensure()
+			time.Sleep(time.Duration(apart) * 10 * time.Millisecond)
+			go ensure()
+			if first, second := <-created, <-created; first == second || len(c.zones) != 1 {
+				t.Errorf("%d0 ms apart: %d zones, and the calls say created %t and %t, want one of each", apart, len(c.zones), first, second)
+			}
+		}
+	})
+}
+
+func TestZoneEnsureYieldsToAZoneThatStays(t *testing.T) {
+	for name, tc := range map[string]struct {
+		other   func() string
+		goes    bool
+		created bool
+	}{
+		"an earlier call's": {other: func() string { return reference(zone, time.Now().Add(-time.Minute)) }},
+		// Its caller's clock is ahead, or this call's request was slow.
+		"a later call's, which has returned":   {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }},
+		"a later call's, which yields":         {other: func() string { return reference(zone, time.Now().Add(time.Minute)) }, goes: true, created: true},
+		"another tool's":                       {other: func() string { return "zzz" }},
+		"another tool's with a like reference": {other: func() string { return reference(zone, time.Now().Add(time.Minute)) + "-copy" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := newCloud()
+				var other *fakeZone
+				c.beforeChange = func() {
+					other = c.addZone(zone)
+					other.reference = tc.other()
+					if tc.goes {
+						time.AfterFunc(1500*time.Millisecond, func() {
+							c.mu.Lock()
+							defer c.mu.Unlock()
+							c.zones = slices.DeleteFunc(c.zones, func(z *fakeZone) bool { return z == other })
+						})
+					}
+				}
+				got, err := connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(), Zone: zone})
+				if err != nil || got.GetCreated() != tc.created || len(c.zones) != 1 || (c.zones[0] == other) == tc.created {
+					t.Errorf("got %v, %v with %d zones, want created %t and one zone", got, err, len(c.zones), tc.created)
+				}
+			})
+		})
+	}
+}
+
+// A zone that another caller has already written to is not this call's to delete.
+func TestZoneEnsureDeletesNoZoneInUse(t *testing.T) {
+	c := newCloud()
+	c.beforeChange = func() {
+		c.addZone(zone)
+		c.beforeDelete = func() {
+			c.zones[1].put(xmlSet{Name: "a.example.com.", Type: "A", TTL: seconds(60), Values: []string{"192.0.2.1"}})
+		}
+	}
+	_, err := connect(c).ZoneEnsure(t.Context(), &adiv1.ZoneEnsureRequest{Provider: account(), Zone: zone})
+	wantError(t, err, sdk.Conflict, false, "HostedZoneNotEmpty")
+	if len(c.zones) != 2 {
+		t.Errorf("the account has %d zones, want both", len(c.zones))
+	}
 }
 
 func TestZoneDeleteEmptiesALargeZone(t *testing.T) {

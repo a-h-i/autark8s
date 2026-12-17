@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,28 +25,39 @@ type hostedZone struct {
 	id string
 	// sets counts its record sets, as of the read.
 	sets int
+	// reference is the caller reference it was made with.
+	reference string
 }
 
-// find gives the one public hosted zone of a name. Route 53 lets an account have several.
-func (p *provider) find(ctx context.Context, name string) (hostedZone, error) {
+// named gives the public hosted zones of a name. Route 53 lets an account have several.
+func (p *provider) named(ctx context.Context, name string) ([]hostedZone, error) {
 	var found []hostedZone
 	// The list starts at the name, so the zones that have it come first.
 	input := &route53.ListHostedZonesByNameInput{DNSName: &name}
 	for more := true; more; {
 		page, err := p.dns.ListHostedZonesByName(ctx, input)
 		if err != nil {
-			return hostedZone{}, failed(err, "looking for the zone %s", name)
+			return nil, failed(err, "looking for the zone %s", name)
 		}
 		for _, zone := range page.HostedZones {
 			if more = plainName(aws.ToString(zone.Name)) == name; !more {
 				break
 			}
 			if zone.Config == nil || !zone.Config.PrivateZone {
-				found = append(found, hostedZone{zoneID(zone.Id), int(aws.ToInt64(zone.ResourceRecordSetCount))})
+				found = append(found, hostedZone{zoneID(zone.Id), int(aws.ToInt64(zone.ResourceRecordSetCount)), aws.ToString(zone.CallerReference)})
 			}
 		}
 		more = more && page.IsTruncated
 		input.DNSName, input.HostedZoneId = page.NextDNSName, page.NextHostedZoneId
+	}
+	return found, nil
+}
+
+// find gives the one public hosted zone of a name.
+func (p *provider) find(ctx context.Context, name string) (hostedZone, error) {
+	found, err := p.named(ctx, name)
+	if err != nil {
+		return hostedZone{}, err
 	}
 	switch len(found) {
 	case 0:
@@ -80,24 +92,77 @@ func (p *provider) EnsureZone(ctx context.Context, name string) (*adiv1.Zone, bo
 	if !isNotFound(err) {
 		return found, false, err
 	}
-	made, err := p.dns.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{Name: &name, CallerReference: aws.String(reference(name, time.Now()))})
-	if answered(err, "HostedZoneAlreadyExists") {
-		found, err = p.Zone(ctx, name)
-		if isNotFound(err) {
-			err = sdk.Errorf(sdk.Unavailable, "the zone %s was made within the last minute and is gone or not listed yet", name)
-		}
-		return found, false, err
-	}
-	if err != nil {
+	mine := reference(name, time.Now())
+	made, err := p.dns.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{Name: &name, CallerReference: &mine})
+	if err != nil && !answered(err, "HostedZoneAlreadyExists") {
 		return nil, false, failed(err, "making the zone %s", name)
 	}
-	return describe(name, made.DelegationSet), true, nil
+	if err == nil {
+		kept, err := p.keep(ctx, name, hostedZone{id: zoneID(made.HostedZone.Id), reference: mine})
+		if err != nil {
+			return nil, false, err
+		}
+		if kept {
+			return describe(name, made.DelegationSet), true, nil
+		}
+	}
+	found, err = p.Zone(ctx, name)
+	if isNotFound(err) {
+		err = sdk.Errorf(sdk.Unavailable, "the zone %s was made within the last minute and is gone or not listed yet", name)
+	}
+	return found, false, err
 }
 
-// reference is the same for every call that makes a zone within a minute, so two at once can't make two zones: Route 53
-// takes a reference once.
+// yielding is how many seconds another call has to delete its zone when this call's is the one to keep.
+const yielding = 5
+
+// keep deletes a zone this call has just made when another of its name is the one to keep, and says whether it is still
+// there. Of two calls' zones that is the one with the earlier reference, unless the other stays: its caller has it then.
+func (p *provider) keep(ctx context.Context, name string, made hostedZone) (bool, error) {
+	for waited := 0; ; waited++ {
+		zones, err := p.named(ctx, name)
+		if err != nil {
+			return false, err
+		}
+		others := slices.DeleteFunc(zones, func(zone hostedZone) bool { return zone.id == made.id })
+		if len(others) == 0 {
+			return true, nil
+		}
+		if waited == yielding || slices.ContainsFunc(others, func(other hostedZone) bool {
+			return !isReference(name, other.reference) || other.reference < made.reference
+		}) {
+			_, err := p.dns.DeleteHostedZone(ctx, &route53.DeleteHostedZoneInput{Id: &made.id})
+			if err = failed(err, "deleting the zone %s, made beside %s, which has the same name %s", made.id, others[0].id, name); isNotFound(err) {
+				err = nil
+			}
+			return false, err
+		}
+		select {
+		case <-ctx.Done():
+			return false, failed(ctx.Err(), "waiting for the zone %s of the same name %s to go", others[0].id, name)
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// minute is how a reference says when it was made. References of one name sort by it.
+const minute = "200601021504"
+
+// reference is the same for every call that makes a zone within a minute. Route 53 takes a reference once, so only calls
+// in different minutes make two zones.
 func reference(name string, at time.Time) string {
-	return fmt.Sprintf("autark8s-dns-route53-%x-%s", sha256.Sum224([]byte(name)), at.UTC().Format("200601021504"))
+	return referencePrefix(name) + at.UTC().Format(minute)
+}
+
+func referencePrefix(name string) string {
+	return fmt.Sprintf("autark8s-dns-route53-%x-", sha256.Sum224([]byte(name)))
+}
+
+// isReference says whether the driver made a zone of this name with the reference.
+func isReference(name, reference string) bool {
+	at, ours := strings.CutPrefix(reference, referencePrefix(name))
+	_, err := time.Parse(minute, at)
+	return ours && err == nil
 }
 
 // DeleteZone empties the zone first: Route 53 deletes no other.
