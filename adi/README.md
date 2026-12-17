@@ -55,7 +55,6 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 - **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver knows its own by a name it derives from the zone and the principal, and by the description `autark8s-dns-azure: writer grant`, and lists and revokes no other. Where someone else made the same assignment, the grant succeeds and that assignment stays theirs.
 - **A writer can delete its zone,** by choice: DNS Zone Contributor allows it, and a built-in role needs no custom role definition in the subscription.
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
-- **A star is a name's first label only.** Azure refuses a name such as `a-owner.*.apps.example.com`, and the driver fails with invalid-argument.
 - **Azure's limits are per zone:** [60 lists, 200 creates, 200 updates and 200 deletes a minute](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-dns-limits). Over one, the driver waits as long as Azure asks when the operation's time limit allows it, and fails with unavailable otherwise.
 
 ## Change it

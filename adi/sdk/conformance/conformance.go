@@ -46,7 +46,6 @@ func Run(t *testing.T, setup Setup) {
 	t.Run("version", s.version)
 	t.Run("records", func(t *testing.T) {
 		t.Run("every type keeps its values", s.recordTypes)
-		t.Run("a star inside a name is kept or refused", s.innerStar)
 		t.Run("a set's life", s.recordLife)
 		t.Run("a change that expects something else conflicts", s.recordConflicts)
 		t.Run("a batch leaves other sets alone", s.recordsUntouched)
@@ -200,17 +199,6 @@ func (s suite) recordTypes(t *testing.T) {
 	}
 }
 
-// Some providers take a star as a name's first label only.
-func (s suite) innerStar(t *testing.T) {
-	set := &adiv1.RecordSet{Name: "a-owner.*.adi-conformance." + s.Zone, Type: "TXT", Ttl: 60, Values: []string{"owner"}}
-	s.cleanUp(t, set)
-	if err := s.apply(t.Context(), create(set)); err != nil {
-		wantCode(t, err, sdk.InvalidArgument)
-		return
-	}
-	s.wantListed(t, set)
-}
-
 func (s suite) recordLife(t *testing.T) {
 	first, second := s.set("-life", "A", 60, "192.0.2.1"), s.set("-life", "A", 120, "192.0.2.2", "192.0.2.3")
 	slower := s.set("-life", "A", 600, "192.0.2.2", "192.0.2.3")
@@ -331,8 +319,11 @@ func (s suite) apexSets(t *testing.T) {
 func (s suite) invalidRecords(t *testing.T) {
 	outside := s.set("", "A", 60, "192.0.2.1")
 	outside.Name = "adi-conformance.outside.invalid"
+	star := s.set("", "TXT", 60, "owner")
+	star.Name = "a-owner.*." + star.Name
 	for name, changes := range map[string][]*adiv1.Change{
 		"a name outside the zone": {create(outside)},
+		"a star inside a name":    {create(star)},
 		"a value of another type": {create(s.set("", "A", 60, "2001:db8::1"))},
 		"no values":               {create(s.set("", "A", 60))},
 		"an empty change":         {{}},

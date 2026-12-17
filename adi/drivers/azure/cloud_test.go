@@ -93,9 +93,6 @@ func (c *cloud) assign(scope, principal, role string) {
 	}})
 }
 
-// starInside says whether a name has a star that is not its first label, which Azure takes for a malformed request.
-func starInside(name string) bool { return strings.Contains(name, ".*") }
-
 // precondition is the status of a conditional write, or 0 when it may go on.
 func precondition(existing *armdns.RecordSet, ifMatch, ifNoneMatch *string) int {
 	if value(ifNoneMatch) == "*" && existing != nil || ifMatch != nil && (existing == nil || *existing.Etag != *ifMatch) {
@@ -186,9 +183,6 @@ func (c *cloud) recordsServer() dnsfake.RecordSetsServer {
 		Get: func(_ context.Context, _, zone, name string, kind armdns.RecordType, _ *armdns.RecordSetsClientGetOptions) (response azfake.Responder[armdns.RecordSetsClientGetResponse], failure azfake.ErrorResponder) {
 			status, code, leave := c.enter(zone, false)
 			defer leave()
-			if status == 0 && starInside(name) {
-				status, code = http.StatusBadRequest, "BadRequest"
-			}
 			set := c.zones[zone][name+"/"+string(kind)]
 			if set == nil && status == 0 {
 				status, code = http.StatusNotFound, "NotFound"

@@ -225,16 +225,14 @@ func listedSet(set *adiv1.RecordSet) *adiv1.RecordSet {
 
 func lowerName(name string) string { return strings.ToLower(strings.TrimSuffix(name, ".")) }
 
-// canonicalName checks a fully qualified name and gives it in lower case with no trailing dot.
+// canonicalName checks a fully qualified name, whose first label alone may be a star, and gives it in lower case with no
+// trailing dot.
 func canonicalName(name string) (string, error) {
 	canonical := lowerName(name)
 	if canonical == "" || len(canonical) > 253 {
 		return "", Errorf(InvalidArgument, "%q is not a DNS name", name)
 	}
-	for label := range strings.SplitSeq(canonical, ".") {
-		if label == "*" {
-			continue
-		}
+	for label := range strings.SplitSeq(strings.TrimPrefix(canonical, "*."), ".") {
 		outside := func(r rune) bool { return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789-_/", r) }
 		if label == "" || len(label) > 63 || strings.ContainsFunc(label, outside) {
 			return "", Errorf(InvalidArgument, "%q is not a DNS name", name)

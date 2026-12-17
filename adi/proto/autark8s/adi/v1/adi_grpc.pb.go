@@ -19,7 +19,8 @@
 // - It succeeds only when the provider holds what was asked for. What a provider accepts and ignores is a failure.
 // - It ends within 60 seconds; version, capabilities and records-apply within 10. One that can't fails with unavailable;
 //   sending it again carries on.
-// - Names are fully qualified, in lower case, with no trailing dot.
+// - Names are fully qualified, in lower case, with no trailing dot. A star is a whole label, the first one: a request
+//   with one elsewhere in a name fails with invalid-argument.
 // - A receiver ignores fields it does not know.
 // - No message of an Error, and no log line, holds a credential.
 
