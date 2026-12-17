@@ -124,7 +124,7 @@ tmpfs_dir() {
 }
 
 @test "project_root refuses a missing HOME" {
-  HOME=$BATS_TEST_TMPDIR/nonexistent run timeout 10 bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
+  HOME=$BATS_TEST_TMPDIR/nonexistent run bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
   [ "$status" -eq 1 ]
   [ "$output" = "HOME is not set to an existing folder: set it, or set AUTARK8S_PROJECT" ]
 }

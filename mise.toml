@@ -60,7 +60,7 @@ run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 [tasks.lint-go]
 description = "Vet the Go modules (go vet)"
 sources = ["cli/**/*.go", "cli/go.mod", "cli/go.sum", "dev-platform/**/*.go", "dev-platform/go.mod", "dev-platform/go.sum", "scripts/diagrams/**/*.go", "scripts/diagrams/go.mod", "scripts/diagrams/go.sum", "scripts/playbook-docs/*.go", "scripts/playbook-docs/go.mod", "scripts/playbook-docs/go.sum"]
-run = ["cd cli && go vet ./...", "cd dev-platform && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
+run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
 [tasks.scan-images]
