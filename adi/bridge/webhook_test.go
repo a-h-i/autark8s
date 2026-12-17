@@ -149,3 +149,34 @@ func TestAdjustedEndpointsCompareEqualToListedOnes(t *testing.T) {
 		{"dnsName":"c.example.com","recordType":"MX","targets":["10 mail.example.com","0 ."]},
 		{"dnsName":"d.example.com","recordType":"TXT","targets":["a \"b\" c","plain \"text\""]}]`)
 }
+
+func TestARecordOfARoutingPolicyIsLoggedOnceWhileItStays(t *testing.T) {
+	webhook := Webhook(newAccount().provider("main", zone))
+	sync := func(sets ...string) func() {
+		endpoints := []endpoint{}
+		for _, set := range sets {
+			endpoints = append(endpoints, endpoint{DNSName: "www.example.com", RecordType: "A", Targets: []string{"192.0.2.1"}, SetIdentifier: set})
+		}
+		body, _ := json.Marshal(endpoints)
+		return func() {
+			recorder := httptest.NewRecorder()
+			webhook.ServeHTTP(recorder, httptest.NewRequest("POST", "/adjustendpoints", strings.NewReader(string(body))))
+			wantJSON(t, recorder, "[]")
+		}
+	}
+	for _, step := range []struct {
+		does string
+		sync func()
+		want int
+	}{
+		{"the first sync", sync("eu"), 1},
+		{"the same again", sync("eu"), 0},
+		{"another beside it", sync("eu", "us"), 1},
+		{"both gone", sync(), 0},
+		{"both back", sync("eu", "us"), 2},
+	} {
+		if got := strings.Count(logged(step.sync), "record left out"); got != step.want {
+			t.Errorf("%s: %d lines in the log, not %d", step.does, got, step.want)
+		}
+	}
+}

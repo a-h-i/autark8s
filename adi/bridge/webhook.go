@@ -41,6 +41,7 @@ type endpoint struct {
 // Every failure is a 500: external-dns tries again at its next sync then, and exits on another status.
 func Webhook(p *provider) http.Handler {
 	mux := http.NewServeMux()
+	var wanted adjuster
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, map[string][]string{"include": p.zones})
 	})
@@ -75,7 +76,7 @@ func Webhook(p *provider) http.Handler {
 			fail(w, "reading the endpoints", err)
 			return
 		}
-		answer(w, adjusted(endpoints))
+		answer(w, wanted.adjust(endpoints))
 	})
 	return mux
 }
@@ -232,17 +233,33 @@ func unquoted(value string) string {
 	return text.String()
 }
 
-// adjusted gives the records external-dns wants in the form GET /records lists them, so the two compare equal. What ADI
-// can't hold goes: provider-specific properties, and the records of a routing policy.
-func adjusted(endpoints []endpoint) []endpoint {
-	kept := []endpoint{}
+type routed struct{ name, kind, set string }
+
+// adjuster changes the records external-dns wants, all of them at every sync, to what ADI can hold.
+type adjuster struct {
+	mu sync.Mutex
+	// leftOut is the last sync's, so each record is logged once while it stays.
+	leftOut map[routed]bool
+}
+
+// adjust gives the records in the form GET /records lists them, so the two compare equal. What ADI can't hold goes:
+// provider-specific properties, and the records of a routing policy.
+func (a *adjuster) adjust(endpoints []endpoint) []endpoint {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	kept, leftOut := []endpoint{}, map[routed]bool{}
 	for _, e := range endpoints {
 		if e.SetIdentifier != "" {
-			slog.Error("record left out: ADI has no routing policies", "name", e.DNSName, "type", e.RecordType, "set", e.SetIdentifier)
+			record := routed{e.DNSName, e.RecordType, e.SetIdentifier}
+			if !a.leftOut[record] {
+				slog.Error("record left out: ADI has no routing policies", "name", record.name, "type", record.kind, "set", record.set)
+			}
+			leftOut[record] = true
 			continue
 		}
 		e.Targets = e.values()
 		kept = append(kept, e)
 	}
+	a.leftOut = leftOut
 	return kept
 }

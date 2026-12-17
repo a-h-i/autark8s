@@ -166,7 +166,7 @@ providers:
 
 - **A record and its ownership record go together.** A batch that fails for what may be one record's fault is sent again in halves, so a record the provider refuses stops no other. A provider that can't be reached is not asked again until the next sync.
 - **Every failure is a 500,** which external-dns tries again at its next sync. It exits on any other failure, a late answer included: its webhook timeout is 90 seconds, and the bridge answers within 75.
-- **ADI has no routing policies and no provider-specific properties:** a record with a set identifier is left out, with an error in the log, and the properties are ignored.
+- **ADI has no routing policies and no provider-specific properties:** a record with a set identifier is left out, with one error in the log for as long as it stays, and the properties are ignored.
 
 **For cert-manager:**
 
