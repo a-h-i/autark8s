@@ -30,7 +30,8 @@ const (
 
 	classesFile = "storage-classes.yaml"
 	nodesFile   = "topolvm-nodes-patch.yaml"
-	topolvm     = "../../../autark8s/controllers/topolvm"
+	platform    = "../../../autark8s"
+	topolvm     = platform + "/controllers/topolvm"
 )
 
 // Action is what a Change does to its file.
@@ -56,10 +57,15 @@ type Plan struct {
 	Changes []Change
 	// RemovesTopoLVM says the cluster's files have TopoLVM and its topology has no data disk.
 	RemovesTopoLVM bool
+	// Unwritten are the DNS providers the cluster writes to whose writer file its controllers folder lacks: no external-dns
+	// and no DNS-01 solver serve them.
+	Unwritten []string
+	// DNS are the DNS providers the cluster's external-dns and DNS-01 solvers serve.
+	DNS []string
 
 	root string
-	// list is the cluster's own kustomization when it doesn't list the generated one, else "".
-	list string
+	// lists are the entries each of the cluster's own kustomizations lacks, by file.
+	lists map[string][]kustomization.Entry
 }
 
 // CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
@@ -109,9 +115,18 @@ func (p *Plan) compareRepo() error {
 	return p.compare(RepoVars, content)
 }
 
-// For compares the cluster's files with what its topology entails. It changes nothing.
-func For(root, cluster string) (Plan, error) {
-	p := Plan{root: root}
+// entailed is one file a cluster's topology entails, rendered from its source; an absent one is removed.
+type entailed struct {
+	path, source string
+	docs         []any // none leaves the header alone
+	absent       bool
+}
+
+var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
+
+// For compares the cluster's files with what its topology and its DNS providers entail. It changes nothing.
+func For(root, cluster string, dns []DNSProvider) (Plan, error) {
+	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
 	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
 		return p, err
@@ -120,6 +135,15 @@ func For(root, cluster string) (Plan, error) {
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
 	if err := p.compareList(own); err != nil {
+		return p, err
+	}
+	providers, unwritten := written(filepath.Join(root, controllers), dns, exists)
+	p.Unwritten = unwritten
+	for _, d := range providers {
+		p.DNS = append(p.DNS, d.Name)
+	}
+	configs := path.Join(folder, "configs")
+	if err := p.compareDNSLists(own, path.Join(configs, "kustomization.yaml"), providers); err != nil {
 		return p, err
 	}
 
@@ -142,17 +166,27 @@ func For(root, cluster string) (Plan, error) {
 	source := "topology/clusters/" + cluster + ".yaml"
 	generated := path.Join(controllers, Folder)
 	kustomizationFile := path.Join(generated, "kustomization.yaml")
-	files := []struct {
-		path, source string
-		docs         []any // none leaves the header alone
-		absent       bool
-	}{
+	files := []entailed{
 		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
 		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, providers)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
+		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(providers)}, len(providers) == 0},
+		{path.Join(generated, bridgeConfigFile), dnsSource, []any{bridgeNameReference()}, len(providers) == 0},
+		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(providers)}, len(providers) == 0},
+		{path.Join(configs, Folder, "kustomization.yaml"), dnsSource, []any{configsKustomization()}, len(providers) == 0},
+		{path.Join(configs, Folder, issuerPatchFile), dnsSource, []any{solverPatches(providers)}, len(providers) == 0},
+	}
+	for _, d := range providers {
+		instance := path.Join(generated, instanceFolder(d.Name))
+		files = append(files,
+			entailed{path.Join(instance, "kustomization.yaml"), dnsSource, []any{instanceKustomization(d.Name)}, false},
+			entailed{path.Join(instance, instancePatch), dnsSource, []any{instancePatches(d)}, false})
+	}
+	if err := p.removeInstances(generated, providers); err != nil {
+		return p, err
 	}
 	if len(disks) == 0 {
 		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
@@ -173,10 +207,15 @@ func For(root, cluster string) (Plan, error) {
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
-	if p.list != "" {
-		p.Changes = append(p.Changes, Change{Path: p.list, Action: Update})
+	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
+		p.Changes = append(p.Changes, Change{Path: file, Action: Update})
 	}
 	return p, nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // compareList notes whether own lists the generated kustomization, and refuses what both would list.
@@ -196,7 +235,7 @@ func (p *Plan) compareList(own string) error {
 	}
 	listed, err := lists(path, "resources", Folder)
 	if err == nil && !listed {
-		p.list = own
+		p.lists[own] = append(p.lists[own], generatedEntry)
 	}
 	return err
 }
@@ -243,8 +282,8 @@ func (p Plan) Write() error {
 		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {
-		case c.Path == p.list:
-			_, err = kustomization.Add(file, []kustomization.Entry{{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}})
+		case p.lists[c.Path] != nil:
+			_, err = kustomization.Add(file, p.lists[c.Path])
 		case c.Action == Remove:
 			err = os.Remove(file)
 		default:

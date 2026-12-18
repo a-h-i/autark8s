@@ -93,7 +93,7 @@ func writePassphrase(ctx context.Context, env tool.Env, host string, replace boo
 		if err := writeNew(planned.Path, encrypted); err != nil {
 			return done, err
 		}
-	} else if err := secrets.Set(ctx, env, rel, passphraseKey, passphrase); err != nil {
+	} else if err := secrets.Set(ctx, env, rel, passphrase, passphraseKey); err != nil {
 		return done, noPassphrase(err)
 	}
 	return planned, nil

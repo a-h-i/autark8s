@@ -91,15 +91,20 @@ type patchEntry struct {
 	Path string `yaml:"path"`
 }
 
-func generatedKustomization(withTopoLVM bool) any {
+func generatedKustomization(withTopoLVM bool, dns []DNSProvider) any {
 	k := struct {
-		APIVersion string       `yaml:"apiVersion"`
-		Kind       string       `yaml:"kind"`
-		Resources  []string     `yaml:"resources"`
-		Patches    []patchEntry `yaml:"patches,omitempty"`
+		APIVersion         string           `yaml:"apiVersion"`
+		Kind               string           `yaml:"kind"`
+		Resources          []string         `yaml:"resources"`
+		ConfigMapGenerator []generatorEntry `yaml:"configMapGenerator,omitempty"`
+		Configurations     []string         `yaml:"configurations,omitempty"`
+		Patches            []patchEntry     `yaml:"patches,omitempty"`
 	}{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
 	if withTopoLVM {
 		k.Resources, k.Patches = []string{topolvm, classesFile}, []patchEntry{{nodesFile}}
 	}
+	resources, generators, configurations, patches := dnsKustomization(dns)
+	k.Resources = append(k.Resources, resources...)
+	k.ConfigMapGenerator, k.Configurations, k.Patches = generators, configurations, append(k.Patches, patches...)
 	return k
 }

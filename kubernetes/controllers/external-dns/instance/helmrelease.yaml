@@ -9,7 +9,6 @@ metadata:
   namespace: external-dns
 spec:
   interval: 30m
-  releaseName: external-dns
   chart:
     spec:
       chart: external-dns

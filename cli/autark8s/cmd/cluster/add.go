@@ -100,7 +100,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			var files entail.Plan
 			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
 				var err error
-				files, err = entail.For(root, c.Topology.Name)
+				files, err = entail.For(root, c.Topology.Name, nil)
 				return files, err
 			})
 			if err != nil {

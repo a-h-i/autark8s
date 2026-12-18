@@ -1,0 +1,6 @@
+# One external-dns: its HelmRelease, named external-dns. A cluster that writes to several DNS providers lists it once per
+# provider, with a name suffix, beside common/; the release takes the HelmRelease's name.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - helmrelease.yaml

@@ -55,20 +55,25 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			files, err := entail.For(env.Root(), cluster)
+			c, err := dns.Read(cmd.Context(), env, cluster)
+			if err != nil {
+				return err
+			}
+			files, err := entail.For(env.Root(), cluster, c.Bridge())
+			if err != nil {
+				return err
+			}
+			tsig, err := dns.ReadTSIG(env.Root(), cluster, files.DNS)
 			if err != nil {
 				return err
 			}
 			switch {
 			case check:
-				if _, err := dns.Read(cmd.Context(), env, cluster); err != nil {
-					return err
-				}
-				return checkFiles(cluster, files)
+				return checkFiles(cluster, files, tsig)
 			case filesOnly:
-				return writeFiles(cmd, cluster, files)
+				return writeFiles(cmd, env, cluster, files, tsig)
 			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, files: files}
+			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c, tsig: tsig}
 			return s.run()
 		},
 	}
@@ -79,27 +84,41 @@ func syncCommand() *cobra.Command {
 	return cmd
 }
 
-func checkFiles(cluster string, files entail.Plan) error {
-	if len(files.Changes) == 0 {
+func checkFiles(cluster string, files entail.Plan, tsig dns.TSIG) error {
+	if len(files.Changes) == 0 && len(tsig.Paths()) == 0 {
 		return nil
 	}
 	var stale strings.Builder
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
 	}
+	for _, path := range tsig.Paths() {
+		fmt.Fprintf(&stale, "\n  would write %s", path)
+	}
 	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
 }
 
-func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
-	if len(files.Changes) == 0 {
+func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan, tsig dns.TSIG) error {
+	nameUnwritten(cmd, cluster, files)
+	if len(files.Changes) == 0 && len(tsig.Paths()) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
+	}
+	if err := tsig.Write(cmd.Context(), env, cmd.OutOrStdout()); err != nil {
+		return err
 	}
 	if files.RemovesTopoLVM {
 		nameRemoval(cmd, cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	return write(cmd, files)
+}
+
+// nameUnwritten names each DNS provider that no external-dns or DNS-01 solver serves, for want of its writer file.
+func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
+	for _, p := range files.Unwritten {
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no external-dns or DNS-01 solver for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", p, cluster, p)
+	}
 }
 
 // volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
@@ -126,6 +145,8 @@ type sync struct {
 	env     tool.Env
 	cluster string
 	files   entail.Plan
+	dns     dns.Cluster
+	tsig    dns.TSIG
 }
 
 func (s sync) run() error {
@@ -133,6 +154,10 @@ func (s sync) run() error {
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
+	for _, path := range s.tsig.Paths() {
+		fmt.Fprintf(out, "would write %s\n", path)
+	}
+	nameUnwritten(s.cmd, s.cluster, s.files)
 	dnsPlan, err := s.planDNS()
 	if err != nil {
 		return s.withoutPlan(err)
@@ -193,7 +218,7 @@ func (s sync) run() error {
 		}
 		s.nameDeleted(deleted)
 	}
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
+	if !vmChanges && len(s.files.Changes) == 0 && len(s.tsig.Paths()) == 0 && dnsPlan.Empty() {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -206,10 +231,13 @@ func (s sync) run() error {
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
+	if err := s.tsig.Write(ctx, s.env, out); err != nil {
+		return err
+	}
 	if err := write(s.cmd, s.files); err != nil {
 		return err
 	}
-	if len(s.files.Changes) > 0 {
+	if len(s.files.Changes) > 0 || len(s.tsig.Paths()) > 0 {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	}
 	if !vmChanges {
@@ -223,11 +251,10 @@ func (s sync) run() error {
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
 func (s sync) planDNS() (dns.Plan, error) {
-	c, err := dns.Read(s.cmd.Context(), s.env, s.cluster)
-	if err != nil || !c.Stated() {
-		return dns.Plan{}, err
+	if !s.dns.Stated() {
+		return dns.Plan{}, nil
 	}
-	return c.Plan(s.cmd.Context(), s.env)
+	return s.dns.Plan(s.cmd.Context(), s.env)
 }
 
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.

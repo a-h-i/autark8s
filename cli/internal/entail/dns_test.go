@@ -1,0 +1,188 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package entail
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const node = `cp: { host: h3, role: controlplane }`
+
+var twoProviders = []DNSProvider{
+	{Name: "main", Driver: "rfc2136", Version: "0.1.0", Settings: map[string]any{"server": "192.0.2.53"}, Zones: []string{"t.infra.example.com", "apps.example.com"}},
+	{Name: "aws", Driver: "route53", Version: "0.1.2", Zones: []string{"shop.example.org"}},
+}
+
+// dnsProject is a project whose cluster t has its own kustomizations, the platform's manifests and a writer file for
+// each provider named.
+func dnsProject(t *testing.T, writers ...string) string {
+	t.Helper()
+	root := newProject(t, node)
+	write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	platform, err := filepath.Abs("../../../kubernetes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(platform, filepath.Join(root, "kubernetes", "autark8s")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range writers {
+		write(t, root, "kubernetes/t/controllers/dns-"+p+".sops.yaml", fmt.Sprintf("apiVersion: v1\nkind: Secret\nmetadata: { name: dns-%s, namespace: external-dns }\n", p))
+	}
+	return root
+}
+
+func syncDNS(t *testing.T, root string, providers []DNSProvider) Plan {
+	t.Helper()
+	p, err := For(root, "t", providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Write(); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// build runs kustomize on a folder of the project, with the TSIG files it lists as plain Secrets.
+func build(t *testing.T, root, folder string) string {
+	t.Helper()
+	if _, err := exec.LookPath("kustomize"); err != nil {
+		t.Skip("kustomize is not installed")
+	}
+	for layer, namespace := range map[string]string{"controllers": "external-dns", "configs": "cert-manager"} {
+		write(t, root, "kubernetes/t/"+layer+"/"+TSIGFile, "apiVersion: v1\nkind: Secret\nmetadata: { name: adi-bridge-tsig, namespace: "+namespace+" }\n")
+	}
+	out, err := exec.Command("kustomize", "build", filepath.Join(root, folder)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("kustomize build %s: %v\n%s", folder, err, out)
+	}
+	return string(out)
+}
+
+type object struct {
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Spec map[string]any `yaml:"spec"`
+}
+
+func find(t *testing.T, docs []object, kind, name string) object {
+	t.Helper()
+	for _, d := range docs {
+		if d.Kind == kind && d.Metadata.Name == name {
+			return d
+		}
+	}
+	t.Fatalf("no %s %s", kind, name)
+	return object{}
+}
+
+func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	p := syncDNS(t, root, twoProviders)
+	if !slices.Equal(p.DNS, []string{"aws", "main"}) || len(p.Unwritten) != 0 {
+		t.Fatalf("DNS %v, unwritten %v", p.DNS, p.Unwritten)
+	}
+	for _, want := range []string{"generated", TSIGFile, "dns-main.sops.yaml", "dns-aws.sops.yaml"} {
+		if !strings.Contains(read(t, root, ownFile), "- "+want+"\n") {
+			t.Errorf("the controllers' kustomization doesn't list %s:\n%s", want, read(t, root, ownFile))
+		}
+	}
+
+	controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
+	var configMap string
+	for _, d := range controllers {
+		if d.Kind == "ConfigMap" && strings.HasPrefix(d.Metadata.Name, "adi-bridge-") {
+			configMap = d.Metadata.Name
+		}
+	}
+	if configMap == "" {
+		t.Fatal("no ConfigMap adi-bridge-<hash>")
+	}
+	for _, c := range []struct{ provider, image, zones string }{
+		{"main", "ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0", "t.infra.example.com apps.example.com"},
+		{"aws", "ghcr.io/a-h-i/autark8s/adi-driver-route53:0.1.2", "shop.example.org"},
+	} {
+		release := find(t, controllers, "HelmRelease", "external-dns-"+c.provider)
+		values := fmt.Sprint(release.Spec["values"])
+		for _, want := range []string{"name:driver-" + c.provider, "image:" + c.image, "--provider=" + c.provider, "name:" + configMap, "secretName:dns-" + c.provider,
+			"domainFilters:[" + c.zones + "]", "txtOwnerId:${CLUSTER_NAME}-" + c.provider} {
+			if !strings.Contains(values, want) {
+				t.Errorf("external-dns-%s's values lack %s: %s", c.provider, want, values)
+			}
+		}
+	}
+	bridge := fmt.Sprint(find(t, controllers, "Deployment", "adi-bridge").Spec)
+	for _, want := range []string{"name:driver-aws", "name:driver-main", "args:[serve --socket /run/adi/main.sock]", "mountPath:/etc/adi-bridge/writers/aws", "secretName:dns-main", "name:" + configMap} {
+		if !strings.Contains(bridge, want) {
+			t.Errorf("the bridge lacks %s: %s", want, bridge)
+		}
+	}
+
+	configs := documents[object](t, build(t, root, "kubernetes/t/configs"))
+	solvers := fmt.Sprint(find(t, configs, "ClusterIssuer", "letsencrypt-dns01").Spec)
+	for _, want := range []string{"dnsZones:[shop.example.org]", "tsigKeyName:aws", "dnsZones:[t.infra.example.com apps.example.com]", "tsigKeyName:main", "key:main name:adi-bridge-tsig"} {
+		if !strings.Contains(solvers, want) {
+			t.Errorf("the issuer lacks %s: %s", want, solvers)
+		}
+	}
+	if again, _ := For(root, "t", twoProviders); len(again.Changes) != 0 {
+		t.Errorf("a second sync changes %v", changes(again))
+	}
+}
+
+func TestADNSProviderWithoutItsWriterFileIsLeftOut(t *testing.T) {
+	root := dnsProject(t, "main")
+	p := syncDNS(t, root, twoProviders)
+	if !slices.Equal(p.DNS, []string{"main"}) || !slices.Equal(p.Unwritten, []string{"aws"}) {
+		t.Fatalf("DNS %v, unwritten %v", p.DNS, p.Unwritten)
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/controllers/generated/external-dns-aws")); err == nil {
+		t.Error("aws has an external-dns")
+	}
+}
+
+func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	syncDNS(t, root, twoProviders)
+	p := syncDNS(t, root, twoProviders[:1])
+	for _, want := range []string{"remove t/controllers/generated/external-dns-aws/kustomization.yaml", "remove t/controllers/generated/external-dns-aws/helmrelease-patch.yaml"} {
+		if !slices.Contains(changes(p), want) {
+			t.Errorf("no %q in %v", want, changes(p))
+		}
+	}
+	none := syncDNS(t, root, nil)
+	if slices.ContainsFunc(none.Changes, func(c Change) bool {
+		return c.Action != Remove && !strings.HasSuffix(c.Path, "generated/kustomization.yaml")
+	}) {
+		t.Errorf("a cluster with no providers keeps DNS files: %v", changes(none))
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/configs/generated/kustomization.yaml")); err == nil {
+		t.Error("the configs' generated kustomization is left")
+	}
+}
+
+func TestDNSRefusesThePlatformsExternalDNSInTheClustersOwnList(t *testing.T) {
+	for file, line := range map[string]string{
+		ownFile: "resources:\n  - ../../autark8s/controllers/external-dns\n",
+		"kubernetes/t/configs/kustomization.yaml": "components:\n  - ../../autark8s/configs/letsencrypt-dns01/provider/route53\n",
+	} {
+		root := dnsProject(t, "main")
+		write(t, root, file, "kind: Kustomization\n"+line)
+		_, err := For(root, "t", twoProviders)
+		if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+}

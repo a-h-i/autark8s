@@ -6,6 +6,10 @@ package dns
 
 import (
 	"context"
+	"maps"
+	"slices"
+
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -38,6 +42,25 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	addresses := func(host string) (string, error) { return topology.ReadHostAddress(root, host) }
 	w, err := wantDNS(d, c, addresses, func(p, capability string) bool { return drivers[p] != nil && drivers[p].Has(capability) })
 	return Cluster{Wanted: w, dns: d, drivers: drivers}, err
+}
+
+// Bridge are the providers the cluster writes to, each with the zones it writes there, for its ADI bridge and external-dns.
+func (c Cluster) Bridge() []entail.DNSProvider {
+	byName := map[string]*entail.DNSProvider{}
+	for _, z := range c.Zones {
+		d := c.drivers[z.Provider]
+		p := byName[z.Provider]
+		if p == nil {
+			p = &entail.DNSProvider{Name: z.Provider, Driver: d.Name, Version: d.Version, Settings: c.dns.Providers[z.Provider].Settings}
+			byName[z.Provider] = p
+		}
+		p.Zones = append(p.Zones, z.Name)
+	}
+	var providers []entail.DNSProvider
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		providers = append(providers, *byName[name])
+	}
+	return providers
 }
 
 // Stated says the cluster has DNS to make.

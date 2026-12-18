@@ -64,7 +64,7 @@ func setNodes(t *testing.T, root string, nodes ...string) {
 
 func sync(t *testing.T, root string) Plan {
 	t.Helper()
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := For(newProject(t, c.nodes...), "t")
+			p, err := For(newProject(t, c.nodes...), "t", nil)
 			if err == nil || err.Error() != c.want || len(p.Changes) != 0 {
 				t.Errorf("got %v, changes %v; want %s", err, changes(p), c.want)
 			}
@@ -319,7 +319,7 @@ func TestTheFirstDataDiskListsTopoLVMAndTheLastOneGoneRemovesIt(t *testing.T) {
 func TestForWritesNothing(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms, data_disks: { data: {} } }")
 	before := read(t, root, ownFile)
-	if _, err := For(root, "t"); err != nil {
+	if _, err := For(root, "t", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/cluster-vars.yaml")); err == nil || read(t, root, ownFile) != before {
@@ -335,7 +335,7 @@ func TestTopoLVMListedByHandIsRefused(t *testing.T) {
 	} {
 		root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 		write(t, root, ownFile, "kind: Kustomization\n"+own)
-		if _, err := For(root, "t"); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
+		if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s: %v", entry, err)
 		}
 	}
@@ -390,7 +390,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 	sync(t, root)
 	write(t, root, "kubernetes/t/cluster-vars.yaml", read(t, root, "kubernetes/t/cluster-vars.yaml")+"# edited\n")
 	os.Remove(filepath.Join(root, "kubernetes/t/lb-pools.yaml"))
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if err != nil || !slices.Equal(changes(p), []string{"change t/cluster-vars.yaml", "create t/lb-pools.yaml"}) {
 		t.Errorf("%v, %v", changes(p), err)
 	}
@@ -399,7 +399,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 func TestAClusterWithoutAKubernetesFolderIsNamed(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 	os.Remove(filepath.Join(root, ownFile))
-	if _, err := For(root, "t"); err == nil || !strings.Contains(err.Error(), ownFile) {
+	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) {
 		t.Errorf("got %v", err)
 	}
 }
