@@ -8,7 +8,7 @@
 # admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add --ssh` sets it.
 # admins.<name>.age_key: an admin's age recipient; `autark8s admin add --age` sets it.
 # observability.base_remote_url: where hosts and clusters send metrics, logs and traces; unset, https://observability.<DNS_DOMAIN>.
-# trust.roots: PEM files of the private CA roots every new cluster's nodes and API server trust, each a path from the project's root.
+# trust.roots: PEM files of the private CA roots every cluster's nodes trust, each a path from the project's root; a running cluster's API servers need a restart (docs/project/talos.md).
 # clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add` sets it.
 # .sops.yaml is written from the age keys: `autark8s sops render`.
 dns:

@@ -38,7 +38,15 @@ A cluster never takes anything from a host, nor a host from a cluster. Ansible r
 
 `observability.base_remote_url` is optional: the base URL every host and cluster sends its metrics, logs and traces to, as `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash. Without it, they send to `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`: the ingest of the [Observability](../capabilities/observability.md) capability. Hosts read it from the inventory; clusters read it from `kubernetes/settings/observability-vars.yaml`, which `autark8s cluster sync` writes.
 
-`trust.roots` is optional: your private CA roots, as a list of PEM files named from the project's root, such as `trust/company-root.pem`. Every node of a new cluster trusts them besides its own roots, for its image pulls and for the API server reaching your sign-in issuer; [Talos](talos.md#trusted-roots) says what a cluster that already runs needs. A file holds one or more `CERTIFICATE` blocks and nothing else: the `trust-roots` check in `autark8s-check`, and the topology module at plan time, refuse a missing file, a path that leaves the project, and a file with any other block, such as an export that carries its private key. A root is a public certificate, so it is committed in clear.
+`trust.roots` is optional: your private CA roots, as a list of PEM files named from the project's root:
+
+```yaml
+trust:
+  roots:
+    - trust/company-root.pem
+```
+
+Every node of every cluster trusts them besides its own roots, for its image pulls and for the API server reaching your sign-in issuer. A cluster that already runs takes them at its next apply, and its API servers once their pods are replaced: [Talos, "A cluster that already runs"](talos.md#a-cluster-that-already-runs). A file holds one or more `CERTIFICATE` blocks and nothing else. The `trust-roots` check in `autark8s-check` refuses a missing file, a path that leaves the project, a symlink to a file outside it included, and a file with any other block, such as an export that carries its private key. The topology module refuses the same at plan time, except a symlink, which it follows. A root is a public certificate, so it is committed in clear.
 
 `repo` names this repository, which every cluster's Flux syncs from: `url`, an `ssh://` or `https://` URL, and `known_hosts`, the SSH host keys Flux checks its host with, one `known_hosts` line each. `known_hosts` is optional for a repository on github.com. `autark8s repo set` writes both ([the repository Flux syncs from](kubernetes.md#the-repository-flux-syncs-from)), and no cluster can be added without `url`.
 
