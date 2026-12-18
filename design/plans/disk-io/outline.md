@@ -42,7 +42,7 @@ Each procedure the work adds, such as moving a disk to or from `scratch`, is wri
 - **Caps** on a VM's disk IO: they hold a VM back while the drives are idle.
 - **Libvirt's disk options in general.**
 - **Scratch system disks:** a node whose system disk was damaged by a host crash can look healthy.
-- **Telling SMR drives from CMR ones:** its own issue.
+- **Telling SMR drives from CMR ones:** its own issue, [#757](https://github.com/a-h-i/autark8s/issues/757).
 
 It would be a failure if a volume sat on a scratch disk whose class didn't say so, or if weights didn't hold on LUKS over mdadm.
 
