@@ -86,7 +86,7 @@ PLAY
 # $BATS_TEST_TMPDIR/restarts.
 restart_check() {
   local started=""
-  [[ -z $2 ]] || started=$(LC_ALL=C date -u -d "@$2" '+%a %Y-%m-%d %H:%M:%S.000000 UTC')
+  [[ -z $2 ]] || started=$(python3 -c 'import sys, time; print(time.strftime("%a %Y-%m-%d %H:%M:%S.000000 UTC", time.gmtime(int(sys.argv[1]))))' "$2")
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/systemctl" <<STUB
 #!/bin/sh
@@ -96,7 +96,8 @@ case "\$*" in
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/systemctl"
-  touch -d "@$changed" "$BATS_TEST_TMPDIR/bundle.pem"
+  touch "$BATS_TEST_TMPDIR/bundle.pem"
+  python3 -c 'import os, sys; os.utime(sys.argv[1], (int(sys.argv[2]),) * 2)' "$BATS_TEST_TMPDIR/bundle.pem" "$changed"
   cat >"$BATS_TEST_TMPDIR/trust.yml" <<'PLAY'
 - name: Trust store
   hosts: localhost

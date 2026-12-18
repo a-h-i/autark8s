@@ -127,7 +127,7 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
 }
 
 @test "a run that changes the roots rebuilds a store dated after them, as after a clock stepped back" {
-  touch -d '+1 hour' "$bundle"
+  python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() + 3600,) * 2)' "$bundle"
   play "$pem"
   [ "$status" -eq 0 ] || {
     echo "$output"
