@@ -399,6 +399,67 @@ run "dns_project_file_primary_only" {
   expect_failures = [output.cluster]
 }
 
+run "trust_roots_two_files" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_two.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition = output.trust_roots == join("", [
+      for p in ["first", "second"] :
+      "-----BEGIN CERTIFICATE-----\n${join("\n", regexall("[A-Za-z0-9+/=]+", one(regexall("(?s)-----BEGIN CERTIFICATE-----(.*)-----END", file("tests/fixtures/projects/trust/${p}.pem")))[0]))}\n-----END CERTIFICATE-----\n"
+    ])
+    error_message = "trust_roots holds the blocks of every listed file, in the order listed, without the text around them or Windows line ends."
+  }
+  assert {
+    condition     = length(regexall("-----BEGIN CERTIFICATE-----", output.trust_roots)) == 2 && !strcontains(output.trust_roots, "\r") && !strcontains(output.trust_roots, "subject=")
+    error_message = "trust_roots holds the two certificates and nothing else."
+  }
+}
+
+run "trust_roots_none" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/cluster.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.trust_roots == ""
+    error_message = "A project without trust.roots gives no trusted roots."
+  }
+}
+
+run "trust_roots_missing_file" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_missing.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+run "trust_roots_file_with_key" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_key.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
 run "two_vswitches" {
   command = plan
 
