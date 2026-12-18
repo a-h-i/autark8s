@@ -1,0 +1,66 @@
+name: e2e
+# Runs an adopter's commands on a small project against the dev platform's services (tests/e2e/run services), on a
+# hosted runner that has the published dev platform package installed. It starts no VM. It proves the CLI, the tools
+# and the project's use of the platform; the dev platform's own code is proven by its live tests on a source build,
+# because the package installed here is the published one.
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - cli/**
+      - autark8s-tools/**
+      - dev-platform/**
+      - fixture-projects/small/**
+      - tests/e2e/**
+      - .github/workflows/e2e.yaml
+  workflow_call:
+permissions:
+  contents: read
+# A newer run cancels an older one of the same event and ref.
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+          cache: false
+          install_args: --locked go opentofu sops age talosctl yq jq
+      - name: Install the published dev platform
+        run: |
+          sudo apt-get install --yes curl gpg
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+          sudo apt-get update
+          sudo apt-get install --yes autark8s-dev
+      - name: A user session that has the group
+        run: |
+          # The runner's systemd user manager started before the group: restart it, and run the test as the user through sudo.
+          sudo gpasswd -a "$USER" autark8s-dev
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart "user@$(id -u).service"
+          sleep 3
+          uid=$(id -u)
+          cat > "$RUNNER_TEMP/as-user" <<SCRIPT
+          #!/usr/bin/env bash
+          exec sudo -u $USER env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus HOME=$HOME PATH=\$PATH "\$@"
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/as-user"
+          "$RUNNER_TEMP/as-user" autark8s-dev namespace ls
+      - name: The services stage
+        run: |
+          "$RUNNER_TEMP/as-user" env "PATH=$PWD/autark8s-tools/bin:$PATH" tests/e2e/run services
+      - name: The engine's log
+        if: failure()
+        run: |
+          "$RUNNER_TEMP/as-user" journalctl --user -u autark8s-dev-engined.service --no-pager -n 40 || true
+          journalctl -u autark8s-dev-netd.service --no-pager -n 20 || true

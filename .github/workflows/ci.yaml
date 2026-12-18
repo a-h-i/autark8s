@@ -26,6 +26,7 @@ jobs:
       images: ${{ steps.match.outputs.images }}
       scan-go: ${{ steps.match.outputs.scan-go }}
       install-vm: ${{ steps.match.outputs.install-vm }}
+      e2e: ${{ steps.match.outputs.e2e }}
       adi-live-azure: ${{ steps.match.outputs.adi-live-azure }}
       adi-live-bridge: ${{ steps.match.outputs.adi-live-bridge }}
       adi-live-google: ${{ steps.match.outputs.adi-live-google }}
@@ -45,7 +46,7 @@ jobs:
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
+            autark8s-dev-pkg-check host-vm images scan-go install-vm e2e adi-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
@@ -104,6 +105,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.install-vm == 'true'
     uses: ./.github/workflows/install-vm.yaml
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    uses: ./.github/workflows/e2e.yaml
   adi-live-azure:
     needs: changes
     if: needs.changes.outputs.adi-live-azure == 'true'
@@ -170,6 +175,7 @@ jobs:
       - images
       - scan-go
       - install-vm
+      - e2e
       - adi-live-azure
       - adi-live-bridge
       - adi-live-google
