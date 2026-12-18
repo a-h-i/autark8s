@@ -84,3 +84,11 @@ Source: Ahmed, 2026-12-18, on the builder finding.
 - Decision: `cluster sync` adds `../../autark8s/controllers/trust-roots/callers` under `components:` of the cluster's own `apps/kustomization.yaml` while the project names a root and the cluster has that file, and takes it out when it names none, naming both in its plan output. The controllers layer gains the same line with its first caller. trust-manager, the roots and the Bundle stay in `controllers/generated/`.
 - Why: a Component patches only what the build that lists it holds; listed in the generated folder it reached no caller, not Loki in the apps layer, not Alloy in the generated folder's parent. The line matches how `cluster sync` already lists `generated`, the patches stay plain files in one platform folder that later releases extend, and `cluster sync --check` catches a cluster that lacks the line.
 - Rejected: a Component in `<cluster>.autark8s.yaml` that appends `spec.patches` to the layers' Flux Kustomizations, as `helm-defaults` does: one entry for every layer, but each caller's patch becomes text inside another patch, and it changes the file the CLI manages for Flux. A generated Component folder in each layer: the same line in the layer's kustomization, and more files.
+
+## Taking the last root away removes the bundle (2026-12-18)
+
+Source: Ahmed, 2026-12-18, on round 1 of the review of #731.
+
+- Decision: with the last root gone, `cluster sync` removes trust-manager, the Bundle and so the ConfigMap `trust-roots` from every namespace. It says so before the plan applies, naming what a pod of the adopter's own that mounts it then does, and the capability page tells adopters to mount it with `optional: true`.
+- Why: the design takes the component away with the roots, and a bundle left behind would hold only public roots while looking like the project's.
+- Rejected: keeping the ConfigMap after the roots go, which leaves an object no part manages.
