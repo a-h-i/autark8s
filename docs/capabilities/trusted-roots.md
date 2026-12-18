@@ -1,0 +1,61 @@
+# Trusted roots
+
+Let your clusters reach services whose certificates come from your own CA: a company CA, or a setup with no public names. You name the CA's root once, and the nodes and the platform's apps trust it beside the public roots they already trust.
+
+**Built from:**
+
+- [Talos Linux](https://www.talos.dev)'s trusted roots, which a node's image pulls and its API server read.
+- [trust-manager](https://cert-manager.io/docs/trust/trust-manager/), from the cert-manager project. It writes one bundle, the public roots and yours, into every namespace.
+
+**Use it when** an object store, a registry or a sign-in issuer that your clusters reach has a certificate your own CA signed.
+
+**Skip it when** everything your clusters reach has a certificate from a public CA. A project that names no root runs no trust-manager, and its apps keep their own roots.
+
+**You need:** the root certificate of your CA, as a PEM file, in the project. Never its key.
+
+## What trusts the root
+
+| What                                                      | How                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots)) |
+| Loki, writing logs to its object store                    | It reads the bundle                                                                |
+| Your own apps, if you mount the bundle                    | The ConfigMap `trust-roots`, key `bundle.pem`, in every namespace                  |
+
+Not yet: Mimir, Tempo, the Postgres backups, the OpenBao snapshots, Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
+
+## How it works
+
+When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the apps at the bundle in the cluster's `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
+
+- **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
+- **A pod that mounts the bundle waits for it.** A pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
+
+## Steps
+
+1. Put the root in the project, such as `trust/company-root.pem`, and name it in `autark8s.yaml`, as [the setting](../project/topology.md#autark8syaml-the-projects-settings) says:
+
+   ```yaml
+   trust:
+     roots:
+       - trust/company-root.pem
+   ```
+
+2. Write each cluster's files, then commit and push them:
+
+   ```sh
+   autark8s cluster sync <cluster> --files-only
+   ```
+
+   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/` and `apps/kustomization.yaml`.
+
+3. Once Flux has applied them, check that the bundle is there, with your root in it:
+
+   ```sh
+   kubectl -n lgtm get configmap trust-roots -o jsonpath='{.data.bundle\.pem}' | grep -c 'BEGIN CERTIFICATE'
+   ```
+
+   It counts the public roots and yours, well over a hundred. If the ConfigMap is missing, `kubectl get bundle trust-roots` shows why, and `kubectl -n trust-manager logs deploy/trust-manager` more.
+
+4. For your own app, mount the ConfigMap `trust-roots` and point the app's CA setting at `bundle.pem`.
+
+These steps were run on a Talos cluster in Docker, by hand, with Loki writing to an S3 store behind a throwaway root; not yet on a VM.
