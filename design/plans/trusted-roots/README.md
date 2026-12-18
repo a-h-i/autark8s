@@ -25,14 +25,14 @@ A project names its roots once, and every caller the platform runs trusts them.
 
 ## The first version
 
-Every caller a project meets, not only the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest route, whose certificate comes from the cluster's issuer, so any project on the dev platform needs them all.
+Every caller a project meets except those [out of scope](#out-of-scope), not only the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest route, whose certificate comes from the cluster's issuer, so any project on the dev platform needs them all.
 
 ## The names
 
 An adopter's files carry these, so they are costly to change:
 
 - **`trust.roots`** in `autark8s.yaml`: a list of PEM files in the project. A file can sit anywhere in the project; `trust.roots: [trust/company-root.pem]` is one example.
-- **`trust-roots`:** the component. A cluster's files name it, though `cluster sync` writes them.
+- **`trust-roots`:** the component. A cluster's files name it; `cluster sync` writes them, and no command takes the name.
 - **No `trust` command** in the CLI.
 
 ## Out of scope
@@ -42,6 +42,7 @@ An adopter's files carry these, so they are costly to change:
 - **The workstation's tools.** They read the workstation's store, which is the adopter's to set; on the dev platform the root daemon does it.
 - **The issuer's ACME server and CA bundle as settings,** which is [#147](https://github.com/a-h-i/autark8s/issues/147). The demo needs it, so it is built before iteration 4, as its own piece.
 - **A Git repository reached over HTTPS behind a private root.** Nothing on the dev platform needs it or can prove it: its Git service speaks SSH only. An adopter in that case uses the `ssh://` URL.
+- **BuildKit in the Actions runners,** whose pulls and pushes are the project's to set.
 - **The Actions runners' CA,** which serves GitHub Enterprise Server only; nothing stands in for it.
 
 ## What it rests on
