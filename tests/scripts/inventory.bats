@@ -243,3 +243,128 @@ CLUSTER
   [ "$status" -eq 0 ]
   [ "$(jq '.hosts.vars | has("alloy_ingest_url_unencrypted")' <<<"$output")" = false ]
 }
+
+# pem <file> <body>: a file of one CERTIFICATE block with that base64 body.
+pem() {
+  mkdir -p "$(dirname "$fx/$1")"
+  printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$2" >"$fx/$1"
+}
+
+# roots <path>...: an autark8s.yaml whose trust.roots lists the paths.
+roots() {
+  printf 'trust:\n  roots:\n' >"$fx/autark8s.yaml"
+  printf '    - %s\n' "$@" >>"$fx/autark8s.yaml"
+}
+
+@test "--list gives every host the certificates of the files trust.roots lists, in order, byte for byte" {
+  pem trust/a.pem 'AAAA+/8='
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$fx/trust/b.pem"
+  roots trust/b.pem trust/a.pem
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  diff <(jq -j '.hosts.vars.trust_roots_pem' <<<"$output") <(cat "$fx/trust/b.pem" "$fx/trust/a.pem")
+}
+
+@test "--list drops text outside the blocks and Windows line ends, and the blanks in a body" {
+  printf 'Subject: company root\r\n-----BEGIN CERTIFICATE-----\r\n  AAAA\r\n+/8=\r\n-----END CERTIFICATE-----\r\ntrailer\r\n' >"$fx/root.pem"
+  roots root.pem
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(jq -j '.hosts.vars.trust_roots_pem' <<<"$output")" = $'-----BEGIN CERTIFICATE-----\nAAAA\n+/8=\n-----END CERTIFICATE-----' ]
+}
+
+@test "--list gives an empty trust_roots_pem without a trust key" {
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(jq '.hosts.vars.trust_roots_pem' <<<"$output")" = '""' ]
+}
+
+@test "--list fails for a listed file that does not exist, naming it" {
+  pem trust/a.pem AAAA
+  roots trust/a.pem trust/gone.pem
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "--list fails for a folder named in trust.roots, naming it" {
+  mkdir -p "$fx/trust"
+  roots trust
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trust: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "--list fails for a file with a PRIVATE KEY block, naming it" {
+  pem trust/a.pem AAAA
+  printf -- '-----BEGIN %s-----\nAAAA\n-----END %s-----\n' 'PRIVATE KEY' 'PRIVATE KEY' >>"$fx/trust/a.pem"
+  roots trust/a.pem
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trust/a.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
+  [[ "$output" != *AAAA* ]]
+}
+
+@test "--list fails for a path that leaves the project, a symlink included" {
+  pem ../outside.pem AAAA
+  roots ../outside.pem
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"../outside.pem leaves the project"* ]]
+  ln -s ../outside.pem "$fx/link.pem"
+  roots link.pem
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"link.pem: resolves to"*"outside the project"* ]]
+}
+
+@test "--list fails for an empty trust.roots" {
+  printf 'trust:\n  roots: []\n' >"$fx/autark8s.yaml"
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"autark8s.yaml: trust.roots must be a list of paths"* ]]
+}
+
+# bad_roots: files the trust-roots check refuses for what they hold, one per problem, under $fx/bad/.
+bad_roots() {
+  mkdir -p "$fx/bad"
+  printf 'no block\n' >"$fx/bad/none.pem"
+  printf -- ' -----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n' >"$fx/bad/broken.pem"
+  pem bad/not-base64.pem 'AA*A'
+  pem bad/key.pem AAAA
+  printf -- '-----BEGIN %s-----\nAAAA\n-----END %s-----\n' 'PRIVATE KEY' 'PRIVATE KEY' >>"$fx/bad/key.pem"
+  printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE----\n' >"$fx/bad/no-end.pem"
+  printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END X509 CRL-----\n' >"$fx/bad/mismatch.pem"
+  openssl x509 -in "$repo/fixture-projects/forgejo/trust/fixture-root.pem" -outform DER -out "$fx/bad/der.pem"
+}
+
+@test "--list fails for a file the trust-roots check refuses for what it holds, with the reason" {
+  bad_roots
+  for f in none:"holds no PEM block" broken:"line 1 is a BEGIN line that is not whole" not-base64:"block 1 is not base64" \
+    key:"block 2 is PRIVATE KEY, not a CERTIFICATE" no-end:"has no END line" der:"is not a text file"; do
+    roots "bad/${f%%:*}.pem"
+    run "$inv" --list
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"bad/${f%%:*}.pem"*"${f#*:}"* ]] || {
+      echo "$f: $output"
+      false
+    }
+  done
+}
+
+@test "--list and the trust-roots check give the same problems for each file they refuse for what it holds" {
+  bad_roots
+  for f in "$fx"/bad/*.pem; do
+    roots "bad/${f##*/}"
+    run "$inv" --list
+    [ "$status" -ne 0 ]
+    inventory=$(grep "^bad/" <<<"$output")
+    run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only trust-roots
+    [ "$status" -ne 0 ]
+    check=$(grep -o "bad/.*" <<<"$output")
+    [ "$inventory" = "$check" ] || {
+      printf 'inventory:\n%s\ncheck:\n%s\n' "$inventory" "$check"
+      false
+    }
+  done
+}
