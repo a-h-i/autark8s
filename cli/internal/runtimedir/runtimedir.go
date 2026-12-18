@@ -71,6 +71,16 @@ func Private(ctx context.Context, env tool.Env, cluster string) (dir string, rem
 	}, nil
 }
 
+// Where is the runtime folder, and makes nothing. On macOS with no RAM disk yet, it is the RAM disk the first command
+// that decrypts a file makes, and toMake is true.
+func Where(ctx context.Context, env tool.Env) (dir string, toMake bool, err error) {
+	dir, err = find(ctx, env)
+	if errors.Is(err, errNoRAMDisk) {
+		return ramDisk(), true, nil
+	}
+	return dir, false, err
+}
+
 // base is the runtime folder, made on macOS when there is none.
 func base(ctx context.Context, env tool.Env) (string, error) {
 	dir, err := find(ctx, env)

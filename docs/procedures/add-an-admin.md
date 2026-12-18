@@ -14,7 +14,7 @@ The existing admin does every step, from the repo root.
 3. **Check and commit:**
 
    ```
-   autark8s-check --only sops-encrypted
+   autark8s check --only sops-encrypted
    ```
 
    It prints `PASS sops-encrypted`. The new admin can then run `sops decrypt` on any file, once they have pulled the commit.

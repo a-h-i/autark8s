@@ -254,6 +254,7 @@ EOF
 
 @test "robot writes a \$schema link only inside the project" {
   cp -R "$repo/autark8s-tools" "$fx/"
+  cp -R "$repo/cli/internal/check/home/share/schemas" "$fx/autark8s-tools/share/"
   run "$fx/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
   [ "$status" -eq 0 ]
   f=$fx/topology/hosts/host-9.yaml
@@ -297,7 +298,7 @@ EOF
   grep -q 'root@203.0.113.11 ' "$log/ssh"
   # The file passes the schema check the script ran.
   [[ "$output" == *"topology-schema"* ]]
-  "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
+  autark8s check --root "$fx" --only topology-schema
 }
 
 @test "host probe names a disk by its wwn- link, else its scsi- link, when it has no other" {
@@ -726,7 +727,7 @@ probed() {
   [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
   run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
   [ "$status" -eq 0 ]
-  "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
+  autark8s check --root "$fx" --only topology-schema
 }
 
 @test "host probe --force needs --write" {
@@ -785,7 +786,7 @@ probed() {
   [ "$status" -eq 0 ]
   f=$fx/topology/vswitches/vswitch-public-ingress.yaml
   [ "$(yq -o json -I0 'del(.name)' "$f")" = '{"provider_id":11,"vlan":4000,"subnets":[{"ip":"203.0.113.48","mask":29,"gateway":"203.0.113.49"}],"clusters":{}}' ]
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only topology-schema
+  run autark8s check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 }
 

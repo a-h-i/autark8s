@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # What every host in topology/ has, and what the clusters' VMs take of it.
-# Source this file; don't run it. autark8s-host-capacity prints it, and the
+# Source this file; don't run it. `autark8s host capacity` prints it, and the
 # host-capacity check fails on a negative figure or a disk layout that can't be built.
 
 # host_rows <topology dir>: the host files' drives and disk layout, one tab-separated line each.

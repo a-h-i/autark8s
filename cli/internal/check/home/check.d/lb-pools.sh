@@ -56,13 +56,9 @@ check_lb_pools() {
 
 # lb_pools_blocks <cluster>: its address blocks as sorted ip/prefix lines.
 lb_pools_blocks() {
-  (
-    # shellcheck source=../lib.sh
-    source "$CHECK_HOME/lib/lib.sh" || exit 1
-    cluster_addresses "$1" | while IFS= read -r block; do
-      yq -p json '.ip + "/" + (.prefix | tostring)' <<<"$block"
-    done | sort
-  )
+  cluster_addresses "$1" | while IFS= read -r block; do
+    yq -p json '.ip + "/" + (.prefix | tostring)' <<<"$block"
+  done | sort
 }
 
 # lb_pools_overlay <cluster> <blocks> <cluster folder build> <work dir> <tree>: the checks on the

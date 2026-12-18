@@ -30,7 +30,9 @@ A command works on the nearest folder, from the working folder upwards, that hol
 **SEE ALSO**
 
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
+* [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -175,6 +177,47 @@ autark8s admin remove <name> [flags]
 **SEE ALSO**
 
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
+
+## autark8s check
+
+Run the static checks on the project's files
+
+**Synopsis**
+
+Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, with what a failed check found. It changes nothing, and needs no age key and no cluster. Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.
+
+`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder.
+
+```text
+autark8s check [flags]
+```
+
+**Examples**
+
+```text
+  autark8s check
+  autark8s check --only topology-schema --only host-capacity
+```
+
+**Options**
+
+```text
+      --checks stringArray   add the checks of this folder
+  -h, --help                 help for check
+      --only stringArray     run only this check
+      --root string          check this folder, which need not be a project: with its own tools when it is one, else the project's (the project)
+      --skip stringArray     leave this check out
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
 
 ## autark8s cluster
 
@@ -678,6 +721,44 @@ autark8s cluster tofu <cluster> -- <tofu args>... [flags]
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
+## autark8s doctor
+
+Check that this workstation is ready to work on the project
+
+**Synopsis**
+
+Checks this workstation for a role, and prints a header per role, then one `OK` or `FAIL` line per check, with how to fix each failure. `repo`, the default, is for editing the project and running `autark8s check`: bash 5, mise and the project's tools at their pinned versions, `mise.lock`, and git's `origin`. `admin` adds what decrypting secrets and reaching hosts and clusters needs: your age key, where decrypted files go, `xorriso`, `ssh-keygen` and `ssh-keyscan`.
+
+It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, `mise lock` when `mise.lock` is missing, which writes it in the project, and `mise install --locked`. What needs root or an age key, it names the command or page for. A fix that fails is printed, and the checks still run.
+
+```text
+autark8s doctor [repo|admin] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s doctor
+  autark8s doctor admin --fix
+```
+
+**Options**
+
+```text
+      --fix    first fix the workstation's tools through mise
+  -h, --help   help for doctor
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
 ## autark8s host
 
 Describe, install and run the project's hosts
@@ -698,6 +779,7 @@ Describe, install and run the project's hosts
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s host add](#autark8s-host-add)	 - Add a host's starter file to the topology
+* [autark8s host capacity](#autark8s-host-capacity)	 - Show what each host has, and what its VMs are allocated
 * [autark8s host configure](#autark8s-host-configure)	 - Set up hosts as their files describe them, their drives included
 * [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing every drive
 * [autark8s host passphrase](#autark8s-host-passphrase)	 - Print a host's LUKS passphrase
@@ -739,6 +821,42 @@ autark8s host add <name> [flags]
       --memory-mib int   the host's memory in MiB
       --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
       --region string    where the host is, such as fsn1.hetzner
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host capacity
+
+Show what each host has, and what its VMs are allocated
+
+**Synopsis**
+
+Prints one block per host in `topology/hosts/`: its memory, its CPU threads and each storage pool, against what the VMs in `topology/clusters/` are allocated, each with a bar of the share allocated. It reads the files only.
+
+Sizes are in GiB from 1 GiB up, else in MiB. Shared vCPUs show as vCPUs per thread, and may pass 100%. A pool whose capacity the host file's `storage` block doesn't give shows as unknown. A line over 100% is overcommitted, and shows in orange on a terminal unless `NO_COLOR` is set. Memory or a pool over 100% fails the `host-capacity` check.
+
+```text
+autark8s host capacity [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host capacity
+```
+
+**Options**
+
+```text
+  -h, --help   help for capacity
 ```
 
 **Options inherited from parent commands**

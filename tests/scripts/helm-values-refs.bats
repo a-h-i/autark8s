@@ -23,13 +23,13 @@ setup() {
 @test "fails when the platform's cilium omits kustomizeconfig.yaml" {
   rm "$platform/controllers/cilium/kustomizeconfig.yaml"
   yq -i 'del(.configurations)' "$platform/controllers/cilium/kustomization.yaml"
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only helm-values-refs
+  run autark8s check --root "$fx" --only helm-values-refs
   [ "$status" -eq 1 ]
   [[ "$output" == *"kube-system/cilium-values"* ]]
   [[ "$output" == *"kube-system/cilium-cluster-values"* ]]
 }
 
 @test "passes on the reference project" {
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only helm-values-refs
+  run autark8s check --root "$fx" --only helm-values-refs
   [ "$status" -eq 0 ]
 }

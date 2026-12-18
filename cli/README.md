@@ -41,6 +41,7 @@ cli/
     ├── topology/                reads a project's topology, and says where its folders are
     ├── release/                 names a release's artifacts, reads GitHub and the registry, and verifies them
     ├── update/                  moves a project to a newer release
+    ├── check/                   runs the checks, which it holds as scripts in home/
     └── …
 ```
 

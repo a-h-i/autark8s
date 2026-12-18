@@ -4,23 +4,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 
 ## This machine
 
-### autark8s-doctor
-
-```sh
-autark8s-doctor [repo]
-autark8s-doctor admin
-```
-
-Checks that this machine is ready for a role:
-
-- `repo` (the default): edit the project and run `autark8s-check`
-- `admin`: also decrypt secrets, run OpenTofu and the credential scripts
-
-Each role includes the ones before it. Prints a header per group and one
-indented OK/FAIL line per check. Exits 1 if a check failed, 2 on bad usage.
-Read-only, apart from `mise install --locked`, which installs nothing that is
-already present.
-
 ### autark8s-ramdisk
 
 ```sh
@@ -105,37 +88,8 @@ vSwitch by its Robot name.
 
 The credentials are decrypted into memory only, and reach `curl` on stdin.
 
-### autark8s-host-capacity
-
-```sh
-autark8s-host-capacity
-```
-
-Prints one block per host in `topology/hosts/`: its memory, its CPU threads and
-each storage pool, against what the VMs in `topology/clusters/` are allocated,
-each with a bar of the share allocated. Sizes are in GiB from 1 GiB up, else
-in MiB. Shared vCPUs show as vCPUs per thread, and may pass 100%. A pool whose
-capacity the host file's `storage` block doesn't give shows as unknown. A line
-over 100% is overcommitted, and shows in orange on a terminal unless `NO_COLOR`
-is set. Memory or a pool over 100% fails the `host-capacity` check.
-
 ### autark8s-hetzner-auction-watch
 
 Watch the Hetzner Server Auction for servers that are good value by your own measure.
 
 Its guide: [autark8s-hetzner-auction-watch](autark8s-hetzner-auction-watch.md).
-
-## Checks
-
-### autark8s-check
-
-```sh
-autark8s-check [--root DIR] [--checks DIR]... [--only NAME]... [--skip NAME]...
-```
-
-Runs the static checks. `--only` runs only the named checks; `--skip` then leaves the named ones out.
-
-Sources every `<name>.sh` in the tools tree's `lib/check.d` and in each `--checks DIR`.
-Each defines `check_<name>` (`-` becomes `_`), which runs from the root of the
-tree being checked, prints the offending paths, and returns non-zero when the
-check fails. A name in two folders is an error. To add a check, add a file.

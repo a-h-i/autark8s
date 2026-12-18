@@ -60,12 +60,23 @@ func For(root string) (Env, error) {
 	return e.With("PATH", vars["PATH"]), nil
 }
 
+// Plain returns this process's environment for the project at root, with PATH as it is: the workstation's own tools.
+func Plain(root string) Env {
+	return Env{root: root, dir: root, vars: os.Environ()}
+}
+
 // Root is the project's root.
 func (e Env) Root() string { return e.root }
 
 // In returns a copy of e whose tools run in dir.
 func (e Env) In(dir string) Env {
 	e.dir = dir
+	return e
+}
+
+// Over is e on the tree at root, with e's tools: the files a command reads and the folder it runs in are root's.
+func (e Env) Over(root string) Env {
+	e.root, e.dir = root, root
 	return e
 }
 

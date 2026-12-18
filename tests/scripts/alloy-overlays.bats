@@ -64,7 +64,7 @@ built() {
 
 @test "every signal with the local writer is valid Alloy" {
   every_signal local
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$project" --only alloy-syntax
+  run autark8s check --root "$project" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -72,7 +72,7 @@ built() {
 
 @test "every signal with the remote writer is valid Alloy" {
   every_signal remote
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$project" --only alloy-syntax
+  run autark8s check --root "$project" --only alloy-syntax
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

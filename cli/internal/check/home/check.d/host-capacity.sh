@@ -6,9 +6,9 @@
 # No host is overcommitted: on every host in topology/hosts/, the VMs' memory
 # plus reserve_mib fits in hardware.memory_mib, and the VMs' disks fit in each storage
 # pool whose capacity the host file's `storage` block gives. Counts the VMs of
-# every cluster on the host; autark8s-host-capacity prints the figures. Also, a
+# every cluster on the host; `autark8s host capacity` prints the figures. Also, a
 # host's `storage` block describes a disk layout that can be built.
-# shellcheck source=../capacity.sh
+# shellcheck source=../../../capacity/capacity.sh
 source "$CHECK_HOME/lib/capacity.sh"
 
 check_host_capacity() {

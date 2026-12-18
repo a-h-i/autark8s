@@ -1,0 +1,91 @@
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The functions every check may call. `autark8s check` sources this file before a check, in the root of the tree it
+# checks, with REPO_ROOT that root, CHECK_HOME the folder this file is in, under lib/, and CHECK_TREES the folder of the
+# clusters' trees it laid out.
+
+# die <msg>: print the message to stderr and exit 1.
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+# flux_clusters: the clusters of the project in the current folder that Flux runs, one per line:
+# those with a kubernetes/<cluster>/<cluster>.autark8s.yaml.
+flux_clusters() {
+  local d c
+  for d in kubernetes/*/; do
+    c=${d%/}
+    c=${c##*/}
+    [[ -f kubernetes/$c/$c.autark8s.yaml ]] && printf '%s\n' "$c"
+  done
+  return 0
+}
+
+# cluster_addresses <cluster>: the cluster's address blocks in the vSwitch files that list it, one JSON object per line, in file order.
+cluster_addresses() {
+  local f
+  for f in topology/vswitches/*.yaml; do
+    [[ -e $f ]] || continue
+    C=${1:?cluster_addresses: cluster name required} yq -o=json -I=0 '(.clusters // {})[strenv(C)].addresses // [] | .[]' "$f"
+  done
+}
+
+# check_files: the files of the tree that git would commit (tracked, or
+# untracked and not ignored), relative to REPO_ROOT. Outside a git work tree,
+# such as a test fixture, every file except .git/.
+check_files() {
+  if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard
+  else
+    (cd "$REPO_ROOT" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||')
+  fi | while IFS= read -r f; do
+    [[ -f $REPO_ROOT/$f ]] && printf '%s\n' "$f"
+  done
+}
+
+# cluster_tree <cluster>: the folder that holds the cluster's tree as Flux builds it,
+# laid out once for this run. When it could not be laid out, prints why and returns 1.
+cluster_tree() {
+  if [[ -d $CHECK_TREES/$1 ]]; then
+    printf '%s\n' "$CHECK_TREES/$1"
+  else
+    echo "$1: its tree cannot be laid out: $(cat "$CHECK_TREES/$1.err" 2>/dev/null)"
+    return 1
+  fi
+}
+
+# cluster_builds: every folder Flux builds for every cluster on Flux whose tree is laid out, as
+# "<cluster>\t<the folder in the project>\t<the folder in the tree>": the cluster's own folder and
+# its controllers, configs and apps.
+cluster_builds() {
+  local c tree layer d
+  for c in $(flux_clusters); do
+    tree=$(cluster_tree "$c") || continue
+    for layer in "" /controllers /configs /apps; do
+      d=kubernetes/$c$layer
+      [[ -f $tree/$d/kustomization.yaml ]] && printf '%s\t%s\t%s\n' "$c" "$d" "$tree/$d"
+    done
+  done
+  return 0
+}
+
+# cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
+# cluster's cluster-vars.yaml and the settings in kubernetes/settings/*-vars.yaml. Extra arguments go to
+# `flux envsubst`, such as --strict. An object that opts out
+# (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in.
+cluster_substitute() {
+  local c=$1 vars=() f built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
+  shift
+  for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
+    [[ -f $f ]] || continue
+    mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
+  done
+  built=$(cat)
+  yq "select(($opts_out) | not)" <<<"$built" | env -i ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
+  kept=$(yq "select($opts_out)" <<<"$built")
+  [[ -z $kept ]] || printf -- '---\n%s\n' "$kept"
+}
