@@ -1,0 +1,6 @@
+# Each caller's patch that points it at the bundle. A layer of the cluster lists this Component while the project
+# names a root; a patch whose caller is not in that layer's build changes nothing.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - loki

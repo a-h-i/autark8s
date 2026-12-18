@@ -1,0 +1,9 @@
+# Loki's object store client reads the bundle: the client trusts the file alone, which holds the public roots too.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: patch.yaml
+    target:
+      kind: HelmRelease
+      name: loki
+      namespace: lgtm

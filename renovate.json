@@ -95,6 +95,14 @@
     },
     {
       "customType": "regex",
+      "description": "The trust-manager release whose Bundle CRD is vendored as crds.yaml",
+      "managerFilePatterns": ["/^kubernetes/controllers/trust-roots/crds\\.yaml$/"],
+      "matchStrings": ["trust-manager --version (?<currentValue>v[0-9.]+)"],
+      "depNameTemplate": "cert-manager/trust-manager",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
       "description": "Mimir chart's memcached image tag",
       "managerFilePatterns": ["/^kubernetes/apps/lgtm/mimir/helmrelease\\.yaml$/"],
       "matchStrings": ["\\n\\s+memcached:\\n\\s+image:\\n\\s+tag: (?<currentValue>\\S+)"],
@@ -251,6 +259,12 @@
       "description": "The Envoy Gateway chart in the HelmRelease and the CRDs vendored from the same release: one pull request, and the CRDs are vendored again by hand",
       "matchDepNames": ["envoyproxy/gateway", "envoyproxy/gateway-helm", "docker.io/envoyproxy/gateway-helm"],
       "groupName": "envoy-gateway",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The trust-manager chart and its Bundle CRD vendored from the same release: one pull request, and the CRD is vendored again by hand",
+      "matchDepNames": ["cert-manager/trust-manager", "quay.io/jetstack/charts/trust-manager"],
+      "groupName": "trust-manager",
       "dependencyDashboardApproval": true
     },
     {

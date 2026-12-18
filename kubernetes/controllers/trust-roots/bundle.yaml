@@ -1,0 +1,16 @@
+# The public roots of trust-manager's default package and the project's own, written by `autark8s cluster sync`,
+# as the ConfigMap trust-roots (key bundle.pem) in every namespace. A caller given a CA file trusts that file
+# alone, so the public roots stay in it.
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: trust-roots
+spec:
+  sources:
+    - useDefaultCAs: true
+    - configMap:
+        name: project-roots
+        key: roots.pem
+  target:
+    configMap:
+      key: bundle.pem
