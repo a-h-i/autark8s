@@ -78,7 +78,7 @@ autark8s-dev namespace ls
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
 - **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian it is open to the group `kvm`.
 - **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives (under [Servers](#servers)).
-- **AlmaLinux 10's pasta breaks a connection whose round trip takes a second or more:** what comes back is garbled. Through a link that slow, a namespace's servers and services reach nothing outside. Fedora's newer pasta does not.
+- **AlmaLinux 10's pasta garbles what comes back on a connection whose round trip takes a second or more:** with a second added to each round trip of a namespace's way out, HTTPS replies came back garbled and TLS failed. At 0.9 seconds they did not, and Fedora's newer pasta did not either.
 - **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
