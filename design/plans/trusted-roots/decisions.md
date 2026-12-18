@@ -1,0 +1,26 @@
+# Trusted roots: decisions
+
+The decisions in force. A changed decision is edited in place.
+
+## The setting and the component
+
+### A project names its private root once, and an optional component hands it to the pods
+
+- **Decided (Ahmed):** a project names its private roots once, for every cluster and host: a setting in `autark8s.yaml` that lists PEM files in the project. Not once for each cluster, and not once for each caller. (2026-12-17)
+  - **Its name (Ahmed, 2026-12-17):** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`. The CLI gets no `trust` command; the word is kept for CA roots, and the command that reads a Git host's SSH keys is `autark8s repo host-keys` (#440).
+  - **Why once:** about fifteen callers need the root (#456), and an adopter with a company CA has one answer for all of them.
+  - **Rejected:** a fixed path with no setting, which `autark8s.yaml` would not show; the PEM text inline in `autark8s.yaml`, which is long and awkward to compare.
+- **Decided (Ahmed):** the pods get the root through an optional component that a cluster takes when its project names a root. A project that names none runs as it does today. (2026-12-17)
+  - **Its name (Ahmed, 2026-12-17):** `trust-roots`.
+  - **What it holds:** trust-manager, with one bundle of its public roots and the project's, written as a ConfigMap into each namespace that has a caller; and for each caller the patch that points its CA setting at that bundle.
+  - **Why a bundle with the public roots:** twelve of the callers replace their roots when given a CA (dev platform findings.md, "Which callers add a root, and which replace their roots"). Given the private root alone, a caller whose party has a public certificate would refuse it: an internal identity provider beside a provider's object storage.
+  - **Rejected, always on:** every cluster running trust-manager and every caller reading its bundle. It is one shape to test, and it changes which public roots every adopter's callers trust, for a setting most never use.
+  - **Cost accepted:** each caller has two shapes, and the dev platform always runs the one fewer adopters do.
+- **Outside the component:**
+  - **The nodes and the API server:** the Talos module renders a trusted roots document from the same setting. It adds to the node's roots, and the API server's pod reads the node's (dev platform findings.md, "A node's trusted roots reach the API server on Talos, tried"), so the authenticator needs no `certificateAuthority`.
+  - **Hosts:** a role puts the roots in the host's trust store, which Alloy reads.
+  - **The workstation's tools** read the workstation's store. That stays the adopter's to set; on the dev platform the root daemon does it.
+- **The first version covers every caller a project meets,** not the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest, whose certificate comes from the cluster's issuer, so any project on the dev platform needs it (Ahmed, 2026-12-17).
+- **Left for later:** OpenBao's sign-in on a cluster that already runs, whose settings are written only when a cluster is new.
+- **A cluster that already runs** takes a root only once its API server pods are replaced: a running one does not read a root added to its node.
+- **Why it is built at all:** the dev platform stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without it. For an adopter it serves a company CA, and a setup with no public names; no adopter has asked.
