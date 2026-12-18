@@ -113,6 +113,7 @@ new_clear() {
   { [ -b "/dev/$NK" ] && [ -e "/sys/block/$NK" ] && [ "$NK" != "$GK" ]; } ||
     { echo "STOP: $NEW is missing, isn't a whole drive, or is the good drive"; return 1; }
   local old="" m s p
+  udevadm settle
   for m in /sys/block/md*; do
     compgen -G "$m/slaves/$NK*" >/dev/null || continue
     for s in "$m"/slaves/*; do
@@ -128,7 +129,8 @@ new_clear() {
   udevadm settle
   new_safe || return 1
   for p in "/sys/block/$NK/$NK"*; do
-    [ -e "$p/partition" ] && { wipefs -a "/dev/${p##*/}" || return 1; }
+    [ -e "$p/partition" ] || continue
+    wipefs -a "/dev/${p##*/}" || { echo "STOP: wipefs failed on /dev/${p##*/}"; return 1; }
   done
   udevadm settle
   echo "cleared $NEW"
@@ -171,13 +173,15 @@ new_clear
 ```
 
 - It ends with `cleared <new drive>`. On a blank drive that is all it prints.
-- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive and that `/etc/mdadm.conf` doesn't name, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
+- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive and that `/etc/mdadm.conf` doesn't name, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member): fc 4e 2b a9`.
 - Skipped, an old array makes step 6 stop with "holds a member of an array", and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
-- A `STOP:` line means nothing was wiped:
-  - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped.
-  - **"has a member that isn't on":** an array holds a partition of `$NEW` and a partition of another drive. Nothing was stopped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `$NEW` names a drive the host uses: check it against step 4.
-  - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped. `$NEW` names a drive the host uses: check it against step 4.
-  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Then run `new_clear` again. This case is untested.
+- A `STOP:` line says why it ended early:
+  - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped or wiped.
+  - **"has a member that isn't on":** an array holds a partition of `$NEW` and something else: a partition of another drive, a whole drive, or a partition of a drive whose name starts with the new drive's, such as `sdaa1` for `sda`. Nothing was stopped or wiped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `cat /proc/mdstat` shows the array's members: if it is one of the host's, `$NEW` names a drive the host uses, so check it against step 4.
+  - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped or wiped. `$NEW` names a drive the host uses: check it against step 4.
+  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. The old arrays listed before it are already stopped, and nothing was wiped. Then run `new_clear` again. This case is untested.
+  - **"holds a member of an array":** an old array came up after the others were stopped. Nothing was wiped. Run `new_clear` again.
+  - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly; `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops one. The partitions before it are wiped. Then run `new_clear` again. This case is untested.
 - This step was run on loop devices with mdadm 4.6, not on a host.
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
