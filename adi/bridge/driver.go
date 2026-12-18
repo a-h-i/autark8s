@@ -8,13 +8,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"sync"
-	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
@@ -24,108 +19,42 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
-// startTimeout bounds how long a driver takes to serve its socket.
-const startTimeout = 10 * time.Second
+// dialTimeout bounds how long the bridge waits for a driver to serve its socket when it starts.
+const dialTimeout = 30 * time.Second
 
-// driver is a driver's executable, run once for each operation, or kept running when it offers gRPC.
-type driver struct {
-	// ctx ends the running driver.
-	ctx        context.Context
-	executable string
-	// socket is empty for a driver without gRPC.
-	socket string
+// SocketOf is the socket the driver of a provider serves, in the folder sockets.
+func SocketOf(sockets, provider string) string { return filepath.Join(sockets, provider+".sock") }
 
-	mu     sync.Mutex
-	conn   *grpc.ClientConn
-	exited chan struct{}
-}
-
-// findDriver finds autark8s-dns-<name> on PATH and asks it what it speaks. Sockets go in the folder sockets.
-func findDriver(ctx context.Context, name, sockets string) (*driver, error) {
-	executable, err := exec.LookPath("autark8s-dns-" + name)
+// dialDriver reaches the driver that serves a provider on its socket, and checks that it is that provider's driver.
+func dialDriver(ctx context.Context, provider, driver, sockets string) (adiv1.DriverClient, error) {
+	socket := SocketOf(sockets, provider)
+	conn, err := client.Dial(socket)
 	if err != nil {
 		return nil, err
 	}
-	asking, cancel := context.WithTimeout(ctx, sdk.TimeLimit("version"))
+	d := adiv1.NewDriverClient(waitingConn{conn})
+	asking, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	version, err := adiv1.NewDriverClient(client.Exec(executable)).Version(asking, &adiv1.VersionRequest{})
+	version, err := d.Version(asking, &adiv1.VersionRequest{})
 	if err != nil {
-		return nil, err
+		_ = conn.Close()
+		return nil, fmt.Errorf("provider %s: no driver answered on %s: %w", provider, socket, err)
+	}
+	if version.GetDriver() != driver {
+		_ = conn.Close()
+		return nil, fmt.Errorf("provider %s: %s is served by the driver %s, not %s", provider, socket, version.GetDriver(), driver)
 	}
 	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
-		return nil, fmt.Errorf("%s speaks ADI %v, not %s", executable, version.GetProtocols(), sdk.Protocol)
+		_ = conn.Close()
+		return nil, fmt.Errorf("provider %s: the driver %s speaks ADI %v, not %s", provider, driver, version.GetProtocols(), sdk.Protocol)
 	}
-	d := &driver{ctx: ctx, executable: executable}
-	if slices.Contains(version.GetTransports(), "grpc") {
-		d.socket = filepath.Join(sockets, name+".sock")
-	}
-	slog.Info("driver found", "driver", version.GetDriver(), "version", version.GetDriverVersion(), "grpc", d.socket != "")
+	slog.Info("driver found", "provider", provider, "driver", driver, "version", version.GetDriverVersion())
 	return d, nil
 }
 
-// client gives a client of the driver, and starts the driver again when it has exited.
-func (d *driver) client(ctx context.Context) (adiv1.DriverClient, error) {
-	if d.socket == "" {
-		return adiv1.NewDriverClient(client.Exec(d.executable)), nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.conn != nil {
-		select {
-		case <-d.exited:
-			_ = d.conn.Close()
-			d.conn = nil
-		default:
-			return adiv1.NewDriverClient(d.conn), nil
-		}
-	}
-	exited, err := d.start(ctx)
-	if err != nil {
-		return nil, sdk.Errorf(sdk.Unavailable, "starting %s: %v", d.executable, err)
-	}
-	conn, err := client.Dial(d.socket)
-	if err != nil {
-		return nil, err
-	}
-	d.conn, d.exited = conn, exited
-	return adiv1.NewDriverClient(conn), nil
-}
+// waitingConn has each call wait, within its time limit, for a driver that restarts.
+type waitingConn struct{ *grpc.ClientConn }
 
-// start runs the driver's `serve` and returns once its socket answers. The channel closes when the driver exits.
-func (d *driver) start(ctx context.Context) (chan struct{}, error) {
-	running, stop := context.WithCancel(d.ctx)
-	command := exec.CommandContext(running, d.executable, "serve", "--socket", d.socket)
-	command.Stdout, command.Stderr = os.Stderr, os.Stderr
-	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
-	command.WaitDelay = startTimeout
-	if err := command.Start(); err != nil {
-		stop()
-		return nil, err
-	}
-	exited := make(chan struct{})
-	go func() {
-		err := command.Wait()
-		stop()
-		if d.ctx.Err() == nil {
-			slog.Error("driver exited", "driver", d.executable, "error", err)
-		}
-		close(exited)
-	}()
-	ctx, cancel := context.WithTimeout(ctx, startTimeout)
-	defer cancel()
-	for {
-		if conn, err := (&net.Dialer{}).DialContext(ctx, "unix", d.socket); err == nil {
-			_ = conn.Close()
-			return exited, nil
-		}
-		select {
-		case <-exited:
-			return nil, fmt.Errorf("it exited before it served its socket")
-		case <-ctx.Done():
-			stop()
-			<-exited
-			return nil, fmt.Errorf("it did not serve its socket in time")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+func (c waitingConn) Invoke(ctx context.Context, method string, request, reply any, options ...grpc.CallOption) error {
+	return c.ClientConn.Invoke(ctx, method, request, reply, append(options, grpc.WaitForReady(true))...)
 }
