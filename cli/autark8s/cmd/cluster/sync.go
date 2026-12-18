@@ -98,7 +98,7 @@ func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
 }
 
 // bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
-const bundleWarning = "the ConfigMap trust-roots leaves every namespace: a pod of yours that mounts it without optional: true won't start again"
+const bundleWarning = "the ConfigMap autark8s-trust-roots leaves every namespace: a pod of yours that mounts it without optional: true won't start again"
 
 // volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
 const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"

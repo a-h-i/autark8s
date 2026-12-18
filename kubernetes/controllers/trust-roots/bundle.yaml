@@ -1,8 +1,8 @@
-# The public roots and the project's, as the ConfigMap trust-roots in every namespace; a caller trusts this file alone.
+# The public roots and the project's, as the ConfigMap autark8s-trust-roots in every namespace; a caller trusts this file alone.
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
 metadata:
-  name: trust-roots
+  name: autark8s-trust-roots
 spec:
   sources:
     - useDefaultCAs: true

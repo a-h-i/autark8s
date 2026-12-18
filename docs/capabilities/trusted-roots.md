@@ -20,7 +20,7 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure)) |
 | Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
 | Loki, writing logs to its object store                    | It reads the bundle                                                                                    |
-| Your own apps, if you mount the bundle                    | The ConfigMap `trust-roots`, key `bundle.pem`, in every namespace                                      |
+| Your own apps, if you mount the bundle                    | The ConfigMap `autark8s-trust-roots`, key `bundle.pem`, in every namespace                             |
 
 Not yet: Mimir, Tempo, the Postgres backups, the OpenBao snapshots, Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
 
@@ -30,7 +30,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
 - **Loki waits for the bundle.** Its pod mounts it, so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
-- **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle trust-roots`.
+- **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle autark8s-trust-roots`.
 
 ## Steps
 
@@ -53,15 +53,15 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 3. Once Flux has applied them, check that the bundle is there, with your root in it:
 
    ```sh
-   kubectl -n lgtm get configmap trust-roots -o jsonpath='{.data.bundle\.pem}' | grep -c 'BEGIN CERTIFICATE'
+   kubectl -n lgtm get configmap autark8s-trust-roots -o jsonpath='{.data.bundle\.pem}' | grep -c 'BEGIN CERTIFICATE'
    ```
 
-   It counts the public roots and yours, well over a hundred. If the ConfigMap is missing, `kubectl get bundle trust-roots` shows why, and `kubectl -n trust-manager logs deploy/trust-manager` more.
+   It counts the public roots and yours, well over a hundred. If the ConfigMap is missing, `kubectl get bundle autark8s-trust-roots` shows why, and `kubectl -n trust-manager logs deploy/trust-manager` more.
 
-4. For your own app, mount the ConfigMap `trust-roots` with `optional: true`, and point the app's CA setting at `bundle.pem`. An optional mount lets the pod start when the bundle is not there, such as once the root is taken away; the file appears in a running pod once trust-manager writes it.
+4. For your own app, mount the ConfigMap `autark8s-trust-roots` with `optional: true`, and point the app's CA setting at `bundle.pem`. An optional mount lets the pod start when the bundle is not there, such as once the root is taken away; the file appears in a running pod once trust-manager writes it. The name is the platform's in every namespace: trust-manager takes over a ConfigMap of that name, and deletes it with the root.
 
 ## Taking a root away
 
-Remove it from `trust.roots` and run `autark8s cluster sync <cluster> --files-only`. With the last root gone it says `this removes trust-manager and its bundle from <cluster>`: the ConfigMap `trust-roots` then leaves every namespace. A pod of yours that mounts it without `optional: true` keeps running, and won't start again until the mount is made optional or removed.
+Remove it from `trust.roots` and run `autark8s cluster sync <cluster> --files-only`. With the last root gone it says `this removes trust-manager and its bundle from <cluster>`: the ConfigMap `autark8s-trust-roots` then leaves every namespace. A pod of yours that mounts it without `optional: true` keeps running, and won't start again until the mount is made optional or removed.
 
 These steps were run on a Talos cluster in Docker, by hand, with Loki writing to the dev platform's S3 store behind its CA; not yet on a VM.

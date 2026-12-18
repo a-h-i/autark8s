@@ -47,7 +47,7 @@ loki() {
 @test "with the callers, Loki mounts the bundle and its object store reads it" {
   built=$(build observability apps)
   [ "$(loki '.spec.values.loki.storage.s3.http_config.ca_file' <<<"$built")" = /etc/trust-roots/bundle.pem ]
-  [ "$(loki '.spec.values.singleBinary.extraVolumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = trust-roots ]
+  [ "$(loki '.spec.values.singleBinary.extraVolumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
   [ "$(loki '.spec.values.singleBinary.extraVolumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
 }
 

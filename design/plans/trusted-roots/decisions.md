@@ -89,6 +89,14 @@ Source: Ahmed, 2026-12-18, on the builder finding.
 
 Source: Ahmed, 2026-12-18, on round 1 of the review of #731.
 
-- Decision: with the last root gone, `cluster sync` removes trust-manager, the Bundle and so the ConfigMap `trust-roots` from every namespace. It says so before the plan applies, naming what a pod of the adopter's own that mounts it then does, and the capability page tells adopters to mount it with `optional: true`.
+- Decision: with the last root gone, `cluster sync` removes trust-manager, the Bundle and so the ConfigMap `autark8s-trust-roots` from every namespace. It says so before the plan applies, naming what a pod of the adopter's own that mounts it then does, and the capability page tells adopters to mount it with `optional: true`.
 - Why: the design takes the component away with the roots, and a bundle left behind would hold only public roots while looking like the project's.
 - Rejected: keeping the ConfigMap after the roots go, which leaves an object no part manages.
+
+## The bundle's ConfigMap is `autark8s-trust-roots` (2026-12-18)
+
+Source: Ahmed, 2026-12-18, on round 2 of the review of #731.
+
+- Decision: the Bundle, and so the ConfigMap it writes into every namespace, is named `autark8s-trust-roots`; its key stays `bundle.pem`.
+- Why: trust-manager takes over an unlabelled ConfigMap of the target's name that a namespace already holds, and when the root goes the garbage collector deletes it with the adopter's keys; a name that is plainly the platform's keeps that from happening by accident. The other names stay: the Bundle is a trust-manager object only the platform makes, and `project-roots` lives in the platform's own `trust-manager` namespace.
+- Rejected: `trust-roots`, a generic name an adopter's app or another chart could already use.

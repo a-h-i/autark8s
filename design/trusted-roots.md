@@ -12,7 +12,7 @@ autark8s.yaml: trust.roots ──► trust/company-root.pem
         ├── the inventory (autark8s host) ───► the trust store of every host
         ├── the topology module (OpenTofu) ──► a TrustedRootsConfig on every node
         └── autark8s cluster sync (CLI) ─────► kubernetes/<cluster>/controllers/generated/trust-roots.yaml
-                                                └► trust-manager ──► the ConfigMap trust-roots in every namespace
+                                                └► trust-manager ──► the ConfigMap autark8s-trust-roots in every namespace
 ```
 
 - **No shared reader.** The inventory, OpenTofu and the CLI each read the files in their own language, as each already reads `autark8s.yaml`. The OpenTofu validation, the test-only render root and a bare `ansible-playbook` run go through no CLI, so a CLI that read the files once and passed the text on would leave them without the setting. Cost accepted: the rule "a path is relative to the project's root" lives in each reader.

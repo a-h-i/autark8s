@@ -3,7 +3,7 @@
   value:
     name: trust-roots
     configMap:
-      name: trust-roots
+      name: autark8s-trust-roots
 - op: add
   path: /spec/values/singleBinary/extraVolumeMounts/-
   value:
