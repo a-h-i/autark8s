@@ -1129,6 +1129,28 @@ roots() {
   [[ "$output" == *"trust/root.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
 }
 
+@test "trust-roots fails for a key block whose BEGIN line is indented, or has a dash in its type" {
+  roots trust/root.pem
+  cp "$fx/trust/root.pem" "$fx/trust/clean.pem"
+  printf -- '  -----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+  cp "$fx/trust/clean.pem" "$fx/trust/root.pem"
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "EC-PRIVATE-KEY" "EC-PRIVATE-KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+}
+
+@test "trust-roots names a file whose path holds | or &" {
+  roots 'trust/a|b&c.pem'
+  printf 'no block\n' >"$fx/trust/a|b&c.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/a|b&c.pem: holds no PEM block"* ]]
+}
+
 @test "trust-roots fails for a file with no PEM block" {
   roots trust/root.pem
   openssl x509 -in "$fx/trust/root.pem" -outform DER -out "$fx/trust/root.der"

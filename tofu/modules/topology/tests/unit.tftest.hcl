@@ -409,10 +409,7 @@ run "trust_roots_two_files" {
   }
 
   assert {
-    condition = output.trust_roots == join("", [
-      for p in ["first", "second"] :
-      "-----BEGIN CERTIFICATE-----\n${join("\n", regexall("[A-Za-z0-9+/=]+", one(regexall("(?s)-----BEGIN CERTIFICATE-----(.*)-----END", file("tests/fixtures/projects/trust/${p}.pem")))[0]))}\n-----END CERTIFICATE-----\n"
-    ])
+    condition     = output.trust_roots == file("tests/fixtures/projects/trust/expected.pem")
     error_message = "trust_roots holds the blocks of every listed file, in the order listed, without the text around them or Windows line ends."
   }
   assert {
@@ -454,6 +451,84 @@ run "trust_roots_file_with_key" {
   variables {
     topology_dir = "tests/fixtures/valid"
     project_file = "tests/fixtures/projects/roots_key.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# Trust.roots that is not a list.
+run "trust_roots_not_list" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_list.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A path with a .. part.
+run "trust_roots_outside" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_outside.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A file with no PEM block.
+run "trust_roots_no_block" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_no_block.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A CERTIFICATE block with no END line.
+run "trust_roots_not_whole" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_whole.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A CERTIFICATE block whose body is not base64.
+run "trust_roots_not_base64" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_base64.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A key block whose BEGIN line is indented.
+run "trust_roots_indented_key" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_indented_key.yaml"
     cluster      = "t"
   }
 

@@ -4,10 +4,12 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Each file autark8s.yaml lists in trust.roots exists, resolves inside the
-# project, and holds one or more PEM blocks, every one a CERTIFICATE whose body
-# is base64. Text outside the blocks is allowed. It does not parse X.509.
+# project, symlinks followed, and holds one or more PEM blocks, every one a
+# CERTIFICATE whose body is base64. Text outside the blocks is allowed, but not a
+# BEGIN line that is not whole. It does not parse X.509. The topology module
+# holds the files to the same rules, except that it cannot resolve a symlink.
 check_trust_roots() {
-  local f path root bad=0 out
+  local f path root bad=0 out line
   check_files | grep -qx autark8s.yaml || return 0
   root=$(pwd -P)
   while IFS= read -r f; do
@@ -23,18 +25,19 @@ check_trust_roots() {
       bad=1
       continue
     fi
-    if ! out=$(_trust_roots_blocks <"$f"); then
-      sed "s|^|$f: |" <<<"$out"
+    if ! out=$(_trust_roots_pem_problems <"$f"); then
+      while IFS= read -r line; do echo "$f: $line"; done <<<"$out"
       bad=1
     fi
   done < <(yq '(.trust.roots // []) | select(tag == "!!seq") | .[]' autark8s.yaml 2>/dev/null)
   return "$bad"
 }
 
-# _trust_roots_blocks: reads a PEM file, prints each problem, and fails when there is one.
-_trust_roots_blocks() {
+# _trust_roots_pem_problems: reads a PEM file, prints each problem, and fails when there is one.
+_trust_roots_pem_problems() {
   awk '
     { sub(/\r$/, "") }
+    /-----BEGIN/ && !/^-----BEGIN [^-]+-----$/ { print "line " NR " is a BEGIN line that is not whole"; bad = 1; next }
     !open && /^-----BEGIN [^-]+-----$/ {
       open = 1; blocks++; type = substr($0, 12, length($0) - 16); body = ""
       if (type != "CERTIFICATE") { print "block " blocks " is " type ", not a CERTIFICATE"; bad = 1 }
