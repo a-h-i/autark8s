@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Used as $EDITOR by `sops edit` in tests/e2e/lib.sh: sets the two keys of a state bucket's credentials from the
+# environment, so no value is in an argument or on disk in clear.
+set -euo pipefail
+yq -i '.access_key_id = strenv(E2E_S3_ID) | .secret_access_key = strenv(E2E_S3_SECRET)' "$1"

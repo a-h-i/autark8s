@@ -1,0 +1,14 @@
+# The settings of the Azure DNS provider (external-dns and cert-manager's DNS-01 solver). Every cluster
+# reads this file, so it stays even when no cluster uses Azure DNS. The values are placeholders.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: azure-dns-vars
+  namespace: flux-system
+data:
+  AZURE_TENANT_ID: 00000000-0000-0000-0000-000000000001
+  AZURE_SUBSCRIPTION_ID: 00000000-0000-0000-0000-000000000002
+  # The resource group that holds the DNS zones.
+  AZURE_DNS_RESOURCE_GROUP: example-dns
+  # The service principal's application (client) ID, for the DNS-01 solver.
+  AZURE_DNS_CLIENT_ID: 00000000-0000-0000-0000-000000000003
