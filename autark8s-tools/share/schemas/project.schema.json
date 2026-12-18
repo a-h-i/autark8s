@@ -50,6 +50,56 @@
               "$ref": "#/$defs/resolvers"
             }
           }
+        },
+        "infra": {
+          "description": "The domain each cluster's infra zone, <cluster>.<zone>, is under, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["zone"],
+          "properties": {
+            "zone": { "$ref": "#/$defs/zoneName" },
+            "provider": { "$ref": "#/$defs/dnsProviderName" }
+          }
+        },
+        "providers": {
+          "description": "The DNS providers, by name: one account at one provider each",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/dnsProviderName" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["driver", "credentials"],
+            "properties": {
+              "driver": {
+                "description": "The ADI driver, run as autark8s-dns-<driver>",
+                "type": "string",
+                "pattern": "^[a-z0-9]+$"
+              },
+              "settings": {
+                "description": "Passed to the driver as they are",
+                "type": "object"
+              },
+              "credentials": {
+                "description": "The encrypted file of the driver's credentials, from the project's root",
+                "type": "string",
+                "pattern": "^dns/[^/]+\\.sops\\.ya?ml$"
+              }
+            }
+          }
+        },
+        "zones": {
+          "description": "The app zones clusters name in their dns.app_zones. A zone with a parent is made by autark8s cluster sync and delegated from it; one without exists already and gets only autark8s's marked records",
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/zoneName" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider"],
+            "properties": {
+              "provider": { "$ref": "#/$defs/dnsProviderName" },
+              "parent": { "$ref": "#/$defs/zoneName" }
+            }
+          }
         }
       }
     },
@@ -122,6 +172,12 @@
     }
   },
   "$defs": {
+    "zoneName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+    },
+    "dnsProviderName": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" },
     "stateBackend": {
       "description": "One state backend, named by its one key",
       "type": "object",

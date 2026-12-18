@@ -99,6 +99,15 @@ type Cluster struct {
 	Pools        []string // sorted
 	Nodes        []Node   // sorted by name
 	HasDataDisks bool     // a node of the cluster has a data disk
+	DNS          ClusterDNS
+}
+
+// ClusterDNS is the DNS a cluster's file states beside its resolvers.
+type ClusterDNS struct {
+	// AppZones are names of the project's dns.zones.
+	AppZones []string `yaml:"app_zones"`
+	// Writers are the principals, by provider, that the provider's driver grants the cluster's zones to.
+	Writers map[string]string `yaml:"writers"`
 }
 
 // Node is one of a cluster's nodes.
@@ -149,9 +158,10 @@ func ReadCluster(root, cluster string) (Cluster, error) {
 // ParseCluster reads a cluster's topology file from raw, the content of the file at path.
 func ParseCluster(path string, raw []byte) (Cluster, error) {
 	var file struct {
-		Name        string `yaml:"name"`
-		ID          int    `yaml:"id"`
-		APIHostname string `yaml:"api_hostname"`
+		Name        string     `yaml:"name"`
+		ID          int        `yaml:"id"`
+		APIHostname string     `yaml:"api_hostname"`
+		DNS         ClusterDNS `yaml:"dns"`
 		NodePools   map[string]struct {
 			Role  string `yaml:"role"`
 			Nodes map[string]struct {
@@ -167,7 +177,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, Pools: make([]string, 0, len(file.NodePools))}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools))}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
 		for name, node := range p.Nodes {

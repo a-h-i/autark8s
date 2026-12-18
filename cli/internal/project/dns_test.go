@@ -1,0 +1,89 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package project
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const projectDNS = `dns:
+  default:
+    cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
+  infra: { zone: infra.example.com, provider: main }
+  providers:
+    main:
+      driver: azure
+      settings: { subscription_id: s, resource_group: g }
+      credentials: dns/main.sops.yaml
+    aws: { driver: route53, credentials: dns/aws.sops.yaml }
+  zones:
+    example.com: { provider: main }
+    dev.example.com: { provider: main, parent: example.com }
+    wiki.example.org: { provider: aws }
+`
+
+func readDNSOf(t *testing.T, text string) (DNS, error) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, File), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return ReadDNS(root)
+}
+
+func TestReadDNSReadsTheProvidersAndZones(t *testing.T) {
+	d, err := readDNSOf(t, projectDNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Infra.Zone != "infra.example.com" || d.Infra.Provider != "main" || !d.Stated() {
+		t.Errorf("infra %+v", d.Infra)
+	}
+	if p := d.Providers["main"]; p.Driver != "azure" || p.Settings["resource_group"] != "g" || p.Credentials != "dns/main.sops.yaml" {
+		t.Errorf("main %+v", p)
+	}
+	if z := d.Zones["dev.example.com"]; z.Provider != "main" || z.Parent != "example.com" {
+		t.Errorf("dev.example.com %+v", z)
+	}
+}
+
+func TestReadDNSOfAProjectWithoutItIsNotStated(t *testing.T) {
+	d, err := readDNSOf(t, "dns:\n  default:\n    cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }\n")
+	if err != nil || d.Stated() {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+}
+
+func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
+	for _, tc := range []struct{ change, want string }{
+		{"infra: { zone: infra.example.com, provider: gone }", `dns.infra.provider: "gone" is not in dns.providers`},
+		{"infra: { provider: main }", "dns.infra.provider needs dns.infra.zone"},
+		{"infra: { zone: Infra.example.com. }", "dns.infra.zone: \"Infra.example.com.\" is not a zone's name"},
+		{"zones: { a.example.com: { provider: gone } }", `dns.zones.a.example.com.provider: "gone" is not in dns.providers`},
+		{"zones: { a.example.com: { provider: main, parent: example.net } }", "dns.zones.a.example.com.parent: example.net is not in dns.zones"},
+		{"zones: { example.net: { provider: main }, a.example.com: { provider: main, parent: example.net } }", "dns.zones.a.example.com.parent: a.example.com is not below example.net"},
+		{"providers: { main: { driver: azure, credentials: secrets/main.sops.yaml } }", "dns.providers.main.credentials"},
+		{"providers: { Main: { driver: azure, credentials: dns/m.sops.yaml } }", "dns.providers.Main: a provider's name"},
+		{"providers: { main: { driver: autark8s-dns-azure, credentials: dns/m.sops.yaml } }", "dns.providers.main.driver"},
+	} {
+		text := "dns:\n  providers: { main: { driver: azure, credentials: dns/main.sops.yaml } }\n  zones: { example.com: { provider: main } }\n"
+		key := tc.change[:strings.Index(tc.change, ":")]
+		lines := strings.Split(text, "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, "  "+key+":") {
+				lines = append(lines[:i], lines[i+1:]...)
+				break
+			}
+		}
+		text = strings.Join(lines, "\n") + "  " + tc.change + "\n"
+		_, err := readDNSOf(t, text)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.change, err, tc.want)
+		}
+	}
+}

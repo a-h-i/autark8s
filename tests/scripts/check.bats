@@ -431,7 +431,7 @@ topology_reset() {
   topology
   cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/autark8s.yaml"
   yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/xeon-w2145.yaml"
-  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 }
@@ -523,7 +523,7 @@ topology_reset() {
   [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
   [[ "$output" == *"missing property 'secondary'"* ]]
   topology_reset
-  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/clusters/ci.yaml"* ]]

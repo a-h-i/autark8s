@@ -47,6 +47,7 @@ type Settings struct {
 	Observability struct {
 		BaseRemoteURL string `yaml:"base_remote_url"`
 	} `yaml:"observability"`
+	DNS DNS `yaml:"dns"`
 }
 
 // ReadSettings reads the project file of the project at root.

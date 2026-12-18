@@ -189,9 +189,9 @@ EOF
   [ "$(yq -p json -o json -I0 '._meta.hostvars.b.resolvers_servers' <<<"$output")" = '["8.8.8.8","8.8.4.4"]' ]
 }
 
-@test "--list leaves a host on Quad9 when only dns.default.cluster or a cluster file's dns is set" {
+@test "--list leaves a host on Quad9 when only dns.default.cluster or a cluster file's dns.resolvers is set" {
   printf 'dns:\n  default:\n    cluster: { primary: 8.8.8.8, secondary: 8.8.4.4 }\n' >"$fx/autark8s.yaml"
-  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/c1.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/c1.yaml"
   run "$inv" --list
   [ "$status" -eq 0 ]
   [ "$(yq -p json -o json -I0 '._meta.hostvars.a.resolvers_servers' <<<"$output")" = '["9.9.9.9","149.112.112.112"]' ]
