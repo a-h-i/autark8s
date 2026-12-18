@@ -1,7 +1,7 @@
 # The host playbook
 
-Sets up a host from its topology: base, its resolvers, SSH, storage, libvirt, bridges and VLANs,
-the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, libvirt,
+bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
 A dry run (`--check`) shows the storage plan first, complete on a host that lacks packages the other roles use.
 
 This page is generated from `playbooks/host.yml` in the host collection and the task files it runs: their header comments, task names and modules.
@@ -29,21 +29,22 @@ flowchart TB
 flowchart TB
   r1["autark8s_repo"]:::step
   r2["storage"]:::step
-  r3["autark8s_repo"]:::step
-  r4["base"]:::step
-  r5["resolvers"]:::step
-  r6["ssh"]:::step
-  r7["storage"]:::step
-  r8["libvirt"]:::step
-  r9["network"]:::step
-  r10["nftables"]:::step
-  r11["api_proxy"]:::step
-  r12["diagnostics"]:::step
-  r13["libvirt_exporter"]:::step
-  r14["smartctl_exporter"]:::step
-  r15["selinux"]:::step
-  r16["alloy"]:::step
-  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16
+  r3["trust_roots"]:::step
+  r4["autark8s_repo"]:::step
+  r5["base"]:::step
+  r6["resolvers"]:::step
+  r7["ssh"]:::step
+  r8["storage"]:::step
+  r9["libvirt"]:::step
+  r10["network"]:::step
+  r11["nftables"]:::step
+  r12["api_proxy"]:::step
+  r13["diagnostics"]:::step
+  r14["libvirt_exporter"]:::step
+  r15["smartctl_exporter"]:::step
+  r16["selinux"]:::step
+  r17["alloy"]:::step
+  r1 --> r2 --> r3 --> r4 --> r5 --> r6 --> r7 --> r8 --> r9 --> r10 --> r11 --> r12 --> r13 --> r14 --> r15 --> r16 --> r17
 ```
 
 ## autark8s_repo
@@ -206,6 +207,21 @@ flowchart TB
   n57 --> n58
   n58 --> n59
   n59 --> n60
+```
+
+## trust_roots
+
+From `roles/trust_roots/tasks/main.yml`.
+
+```mermaid
+flowchart TB
+  n1{{"Refuse a host without its trusted roots"}}:::refuse
+  n2["Write the project's trusted roots among the trust store's anchors"]:::step
+  n3["Remove the trusted roots file when the project names no root"]:::step
+  n4["Rebuild the trust store from its anchors"]:::step
+  n1 --> n2
+  n2 --> n3
+  n3 --> n4
 ```
 
 ## autark8s_repo

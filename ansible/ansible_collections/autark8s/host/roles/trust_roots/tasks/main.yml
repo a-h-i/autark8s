@@ -1,0 +1,29 @@
+---
+- name: Refuse a host without its trusted roots
+  ansible.builtin.assert:
+    that: trust_roots_pem is defined
+    fail_msg: >-
+      trust_roots_pem isn't set: the inventory provides it for every host, empty when autark8s.yaml names no root.
+    quiet: true
+
+- name: Write the project's trusted roots among the trust store's anchors
+  ansible.builtin.copy:
+    content: "{{ trust_roots_pem }}"
+    dest: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
+    mode: "0644"
+  register: trust_roots_present
+  when: trust_roots_pem | length > 0
+
+- name: Remove the trusted roots file when the project names no root
+  ansible.builtin.file:
+    path: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
+    state: absent
+  register: trust_roots_absent
+  when: trust_roots_pem | length == 0
+
+# Runs now, not as a handler: the later roles' package repositories may sit behind a root.
+- name: Rebuild the trust store from its anchors
+  ansible.builtin.command: update-ca-trust extract
+  changed_when: true
+  when: trust_roots_present is changed or trust_roots_absent is changed
+  notify: Restart alloy for the new trust store
