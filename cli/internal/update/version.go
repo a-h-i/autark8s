@@ -8,13 +8,12 @@ package update
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-)
 
-var versionPattern = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+	"github.com/a-h-i/autark8s/cli/internal/release"
+)
 
 // version is a release tag, vX.Y.Z with an optional pre-release suffix.
 type version struct {
@@ -25,15 +24,11 @@ type version struct {
 
 // parseVersion reads a release tag; it fails for anything that is not vX.Y.Z or vX.Y.Z-suffix.
 func parseVersion(tag string) (version, error) {
-	m := versionPattern.FindStringSubmatch(tag)
-	if m == nil {
-		return version{}, fmt.Errorf("%q is not a release tag (vX.Y.Z)", tag)
+	nums, extra, err := release.ParseTag(tag)
+	if err != nil {
+		return version{}, err
 	}
-	v := version{tag: tag, extra: m[4]}
-	for i := range v.nums {
-		v.nums[i], _ = strconv.Atoi(m[i+1])
-	}
-	return v, nil
+	return version{tag: tag, nums: nums, extra: extra}, nil
 }
 
 // full says the release is not a release candidate or other pre-release.

@@ -33,6 +33,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 - **A removed admin** goes from `autark8s.yaml` first, then from the secrets.
   - `autark8s admin remove <name>` for an admin who is gone from `autark8s.yaml` already finishes the re-encryption, and fails with "has no admin" only when nothing is left to do. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
   - What is left to do is read from each file's own recipients, never from a record of rotations owed, which the files make unnecessary. `sops rotate --rm-age` drops the key and renews the data key in one write.
+  - A secret whose key was dropped with `sops updatekeys` alone keeps its data key, and no command can tell: `sops rotate -i <file>` renews it.
   - A secret whose path no rule matches fails `autark8s sops render` and its `--check`: nobody controls who can read it.
 
 ## 3. Where a secret lives

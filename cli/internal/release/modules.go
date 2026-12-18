@@ -26,11 +26,16 @@ func ModuleByDigest(digest string) string {
 
 // ModuleTag returns the release a module package's source names by tag, or false for any other source.
 func ModuleTag(modules string) (string, bool) {
-	address, _, _ := strings.Cut(modules, "?")
+	address, query, _ := strings.Cut(modules, "?")
 	if strings.TrimRight(address, "/") != ModuleArtifact {
 		return "", false
 	}
-	tag := QueryValue(modules, ModuleTagKey)
+	var tag string
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, ModuleTagKey+"="); ok {
+			tag = v
+		}
+	}
 	return tag, tag != ""
 }
 

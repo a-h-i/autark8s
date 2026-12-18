@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -247,6 +248,26 @@ type Array struct {
 type Volume struct {
 	On        string `yaml:"on"`
 	Encrypted bool   `yaml:"encrypted"`
+}
+
+// CheckIPv4 refuses an address that is not an IPv4 address.
+func CheckIPv4(address string) error {
+	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
+		return fmt.Errorf("address %q is not an IPv4 address", address)
+	}
+	return nil
+}
+
+// ReadHostAddress reads the address of the host in the project at root, and refuses one that is not an IPv4 address.
+func ReadHostAddress(root, host string) (string, error) {
+	h, err := ReadHost(root, host)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckIPv4(h.Address); err != nil {
+		return "", fmt.Errorf("%s: %w", HostFile(root, host), err)
+	}
+	return h.Address, nil
 }
 
 // ReadHost reads the topology file of the host in the project at root.

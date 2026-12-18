@@ -149,7 +149,7 @@ func (s *pinSet) scanOCIRepository(rel string, doc []byte, d *yaml.Node) error {
 	insecure := yamledit.Get(spec, "insecure")
 	plainHTTP := insecure != nil && insecure.Value == "true"
 	s.add(pin{file: rel, name: "OCIRepository spec.ref.tag", release: ref.Value, artifact: url.Value, upstream: release.PlatformArtifact, insecure: plainHTTP, start: start, end: end,
-		render: func(release string, _ release.Digests) (string, error) { return release, nil }})
+		render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 	if digest := yamledit.Get(yamledit.Get(spec, "ref"), "digest"); digest != nil {
 		start, end, err := scalarSpan(doc, digest)
 		if err != nil {

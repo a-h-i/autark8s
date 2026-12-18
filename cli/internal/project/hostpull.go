@@ -39,7 +39,7 @@ func PullHardware(ctx context.Context, root, name string, stderr io.Writer) (pat
 	if err != nil {
 		return "", nil, err
 	}
-	if err := checkIPv4(host.Address); err != nil {
+	if err := topology.CheckIPv4(host.Address); err != nil {
 		return "", nil, fmt.Errorf("%s: %w", path, err)
 	}
 	hw, cpus, err := ReadHardware(ctx, host.Address, stderr)

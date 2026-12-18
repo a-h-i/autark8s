@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -147,14 +148,28 @@ func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 			if line != last.Line {
 				return 0, 0, fmt.Errorf("line %d is not in the file", last.Line)
 			}
-			return len(doc), m.Content[0].Column - 1, nil
+			i = len(doc) - offset
 		}
 		if line == last.Line {
+			if last.Kind != yaml.ScalarNode && !emptyFlow.Match(lineFrom(doc[offset:offset+i], last.Column-1)) {
+				return 0, 0, fmt.Errorf("line %d: the mapping ends in a value that is not one line", last.Line)
+			}
 			return offset + i, m.Content[0].Column - 1, nil
 		}
 		offset += i + 1
 	}
 	return offset, m.Content[0].Column - 1, nil
+}
+
+// emptyFlow matches an empty flow list or mapping that opens and closes on one line.
+var emptyFlow = regexp.MustCompile(`^[\[{]\s*[\]}]`)
+
+// lineFrom is the part of line from the column on, or nothing when the line is shorter.
+func lineFrom(line []byte, column int) []byte {
+	if column > len(line) {
+		return nil
+	}
+	return line[column:]
 }
 
 // oneLine reports whether n is a plain scalar on one line, or an empty flow list or mapping.

@@ -150,3 +150,18 @@ func TestAQueryKeyIsReadAndReplacedInPlaceKeepingTheOthers(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleTagTakesTheLastOfARepeatedKey(t *testing.T) {
+	if tag, ok := release.ModuleTag(release.ModuleArtifact + "?tag=v0.1.0&tag=v0.2.0"); !ok || tag != "v0.2.0" {
+		t.Errorf("ModuleTag = %q, %v", tag, ok)
+	}
+}
+
+func TestLineBranchIsBuiltFromTheNumbersOfTheTag(t *testing.T) {
+	if got, err := release.LineBranch("v01.2.3"); err != nil || got != "release/v1.2" {
+		t.Errorf("LineBranch = %q, %v", got, err)
+	}
+	if _, err := release.LineBranch("1.2.3"); err == nil {
+		t.Error("accepted a tag without v")
+	}
+}

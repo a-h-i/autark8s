@@ -107,7 +107,7 @@ func (s *pinSet) scanMise() error {
 			len(v.path) == 2 && v.path[0] == "tools" && isPlatformTool(v.path[1]):
 			versions[v.path[1]] = true
 			s.add(pin{file: miseFile, name: "tools." + v.path[1], release: v.value, start: v.start, end: v.end,
-				render: func(release string, _ release.Digests) (string, error) { return release, nil }})
+				render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 		}
 	}
 	for _, tool := range []string{"autark8s", "autark8s-tools"} {
@@ -143,5 +143,5 @@ func (s *pinSet) scanMiseComment(doc []byte) {
 		return
 	}
 	s.add(pin{file: miseFile, name: "header comment", start: m[2], end: m[3],
-		render: func(release string, _ release.Digests) (string, error) { return release, nil }})
+		render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 }

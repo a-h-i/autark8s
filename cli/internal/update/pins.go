@@ -32,9 +32,9 @@ type pin struct {
 	insecure, digest   bool
 	// start and end are the byte range in the file that render's result replaces.
 	start, end int
-	render     func(release string, digests release.Digests) (string, error)
+	render     func(tag string, digests release.Digests) (string, error)
 	// toDigest, on a module source on ghcr.io by tag, returns the source by the release's verified digest instead.
-	toDigest func(release string, digests release.Digests) (string, error)
+	toDigest func(tag string, digests release.Digests) (string, error)
 }
 
 func (p pin) String() string { return p.file + ": " + p.name }
@@ -118,8 +118,8 @@ func (s *pinSet) release() (string, error) {
 	return "", nil
 }
 
-// apply moves every pin to release and writes the files; it returns them, relative to the project.
-func (s *pinSet) apply(release string, digests release.Digests) ([]string, error) {
+// apply moves every pin to the release tag and writes the files; it returns them, relative to the project.
+func (s *pinSet) apply(tag string, digests release.Digests) ([]string, error) {
 	byFile := map[string][]pin{}
 	for _, p := range s.pins {
 		byFile[p.file] = append(byFile[p.file], p)
@@ -131,7 +131,7 @@ func (s *pinSet) apply(release string, digests release.Digests) ([]string, error
 		doc := s.files[file]
 		out := append([]byte(nil), doc...)
 		for _, p := range pins {
-			text, err := p.render(release, digests)
+			text, err := p.render(tag, digests)
 			if err != nil {
 				return changed, fmt.Errorf("%s: %w", p, err)
 			}

@@ -110,7 +110,4 @@ func listed(releases []release.Release, tag string) bool {
 }
 
 // releaseBranch is the branch of the version's minor line.
-func releaseBranch(v version) string {
-	branch, _ := release.LineBranch(v.tag)
-	return branch
-}
+func releaseBranch(v version) string { return release.MinorBranch(v.nums[0], v.nums[1]) }

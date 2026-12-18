@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 )
 
 // Release is one release GitHub lists.
@@ -82,15 +83,30 @@ func (g GitHub) BranchIn(repository, tag string) (string, string, error) {
 	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, repository)
 }
 
-var releaseTag = regexp.MustCompile(`^v(\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?$`)
+var tagPattern = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
 
-// LineBranch is the release branch of the minor line a release tag is in, release/vX.Y.
-func LineBranch(tag string) (string, error) {
-	m := releaseTag.FindStringSubmatch(tag)
+// ParseTag reads a release tag, vX.Y.Z with an optional pre-release suffix, into its numbers and the suffix.
+func ParseTag(tag string) (nums [3]int, extra string, err error) {
+	m := tagPattern.FindStringSubmatch(tag)
 	if m == nil {
-		return "", fmt.Errorf("%q is not a release tag (vX.Y.Z)", tag)
+		return nums, "", fmt.Errorf("%q is not a release tag (vX.Y.Z)", tag)
 	}
-	return "release/v" + m[1] + "." + m[2], nil
+	for i := range nums {
+		nums[i], _ = strconv.Atoi(m[i+1])
+	}
+	return nums, m[4], nil
+}
+
+// MinorBranch is the release branch of a minor line, release/vX.Y.
+func MinorBranch(major, minor int) string { return fmt.Sprintf("release/v%d.%d", major, minor) }
+
+// LineBranch is the release branch of the minor line a release tag is in.
+func LineBranch(tag string) (string, error) {
+	nums, _, err := ParseTag(tag)
+	if err != nil {
+		return "", err
+	}
+	return MinorBranch(nums[0], nums[1]), nil
 }
 
 // commitOn returns the commit tag names in repository and whether it is on branch.
