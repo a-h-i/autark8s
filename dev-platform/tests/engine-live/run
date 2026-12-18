@@ -934,7 +934,7 @@ update() {
 transfers() {
   local at=$1 args=()
   [[ -z ${4:-} ]] || args=(-k "$4")
-  dig +noall +answer +time=2 +tries=1 -p "${at##*:}" "@${at%:*}" "${args[@]}" AXFR "$2" | awk '{print $1}' | grep -qx "$3."
+  dig +noall +answer +time=2 +tries=1 -p "${at##*:}" "@${at%:*}" "${args[@]}" AXFR "$2" | awk -v name="$3." '$1 == name { found = 1 } END { exit !found }'
 }
 
 # answers_again <address:port>: whether a DNS service answers a query for its own zone's SOA within 20 seconds.
