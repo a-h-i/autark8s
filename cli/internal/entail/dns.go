@@ -109,7 +109,8 @@ func writerVolumeMount(provider string) mount {
 	return mount{Name: "writer-" + provider, MountPath: writerMount(provider), ReadOnly: true}
 }
 
-// driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets.
+// driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets, with the writer's
+// credentials mounted where the bridge reads them, for a credential that names a file.
 func driverSidecar(p DNSProvider) any {
 	type capabilities struct {
 		Drop []string `yaml:"drop"`
@@ -142,7 +143,7 @@ func driverSidecar(p DNSProvider) any {
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
-		VolumeMounts: []mount{{Name: "adi-sockets", MountPath: sockets}},
+		VolumeMounts: []mount{{Name: "adi-sockets", MountPath: sockets}, writerVolumeMount(p.Name)},
 	}
 }
 
