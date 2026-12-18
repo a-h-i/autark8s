@@ -6,7 +6,7 @@ Kubernetes on hosts you run yourself, with everything a host or a cluster runs d
 
 The picture shows the examples the repo ships: three clusters on four hosts.
 
-The name joins _autarkeia_, the Greek word for self-sufficiency, with k8s. Say it "autarkes" (aw-TAR-kess), like the Greek for "self-sufficient".
+The name joins _autarkeia_, Greek for self-sufficiency, with k8s; say it aw-TAR-kess.
 
 ## What it is
 
