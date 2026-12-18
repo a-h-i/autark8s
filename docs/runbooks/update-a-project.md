@@ -63,10 +63,8 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.
    3. Run `autark8s update` again: it goes on from the merged state to the target.
-7. **A stop:** a step of a version can need you. `update` then stops, and [When `update` stops](#when-update-stops) says what to do.
-8. **A step that fails** is not a stop: it leaves the version's changes in the working tree and says why.
-   - **During `--continue`,** run `--continue` again once the cause is fixed, or `--abort`.
-   - **During `update`,** nothing is stopped, so `--abort` has nothing to abort: `git status` shows what the step left. Switch back to your branch with `git checkout --force <branch>`, which discards those changes, delete `deps/autark8s` with `git branch -D`, and run `update` again.
+7. **A stop:** a step of a version can need you or fail. `update` then stops, and [When `update` stops](#when-update-stops) says what to do.
+8. **Fix or give up:** after a step or commit fails, fix its cause and run `--continue`, or run `--abort`. `--continue` retries the step or commit and goes on. `--abort` puts the project back on the branch and commit where `update` started and deletes the update branch.
 9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--apply` answers for you (`--yes` in a v0.1.0 CLI). A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
 10. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
 
@@ -77,7 +75,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 
 ## When `update` stops
 
-A step of a version can need you: a file it could not merge, or something to do by hand. `update` then stops with that version's changes in the working tree, uncommitted, and the versions before it committed on the branch. It exits with status 1, installs nothing and prints no release notes. It prints the version, the branch, each file to fix with why (`conflict` for a merge it could not do, or the step's own words), and two commands, naming the CLI you started the update with:
+A step of a version can need you or fail: a file it could not merge, a step that exits with an error, or a commit hook that refuses the commit. `update` then stops with that version's changes in the working tree, uncommitted unless the commit hook was the only failure, and the versions before it committed on the branch. It exits with status 1, installs nothing and prints no release notes. It prints the version, the branch, each file to fix with why (`conflict` for a merge it could not do, or the step's own words), and two commands, naming the CLI you started the update with:
 
 ```text
 stopped at v0.1.2 on branch deps/autark8s; committed: v0.1.1
