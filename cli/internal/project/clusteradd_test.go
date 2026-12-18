@@ -40,6 +40,9 @@ func clusterProject(t *testing.T) string {
 	if _, _, err := addAge(t, root, "ada", testAge("ada")); err != nil {
 		t.Fatal(err)
 	}
+	if err := setValue(root, []string{"repo", "url"}, "ssh://git@github.com/example-org/example-project"); err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 
@@ -75,6 +78,30 @@ func tree(t *testing.T, root string) map[string]string {
 	return files
 }
 
+// stubEntailed is an Entailed that writes what write does to paths.
+type stubEntailed struct {
+	paths []string
+	write func() error
+}
+
+func (s stubEntailed) Paths() []string { return s.paths }
+
+func (s stubEntailed) Write() error { return s.write() }
+
+// noVerifier is for modules that need no verification.
+type noVerifier struct{}
+
+func (noVerifier) Artifact(string, string) (string, error) {
+	return "", errors.New("nothing to verify")
+}
+
+func entailsNothing() (Entailed, error) { return stubEntailed{write: func() error { return nil }}, nil }
+
+func addCluster(t *testing.T, root string, c NewCluster) (ClusterAdded, error) {
+	t.Helper()
+	return AddCluster(context.Background(), envOf(t, root), c, noVerifier{}, entailsNothing)
+}
+
 // sopsRecipientsOf returns the age recipients the encrypted file is encrypted to, failing when it is not encrypted.
 func sopsRecipientsOf(t *testing.T, path string) []string {
 	t.Helper()
@@ -102,7 +129,7 @@ func sopsRecipientsOf(t *testing.T, path string) []string {
 
 func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T) {
 	root := clusterProject(t)
-	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
+	added, err := addCluster(t, root, newCluster("ci", bucketA))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,15 +181,15 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 
 func TestASecondClusterTakesTheProjectDefaultAndOneWithItsOwnLeavesIt(t *testing.T) {
 	root := clusterProject(t)
-	if _, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA)); err != nil {
+	if _, err := addCluster(t, root, newCluster("ci", bucketA)); err != nil {
 		t.Fatal(err)
 	}
-	second, err := AddCluster(context.Background(), envOf(t, root), newCluster("second", nil))
+	second, err := addCluster(t, root, newCluster("second", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := &S3State{Bucket: "bucket-b", Endpoint: "https://s3.example.org", Region: "region-2"}
-	if _, err := AddCluster(context.Background(), envOf(t, root), newCluster("third", own)); err != nil {
+	if _, err := addCluster(t, root, newCluster("third", own)); err != nil {
 		t.Fatal(err)
 	}
 	versions := func(c string) string {
@@ -203,7 +230,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 		if c.prepare == nil {
 			state = nil
 		}
-		_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", state))
+		_, err := addCluster(t, root, newCluster("ci", state))
 		if err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: %v, want an error saying %q", name, err, c.says)
 		}
@@ -224,7 +251,7 @@ func TestAddClusterThatFailsAfterItsFirstWriteLeavesTheProjectAsItWasWithItsEmpt
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(clusters, 0o755) })
-	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
+	_, err := addCluster(t, root, newCluster("ci", bucketA))
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("got %v, want a permission error", err)
 	}
@@ -244,7 +271,7 @@ func TestAddClusterThatFailsOnItsLastStepPutsBothProjectFilesBack(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(sops, 0o644) })
-	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
+	_, err := addCluster(t, root, newCluster("ci", bucketA))
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("got %v, want a permission error", err)
 	}
@@ -256,5 +283,66 @@ func TestAddClusterThatFailsOnItsLastStepPutsBothProjectFilesBack(t *testing.T) 
 	}
 	if len(after) != len(before) {
 		t.Errorf("%d files and folders before, %d after", len(before), len(after))
+	}
+}
+
+func TestAddClusterThatFailsToWriteWhatItEntailsPutsBackEveryFileThatChanged(t *testing.T) {
+	root := clusterProject(t)
+	changed, removed := "kubernetes/settings/dns-vars.yaml", "kubernetes/settings/repo-vars.yaml"
+	created := "kubernetes/new/folder/vars.yaml"
+	if err := os.WriteFile(filepath.Join(root, removed), []byte("data: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := tree(t, root)
+	broken := errors.New("broken halfway")
+	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
+		return stubEntailed{[]string{changed, removed, created}, func() error {
+			return errors.Join(os.WriteFile(filepath.Join(root, changed), []byte("changed\n"), 0o644),
+				os.Remove(filepath.Join(root, removed)), writeNew(filepath.Join(root, created), []byte("new\n")), broken)
+		}}, nil
+	})
+	if !errors.Is(err, broken) || strings.Contains(err.Error(), "undo:") {
+		t.Fatalf("got %v", err)
+	}
+	if !maps.Equal(before, tree(t, root)) {
+		t.Error("the project changed")
+	}
+}
+
+func TestAddClusterThatCannotUndoNamesWhatIsLeft(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes to a read-only folder")
+	}
+	root := clusterProject(t)
+	talos := filepath.Join(root, "talos")
+	t.Cleanup(func() { _ = os.Chmod(talos, 0o755) })
+	broken := errors.New("broken")
+	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA), noVerifier{}, func() (Entailed, error) {
+		if err := os.Chmod(talos, 0o555); err != nil {
+			return nil, err
+		}
+		return nil, broken
+	})
+	left := filepath.Join(talos, "ci")
+	if !errors.Is(err, broken) || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "undo: ") || !strings.Contains(err.Error(), left) {
+		t.Fatalf("got %v, want the cause and %s as left", err, left)
+	}
+	if len(added.Created) != 0 {
+		t.Errorf("a failed run reports %v as created", added.Created)
+	}
+	if settings, err := ReadSettings(root); err != nil || settings.Clusters["ci"].AgeKey != "" {
+		t.Errorf("the project file is not put back: %v", err)
+	}
+}
+
+func TestKubernetesCASaysWhatIsWrongWithTheBundle(t *testing.T) {
+	for bundle, says := range map[string]string{
+		"certs: [":                       "is not YAML: yaml:",
+		"certs: {}":                      "certs.k8s.crt is empty",
+		"certs:\n  k8s:\n    crt: '!!!'": "is not base64: illegal base64",
+	} {
+		if _, err := kubernetesCA([]byte(bundle)); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%q: %v, want %q", bundle, err, says)
+		}
 	}
 }
