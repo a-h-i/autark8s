@@ -76,6 +76,9 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVe
 	if err := checkNewCluster(root, name, settings); err != nil {
 		return ClusterAdded{}, err
 	}
+	if c.Tofu.DNS != "" && settings.DNS.Infra.Zone != "" {
+		return ClusterAdded{}, fmt.Errorf("%s states dns.infra, so `autark8s cluster sync` makes the cluster's DNS: add it without --dns", File)
+	}
 	stateDefault := settings.State.Default == nil
 	if c.Tofu.State.Empty() {
 		if stateDefault {

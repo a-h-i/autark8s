@@ -58,7 +58,7 @@ func TestTheSOPSConfigGivesEachClusterTheAdminsAndItsOwnKey(t *testing.T) {
 		"x-admins: &admins\n  - &admin-ada " + testAge("a") + "\n  - &admin-grace " + testAge("g") + "\n",
 		"  b: &cluster-b " + testAge("b") + "\n",
 		"  - path_regex: kubernetes/b/.*\\.sops\\.ya?ml$\n    encrypted_regex: ^(data|stringData)$\n    age:\n      - *admin-ada\n      - *admin-grace\n      - *cluster-b\n",
-		"  - path_regex: (talos|tofu|ansible|accounts)/.*\\.sops\\.ya?ml$\n    age: *admins\n",
+		"  - path_regex: (talos|tofu|ansible|accounts|dns)/.*\\.sops\\.ya?ml$\n    age: *admins\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)

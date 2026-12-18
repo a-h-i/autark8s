@@ -37,7 +37,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
   - a writer per provider the cluster writes to.
 - **Without `zones`:** sync lists the infra zone (`records-list`): when it exists, the records go there and no delegation is written (sync can't learn its name servers); otherwise into `dns.infra.zone`. An app zone with a `parent` on such a driver must exist; `check` refuses one that doesn't only at apply time (`records-list` needs credentials), so `--check` refuses `parent` on a zone whose provider lacks `zones`.
 - **No `dns.infra.provider`:** the dry run prints the infra records for the operator; nothing is written.
-- **Markers.** A TXT set beside each record, in the same zone: `_autark8s-<type>-<first label>.<rest>`, value `heritage=autark8s,cluster=<c>`; a delegation of an app zone has `heritage=autark8s,project`. A zone sync made gets `_autark8s-zone.<zone>` with `heritage=autark8s`. The sibling form keeps a delegation's marker out of the occluded space below the cut. A first label longer than 50 is refused.
+- **Markers.** A TXT set beside each record, in the same zone: `_autark8s-<type>-<first label>.<rest>`, value `heritage=autark8s,cluster=<c>`; a delegation of an app zone has `heritage=autark8s,project`. A zone sync made gets `_autark8s-zone.<zone>` with `heritage=autark8s`. The sibling form keeps a delegation's marker out of the occluded space below the cut. A first label longer than 48 is refused.
 - **Diff:** in each zone the cluster writes, records with this cluster's marker that are not wanted are deleted (a control plane host gone); a wanted record that exists unmarked or with another owner stops the run naming it. Records of app-zone delegations marked `project` are only created or updated, never deleted.
 - **Apply order:** per zone the zone, its records, then its delegation; then writers, then the files. The DNS step runs before the OpenTofu plan; with `--files-only` and `--check` only the files.
 - **Writers:** the operator's `controllers/dns-<provider>.sops.yaml`, a Secret `dns-<provider>` in `external-dns`. With `writer-grants` and `dns.writers.<provider>`, a grant per zone the cluster writes at that provider. Without the file, external-dns and the solver for that provider are left out, and the dry run says so. Grants are never revoked in this iteration.
@@ -61,7 +61,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
 - `cli/internal/project/clusteradd.go`: no `dns.tf` and no `dns.sops.yaml` when `dns.infra` is stated.
 - `cli/internal/project/sops.yaml.tmpl`: `dns` in the admins-only rule.
 - Schemas: `autark8s-tools/share/schemas/project.schema.json`, `cluster.schema.json`.
-- `examples/reference/`, `fixture-projects/forgejo/`: `dns` in `autark8s.yaml`, `dns/*.sops.yaml` (reference: `autark8s secret new`), `app_zones` on one cluster, `dns.tf` and `dns.sops.yaml` removed, drivers in `mise.toml`.
+- `examples/reference/`, `fixture-projects/forgejo/`: `dns` in `autark8s.yaml`, `dns/main.sops.yaml` (the encrypted Route 53 credentials their ci root held, moved: nobody holds the keys to fill a new file), `app_zones` on one cluster, `dns.tf` and `dns.sops.yaml` removed, drivers in `mise.toml`.
 - Docs: `docs/project/` page for DNS (`flow:repo-docs` decides where), `docs/runbooks/create-a-cluster.md`, `docs/cli/autark8s.md` (generated), `design/` DNS page, the plan's README.
 - Release note in `docs/releases/unreleased/`.
 

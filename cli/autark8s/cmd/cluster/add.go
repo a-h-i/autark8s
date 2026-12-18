@@ -123,7 +123,7 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	f.StringVar(&s3.Endpoint, "state-s3-endpoint", "", "the https URL of the bucket's S3 endpoint")
 	f.StringVar(&s3.Region, "state-s3-region", "", "the bucket's region")
 	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io")
-	f.StringVar(&c.Tofu.DNS, "dns", "", "the DNS provider that holds the cluster's records: "+strings.Join(project.DNSProviders, " or ")+"; without it the root only outputs the records")
+	f.StringVar(&c.Tofu.DNS, "dns", "", "the DNS provider that holds the cluster's records: "+strings.Join(project.DNSProviders, " or ")+"; without it the root only outputs the records, and a project with dns.infra in autark8s.yaml takes none: cluster sync makes them")
 	f.StringVar(&c.Tofu.DNSZoneID, "dns-zone-id", "", "with --dns route53: the hosted zone's ID, written as the default of dns_zone_id")
 	f.StringVar(&c.Tofu.DNSZone, "dns-zone", "", "with --dns azure-dns: the zone's name, written as the default of dns_zone_name")
 	f.StringVar(&c.Tofu.DNSResourceGroup, "dns-resource-group", "", "with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group")

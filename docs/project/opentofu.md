@@ -18,7 +18,7 @@ The first cluster's bucket becomes the project's default, `state.default.s3` in 
 | `--modules`                                                     | Where the platform's modules are, by default the CLI's own release: the `oci://` address of the module package, with `?tag=@AUTARK8S_TAG@` for one release (`autark8s update` moves it), or a folder |
 | `--dns route53`, `--dns-zone-id`                                | The cluster's API record goes into this Route 53 hosted zone                                                                                                                                         |
 | `--dns azure-dns`, `--dns-zone`, `--dns-resource-group`         | The record goes into this Azure DNS zone, in this resource group                                                                                                                                     |
-| no `--dns`                                                      | The root only outputs the records, for a DNS provider you add yourself (below)                                                                                                                       |
+| no `--dns`                                                      | The root only outputs the records. A project whose `autark8s.yaml` states `dns.infra` takes no `--dns`: `autark8s cluster sync` makes the records ([DNS](dns.md))                                    |
 | `--state-s3-bucket`, `--state-s3-endpoint`, `--state-s3-region` | This root's state bucket, all three together; without them, the project's default                                                                                                                    |
 
 ## What a root holds

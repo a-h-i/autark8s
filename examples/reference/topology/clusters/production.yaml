@@ -12,6 +12,9 @@ kubernetes_version: v1.37.3
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: k8s.production.infra.example.com
 # Every host the cluster may run VMs on.
+# The app zones of autark8s.yaml's dns.zones this cluster writes to.
+dns:
+  app_zones: [apps.example.com]
 hosts: [xeon-w2145, ryzen-8700, epyc-7502]
 node_pools:
   controlplane:

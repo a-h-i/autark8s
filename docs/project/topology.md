@@ -26,6 +26,8 @@ dns:
     cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
 ```
 
+`dns` also states the project's DNS providers and zones, which [DNS](dns.md) describes.
+
 The resolvers are a tiered setting, with one chain for hosts and one for clusters. A later tier wins, and a tier always gives both addresses, never one.
 
 | Tier | A host                                            | A cluster, for all its nodes                                      |

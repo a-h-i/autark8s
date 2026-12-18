@@ -220,6 +220,9 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(root, SOPSFile), []byte("creation_rules: []\n"), 0o644)
 		}, "secret sync"},
 		"no state": {nil, "no state backend"},
+		"--dns in a project whose sync makes DNS": {func(root string) {
+			_ = setValue(root, []string{"dns", "infra", "zone"}, "infra.example.com")
+		}, "add it without --dns"},
 	} {
 		root := clusterProject(t)
 		if c.prepare != nil {
@@ -227,7 +230,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 		}
 		before := tree(t, root)
 		state := bucketA
-		if c.prepare == nil {
+		if name == "no state" {
 			state = nil
 		}
 		_, err := addCluster(t, root, newCluster("ci", state))

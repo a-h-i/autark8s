@@ -112,7 +112,11 @@ const repoComment = `
 // commands that replace them.
 var secretCommands = []Step{
 	RenameText{Path: projectFile, Pairs: [][2]string{{"`autark8s sops render`", "`autark8s secret sync`"}}},
-	RenameText{Path: ".sops.yaml", Pairs: [][2]string{{"`autark8s sops render` rewrites it", "`autark8s secret sync` rewrites it"}}},
+	RenameText{Path: ".sops.yaml", Pairs: [][2]string{
+		{"`autark8s sops render` rewrites it", "`autark8s secret sync` rewrites it"},
+		{"the credentials of outside accounts: admins only.", "the credentials of outside accounts and DNS providers: admins only."},
+		{"path_regex: (talos|tofu|ansible|accounts)/", "path_regex: (talos|tofu|ansible|accounts|dns)/"},
+	}},
 	RenameText{Path: "AGENTS.md", Pairs: [][2]string{
 		{"with `autark8s-secret-skeleton`: it writes", "with `autark8s secret new`: it writes"},
 		{"create every file first with `autark8s-secret-skeleton`, then", "create every file first with `autark8s secret new`, then"},
