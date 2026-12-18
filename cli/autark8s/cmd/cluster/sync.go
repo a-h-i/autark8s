@@ -7,7 +7,6 @@ package cluster
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
@@ -27,7 +27,7 @@ func syncCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
-		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, " +
+		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
 			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
@@ -105,10 +105,7 @@ func write(cmd *cobra.Command, files entail.Plan) error {
 	if err := files.Write(); err != nil {
 		return err
 	}
-	done := map[entail.Action]string{entail.Create: "created", entail.Update: "changed", entail.Remove: "removed"}
-	for _, c := range files.Changes {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", done[c.Action], c.Path)
-	}
+	report.Plan(cmd.OutOrStdout(), files)
 	return nil
 }
 
@@ -174,17 +171,8 @@ func (s sync) run() error {
 		return nil
 	}
 
-	session := interact.New(s.cmd)
-	if apply, _ := s.cmd.Flags().GetBool("apply"); !apply && !session.Terminal() {
-		fmt.Fprintf(errOut, "dry run: %s; pass --apply to make the change\n", nothing)
-		return nil
-	}
-	err = session.Apply("make these changes to " + s.cluster + "?")
-	if errors.Is(err, interact.ErrNotApplied) {
-		fmt.Fprintln(errOut, nothing)
-		return nil
-	}
-	if err != nil {
+	yes, err := interact.New(s.cmd).Confirm("make these changes to "+s.cluster+"?", nothing)
+	if err != nil || !yes {
 		return err
 	}
 

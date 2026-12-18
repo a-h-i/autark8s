@@ -1,0 +1,13 @@
+providers:
+  main:
+    driver: rfc2136
+    settings:
+      server: ${BIND_ADDRESS}
+    zones:
+      - adi-main.test
+  second:
+    driver: rfc2136
+    settings:
+      server: ${BIND_ADDRESS}
+    zones:
+      - adi-second.test

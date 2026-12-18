@@ -1,0 +1,191 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package secrets
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
+// Drift is a secrets file whose recipients are not those its rule in .sops.yaml names.
+type Drift struct {
+	// Path is relative to the project's root.
+	Path string
+	// Extra are the recipients the rule doesn't name, Missing those the file lacks.
+	Extra, Missing []string
+	// Err says why the file can't be compared: it is not encrypted, or no rule matches its path.
+	Err error
+}
+
+// Failure is a file that could not be re-encrypted, and why.
+type Failure struct {
+	Path string
+	Err  error
+	// Retry says an admin who can decrypt the file can re-encrypt it; else Err says what the file needs.
+	Retry bool
+}
+
+// Drifts compares every secrets file git lists in the project at root, tracked or not yet added, with .sops.yaml, and
+// returns those that differ, in order. It decrypts nothing and needs no key.
+func Drifts(root string) ([]Drift, error) {
+	rules, err := readRules(filepath.Join(root, sopsConfig))
+	if err != nil {
+		return nil, err
+	}
+	files, err := secretFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	var drifts []Drift
+	for _, rel := range files {
+		d := compare(root, rel, rules)
+		if d.Err != nil || len(d.Extra) > 0 || len(d.Missing) > 0 {
+			drifts = append(drifts, d)
+		}
+	}
+	return drifts, nil
+}
+
+// ReEncrypt gives every secrets file that Drifts returns the recipients .sops.yaml names. A file that loses a recipient
+// gets a new data key in the same write, so that recipient can't read it with the key it had. It returns the files it
+// re-encrypted and those it could not, relative to root and in order.
+func ReEncrypt(root string) ([]string, []Failure, error) {
+	drifts, err := Drifts(root)
+	if err != nil || len(drifts) == 0 {
+		return nil, nil, err
+	}
+	env := tool.For(root)
+	var done []string
+	var failed []Failure
+	for _, d := range drifts {
+		err := d.Err
+		if err == nil {
+			_, err = env.Output(context.Background(), nil, "sops", d.fix(root)...)
+		}
+		if err != nil {
+			failed = append(failed, Failure{d.Path, err, d.Err == nil})
+			continue
+		}
+		done = append(done, d.Path)
+	}
+	return done, failed, nil
+}
+
+// fix is the sops command that gives the file its rule's recipients.
+func (d Drift) fix(root string) []string {
+	config := []string{"--config", filepath.Join(root, sopsConfig)}
+	if len(d.Extra) == 0 {
+		return append(config, "updatekeys", "-y", d.Path)
+	}
+	args := append(config, "rotate", "-i", "--rm-age", strings.Join(d.Extra, ","))
+	if len(d.Missing) > 0 {
+		args = append(args, "--add-age", strings.Join(d.Missing, ","))
+	}
+	return append(args, d.Path)
+}
+
+func compare(root, rel string, rules []rule) Drift {
+	d := Drift{Path: rel}
+	have, err := fileRecipients(filepath.Join(root, rel))
+	if err != nil {
+		d.Err = err
+		return d
+	}
+	i := slices.IndexFunc(rules, func(r rule) bool { return r.path.MatchString(rel) })
+	if i < 0 {
+		d.Err = fmt.Errorf("no rule of %s matches its path, so a removed admin may still read it: move it to a path a rule matches, or delete it", sopsConfig)
+		return d
+	}
+	d.Extra, d.Missing = without(have, rules[i].recipients), without(rules[i].recipients, have)
+	return d
+}
+
+// without are the keys of a that b lacks.
+func without(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(k string) bool { return slices.Contains(b, k) })
+}
+
+// fileRecipients are the age recipients the file at path is encrypted to.
+func fileRecipients(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var file struct {
+		SOPS *struct {
+			Age []struct {
+				Recipient string `yaml:"recipient"`
+			} `yaml:"age"`
+		} `yaml:"sops"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return nil, err
+	}
+	if file.SOPS == nil {
+		return nil, errors.New("it is not encrypted: encrypt it with `sops encrypt -i`, and change its values if it was ever committed")
+	}
+	var keys []string
+	for _, a := range file.SOPS.Age {
+		keys = append(keys, a.Recipient)
+	}
+	return keys, nil
+}
+
+// rule is a creation rule of .sops.yaml: the paths it matches and the age recipients it names.
+type rule struct {
+	path       *regexp.Regexp
+	recipients []string
+}
+
+// readRules reads the creation rules of the SOPS configuration at path, as `autark8s sops render` writes them, in order.
+func readRules(path string) ([]rule, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var file struct {
+		Rules []struct {
+			Path string   `yaml:"path_regex"`
+			Age  ageField `yaml:"age"`
+		} `yaml:"creation_rules"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var rules []rule
+	for _, r := range file.Rules {
+		re, err := regexp.Compile(r.Path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		rules = append(rules, rule{re, r.Age})
+	}
+	return rules, nil
+}
+
+// ageField is a rule's age recipients: a list, or one text with commas between them.
+type ageField []string
+
+// UnmarshalYAML reads either form.
+func (a *ageField) UnmarshalYAML(node *yaml.Node) error {
+	var text string
+	if node.Decode(&text) != nil {
+		return node.Decode((*[]string)(a))
+	}
+	for _, k := range strings.Split(text, ",") {
+		*a = append(*a, strings.TrimSpace(k))
+	}
+	return nil
+}

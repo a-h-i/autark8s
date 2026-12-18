@@ -14,6 +14,7 @@ env:
     packaging/smartctl-exporter/**
     packaging/*
     images/*-build-tools/**
+    images/install-go
     .github/workflows/host-pkg-check.yaml
     .github/workflows/pkg-check.yaml
     .github/workflows/rpm-publish.yaml

@@ -86,7 +86,7 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 autark8s is a young project, with limited maintainers. As we grow this list will shrink.
 
 - **AlmaLinux hosts.** The Ansible roles that set a host up assume AlmaLinux 10.
-- **GitHub only.** Flux fetches the repository from GitHub over SSH with a read-only deploy key, and `autark8s-tools/share/known_hosts.github` holds GitHub's host keys. The CI runners are GitHub Actions runners. Another Git host needs its own host keys and URL, and another CI system its own runners.
+- **GitHub for CI and image automation.** Flux syncs from any Git host over SSH, with a read-only deploy key. The CI runners are GitHub Actions runners, and image automation pushes with a GitHub App. Another CI system needs its own runners.
 - **Route 53 and Azure DNS for DNS.** They are the providers of the external-dns and certificate issuer components ([DNS and certificates](docs/capabilities/dns-and-certificates.md)). Another DNS provider needs a component of its own.
 - **A cluster spans hosts only on a vSwitch.** Without one, a cluster's node bridge, `br-local-<id>`, doesn't reach across hosts, so its VMs sit on one host; and a cluster's public addresses come from a vSwitch's subnets ([topology.md](docs/project/topology.md#the-node-network)). The procedure for a vSwitch is Hetzner's ([put-a-cluster-on-a-vswitch.md](docs/procedures/put-a-cluster-on-a-vswitch.md)).
 - **Nodes are always VMs.** Running a node directly on a host isn't supported yet.

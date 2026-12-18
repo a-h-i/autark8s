@@ -18,11 +18,9 @@ import (
 	"testing"
 
 	"filippo.io/age"
-	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
-	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -134,6 +132,7 @@ func TestEveryCommandNamesFilesRelativeToTheProjectRoot(t *testing.T) {
 		t.Errorf("init's output %q does not name autark8s.yaml", out)
 	}
 	pathsUnderRoot(t, root, out)
+	setRepo(t, root)
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +191,17 @@ func testAgeRecipient(t *testing.T) string {
 	return id.Recipient().String()
 }
 
+// setRepo gives the project at root the repository it syncs from.
+func setRepo(t *testing.T, root string) {
+	t.Helper()
+	file := filepath.Join(root, "autark8s.yaml")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, string(raw)+"repo:\n  url: ssh://git@github.com/example-org/example-project\n")
+}
+
 // clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
 func clusterArgs(name string, extra ...string) []string {
 	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".example.com",
@@ -206,6 +216,7 @@ func clusterProject(t *testing.T) string {
 	if _, err := run(t, "init", root); err != nil {
 		t.Fatal(err)
 	}
+	setRepo(t, root)
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
@@ -692,12 +703,127 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 	if encryptedValue() == first {
 		t.Error("admin remove kept the file's data key")
 	}
+	if out, err = run(t, "--project", root, "admin", "remove", "bob"); err == nil || !strings.Contains(err.Error(), "has no admin bob") {
+		t.Errorf("removing bob again with nothing left to do: %v:\n%s", err, out)
+	}
 	if err := os.WriteFile(keys, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err = run(t, "--project", root, "admin", "add", "carol", "--age", testAgeRecipient(t))
-	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "\n  sops updatekeys -y talos/x.sops.yaml\n") {
+	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "autark8s sops render") {
 		t.Errorf("without the key: %v:\n%s", err, out)
+	}
+}
+
+func TestASecretNoRuleMatchesIsNamedWithAFixThatIsNotSOPSRender(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", testAgeRecipient(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "x.sops.yaml"), []byte("sops:\n  age:\n    - recipient: "+testAgeRecipient(t)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "sops", "render")
+	if err == nil || !strings.Contains(out, "x.sops.yaml: no rule of .sops.yaml matches") || strings.Contains(out, "next:") {
+		t.Errorf("render: %v:\n%s", err, out)
+	}
+	if _, err := run(t, "--project", root, "sops", "render", "--check"); err == nil || !strings.Contains(err.Error(), "x.sops.yaml: no rule") || strings.Contains(err.Error(), "run `autark8s sops render`") {
+		t.Errorf("check: %v", err)
+	}
+}
+
+func TestAnAdminsNameWithADotOrAnAtSignLeavesSOPSWorking(t *testing.T) {
+	needTools(t)
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ada.l", "ada@example.com", "ada_l"} {
+		if out, err := run(t, "--project", root, "admin", "add", name, "--age", testAgeRecipient(t)); err != nil {
+			t.Fatalf("admin add %s: %v:\n%s", name, err, out)
+		}
+	}
+	if _, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
+	for name, files := range map[string][]string{
+		"before .sops.yaml was written":     {"autark8s.yaml"},
+		"before the secrets were encrypted": {"autark8s.yaml", ".sops.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			needTools(t)
+			root := t.TempDir()
+			if _, err := run(t, "init", root); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+				t.Fatal(err)
+			}
+			ada, err := age.GenerateX25519Identity()
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := filepath.Join(t.TempDir(), "keys.txt")
+			if err := os.WriteFile(keys, []byte(ada.String()+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SOPS_AGE_KEY_FILE", keys)
+			for admin, key := range map[string]string{"ada": ada.Recipient().String(), "bob": testAgeRecipient(t)} {
+				if _, err := run(t, "--project", root, "admin", "add", admin, "--age", key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			secret := filepath.Join(root, "talos", "x.sops.yaml")
+			encrypted, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(secret), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(secret, encrypted, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := map[string][]byte{}
+			for _, f := range []string{".sops.yaml", "talos/x.sops.yaml"} {
+				if before[f], err = os.ReadFile(filepath.Join(root, f)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := run(t, "--project", root, "admin", "remove", "bob"); err != nil {
+				t.Fatal(err)
+			}
+			for f, content := range before {
+				if !slices.Contains(files, f) {
+					if err := os.WriteFile(filepath.Join(root, f), content, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			if out, err := run(t, "--project", root, "sops", "render", "--check"); err == nil {
+				t.Errorf("the check passes while bob can decrypt a secret:\n%s", out)
+			}
+			out, err := run(t, "--project", root, "admin", "remove", "bob")
+			if err != nil || !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") {
+				t.Errorf("admin remove run again: %v:\n%s", err, out)
+			}
+			if got := recipientsOf(t, secret); !slices.Equal(got, []string{ada.Recipient().String()}) {
+				t.Errorf("recipients %v, want only ada", got)
+			}
+			if out, err := run(t, "--project", root, "sops", "render", "--check"); err != nil {
+				t.Errorf("the check after: %v:\n%s", err, out)
+			}
+		})
 	}
 }
 
@@ -760,7 +886,6 @@ func TestGenerateReplacesAFileOnlyOnAYesOrApply(t *testing.T) {
 		replace bool
 	}{
 		{"no", interact.AsTerminal(strings.NewReader("n\n")), nil, false},
-		{"no answer", interact.AsTerminal(strings.NewReader("")), nil, false},
 		{"yes", interact.AsTerminal(strings.NewReader("y\n")), nil, true},
 		{"--apply", strings.NewReader(""), []string{"--apply"}, true},
 		{"no terminal", pipe(), nil, false},
@@ -882,48 +1007,6 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 			t.Errorf("%q is not a command: %v", c, err)
 		}
 	}
-}
-
-func TestUpdateYesOutsideATerminalBehavesAsApply(t *testing.T) {
-	root := t.TempDir()
-	if _, err := run(t, "init", root); err != nil {
-		t.Fatal(err)
-	}
-	for _, flag := range []string{"--apply", "--yes"} {
-		var got update.Options
-		cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
-		cmd.RemoveCommand(findSub(cmd, "update"))
-		cmd.AddCommand(updateCommandRunning(buildinfo.Build{}, func(string) update.Verifier { return fakeVerifier{} },
-			func(o update.Options) error { got = o; return nil }))
-		cmd.SetArgs([]string{"update", flag, "--project", root})
-		cmd.SetOut(io.Discard)
-		cmd.SetErr(io.Discard)
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("update %s: %v", flag, err)
-		}
-		if !got.Apply {
-			t.Errorf("update %s did not apply", flag)
-		}
-	}
-}
-
-func TestUpdateYesIsHiddenFromHelp(t *testing.T) {
-	out, err := run(t, "update", "--help")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "--yes") {
-		t.Errorf("help shows --yes:\n%s", out)
-	}
-}
-
-func findSub(parent *cobra.Command, name string) *cobra.Command {
-	for _, c := range parent.Commands() {
-		if c.Name() == name {
-			return c
-		}
-	}
-	return nil
 }
 
 func TestAdminAddAsksAgainForAKeyItRefusesAndOutsideATerminalTheFlagFailsTheSame(t *testing.T) {

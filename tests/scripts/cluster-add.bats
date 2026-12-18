@@ -28,6 +28,7 @@ setup() {
   cp "$repo/fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/"
   cd "$fx" || return
   git init -q
+  printf 'repo:\n  url: ssh://git@github.com/example-org/example-project\n' >>autark8s.yaml
   autark8s admin add ada --age "$(age-keygen -y "$BATS_TEST_TMPDIR/age.key")" >/dev/null
 }
 

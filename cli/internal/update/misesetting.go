@@ -44,14 +44,7 @@ func (m MiseSetting) Apply(env Env) ([]string, error) {
 	} else {
 		out = slices.Concat(doc[:at], []byte("\n"+lines), doc[at:])
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
-		return nil, err
-	}
-	return []string{miseFile}, nil
+	return []string{miseFile}, os.WriteFile(path, out, 0o644)
 }
 
 // place returns where the setting goes: the end of the line of [settings]'s last key, or of its header when it

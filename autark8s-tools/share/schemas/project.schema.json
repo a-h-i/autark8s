@@ -44,6 +44,27 @@
         }
       }
     },
+    "repo": {
+      "description": "This repository, which every cluster's Flux syncs from",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": {
+          "description": "ssh://<user>@<host>[:<port>]/<path>, or https://<host>[:<port>]/<path> without a user or password",
+          "type": "string",
+          "pattern": "^(ssh://([A-Za-z0-9._-]+@)?|https://)([a-z0-9][a-z0-9.-]*|\\[[0-9a-f:]+\\])(:[0-9]+)?(/[A-Za-z0-9._~+-]+)+$"
+        },
+        "known_hosts": {
+          "description": "The SSH host keys Flux checks the repository's host with, one known_hosts line each",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          }
+        }
+      }
+    },
     "admins": {
       "type": "object",
       "additionalProperties": false,
@@ -148,6 +169,12 @@
         "default": {
           "s3": { "bucket": "example-tofu-state", "region": "region-1", "endpoint": "https://s3.region-1.example.com" }
         }
+      },
+      "repo": {
+        "url": "ssh://git@forgejo.example.com:2222/org/project",
+        "known_hosts": [
+          "[forgejo.example.com]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+        ]
       },
       "admins": {
         "example-admin": {

@@ -61,7 +61,7 @@ apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
 esac
 exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
 `)
-	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\n")
+	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
 	if err != nil {
 		t.Fatal(err)

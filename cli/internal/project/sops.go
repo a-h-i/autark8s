@@ -6,15 +6,16 @@ package project
 import (
 	"bytes"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"text/template"
 
-	"gopkg.in/yaml.v3"
+	"github.com/a-h-i/autark8s/cli/internal/secrets"
 )
 
 // SOPSFile is the name of the file that says who can decrypt what.
@@ -24,6 +25,24 @@ const SOPSFile = ".sops.yaml"
 var sopsTemplate string
 
 type recipient struct{ Name, Key string }
+
+var anchorName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// Anchor is the admin's YAML anchor. A name with a character an anchor can't hold is written in hex, after admin_, which no other name gets.
+func (r recipient) Anchor() string {
+	if anchorName.MatchString(r.Name) {
+		return "admin-" + r.Name
+	}
+	return "admin_" + hex.EncodeToString([]byte(r.Name))
+}
+
+// Comment is the admin's name when the anchor doesn't show it.
+func (r recipient) Comment() string {
+	if anchorName.MatchString(r.Name) {
+		return ""
+	}
+	return r.Name
+}
 
 // sopsConfig returns the SOPS configuration the project file of the project at root gives: a rule
 // per cluster that has an age key, and one for what only admins read.
@@ -53,74 +72,81 @@ func sopsConfig(root string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// SOPSChange is what a render did to the SOPS configuration.
-type SOPSChange int
-
-const (
-	// SOPSUnchanged: the file was already what the project file gives.
-	SOPSUnchanged SOPSChange = iota
-	// SOPSRewritten: the file's text changed, and every path keeps its recipients.
-	SOPSRewritten
-	// SOPSRecipientsChanged: some path has other recipients than before, so secrets need re-encrypting.
-	SOPSRecipientsChanged
-)
-
-// RenderSOPS writes the SOPS configuration of the project at root from its project file, and says
-// what changed.
-func RenderSOPS(root string) (SOPSChange, error) {
+// RenderSOPS writes the SOPS configuration of the project at root from its project file, and says whether it changed.
+func RenderSOPS(root string) (bool, error) {
 	want, err := sopsConfig(root)
 	if err != nil {
-		return SOPSUnchanged, err
+		return false, err
 	}
 	path := filepath.Join(root, SOPSFile)
-	have, err := os.ReadFile(path)
-	if err == nil && bytes.Equal(have, want) {
-		return SOPSUnchanged, nil
+	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, want) {
+		return false, nil
 	}
-	change := SOPSRecipientsChanged
-	if before, ok := sopsRecipients(have); err == nil && ok {
-		if after, ok := sopsRecipients(want); ok && reflect.DeepEqual(before, after) {
-			change = SOPSRewritten
-		}
-	}
-	return change, os.WriteFile(path, want, 0o644)
+	return true, os.WriteFile(path, want, 0o644)
 }
 
-// sopsRecipients reads a SOPS configuration's rules in order, each as its path pattern followed by its
-// age recipients, sorted. It says false for a file it can't read that way.
-func sopsRecipients(config []byte) ([][]string, bool) {
-	var file struct {
-		Rules []struct {
-			Path string `yaml:"path_regex"`
-			Age  any    `yaml:"age"`
-		} `yaml:"creation_rules"`
+// SecretsSync is what SyncSecrets did.
+type SecretsSync struct {
+	// ConfigChanged says the SOPS configuration was rewritten.
+	ConfigChanged bool
+	// ReEncrypted are the secrets files that got their rule's recipients, and Failed those that could not, relative to the root.
+	ReEncrypted []string
+	Failed      []secrets.Failure
+}
+
+// Nothing says everything was in line already.
+func (s SecretsSync) Nothing() bool {
+	return !s.ConfigChanged && len(s.ReEncrypted) == 0 && len(s.Failed) == 0
+}
+
+// SyncSecrets writes the SOPS configuration of the project at root from its project file, and re-encrypts every secret
+// whose recipients are not its rule's. It finishes what an interrupted run left.
+func SyncSecrets(root string) (SecretsSync, error) {
+	var s SecretsSync
+	var err error
+	if s.ConfigChanged, err = RenderSOPS(root); err != nil {
+		return s, err
 	}
-	if yaml.Unmarshal(config, &file) != nil || len(file.Rules) == 0 {
-		return nil, false
+	s.ReEncrypted, s.Failed, err = secrets.ReEncrypt(root)
+	return s, err
+}
+
+// syncAfterChange is SyncSecrets after the project file changed, which its error says.
+func syncAfterChange(root string) (SecretsSync, error) {
+	s, err := SyncSecrets(root)
+	if err != nil {
+		err = fmt.Errorf("%s changed, but the secrets are not in line with it: %w; then run `autark8s sops render`", File, err)
 	}
-	var rules [][]string
-	for _, r := range file.Rules {
-		var keys []string
-		switch age := r.Age.(type) {
-		case string:
-			for _, k := range strings.Split(age, ",") {
-				keys = append(keys, strings.TrimSpace(k))
-			}
-		case []any:
-			for _, k := range age {
-				s, ok := k.(string)
-				if !ok {
-					return nil, false
-				}
-				keys = append(keys, s)
-			}
-		default:
-			return nil, false
+	return s, err
+}
+
+// CheckSecrets returns what keeps the secrets of the project at root from what its project file says, one line per
+// problem, with its fix: a SOPS configuration that is not current, or a secret whose recipients are not its rule's.
+func CheckSecrets(root string) ([]string, error) {
+	current, err := SOPSIsCurrent(root)
+	if err != nil {
+		return nil, err
+	}
+	if !current {
+		return []string{fmt.Sprintf("%s is not what %s gives: run `autark8s sops render`", SOPSFile, File)}, nil
+	}
+	drifts, err := secrets.Drifts(root)
+	if err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, d := range drifts {
+		if d.Err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", d.Path, d.Err))
 		}
-		sort.Strings(keys)
-		rules = append(rules, append([]string{r.Path}, keys...))
+		if len(d.Extra) > 0 {
+			problems = append(problems, fmt.Sprintf("%s: still encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Extra, ", ")))
+		}
+		if len(d.Missing) > 0 {
+			problems = append(problems, fmt.Sprintf("%s: not encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Missing, ", ")))
+		}
 	}
-	return rules, true
+	return problems, nil
 }
 
 // SOPSIsCurrent says whether the SOPS configuration of the project at root is what its project file gives.

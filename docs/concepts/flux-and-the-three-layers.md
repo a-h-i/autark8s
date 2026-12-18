@@ -20,15 +20,15 @@ A component is a part of the platform that a cluster takes, such as `infra:envoy
 
 ## The deploy key
 
-Flux reads your repository with a read-only deploy key, one per cluster. `autark8s cluster add` makes it and prints the public half, which you add to the GitHub repository as `flux-<cluster>`. The private half is in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins.
+Flux reads your repository with a read-only deploy key, one per cluster. `autark8s cluster add` makes it and prints the public half, which you add to the repository as `flux-<cluster>`. The private half is in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins.
 
 ## The bootstrap, once
 
-Flux can't install itself, and a new cluster has no pod network, so nothing schedules. `autark8s-cluster-bootstrap <cluster>` does what comes in between, once per cluster:
+Flux can't install itself, and a new cluster has no pod network, so nothing schedules. `autark8s cluster bootstrap <cluster>` does what comes in between, once per cluster:
 
 1. Installs Cilium, the pod network.
 2. Applies the cluster-wide network policies.
-3. Installs Flux, with the deploy key and the cluster's age key.
+3. Installs Flux, with the deploy key, the Git host's keys and the cluster's age key.
 
 Flux then takes over everything, the three things above included. A second run changes nothing that Flux manages.
 

@@ -42,7 +42,6 @@ var starterFiles = []starterFile{
 	{"kubernetes/settings/dns-vars.yaml", "kubernetes/settings/dns-vars.yaml", false},
 	{"kubernetes/settings/azure-dns-vars.yaml", "kubernetes/settings/azure-dns-vars.yaml", false},
 	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", false},
-	{"kubernetes/settings/repo-vars.yaml", "kubernetes/settings/repo-vars.yaml", false},
 }
 
 // StarterFiles lists the paths, in the project, of the files Generate writes.

@@ -104,29 +104,55 @@ func TestFillFailsWhenTheInputEndsBeforeEveryValueIsAnswered(t *testing.T) {
 	}
 }
 
-func TestApplyProceedsOnTheFlagAskedInATerminalAndRefusesElsewhere(t *testing.T) {
+func TestConfirmAnswersFromTheFlagOrTheTerminalAndSaysWhatStaysOtherwise(t *testing.T) {
+	const dryRun = "dry run: nothing changed; pass --apply to make the change\n"
 	cases := []struct {
 		name     string
 		input    string
 		terminal bool
 		flag     bool
-		want     error
+		want     bool
+		says     string
 	}{
-		{"flag", "", false, true, nil},
-		{"flag in a terminal asks nothing", "", true, true, nil},
-		{"yes in a terminal", "y\n", true, false, nil},
-		{"no in a terminal", "n\n", true, false, ErrNotApplied},
-		{"no terminal, no flag", "y\n", false, false, ErrNotApplied},
+		{"flag", "", false, true, true, ""},
+		{"flag in a terminal asks nothing", "", true, true, true, ""},
+		{"yes", "y\n", true, false, true, "go? [y/N] "},
+		{"yes spelled out", "YES\n", true, false, true, "go? [y/N] "},
+		{"no", "n\n", true, false, false, "go? [y/N] nothing changed\n"},
+		{"end of input", "", true, false, false, "go? [y/N] nothing changed\n"},
+		{"no terminal", "y\n", false, false, false, dryRun},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cmd, s, _ := session(t, c.input, c.terminal)
+			cmd, s, errOut := session(t, c.input, c.terminal)
 			if c.flag {
 				_ = cmd.Flags().Set("apply", "true")
 			}
-			if err := s.Apply("go?"); !errors.Is(err, c.want) {
-				t.Errorf("error %v, want %v", err, c.want)
+			got, err := s.Confirm("go?", "nothing changed")
+			if err != nil || got != c.want {
+				t.Errorf("Confirm = %v, %v, want %v", got, err, c.want)
+			}
+			if errOut.String() != c.says {
+				t.Errorf("said %q, want %q", errOut, c.says)
 			}
 		})
+	}
+}
+
+func TestAskSaysNothingWithoutATerminal(t *testing.T) {
+	_, s, errOut := session(t, "y\n", false)
+	if got, err := s.Ask("go?"); err != nil || got || errOut.Len() > 0 {
+		t.Errorf("Ask = %v, %v, said %q", got, err, errOut)
+	}
+}
+
+func TestApplyGivenIsTrueOnlyWithTheFlag(t *testing.T) {
+	cmd, s, _ := session(t, "", true)
+	if s.ApplyGiven() {
+		t.Error("given without the flag")
+	}
+	_ = cmd.Flags().Set("apply", "true")
+	if !s.ApplyGiven() {
+		t.Error("not given with the flag")
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -43,6 +44,14 @@ func observabilityVars(url string) any {
 		URL  string `yaml:"OBSERVABILITY_REMOTE_URL"`
 		Host string `yaml:"OBSERVABILITY_REMOTE_HOST"`
 	}{url, host})
+}
+
+// repoVars has the URL Flux syncs from, and the repository's HTTPS URL for what commits to it from a cluster.
+func repoVars(url gitrepo.URL) any {
+	return fluxConfigMap("repo-vars", struct {
+		URL     string `yaml:"REPO_URL"`
+		SyncURL string `yaml:"REPO_SYNC_URL"`
+	}{url.HTTPS(), url.String()})
 }
 
 // quoted is a string written in double quotes.

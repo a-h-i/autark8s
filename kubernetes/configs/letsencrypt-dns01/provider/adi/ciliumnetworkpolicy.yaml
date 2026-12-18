@@ -1,0 +1,24 @@
+# The bridge's side is in controllers/adi-bridge/policies.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: cert-manager-to-adi-bridge
+  namespace: cert-manager
+spec:
+  description: Allow the controller to send the ADI bridge the TXT records of its DNS-01 challenges.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: cert-manager
+      app.kubernetes.io/instance: cert-manager
+      app.kubernetes.io/component: controller
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: external-dns
+            app.kubernetes.io/name: adi-bridge
+            app.kubernetes.io/instance: adi-bridge
+      # The pod's port, behind the Service's 53.
+      toPorts:
+        - ports:
+            - port: "5353"
+              protocol: ANY

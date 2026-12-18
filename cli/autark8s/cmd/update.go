@@ -15,11 +15,6 @@ import (
 
 // updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
 func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
-	return updateCommandRunning(build, verify, update.Run)
-}
-
-// updateCommandRunning is updateCommand with the update it runs (run) given.
-func updateCommandRunning(build buildinfo.Build, verify func(root string) update.Verifier, run func(update.Options) error) *cobra.Command {
 	var to string
 	var apply, yes, goOn, giveUp bool
 	cmd := &cobra.Command{
@@ -46,7 +41,8 @@ func updateCommandRunning(build buildinfo.Build, verify func(root string) update
 			"Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; " +
 			"otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, " +
 			"removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. " +
-			"Another `update` is refused while one is stopped.\n\n" +
+			"A step or a commit that fails leaves the update to `--continue` and `--abort` too, and `update` prints both: `--continue` runs the release's steps again, or only commits a release that had stopped. " +
+			"Another `update` is refused while one is stopped or has failed.\n\n" +
 			"At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.",
 		Example: "  autark8s update\n  autark8s update --to v0.2.0 --apply\n  MISE_MINIMUM_RELEASE_AGE=0 mise exec autark8s@<release> -- autark8s update",
 		Args:    cobra.NoArgs,
@@ -55,16 +51,16 @@ func updateCommandRunning(build buildinfo.Build, verify func(root string) update
 			if err != nil {
 				return err
 			}
-			opts := update.Defaults(root, build, cmd.InOrStdin(), cmd.OutOrStdout())
+			opts := update.Defaults(root, build, cmd.OutOrStdout())
 			opts.To, opts.Apply, opts.Verify = to, apply || yes, verify(root)
-			opts.Terminal = interact.New(cmd).Terminal()
+			opts.Confirm = interact.New(cmd).Ask
 			switch {
 			case goOn:
 				return update.Continue(opts)
 			case giveUp:
 				return update.Abort(opts)
 			}
-			return run(opts)
+			return update.Run(opts)
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "the release to move to, a release candidate too (default: the newest full release)")

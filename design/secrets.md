@@ -46,7 +46,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   | `talos/<cluster>/secrets.sops.yaml`       | Talos's secrets bundle: the cluster's CAs, tokens and the key that encrypts Secrets in etcd |
   | `tofu/clusters/<cluster>/state.sops.yaml` | The passphrase that encrypts the cluster's OpenTofu state and plans                         |
 
-- **In the cluster,** `autark8s-cluster-bootstrap` applies two Secrets from `bootstrap.sops.yaml`: `flux-system`, the deploy key, and `sops-age`, the cluster's age key, which Flux decrypts the cluster's secrets with. Flux doesn't manage either; a rebuilt cluster gets them again from the bootstrap.
+- **In the cluster,** `autark8s cluster bootstrap` applies two Secrets from `bootstrap.sops.yaml`: `flux-system`, the deploy key beside the Git host's public keys, and `sops-age`, the cluster's age key, which Flux decrypts the cluster's secrets with. Flux doesn't manage either; a rebuilt cluster gets them again from the bootstrap.
 
 ## 4. Adding or changing a secret
 
@@ -57,7 +57,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   - Until every key has a value, the `sops-encrypted` check fails on the file, so an unfilled secret can't be pushed.
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
-- **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, into the folder `runtime_dir` gives it, as `autark8s-cluster-bootstrap` does, or straight into a pipe, as `autark8s-kubernetes-ca` does.
+- **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, straight into a pipe, as `autark8s-kubernetes-ca` does.
 - **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The storage role's `ops/format_luks.yml` is the example.
 - **`ansible-inventory --list` prints secrets.** The inventory decrypts `ansible/inventory/host_vars/*.sops.yaml` into each host's variables. To read one variable that isn't secret: `ansible <host> -m ansible.builtin.debug -a var=<name>`.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.

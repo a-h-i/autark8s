@@ -158,6 +158,9 @@ func git(t *testing.T, root string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// testRepo is the repository newProject's project syncs from.
+const testRepo = "ssh://git@github.com/example-org/example-project"
+
 // newProject renders a project at v0.0.2 with a cluster each of the names, a git repository with
 // everything committed. The first cluster's OCIRepository pins a digest; the modules are by tag, as v0.0.2 wrote them.
 func newProject(t *testing.T, tools string, clusters ...string) string {
@@ -170,6 +173,7 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	}
 	root := t.TempDir()
 	autark8s(t, "init", "--tools", tools, root)
+	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"repo:\n  url: "+testRepo+"\n")
 	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
 	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
 		t.Fatal(err)
@@ -246,7 +250,10 @@ func runAs(t *testing.T, root string, o update.Options, entry func(update.Option
 	t.Helper()
 	var out bytes.Buffer
 	c, d := &calls{}, &fakeDigests{}
-	o.Root, o.Out, o.Run = root, &out, c.run
+	o.Root, o.Out = root, &out
+	if o.Run == nil {
+		o.Run = c.run
+	}
 	if o.Digests == nil {
 		o.Digests = d
 	}
@@ -259,8 +266,8 @@ func runAs(t *testing.T, root string, o update.Options, entry func(update.Option
 			return nil
 		}
 	}
-	if o.In == nil {
-		o.In = strings.NewReader("")
+	if o.Confirm == nil {
+		o.Confirm = answering(false)
 	}
 	if o.Snapshots == nil {
 		o.Snapshots = update.Snapshots{}
@@ -543,35 +550,26 @@ func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 }
 
 func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
-	for answer, installs := range map[string]bool{"y\n": true, "n\n": false, "": false} {
+	for _, installs := range []bool{true, false} {
 		root := newProject(t, pinned, "a")
-		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader(answer), Terminal: true})
+		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Confirm: answering(installs)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ran := slices.Contains(res.calls.list, "mise install") && slices.Contains(res.calls.list, "mise run ansible-deps")
 		if ran != installs {
-			t.Errorf("answer %q: installed %v, want %v (%v)", answer, ran, installs, res.calls.list)
+			t.Errorf("answer %v: installed %v (%v)", installs, ran, res.calls.list)
 		}
 		printed := strings.Contains(res.out, "  mise install\n") && strings.Contains(res.out, "  mise run ansible-deps\n")
 		if printed == installs {
-			t.Errorf("answer %q: both commands printed = %v, want %v:\n%s", answer, printed, !installs, res.out)
+			t.Errorf("answer %v: both commands printed = %v:\n%s", installs, printed, res.out)
 		}
 	}
 }
 
-func TestWithoutATerminalTheInstallIsNeverAskedAndItsCommandsArePrinted(t *testing.T) {
-	root := newProject(t, pinned, "a")
-	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), In: strings.NewReader("y\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if slices.Contains(res.calls.list, "mise install") || slices.Contains(res.calls.list, "mise run ansible-deps") {
-		t.Errorf("installed without a terminal or --apply: %v", res.calls.list)
-	}
-	if strings.Contains(res.out, "[y/N]") || !strings.Contains(res.out, "  mise install\n") || !strings.Contains(res.out, "  mise run ansible-deps\n") {
-		t.Errorf("output:\n%s", res.out)
-	}
+// answering is the person's answer to every question.
+func answering(yes bool) func(string) (bool, error) {
+	return func(string) (bool, error) { return yes, nil }
 }
 
 func comments(content string) []string {
@@ -645,7 +643,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 		"v0.0.4": {DeployAlone: true},
 		"v0.0.5": {DeployAlone: true},
 	}
-	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, In: strings.NewReader("n\n")})
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Confirm: answering(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +755,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
 	}
-	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --apply" {
+	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --yes" {
 		t.Errorf("ran %s %v", h.cmd, h.args)
 	}
 	if h.dir != root {
@@ -803,7 +801,7 @@ func TestARunStartedWithTheMarkerSetIsTheTargetsAndStartsNoOther(t *testing.T) {
 	root := newProject(t, pinned, "a")
 	t.Setenv(update.TargetRunEnv, pinned)
 	h := &handoff{}
-	o := update.Defaults(root, buildinfo.Parse("0.0.3"), nil, nil)
+	o := update.Defaults(root, buildinfo.Parse("0.0.3"), nil)
 	o.Releases, o.Handoff = releases(pinned, "v0.1.0"), h.run
 	_, err := runAs(t, root, o, update.Run)
 	if err == nil || !strings.Contains(err.Error(), "started as the CLI of v0.1.0, but this is v0.0.3") || h.cmd != "" {

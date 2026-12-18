@@ -161,6 +161,7 @@ func live(t *testing.T, transport http.RoundTripper, s sandbox) {
 
 	t.Run("errors", func(t *testing.T) { compareErrors(t, p, zone, s.principal) })
 	t.Run("every type keeps its values", func(t *testing.T) { everyType(t, p, conn, s.admin, zone) })
+	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, conn, s.admin, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{Driver: conn, Provider: s.admin, Zone: zone, NewZone: "new." + zone, Principal: s.principal})
 	})
