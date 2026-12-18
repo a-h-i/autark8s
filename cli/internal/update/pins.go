@@ -121,8 +121,25 @@ func (s *pinSet) release() (string, error) {
 	return "", nil
 }
 
-// apply moves every pin to release and writes the files; it returns them, relative to the project.
+// refuseFolders says why a project with a pin on a folder cannot be updated, naming each.
+func (s *pinSet) refuseFolders() error {
+	folders := s.folders()
+	if len(folders) == 0 {
+		return nil
+	}
+	lines := make([]string, len(folders))
+	for i, p := range folders {
+		lines[i] = "  " + p.String()
+	}
+	return fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
+}
+
+// apply moves every pin to release and writes the files; it returns them, relative to the project. It refuses a
+// project with a pin on a folder, which has no release to move to.
 func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
+	if err := s.refuseFolders(); err != nil {
+		return nil, err
+	}
 	byFile := map[string][]pin{}
 	for _, p := range s.pins {
 		byFile[p.file] = append(byFile[p.file], p)
