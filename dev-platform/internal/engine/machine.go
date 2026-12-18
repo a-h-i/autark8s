@@ -228,7 +228,11 @@ func (Systemd) DriveTypes(ctx context.Context) ([]protocol.DriveType, error) {
 		return nil, err
 	}
 	out, err := exec.CommandContext(ctx, qemu, "-device", "help").Output()
-	if err != nil {
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit):
+		return nil, fail(protocol.CodeInternal, "%s -device help: %v: %s", qemu, err, strings.TrimSpace(string(exit.Stderr)))
+	case err != nil:
 		return nil, fail(protocol.CodeInternal, "%s -device help: %v", qemu, err)
 	}
 	has := func(device string) bool { return bytes.Contains(out, []byte(`name "`+device+`",`)) }

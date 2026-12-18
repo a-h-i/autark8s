@@ -226,6 +226,14 @@ func TestDriveTypesAreThoseTheFirstQEMUInstalledMakes(t *testing.T) {
 	if _, err := (Systemd{}).DriveTypes(context.Background()); !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported {
 		t.Fatalf("with no QEMU: %v", err)
 	}
+	broken := filepath.Join(dir, "broken")
+	if err := os.WriteFile(broken, []byte("#!/bin/sh\necho 'qemu-kvm: cannot open the module directory' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qemuPrograms = []string{broken}
+	if _, err := (Systemd{}).DriveTypes(context.Background()); !errors.As(err, &refused) || !strings.Contains(refused.Message, "cannot open the module directory") {
+		t.Fatalf("with a QEMU that fails: %v", err)
+	}
 }
 
 func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
