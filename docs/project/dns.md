@@ -17,6 +17,7 @@ The dry run shows each change by zone. `--apply` makes them before it writes the
 - A record sync wants that exists with no marker, or with another cluster's, stops the run before anything changes.
 - A record the cluster marked that it no longer wants, such as the address of a host that runs no control plane now, is deleted.
 - Sync never deletes a zone, and never deletes an app zone's delegation.
+- A marker claims its name even when its record is gone, as after a run that stopped halfway. To hand the name back, delete the marker.
 
 ## `autark8s.yaml`
 
