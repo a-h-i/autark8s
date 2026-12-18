@@ -1,16 +1,16 @@
 ---
 name: code-board
-description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small behaviour-preserving refactor pull requests, and files bugs and larger redesigns as issues.
+description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small refactor pull requests and bug and security fixes, each in its own pull request, and files larger redesigns and unproven bugs as issues.
 ---
 
 # The code board
 
-A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: small refactors that keep behaviour it makes, one concern per pull request; the rest becomes issues. The experts and their lenses are in [the roster](../../review-boards/roster.md).
+A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. The experts and their lenses are in [the roster](../../review-boards/roster.md).
 
 ## Rules
 
-- **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is not a refactor: file it.
-- **A bug or a security problem found is filed, never fixed here.** Labels `bug` or `security`.
+- **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
+- **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
 - **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Follow [AGENTS.md](../../../AGENTS.md)** (precedent first, checks, safety rules) and [the layout](../../../docs/contributing/layout.md).
@@ -52,7 +52,7 @@ Each finding has:
 <Expert> · <file:line> · <simplify | rename | deepen | special-case | error | test | bug | security>
 What the code does, and what is wrong with it.
 What it costs: a reader, a future change, an adopter, or an operator at 3am.
-Fix: the change, or "issue" when it changes behaviour or needs a decision.
+Fix: the change, or "issue" when it needs a decision or the cause is not proven.
 ```
 
 ## 5. Synthesize
@@ -63,23 +63,25 @@ Act as the orchestrator, not another reviewer:
 - Where experts conflict (Ousterhout and Martin on function size, Torvalds and anyone on a special case), keep both views and pick one, saying why.
 - Drop what is taste alone with no cost.
 - Rank by cost; group findings that make one coherent change.
-- Split into **refactor now** (keeps behaviour, small, outside open pull requests) and **issue**.
+- Split into **fix now** (a proven bug or security problem, with a test that shows it), **refactor now** (keeps behaviour, small) and **issue**. Both kinds of change stay outside files open pull requests touch.
 
-## 6. Refactor, one pull request per concern
+## 6. Fix and refactor, one pull request per concern
 
-For each, in rank order, up to the limit:
+Security fixes first, then bug fixes, then refactors, in rank order, up to the limit:
 
 ```sh
 git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin/main
 ```
 
-- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's files. A test that fails stops this pull request: revert it and file the finding instead.
+- For a fix, write the test first and see it fail.
+- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
 - Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
-- Commit and title as `refactor(<scope>): <what is simpler now>`, per [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests). The description's first lines:
-  - What changed and why, without changing behaviour.
-  - `Adopter impact: none.` and what stays the same.
+- Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests). The description's first lines:
+  - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause.
+  - `Adopter impact:` `none.` and what stays the same for a refactor; for a fix, what an adopter sees differently and whether they must act.
   - `Proven live: no. Only the tests and checks ran.`
   - `Follows up #<n>` for the pull requests whose code it changes.
+- A fix to released behaviour adds its release note in `docs/releases/unreleased/`, and the `backport/vX.Y` label when [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) says it qualifies.
 - Below them: `## The board` (the experts behind it), `## Special things to note` (what was left alone on purpose, and why), `## Change outline`, `## Checks and runs`.
 - Labels `agent/code-board` and the `area/` label of the code.
 
