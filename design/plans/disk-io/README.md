@@ -10,3 +10,4 @@
 | ---------------------------- | ------------------------------------------------------------- |
 | [outline.md](outline.md)     | The problem, the outcome, the slices and what is out of scope |
 | [decisions.md](decisions.md) | The decisions in force, and the alternatives rejected         |
+| [findings.md](findings.md)   | What was looked up or tried, each with its source             |
