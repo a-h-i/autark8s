@@ -5,6 +5,9 @@
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"]
+  },
   "prHourlyLimit": 0,
   "flux": {
     "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
