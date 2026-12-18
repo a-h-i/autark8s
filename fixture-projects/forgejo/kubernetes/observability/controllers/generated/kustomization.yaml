@@ -4,5 +4,7 @@ kind: Kustomization
 resources:
   - ../../../autark8s/controllers/topolvm
   - storage-classes.yaml
+  - ../../../autark8s/controllers/trust-roots
+  - trust-roots.yaml
 patches:
   - path: topolvm-nodes-patch.yaml

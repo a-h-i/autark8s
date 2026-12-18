@@ -1,0 +1,10 @@
+# trust-manager and its bundle in every namespace, listed by `autark8s cluster sync` while autark8s.yaml names a root.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - crds.yaml
+  - ocirepository.yaml
+  - helmrelease.yaml
+  - bundle.yaml
+  - policies

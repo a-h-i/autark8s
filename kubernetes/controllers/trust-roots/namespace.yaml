@@ -1,0 +1,7 @@
+# trust-manager's own namespace, which is also its trust namespace: the bundle's sources are read from here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trust-manager
+  labels:
+    autark8s.org/api-server-access: "true"

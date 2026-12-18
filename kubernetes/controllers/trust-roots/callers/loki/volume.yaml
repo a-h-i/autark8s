@@ -1,0 +1,12 @@
+- op: add
+  path: /spec/values/singleBinary/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/singleBinary/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true

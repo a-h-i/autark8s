@@ -1,11 +1,14 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Package kustomization adds entries to a kustomization.yaml that is already there.
+// Package kustomization adds and removes entries of a kustomization.yaml that is already there.
 package kustomization
 
 import (
 	"fmt"
+	"path"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -52,6 +55,61 @@ func Add(path string, edits []Entry) (int, error) {
 		return added > 0, nil
 	})
 	return added, err
+}
+
+// Remove takes out each entry of a list that is e, with its comment, and the list's key once the list is empty.
+func Remove(file string, e Entry) error {
+	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
+		root, err := kustomizationRoot(file, docs)
+		if err != nil {
+			return false, err
+		}
+		list := yamledit.Get(root, e.List)
+		if list == nil || list.Kind != yaml.SequenceNode {
+			return false, nil
+		}
+		kept := list.Content[:0]
+		var left []string
+		for _, n := range list.Content {
+			switch {
+			case !matches(n, e):
+				kept = append(kept, n)
+			case len(kept) > 0:
+				kept[len(kept)-1].FootComment = joinComments(kept[len(kept)-1].FootComment, n.FootComment)
+			default:
+				left = append(left, n.FootComment)
+			}
+		}
+		changed := len(kept) < len(list.Content)
+		list.Content = kept
+		if len(kept) > 0 {
+			if len(left) > 0 {
+				kept[0].HeadComment = joinComments(append(left, kept[0].HeadComment)...)
+			}
+			return changed, nil
+		}
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i+1] != list {
+				continue
+			}
+			comment := joinComments(append([]string{root.Content[i].HeadComment}, left...)...)
+			root.Content = append(root.Content[:i], root.Content[i+2:]...)
+			switch {
+			case comment == "":
+			case i < len(root.Content):
+				root.Content[i].HeadComment = joinComments(comment, root.Content[i].HeadComment)
+			case i > 0:
+				root.Content[i-1].FootComment = joinComments(root.Content[i-1].FootComment, comment)
+			}
+			break
+		}
+		return changed, nil
+	})
+}
+
+// joinComments joins the comments that are not empty, one per line.
+func joinComments(comments ...string) string {
+	return strings.Join(slices.DeleteFunc(comments, func(c string) bool { return c == "" }), "\n")
 }
 
 // newEntry is the node of e, with its comment above it.
@@ -129,15 +187,13 @@ func Values(path, list string) ([]string, error) {
 }
 
 func hasEntry(list *yaml.Node, e Entry) bool {
-	for _, n := range list.Content {
-		switch {
-		case n.Kind == yaml.ScalarNode && n.Value == e.Value:
-			return true
-		case n.Kind == yaml.MappingNode && e.List == "patches":
-			if p := yamledit.Get(n, "path"); p != nil && p.Value == e.Value {
-				return true
-			}
-		}
+	return slices.ContainsFunc(list.Content, func(n *yaml.Node) bool { return matches(n, e) })
+}
+
+// matches says whether the list's node n is the entry e, as paths.
+func matches(n *yaml.Node, e Entry) bool {
+	if n.Kind == yaml.MappingNode && e.List == "patches" {
+		n = yamledit.Get(n, "path")
 	}
-	return false
+	return n != nil && n.Kind == yaml.ScalarNode && path.Clean(n.Value) == path.Clean(e.Value)
 }

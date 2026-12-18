@@ -7,6 +7,10 @@
 # and b; cluster c1 on both (b listed first) and on the vSwitch sw (VLAN 4000),
 # with a control plane on each; c2 on a only, with two control planes, in no vSwitch.
 
+setup_file() {
+  (cd "$BATS_TEST_DIRNAME/../../cli" && go build -o "$BATS_FILE_TMPDIR/autark8s" ./autark8s)
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
@@ -352,7 +356,9 @@ bad_roots() {
   done
 }
 
-@test "--list and the trust-roots check give the same problems for each file they refuse for what it holds" {
+@test "--list, cluster sync and the trust-roots check give the same problems for each file they refuse for what it holds" {
+  mkdir -p "$fx/kubernetes/c1/controllers"
+  printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$fx/kubernetes/c1/controllers/kustomization.yaml"
   bad_roots
   for f in "$fx"/bad/*.pem; do
     roots "bad/${f##*/}"
@@ -362,8 +368,12 @@ bad_roots() {
     run autark8s check --project "$repo/fixture-projects/forgejo" --root "$fx" --only trust-roots
     [ "$status" -ne 0 ]
     check=$(grep -o "bad/.*" <<<"$output")
-    [ "$inventory" = "$check" ] || {
-      printf 'inventory:\n%s\ncheck:\n%s\n' "$inventory" "$check"
+    printf 'observability:\n  base_remote_url: https://ingest.example.com\n' >>"$fx/autark8s.yaml"
+    run "$BATS_FILE_TMPDIR/autark8s" cluster sync c1 --check
+    [ "$status" -ne 0 ]
+    cli=$(grep -o "bad/.*" <<<"$output")
+    [ "$inventory" = "$check" ] && [ "$cli" = "$check" ] || {
+      printf 'inventory:\n%s\ncli:\n%s\ncheck:\n%s\n' "$inventory" "$cli" "$check"
       false
     }
   done

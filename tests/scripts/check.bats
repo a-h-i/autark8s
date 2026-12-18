@@ -61,7 +61,7 @@ project() {
   local ref=$repo/fixture-projects/forgejo
   mkdir -p "$fx/kubernetes"
   cp -R "$ref/topology" "$fx/"
-  cp "$ref/autark8s.yaml" "$fx/"
+  cp -R "$ref/autark8s.yaml" "$ref/trust" "$fx/"
   cp -R "$ref/kubernetes/settings" "$fx/kubernetes/"
   cluster_folder "${1:-ci}"
 }

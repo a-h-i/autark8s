@@ -37,6 +37,7 @@ components:
   cilium: { label: Cilium, layer: services, logo: cilium/icon-color.svg }
   envoy-gateway: { label: Envoy Gateway, layer: services, logo: envoy/icon-color.svg }
   cert-manager: { label: cert-manager, layer: services, logo: cert-manager/icon-color.svg }
+  trust-roots: { label: trust-manager, layer: services, logo: cert-manager/icon-color.svg }
   external-dns: { label: external-dns, layer: services, logo: external-dns/logo-96.png }
   topolvm: { label: TopoLVM, layer: services, logo: topolvm/logo.svg }
   cloudnative-pg: { label: CloudNativePG, layer: services, logo: cloudnativepg/icon-color.svg }
