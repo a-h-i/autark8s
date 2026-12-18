@@ -17,17 +17,11 @@ autark8s-dev namespace rm <name>
 
 ## 2. The end-to-end script
 
-`mise run e2e`, or `tests/e2e/run services`, does section 1 for you and judges a small project against the services. It:
+`mise run e2e`, or `tests/e2e/run services`, does section 1 for you and judges a small project against the services: the project trusts the user's root, keeps its OpenTofu state in the namespace's bucket, pushes to its Git service and reads its OIDC issuer. The header of [tests/e2e/run](../../tests/e2e/run) says each step and how to call it.
 
-- makes the namespace with its S3, Git and OIDC services, and works on a temporary copy of [fixture-projects/small](../../fixture-projects/small/), whose state it points at the namespace's bucket, and whose secrets its own test key (`age.key`) reads;
-- judges four steps, each failing as `FAIL <step>: <why>`:
-  - `trust`: `trust.roots` names a file that holds the user's root, and `autark8s-check --only trust-roots` and `cluster sync --files-only` accept it;
-  - `state`: `autark8s tofu` keeps the cluster's state in the namespace's bucket, and an object lands there;
-  - `repository`: `autark8s repo set` takes the Git service's host keys, the copy is pushed with them checked, and a clone reads the same commit back;
-  - `issuer`: the OIDC discovery document answers over the system's trust, with no flag that turns checking off;
-- removes the namespace and the copy on every exit, and names the namespaces of earlier runs it finds with no live process. `--keep` leaves both.
-
-It starts no VM and prints no credential. `--break <step>` makes one step fail on purpose, by leaving its root unnamed or stopping its service, to show that the judgement can fail.
+- A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
+- The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process.
+- It starts no VM, needs no root and prints no credential.
 
 ## 3. A session older than its group
 

@@ -13,6 +13,7 @@
 #   e2e_namespace_name              a name for this run's namespace
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
+# Set here: E2E_RUNS (where each run's pid file is) and E2E_BUCKET (the state's bucket).
 # The caller sets E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder), E2E_PROJECT (the copy of the
 # fixture) and E2E_BREAK (a step to make fail, or empty).
 
@@ -41,24 +42,29 @@ e2e_wait() {
 }
 
 E2E_DOC=docs/contributing/dev-platform-tests.md
+E2E_RUNS=${XDG_RUNTIME_DIR:-/tmp}/autark8s-e2e
+E2E_BUCKET=e2e-state
+# The engine takes a namespace's name of at most 32 characters (protocol.MaxNamespaceName): `e2e-`, a label of 21, `-`, 6 hex.
+E2E_LABEL_MAX=21
 
 e2e_preflight() {
   local tool out
-  command -v autark8s-dev >/dev/null || e2e_die "autark8s-dev is not installed: install the dev platform's package ($E2E_DOC, \"Install it\")"
+  command -v autark8s-dev >/dev/null || e2e_die "autark8s-dev is not installed: install the dev platform's package (dev-platform/README.md, \"Install it\")"
   for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu autark8s-check; do
     command -v "$tool" >/dev/null || e2e_die "$tool is not on PATH: run mise install in the repo ($E2E_DOC)"
   done
-  if ! out=$(autark8s-dev namespace ls 2>&1); then
+  # `ca show` is the one request that opens the network daemon's socket, which a session older than its group cannot.
+  if ! out=$(autark8s-dev ca show 2>&1); then
     e2e_die "the dev platform does not answer: $out
   Join the group and start a new login session ($E2E_DOC, \"A session older than its group\")"
   fi
 }
 
-# A branch as one label: lower-case letters, digits and hyphens, at most 30.
+# A branch as one label: lower-case letters, digits and hyphens, at most E2E_LABEL_MAX.
 e2e_branch_label() {
   local branch label
   branch=$(git -C "$E2E_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
-  label=$(tr '[:upper:]' '[:lower:]' <<<"${branch:-run}" | tr -c 'a-z0-9\n' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-30 | sed -E 's/-+$//')
+  label=$(tr '[:upper:]' '[:lower:]' <<<"${branch:-run}" | tr -c 'a-z0-9\n' '-' | sed -E 's/^-+//; s/-+$//; s/-+/-/g' | cut -c1-"$E2E_LABEL_MAX" | sed -E 's/-+$//')
   echo "${label:-run}"
 }
 
@@ -68,9 +74,9 @@ e2e_namespace_name() {
 
 # A namespace of a run that has no live process: a run that was killed, on a shared machine.
 e2e_leftovers() {
-  local runs=${XDG_RUNTIME_DIR:-/tmp}/autark8s-e2e name pid
+  local name pid
   autark8s-dev namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))' | while read -r name; do
-    pid=$(cat "$runs/$name.pid" 2>/dev/null || true)
+    pid=$(cat "$E2E_RUNS/$name.pid" 2>/dev/null || true)
     if [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then
       e2e_say "namespace $name is left over from a run that is gone: autark8s-dev namespace rm $name"
     fi
@@ -84,7 +90,21 @@ e2e_https_answers() {
 
 # The namespace's service in full, as JSON.
 e2e_service() {
+  # shellcheck disable=SC2153 # E2E_NS is the caller's
   autark8s-dev service show "$1" --namespace "$E2E_NS" --json
+}
+
+# One field of the namespace's S3 service: .endpoint, .access_key.id or .access_key.secret.
+e2e_s3() {
+  e2e_service s3 | jq -r "$1"
+}
+
+# e2e_edit <file> <expected> <sed args...>: edits the file, and dies when <expected> is not in it afterwards.
+e2e_edit() {
+  local file=$1 expected=$2
+  shift 2
+  sed -i "$@" "$file"
+  grep -qF -- "$expected" "$file" || e2e_die "the fixture's ${file#"$E2E_PROJECT"/} no longer has the text this run edits: it has no \"$expected\""
 }
 
 # The PEM block of the user's root, as `autark8s-dev ca show` prints it.
@@ -92,16 +112,19 @@ e2e_ca_pem() {
   autark8s-dev ca show | sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p'
 }
 
-# Trusted roots: the project names a file that holds the namespace's CA, and its checks and sync accept it.
+# Trusted roots: the project names a file that holds the user's root, and its checks and sync accept it.
+# --break trust names a root cut short, which the trust-roots check must refuse.
 e2e_judge_trust() {
   local ca roots file named=false
   ca=$(e2e_ca_pem)
   [[ -n $ca ]] || e2e_fail trust "autark8s-dev ca show printed no root"
   mkdir -p "$E2E_PROJECT/trust"
-  printf '%s\n' "$ca" >"$E2E_PROJECT/trust/dev-platform-root.pem"
-  if [[ $E2E_BREAK != trust ]]; then
-    yq -i '.trust.roots = ["trust/dev-platform-root.pem"]' "$E2E_PROJECT/autark8s.yaml"
+  if [[ $E2E_BREAK == trust ]]; then
+    printf '%s\n' "$ca" | head -n 3 >"$E2E_PROJECT/trust/dev-platform-root.pem"
+  else
+    printf '%s\n' "$ca" >"$E2E_PROJECT/trust/dev-platform-root.pem"
   fi
+  yq -i '.trust.roots = ["trust/dev-platform-root.pem"]' "$E2E_PROJECT/autark8s.yaml"
   git -C "$E2E_PROJECT" add -A
   autark8s-check --root "$E2E_PROJECT" --only trust-roots >&2 || e2e_fail trust "the trust-roots check refused the project"
   autark8s --project "$E2E_PROJECT" cluster sync small --files-only >&2 || e2e_fail trust "cluster sync --files-only failed"
@@ -112,40 +135,37 @@ e2e_judge_trust() {
       named=true
     fi
   done <<<"$roots"
-  [[ $named == true ]] || e2e_fail trust "trust.roots names no file that holds the namespace's root"
-  e2e_say "trust: the project names the namespace's root, and its checks and sync accept it"
+  [[ $named == true ]] || e2e_fail trust "trust.roots names no file that holds the user's root"
+  e2e_say "trust: the project names the user's root, and its checks and sync accept it"
 }
 
 # The copy of the fixture, with its state kept in the namespace's bucket. The fixture's own test key decrypts its secrets.
 e2e_make_project() {
-  local svc endpoint id secret bucket=e2e-state p=$E2E_PROJECT root=$E2E_ROOT/tofu/modules
+  local endpoint p=$E2E_PROJECT modules
   mkdir -p "$p"
   cp -a "$E2E_ROOT/fixture-projects/small/." "$p/"
   git -C "$p" init -q
   export SOPS_AGE_KEY_FILE=$p/age.key
   export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
-  autark8s-dev bucket add "$bucket" --namespace "$E2E_NS" >/dev/null
-  svc=$(e2e_service s3)
-  endpoint=$(jq -r .endpoint <<<"$svc")
-  id=$(jq -r .access_key.id <<<"$svc")
-  secret=$(jq -r .access_key.secret <<<"$svc")
+  autark8s-dev bucket add "$E2E_BUCKET" --namespace "$E2E_NS" >/dev/null
+  endpoint=$(e2e_s3 .endpoint)
   # The root names the modules relative to itself, and its backend the bucket: both point at this run.
-  sed -i -e "s#\(\.\./\)\{5\}tofu/modules#$(realpath --relative-to="$p/tofu/clusters/small" "$root")#" "$p/tofu/clusters/small/main.tf"
-  sed -i -e "s#bucket  *= \".*\"#bucket                      = \"$bucket\"#" \
-    -e "s#endpoints  *= .*#endpoints                   = { s3 = \"$endpoint\" }#" \
-    -e "s#region  *= \"region-1\"#region                      = \"us-east-1\"#" "$p/tofu/clusters/small/versions.tf"
-  E2E_S3_ID=$id E2E_S3_SECRET=$secret EDITOR="$E2E_ROOT/tests/e2e/fill-backend" \
+  modules=$(realpath --relative-to="$p/tofu/clusters/small" "$E2E_ROOT/tofu/modules")
+  e2e_edit "$p/tofu/clusters/small/main.tf" "$modules/cluster" -e "s#\(\.\./\)\{5\}tofu/modules#$modules#"
+  e2e_edit "$p/tofu/clusters/small/versions.tf" "\"$E2E_BUCKET\"" -e "s#bucket  *= \".*\"#bucket                      = \"$E2E_BUCKET\"#"
+  e2e_edit "$p/tofu/clusters/small/versions.tf" "$endpoint" -e "s#endpoints  *= .*#endpoints                   = { s3 = \"$endpoint\" }#"
+  e2e_edit "$p/tofu/clusters/small/versions.tf" '"us-east-1"' -e "s#region  *= \"region-1\"#region                      = \"us-east-1\"#"
+  E2E_S3_ID=$(e2e_s3 .access_key.id) E2E_S3_SECRET=$(e2e_s3 .access_key.secret) EDITOR="$E2E_ROOT/tests/e2e/fill-backend" \
     sops edit "$p/tofu/clusters/small/backend.sops.yaml" >/dev/null || e2e_die "the state's credentials were not filled in"
   git -C "$p" add -A
 }
 
 # The state's bucket: tofu keeps the cluster's state in the namespace's S3 store, and an object lands there.
 e2e_judge_state() {
-  local svc endpoint id secret objects bucket=e2e-state
-  svc=$(e2e_service s3)
-  endpoint=$(jq -r .endpoint <<<"$svc")
-  id=$(jq -r .access_key.id <<<"$svc")
-  secret=$(jq -r .access_key.secret <<<"$svc")
+  local endpoint id secret objects bucket=$E2E_BUCKET
+  endpoint=$(e2e_s3 .endpoint)
+  id=$(e2e_s3 .access_key.id)
+  secret=$(e2e_s3 .access_key.secret)
   if [[ $E2E_BREAK == state ]]; then
     autark8s-dev service stop s3 --namespace "$E2E_NS" >/dev/null
   fi
@@ -198,7 +218,7 @@ e2e_judge_repository() {
   e2e_say "repository: pushed and read back at ${pushed:0:12}"
 }
 
-# The issuer: its discovery document answers over a certificate the namespace's CA signed, with the system's trust.
+# The issuer: its discovery document answers over a certificate the user's root signed, with the system's trust.
 e2e_judge_issuer() {
   local issuer doc
   if [[ $E2E_BREAK == issuer ]]; then
@@ -209,5 +229,5 @@ e2e_judge_issuer() {
   doc=$(curl -fsS --max-time 10 "$issuer/.well-known/openid-configuration") \
     || e2e_fail issuer "the discovery document does not answer, or its certificate is not trusted by the system"
   [[ $(jq -r .issuer <<<"$doc") == "$issuer" ]] || e2e_fail issuer "the discovery document names another issuer"
-  e2e_say "issuer: $issuer answers over the namespace's CA"
+  e2e_say "issuer: $issuer answers over the user's root"
 }

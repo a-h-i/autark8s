@@ -44,7 +44,7 @@ A change to the CLI, the tools or the dev platform is run against real services 
 - **A credential in a log.** The script never echoes one.
 - **The installed package may be behind the tree.** A change to the dev platform itself is proven by its own live tests on a source build; the page says which proves what.
 - **A leftover namespace** on a shared machine. Cleanup runs on every exit, and the script lists namespaces it made and no longer finds a run for.
-- **`scripts/update-reference`, the image scan and other loops over fixtures** may assume one fixture. Find each and say what it does with the second.
+- **`scripts/update-reference`, the image scan and other loops over fixtures** may assume one fixture. Built as: `scripts/update-reference` is for `examples/` only. `scripts/scan-cluster-images`, `tests/talos/validate.sh`, `scripts/outdated`'s allowed commands, `scripts/check.d/network-agreement.sh` and the CLI's bootstrap test read `forgejo` only, so they ignore `small`; that is intended, since `small` is not rendered, scanned or bootstrapped, and the checks that matter to it run through `scripts/check-fixture --fixture small`. Renovate's `fixture-projects/[^/]+/` patterns already cover it.
 
 ## Where it will be described
 

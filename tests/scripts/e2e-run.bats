@@ -20,11 +20,15 @@ setup() {
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 case "$1 $2" in
-  "namespace ls")
-    if [[ -n ${STUB_LS_FAIL:-} ]]; then
-      echo "autark8s-dev: you may not open /run/autark8s-dev/net.sock" >&2
+  "ca show")
+    if [[ -n ${STUB_NO_GROUP:-} ]]; then
+      echo "autark8s-dev: you may not open /run/autark8s-dev/net.sock: join the group autark8s-dev" >&2
       exit 1
     fi
+    echo "-----BEGIN CERTIFICATE-----"
+    echo "-----END CERTIFICATE-----"
+    ;;
+  "namespace ls")
     if [[ $* == *--json* ]]; then
       echo "${STUB_NAMESPACES:-{\"namespaces\":[]\}}"
     else
@@ -35,7 +39,7 @@ case "$1 $2" in
     count=$(cat "$STUB_LOG.creates" 2>/dev/null || echo 0)
     echo $((count + 1)) >"$STUB_LOG.creates"
     if ((count < ${STUB_OVERLAPS:-0})); then
-      echo "autark8s-dev: 10.140.1.0/24 overlaps a route of the workstation" >&2
+      echo "autark8s-dev: ${STUB_OVERLAP_TEXT:-10.140.1.0/24 overlaps a route of the workstation}" >&2
       exit 1
     fi
     ;;
@@ -60,14 +64,15 @@ made_namespace() {
   run env -i PATH="$BATS_TEST_TMPDIR/nothing" "$BASH" "$repo/tests/e2e/run" services
   [ "$status" -eq 1 ]
   [[ "$output" == *"autark8s-dev is not installed"* ]]
-  [[ "$output" == *"docs/contributing/dev-platform-tests.md"* ]]
+  [[ "$output" == *"dev-platform/README.md"* ]]
 }
 
-@test "with a dev platform that does not answer it refuses and says to join the group" {
-  export STUB_LS_FAIL=1
+@test "in a session older than its group, where only the network daemon's socket refuses, it refuses and says to join the group" {
+  export STUB_NO_GROUP=1
   run "$repo/tests/e2e/run" services
   [ "$status" -eq 1 ]
   [[ "$output" == *"the dev platform does not answer: autark8s-dev: you may not open /run/autark8s-dev/net.sock"* ]]
+  [[ "$output" == *"A session older than its group"* ]]
   [[ "$output" == *"Join the group and start a new login session"* ]]
   run grep -c "namespace create" "$STUB_LOG"
   [ "$output" = 0 ]
@@ -94,13 +99,22 @@ made_namespace() {
   [ "$first" != "$second" ]
 }
 
-@test "a long branch still gives a label of at most 63 characters" {
-  git init -q -b "$(printf 'x%.0s' {1..100})" "$BATS_TEST_TMPDIR/repo"
+@test "a long branch still gives a name the engine takes: at most 32 characters, whole label" {
+  git init -q -b "a-h-i/e2e-services-with-a-really-long-branch-name-$(printf 'x%.0s' {1..60})" "$BATS_TEST_TMPDIR/repo"
   git -C "$BATS_TEST_TMPDIR/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x
   E2E_ROOT=$BATS_TEST_TMPDIR/repo
   source "$repo/tests/e2e/lib.sh"
   name=$(e2e_namespace_name)
-  [ "${#name}" -le 63 ]
+  [ "${#name}" -le 32 ]
+  [[ $name =~ ^e2e-[a-z0-9-]+-[0-9a-f]{6}$ && $name != *--* ]]
+}
+
+@test "a branch whose cut falls on a hyphen gives no label that ends in one" {
+  git init -q -b "abcdefghijklmnopqrstu-vwxyz" "$BATS_TEST_TMPDIR/repo"
+  git -C "$BATS_TEST_TMPDIR/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x
+  E2E_ROOT=$BATS_TEST_TMPDIR/repo
+  source "$repo/tests/e2e/lib.sh"
+  [[ $(e2e_namespace_name) =~ ^e2e-abcdefghijklmnopqrstu-[0-9a-f]{6}$ ]]
 }
 
 @test "a service that does not start fails the run, and the namespace and the copy are removed" {
@@ -134,6 +148,36 @@ made_namespace() {
   [ "$status" -eq 1 ]
   [ "$(grep -c '^namespace create' "$STUB_LOG")" -eq 3 ]
   [ "$(grep '^namespace create' "$STUB_LOG" | awk '{print $5}' | sort -u | wc -l)" -ge 2 ]
+}
+
+@test "a gateway refused because the workstation has a route there is tried again too" {
+  export STUB_FAIL_START=s3 STUB_OVERLAPS=1 STUB_OVERLAP_TEXT="the workstation has a route for 10.140.1.0/24 already"
+  run "$repo/tests/e2e/run" services
+  [ "$(grep -c '^namespace create' "$STUB_LOG")" -eq 2 ]
+}
+
+@test "a namespace that was never made is not removed, and nothing says it was left" {
+  export STUB_OVERLAPS=1 STUB_OVERLAP_TEXT="autark8s-dev: the engine is out of namespaces"
+  run "$repo/tests/e2e/run" services
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"could not make the namespace"* ]]
+  [[ "$output" != *"was not removed"* ]]
+  if grep -q "namespace rm" "$STUB_LOG"; then
+    echo "removed a namespace it never made"
+    return 1
+  fi
+}
+
+@test "an edit of the copy that matches nothing stops the run, naming the file and the text" {
+  E2E_PROJECT=$BATS_TEST_TMPDIR/p
+  mkdir -p "$E2E_PROJECT"
+  printf 'bucket = "old"\n' >"$E2E_PROJECT/versions.tf"
+  source "$repo/tests/e2e/lib.sh"
+  e2e_edit "$E2E_PROJECT/versions.tf" '"new"' -e 's#"old"#"new"#'
+  [ "$(cat "$E2E_PROJECT/versions.tf")" = 'bucket = "new"' ]
+  run e2e_edit "$E2E_PROJECT/versions.tf" '"newer"' -e 's#no such text#"newer"#'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"versions.tf no longer has the text this run edits"* ]]
 }
 
 @test "a namespace of a run that is gone is named, and not removed" {
