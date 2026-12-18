@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "ahi": {
+      "source": { "source": "github", "repo": "a-h-i/claude-plugins" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "flow@ahi": true,
+    "groundwork@ahi": true,
+    "ui@ahi": true
+  }
+}
