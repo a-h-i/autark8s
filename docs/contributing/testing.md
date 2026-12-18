@@ -47,7 +47,6 @@ A change to what a host or a cluster runs is trusted only after it has run on a 
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them. Only the ADI bridge's live test applies platform manifests, in kind, and only its own.
-- **A StorageClass limited to some nodes,** live: a claim landing only on its nodes, or staying Pending when they are full ([storage-classes.md](../../design/storage/storage-classes.md#2-a-class-per-type)).
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS variants have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
