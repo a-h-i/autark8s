@@ -1,0 +1,238 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package check runs the static checks of a tree: those in home/check.d/, which it embeds, and those of any other
+// folder it is given. A check is a file <name>.sh that defines check_<name> (`-` becomes `_`); it runs from the root of
+// the tree, prints the offending paths, and returns non-zero when the check fails. The checks run as bash scripts,
+// in parallel, after home/lib/lib.sh.
+package check
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/capacity"
+	"github.com/a-h-i/autark8s/cli/internal/platform"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
+//go:embed all:home
+var home embed.FS
+
+// Options say which checks run. Folders add the checks of each folder to the embedded ones; Only runs only the named
+// checks, and Skip then leaves the named ones out.
+type Options struct {
+	Folders    []string
+	Only, Skip []string
+}
+
+// Result is one check's verdict, and what it printed.
+type Result struct {
+	Name   string
+	Passed bool
+	Output string
+}
+
+// Run runs the checks on the tree env's root names, which need not be a project, and returns their results in name order.
+func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options) ([]Result, error) {
+	files, err := checks(opts.Folders)
+	if err != nil {
+		return nil, err
+	}
+	names, err := chosen(files, opts)
+	if err != nil {
+		return nil, err
+	}
+	work, err := os.MkdirTemp("", "autark8s-check-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	checkHome, trees, tmp := filepath.Join(work, "home"), filepath.Join(work, "trees"), filepath.Join(work, "tmp")
+	if err := layOutHome(checkHome); err != nil {
+		return nil, err
+	}
+	for _, d := range []string{trees, tmp} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	for name, path := range files {
+		if !strings.HasPrefix(path, "home/") {
+			continue
+		}
+		files[name] = filepath.Join(work, path)
+	}
+	root := env.Root()
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	env = env.With("REPO_ROOT", root).With("CHECK_HOME", checkHome).With("CHECK_TREES", trees).With("TMPDIR", tmp).With("AUTARK8S", self)
+	if _, err := os.Stat(filepath.Join(root, project.File)); err == nil {
+		env = env.With("AUTARK8S_PROJECT", root)
+	}
+	if err := layOutTrees(ctx, env, github, trees); err != nil {
+		return nil, err
+	}
+
+	results := make([]Result, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = runOne(ctx, env, name, files[name])
+		}()
+	}
+	wg.Wait()
+	return results, ctx.Err()
+}
+
+// checks finds every check: the embedded ones, then each folder's, by name. A name in two files is an error.
+func checks(folders []string) (map[string]string, error) {
+	files := map[string]string{}
+	add := func(name, path string) error {
+		if have, ok := files[name]; ok {
+			return fmt.Errorf("check %s is in two files: %s and %s", name, have, path)
+		}
+		files[name] = path
+		return nil
+	}
+	embedded, err := fs.Glob(home, "home/check.d/*.sh")
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range embedded {
+		if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), path); err != nil {
+			return nil, err
+		}
+	}
+	for _, folder := range folders {
+		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+			return nil, fmt.Errorf("no such directory: %s", folder)
+		}
+		found, err := filepath.Glob(filepath.Join(folder, "*.sh"))
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range found {
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				return nil, err
+			}
+			if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), abs); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return files, nil
+}
+
+// chosen are the names of the checks to run, sorted.
+func chosen(files map[string]string, opts Options) ([]string, error) {
+	var all []string
+	for name := range files {
+		all = append(all, name)
+	}
+	slices.Sort(all)
+	for _, n := range slices.Concat(opts.Only, opts.Skip) {
+		if !slices.Contains(all, n) {
+			return nil, fmt.Errorf("unknown check: %s (checks: %s)", n, strings.Join(all, " "))
+		}
+	}
+	names := all
+	if len(opts.Only) > 0 {
+		names = slices.Compact(slices.Sorted(slices.Values(opts.Only)))
+	}
+	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(opts.Skip, n) })
+	if len(names) == 0 {
+		return nil, errors.New("--skip leaves no check to run")
+	}
+	return names, nil
+}
+
+// layOutHome writes the embedded home, with capacity.sh in its lib/, to dir.
+func layOutHome(dir string) error {
+	sub, err := fs.Sub(home, "home")
+	if err != nil {
+		return err
+	}
+	if err := os.CopyFS(dir, sub); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "lib", "capacity.sh"), []byte(capacity.Script), 0o644)
+}
+
+// layOutTrees lays out, in trees/<cluster>, the tree Flux builds each cluster on Flux from, once for every check that
+// builds it. A cluster whose tree can't be laid out gets trees/<cluster>.err, saying why; failing to remove the tree or
+// write the .err is the run's error.
+func layOutTrees(ctx context.Context, env tool.Env, github release.GitHub, trees string) error {
+	for _, cluster := range fluxClusters(env.Root()) {
+		dir := filepath.Join(trees, cluster)
+		err := platform.Compose(ctx, env, github, cluster, dir)
+		if err == nil {
+			continue
+		}
+		if recordErr := errors.Join(os.RemoveAll(dir), os.WriteFile(dir+".err", []byte(err.Error()), 0o600)); recordErr != nil {
+			return fmt.Errorf("lay out %s's tree: %w; and record why: %w", cluster, err, recordErr)
+		}
+	}
+	return nil
+}
+
+// fluxClusters are the clusters with a kubernetes/<cluster>/<cluster>.autark8s.yaml, sorted.
+func fluxClusters(root string) []string {
+	entries, _ := os.ReadDir(filepath.Join(root, "kubernetes"))
+	var clusters []string
+	for _, e := range entries {
+		if _, err := os.Stat(filepath.Join(root, "kubernetes", e.Name(), e.Name()+".autark8s.yaml")); e.IsDir() && err == nil {
+			clusters = append(clusters, e.Name())
+		}
+	}
+	return clusters
+}
+
+// termGrace is the longest an interrupted check has to stop after SIGTERM before its process group is killed.
+var termGrace = 5 * time.Second
+
+// runOne runs the check in file, after the functions of lib.sh.
+func runOne(ctx context.Context, env tool.Env, name, file string) Result {
+	script := `source "$CHECK_HOME/lib/lib.sh" && source "$1" && "check_${2//-/_}"`
+	cmd := env.Bash(ctx, script, file, name)
+	// A check's tools stop with it: it runs in a process group of its own, which a cancel ends.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	interrupted := false
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		} else if err != nil {
+			return err
+		}
+		interrupted = true
+		return nil
+	}
+	cmd.WaitDelay = termGrace
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	if interrupted {
+		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	return Result{Name: name, Passed: err == nil, Output: strings.TrimRight(out.String(), "\n")}
+}

@@ -19,13 +19,13 @@ tools_docs() {
   run tools_docs
   [ "$status" -eq 0 ]
   groups=$(grep '^## ' <<<"$output")
-  [ "$groups" = "$(printf '## This machine\n## Hosts\n## Checks')" ]
+  [ "$groups" = "$(printf '## This machine\n## Hosts')" ]
   # Every tool in bin/ has a heading.
   for f in "$bin"/*; do
     grep -qx "### $(basename "$f")" <<<"$output"
   done
   # A tool's heading follows its group's heading.
-  [ "$(awk '/^## /{g=$0} /^### autark8s-doctor$/{print g}' <<<"$output")" = "## This machine" ]
+  [ "$(awk '/^## /{g=$0} /^### autark8s-ramdisk$/{print g}' <<<"$output")" = "## This machine" ]
   [ "$(awk '/^## /{g=$0} /^### autark8s-robot$/{print g}' <<<"$output")" = "## Hosts" ]
 }
 
@@ -41,8 +41,8 @@ tools_docs() {
 
 @test "a tool with several forms has one usage line per form in one block" {
   run tools_docs
-  section=$(awk '/^### autark8s-doctor$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-doctor [repo]'$'\n''autark8s-doctor admin'$'\n''```'* ]]
+  section=$(awk '/^### autark8s-robot$/{f=1; next} f && /^##/{exit} f' <<<"$output")
+  [[ "$section" == *'```sh'$'\n''autark8s-robot host list'$'\n''autark8s-robot host status <name> [--no-ssh]'$'\n'* ]]
 }
 
 @test "the auction watcher is its first docstring line and a link to its page" {
@@ -68,11 +68,11 @@ tools_docs() {
 }
 
 @test "fails naming a tool whose header has no Usage line" {
-  sed 's/^# Usage: autark8s-doctor/# Use: autark8s-doctor/' "$bin/autark8s-doctor" >"$BATS_TEST_TMPDIR/u"
-  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-doctor"
+  sed 's/^# Usage: autark8s-ramdisk/# Use: autark8s-ramdisk/' "$bin/autark8s-ramdisk" >"$BATS_TEST_TMPDIR/u"
+  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-ramdisk"
   run tools_docs
   [ "$status" -ne 0 ]
-  [[ "$output" == *"autark8s-doctor"* ]]
+  [[ "$output" == *"autark8s-ramdisk"* ]]
 }
 
 @test "two runs give the same bytes" {

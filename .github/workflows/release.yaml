@@ -143,16 +143,14 @@ jobs:
           project=$(mktemp -d)
           cd "$project"
           tar -xzf "$RUNNER_TEMP/assets/autark8s-tools-$version.tar.gz"
-          PATH=$project/bin:$PATH
-          test -x bin/autark8s-doctor
-          test -f lib/check.d/gitleaks.sh
-          mkdir work
-          git -C work init --quiet
-          echo hello > work/README.md
-          autark8s-check --root work --only conflict-markers
+          test -x bin/autark8s-robot
           mkdir cli
           tar -xzf "$RUNNER_TEMP/assets/autark8s-$version-linux-amd64.tar.gz" -C cli
           cli/bin/autark8s --version | grep -F "$version"
+          mkdir work
+          git -C work init --quiet
+          echo hello > work/README.md
+          cli/bin/autark8s check --root work --only conflict-markers
       - name: The collection installs from its release URL, with the ansible-core the tools pin
         run: |
           version=${TAG#v}

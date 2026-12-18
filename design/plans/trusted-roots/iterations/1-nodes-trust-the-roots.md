@@ -15,7 +15,7 @@ The lines this serves: [design.md](../design.md), "1. Nodes and the API server t
 
 | File                                                          | Responsible for                                                                                                                                                  |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `autark8s-tools/share/schemas/project.schema.json`            | the key `trust.roots`: a list of at least one project-relative path, no absolute path, no `..`                                                                   |
+| `cli/internal/check/home/share/schemas/project.schema.json`   | the key `trust.roots`: a list of at least one project-relative path, no absolute path, no `..`                                                                   |
 | a new check beside `oidc-schema.sh`, named `trust-roots`      | each listed file exists, resolves inside the project, and holds one or more PEM blocks, every one a `CERTIFICATE` whose body is base64                           |
 | `tofu/modules/topology`                                       | reading the listed files and giving their certificates as one output; a problem list like `dns_problems` for a missing file or a block that is not a certificate |
 | `tofu/modules/cluster`                                        | passing that output to `talos-config`                                                                                                                            |

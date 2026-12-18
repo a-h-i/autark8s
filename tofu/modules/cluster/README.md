@@ -26,7 +26,7 @@ One cluster's parts that don't belong to one host: its topology, the Talos image
 
 - **`tests/cluster.tftest.hcl`,** with mocked talos and sops providers, plans the example `ci` and `observability` clusters from `topology/`: the secrets file's path, the hosts, one machine config per VM, and `dns_records` (name, type, value and TTL). It also plans `tests/fixtures/three-controlplanes`, whose control planes run on two hosts: one record per host.
 - The secrets bundle is a placeholder in the bundle's shape. The talos provider is mocked, so no config is really rendered: `talos-validate` renders them.
-- It runs in `autark8s-check`, as the `tofu-test` check.
+- It runs in `autark8s check`, as the `tofu-test` check.
 
 ## Known gaps
 

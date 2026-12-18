@@ -359,7 +359,7 @@ bad_roots() {
     run "$inv" --list
     [ "$status" -ne 0 ]
     inventory=$(grep "^bad/" <<<"$output")
-    run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only trust-roots
+    run autark8s check --project "$repo/fixture-projects/forgejo" --root "$fx" --only trust-roots
     [ "$status" -ne 0 ]
     check=$(grep -o "bad/.*" <<<"$output")
     [ "$inventory" = "$check" ] || {

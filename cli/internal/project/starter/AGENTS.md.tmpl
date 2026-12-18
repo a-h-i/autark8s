@@ -45,9 +45,9 @@ Do these yourself; don't ask the person to run them and paste the output.
 
 - **Kubernetes:** `eval "$(autark8s cluster kubeconfig <cluster>)"`, then `mise exec -- kubectl get ...`. Leave out `--oidc`: it opens a browser and waits.
 - **Talos:** `talosctl --talosconfig "$(autark8s cluster talosconfig <cluster>)" ...`, for reads such as `get`, `logs` and `dmesg`.
-- **Capacity:** `autark8s-host-capacity` shows what each host has and what its VMs are allocated, from the files alone.
+- **Capacity:** `autark8s host capacity` shows what each host has and what its VMs are allocated, from the files alone.
 - **A host:** `ssh root@<host>` uses the person's SSH agent. You never see the key.
-- **Your setup:** `autark8s-doctor` says what is missing on this machine.
+- **Your setup:** `autark8s doctor` says what is missing on this machine.
 
 If one of these fails for lack of a key or of access, say so once and name the command. Don't work around it.
 

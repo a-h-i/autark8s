@@ -1,35 +1,16 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-host-capacity
-#
-# Prints one block per host in `topology/hosts/`: its memory, its CPU threads and
-# each storage pool, against what the VMs in `topology/clusters/` are allocated,
-# each with a bar of the share allocated. Sizes are in GiB from 1 GiB up, else
-# in MiB. Shared vCPUs show as vCPUs per thread, and may pass 100%. A pool whose
-# capacity the host file's `storage` block doesn't give shows as unknown. A line
-# over 100% is overcommitted, and shows in orange on a terminal unless `NO_COLOR`
-# is set. Memory or a pool over 100% fails the `host-capacity` check.
-set -euo pipefail
-_self=${BASH_SOURCE[0]}
-while [[ -L $_self ]]; do
-  _link=$(readlink -- "$_self")
-  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
-done
-# shellcheck source=../lib/lib.sh
-source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
-unset _self _link
-# shellcheck source=../lib/capacity.sh
-source "$(tools_root)/lib/capacity.sh"
-
-(($# == 0)) || die "usage: autark8s-host-capacity"
-root=$(project_root) || exit 1
-rows=$(host_capacity "$root/topology")
-[[ -n $rows ]] || die "no host files in topology/hosts/"
-color=0
-[[ -t 1 && -z ${NO_COLOR:-} ]] && color=1
+# Prints one block per host from capacity.sh's rows, run from the project's root after capacity.sh. CAPACITY_COLOR=1
+# shows a line over 100% in orange.
+rows=$(host_capacity topology) || exit 1
+[[ -n $rows ]] || {
+  echo "no host files in topology/hosts/" >&2
+  exit 1
+}
+color=${CAPACITY_COLOR:-0}
 
 awk -F'\t' -v color="$color" '
   BEGIN { split("▏ ▎ ▍ ▌ ▋ ▊ ▉", part, " "); width = 20 }

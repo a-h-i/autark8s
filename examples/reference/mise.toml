@@ -50,8 +50,8 @@ description = "Run the checks in parallel"
 run = [{ tasks = ["autark8s-check", "autark8s-admin-checks"] }]
 
 [tasks.autark8s-check]
-description = "Run the static checks (autark8s-check)"
-run = "autark8s-check"
+description = "Run the static checks (autark8s check)"
+run = "autark8s check"
 
 # `mise run autark8s-admin-checks`: the admins' SSH and age keys, checked in parallel. Each check runs again only when autark8s.yaml changed.
 [tasks.autark8s-admin-checks]

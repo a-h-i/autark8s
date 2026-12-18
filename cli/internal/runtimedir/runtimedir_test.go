@@ -241,3 +241,29 @@ INFO`)
 		}
 	}
 }
+
+func TestWhereNamesTheFolderAndMakesNothing(t *testing.T) {
+	on(t, "linux")
+	run := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	stub(t, "findmnt", "echo tmpfs")
+	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != run || toMake || err != nil {
+		t.Errorf("linux: %s, %v, %v", dir, toMake, err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if _, _, err := Where(context.Background(), envOf(t)); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
+		t.Errorf("unset: %v", err)
+	}
+
+	m := fakeMacOS(t)
+	disk := filepath.Join(m.volumes, RAMDiskName)
+	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != disk || !toMake || err != nil || m.calls(t) != "" {
+		t.Errorf("macOS before: %s, %v, %v, diskutil: %s", dir, toMake, err, m.calls(t))
+	}
+	if _, err := Cluster(context.Background(), envOf(t), "t"); err != nil {
+		t.Fatal(err)
+	}
+	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != disk || toMake || err != nil {
+		t.Errorf("macOS after: %s, %v, %v", dir, toMake, err)
+	}
+}

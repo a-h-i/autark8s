@@ -71,7 +71,7 @@ network_rendered_lines() {
 # network_inventory_lines: the inventory's lines, from the tools' inventory script.
 network_inventory_lines() {
   local out
-  out=$(AUTARK8S_PROJECT=$PWD "$CHECK_HOME/lib/inventory" --list) || {
+  out=$(AUTARK8S_PROJECT=$PWD "$REPO_ROOT/autark8s-tools/lib/inventory" --list) || {
     echo "autark8s-tools/lib/inventory --list failed" >&2
     return 1
   }
