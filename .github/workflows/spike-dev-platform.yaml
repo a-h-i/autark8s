@@ -183,7 +183,7 @@ jobs:
           kern=$(ls /boot/vmlinuz-* | head -1)
           for a in tcg:max kvm:host tcg:max kvm:host; do
             : > /root/ir.log; s=$(date +%s.%N)
-            timeout 600 qemu-system-x86_64 -machine q35,accel=${a%%:*} -cpu ${a##*:} -m 256 -smp 1 -nographic -kernel "$kern" -initrd /root/ir.gz -append 'console=ttyS0 panic=-1 quiet' -no-reboot >/root/ir.log 2>&1
+            timeout 600 qemu-system-x86_64 -machine q35,accel=${a%%:*} -cpu ${a##*:} -m 256 -smp 1 -nographic -kernel "$kern" -initrd /root/ir.gz -append 'console=ttyS0 panic=-1 quiet' -no-reboot >/root/ir.log 2>&1 </dev/null
             echo "${a%%:*}: wall $(echo "$(date +%s.%N) - $s" | bc) s: $(grep -E 'INIT at|LOOP done' /root/ir.log | tr '\n' ' ')"
           done
           boot tcg0 tcg 900 max
