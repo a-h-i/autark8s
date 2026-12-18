@@ -41,7 +41,7 @@ gh pr list --label agent/docs-board --state open --json number,title,mergeable,m
   - every page it changes is internal;
   - its checks pass, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
-  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, as `flow:review-pr` ("As a reviewer worker") says. Fix what it finds, and review again, at most twice; then leave it for the maintainer.
+  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, as `flow:review-pr` ("As a reviewer worker") says. When it finds something, fix it and have a fresh reviewer look again. Once a review comes back clean, merge. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
 
   ```sh
   gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
