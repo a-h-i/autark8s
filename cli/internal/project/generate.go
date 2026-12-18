@@ -15,7 +15,7 @@ import (
 //go:embed starter
 var starter embed.FS
 
-// starterFile is a file Generate writes: its name in starter/, its path in the project, and whether it is a template.
+// starterFile is a file Init writes: its name in starter/, its path in the project, and whether it is a template.
 type starterFile struct {
 	source   string
 	path     string

@@ -528,7 +528,7 @@ Prove that a public address answers on the node NIC
 
 Finds the Cilium L2 lease holder of the address `<hostname>` resolves to, and the nodes that run the Service's ready endpoints, which reply directly under Cilium's DSR. Captures 10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with `talosctl pcap` while curling the hostname, and prints `PASS` when the SYN reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` saw the address. Otherwise it prints one line naming what failed and exits 1.
 
-It reaches the cluster as `cluster kubeconfig` and `cluster talosconfig` do, with a certificate that lasts an hour, so it needs your age key. Changes nothing on the cluster.
+It reaches the cluster with an admin kubeconfig and a talosconfig whose certificate lasts an hour, made for this run and removed after it, so it needs your age key. Changes nothing on the cluster.
 
 ```text
 autark8s cluster prove public-reply <cluster> <hostname> [flags]

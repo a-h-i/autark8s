@@ -62,7 +62,7 @@ func TestAPatchForWhatTheTopologyLacksIsRefusedAndWritesNothing(t *testing.T) {
 		{Node: "ci-w-9"}:                        "ci has no node ci-w-9 (nodes: ci-cp-1, ci-r-1)",
 		{Name: "x", Role: "infra"}:              `a role is controlplane or worker: "infra"`,
 		{Name: "X Y"}:                           `a patch's name is lower-case letters, digits and hyphens: "X Y"`,
-		{}:                                      `a patch's name is lower-case letters, digits and hyphens: ""`,
+		{}:                                      "give the patch a name, or --node <vm>",
 		{Name: "x", Node: "ci-r-1"}:             "a patch for one node is named after it",
 		{Name: "x", Role: "worker", Pool: "cp"}: "give --role or --pool, not both",
 	} {

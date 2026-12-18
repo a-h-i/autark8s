@@ -28,7 +28,7 @@ func provePublicReplyCommand() *cobra.Command {
 		Long: "Finds the Cilium L2 lease holder of the address `<hostname>` resolves to, and the nodes that run the Service's ready endpoints, which reply directly under Cilium's DSR. " +
 			"Captures 10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with `talosctl pcap` while curling the hostname, and prints `PASS` when the SYN reaches the lease holder, " +
 			"every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` saw the address. Otherwise it prints one line naming what failed and exits 1.\n\n" +
-			"It reaches the cluster as `cluster kubeconfig` and `cluster talosconfig` do, with a certificate that lasts an hour, so it needs your age key. Changes nothing on the cluster.",
+			"It reaches the cluster with an admin kubeconfig and a talosconfig whose certificate lasts an hour, made for this run and removed after it, so it needs your age key. Changes nothing on the cluster.",
 		Example: "  autark8s cluster prove public-reply ci grafana.example.org",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -38,10 +38,11 @@ func provePublicReplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			dir, err := access.RuntimeDir(cmd.Context(), env, cluster)
+			dir, remove, err := access.Private(cmd.Context(), env, cluster)
 			if err != nil {
 				return err
 			}
+			defer remove()
 			kubeconfig, err := access.Kubeconfig(cmd.Context(), env, cluster, dir, proxyWait(cmd.ErrOrStderr()))
 			if err != nil {
 				return err

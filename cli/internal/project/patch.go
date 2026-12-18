@@ -56,6 +56,9 @@ func (p Patch) place(c topology.Cluster) (rel, who string, err error) {
 		}
 		return filepath.Join("nodes", p.Node+".yaml"), "the node " + p.Node, nil
 	}
+	if p.Name == "" {
+		return "", "", errors.New("give the patch a name, or --node <vm>")
+	}
 	if !patchName.MatchString(p.Name) {
 		return "", "", fmt.Errorf("a patch's name is lower-case letters, digits and hyphens: %q", p.Name)
 	}
