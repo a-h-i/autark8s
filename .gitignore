@@ -89,3 +89,6 @@ dist/
 
 # Built by hand from dev-platform/README.md.
 /dev-platform/autark8s-dev-netd
+
+# A plan's working files: ledgers, reports, review lists
+design/plans/*/work/

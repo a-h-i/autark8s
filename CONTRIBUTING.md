@@ -92,6 +92,20 @@ Each question has one home:
 - **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
 - **A plan's README** links the issue that tracks it.
 
+### From idea to merged
+
+A roadmap item goes through five stages. Each has a skill from the `flow` plugin, which `.claude/settings.json` installs, and moves the item's `Status`:
+
+1. **Shape** (`flow:shape-idea`): a lead session settles the outcome with the maintainer. `Status` is Shaping. It ends in the plan's `outline.md`, or a line in `design/not-doing.md`.
+2. **Plan** (`flow:plan-iterations`): goals, architecture and iterations in `design.md`, decisions in `decisions.md`. The maintainer's approval makes it Ready.
+3. **Build** (`flow:build-iteration`): an Orca worker per iteration, briefed as `groundwork:orca-workers` says, opens the iteration's pull request once the groundwork reviewers have read its diff. In progress, then In review.
+4. **Review** (`flow:triage-review`): another session triages the review comments and sends the changes back to the worker.
+5. **Close:** each iteration's pull request moves what it built into new or existing `design/` and `docs/` pages and removes its part of the plan; the last one removes the folder. The issue closes as completed: Done.
+
+`flow:flow-conventions` holds the plan folder's layout and how it shrinks. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
+
+**Spikes** answer a question the plan needs. A subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests. Each result goes in the plan's `findings.md`, with its source.
+
 ### Issues
 
 Through the web UI, an issue starts from one of three forms:
