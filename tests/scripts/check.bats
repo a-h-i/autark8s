@@ -1081,6 +1081,71 @@ client_id: clusters'
   [ "$status" -eq 0 ]
 }
 
+# roots <path>...: an autark8s.yaml whose trust.roots lists the paths, and the fixture's root at trust/root.pem.
+roots() {
+  mkdir -p "$fx/trust"
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$fx/trust/root.pem"
+  printf 'trust:\n  roots:\n' >"$fx/autark8s.yaml"
+  printf '    - %s\n' "$@" >>"$fx/autark8s.yaml"
+}
+
+@test "trust-roots passes for a file of certificates, with text around them and Windows line ends" {
+  roots trust/root.pem trust/two.pem
+  {
+    echo "subject=the fixture root"
+    cat "$fx/trust/root.pem" "$fx/trust/root.pem"
+  } | sed 's/$/\r/' >"$fx/trust/two.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots passes untouched on a project with no trust key" {
+  printf 'dns: {}\n' >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots fails for a listed file that does not exist" {
+  roots trust/root.pem trust/gone.pem
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "trust-roots fails for a symlink that leaves the project" {
+  roots trust/link.pem
+  cp "$fx/trust/root.pem" "$BATS_TEST_TMPDIR/outside.pem"
+  ln -s "$BATS_TEST_TMPDIR/outside.pem" "$fx/trust/link.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/link.pem: resolves to "*"outside the project"* ]]
+}
+
+@test "trust-roots fails for a file with a private key beside the certificate" {
+  roots trust/root.pem
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
+}
+
+@test "trust-roots fails for a file with no PEM block" {
+  roots trust/root.pem
+  openssl x509 -in "$fx/trust/root.pem" -outform DER -out "$fx/trust/root.der"
+  mv "$fx/trust/root.der" "$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a block whose body is not base64" {
+  roots trust/root.pem
+  printf -- '-----BEGIN CERTIFICATE-----\nnot*base64!\n-----END CERTIFICATE-----\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 1 is not base64"* ]]
+}
+
 @test "kustomize passes for a valid overlay" {
   project
   mkdir -p "$fx/kubernetes/ci/apps"
