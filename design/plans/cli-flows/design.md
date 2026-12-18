@@ -24,7 +24,7 @@ autark8s
 
 - **No colon command shapes.** `add cluster:talos`, `admin add:age` and the like go. A component's id keeps its colon (`infra:topolvm`): it is a value, not a command.
 - **A verb that makes a thing makes all of it.** `cluster add` writes every part of a cluster in one run: what the four `add cluster:*` commands, the four `*-init` scripts and the secret skeletons write today. `host add` makes the host's LUKS passphrase.
-- **A change to a thing that exists is its own verb.** For example `cluster patch add <cluster> <name> [--example <kind>]` writes an empty Talos patch file, or a commented example to start from.
+- **A change to a thing that exists is its own verb.** For example `cluster patch add <cluster> <name> [--role <role> | --pool <pool>]`, or `--node <vm>`, writes a Talos patch that changes nothing until it is edited, where the topology says.
 - **Render steps are not commands.** `cluster sync` renders what the topology entails ([below](#what-the-topology-entails)), and `component add` what it needs; a command that changes an age key rewrites `.sops.yaml` and, from iteration 3, re-encrypts the secrets itself.
 - **An old name goes with the iteration that replaces it.** No alias is kept: the iteration that brings a command removes the old command or script it replaces, and changes every caller, test and doc in the same change.
 - **A proof is `<noun> prove <proof>`.** A proof tests the live host or cluster, where `check` reads the project's files: `host prove mirror <host>`, `cluster prove public-reply <cluster> <hostname>`. `autark8s <noun> prove --help` lists a noun's proofs, and a new one is another subcommand.
@@ -110,6 +110,7 @@ The rules the scripts keep move into Go unchanged:
 Every iteration ships in one release, **v0.2.0**. Each iteration removes the commands and scripts it replaces, so `main` mixes old and new flows until the last one; its checks and tests pass at every commit. An adopter only ever sees a release, cut from its own release branch.
 
 - **`update` moves a project across.** Each iteration that changes a file an adopter holds adds its step to v0.2.0's snapshot, in order: the old command names in the starter files (the `admin check:*` tasks in `mise.toml`, the header comments of `autark8s.yaml` and `.sops.yaml`), the `autark8s-render-storage` comment `component add` writes, TopoLVM's entries into the generated kustomization, the `state:` block, `REPO_SYNC_URL` into `repo:`, the `include` and the archive.
+- **`generate` goes.** `update` does not bring back a deleted starter file; it comes back from git, or from the starter files of the release the project pins.
 - **A release candidate** runs v0.2.0's snapshot, so a project can try an iteration before the release.
 - **Breaking:** every renamed command and every removed script gets its line in the release's `## Breaking`.
 

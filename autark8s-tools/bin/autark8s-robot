@@ -410,7 +410,7 @@ cmd_probe() {
     echo "Wrote $file. Review reserve_mib and cpus.exclusive, and add a storage block."
   fi
   local out
-  out=$(autark8s-check --root "$root" --only topology-schema 2>&1) || die "$file fails topology-schema:"$'\n'"$out"
+  out=$(autark8s check --root "$root" --only topology-schema 2>&1) || die "$file fails topology-schema:"$'\n'"$out"
   echo "topology-schema: OK"
 }
 

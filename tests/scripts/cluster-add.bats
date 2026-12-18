@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # `autark8s cluster add` end to end: a cluster written with flags only, its credentials filled in with throwaway
-# values, passes `autark8s-check`. Leaves out tofu-validate, which fetches the providers.
+# values, passes `autark8s check`. Leaves out tofu-validate, which fetches the providers.
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -50,15 +50,15 @@ fill() {
     echo "$output"; return 1
   }
   [[ "$output" == *"    sops edit tofu/clusters/web/dns.sops.yaml"* ]]
-  run autark8s-check --only sops-encrypted
+  run autark8s check --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]
   fill tofu/clusters/web/backend.sops.yaml "" access_key_id secret_access_key
   fill tofu/clusters/web/dns.sops.yaml "" access_key_id secret_access_key
-  autark8s add component web infra:alloy:write-remote >/dev/null
+  autark8s cluster component add web infra:alloy:write-remote >/dev/null
   autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml username password >/dev/null
   fill kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml '["stringData"]' username password
-  run autark8s-check --skip tofu-validate
+  run autark8s check --skip tofu-validate
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

@@ -49,6 +49,20 @@ func loadCatalogue(path string) (Catalogue, error) {
 
 // layersView places the deployed components: each layer draws its fixed parts, the slot if it holds it, then the shown components whose layer it is, in catalogue order and once per label, and the plumbing of its layer under them.
 func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (LayersView, error) {
+	layerIDs := map[string]bool{}
+	for _, l := range cat.Layers {
+		layerIDs[l.ID] = true
+	}
+	fixedIDs := make([]string, 0, len(cat.Fixed))
+	for id := range cat.Fixed {
+		fixedIDs = append(fixedIDs, id)
+	}
+	sort.Strings(fixedIDs)
+	for _, id := range fixedIDs {
+		if len(cat.Fixed[id]) > 0 && !layerIDs[id] {
+			return LayersView{}, fmt.Errorf("fixed parts are listed under layer %q, which is not a layer of the catalogue", id)
+		}
+	}
 	known := map[string]CatComponent{}
 	for _, e := range cat.Components {
 		known[e.Key] = e.Val
@@ -69,6 +83,9 @@ func layersView(cat Catalogue, cfg LayersConfig, deployed map[string][]string) (
 		c := e.Val
 		if !used[e.Key] || c.Hidden || seen[c.Layer+"/"+c.Label] {
 			continue
+		}
+		if !layerIDs[c.Layer] {
+			return LayersView{}, fmt.Errorf("component %s: its layer %q is not a layer of the catalogue", e.Key, c.Layer)
 		}
 		seen[c.Layer+"/"+c.Label] = true
 		if c.Plumbing {

@@ -3,7 +3,7 @@
 - **The goal:** a new cluster that Flux manages.
 - **Triggered by:** a new environment or workload that needs a cluster of its own.
 
-This is one more cluster in a repo that is already your own: the keys, the state bucket, the DNS zone and the settings Flux syncs from are set up as [the quickstart](../quickstart.md) says (sections 2, 4 and 5), and `autark8s-doctor admin` passes. The facts the steps below share with it are there; this page is the order in which a new cluster uses them.
+This is one more cluster in a repo that is already your own: the keys, the state bucket, the DNS zone and the settings Flux syncs from are set up as [the quickstart](../quickstart.md) says (sections 2, 4 and 5), and `autark8s doctor admin` passes. The facts the steps below share with it are there; this page is the order in which a new cluster uses them.
 
 Run every command from the repo root. Steps marked **(person)** create or decrypt [secrets](../concepts/secrets.md), or change an outside account, so a person runs them.
 
@@ -17,7 +17,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 4. **The generated files:** after each edit of the topology, `autark8s cluster sync <cluster> --files-only` writes them. A refusal names the node and the disk.
    - `cluster-vars.yaml` and `lb-pools.yaml` in `kubernetes/<cluster>/`, and in `kubernetes/settings/`, `observability-vars.yaml`, the ingest every cluster sends to, and `repo-vars.yaml`, the repository Flux syncs from.
    - `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes when a node has a data disk. For a default class, [add a patch](../../design/storage/storage-classes.md#4-the-clusters-default-class), or let each app set a class.
-5. Check that the VMs fit, and that the generated files are current: `autark8s-check --only topology-schema --only host-capacity --only cluster-files --only kustomize`, and `autark8s-host-capacity` shows how much of each host the VMs take. Commit.
+5. Check that the VMs fit, and that the generated files are current: `autark8s check --only topology-schema --only host-capacity --only cluster-files --only kustomize`, and `autark8s host capacity` shows how much of each host the VMs take. Commit.
 6. **Each host:** a new one is installed with [install-a-host.md](../procedures/install-a-host.md). One that already runs gets the cluster's bridge, and its API proxy the cluster's API name, with `autark8s host configure <host> --apply`. The apply below reaches the new control planes through that proxy.
 
 ## 2. The cluster's secrets

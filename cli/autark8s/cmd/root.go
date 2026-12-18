@@ -9,7 +9,6 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/add"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/admin"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
@@ -31,7 +30,7 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 		Use:   "autark8s",
 		Short: "Create and maintain autark8s projects",
 		Long: "Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. " +
-			"Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. `autark8s generate` is the one exception, and asks first. " +
+			"Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. " +
 			"The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.\n\n" +
 			"A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. " +
 			"`--project` starts the search in another folder.\n\n" +
@@ -44,7 +43,7 @@ func NewWith(version string, verify func(root string) release.Verifier) *cobra.C
 	}
 	build := buildinfo.Parse(version)
 	flags.AddProject(cmd)
-	cmd.AddCommand(initCommand(build), generateCommand(build), updateCommand(build, verify), add.Command(), admin.Command(), cluster.Command(build, verify), host.Command(), repo.Command(), vswitch.Command(), secret.Command(), tofu.Command())
+	cmd.AddCommand(initCommand(build), checkCommand(), doctorCommand(), updateCommand(build, verify), admin.Command(), cluster.Command(build, verify), host.Command(), repo.Command(), vswitch.Command(), secret.Command(), tofu.Command())
 	return cmd
 }
 

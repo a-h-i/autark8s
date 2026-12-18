@@ -4,16 +4,28 @@
   <style>
     @media (prefers-color-scheme: dark) {
       .f-canvas { fill: #090b0e }
+      .s-canvas { stroke: #090b0e }
       .f-surface { fill: #11141a }
+      .s-surface { stroke: #11141a }
       .f-elevated { fill: #161b24 }
+      .s-elevated { stroke: #161b24 }
       .f-text { fill: #f4f4f5 }
+      .s-text { stroke: #f4f4f5 }
       .f-text-2 { fill: #a1a1aa }
+      .s-text-2 { stroke: #a1a1aa }
       .f-text-3 { fill: #82828c }
+      .s-text-3 { stroke: #82828c }
       .f-accent-surface { fill: rgba(224, 122, 56, 0.14) }
+      .s-accent-surface { stroke: rgba(224, 122, 56, 0.14) }
       .f-tile { fill: #f4f4f5 }
+      .s-tile { stroke: #f4f4f5 }
+      .f-border-subtle { fill: #22262e }
       .s-border-subtle { stroke: #22262e }
+      .f-border-strong { fill: #303642 }
       .s-border-strong { stroke: #303642 }
+      .f-border-control { fill: #636a78 }
       .s-border-control { stroke: #636a78 }
+      .f-accent { fill: #e07a38 }
       .s-accent { stroke: #e07a38 }
       .f-c-a { fill: #38bdf8 }
       .s-c-a { stroke: #38bdf8 }
@@ -30,16 +42,12 @@
   <text x="40" y="70" font-size="13.5" fill="#52525b" class="f-text-2">hosts, clusters, configuration and encrypted secrets, as files</text>
   <rect x="20" y="102" width="196.5" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
   <text x="34" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">epyc-7502</text>
-  <text x="202.5" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
   <rect x="234.5" y="102" width="196.5" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
   <text x="248.5" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">ryzen-8700</text>
-  <text x="417" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
   <rect x="449" y="102" width="196.5" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
   <text x="463" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">xeon-e3-1275v6</text>
-  <text x="631.5" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
   <rect x="663.5" y="102" width="196.5" height="298" rx="8" stroke-width="1" fill="#ffffff" stroke="#cfcbc0" class="f-surface s-border-strong"/>
   <text x="677.5" y="127" font-size="15" font-weight="600" fill="#18181b" class="f-text">xeon-w2145</text>
-  <text x="846" y="127" font-size="13" text-anchor="end" fill="#6b6b74" class="f-text-3">libvirt, KVM</text>
   <rect x="28" y="140" width="824" height="78" rx="8" stroke-width="1.5" fill="#0e7490" fill-opacity="0.12" stroke="#0e7490" class="f-c-a s-c-a"/>
   <text x="40" y="161" font-size="14.5" font-weight="600" fill="#18181b" class="f-text">observability</text>
   <text x="840" y="161" font-size="13" text-anchor="end" fill="#52525b" class="f-text-2">Grafana, Loki, Mimir, Tempo</text>

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package add
+package cluster
 
 import (
 	"fmt"
@@ -17,11 +17,20 @@ import (
 )
 
 func componentCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "component",
+		Short: "Add the platform's optional parts to a cluster",
+	}
+	cmd.AddCommand(componentAddCommand())
+	return cmd
+}
+
+func componentAddCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:     "component <cluster> <component>",
+		Use:     "add <cluster> <component>",
 		Short:   "Add an optional part of the platform to a cluster",
 		Long:    "Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.\n\nSecrets are not written: the command says which files to add and which values to change.\n\nComponents:\n\n" + componentList(),
-		Example: "  autark8s add component production infra:envoy-gateway\n  autark8s add component production app:zot",
+		Example: "  autark8s cluster component add production infra:envoy-gateway\n  autark8s cluster component add production app:zot",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

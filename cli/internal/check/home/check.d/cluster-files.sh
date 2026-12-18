@@ -10,11 +10,7 @@ check_cluster_files() {
   local cluster bad=0
   for cluster in $(flux_clusters); do
     [[ -f topology/clusters/$cluster.yaml ]] || continue
-    command -v autark8s >/dev/null || {
-      echo "the autark8s CLI is not on PATH: run mise install in the project"
-      return 1
-    }
-    autark8s cluster sync "$cluster" --check 2>&1 || bad=1
+    "$AUTARK8S" cluster sync "$cluster" --check 2>&1 || bad=1
   done
   return "$bad"
 }

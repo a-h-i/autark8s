@@ -5,8 +5,8 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Needs:** the host running on its good drive and reachable over SSH, its host file in `topology/hosts/`, and either of these:
   - the drive failed and is still in the host;
   - the drive failed and the provider has already replaced it with a blank one.
-- **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s-prove-mirror <host>` prints `PASS`.
-- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s-prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
+- **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s host prove mirror <host>` prints `PASS`.
+- **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s host prove mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
 Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2, `GOOD=` to `BK=`, and step 4's block again: a step that finds a name empty stops and says so. Step 2's check isn't needed then, and after step 5's copy it prints a `STOP:` for each old array of a used drive until `new_clear` has run. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
@@ -267,7 +267,7 @@ watch -n 60 cat /proc/mdstat
 ## 10. Prove it
 
 ```
-autark8s-prove-mirror <host>
+autark8s host prove mirror <host>
 ```
 
 - It prints `PASS`: every array whole, the root, `/boot` and the volume groups on them, the boot loader on both drives with the same core image, and `mdadm.conf` naming every array.

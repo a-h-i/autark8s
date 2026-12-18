@@ -50,7 +50,7 @@ E2E_LABEL_MAX=21
 e2e_preflight() {
   local tool out
   command -v autark8s-dev >/dev/null || e2e_die "autark8s-dev is not installed: install the dev platform's package (dev-platform/README.md, \"Install it\")"
-  for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu autark8s-check; do
+  for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu; do
     command -v "$tool" >/dev/null || e2e_die "$tool is not on PATH: run mise install in the repo ($E2E_DOC)"
   done
   # `ca show` is the one request that opens the network daemon's socket, which a session older than its group cannot.
@@ -126,7 +126,7 @@ e2e_judge_trust() {
   fi
   yq -i '.trust.roots = ["trust/dev-platform-root.pem"]' "$E2E_PROJECT/autark8s.yaml"
   git -C "$E2E_PROJECT" add -A
-  autark8s-check --root "$E2E_PROJECT" --only trust-roots >&2 || e2e_fail trust "the trust-roots check refused the project"
+  autark8s check --root "$E2E_PROJECT" --only trust-roots >&2 || e2e_fail trust "the trust-roots check refused the project"
   autark8s --project "$E2E_PROJECT" cluster sync small --files-only >&2 || e2e_fail trust "cluster sync --files-only failed"
   roots=$(yq '(.trust.roots // [])[]' "$E2E_PROJECT/autark8s.yaml")
   while IFS= read -r file; do

@@ -59,10 +59,10 @@ Each layer is a `kustomization.yaml` that lists parts of the platform, then the 
 ## Adding a part
 
 ```sh
-autark8s add component <cluster> <component>
+autark8s cluster component add <cluster> <component>
 ```
 
-It adds the part's lines to the cluster's layers, keeping what is there. `autark8s add component --help` lists the parts.
+It adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
 
 - **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:external-dns:route53`.
 - **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
@@ -85,7 +85,7 @@ A cluster changes a part of the platform with a patch in its own layer, never in
 mise run check
 ```
 
-It builds every cluster as Flux would, validates the result against its schemas, and checks that the generated files are current. `autark8s-check --only kustomize` runs the build alone.
+It builds every cluster as Flux would, validates the result against its schemas, and checks that the generated files are current. `autark8s check --only kustomize` runs the build alone.
 
 ## The repository Flux syncs from
 

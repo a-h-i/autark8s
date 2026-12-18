@@ -8,7 +8,7 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu autark8s-check; do
+  for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu; do
     command -v "$tool" >/dev/null || skip "$tool is not installed"
   done
   stub=$BATS_TEST_TMPDIR/bin

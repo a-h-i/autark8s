@@ -1,5 +1,5 @@
 ---
-# ansible-lint settings; autark8s-check runs it in this folder.
+# ansible-lint settings; autark8s check runs it in this folder.
 exclude_paths:
   - "**/*.sops.yaml"
 skip_list:

@@ -74,7 +74,7 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 ```
 
 - For a fix, write the test first and see it fail.
-- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
+- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `mise run check-platform -- --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
 - Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
 - Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
   - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause.

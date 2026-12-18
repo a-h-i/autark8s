@@ -3,8 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Run autark8s-check on a fixture project (forgejo unless --fixture says another), with this checkout's platform and an autark8s CLI built from it.
-# Usage: scripts/check-fixture [--fixture NAME] [--only NAME]... [--skip NAME]...
+PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s check --root "fixture-projects/$fixture" "$@"
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 fixture=forgejo
@@ -19,4 +18,4 @@ fi
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 go build -C cli -o "$bin/autark8s" ./autark8s
-PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s-check --root "fixture-projects/$fixture" "$@"
+PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s check --root "fixture-projects/$fixture" "$@"

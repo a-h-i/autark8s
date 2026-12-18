@@ -83,7 +83,7 @@ storage:
 
 Other drives get a volume group each, or a `storage.arrays` entry with a volume group on it, as [`xeon-w2145.yaml`](../../examples/reference/topology/hosts/xeon-w2145.yaml)'s `data`. **The install and the setup wipe every drive `storage` doesn't use, and everything on a used drive that `storage` doesn't declare,** the drive the server's present system runs from included.
 
-Check it: `autark8s-check --only topology-schema --only host-capacity`.
+Check it: `autark8s check --only topology-schema --only host-capacity`.
 
 ## 3. The passphrase (person)
 

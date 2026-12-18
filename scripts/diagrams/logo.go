@@ -10,6 +10,22 @@ import (
 
 const iconSize = 18
 
+// LogoStyle is how one logo file is drawn: cropped to its symbol, and on a light tile in dark mode.
+type LogoStyle struct {
+	Crop    *Crop  `yaml:"crop"`
+	Backing string `yaml:"backing"`
+}
+
+// Crop is the part of the file to show, and the size the file is drawn at to take it from.
+type Crop struct {
+	X           float64 `yaml:"x"`
+	Y           float64 `yaml:"y"`
+	W           float64 `yaml:"w"`
+	H           float64 `yaml:"h"`
+	ImageWidth  float64 `yaml:"image_width"`
+	ImageHeight float64 `yaml:"image_height"`
+}
+
 // logoSource draws logos from data URIs of the files read up front, so the SVG needs no other file.
 type logoSource struct {
 	uris   map[string]string

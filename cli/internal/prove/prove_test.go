@@ -1,0 +1,96 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package prove
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+)
+
+func TestMain(m *testing.M) { tooltest.Main(m) }
+
+func write(t *testing.T, path, text string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stub puts first on PATH a command name that runs script, and returns the file it may log to.
+func stub(t *testing.T, name, script string) (log string) {
+	t.Helper()
+	bin := t.TempDir()
+	log = filepath.Join(t.TempDir(), "log")
+	write(t, filepath.Join(bin, name), "#!/bin/sh\nlog="+log+"\n"+script+"\n", 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// exitCode is the code of err's bare *exec.ExitError, or -1 for any other error.
+func exitCode(err error) int {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && err == error(exit) {
+		return exit.ExitCode()
+	}
+	return -1
+}
+
+func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
+	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: 192.0.2.7\nstorage: { arrays: { system: { raid: 1, drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+	log := stub(t, "ssh", `echo "$*" >"$log"; echo refused >&2; exit 255`)
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+
+	err = Mirror(context.Background(), env, "m", "", &out, &errOut)
+
+	if exitCode(err) != 1 {
+		t.Errorf("err %v, want a bare exit 1", err)
+	}
+	if !strings.Contains(out.String(), "FAIL: cannot read m over SSH: refused") {
+		t.Errorf("out %q, err %q", out.String(), errOut.String())
+	}
+	raw, _ := os.ReadFile(log)
+	if want := "-o ControlMaster=no -o ControlPath=none "; !strings.HasPrefix(string(raw), want) || !strings.Contains(string(raw), "root@192.0.2.7") {
+		t.Errorf("ssh ran with %q, want it to start with %q", raw, want)
+	}
+}
+
+func TestPublicReplyGivesTheScriptTheCredentialsAndFailsWithItsOwnExitCode(t *testing.T) {
+	log := stub(t, "curl", `echo "$KUBECONFIG $TALOSCONFIG" >"$log"; exit 7`)
+	env, err := tool.For(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+
+	err = PublicReply(context.Background(), env, "/run/k", "/run/t", "app.example.com", &out, &errOut)
+
+	if exitCode(err) != 1 {
+		t.Errorf("err %v, want a bare exit 1", err)
+	}
+	if !strings.Contains(out.String(), "FAIL: curl https://app.example.com/ did not connect") {
+		t.Errorf("out %q, err %q", out.String(), errOut.String())
+	}
+	if raw, _ := os.ReadFile(log); string(raw) != "/run/k /run/t\n" {
+		t.Errorf("curl saw KUBECONFIG and TALOSCONFIG as %q", raw)
+	}
+}

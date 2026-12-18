@@ -36,7 +36,7 @@ on:
       - cli/internal/topology/**
       - cli/internal/unlock/**
       - cli/internal/yamledit/**
-      - autark8s-tools/share/schemas/**
+      - cli/internal/check/home/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/install"
       - "!tests/host-vm/standin-debian"
