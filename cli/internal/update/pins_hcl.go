@@ -10,7 +10,6 @@ package update
 import (
 	"fmt"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -59,12 +58,7 @@ func (s *pinSet) scanTofu() error {
 // addModule adds the pin of a module's source when it is one of the platform's modules: by tag, which names
 // the release, or by digest, which follows the project's release.
 func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
-	address, _, _ := strings.Cut(source, "?")
-	module := path.Base(address)
-	if i := strings.LastIndex(address, "//"); strings.Contains(source, "://") && i > strings.Index(address, "://")+2 {
-		module = address[i+2:]
-		address = address[:i]
-	}
+	address, module := release.SplitModuleSource(source)
 	if module != "cluster" && module != "cluster-host" {
 		return nil
 	}
@@ -74,10 +68,12 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 	}
 	// The range includes the quotes.
 	p := pin{file: rel, name: name, artifact: address, upstream: release.ModuleArtifact, start: r.Start.Byte + 1, end: r.End.Byte - 1}
-	switch tag, digest := queryValue(source, release.ModuleTagKey), queryValue(source, release.ModuleDigestKey); {
+	switch tag, digest := release.QueryValue(source, release.ModuleTagKey), release.QueryValue(source, release.ModuleDigestKey); {
 	case tag != "":
 		p.release = tag
-		p.render = func(tag string, _ Digests) (string, error) { return setQuery(source, release.ModuleTagKey, tag) }
+		p.render = func(tag string, _ Digests) (string, error) {
+			return release.SetQuery(source, release.ModuleTagKey, tag)
+		}
 		if address == release.ModuleArtifact {
 			p.toDigest = func(tag string, digests Digests) (string, error) { return moduleByDigest(source, tag, digests) }
 		}
@@ -88,7 +84,7 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 			if err != nil {
 				return "", err
 			}
-			return setQuery(source, release.ModuleDigestKey, d)
+			return release.SetQuery(source, release.ModuleDigestKey, d)
 		}
 	default:
 		return fmt.Errorf("%s: %s %q has no ?tag= or ?digest=", rel, name, source)
@@ -103,5 +99,5 @@ func moduleByDigest(source, tag string, digests Digests) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return replaceQuery(source, release.ModuleTagKey, release.ModuleDigestKey, d)
+	return release.ReplaceQuery(source, release.ModuleTagKey, release.ModuleDigestKey, d)
 }

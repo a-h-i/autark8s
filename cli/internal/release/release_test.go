@@ -110,3 +110,43 @@ func TestModulesAreFetchedByTheDigestVerifiedForATag(t *testing.T) {
 		t.Errorf("ModuleByDigest = %q, want %q", got, want)
 	}
 }
+
+func TestAModuleSourceIsSplitAndJoinedAtTheDoubleSlash(t *testing.T) {
+	for source, want := range map[string][2]string{
+		release.ModuleArtifact + "//cluster?tag=v0.1.0": {release.ModuleArtifact, "cluster"},
+		"oci://example.com/x/tofu?tag=v1":               {"oci://example.com/x/tofu", "tofu"},
+		"../modules/cluster-host":                       {"../modules/cluster-host", "cluster-host"},
+		"git::https://example.com/r.git//m/cluster":     {"git::https://example.com/r.git", "m/cluster"},
+	} {
+		if pkg, module := release.SplitModuleSource(source); pkg != want[0] || module != want[1] {
+			t.Errorf("SplitModuleSource(%q) = %q, %q; want %q, %q", source, pkg, module, want[0], want[1])
+		}
+	}
+	if got, want := release.ModuleSource(release.ModuleArtifact+"/?tag=v0.1.0&x=y", "cluster"), release.ModuleArtifact+"//cluster?tag=v0.1.0&x=y"; got != want {
+		t.Errorf("ModuleSource = %q, want %q", got, want)
+	}
+	if got, want := release.ModuleSource("oci://example.com/tofu", "cluster"), "oci://example.com/tofu//cluster"; got != want {
+		t.Errorf("ModuleSource without a query = %q, want %q", got, want)
+	}
+}
+
+func TestAQueryKeyIsReadAndReplacedInPlaceKeepingTheOthers(t *testing.T) {
+	const source = release.ModuleArtifact + "//cluster?a=1&tag=v0.1.0&b=2"
+	if got := release.QueryValue(source, "tag"); got != "v0.1.0" {
+		t.Errorf("QueryValue = %q", got)
+	}
+	if got := release.QueryValue(source, "none"); got != "" {
+		t.Errorf("QueryValue of a missing key = %q", got)
+	}
+	if got, err := release.ReplaceQuery(source, "tag", "digest", "sha256:aa"); err != nil || got != release.ModuleArtifact+"//cluster?a=1&digest=sha256:aa&b=2" {
+		t.Errorf("ReplaceQuery = %q, %v", got, err)
+	}
+	if got, err := release.SetQuery(source, "tag", "v0.2.0"); err != nil || got != release.ModuleArtifact+"//cluster?a=1&tag=v0.2.0&b=2" {
+		t.Errorf("SetQuery = %q, %v", got, err)
+	}
+	for _, bad := range []string{"oci://x/tofu", "oci://x/tofu?a=1"} {
+		if _, err := release.SetQuery(bad, "tag", "v1"); err == nil {
+			t.Errorf("SetQuery(%q) accepted a source without the key", bad)
+		}
+	}
+}

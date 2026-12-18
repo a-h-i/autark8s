@@ -154,38 +154,6 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 	return changed, nil
 }
 
-// setQuery returns address with the query key set to value; address must carry the key.
-func setQuery(address, key, value string) (string, error) {
-	return replaceQuery(address, key, key, value)
-}
-
-// replaceQuery returns address with the query key replaced by to=value, in its place; address must carry the key.
-func replaceQuery(address, key, to, value string) (string, error) {
-	base, query, ok := strings.Cut(address, "?")
-	if !ok {
-		return "", fmt.Errorf("%q has no ?%s=", address, key)
-	}
-	parts := strings.Split(query, "&")
-	for i, part := range parts {
-		if strings.HasPrefix(part, key+"=") {
-			parts[i] = to + "=" + value
-			return base + "?" + strings.Join(parts, "&"), nil
-		}
-	}
-	return "", fmt.Errorf("%q has no ?%s=", address, key)
-}
-
-// queryValue returns the query key's value in address, or "".
-func queryValue(address, key string) string {
-	_, query, _ := strings.Cut(address, "?")
-	for _, part := range strings.Split(query, "&") {
-		if v, ok := strings.CutPrefix(part, key+"="); ok {
-			return v
-		}
-	}
-	return ""
-}
-
 // checkModuleDigests refuses a module source by digest that is not the project's release's digest at ModuleArtifact, as verify gives it.
 func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
 	var wrong []string
@@ -202,7 +170,7 @@ func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
 			want = d
 		}
 		text := string(s.files[p.file][p.start:p.end])
-		if got := queryValue(text, release.ModuleDigestKey); got != want {
+		if got := release.QueryValue(text, release.ModuleDigestKey); got != want {
 			wrong = append(wrong, fmt.Sprintf("  %s: %s", p, got))
 		}
 	}
