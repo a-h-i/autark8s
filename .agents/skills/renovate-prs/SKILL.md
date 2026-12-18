@@ -31,7 +31,7 @@ Leave out those labelled `DO NOT MERGE`. Read the last comment on the open issue
 1. **What changes:** the dependency, from and to, and the kind: digest, patch, minor or major.
 2. **Where the repo uses it:** search for the name and the old version. Sort it as CI-only or runtime, and name the published parts it reaches, if any.
 3. **What upstream says:** read the release notes or changelog between the two versions. Note breaking changes, removed settings, migrations and CVEs fixed. A pull request from `osvVulnerabilityAlerts` names its advisory.
-4. **The checks:** green, red or pending. For red, read the failing job's log and find the cause.
+4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`: when a merge since then touches the same files or the failing job, tick the rebase checkbox in the pull request's body and mark it **wait** until the next round; never re-run jobs on an old base. Otherwise read the failing job's log and find the cause.
 
 Then one verdict each:
 
@@ -76,6 +76,8 @@ gh pr merge <n> --squash --subject "<title> (#<n>)" --body "<first lines of its 
 
 Never merge a pull request with a failing or pending required check, or with `DO NOT MERGE`, and never merge into a `release/` branch.
 
+When GitHub refuses a merge, record its reason as found, not a guess: `gh pr view <n> --json mergeStateStatus,mergeable,reviewDecision` and the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
+
 ## 6. Hold
 
 Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `CONTRIBUTING.md` ("Issues") gives: what the upgrade breaks or needs, with upstream's notes and the repo's `file:line`; why it matters; what must keep holding; open questions. Labels: the `area/` label, `enhancement` (or `security` for a CVE), `agent/renovate`. Comment the issue's number on the pull request.
@@ -88,7 +90,9 @@ A dependency update goes to a release line only when all hold:
 - **It reaches a part the autark8s tag publishes:** the CLI, the tools, the host collection, `kubernetes/` or `tofu/modules/`. The dev platform, ADI, CI, the website and contributor tools are released from `main` or not at all: never backported.
 - **The line ships the vulnerable version:** check with `git show origin/release/vX.Y:<file>` for each live line (`git branch -r --list 'origin/release/*'`).
 
-Then add `backport/vX.Y` for each such line, before or after the merge; the backport workflow opens the pull request. A bump in `.github/workflows/` is backported by hand (`release-flow.md`, "Backporting a fix"): list it for the maintainer instead.
+Then add `backport/vX.Y` for each such line, before or after the merge; the backport workflow opens the pull request.
+
+CI is never backported, GitHub Actions and the workflows' tools included, whatever CVE it fixes: none of it is in what the tag publishes. A change in `.github/workflows/` that does pass all three, such as a version pin a release build bakes into a published part, is backported by hand (`release-flow.md`, "Backporting a fix"): list it for the maintainer instead.
 
 ## 8. Log the run
 
