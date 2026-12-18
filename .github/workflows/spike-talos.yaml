@@ -1,0 +1,137 @@
+name: spike-talos
+# A spike, never merged: a Talos control plane in a dev platform server on a hosted runner.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/spike-talos.yaml
+permissions:
+  contents: read
+jobs:
+  talos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      TALOS_VERSION: "1.14.7"
+      SERVER_MEM_GIB: "8"
+      TALOS_MEM_MIB: "3072"
+      TALOS_SMP: "2"
+      ROUNDS: "3"
+    steps:
+      - name: The runner
+        run: |
+          . /etc/os-release; echo "$PRETTY_NAME"; uname -r; nproc; free -m; df -h /
+          grep -m1 'model name' /proc/cpuinfo
+      - name: Install the published package and start the services' network
+        run: |
+          set -x
+          sudo apt-get install --yes curl gpg passt
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+          sudo apt-get update
+          sudo apt-get install --yes autark8s-dev
+          sudo gpasswd -a "$USER" autark8s-dev
+          sudo gpasswd -a "$USER" kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart "user@$(id -u).service"
+          sleep 3
+          uid=$(id -u)
+          cat > "$RUNNER_TEMP/as-user" <<SCRIPT
+          #!/usr/bin/env bash
+          exec sudo -u $USER env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus HOME=$HOME PATH=\$PATH "\$@"
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/as-user"
+          "$RUNNER_TEMP/as-user" id -nG
+          "$RUNNER_TEMP/as-user" autark8s-dev namespace create dev --gateway 198.51.100.1/24
+      - name: A server with KVM
+        run: |
+          u="$RUNNER_TEMP/as-user"
+          curl -fsSL -o "$RUNNER_TEMP/debian.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
+          echo "{\"cpu\": \"Intel Core i5-9600K\", \"memory_gib\": $SERVER_MEM_GIB, \"drives\": [{\"type\": \"nvme\", \"capacity_gib\": 40}]}" > "$RUNNER_TEMP/server.json"
+          chmod a+rx "$RUNNER_TEMP"; chmod a+r "$RUNNER_TEMP/debian.qcow2" "$RUNNER_TEMP/server.json" "$RUNNER_TEMP/key.pub"; chmod 600 "$RUNNER_TEMP/key"
+          start=$(date +%s)
+          "$u" autark8s-dev server create --namespace dev --name s1 --image "$RUNNER_TEMP/debian.qcow2" --description "$RUNNER_TEMP/server.json" --address 198.51.100.10 --ssh-key "$RUNNER_TEMP/key.pub"
+          for _ in $(seq 60); do
+            if ssh -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o BatchMode=yes root@198.51.100.10 true 2>/dev/null; then echo "RESULT server: ssh up after $(( $(date +%s) - start )) s"; break; fi
+            sleep 3
+          done
+          free -m
+      - name: A Talos control plane in the server, three times
+        run: |
+          cat > "$RUNNER_TEMP/inner.sh" <<'INNER'
+          set -u
+          export DEBIAN_FRONTEND=noninteractive
+          TV=$1; MEM=$2; SMP=$3; ROUNDS=$4
+          now() { date +%s.%N; }
+          el() { echo "$(now) - $1" | bc; }
+          echo "server: $(nproc) CPUs, $(free -m | awk '/Mem:/{print $2}') MiB, kvm: $(ls /dev/kvm)"; df -h / | tail -1
+          t=$(now)
+          apt-get update -qq && apt-get install -y -qq qemu-system-x86 qemu-utils zstd curl bc >/dev/null
+          echo "prep: packages $(el "$t") s"
+          t=$(now)
+          curl -fsSL -o /usr/local/bin/talosctl "https://github.com/siderolabs/talos/releases/download/v$TV/talosctl-linux-amd64" && chmod +x /usr/local/bin/talosctl
+          curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" && chmod +x /usr/local/bin/kubectl
+          sid=376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba
+          curl -fsSL -o /root/metal.raw.zst "https://factory.talos.dev/image/$sid/v$TV/metal-amd64.raw.zst" && zstd -d -q -f /root/metal.raw.zst -o /root/metal.raw
+          echo "prep: talosctl, kubectl, image $(el "$t") s; $(talosctl version --client --short 2>&1 | head -1); $(ls -lh /root/metal.raw | awk '{print $5}')"
+          mkdir -p /root/cfg && cd /root/cfg
+          talosctl gen config spike https://127.0.0.1:6443 --additional-sans 127.0.0.1 --force >/dev/null
+          export TALOSCONFIG=/root/cfg/talosconfig
+          talosctl config endpoint 127.0.0.1; talosctl config node 127.0.0.1
+          for round in $(seq "$ROUNDS"); do
+            echo "::group::round $round"
+            pkill -x qemu-system-x86 2>/dev/null; sleep 2
+            cp --sparse=always /root/metal.raw /root/disk.raw; truncate -s 20G /root/disk.raw
+            : > /root/talos.log
+            rm -rf /root/.talos/cache 2>/dev/null
+            t0=$(now)
+            qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m "$MEM" -smp "$SMP" -nographic -display none -monitor none \
+              -serial file:/root/talos.log -drive file=/root/disk.raw,format=raw,if=virtio \
+              -netdev user,id=n0,hostfwd=tcp:127.0.0.1:50000-:50000,hostfwd=tcp:127.0.0.1:6443-:6443 -device virtio-net-pci,netdev=n0 \
+              >/root/qemu.out 2>&1 </dev/null &
+            qpid=$!
+            ( while kill -0 $qpid 2>/dev/null; do echo "$(el "$t0") $(free -m | awk '/Mem:/{print $3}')" >> /root/mem.$round; sleep 5; done ) &
+            tmaint=; tapply=; tboot=; tapi=; tready=
+            until talosctl apply-config --insecure -n 127.0.0.1 -e 127.0.0.1 -f controlplane.yaml >/dev/null 2>&1; do
+              kill -0 $qpid 2>/dev/null || { echo "qemu died"; cat /root/qemu.out; break; }
+              [ "$(echo "$(el "$t0") > 300" | bc)" = 1 ] && { echo "no maintenance API after 300 s"; break; }
+              sleep 2
+            done
+            tapply=$(el "$t0"); echo "round $round: config applied (maintenance API up) at $tapply s"
+            until talosctl bootstrap >/dev/null 2>&1; do
+              [ "$(echo "$(el "$t0") > 900" | bc)" = 1 ] && { echo "bootstrap never accepted"; break; }
+              sleep 3
+            done
+            tboot=$(el "$t0"); echo "round $round: bootstrap accepted at $tboot s"
+            until curl -ksf --max-time 3 https://127.0.0.1:6443/livez >/dev/null 2>&1; do
+              [ "$(echo "$(el "$t0") > 1500" | bc)" = 1 ] && { echo "API server not up after 1500 s"; break; }
+              sleep 3
+            done
+            tapi=$(el "$t0"); echo "round $round: API server livez ok at $tapi s"
+            talosctl kubeconfig /root/kubeconfig --force >/dev/null 2>&1
+            until kubectl --kubeconfig /root/kubeconfig get nodes --no-headers 2>/dev/null | awk '{print $2}' | grep -qx Ready; do
+              [ "$(echo "$(el "$t0") > 1800" | bc)" = 1 ] && { echo "node not Ready after 1800 s"; break; }
+              sleep 3
+            done
+            tready=$(el "$t0"); echo "round $round: node Ready at $tready s"
+            echo "RESULT round $round: apply $tapply bootstrap $tboot api $tapi ready $tready (s from VM start; $MEM MiB, $SMP vCPU)"
+            kubectl --kubeconfig /root/kubeconfig get nodes -o wide 2>&1 | cut -c1-200
+            kubectl --kubeconfig /root/kubeconfig get pods -A --no-headers 2>&1 | awk '{print $1"/"$2" "$4}' | head -20
+            echo "server mem after: $(free -m | awk '/Mem:/{print "used "$3" avail "$7}'); peak used (sampled): $(sort -k2 -n /root/mem.$round | tail -1)"
+            echo "last console lines:"; tail -3 /root/talos.log | cut -c1-200
+            echo "::endgroup::"
+            kill $qpid 2>/dev/null; wait 2>/dev/null
+          done
+          INNER
+          ssh -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes root@198.51.100.10 'bash -s' -- "$TALOS_VERSION" "$TALOS_MEM_MIB" "$TALOS_SMP" "$ROUNDS" < "$RUNNER_TEMP/inner.sh" 2>&1 &
+          p=$!
+          while kill -0 $p 2>/dev/null; do
+            echo "runner: $(free -m | awk '/Mem:/{print "used "$3" avail "$7}') load $(cut -d' ' -f1 /proc/loadavg) $(date +%T)"
+            sleep 60
+          done
+          wait $p
