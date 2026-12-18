@@ -14,7 +14,7 @@
 }
 
 Name:           autark8s-dev
-Version:        0.2.1
+Version:        0.2.2
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
@@ -79,6 +79,8 @@ install -d %{buildroot}/run/%{name}
 %systemd_user_post autark8s-dev-engined.socket
 # The sockets listen from the install on, the engine's in the sessions that run too, unless the administrator's preset turned them off.
 if [ $1 -eq 1 ] && [ -d /run/systemd/system ]; then
+    # AlmaLinux's rpm makes the socket's group only after this scriptlet.
+    systemd-sysusers %{name}.conf || :
     if systemctl is-enabled --quiet autark8s-dev-netd.socket; then
         systemctl daemon-reload && systemctl start autark8s-dev-netd.socket || :
     fi
@@ -126,6 +128,12 @@ fi
 %ghost %dir /run/%{name}
 
 %changelog
+* Fri Dec 18 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.2-1
+- Built for AlmaLinux 10 too.
+- server create refuses a drive the workstation's QEMU cannot make, saying which it makes; server start refuses a server with one.
+- The engine runs QEMU from /usr/libexec/qemu-kvm where qemu-system-x86_64 is not installed.
+- A namespace filters by reverse path loosely, whatever the workstation's default, so the workstation reaches a server on a vSwitch.
+
 * Fri Dec 18 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.1-1
 - The network daemon makes a namespace's link where the machine-wide reverse-path filter is loose, and leaves it so.
 - Built for Ubuntu 26.04, resolute, too.

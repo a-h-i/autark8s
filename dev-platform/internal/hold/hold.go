@@ -41,7 +41,7 @@ func Run(ctx context.Context) error {
 	if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
 		return fmt.Errorf("making a network namespace: %w", err)
 	}
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0); err != nil {
+	if err := setUp(); err != nil {
 		return err
 	}
 	if err := (iproute.Tools{Exec: iproute.RunTool}).BringUp(ctx, "lo", ""); err != nil {
@@ -70,6 +70,15 @@ func Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// setUp has the namespace route, and filter by reverse path loosely whatever the workstation's defaults it took: a
+// reply may come from a server's vSwitch address through its uplink, and the rules hold what a server may send.
+func setUp() error {
+	return errors.Join(
+		os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0),
+		os.WriteFile("/proc/sys/net/ipv4/conf/all/rp_filter", []byte("2"), 0),
+		os.WriteFile("/proc/sys/net/ipv4/conf/default/rp_filter", []byte("2"), 0))
 }
 
 // rules are the namespace's nftables rules, replaced whole: a server opens no connection to the workstation, neither
