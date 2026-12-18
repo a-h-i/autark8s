@@ -100,9 +100,9 @@ A roadmap item goes through five stages. Each has a skill from the `flow` plugin
 2. **Plan** (`flow:plan-iterations`): goals, architecture and iterations in `design.md`, decisions in `decisions.md`. The maintainer's approval makes it Ready.
 3. **Build** (`flow:build-iteration`): an Orca worker per iteration, briefed as `groundwork:orca-workers` says, opens the iteration's pull request once the groundwork reviewers have read its diff. In progress, then In review.
 4. **Review** (`flow:triage-review`): another session triages the review comments and sends the changes back to the worker.
-5. **Close:** each iteration's pull request moves what it built into new or existing `design/` and `docs/` pages and removes its part of the plan; the last one removes the folder. The issue closes as completed: Done.
+5. **Close,** as `flow:flow-conventions` says, not by copying the plan into pages. Each iteration's pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`, and removes the folder. The issue closes as completed: Done.
 
-`flow:flow-conventions` holds the plan folder's layout and how it shrinks. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
+`flow:flow-conventions` also holds the plan folder's layout. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
 
 **Spikes** answer a question the plan needs. A subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests. Each result goes in the plan's `findings.md`, with its source.
 
