@@ -49,7 +49,7 @@ flowchart TB
 
 ## autark8s_repo
 
-Runs twice in this playbook: in a dry run, and in every run.
+In this playbook twice: in a dry run, and in every run.
 
 From `roles/autark8s_repo/tasks/main.yml`.
 
@@ -86,7 +86,7 @@ flowchart TB
 
 ## storage
 
-Runs twice in this playbook: in a dry run, and when not a dry run.
+In this playbook twice: in a dry run, and when not a dry run.
 
 From `roles/storage/tasks/main.yml`.
 

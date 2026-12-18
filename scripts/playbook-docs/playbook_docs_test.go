@@ -355,7 +355,7 @@ func TestARoleConditionIsShownAndARepeatedRoleHasOneSection(t *testing.T) {
 	}
 	node(t, out, "Share")
 	node(t, out, "Wipe")
-	if !strings.Contains(out, "\n## drives\n\nRuns twice in this playbook: in a dry run, and when not a dry run.\n") {
+	if !strings.Contains(out, "\n## drives\n\nIn this playbook twice: in a dry run, and when not a dry run.\n") {
 		t.Errorf("the repeated role's section doesn't say when it runs:\n%s", out)
 	}
 }

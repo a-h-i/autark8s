@@ -220,7 +220,7 @@ func (s section) runs() string {
 	for _, w := range s.whens {
 		phrases = append(phrases, whenPhrase(w))
 	}
-	return "Runs " + times + " in this playbook: " + strings.Join(phrases[:len(phrases)-1], ", ") + ", and " + phrases[len(phrases)-1] + "."
+	return "In this playbook " + times + ": " + strings.Join(phrases[:len(phrases)-1], ", ") + ", and " + phrases[len(phrases)-1] + "."
 }
 
 // playbookPage is the reference page of the playbook at path, in the collection at dir.
