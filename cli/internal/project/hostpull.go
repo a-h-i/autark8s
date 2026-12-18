@@ -85,11 +85,7 @@ func replaceHardware(path string, hw Hardware) ([]string, error) {
 	if err := sameOutsideHardware(raw, out); err != nil {
 		return nil, fmt.Errorf("%s: %w; nothing was written", path, err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	return changes, os.WriteFile(path, out, info.Mode().Perm())
+	return changes, os.WriteFile(path, out, 0o644)
 }
 
 // hardwareSpan is the byte range of the top-level hardware key in raw, from its line's start to the end

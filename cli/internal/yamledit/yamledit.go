@@ -17,13 +17,9 @@ import (
 )
 
 // Edit decodes every document of the file at path and calls change with them. When change says it
-// changed something, Edit writes the documents back at indent 2 and keeps the file's mode. An empty
-// file is passed as one document without content.
+// changed something, Edit writes the documents back at indent 2. An empty file is passed as one document
+// without content.
 func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error)) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
 	docs, err := Read(path)
 	if err != nil {
 		return err
@@ -42,7 +38,7 @@ func Edit(path string, change func(docs []*yaml.Node) (changed bool, err error))
 	if err := enc.Close(); err != nil {
 		return err
 	}
-	return os.WriteFile(path, out.Bytes(), info.Mode().Perm())
+	return os.WriteFile(path, out.Bytes(), 0o644)
 }
 
 // Read decodes every document of the file at path. An empty file is one document without content.
