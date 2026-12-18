@@ -43,24 +43,6 @@ Two pages apply to almost any change:
 
 A script's header says what it does and how to call it. Read the header, not the whole script.
 
-## How work is done
-
-Work here follows the skills of the `flow` and `groundwork` plugins, from [a-h-i/claude-plugins](https://github.com/a-h-i/claude-plugins). Claude Code loads them: `.claude/settings.json` enables them, and `mise run setup` installs them. Any other agent reads the skill's file and follows it. A document in [Where to look](#where-to-look) wins over a skill where both cover the task.
-
-| You are about to                                      | Follow                                                                                                                               |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Think an idea through before anyone builds it         | [flow:shape-idea](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/shape-idea/SKILL.md)                         |
-| Plan a feature's goals, architecture and iterations   | [flow:plan-iterations](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/plan-iterations/SKILL.md)               |
-| Build an iteration, or an issue a plan already covers | [flow:build-iteration](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/build-iteration/SKILL.md)               |
-| Fix a bug, a failing test or a regression             | [flow:fix-bug](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/fix-bug/SKILL.md)                               |
-| Review a pull request                                 | [flow:review-pr](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/review-pr/SKILL.md)                           |
-| Answer a pull request's review comments               | [flow:triage-review](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/triage-review/SKILL.md)                   |
-| Write code                                            | [groundwork:code-conventions](https://github.com/a-h-i/claude-plugins/blob/main/plugins/groundwork/skills/code-conventions/SKILL.md) |
-| Hand work to another agent                            | [groundwork:subagent-team](https://github.com/a-h-i/claude-plugins/blob/main/plugins/groundwork/skills/subagent-team/SKILL.md)       |
-| Report back to the agent that handed you work         | [groundwork:subagent-report](https://github.com/a-h-i/claude-plugins/blob/main/plugins/groundwork/skills/subagent-report/SKILL.md)   |
-
-- **Handing work to another agent:** its brief names the skill it follows, and where in the skill to start. It has its diff reviewed by a fresh agent before it reports. An agent only follows what its brief gives it.
-
 ## How to work
 
 - **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
