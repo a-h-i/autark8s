@@ -163,6 +163,7 @@ func TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing(t *te
 
 func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
 	w := newWorld(t)
+	w.delegate(t)
 	w.mustSync(t, true)
 	for _, l := range w.fake.Read(t).Log {
 		if strings.Contains(l, dnstest.Credential) {
@@ -182,25 +183,22 @@ func TestSyncWithoutZonesWritesIntoTheInfraZoneThatExistsWithNoDelegation(t *tes
 	wantLines(t, w.fake.Sets(t, "infra.example.com"), "ci.infra.example.com NS ns1.fake.test")
 }
 
-func TestSyncWithoutZonesOrTheInfraZoneWritesIntoItsParent(t *testing.T) {
+func TestSyncWithoutZonesRefusesAnInfraZoneThatIsNotThere(t *testing.T) {
 	w := newWorld(t)
-	out := w.mustSync(t, true)
-	wantIn(t, out, "there is no zone ci.infra.example.com: its records go into infra.example.com, with no delegation")
-	wantLines(t, w.fake.Sets(t, "infra.example.com"),
-		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "there is no zone ci.infra.example.com at main, whose driver can't make zones: make it, and delegate it from infra.example.com") {
+		t.Fatalf("got %v", err)
+	}
+}
 
-	// A zone that exists stays unused until its parent delegates it.
+func TestSyncWithoutZonesRefusesAnInfraZoneItsParentDoesNotDelegate(t *testing.T) {
+	w := newWorld(t)
 	w.fake.AddZone(t, "ci.infra.example.com")
-	wantIn(t, w.mustSync(t, true), "the zone ci.infra.example.com exists, and infra.example.com doesn't delegate it: its records stay in infra.example.com until it does", "(the plan is empty)")
-
-	// Once it is delegated, the records move into it.
-	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 60, Values: []string{"ns1.fake.test"}})
-	wantIn(t, w.mustSync(t, true), "dns: done: delete k8s.ci.infra.example.com A 203.0.113.1, 203.0.113.2 from infra.example.com")
-	wantLines(t, w.fake.Sets(t, "infra.example.com"), "ci.infra.example.com NS ns1.fake.test")
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
-		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "infra.example.com doesn't delegate the zone ci.infra.example.com: add its NS records to infra.example.com") {
+		t.Fatalf("got %v", err)
+	}
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"))
 }
 
 func TestSyncChangesTheAPIRecordWhenAControlPlaneHostGoes(t *testing.T) {
@@ -263,16 +261,6 @@ func TestSyncLowerCasesTheAPIName(t *testing.T) {
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
-func TestSyncGrantsNoWriterTheZoneItFellBackTo(t *testing.T) {
-	w := newWorld(t)
-	dnstest.Capabilities(t, "fake", "writer-grants")
-	w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"}
-	wantIn(t, w.mustSync(t, true), "writer-ci is not granted infra.example.com, which holds other clusters' records: grant it ci.infra.example.com once that zone exists")
-	if g := w.fake.Read(t).Zones["infra.example.com"].Grants; len(g) != 0 {
-		t.Errorf("infra.example.com grants %v", g)
-	}
-}
-
 func TestSyncRefusesARecordAnotherClusterMarked(t *testing.T) {
 	w := newWorld(t)
 	w.delegate(t)
@@ -304,6 +292,7 @@ func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt
 
 func TestSyncRefusesAnAppZoneThatDoesNotExistWithNoParent(t *testing.T) {
 	w := newWorld(t)
+	w.delegate(t)
 	w.dns.Zones["gone.example.org"] = project.DNSZone{Provider: "aws"}
 	w.cluster.DNS.AppZones = []string{"gone.example.org"}
 	_, err := w.sync(t, false)
@@ -429,17 +418,19 @@ func TestARecordWhoseWriteFailedKeepsItsMarker(t *testing.T) {
 
 func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 	w := newWorld(t)
-	w.mustSync(t, true)
 	w.delegate(t)
+	w.mustSync(t, true)
+	w.cluster.APIHostname = "api.ci.infra.example.com"
 	s := w.fake.Read(t)
 	s.Refuse = []string{"k8s.ci.infra.example.com A"}
 	w.fake.Write(t, s)
 	if _, err := w.sync(t, true); err == nil {
 		t.Fatal("the refused delete succeeded")
 	}
-	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+		"_autark8s-a-api.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"ci.infra.example.com NS ns1.fake.test",
+		"api.ci.infra.example.com A 203.0.113.1,203.0.113.2",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
 }
 

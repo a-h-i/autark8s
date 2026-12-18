@@ -33,9 +33,9 @@ type Zone struct {
 	Make                   bool
 	Parent, ParentProvider string
 	DelegationOwner        string
-	// Else is the zone the records go to when this one does not exist, for a driver that can't make zones; "" for none.
-	Else    string
-	Records []Record
+	// Delegator is the parent that must already hold this zone's delegation, for a zone its driver can't make; "" for none.
+	Delegator string
+	Records   []Record
 }
 
 // Wanted is a cluster's DNS.
@@ -125,7 +125,7 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 		}
 		z.Make, z.Parent, z.ParentProvider, z.DelegationOwner = true, d.Infra.Zone, d.Infra.Provider, clusterOwner(c.Name)
 	} else {
-		z.Else = d.Infra.Zone
+		z.Delegator = d.Infra.Zone
 	}
 	w.Zones = append(w.Zones, z)
 	return nil

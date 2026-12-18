@@ -14,13 +14,9 @@ import (
 
 const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
 repo: { url: "ssh://git@github.com/o/p" }
-dns:
-  infra: { zone: infra.example.com, provider: main }
-  providers:
-    main: { driver: fake, credentials: dns/main.sops.yaml }
-  zones:
-    example.com: { provider: main }
-    dev.example.com: { provider: main, parent: example.com }
+dns: { infra: { zone: infra.example.com, provider: main },
+providers: { main: { driver: fake, credentials: dns/main.sops.yaml } },
+zones: { example.com: { provider: main }, dev.example.com: { provider: main, parent: example.com } } }
 `
 
 // newDNSProject is the sync project with DNS at the fake driver, whose credentials sops gives.
