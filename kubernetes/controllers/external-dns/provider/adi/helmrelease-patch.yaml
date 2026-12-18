@@ -1,0 +1,43 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: external-dns
+  namespace: external-dns
+spec:
+  values:
+    provider:
+      name: webhook
+      webhook:
+        image:
+          repository: ghcr.io/a-h-i/autark8s/adi-bridge
+          tag: 0.1.0
+        args:
+          - webhook
+        resources:
+          requests:
+            cpu: 5m
+            memory: 64Mi
+        extraVolumeMounts:
+          - name: adi-bridge
+            mountPath: /etc/adi-bridge/bridge.yaml
+            subPath: bridge.yaml
+            readOnly: true
+          # The driver's socket.
+          - name: adi-bridge-tmp
+            mountPath: /tmp
+    extraVolumes:
+      - name: adi-bridge
+        configMap:
+          name: adi-bridge
+      - name: adi-bridge-tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
+    # The names of the ownership records. The dot keeps an apex's inside its zone, and the underscores keep them apart
+    # from every app's host. A change of either name leaves every existing record without an owner.
+    txtPrefix: _%{record_type}-owner.
+    extraArgs:
+      - --txt-wildcard-replacement=_wildcard
+      # external-dns exits when an answer is late. The limit is this and the write timeout's 10 seconds together, and the
+      # bridge answers within 75.
+      - --webhook-provider-read-timeout=80s

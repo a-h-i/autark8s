@@ -8,7 +8,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 
 - **One or more servers** you can reinstall, that meet [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from). A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
 - **A workstation** with Linux or macOS, bash 5 or later, git and [mise](https://mise.jdx.dev/).
-- **A repository on GitHub** for the project. Flux reads it with a deploy key.
+- **A Git repository** for the project, on GitHub or another host that serves it over SSH. Flux reads it with a deploy key.
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
 - **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
 - **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `@AUTARK8S_TAG@`.
@@ -46,7 +46,16 @@ A project is your own repository ([a project and the platform](concepts/project-
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. `mise install` brings the `autark8s-*` commands and every tool they call.
 
 3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
-4. Check the machine:
+4. Name the project's repository, which every cluster's Flux syncs from:
+
+   ```sh
+   git remote add origin <the repository's SSH URL>
+   autark8s repo set
+   ```
+
+   `repo set` takes the URL of the remote, or the one you give it: `autark8s repo set ssh://git@github.com/<org>/<project>`. It shows the fingerprints of the host's SSH keys and asks before it writes both to `autark8s.yaml`. Compare them with the ones your Git host publishes ([the repository Flux syncs from](project/kubernetes.md#the-repository-flux-syncs-from)).
+
+5. Check the machine:
 
    ```sh
    autark8s-doctor admin
@@ -151,8 +160,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    Every cluster gets Cilium, cert-manager, metrics and Alloy.
 
-2. Set your repository's two URLs, once, in `kubernetes/settings/repo-vars.yaml`.
-3. Add the optional parts the cluster needs:
+2. Add the optional parts the cluster needs:
 
    ```sh
    autark8s add component <cluster> <component>
@@ -167,7 +175,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    `autark8s add component --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 
-4. Check, commit and push:
+3. Check, commit and push:
 
    ```sh
    mise run check
@@ -186,15 +194,15 @@ It decrypts the state's passphrase and the bucket's keys, mints a short-lived Ta
 
 Flux can't install itself, and nothing schedules on a new cluster until it has a network. The bootstrap does what comes in between, once per cluster.
 
-1. Add the cluster's deploy key to your GitHub repository (Settings, Deploy keys), read-only, with the title `flux-<cluster>`. `cluster add` printed its public key; it is also in plain text in `talos/<cluster>/bootstrap.sops.yaml`, as `flux_deploy_key_pub_unencrypted`.
+1. Add the cluster's deploy key to your repository, read-only (on GitHub: Settings, Deploy keys), with the title `flux-<cluster>`. `cluster add` printed its public key; it is also in plain text in `talos/<cluster>/bootstrap.sops.yaml`, as `flux_deploy_key_pub_unencrypted`.
 
 2. Run the bootstrap:
 
    ```sh
-   autark8s-cluster-bootstrap <cluster>
+   autark8s cluster bootstrap <cluster>
    ```
 
-   It installs Cilium, applies the cluster-wide network policies, then installs Flux with the deploy key and the cluster's age key. A second run changes nothing. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains the order.
+   It shows what it would do and asks. On your yes it installs Cilium, applies the cluster-wide network policies, then installs Flux with the deploy key, the Git host's keys and the cluster's age key. A second run changes nothing. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains the order.
 
 3. Watch Flux take over:
 
@@ -203,7 +211,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
    kubectl -n flux-system get kustomizations
    ```
 
-   `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, or `REPO_SYNC_URL` is wrong.
+   `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, `repo.url` in `autark8s.yaml` is wrong, or the Git host has new SSH keys: `autark8s repo host-keys` shows the difference.
 
 From here, a push to `main` is a deploy.
 

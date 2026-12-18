@@ -10,8 +10,10 @@ package update
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -128,14 +130,15 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 		byFile[p.file] = append(byFile[p.file], p)
 	}
 	var changed []string
-	for file, pins := range byFile {
+	for _, file := range slices.Sorted(maps.Keys(byFile)) {
+		pins := byFile[file]
 		sort.Slice(pins, func(i, j int) bool { return pins[i].start > pins[j].start })
 		doc := s.files[file]
 		out := append([]byte(nil), doc...)
 		for _, p := range pins {
 			text, err := p.render(release, digests)
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", p, err)
+				return changed, fmt.Errorf("%s: %w", p, err)
 			}
 			out = append(out[:p.start:p.start], append([]byte(text), out[p.end:]...)...)
 		}
@@ -143,16 +146,11 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 			continue
 		}
 		path := filepath.Join(s.root, filepath.FromSlash(file))
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
-			return nil, err
-		}
 		changed = append(changed, file)
+		if err := os.WriteFile(path, out, 0o644); err != nil {
+			return changed, err
+		}
 	}
-	sort.Strings(changed)
 	return changed, nil
 }
 

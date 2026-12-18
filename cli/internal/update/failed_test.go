@@ -1,0 +1,237 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package update_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// stepFailsAfterWriting is a step that writes a file and fails, the first time it runs.
+type stepFailsAfterWriting struct{ failed *bool }
+
+func (s stepFailsAfterWriting) Apply(env update.Env) ([]string, error) {
+	if err := os.WriteFile(filepath.Join(env.Root, "added.txt"), []byte("added\n"), 0o644); err != nil {
+		return nil, err
+	}
+	if !*s.failed {
+		*s.failed = true
+		return []string{"added.txt"}, errors.New("network down")
+	}
+	return []string{"added.txt"}, nil
+}
+
+// failingAtV003 is an update to v0.0.3 whose step fails once after writing added.txt.
+func failingAtV003() update.Options {
+	failed := false
+	return update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepFailsAfterWriting{&failed}}}}}
+}
+
+// aborted runs --abort and checks the project is back as it was at start on main.
+func aborted(t *testing.T, root, start string, o update.Options) {
+	t.Helper()
+	if res, err := runWith(t, root, o, update.Abort); err != nil {
+		t.Fatalf("abort: %v\n%s", err, res.out)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("abort left changes:\n%s", got)
+	}
+	unchanged(t, root, start)
+}
+
+// continued runs --continue and checks v0.0.3 is one commit that holds each of files.
+func continued(t *testing.T, root, start string, o update.Options, files ...string) {
+	t.Helper()
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("continue: %v\n%s", err, res.out)
+	}
+	if got := subjects(t, root, start); got != "chore(deps): update autark8s to v0.0.3" {
+		t.Errorf("commits:\n%s", got)
+	}
+	committed := strings.Split(git(t, root, "show", "--name-only", "--format=", "HEAD"), "\n")
+	for _, f := range files {
+		if !slices.Contains(committed, f) {
+			t.Errorf("the commit lacks %s: %v", f, committed)
+		}
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("changes left uncommitted:\n%s", got)
+	}
+}
+
+func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
+	for _, then := range []string{"abort", "continue"} {
+		t.Run(then, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			start := git(t, root, "rev-parse", "HEAD")
+			o := failingAtV003()
+			res, err := runUpdate(t, root, o)
+			if err == nil || !strings.Contains(err.Error(), "network down") {
+				t.Fatalf("error %v, want the step's", err)
+			}
+			for _, want := range []string{
+				"failed at v0.0.3 on branch deps/autark8s; go on or give up:\n",
+				"go on:   mise exec autark8s@v0.0.3 -- autark8s update --continue\n",
+				"give up: mise exec autark8s@v0.0.3 -- autark8s update --abort\n",
+			} {
+				if !strings.Contains(res.out, want) {
+					t.Errorf("the output does not say %q:\n%s", want, res.out)
+				}
+			}
+			if then == "abort" {
+				aborted(t, root, start, o)
+			} else {
+				continued(t, root, start, o, "added.txt", "mise.toml")
+			}
+		})
+	}
+}
+
+func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
+	for _, then := range []string{"abort", "continue"} {
+		t.Run(then, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			start := git(t, root, "rev-parse", "HEAD")
+			hook := filepath.Join(root, ".git", "hooks", "pre-commit")
+			if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"added.txt"}}}}}
+			if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
+				t.Fatalf("error %v, want the commit's", err)
+			}
+			if err := os.Remove(hook); err != nil {
+				t.Fatal(err)
+			}
+			if then == "abort" {
+				aborted(t, root, start, o)
+			} else {
+				continued(t, root, start, o, "added.txt", "mise.toml")
+			}
+		})
+	}
+}
+
+func TestAnUpdateWhoseMiseLockFailsAfterWritingCanBeAbortedOrContinued(t *testing.T) {
+	for _, then := range []string{"abort", "continue"} {
+		t.Run(then, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			write(t, root, "mise.lock", "before\n")
+			git(t, root, "add", "-f", "mise.lock")
+			git(t, root, "commit", "-q", "-m", "lock")
+			start := git(t, root, "rev-parse", "HEAD")
+			locks := 0
+			o := update.Options{Releases: releases(pinned, "v0.0.3")}
+			o.Run = func(dir, name string, args ...string) error {
+				if name != "mise" || len(args) != 1 || args[0] != "lock" {
+					return nil
+				}
+				locks++
+				if locks == 1 {
+					write(t, dir, "mise.lock", "half\n")
+					return errors.New("network down")
+				}
+				write(t, dir, "mise.lock", "locked\n")
+				return nil
+			}
+			if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "network down") {
+				t.Fatalf("error %v, want mise lock's", err)
+			}
+			if then == "abort" {
+				aborted(t, root, start, o)
+				return
+			}
+			continued(t, root, start, o, "mise.lock", "mise.toml")
+			if got := read(t, root, "mise.lock"); got != "locked\n" {
+				t.Errorf("mise.lock holds %q, so it was not locked again", got)
+			}
+		})
+	}
+}
+
+func readOnly(t *testing.T, root, file string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes read-only files")
+	}
+	if err := os.Chmod(filepath.Join(root, file), 0o444); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnUpdateThatCannotWriteOnePinCanStillBeAborted(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	readOnly(t, root, "tofu/clusters/a/main.tf")
+	o := update.Options{Releases: releases(pinned, "v0.0.3")}
+	if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "main.tf") {
+		t.Fatalf("error %v, want the write's", err)
+	}
+	aborted(t, root, start, o)
+}
+
+func TestAStepThatFailsPartWayReportsTheFilesItAlreadyChanged(t *testing.T) {
+	for name, c := range map[string]struct {
+		step   update.Step
+		file   func(cluster string) string
+		before string
+	}{
+		"rename text": {
+			step:   update.RenameText{Path: "notes-*.txt", Pairs: [][2]string{{"old", "new"}}},
+			file:   func(cluster string) string { return "notes-" + cluster + ".txt" },
+			before: "old\n",
+		},
+		"signature check": {
+			step: update.SignatureCheck{},
+			file: func(cluster string) string { return "kubernetes/" + cluster + "/" + cluster + ".autark8s.yaml" },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newProject(t, pinned, "a", "b")
+			for _, cluster := range []string{"a", "b"} {
+				if c.before != "" {
+					write(t, root, c.file(cluster), c.before)
+				} else {
+					beforeTheSignatureCheck(t, root, cluster)
+				}
+			}
+			readOnly(t, root, c.file("b"))
+			changed, err := c.step.Apply(update.Env{Root: root})
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if !slices.Contains(changed, c.file("a")) {
+				t.Errorf("changed %v lacks %s, which was written", changed, c.file("a"))
+			}
+		})
+	}
+}
+
+// stepDies is a step that ends the run without returning, as a killed one does.
+type stepDies struct{}
+
+func (stepDies) Apply(update.Env) ([]string, error) { panic("killed") }
+
+func TestAnUpdateRefusedAfterAKilledRunNamesTheReleaseItWasTaking(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepDies{}}}}}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = runUpdate(t, root, o)
+	}()
+	res, err := runUpdate(t, root, o)
+	if !errors.Is(err, update.ErrStopped) || !strings.Contains(res.out, "stopped at v0.0.3 ") {
+		t.Errorf("error %v, output:\n%s", err, res.out)
+	}
+}

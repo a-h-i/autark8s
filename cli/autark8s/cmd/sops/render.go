@@ -5,6 +5,7 @@ package sops
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -17,8 +18,8 @@ func renderCommand() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
 		Use:     "render",
-		Short:   "Write .sops.yaml from autark8s.yaml",
-		Long:    "Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. When a rule's recipients change, it re-encrypts every secret to them, with the age key of the admin who runs it; it names each file it could not re-encrypt.\n\nWith `--check` it writes nothing and fails when the file is not what it would write.",
+		Short:   "Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match",
+		Long:    "Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. Then it re-encrypts each secret git lists whose recipients are not its rule's, with the age key of the admin who runs it. A secret that loses a recipient gets a new data key. It names each file it could not re-encrypt, and run again it does only what is left.\n\nWith `--check` it writes nothing, needs no age key, and fails naming what it would change.",
 		Example: "  autark8s sops render\n  autark8s sops render --check",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -27,23 +28,22 @@ func renderCommand() *cobra.Command {
 				return err
 			}
 			if !check {
-				change, err := project.RenderSOPS(root)
+				synced, err := project.SyncSecrets(root)
 				if err != nil {
 					return err
 				}
-				return report.SOPS(cmd.OutOrStdout(), root, change, false)
+				return report.Secrets(cmd.OutOrStdout(), synced)
 			}
-			current, err := project.SOPSIsCurrent(root)
+			problems, err := project.CheckSecrets(root)
 			if err != nil {
 				return err
 			}
-			if !current {
-				return fmt.Errorf("%s is not what %s gives: run `autark8s sops render`", project.SOPSFile, project.File)
+			if len(problems) > 0 {
+				return fmt.Errorf("the secrets are not in line with %s:\n  %s", project.File, strings.Join(problems, "\n  "))
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s is current\n", project.SOPSFile)
-			return nil
+			return report.Secrets(cmd.OutOrStdout(), project.SecretsSync{})
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "write nothing; fail when .sops.yaml is not current")
+	cmd.Flags().BoolVar(&check, "check", false, "write nothing; fail when .sops.yaml or a secret's recipients are not current")
 	return cmd
 }

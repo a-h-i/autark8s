@@ -1,0 +1,29 @@
+- op: add
+  path: /spec/values/provider/webhook/args/-
+  value: --provider=main
+- op: add
+  path: /spec/values/provider/webhook/args/-
+  value: --debug
+- op: add
+  path: /spec/values/provider/webhook/extraVolumeMounts/-
+  value:
+    name: writer-main
+    mountPath: /etc/adi-bridge/writers/main
+    readOnly: true
+- op: add
+  path: /spec/values/extraVolumes/-
+  value:
+    name: writer-main
+    secret:
+      secretName: dns-main
+- op: replace
+  path: /spec/values/domainFilters
+  value:
+    - adi-main.test
+    - adi-third.test
+- op: replace
+  path: /spec/values/txtOwnerId
+  value: ${CLUSTER_NAME}-main
+- op: add
+  path: /spec/values/interval
+  value: 10s

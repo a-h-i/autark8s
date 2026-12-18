@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // releases.go reads the platform's repository on GitHub: the releases Run finds the target and the versions
-// between in, the commit a release's tag names, and a release's assets and their attestations.
+// between in, the commit a release's tag names, a release's assets and their attestations, and GitHub's own SSH host keys.
 
 package update
 
@@ -63,13 +63,18 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // Branch returns the branch the tag's commit is on, and the commit: main, or else the release branch of the
 // tag's own minor line, release/vX.Y. A tag on neither, or a question GitHub does not answer, is an error.
 func (g GitHub) Branch(tag string) (string, string, error) {
+	return g.BranchIn(release.Repository, tag)
+}
+
+// BranchIn is Branch for a tag of another repository, as <owner>/<repo>.
+func (g GitHub) BranchIn(repository, tag string) (string, string, error) {
 	v, err := parseVersion(tag)
 	if err != nil {
 		return "", "", err
 	}
 	line := releaseBranch(v)
 	for _, branch := range []string{"main", line} {
-		commit, on, err := g.commitOn(branch, tag)
+		commit, on, err := g.commitOn(repository, branch, tag)
 		if err != nil {
 			return "", "", err
 		}
@@ -77,21 +82,21 @@ func (g GitHub) Branch(tag string) (string, string, error) {
 			return branch, commit, nil
 		}
 	}
-	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, release.Repository)
+	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, repository)
 }
 
 // releaseBranch is the branch of the version's minor line.
 func releaseBranch(v version) string { return fmt.Sprintf("release/v%d.%d", v.nums[0], v.nums[1]) }
 
-// commitOn returns the commit tag names and whether it is on branch.
-func (g GitHub) commitOn(branch, tag string) (string, bool, error) {
+// commitOn returns the commit tag names in repository and whether it is on branch.
+func (g GitHub) commitOn(repository, branch, tag string) (string, bool, error) {
 	var body struct {
 		Status    string `json:"status"`
 		MergeBase struct {
 			SHA string `json:"sha"`
 		} `json:"merge_base_commit"`
 	}
-	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", release.Repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
+	if _, err := g.get(fmt.Sprintf("repos/%s/compare/%s...%s?per_page=1", repository, url.PathEscape(branch), url.PathEscape(tag)), &body); err != nil {
 		return "", false, fmt.Errorf("cannot ask GitHub whether %s is on %s: %w", tag, branch, err)
 	}
 	if (body.Status != "behind" && body.Status != "identical") || !commitSHA.MatchString(body.MergeBase.SHA) {
@@ -146,6 +151,17 @@ func (g GitHub) Attestations(sum string) ([]json.RawMessage, error) {
 		bundles[i] = a.Bundle
 	}
 	return bundles, nil
+}
+
+// HostKeys returns the SSH host keys of github.com, each as its type and its base64.
+func (g GitHub) HostKeys() ([]string, error) {
+	var body struct {
+		Keys []string `json:"ssh_keys"`
+	}
+	if _, err := g.get("meta", &body); err != nil {
+		return nil, fmt.Errorf("cannot ask GitHub for its SSH host keys: %w", err)
+	}
+	return body.Keys, nil
 }
 
 // get decodes the JSON GitHub's API answers at path into v, with GITHUB_TOKEN when it is set; it returns

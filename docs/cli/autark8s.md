@@ -35,6 +35,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
+* [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
 * [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
 * [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
@@ -154,7 +155,7 @@ Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as 
 
 `--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.
 
-`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, with the command to re-encrypt it.
+`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, and `autark8s sops render`, run by an admin who can, re-encrypts it.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -230,7 +231,7 @@ Remove an admin from the project
 
 **Synopsis**
 
-Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. The last admin with an age key is not removed.
+Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. Run again after it was interrupted, it finishes the re-encryption. The last admin with an age key is not removed.
 
 ```text
 autark8s admin remove <name> [flags]
@@ -278,6 +279,7 @@ Add a cluster, reach it, and bring it in line with the project
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
+* [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
@@ -348,6 +350,53 @@ autark8s cluster add <name> [flags]
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
+## autark8s cluster bootstrap
+
+Install what a new cluster needs before Flux can run, and hand it to Flux
+
+**Synopsis**
+
+Installs, in this order, what Flux can't install itself:
+
+- `cni`: Cilium, then waits until every node is Ready;
+- `security`: the cluster's security policies, which give pods DNS and the API server under default deny;
+- `flux`: the Flux Operator, Flux's Secrets and the FluxInstance, which syncs the cluster from `repo.url` in `autark8s.yaml`.
+
+All of it is built from the files Flux applies, at the platform release `kubernetes/<cluster>/<cluster>.autark8s.yaml` pins, verified and pulled once into your cache. A phase leaves alone what Flux manages already, so the command can run again. `--only security` is the exception: it always applies the policies, for a cluster whose DNS or API server access is cut off, so that Flux can't apply the fix.
+
+Flux checks the repository's host with the SSH host keys of `repo.known_hosts`, or, for github.com without any, with GitHub's keys from this release. For another host without a key the command stops before it reaches the cluster: `autark8s repo host-keys` fetches them. The keys are added to the Secret `flux-system`, whose other keys stay.
+
+In a terminal it shows what it would do and asks; elsewhere it changes nothing without `--apply`. It needs your age key, and waits up to 5 minutes for the cluster's API.
+
+```text
+autark8s cluster bootstrap <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster bootstrap ci
+  autark8s cluster bootstrap ci --only security --apply
+```
+
+**Options**
+
+```text
+      --apply         make the change without asking; outside a terminal the change is made only with it
+  -h, --help          help for bootstrap
+      --only string   run one phase: cni, security or flux
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
 ## autark8s cluster kubeconfig
 
 Make a kubeconfig and print the line to export
@@ -392,7 +441,7 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `kubernetes/settings/observability-vars.yaml`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
@@ -514,7 +563,7 @@ Write one of init's starter files again
 
 **Synopsis**
 
-Writes each named starter file, by its path in the project, as `autark8s init` does: `mise.toml`, `ansible/requirements.yml`, `AGENTS.md`, `.gitignore`, `.editorconfig`, `.prettierrc.yaml`, `.prettierignore`, `.gitleaks.toml`, `talos/oidc.yaml`, `kubernetes/settings/kustomization.yaml`, `kubernetes/settings/dns-vars.yaml`, `kubernetes/settings/azure-dns-vars.yaml`, `kubernetes/settings/operator-oidc-vars.yaml`, `kubernetes/settings/repo-vars.yaml`.
+Writes each named starter file, by its path in the project, as `autark8s init` does: `mise.toml`, `ansible/requirements.yml`, `AGENTS.md`, `.gitignore`, `.editorconfig`, `.prettierrc.yaml`, `.prettierignore`, `.gitleaks.toml`, `talos/oidc.yaml`, `kubernetes/settings/kustomization.yaml`, `kubernetes/settings/dns-vars.yaml`, `kubernetes/settings/azure-dns-vars.yaml`, `kubernetes/settings/operator-oidc-vars.yaml`.
 
 A file already there is replaced only once you answer yes, or with `--apply`; what it held is lost, so commit it first. Without a terminal to ask on and without `--apply`, it is kept.
 
@@ -933,6 +982,109 @@ autark8s init [directory] [flags]
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 
+## autark8s repo
+
+Say where the project's repository is, and which SSH host keys its Git host has
+
+**Options**
+
+```text
+  -h, --help   help for repo
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s repo host-keys](#autark8s-repo-host-keys)	 - Compare the Git host's SSH host keys with the project's, and renew them
+* [autark8s repo set](#autark8s-repo-set)	 - Set the repository the clusters sync from
+
+## autark8s repo host-keys
+
+Compare the Git host's SSH host keys with the project's, and renew them
+
+**Synopsis**
+
+Fetches the SSH host keys of the host in `repo.url` again, as `autark8s repo set` does, and shows which differ from `repo.known_hosts` in `autark8s.yaml`. Only the lines of this host change; those for other hosts, patterns and lines with a marker stay.
+
+A repository on github.com with no key of it in `repo.known_hosts` is compared with the keys this release ships, which the bootstrap then uses.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A key that changed without its host's admin saying so can be someone else answering: ask before you take it. A cluster that runs already gets the new keys from `autark8s cluster bootstrap <cluster> --only flux`.
+
+```text
+autark8s repo host-keys [flags]
+```
+
+**Examples**
+
+```text
+  autark8s repo host-keys
+  autark8s repo host-keys --check
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+      --check   only compare the keys, and exit 1 when they differ
+  -h, --help    help for host-keys
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
+
+## autark8s repo set
+
+Set the repository the clusters sync from
+
+**Synopsis**
+
+Sets `repo.url` in `autark8s.yaml` to the URL every cluster's Flux reads this repository at, and renders `kubernetes/settings/repo-vars.yaml` from it. Without a URL it takes the one of the git remote `origin`, or of the remote the branch follows when there is no `origin`. Flux reads a repository with the cluster's SSH deploy key, so a remote such as `git@host:org/project`, or a github.com one over HTTPS, becomes its `ssh://` URL. Any other remote over HTTPS is not taken: give the repository's `ssh://` URL.
+
+For an `ssh://` URL it also fetches the SSH host keys of the Git host, prints their fingerprints and puts them in `repo.known_hosts`: GitHub's from its API over HTTPS, any other host's with `ssh-keyscan`, which takes the first answer it gets. Compare those with what the host's admin publishes before you agree. Only the lines of this host change.
+
+In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. A cluster that runs already needs its bootstrap again for new host keys: `autark8s cluster bootstrap <cluster> --only flux`.
+
+```text
+autark8s repo set [url] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s repo set
+  autark8s repo set ssh://git@github.com/example-org/example-project
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for set
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
+
 ## autark8s sops
 
 Manage the project's SOPS configuration
@@ -952,17 +1104,17 @@ Manage the project's SOPS configuration
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s sops render](#autark8s-sops-render)	 - Write .sops.yaml from autark8s.yaml
+* [autark8s sops render](#autark8s-sops-render)	 - Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
 
 ## autark8s sops render
 
-Write .sops.yaml from autark8s.yaml
+Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
 
 **Synopsis**
 
-Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. When a rule's recipients change, it re-encrypts every secret to them, with the age key of the admin who runs it; it names each file it could not re-encrypt.
+Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. Then it re-encrypts each secret git lists whose recipients are not its rule's, with the age key of the admin who runs it. A secret that loses a recipient gets a new data key. It names each file it could not re-encrypt, and run again it does only what is left.
 
-With `--check` it writes nothing and fails when the file is not what it would write.
+With `--check` it writes nothing, needs no age key, and fails naming what it would change.
 
 ```text
 autark8s sops render [flags]
@@ -978,7 +1130,7 @@ autark8s sops render [flags]
 **Options**
 
 ```text
-      --check   write nothing; fail when .sops.yaml is not current
+      --check   write nothing; fail when .sops.yaml or a secret's recipients are not current
   -h, --help    help for render
 ```
 
@@ -1054,7 +1206,7 @@ A release whose notes say it must be deployed on its own ends the update: `updat
 
 A v0.0 project's CLI has no `update`: its first update is started by hand with v0.1's or a newer CLI, as https://autark8s.org/docs/latest/runbooks/update-a-project/ says.
 
-A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. Another `update` is refused while one is stopped.
+A step of a release can stop the update, for a file it could not merge or something for you to do: the release is left uncommitted in the working tree, the releases before it committed on the branch, and `update` exits with status 1, printing each file to fix and why, and the two commands that follow. Fix the files, then `autark8s update --continue` refuses while a file the stop named still has conflict markers or, for a YAML file, does not parse; otherwise it commits the release, with every other change to a tracked file, and goes on. `autark8s update --abort` refuses while a tracked file no step changed differs from HEAD; otherwise it checks out where the update started, discards the release's changes, removes the files its steps created, and deletes the branch. Both run in the CLI of the release the update moves to, and print their commands naming the CLI you started it with. A step or a commit that fails leaves the update to `--continue` and `--abort` too, and `update` prints both: `--continue` runs the release's steps again, or only commits a release that had stopped. Another `update` is refused while one is stopped or has failed.
 
 At the end it asks to run `mise install` and `mise run ansible-deps`, and prints each release's notes: what to run on clusters and hosts is there.
 

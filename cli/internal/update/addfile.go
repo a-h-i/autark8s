@@ -29,8 +29,5 @@ func (a AddFile) Apply(env Env) ([]string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(a.Content), 0o644); err != nil {
-		return nil, err
-	}
-	return []string{a.Path}, nil
+	return []string{a.Path}, os.WriteFile(path, []byte(a.Content), 0o644)
 }

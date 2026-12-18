@@ -71,4 +71,7 @@ spec:
       - kind: ConfigMap
         name: repo-vars
       - kind: ConfigMap
+        name: image-automation-vars
+        optional: true
+      - kind: ConfigMap
         name: operator-oidc-vars

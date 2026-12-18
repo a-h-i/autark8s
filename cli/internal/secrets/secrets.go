@@ -9,6 +9,7 @@ package secrets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,44 +68,15 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 	return out, nil
 }
 
-// Failure is a file that could not be re-encrypted, and why.
-type Failure struct {
-	Path string
-	Err  error
-}
-
-// ReEncrypt re-encrypts every secrets file git lists in the project at root, tracked or not yet added, to the
-// recipients .sops.yaml names. With newDataKey, each file also gets a new data key, so a recipient taken off can't
-// read it with the key it had. It returns the files it re-encrypted and those it could not, relative to root and in
-// order.
-func ReEncrypt(root string, newDataKey bool) ([]string, []Failure, error) {
-	files, err := secretFiles(root)
-	if err != nil {
-		return nil, nil, err
-	}
-	env := tool.For(root)
-	config := filepath.Join(root, sopsConfig)
-	var done []string
-	var failed []Failure
-	for _, rel := range files {
-		_, err := env.Output(context.Background(), nil, "sops", "--config", config, "updatekeys", "-y", rel)
-		if err == nil && newDataKey {
-			_, err = env.Output(context.Background(), nil, "sops", "--config", config, "rotate", "-i", rel)
-		}
-		if err != nil {
-			failed = append(failed, Failure{rel, err})
-			continue
-		}
-		done = append(done, rel)
-	}
-	return done, failed, nil
-}
-
 // secretFiles lists the *.sops.yaml files git knows in the project at root, tracked or untracked but not ignored,
 // relative to root and sorted.
 func secretFiles(root string) ([]string, error) {
 	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
 		"--", "*.sops.yaml", "*.sops.yml").Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = errors.New(strings.TrimSpace(string(exit.Stderr)))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list the secrets files with git in %s: %w", root, err)
 	}

@@ -7,7 +7,6 @@
 package update
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -39,22 +38,21 @@ type Options struct {
 	Verify    Verifier
 	Snapshots Snapshots
 	Run       Runner
-	In        io.Reader
-	// Terminal says In is a terminal, which may be asked whether to install.
-	Terminal bool
-	Out      io.Writer
+	// Confirm asks the person the question; an update without Apply needs it.
+	Confirm func(question string) (bool, error)
+	Out     io.Writer
 }
 
 // TargetRunEnv is the environment variable that marks a run started as the target's CLI; its value is the
 // release of the CLI that started it, or "dev".
 const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 
-// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify.
-func Defaults(root string, build buildinfo.Build, in io.Reader, out io.Writer) Options {
+// Defaults returns the Options for build to update the project at root with GitHub, the OCI registry and mise, and StartedBy from TargetRunEnv; the caller sets Verify and Confirm.
+func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 	return Options{
 		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
 		Releases: GitHub{}, Digests: Registry{},
-		Snapshots: Registered(), Run: Exec, In: in, Out: out,
+		Snapshots: Registered(), Run: Exec, Out: out,
 	}
 }
 
@@ -122,6 +120,9 @@ func Run(o Options) error {
 	st := &state{Start: start, Detached: detached, Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps,
 		Digests: digests.Platform, ModuleDigests: digests.Modules, Mirrors: mirrorRefs(mirrors)}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
+	if err := st.save(o.Root); err != nil {
+		return err
+	}
 	return o.proceed(st)
 }
 
@@ -150,11 +151,11 @@ func preflight(pins *pinSet, changes []string) (version, error) {
 }
 
 // targetArgs is the command line that has the target's CLI do what this run was asked: the command's flags, and
-// --apply for every command that installs, which is all but --abort.
+// --yes, which every release accepts, for every command that installs, which is all but --abort.
 func (o Options) targetArgs(flags ...string) []string {
 	args := append([]string{"update"}, flags...)
 	if o.Apply && flags[0] != "--abort" {
-		args = append(args, "--apply")
+		args = append(args, "--yes")
 	}
 	return args
 }
@@ -172,23 +173,20 @@ func (o Options) proceed(st *state) error {
 		}
 		changed, stopped, err := o.apply(st, v)
 		changed = unionOf(st.Pending.Changed, changed)
-		if err != nil {
-			st.Pending.Changed = changed
-			if serr := st.saveIfStored(o.Root); serr != nil {
-				return errors.Join(fmt.Errorf("%s: %w", v, err), serr)
-			}
-			return fmt.Errorf("%s: %w", v, err)
-		}
-		if len(stopped) > 0 {
+		if err == nil && len(stopped) > 0 {
 			st.Todo = st.Todo[1:]
 			return o.stop(st, v, changed, stopped)
 		}
-		if err := commit(o.Root, commitMessage(v), changed); err != nil {
-			return fmt.Errorf("%s: %w", v, err)
+		if err == nil {
+			err = commit(o.Root, commitMessage(v), changed)
+		}
+		if err != nil {
+			st.Pending.Changed = changed
+			return o.failed(st, v, err)
 		}
 		st.Todo = st.Todo[1:]
 		end := o.committed(st, v)
-		if err := st.saveIfStored(o.Root); err != nil {
+		if err := st.save(o.Root); err != nil {
 			return err
 		}
 		if end {
@@ -196,6 +194,17 @@ func (o Options) proceed(st *state) error {
 		}
 	}
 	return o.finish(st)
+}
+
+// failed saves the state of an update that failed at version v, prints the commands that follow and returns why.
+func (o Options) failed(st *state, v string, cause error) error {
+	err := fmt.Errorf("%s: %w", v, cause)
+	if serr := st.save(o.Root); serr != nil {
+		return errors.Join(err, serr)
+	}
+	fmt.Fprintf(o.Out, "failed at %s on branch %s; go on or give up:\n", v, st.Branch)
+	o.printCommands(st)
+	return err
 }
 
 // committed records a version as taken and says whether it ends the update.
@@ -416,12 +425,11 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 func (o Options) install() error {
 	commands := [][]string{{"mise", "install"}, {"mise", "run", "ansible-deps"}}
 	if !o.Apply {
-		answer := ""
-		if o.Terminal {
-			fmt.Fprint(o.Out, "install the new versions now, with `mise install` and `mise run ansible-deps`? [y/N] ")
-			answer, _ = bufio.NewReader(o.In).ReadString('\n')
+		yes, err := o.Confirm("install the new versions now, with `mise install` and `mise run ansible-deps`?")
+		if err != nil {
+			return err
 		}
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		if !yes {
 			fmt.Fprintln(o.Out, "\nnot installed; run them yourself:")
 			for _, c := range commands {
 				fmt.Fprintf(o.Out, "  %s\n", strings.Join(c, " "))

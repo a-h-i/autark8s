@@ -41,7 +41,6 @@ autark8s-hetzner-auction-watch
 autark8s-kubernetes-ca
 autark8s-secret-skeleton
 ## Creating a cluster
-autark8s-cluster-bootstrap
 autark8s-prove-public-reply
 ## Checks
 autark8s-check'

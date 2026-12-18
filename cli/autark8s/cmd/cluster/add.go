@@ -64,6 +64,12 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			if err != nil {
 				return err
 			}
+			if _, err := project.IngestURL(root); err != nil {
+				return err
+			}
+			if _, err := project.ReadRepo(root); err != nil {
+				return err
+			}
 			required := []interact.Value{
 				interact.Arg("name", "the cluster's name", &c.Topology.Name),
 				interact.Flag(cmd, "host", "the hosts the cluster may run VMs on, comma-separated; the first gets the control plane node"),
@@ -81,9 +87,6 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 				c.Tofu.State.S3 = &s3
 			}
 			if err := project.CheckNewCluster(root, c.Topology.Name); err != nil {
-				return err
-			}
-			if _, err := project.IngestURL(root); err != nil {
 				return err
 			}
 			if c.Tofu.Modules == "" {

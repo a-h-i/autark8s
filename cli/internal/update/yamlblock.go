@@ -50,23 +50,19 @@ func (SignatureCheck) Apply(env Env) ([]string, error) {
 		f := filepath.Join(env.Root, rel)
 		doc, err := os.ReadFile(f)
 		if err != nil {
-			return nil, err
+			return changed, err
 		}
 		out, err := withSignatureCheck(doc)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", rel, err)
+			return changed, fmt.Errorf("%s: %w", rel, err)
 		}
 		if bytes.Equal(out, doc) {
 			continue
 		}
-		info, err := os.Stat(f)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(f, out, info.Mode().Perm()); err != nil {
-			return nil, err
-		}
 		changed = append(changed, rel)
+		if err := os.WriteFile(f, out, 0o644); err != nil {
+			return changed, err
+		}
 	}
 	sort.Strings(changed)
 	return changed, nil

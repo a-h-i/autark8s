@@ -1,0 +1,12 @@
+# The issuer of a cluster that writes to two DNS providers through the ADI bridge, at the test's ACME server.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../../../kubernetes/configs/letsencrypt-dns01
+components:
+  - ../../../../../kubernetes/configs/letsencrypt-dns01/provider/adi
+patches:
+  - path: clusterissuer-patch.yaml
+    target:
+      kind: ClusterIssuer
+      name: letsencrypt-dns01

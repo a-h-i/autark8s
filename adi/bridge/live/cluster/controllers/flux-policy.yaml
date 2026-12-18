@@ -1,0 +1,15 @@
+# The test's Flux, which the platform's Flux Operator does not run, has no policy of the platform's.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: flux
+  namespace: flux-system
+spec:
+  description: Allow the test's Flux everything it asks for.
+  endpointSelector: {}
+  ingress:
+    - fromEntities:
+        - cluster
+  egress:
+    - toEntities:
+        - all

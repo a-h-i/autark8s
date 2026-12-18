@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: adi-bridge
+  namespace: external-dns
+spec:
+  template:
+    spec:
+      containers:
+        - name: adi-bridge
+          args:
+            - rfc2136
+            - --debug
+          volumeMounts:
+            - name: writer-main
+              mountPath: /etc/adi-bridge/writers/main
+              readOnly: true
+            - name: writer-second
+              mountPath: /etc/adi-bridge/writers/second
+              readOnly: true
+      volumes:
+        - name: writer-main
+          secret:
+            secretName: dns-main
+        - name: writer-second
+          secret:
+            secretName: dns-second

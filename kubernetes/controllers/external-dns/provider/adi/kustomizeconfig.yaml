@@ -1,0 +1,8 @@
+# A generated ConfigMap adi-bridge has a hash in its name. This makes Kustomize rewrite the name in the HelmRelease's
+# values too, in the build that lists this Component: the one where the cluster's generator and the HelmRelease meet.
+nameReference:
+  - kind: ConfigMap
+    version: v1
+    fieldSpecs:
+      - path: spec/values/extraVolumes/configMap/name
+        kind: HelmRelease

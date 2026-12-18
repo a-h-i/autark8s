@@ -50,10 +50,10 @@ func (s RenameHostSetting) Apply(env Env) ([]string, error) {
 			return changed, fmt.Errorf("%s: %w", rel, err)
 		}
 		out := append(append(append([]byte{}, doc[:start]...), s.To...), doc[end:]...)
+		changed = append(changed, rel)
 		if err := os.WriteFile(f, out, 0o644); err != nil {
 			return changed, err
 		}
-		changed = append(changed, rel)
 	}
 	return changed, nil
 }

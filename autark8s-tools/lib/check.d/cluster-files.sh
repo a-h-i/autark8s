@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The files `autark8s cluster sync` renders match the topology (its --check), and the cluster's
-# controllers/kustomization.yaml lists the generated one, for every cluster on Flux.
+# controllers/kustomization.yaml lists the generated one, for every cluster on Flux. Without the second half,
+# rendered files that nothing applies would pass.
 check_cluster_files() {
   local cluster bad=0
   for cluster in $(flux_clusters); do

@@ -1,0 +1,36 @@
+- op: replace
+  path: /spec/acme/server
+  value: https://${PEBBLE_ADDRESS}:14000/dir
+- op: add
+  path: /spec/acme/skipTLSVerify
+  value: true
+- op: add
+  path: /spec/acme/solvers/-
+  value:
+    selector:
+      dnsZones:
+        - adi-main.test
+        - adi-third.test
+    dns01:
+      rfc2136:
+        nameserver: adi-bridge.external-dns.svc.cluster.local:53
+        tsigKeyName: main
+        tsigAlgorithm: HMACSHA512
+        tsigSecretSecretRef:
+          name: adi-bridge-tsig
+          key: main
+- op: add
+  path: /spec/acme/solvers/-
+  value:
+    selector:
+      dnsZones:
+        - adi-second.test
+    dns01:
+      rfc2136:
+        nameserver: adi-bridge.external-dns.svc.cluster.local:53
+        protocol: TCP
+        tsigKeyName: second
+        tsigAlgorithm: HMACSHA256
+        tsigSecretSecretRef:
+          name: adi-bridge-tsig
+          key: second

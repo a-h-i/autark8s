@@ -7,8 +7,6 @@ ARG RELEASE=45
 # A base for each release packaging/distributions.yaml lists; Renovate moves its tag and its digest.
 # Fedora's own registry keeps a digest after the tag moves on; quay.io drops it within a day.
 FROM registry.fedoraproject.org/fedora:45@sha256:b571f8318700a0331728b1fa24514db4dc9239f026ecf6408a89d29fdcf67bfa AS release-45
-# Go at mise.toml's version, not Fedora's; Renovate moves both.
-FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS go
 
 FROM release-${RELEASE}
 ARG RELEASE
@@ -32,6 +30,10 @@ RUN dnf -y upgrade --refresh \
   && dnf clean all
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
-COPY --from=go /usr/local/go /usr/local/go
+# Go from go.dev at mise.lock's pin, not Fedora's.
+RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
+  --mount=type=bind,source=images/install-go,target=/mnt/install-go \
+  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
 # The image's Go alone builds: it fetches no other toolchain.
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

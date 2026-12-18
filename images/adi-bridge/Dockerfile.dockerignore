@@ -1,0 +1,3 @@
+# The image needs only ADI's Go modules.
+*
+!adi

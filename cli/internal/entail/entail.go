@@ -3,17 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools, and
-// TopoLVM with its storage classes when a node has a data disk.
+// TopoLVM with its storage classes when a node has a data disk. It renders the settings every cluster shares from the project file too.
 package entail
 
 import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -58,6 +60,53 @@ type Plan struct {
 	root string
 	// list is the cluster's own kustomization when it doesn't list the generated one, else "".
 	list string
+}
+
+// CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
+func CheckRepoVars(root string) error {
+	raw, err := os.ReadFile(filepath.Join(root, RepoVars))
+	if os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var m struct {
+		Data map[string]any `yaml:"data"`
+	}
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		return fmt.Errorf("%s: %w", RepoVars, err)
+	}
+	delete(m.Data, "REPO_URL")
+	delete(m.Data, "REPO_SYNC_URL")
+	if len(m.Data) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s is written from repo.url in %s, which would lose %s: move an IMAGE_AUTOMATION_ key to kubernetes/settings/image-automation-vars.yaml, and any other to a settings file of yours",
+		RepoVars, project.File, strings.Join(slices.Sorted(maps.Keys(m.Data)), ", "))
+}
+
+// RepoVars is the settings file rendered from the project file's repo block.
+const RepoVars = "kubernetes/settings/repo-vars.yaml"
+
+// ForRepo compares the settings file of the project's repository with the project file. It changes nothing.
+func ForRepo(root string) (Plan, error) {
+	p := Plan{root: root}
+	return p, p.compareRepo()
+}
+
+func (p *Plan) compareRepo() error {
+	if err := CheckRepoVars(p.root); err != nil {
+		return err
+	}
+	repo, err := project.ReadRepo(p.root)
+	if err != nil {
+		return err
+	}
+	content, err := render(project.File, []any{repoVars(repo.URL)})
+	if err != nil {
+		return err
+	}
+	return p.compare(RepoVars, content)
 }
 
 // For compares the cluster's files with what its topology entails. It changes nothing.
@@ -120,6 +169,9 @@ func For(root, cluster string) (Plan, error) {
 		if err := p.compare(f.path, content); err != nil {
 			return p, err
 		}
+	}
+	if err := p.compareRepo(); err != nil {
+		return p, err
 	}
 	if p.list != "" {
 		p.Changes = append(p.Changes, Change{Path: p.list, Action: Update})

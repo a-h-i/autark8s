@@ -135,16 +135,16 @@ func TestCheckAgeKeysNamesTheFirstHolderOfASharedKey(t *testing.T) {
 func TestRemoveAdminKeepsSomeoneWhoCanDecrypt(t *testing.T) {
 	root := keyHolders(t)
 	// A cluster's key does not decrypt what only admins read.
-	if _, _, err := RemoveAdmin(root, "ada"); err == nil {
+	if _, err := RemoveAdmin(root, "ada"); err == nil {
 		t.Error("removed the only admin with an age key while a cluster has one")
 	}
 	if err := setValue(root, []string{"admins", "eve", "age_key"}, testAge("ada")); err != nil {
 		t.Fatal(err)
 	}
-	if hadAge, _, err := RemoveAdmin(root, "ada"); err != nil || !hadAge {
-		t.Errorf("another admin holds the same key: had an age key %v, %v", hadAge, err)
+	if removed, err := RemoveAdmin(root, "ada"); err != nil || !removed.HadAgeKey {
+		t.Errorf("another admin holds the same key: had an age key %v, %v", removed.HadAgeKey, err)
 	}
-	if _, _, err := RemoveAdmin(root, "eve"); err == nil {
+	if _, err := RemoveAdmin(root, "eve"); err == nil {
 		t.Error("removed the last admin with an age key")
 	}
 }

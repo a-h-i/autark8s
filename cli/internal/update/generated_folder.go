@@ -117,6 +117,9 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 		return true, nil
 	})
 	if err != nil {
+		if len(changed) > 0 {
+			changed = append(changed, own)
+		}
 		return changed, err
 	}
 	if unknown {
@@ -157,10 +160,10 @@ func writeFolder(root, cluster string, withTopoLVM bool, storage map[string]stri
 	var written []string
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		rel := path.Join(folder, name)
+		written = append(written, rel)
 		if err := os.WriteFile(filepath.Join(root, rel), []byte(files[name]), 0o644); err != nil {
 			return written, err
 		}
-		written = append(written, rel)
 	}
 	return written, nil
 }

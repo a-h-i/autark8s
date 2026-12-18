@@ -6,23 +6,24 @@ What must exist in a new cluster before Flux can run, why it is installed in the
 
 | Rule                                                                                               | Enforced by                                                                                                   |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| The bootstrap installs exactly what Flux will manage: the same chart version, values and manifests | `autark8s-cluster-bootstrap`, which reads them from the Flux manifests and names no version or URL of its own |
-| The bootstrap leaves alone what Flux already manages, unless it is run with `--force`              | The script: each phase checks for Flux's objects first                                                        |
-| The deploy key and the cluster's age key never enter git in plain text                             | The script applies them from memory; in git they exist only encrypted ([secrets.md](secrets.md))              |
+| The bootstrap installs exactly what Flux will manage: the same chart version, values and manifests | `autark8s cluster bootstrap`, which reads them from the Flux manifests and names no version or URL of its own |
+| The bootstrap leaves alone what Flux already manages, except the policies with `--only security`   | The command: each phase checks for Flux's objects first                                                       |
+| The deploy key and the cluster's age key never enter git in plain text                             | The command applies them from memory; in git they exist only encrypted ([secrets.md](secrets.md))             |
+| Flux trusts only the host keys the project names, or GitHub's for a github.com URL                 | The command, which stops before it reaches the cluster when the repository's host has no key                  |
 
 ## 2. Choices
 
-- **A script installs these three, not OpenTofu and not Talos.**
+- **A command installs these three, not OpenTofu and not Talos.**
   - The versions and values have one home, the Flux manifests. A Helm release in OpenTofu's state would be a second copy to keep in step, and a second owner of what Flux manages.
   - Talos can apply a manifest from the machine config, but removes what it applied once the manifest leaves the config, which is exactly the handover.
 - **Flux is installed through the Flux Operator, not `flux bootstrap`.** The repo uses the operator's ResourceSets, and starting with it avoids a migration later.
-- **No separate first Flux layer for the policies.** The script applies the one folder a new cluster needs, so the three layers stay as they are.
+- **No separate first Flux layer for the policies.** The bootstrap applies the one folder a new cluster needs, so the three layers stay as they are.
 - **Flux reads the repo with a read-only deploy key.** Applying the repo never needs to write to it. The key's public half is kept readable beside the encrypted private half, so anyone can check it against the Git host without a key.
   - A cluster that runs image automation does commit to the repo. It pushes through a second source with a credential of its own, and this key stays read-only ([image automation](../docs/capabilities/image-automation.md)).
 
 ## 3. The order, and why
 
-A cluster that Talos has just started has an API server and nothing else: no pod network, so no pod can run, Flux included. `autark8s-cluster-bootstrap <cluster>` installs three things, each needed by the next.
+A cluster that Talos has just started has an API server and nothing else: no pod network, so no pod can run, Flux included. `autark8s cluster bootstrap <cluster>` installs three things, each needed by the next.
 
 1. **Cilium** (`--only cni`). Nothing schedules without a pod network.
    - Installed with `helm`, with the chart version and values from the Flux manifests in `controllers/cilium/` and `<cluster>/controllers/cilium/`.
@@ -32,7 +33,7 @@ A cluster that Talos has just started has an API server and nothing else: no pod
    - The manifests are rendered as Flux renders them, with `cluster-vars` and the settings of `kubernetes/settings/*-vars.yaml` substituted.
 3. **Flux** (`--only flux`), through the Flux Operator, because the repo uses the operator's ResourceSets.
    - The namespace `flux-system` is created first, with the label `autark8s.org/api-server-access: "true"`: that is the operator's only way to the API server until the FluxInstance installs Flux's own policies.
-   - Two Secrets are applied from `talos/<cluster>/bootstrap.sops.yaml`: `flux-system`, with the deploy key and GitHub's host keys, and `sops-age`, with the cluster's age key.
+   - Two Secrets are applied from `talos/<cluster>/bootstrap.sops.yaml`: `flux-system`, with the deploy key and the Git host's keys (§6), and `sops-age`, with the cluster's age key.
    - The operator's chart and the cluster's FluxInstance both come from `kustomize build kubernetes/cluster`, with the Components the cluster's `<cluster>.autark8s.yaml` lists and `cluster-vars` and the settings substituted as Flux does.
 
 ## 4. The handover to Flux
@@ -48,9 +49,13 @@ Flux then applies everything from git, including what the bootstrap installed.
 ## 5. Running it again, and recovery
 
 - **Every phase can be re-run,** alone or together. A phase whose objects Flux already manages does nothing: a re-run from another checkout would otherwise overwrite what Flux applied, without any conflict to warn of it.
-- **A cluster that has lost DNS or the API server can't repair itself,** since Flux needs both to fetch the fix. `autark8s-cluster-bootstrap <cluster> --only security --force` applies the core policies again. Run it from a checkout of what Flux follows.
+- **A cluster that has lost DNS or the API server can't repair itself,** since Flux needs both to fetch the fix. `autark8s cluster bootstrap <cluster> --only security` applies the core policies again, even those Flux manages. Run it from a checkout of what Flux follows. A run of every phase leaves them to Flux, and says so.
 - **So a change that narrows the core policies must reach a running cluster only after the allows it needs.**
 
-## 6. Samples
+## 6. The Git host
 
-- **The Git host is GitHub:** `REPO_SYNC_URL` in `kubernetes/settings/repo-vars.yaml`, and the host keys in `autark8s-tools/share/known_hosts.github`.
+- **The URL is `repo.url` in `autark8s.yaml`.** `autark8s cluster sync` renders it into `kubernetes/settings/repo-vars.yaml`, which Flux substitutes from. The bootstrap stops when the two differ.
+- **The host's keys are `repo.known_hosts`,** `known_hosts` lines, so a person can read and edit them. `autark8s repo set` and `autark8s repo host-keys` fetch them: GitHub's from its API over HTTPS, and another host's with `ssh-keyscan`, whose answer nothing vouches for. So the command shows the fingerprints and asks.
+- **A github.com URL needs no keys.** The CLI carries GitHub's, so a new project on GitHub has nothing to set beside its URL.
+- **Any other host without a key stops the bootstrap before it changes the cluster.** Flux would otherwise be installed and never sync.
+- **The bootstrap owns two keys of the Secret `flux-system`,** `identity` and `known_hosts`, through server-side apply. Other keys in it stay.

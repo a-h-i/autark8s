@@ -11,7 +11,7 @@ func addSSH(root, name, key string) (bool, error) {
 }
 
 // addAge gives the admin an age key alone.
-func addAge(root, name, recipient string) (bool, SOPSChange, error) {
+func addAge(root, name, recipient string) (bool, SecretsSync, error) {
 	added, err := AddAdmin(root, name, AdminKeys{Age: recipient})
-	return added.AgeChanged, added.SOPS, err
+	return added.AgeChanged, added.Secrets, err
 }

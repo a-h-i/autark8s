@@ -17,6 +17,6 @@ func Command(build buildinfo.Build, verify func(root string) update.Verifier) *c
 		Use:   "cluster",
 		Short: "Add a cluster, reach it, and bring it in line with the project",
 	}
-	cmd.AddCommand(addCommand(build, verify), talosconfigCommand(), kubeconfigCommand(), tofuCommand(), syncCommand())
+	cmd.AddCommand(addCommand(build, verify), talosconfigCommand(), kubeconfigCommand(), tofuCommand(), syncCommand(), bootstrapCommand())
 	return cmd
 }

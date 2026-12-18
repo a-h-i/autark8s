@@ -122,11 +122,11 @@ func TestReEncryptMovesEveryFileItCanDecryptToTheNewRecipientsAndNamesTheRest(t 
 	write(t, filepath.Join(root, ".gitignore"), "ignored/\n")
 	write(t, filepath.Join(root, "ignored", "x.sops.yaml"), "not: a secrets file\n")
 
-	done, failed, err := ReEncrypt(root, false)
+	done, failed, err := ReEncrypt(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(done, []string{"secrets/mine.sops.yaml"}) || len(failed) != 1 || failed[0].Path != "secrets/lost.sops.yaml" {
+	if !slices.Equal(done, []string{"secrets/mine.sops.yaml"}) || len(failed) != 1 || failed[0].Path != "secrets/lost.sops.yaml" || !failed[0].Retry {
 		t.Fatalf("done %v, failed %v", done, failed)
 	}
 	want := []string{recipient, other}
@@ -167,7 +167,7 @@ func value(t *testing.T, path, key string) string {
 	return enc
 }
 
-func TestReEncryptWithANewDataKeyLeavesARemovedRecipientUnableToDecrypt(t *testing.T) {
+func TestReEncryptLeavesARemovedRecipientUnableToDecrypt(t *testing.T) {
 	identity, recipient := newKey(t)
 	gone, removed := newKey(t)
 	root := project(t, identity, recipient, removed)
@@ -184,7 +184,7 @@ func TestReEncryptWithANewDataKeyLeavesARemovedRecipientUnableToDecrypt(t *testi
 	}
 	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age: "+recipient+"\n")
 
-	done, failed, err := ReEncrypt(root, true)
+	done, failed, err := ReEncrypt(root)
 	if err != nil || len(failed) > 0 || !slices.Equal(done, []string{rel}) {
 		t.Fatalf("done %v, failed %v, %v", done, failed, err)
 	}
@@ -199,6 +199,70 @@ func TestReEncryptWithANewDataKeyLeavesARemovedRecipientUnableToDecrypt(t *testi
 	}
 	if !decrypts(t, identity, path) {
 		t.Error("the remaining recipient can't decrypt the file")
+	}
+}
+
+// encryptAt writes an encrypted file at rel in the project at root, by the rule that matches it.
+func encryptAt(t *testing.T, root, rel string) string {
+	t.Helper()
+	out, err := Encrypt(root, rel, []byte("key: "+sentinel+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, rel)
+	write(t, path, string(out))
+	return path
+}
+
+func TestReEncryptSwapsARecipientForAnotherAndThenHasNothingLeftToDo(t *testing.T) {
+	identity, recipient := newKey(t)
+	gone, removed := newKey(t)
+	joined, added := newKey(t)
+	root := project(t, identity, recipient, removed)
+	path := encryptAt(t, root, "secrets/a.sops.yaml")
+	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age:\n      - "+recipient+"\n      - "+added+"\n")
+	if done, failed, err := ReEncrypt(root); err != nil || len(failed) > 0 || len(done) != 1 {
+		t.Fatalf("done %v, failed %v, %v", done, failed, err)
+	}
+	if decrypts(t, gone, path) || !decrypts(t, joined, path) || !decrypts(t, identity, path) {
+		t.Error("want the new recipient and the one who stays to decrypt the file, and the removed one not to")
+	}
+	before, _ := os.ReadFile(path)
+	if done, failed, err := ReEncrypt(root); err != nil || len(done)+len(failed) > 0 {
+		t.Errorf("a second run: done %v, failed %v, %v", done, failed, err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Error("a second run changed the file")
+	}
+}
+
+func TestDriftsNamesWhatIsWrongWithEachFileWithoutAKey(t *testing.T) {
+	_, recipient := newKey(t)
+	_, removed := newKey(t)
+	_, added := newKey(t)
+	root := project(t, "", recipient, removed)
+	encryptAt(t, root, "secrets/old.sops.yaml")
+	write(t, filepath.Join(root, "secrets", "plain.sops.yaml"), "key: x\n")
+	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age: "+recipient+","+added+"\n")
+	encryptAt(t, root, "secrets/new.sops.yaml")
+	raw, err := os.ReadFile(filepath.Join(root, "secrets", "new.sops.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "elsewhere", "x.sops.yaml"), string(raw))
+
+	drifts, err := Drifts(root)
+	if err != nil || len(drifts) != 3 {
+		t.Fatalf("drifts %+v, %v", drifts, err)
+	}
+	if d := drifts[0]; d.Path != "elsewhere/x.sops.yaml" || d.Err == nil || !strings.Contains(d.Err.Error(), "no rule") {
+		t.Errorf("a path no rule matches: %+v", d)
+	}
+	if d := drifts[1]; d.Path != "secrets/old.sops.yaml" || !slices.Equal(d.Extra, []string{removed}) || !slices.Equal(d.Missing, []string{added}) {
+		t.Errorf("a file with other recipients: %+v", d)
+	}
+	if d := drifts[2]; d.Path != "secrets/plain.sops.yaml" || d.Err == nil || !strings.Contains(d.Err.Error(), "not encrypted") {
+		t.Errorf("a plain file: %+v", d)
 	}
 }
 

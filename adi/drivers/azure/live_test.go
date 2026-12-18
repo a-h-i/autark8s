@@ -117,6 +117,7 @@ func live(t *testing.T, transport policy.Transporter, account *adiv1.Provider) {
 	}
 
 	t.Run("errors", func(t *testing.T) { compareErrors(t, p, zone, principal) })
+	t.Run("the names of ownership records", func(t *testing.T) { ownershipNames(t, conn, account, zone) })
 	t.Run("conformance", func(t *testing.T) {
 		conformance.Run(t, conformance.Setup{
 			Driver: conn, Provider: account, Zone: zone, NewZone: "new." + zone, Principal: principal,

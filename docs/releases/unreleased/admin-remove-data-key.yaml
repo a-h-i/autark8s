@@ -1,0 +1,11 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, it told you to run `sops updatekeys`, which takes the admin's key off a file but keeps the file's data key. An admin removed that way, who kept that data key, can still read what is written to the file later. If you ever removed an admin or replaced an age key, give every file a new data key once, from the project's root with your age key, and commit the result:
+
+  ```sh
+  git ls-files -z -- '*.sops.yaml' '*.sops.yml' ':!.sops.yaml' | xargs -0 -n1 sops rotate -i
+  ```
+custom:
+  Title: |-
+    `autark8s admin remove` gives every secret a new data key, so a removed admin can't read what is written later.

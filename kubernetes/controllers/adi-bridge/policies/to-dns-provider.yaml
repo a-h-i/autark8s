@@ -1,0 +1,15 @@
+# The sidecar in external-dns's pod has that pod's egress (controllers/external-dns/ciliumnetworkpolicy.yaml).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: adi-bridge-to-dns-provider
+  namespace: external-dns
+spec:
+  description: Allow the bridge's DNS drivers to reach world, for the DNS providers' APIs and servers.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: adi-bridge
+      app.kubernetes.io/instance: adi-bridge
+  egress:
+    - toEntities:
+        - world
