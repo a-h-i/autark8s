@@ -51,7 +51,8 @@ A finding an open issue or pull request already covers is dropped, or added as a
 Give each seated expert the range's diff and the pages in scope. If you can run reviewers in parallel, give each expert their own; otherwise review as each in turn. Each expert stays inside their lens.
 
 - **Truth pass:** for each change, find the pages that describe what it changed. Search for the names it touched: commands, flags, settings, file paths, labels, component names, error messages. A page is in scope when it names one.
-- **Quality pass:** the pages the range changed, and the pages the truth pass found.
+- **Feature pass:** for each `feat` commit and each breaking change, find the page an adopter would look in, as the table in [AGENTS.md](../../../AGENTS.md#where-to-look) says: the runbook in `docs/runbooks/`, the page in `docs/capabilities/`, or `examples/reference/`. When no page covers it, the finding is `missing`: write the section, citing the code. When where it belongs needs a decision, it is an issue.
+- **Quality pass:** the pages the range changed, and the pages the truth and feature passes found.
 
 Each finding has:
 
@@ -82,7 +83,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 - Run the checks that cover documents before pushing: `autark8s-check --root . --checks scripts/check.d --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
 - The pull request follows [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests):
   - Title `docs: <the main thing the pages now say>`.
-  - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`.
+  - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`; `Follows up #<n>` for the pull requests whose changes the pages now describe.
   - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
   - `## The board`: who sat, and each fix with its expert.
   - `## Checks and runs`.
