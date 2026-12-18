@@ -15,7 +15,7 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Follow [AGENTS.md](../../../AGENTS.md)** (precedent first, checks, safety rules) and [the layout](../../../docs/contributing/layout.md).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** at most three pull requests and five new issues. With five open pull requests labelled `agent/code-board`, open none.
+- **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 1. Settle the range
 
@@ -27,7 +27,7 @@ gh issue list --label agent/code-board --search '"Code board: run log" in:title'
 git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
 ```
 
-Leave out commits from this board's own pull requests, and commits that only change documents. Nothing left: comment on the log (step 8) and stop.
+Leave out commits from this board's own pull requests, and commits that only change documents. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
 
 ## 2. Seat the board
 
@@ -88,7 +88,7 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 
 ## 7. File the rest as issues
 
-One issue per problem, at most five, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
+One issue per problem, up to the limit, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
 
 ## 8. Log the run
 
@@ -101,6 +101,7 @@ Board: <experts seated>
 Pull requests: #<n>, #<n> | none
 Issues: #<n>, #<n> | none
 Left alone (open pull requests): <files> | none
+Carried over: <expert · file:line · kind · one line>, ... | none
 ```
 
 ## 9. Report
