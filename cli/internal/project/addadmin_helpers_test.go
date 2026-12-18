@@ -9,7 +9,13 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"gopkg.in/yaml.v3"
 )
+
+// setValue sets the value at the path of mappings in the project file, making the mappings it lacks.
+func setValue(root string, path []string, value string) error {
+	return editProject(root, func(file *yaml.Node) error { return setIn(file, path, value) })
+}
 
 // addSSH gives the admin an SSH key alone and says whether the project file changed.
 func addSSH(t *testing.T, root, name, key string) (bool, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/bootstrap"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -60,7 +61,7 @@ func bootstrapCommand() *cobra.Command {
 
 func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases []bootstrap.Phase) error {
 	ctx, out, errOut := cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr()
-	work, remove, err := access.Private(ctx, env, cluster)
+	work, remove, err := runtimedir.Private(ctx, env, cluster)
 	if err != nil {
 		return err
 	}

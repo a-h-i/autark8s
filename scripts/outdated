@@ -35,7 +35,7 @@ set -euo pipefail
 # shellcheck source=../autark8s-tools/lib/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
 
-RENOVATE_VERSION=45.34.2
+RENOVATE_VERSION=45.35.3
 
 usage="usage: scripts/outdated [--pins | --open-prs [<name>...] | --scheduled]"
 open_prs=0

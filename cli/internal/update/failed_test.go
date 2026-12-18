@@ -235,3 +235,38 @@ func TestAnUpdateRefusedAfterAKilledRunNamesTheReleaseItWasTaking(t *testing.T) 
 		t.Errorf("error %v, output:\n%s", err, res.out)
 	}
 }
+
+func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.35", 1)})
+	failed := false
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml"), stepFailsOnce{&failed}}}}, Apply: true}
+	res, err := runUpdate(t, root, o)
+	if err == nil || !strings.Contains(err.Error(), "network down") {
+		t.Fatalf("error %v, want the step's", err)
+	}
+	if !strings.Contains(res.out, "  values.yaml: conflict\n") {
+		t.Errorf("the output does not name the conflict:\n%s", res.out)
+	}
+	conflicted := read(t, root, "values.yaml")
+
+	res, err = runWith(t, root, o, update.Continue)
+	if err == nil || !strings.Contains(err.Error(), "values.yaml: still has conflict markers") {
+		t.Fatalf("continue before the fix: error %v, want a refusal\n%s", err, res.out)
+	}
+	if got := read(t, root, "values.yaml"); got != conflicted {
+		t.Errorf("a refused --continue changed values.yaml:\n%s", got)
+	}
+
+	write(t, root, "values.yaml", valuesTheirs)
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("continue after the fix: %v\n%s", err, res.out)
+	}
+	if got := subjects(t, root, start); got != "chore(deps): update autark8s to v0.0.3\nthe adopter's files" {
+		t.Errorf("commits:\n%s", got)
+	}
+	if got := read(t, root, "values.yaml"); got != valuesTheirs {
+		t.Errorf("values.yaml after the update:\n%s", got)
+	}
+}

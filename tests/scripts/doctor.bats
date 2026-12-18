@@ -74,18 +74,13 @@ setup() {
   [[ "$output" == *$'\n'"  OK    bash on PATH is 5 or later (brew install bash)"* ]]
 }
 
-# On macOS, decrypted files go on a RAM disk.
-@test "doctor admin on macOS checks that XDG_RUNTIME_DIR is on a RAM disk" {
+@test "doctor admin on macOS checks no runtime folder: the CLI makes its RAM disk" {
   macos_stubs
-  export STUB_RAM_MOUNT=$BATS_TEST_TMPDIR/ram
-  mkdir -p "$STUB_RAM_MOUNT"
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-doctor" admin
-  [[ "$output" == *$'\n'"  FAIL  XDG_RUNTIME_DIR is on a RAM disk (autark8s-ramdisk)"* ]]
-  "$BATS_TEST_TMPDIR/bin/diskutil" image attach --noMount ram://131072 >/dev/null
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-doctor" admin
-  [[ "$output" == *$'\n'"  OK    XDG_RUNTIME_DIR is on a RAM disk (autark8s-ramdisk)"* ]]
-  if [[ "$output" == *"tmpfs"* ]]; then
-    echo "checked tmpfs on macOS"; return 1
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-doctor" admin
+  [[ "$output" == *"admin: decrypt secrets"* ]]
+  [[ "$output" == *"xorriso works"* ]]
+  if [[ "$output" == *"XDG_RUNTIME_DIR"* ]]; then
+    echo "checked XDG_RUNTIME_DIR on macOS"; return 1
   fi
 }
 

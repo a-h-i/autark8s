@@ -1290,3 +1290,26 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 		}
 	}
 }
+
+func TestTheUpdateToV020NamesTheSecretCommandsInTheFilesAV010ProjectHolds(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	toV010 := strings.NewReplacer("`autark8s secret sync`", "`autark8s sops render`", "`autark8s secret new`", "`autark8s-secret-skeleton`")
+	starters := map[string]string{}
+	for _, file := range []string{"autark8s.yaml", ".sops.yaml", "AGENTS.md"} {
+		starters[file] = read(t, root, file)
+		if old := toV010.Replace(starters[file]); old == starters[file] {
+			t.Fatalf("the starter %s names no secret command", file)
+		} else {
+			write(t, root, file, old)
+		}
+	}
+	git(t, root, "commit", "-q", "-am", "a v0.1.0 project")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range starters {
+		if got := read(t, root, file); got != want {
+			t.Errorf("%s is not the starter's:\n%s", file, got)
+		}
+	}
+}

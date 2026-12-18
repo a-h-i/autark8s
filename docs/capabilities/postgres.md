@@ -180,7 +180,7 @@ spec:
 Write the store's credentials:
 
 ```sh
-autark8s-secret-skeleton --secret my-app/db-postgres-backup kubernetes/<cluster>/apps/my-app/db-postgres-backup.sops.yaml access-key-id secret-access-key region
+autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/apps/my-app/db-postgres-backup.sops.yaml access-key-id secret-access-key region
 ```
 
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.

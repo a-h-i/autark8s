@@ -55,7 +55,7 @@ In `kubernetes/settings/dns-vars.yaml`, once for every cluster:
 Bare metal has no cloud identity for a pod to assume, so each controller signs in with a credential of its own, in a Secret encrypted to the admins and the cluster's key. `autark8s cluster component add` prints each file and its keys. Make the file with empty values, then fill them in:
 
 ```sh
-autark8s-secret-skeleton --secret <namespace>/<name> <file> <key>...
+autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...
 ```
 
 It prints the `sops edit` command. No value passes through your shell history or a plain file.

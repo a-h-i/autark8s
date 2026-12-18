@@ -1,5 +1,5 @@
 # AlmaLinux's tools for building and inspecting what autark8s ships for AlmaLinux:
-# the SELinux policy's tools, selinux-policy-devel and the RPM build tools.
+# the SELinux policy's tools, selinux-policy-devel, the RPM build tools and Go.
 # Built and run by images/alma-build-tools/run.
 
 # The release built when none is named.
@@ -31,3 +31,10 @@ RUN dnf -y install epel-release \
   && dnf clean all
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
+# Go from go.dev at mise.lock's pin, not AlmaLinux's.
+RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
+  --mount=type=bind,source=images/install-go,target=/mnt/install-go \
+  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
+# The image's Go alone builds: it fetches no other toolchain.
+ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

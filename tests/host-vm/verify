@@ -8,8 +8,8 @@
 # Checks what the host playbook must leave on the host VM test's machine, as
 # tests/host-vm/fixture describes it: the volume groups and what they sit on,
 # the libvirt pools, the bridges, the firewall, the services, SSH's settings,
-# SELinux, the host's package and the collectors' policy packages, and the API proxy, against
-# stand-ins that use the certificate.
+# SELinux, the host's package and the collectors' policy packages, the trusted roots, and the API proxy,
+# against stand-ins that use the certificate; the fixture names that certificate as the project's root.
 # Prints one line for each expectation that fails, and exits 1 if any did.
 # tests/host-vm/run sends it to the VM and runs it there.
 # shellcheck disable=SC2329 # `is` and the EXIT trap call these by name
@@ -171,6 +171,11 @@ standin vm-b-cp-2 10.33.62.11
 standin vm-2 "$peer"
 
 is "SELinux" "Enforcing" getenforce
+roots=/etc/pki/ca-trust/source/anchors/autark8s-trust-roots.pem
+is "the trusted roots file: the stand-ins' certificate" "$(sed -n '/^-----BEGIN CERTIFICATE/,/^-----END CERTIFICATE/p' "$work/standin.pem")" cat "$roots"
+is "the trusted roots file's label" "system_u:object_r:cert_t:s0" stat -c %C "$roots"
+eventually "a stand-in, over HTTPS with its certificate checked against the trust store" "vm-a-cp-1" \
+  curl -s --max-time 5 --resolve standin.host-vm.test:6443:10.33.61.10 https://standin.host-vm.test:6443/
 for package in autark8s-host autark8s-selinux autark8s-selinux-libvirt-exporter autark8s-selinux-smartctl-exporter \
   autark8s-libvirt-exporter autark8s-smartctl-exporter; do
   ok "$package, installed and signed" bash -c "rpm -q --qf '%{RSAHEADER:pgpsig} %{DSAHEADER:pgpsig}' $package | grep -q 'Key ID'"

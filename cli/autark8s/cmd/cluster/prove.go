@@ -10,6 +10,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 )
 
 func proveCommand() *cobra.Command {
@@ -38,7 +39,7 @@ func provePublicReplyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			dir, remove, err := access.Private(cmd.Context(), env, cluster)
+			dir, remove, err := runtimedir.Private(cmd.Context(), env, cluster)
 			if err != nil {
 				return err
 			}

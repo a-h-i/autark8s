@@ -69,6 +69,7 @@ exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
 	p.write(t, "topology/hosts/h6.yaml", string(host))
 	p.write(t, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\nresources:\n  - ours\n")
 	p.write(t, "talos/ci/secrets.sops.yaml", "{}\n")
+	p.write(t, "talos/ci/kubernetes-ca.crt", "x")
 	p.write(t, "tofu/clusters/ci/state.sops.yaml", "{}\n")
 	p.setNode(t, node)
 	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
@@ -80,6 +81,15 @@ exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
 func (p syncProject) write(t *testing.T, rel, text string) {
 	t.Helper()
 	writeFile(t, filepath.Join(p.root, rel), text)
+}
+
+func (p syncProject) read(t *testing.T, rel string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(p.root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func (p syncProject) answer(t *testing.T, name, text string) {
@@ -156,6 +166,25 @@ func TestSyncOfAnUnchangedClusterShowsAnEmptyPlanAndAsksNothing(t *testing.T) {
 			t.Errorf("%s: ran %v", name, got)
 		}
 	}
+}
+
+func TestSyncWritesTheCACertificateOfARotatedCAOnTheYesAndCheckLeavesIt(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "talos/ci/kubernetes-ca.crt", "the CA before the rotation")
+	for _, args := range [][]string{{"--check"}, {"--files-only"}, nil} {
+		out, err := p.sync(t, noTerminal(), args...)
+		if ca := p.read(t, "talos/ci/kubernetes-ca.crt"); ca != "the CA before the rotation" {
+			t.Errorf("%v wrote the CA: %v, %s", args, err, out)
+		}
+		if args == nil {
+			contains(t, out, "would change talos/ci/kubernetes-ca.crt", dryRunMessage)
+		}
+	}
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil || p.read(t, "talos/ci/kubernetes-ca.crt") != "x" {
+		t.Errorf("%v, %s", err, out)
+	}
+	contains(t, out, "changed talos/ci/kubernetes-ca.crt")
 }
 
 func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {
@@ -454,5 +483,26 @@ func TestAClusterCommandWithoutATerminalNamesTheMissingCluster(t *testing.T) {
 		if _, err := runIn(t, noTerminal(), "cluster", verb); err == nil || err.Error() != "missing <cluster>" {
 			t.Errorf("%s: %v", verb, err)
 		}
+	}
+}
+
+func TestSyncThatCannotReadTheCAFailsBeforeAnyPlanAndNamesTheBundle(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	stubTool(t, "sops", "#!/bin/sh\necho no key could decrypt the data >&2\nexit 1\n")
+	out, err := p.sync(t, noTerminal())
+	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.calls(t)) != 0 {
+		t.Errorf("no key: %v, %s, ran %v", err, out, p.calls(t))
+	}
+	p.setNode(t, oneDisk)
+	out, err = p.sync(t, noTerminal())
+	if err == nil {
+		t.Error("the run without a key passed")
+	}
+	contains(t, out, "would create "+syncedFolder+"storage-classes.yaml", filesOnlyHint)
+	p.setNode(t, noDisk)
+	os.Remove(filepath.Join(p.root, "talos", "ci", "secrets.sops.yaml"))
+	out, err = p.sync(t, noTerminal())
+	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.allCalls(t)) != 0 {
+		t.Errorf("no bundle: %v, %s, ran %v", err, out, p.allCalls(t))
 	}
 }

@@ -5,7 +5,7 @@ description: Use when asked to run the code board, review autark8s's recently me
 
 # The code board
 
-A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. The experts and their lenses are in [the roster](../../review-boards/roster.md).
+A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
 
 ## Rules
 
@@ -13,7 +13,7 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 - **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
 - **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
 - **Leave alone code an open pull request touches:** someone is working there.
-- **Follow [AGENTS.md](../../../AGENTS.md)** (precedent first, checks, safety rules) and [the layout](../../../docs/contributing/layout.md).
+- **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
@@ -31,7 +31,7 @@ Leave out commits from this board's own pull requests, and commits that only cha
 
 ## 2. Seat the board
 
-Seat it from the files the range touched, as [the roster](../../review-boards/roster.md#seating-a-run) says.
+Seat it from the files the range touched, as the roster (`.agents/review-boards/roster.md`, "Seating a run") says.
 
 ## 3. See what is already open
 
@@ -76,19 +76,19 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - For a fix, write the test first and see it fail.
 - Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `autark8s-check --root . --checks scripts/check.d --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
 - Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
-- Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests). The description's first lines:
+- Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
   - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause.
   - `Adopter impact:` `none.` and what stays the same for a refactor; for a fix, what an adopter sees differently and whether they must act.
   - `Proven live: no. Only the tests and checks ran.`
   - `Follows up #<n>` for the pull requests whose code it changes.
-- A fix to released behaviour adds its release note in `docs/releases/unreleased/`, and the `backport/vX.Y` label when [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) says it qualifies.
+- A fix to released behaviour adds its release note in `docs/releases/unreleased/`, and the `backport/vX.Y` label when the release flow (`docs/contributing/release-flow.md`, "Backporting a fix") says it qualifies.
 - Below them: `## The board` (the experts behind it), `## Special things to note` (what was left alone on purpose, and why), `## Change outline`, `## Checks and runs`.
 - Labels `agent/code-board` and the `area/` label of the code.
 - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
 
 ## 7. File the rest as issues
 
-One issue per problem, up to the limit, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
+One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
 
 ## 8. Log the run
 

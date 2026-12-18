@@ -117,7 +117,7 @@ func SyncSecrets(ctx context.Context, env tool.Env) (SecretsSync, error) {
 func syncAfterChange(ctx context.Context, env tool.Env) (SecretsSync, error) {
 	s, err := SyncSecrets(ctx, env)
 	if err != nil {
-		err = fmt.Errorf("%s changed, but the secrets are not in line with it: %w; then run `autark8s sops render`", File, err)
+		err = fmt.Errorf("%s changed, but the secrets are not in line with it: %w; then run `autark8s secret sync`", File, err)
 	}
 	return s, err
 }
@@ -130,7 +130,7 @@ func CheckSecrets(ctx context.Context, env tool.Env) ([]string, error) {
 		return nil, err
 	}
 	if !current {
-		return []string{fmt.Sprintf("%s is not what %s gives: run `autark8s sops render`", SOPSFile, File)}, nil
+		return []string{fmt.Sprintf("%s is not what %s gives: run `autark8s secret sync`", SOPSFile, File)}, nil
 	}
 	drifts, err := secrets.Drifts(ctx, env)
 	if err != nil {
@@ -142,10 +142,10 @@ func CheckSecrets(ctx context.Context, env tool.Env) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s: %v", d.Path, d.Err))
 		}
 		if len(d.Extra) > 0 {
-			problems = append(problems, fmt.Sprintf("%s: still encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Extra, ", ")))
+			problems = append(problems, fmt.Sprintf("%s: still encrypted to %s: run `autark8s secret sync`", d.Path, strings.Join(d.Extra, ", ")))
 		}
 		if len(d.Missing) > 0 {
-			problems = append(problems, fmt.Sprintf("%s: not encrypted to %s: run `autark8s sops render`", d.Path, strings.Join(d.Missing, ", ")))
+			problems = append(problems, fmt.Sprintf("%s: not encrypted to %s: run `autark8s secret sync`", d.Path, strings.Join(d.Missing, ", ")))
 		}
 	}
 	return problems, nil

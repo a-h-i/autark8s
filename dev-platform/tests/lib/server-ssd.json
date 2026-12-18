@@ -1,0 +1,5 @@
+{
+  "cpu": "Intel Core i5-9600K",
+  "memory_gib": 4,
+  "drives": [{ "type": "ssd", "capacity_gib": 8 }]
+}

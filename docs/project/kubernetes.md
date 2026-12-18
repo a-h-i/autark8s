@@ -66,7 +66,7 @@ It adds the part's lines to the cluster's layers, keeping what is there. `autark
 
 - **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:external-dns:route53`.
 - **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
-- The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s-secret-skeleton --secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
+- The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
 
 Your own app goes into `apps/` the same way as a platform app's folder: [Adding an app](../runbooks/add-an-app.md).

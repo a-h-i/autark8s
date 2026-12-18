@@ -97,16 +97,13 @@ func ParseTag(tag string) (nums [3]int, extra string, err error) {
 	return nums, m[4], nil
 }
 
-// MinorBranch is the release branch of a minor line, release/vX.Y.
-func MinorBranch(major, minor int) string { return fmt.Sprintf("release/v%d.%d", major, minor) }
-
 // LineBranch is the release branch of the minor line a release tag is in.
 func LineBranch(tag string) (string, error) {
 	nums, _, err := ParseTag(tag)
 	if err != nil {
 		return "", err
 	}
-	return MinorBranch(nums[0], nums[1]), nil
+	return fmt.Sprintf("release/v%d.%d", nums[0], nums[1]), nil
 }
 
 // commitOn returns the commit tag names in repository and whether it is on branch.

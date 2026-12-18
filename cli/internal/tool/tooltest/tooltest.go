@@ -6,13 +6,28 @@
 package tooltest
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"testing"
 )
 
-// Mise puts first on PATH a mise whose `env` gives the caller's PATH, trusting any mise.toml; its other commands are the real mise's. remove takes it away.
-func Mise() (remove func(), err error) {
+// Main runs a package's tests with the stand-in mise first on PATH, and exits; a package's TestMain calls it.
+func Main(m *testing.M) {
+	remove, err := mise()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := m.Run()
+	remove()
+	os.Exit(code)
+}
+
+// mise puts first on the process's PATH a mise whose `env` gives the caller's PATH, trusting any mise.toml; its other
+// commands are the real mise's. remove takes it away.
+func mise() (remove func(), err error) {
 	real, err := exec.LookPath("mise")
 	if err != nil {
 		real = "false"

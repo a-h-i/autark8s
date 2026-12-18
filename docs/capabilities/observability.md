@@ -63,7 +63,7 @@ autark8s cluster component add <cluster> app:radar
 
 `app:lgtm` writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, with a tenant for each cluster the project has at that moment and one for the hosts. It prints every file to add and every value to change; the steps below go through them. [Adding an observability tenant](../runbooks/add-an-observability-tenant.md) covers a cluster that comes later.
 
-Every Secret below is made the same way: `autark8s-secret-skeleton --secret <namespace>/<name> <file> <key>...` writes the file with empty values, and the `sops edit` command it prints fills them in.
+Every Secret below is made the same way: `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...` writes the file with empty values, and the `sops edit` command it prints fills them in.
 
 ## 2. The object store
 
@@ -111,7 +111,7 @@ Every other cluster adds the writer and a credential:
 
 ```sh
 autark8s cluster component add <cluster> infra:alloy:write-remote
-autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
+autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
 ```
 
 - `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
@@ -122,12 +122,13 @@ autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/<cluster>/contro
 Ansible reads the password from `ansible/inventory/group_vars/hosts.sops.yaml`, once for every host:
 
 ```sh
-autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
 ```
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
 - **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
+- **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)); the host run puts it in each host's trust store, which Alloy reads.
 
 ## 7. Dashboards
 

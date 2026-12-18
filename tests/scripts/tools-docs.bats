@@ -19,14 +19,14 @@ tools_docs() {
   run tools_docs
   [ "$status" -eq 0 ]
   groups=$(grep '^## ' <<<"$output")
-  [ "$groups" = "$(printf '## This machine\n## Hosts\n## A cluster'"'"'s keys and secrets\n## Checks')" ]
+  [ "$groups" = "$(printf '## This machine\n## Hosts\n## Checks')" ]
   # Every tool in bin/ has a heading.
   for f in "$bin"/*; do
     grep -qx "### $(basename "$f")" <<<"$output"
   done
   # A tool's heading follows its group's heading.
   [ "$(awk '/^## /{g=$0} /^### autark8s-doctor$/{print g}' <<<"$output")" = "## This machine" ]
-  [ "$(awk '/^## /{g=$0} /^### autark8s-secret-skeleton$/{print g}' <<<"$output")" = "## A cluster's keys and secrets" ]
+  [ "$(awk '/^## /{g=$0} /^### autark8s-robot$/{print g}' <<<"$output")" = "## Hosts" ]
 }
 
 @test "a tool's usage lines are a sh block, and its body follows as written" {

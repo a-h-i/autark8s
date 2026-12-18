@@ -55,7 +55,7 @@ func withoutOlderLinesPatches(steps []string, target version, releases release.R
 		if err != nil {
 			return nil, err
 		}
-		if releaseBranch(v) != releaseBranch(target) {
+		if !v.sameLine(target) {
 			branch, _, err := releases.Branch(tag)
 			if err != nil {
 				return nil, err
@@ -108,6 +108,3 @@ func listed(releases []release.Release, tag string) bool {
 	}
 	return false
 }
-
-// releaseBranch is the branch of the version's minor line.
-func releaseBranch(v version) string { return release.MinorBranch(v.nums[0], v.nums[1]) }

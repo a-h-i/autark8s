@@ -19,10 +19,10 @@ import (
 // OIDCKubeconfig writes a kubeconfig that signs in through the OpenID Connect provider of talos/oidc.yaml, with kubelogin, to
 // autark8s/<cluster>/kubeconfig-oidc under configHome, and returns its path. It holds no secret.
 func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
-	caFile := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "kubernetes-ca.crt"))
+	caFile := CAFile(cluster)
 	ca, err := os.ReadFile(filepath.Join(root, caFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("no CA certificate for %s: %s (autark8s-kubernetes-ca %s writes it)", cluster, caFile, cluster)
+		return "", fmt.Errorf("no CA certificate for %s: %s (`autark8s cluster sync %s` writes it)", cluster, caFile, cluster)
 	} else if err != nil {
 		return "", err
 	}

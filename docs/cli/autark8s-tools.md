@@ -31,8 +31,8 @@ macOS only. Makes a RAM disk for decrypted files, which macOS can't keep on
 tmpfs (`design/secrets.md`): `diskutil image attach --noMount ram://`,
 erased as HFS+ `autark8s-runtime`, mounted at `/Volumes/autark8s-runtime` with mode
 0700. No root needed. `SIZE_MIB` is 64 by default. It lasts until
-`diskutil eject /Volumes/autark8s-runtime` or a reboot. Point `XDG_RUNTIME_DIR`
-at it; `runtime_dir` (`lib/lib.sh`) refuses anything else on macOS.
+`diskutil eject /Volumes/autark8s-runtime` or a reboot. `autark8s` makes the
+same disk itself when it needs one; the tests use this one.
 `RAMDISK_VOLUMES` replaces `/Volumes`, for the tests.
 
 ## Hosts
@@ -125,6 +125,7 @@ Watch the Hetzner Server Auction for servers that are good value by your own mea
 
 Its guide: [autark8s-hetzner-auction-watch](autark8s-hetzner-auction-watch.md).
 
+<<<<<<< HEAD
 ## A cluster's keys and secrets
 
 ### autark8s-kubernetes-ca
@@ -156,6 +157,24 @@ Without `--secret` the keys sit at the top level of the file.
 Refuses if the file exists, or sits where no cluster's key applies.
 SOPS leaves an empty value as it is, so the `sops-encrypted` check fails on the
 file until every key has a value.
+=======
+## Creating a cluster
+
+### autark8s-prove-public-reply
+
+```sh
+autark8s-prove-public-reply <cluster> <hostname>
+```
+
+Proves that a public address answers on the node NIC. Finds the Cilium L2
+lease holder of the address `<hostname>` resolves to and the nodes that run the
+Service's ready endpoints, which reply directly under Cilium's DSR. Captures
+10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with
+`talosctl pcap` while curling the hostname, and prints PASS when the SYN
+reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN
+came from, and no `enp2s0` saw the address. Otherwise it prints one line naming
+what failed and exits 1. Changes nothing on the cluster.
+>>>>>>> origin/main
 
 ## Checks
 

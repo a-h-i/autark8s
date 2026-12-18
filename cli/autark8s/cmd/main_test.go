@@ -5,20 +5,9 @@
 package cmd
 
 import (
-	"fmt"
-	"os"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-func TestMain(m *testing.M) {
-	remove, err := tooltest.Mise()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	remove()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { tooltest.Main(m) }

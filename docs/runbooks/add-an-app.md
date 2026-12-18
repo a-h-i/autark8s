@@ -61,15 +61,7 @@ kubernetes/apps/<app>/
 
 ### Labels on what you write
 
-A convention, from Kubernetes' recommended labels. Put them on the workloads you write, and select on them in the app's Services and policies:
-
-| Label                         | Value                                                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------- |
-| `app.kubernetes.io/name`      | The workload's own name: `backend`, `worker`.                                       |
-| `app.kubernetes.io/component` | Its role, when one workload has several: `api`, `scheduler`.                        |
-| `app.kubernetes.io/part-of`   | The app's name. It tells apps apart in metrics and dashboards that span namespaces. |
-
-Don't force these onto what a chart or an operator creates, such as a database's pods. Charts already use the same keys with meanings of their own. Select such pods by the labels their chart or operator sets, and rely on the namespace to group the app.
+A convention, from Kubernetes' recommended labels: `app.kubernetes.io/name`, `component` and `part-of`, on the workloads you write and not on what a chart or an operator creates. Select on them in the app's Services and policies. [The labelling convention](../../design/labelling-convention.md#apps) gives each one's value.
 
 ## 4. Network policy
 
@@ -123,24 +115,19 @@ The app brings all of these, in its own namespace. `kubernetes/apps/radar/` has 
    - A chart takes the pod label through its values, under whatever key it has for pod labels. Its Service's selector is fixed by the chart, so add the label there with a post-renderer patch in the `HelmRelease`, as Radar's and Forgejo's do.
 5. **A `NetworkPolicy`** that lets the Gateway's proxies into those pods, on the Service's target port only.
 
-Rules the cluster enforces:
-
-- A listener attaches only from a namespace with the label `autark8s.org/gateway-attach`.
-- The proxies reach only pods with the backend label, and only where the pod's own policy lets them in.
-- Two ListenerSets must not claim one hostname. The older one is served, and the other says so only in its status.
+The cluster enforces the namespace label, the backend label and the policy ([the rules](../../design/ingress.md#1-the-rules)). Two ListenerSets must not claim one hostname: the older one is served, and the other says so only in its status.
 
 **Where the hostname is written.** A name the platform's settings can build, such as `<app>.${CLUSTER_NAME}.${DNS_DOMAIN}`, goes in the base. A name of the app's own differs per cluster, so the base leaves it out and each cluster's folder sets it (step 7).
 
 **A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `production` cluster does, for `git.example.com`:
 
 - **external-dns:** the name as one more domain filter, as a patch in `kubernetes/<cluster>/controllers/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
-- **The credentials:** the credentials of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
-- **When that zone needs a credential of its own, or sits at another DNS provider:**
-  - **A second external-dns** for it: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
-  - **A second `ClusterIssuer`** in the cluster's configs folder, or an `Issuer` in the app's own namespace reading its credential from a Secret there. The app's `Certificate` names it.
-- **The credentials:**
-  - external-dns has one credential for all its zones, so a patched one must be allowed to change both. A second external-dns has its own.
+- **The credentials** of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
+  - external-dns has one credential for all its zones, so a patched one must be allowed to change both.
   - An issuer's solvers each name their own credential, and their own DNS provider. The added solver can reuse the platform's Secret, as the example does, or name another in the `cert-manager` namespace.
+- **When that zone needs a credential of its own, or sits at another DNS provider:**
+  - **A second external-dns** for it, with its own credential: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
+  - **A second `ClusterIssuer`** in the cluster's configs folder, or an `Issuer` in the app's own namespace reading its credential from a Secret there. The app's `Certificate` names it.
 
 ## 6. Disk
 
@@ -183,7 +170,7 @@ patches:
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
    ```
-   autark8s-secret-skeleton --secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
+   autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
    ```
 
    **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.

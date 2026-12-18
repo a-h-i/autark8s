@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -39,7 +40,7 @@ func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (C
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); errors.Is(err, os.ErrNotExist) {
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
 	}
-	work, remove, err := Private(ctx, env, cluster)
+	work, remove, err := runtimedir.Private(ctx, env, cluster)
 	if err != nil {
 		return Certificate{}, err
 	}
@@ -141,7 +142,7 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 	if err != nil {
 		return "", err
 	}
-	work, remove, err := Private(ctx, env, cluster)
+	work, remove, err := runtimedir.Private(ctx, env, cluster)
 	if err != nil {
 		return "", err
 	}

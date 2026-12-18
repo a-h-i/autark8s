@@ -304,24 +304,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 ### A project names its private root once, and an optional component hands it to the pods
 
-- **Decided (Ahmed):** a project names its private roots once, for every cluster and host: a setting in `autark8s.yaml` that lists PEM files in the project. Not once for each cluster, and not once for each caller. (2026-12-17)
-  - **Its name (Ahmed, 2026-12-17):** the key `trust.roots`, such as `trust.roots: [trust/company-root.pem]`. The CLI gets no `trust` command; the word is kept for CA roots, and the command that reads a Git host's SSH keys is `autark8s repo host-keys` (#440).
-  - **Why once:** about fifteen callers need the root (#456), and an adopter with a company CA has one answer for all of them.
-  - **Rejected:** a fixed path with no setting, which `autark8s.yaml` would not show; the PEM text inline in `autark8s.yaml`, which is long and awkward to compare.
-- **Decided (Ahmed):** the pods get the root through an optional component that a cluster takes when its project names a root. A project that names none runs as it does today. (2026-12-17)
-  - **Its name (Ahmed, 2026-12-17):** `trust-roots`.
-  - **What it holds:** trust-manager, with one bundle of its public roots and the project's, written as a ConfigMap into each namespace that has a caller; and for each caller the patch that points its CA setting at that bundle.
-  - **Why a bundle with the public roots:** twelve of the callers replace their roots when given a CA (findings.md, "Which callers add a root, and which replace their roots"). Given the private root alone, a caller whose party has a public certificate would refuse it: an internal identity provider beside a provider's object storage.
-  - **Rejected, always on:** every cluster running trust-manager and every caller reading its bundle. It is one shape to test, and it changes which public roots every adopter's callers trust, for a setting most never use.
-  - **Cost accepted:** each caller has two shapes, and the dev platform always runs the one fewer adopters do.
-- **Outside the component:**
-  - **The nodes and the API server:** the Talos module renders a trusted roots document from the same setting. It adds to the node's roots, and the API server's pod reads the node's (findings.md, "A node's trusted roots reach the API server on Talos, tried"), so the authenticator needs no `certificateAuthority`.
-  - **Hosts:** a role puts the roots in the host's trust store, which Alloy reads.
-  - **The workstation's tools** read the workstation's store. That stays the adopter's to set; on the dev platform the root daemon does it.
-- **The first version covers every caller a project meets,** not the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest, whose certificate comes from the cluster's issuer, so any project on the dev platform needs it (Ahmed, 2026-12-17).
-- **Left for later:** OpenBao's sign-in on a cluster that already runs, whose settings are written only when a cluster is new.
-- **A cluster that already runs** takes a root only once its API server pods are replaced: a running one does not read a root added to its node.
-- **Why it is built at all:** the dev platform stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without it. For an adopter it serves a company CA, and a setup with no public names; no adopter has asked.
+- **Decided (Ahmed, 2026-12-17):** this is built for autark8s as its own plan: [trusted roots](../trusted-roots/decisions.md) holds the decisions.
 
 ## The root daemon
 
@@ -597,6 +580,9 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is a minor difference from a provider's server. Nothing detaches it for now. (2026-12-12)
   - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
 
+- **Decided (Ahmed):** a server's drives are of the types the workstation's QEMU can make. The engine asks QEMU which it makes; `server create` refuses a description with another type before it records anything, and `server start` refuses a server with one, saying why and what QEMU makes. Nothing names a distribution: AlmaLinux's QEMU is one that makes no NVMe drive. The engine runs `qemu-system-x86_64` from the `PATH`, and otherwise `/usr/libexec/qemu-kvm`. The live proofs order an SSD where QEMU has no NVMe drive, and say so. (2026-12-17)
+  - **Rejected:** requiring the CentOS Hyperscale SIG's QEMU on AlmaLinux, a repository outside the distribution and EPEL; making an `nvme` drive a SATA one there, which gives a server other than the one ordered.
+
 ### A server is ordered from a buyer's description, and autark8s probes it
 
 - **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: a CPU by its model, memory in GiB, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No drive model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
@@ -727,13 +713,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The package for AlmaLinux (#575) is designed, not built.
+Built for Fedora, AlmaLinux, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/).
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.
 - **Decided (Ahmed):** it is an RPM and a deb. The RPM is built for Fedora and for AlmaLinux and published at `rpm.autark8s.org`; the deb is published at a repository of its own beside it. (2026-12-16; part of Q12)
-  - **Not proven:** the dev platform on AlmaLinux. Its proofs run on Fedora, Debian and Ubuntu.
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
+- **Decided (Ahmed):** on AlmaLinux, which leaves systemd-resolved off, the README's install turns it on; the package does not. (2026-12-17)
+  - **Rejected:** the package turning it on, which changes the whole workstation's DNS against the distribution's preset.
 - **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
   - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
 - **Decided (Ahmed):** a package is published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)

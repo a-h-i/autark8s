@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -114,6 +115,11 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 	if hardware.MemoryMiB > e.memoryMiB {
 		return protocol.Server{}, fail(protocol.CodeRefused, "%d GiB of memory is more than this workstation has (%d MiB)", hardware.MemoryMiB>>10, e.memoryMiB)
 	}
+	if err := e.refuseUnmakeable(ctx, hardware.Drives, func(why string) error {
+		return fail(protocol.CodeUnsupported, "%s: order one of those", why)
+	}); err != nil {
+		return protocol.Server{}, err
+	}
 	if err := e.pullImage(ctx, DNSImage); err != nil {
 		return protocol.Server{}, err
 	}
@@ -167,6 +173,25 @@ func (e *Engine) CreateServer(ctx context.Context, spec protocol.ServerSpec) (pr
 		return protocol.Server{}, err
 	}
 	return e.serverView(ctx, r)
+}
+
+// refuseUnmakeable returns refuse's error for the first of the drives the workstation's QEMU cannot make, given which
+// drive it is and what QEMU makes; nil when it makes them all.
+func (e *Engine) refuseUnmakeable(ctx context.Context, drives []protocol.Drive, refuse func(why string) error) error {
+	types, err := e.vms.machines.DriveTypes(ctx)
+	if err != nil {
+		return err
+	}
+	for i, d := range drives {
+		if !slices.Contains(types, d.Type) {
+			made := make([]string, len(types))
+			for j, t := range types {
+				made[j] = string(t)
+			}
+			return refuse(fmt.Sprintf("drive %d is of the type %s, which this workstation's QEMU cannot make (it makes %s)", i, d.Type, cmp.Or(strings.Join(made, ", "), "none")))
+		}
+	}
+	return nil
 }
 
 // heldServer finds the server a request names, held as it asks, and otherwise refuses a request no new server can meet,
@@ -572,6 +597,11 @@ func (e *Engine) StartServer(ctx context.Context, id string) (protocol.Server, e
 	defer e.mu.Unlock()
 	r, err := e.recordedServer(ctx, id)
 	if err != nil {
+		return protocol.Server{}, err
+	}
+	if err := e.refuseUnmakeable(ctx, r.Hardware.Drives, func(why string) error {
+		return fail(protocol.CodeUnsupported, "server %s cannot start: %s", r.ID, why)
+	}); err != nil {
 		return protocol.Server{}, err
 	}
 	if r, err = e.withDrive(ctx, r); err != nil {

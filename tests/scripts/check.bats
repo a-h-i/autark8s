@@ -464,6 +464,45 @@ topology_reset() {
   [[ "$output" == *"additional properties 'defualt' not allowed"* ]]
 }
 
+@test "topology-schema passes a project file's trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/company-root.pem", "trust/second.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema fails for trust.root: the key is trust.roots" {
+  topology
+  yq '.trust.root = ["trust/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties 'root' not allowed"* ]]
+}
+
+@test "topology-schema fails for an empty trust.roots" {
+  topology
+  yq '.trust.roots = []' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots"* ]]
+}
+
+@test "topology-schema fails for an absolute path in trust.roots" {
+  topology
+  yq '.trust.roots = ["/etc/pki/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
+@test "topology-schema fails for a path with .. in trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/../../company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
   topology
   yq '.dns.default.host |= del(.secondary)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
@@ -1040,6 +1079,111 @@ client_id: clusters'
 @test "oidc-schema passes on a tree without talos/oidc.yaml" {
   run autark8s_check --root "$fx" --only oidc-schema
   [ "$status" -eq 0 ]
+}
+
+# roots <path>...: an autark8s.yaml whose trust.roots lists the paths, and the fixture's root at trust/root.pem.
+roots() {
+  mkdir -p "$fx/trust"
+  cp "$repo/fixture-projects/forgejo/trust/fixture-root.pem" "$fx/trust/root.pem"
+  printf 'trust:\n  roots:\n' >"$fx/autark8s.yaml"
+  printf '    - %s\n' "$@" >>"$fx/autark8s.yaml"
+}
+
+@test "trust-roots passes for a file of certificates, with text around them and Windows line ends" {
+  roots trust/root.pem trust/two.pem
+  {
+    echo "subject=the fixture root"
+    cat "$fx/trust/root.pem" "$fx/trust/root.pem"
+  } | sed 's/$/\r/' >"$fx/trust/two.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots passes untouched on a project with no trust key" {
+  printf 'dns: {}\n' >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 0 ]
+}
+
+@test "trust-roots fails for a listed file that does not exist" {
+  roots trust/root.pem trust/gone.pem
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "trust-roots checks the files when many more follow autark8s.yaml in the project" {
+  roots trust/gone.pem
+  git -C "$fx" init -q
+  mkdir "$fx/z"
+  for i in $(seq 2000); do : >"$fx/z/$i"; done
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
+@test "trust-roots fails for a symlink that leaves the project" {
+  roots trust/link.pem
+  cp "$fx/trust/root.pem" "$BATS_TEST_TMPDIR/outside.pem"
+  ln -s "$BATS_TEST_TMPDIR/outside.pem" "$fx/trust/link.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/link.pem: resolves to "*"outside the project"* ]]
+}
+
+@test "trust-roots fails for a file with a private key beside the certificate" {
+  roots trust/root.pem
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 2 is PRIVATE KEY, not a CERTIFICATE"* ]]
+}
+
+@test "trust-roots fails for a key block whose BEGIN line is indented, or has a dash in its type" {
+  roots trust/root.pem
+  cp "$fx/trust/root.pem" "$fx/trust/clean.pem"
+  printf -- '  -----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+  cp "$fx/trust/clean.pem" "$fx/trust/root.pem"
+  printf -- '-----BEGIN %s-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END %s-----\n' "EC-PRIVATE-KEY" "EC-PRIVATE-KEY" >>"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: line 14 is a BEGIN line that is not whole"* ]]
+}
+
+@test "trust-roots names a file whose path holds | or &" {
+  roots 'trust/a|b&c.pem'
+  printf 'no block\n' >"$fx/trust/a|b&c.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/a|b&c.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a file with no PEM block" {
+  roots trust/root.pem
+  printf 'subject=the fixture root\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a DER certificate, as not a text file" {
+  roots trust/root.pem
+  openssl x509 -in "$fx/trust/root.pem" -outform DER -out "$fx/trust/root.der"
+  mv "$fx/trust/root.der" "$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem is not a text file"* ]]
+}
+
+@test "trust-roots fails for a block whose body is not base64" {
+  roots trust/root.pem
+  printf -- '-----BEGIN CERTIFICATE-----\nnot*base64!\n-----END CERTIFICATE-----\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: block 1 is not base64"* ]]
 }
 
 @test "kustomize passes for a valid overlay" {

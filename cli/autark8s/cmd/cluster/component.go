@@ -58,7 +58,7 @@ func componentAddCommand() *cobra.Command {
 				fmt.Fprintf(out, "  change  %s: %s\n", ch.File, ch.What)
 			}
 			if len(added.Secrets) > 0 {
-				fmt.Fprintln(out, "a secret's file, with empty values to fill in: autark8s-secret-skeleton --secret <namespace/name> <file> <key>...")
+				fmt.Fprintln(out, "a secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>")
 			}
 			return nil
 		},

@@ -57,9 +57,30 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bootstrap.sops.yaml` | The cluster's age key and Flux deploy key, encrypted to the admins, and the deploy key's public half in plain text. `autark8s cluster add` writes it and adds the age recipient to `autark8s.yaml`. |
 | `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s cluster add` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.                                                   |
-| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s cluster add` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation.                             |
+| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s cluster add` writes it, and `autark8s cluster sync <cluster>` writes it again from the bundle, after a CA rotation.                              |
 
 `cluster add` never replaces a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
+
+## Trusted roots
+
+Every node gets one `TrustedRootsConfig` document, named `autark8s-trust-roots`, holding the certificates of `trust.roots` in [`autark8s.yaml`](topology.md#autark8syaml-the-projects-settings), in the order listed. A project that names none gets no document. Talos adds the certificates to the node's own roots, which containerd's image pulls and the API server's pod read, so the API server reaches an issuer behind your root with no CA in `oidc.yaml`.
+
+A patch of yours with a `TrustedRootsConfig` of the same name replaces the module's certificates with its own, so the project's roots are lost. Give a document of your own another name.
+
+### A cluster that already runs
+
+Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster tofu <cluster> -- apply` shows a change on each, and applies it to every node at once. Adding a root with `talosctl patch mc --mode no-reboot` needed no reboot, and containerd used the new root at once; an apply through `cluster tofu`, and taking a root away, were not tried.
+
+The API server reads its roots only when its pod starts. When the issuer in `oidc.yaml` is behind the root you changed, replace that pod on each control plane, one at a time; otherwise skip it. The pod is named after the node, which is the VM's name in `topology/clusters/<cluster>.yaml` (`kubectl get nodes` lists them):
+
+```sh
+talosctl -n <control-plane address> restart --namespace cri kube-system/kube-apiserver-<control-plane name>
+```
+
+- **It worked when** `talosctl -n <control-plane address> containers -k` shows a new `kube-apiserver` container running, and its log, `talosctl -n <control-plane address> logs -k <its ID from containers -k>`, says `will use host's root CA set` with no `x509` error after it. Then go on to the next control plane.
+- **If the log still shows** `x509: certificate signed by unknown authority`, check that the node holds the root: `talosctl -n <control-plane address> read /etc/ssl/certs/ca-certificates | grep -cxF "$(openssl x509 -in trust/company-root.pem | sed -n 2p)"` counts 1 or more when it does.
+
+These steps were run on a Talos node in Docker with one control plane, not yet on a VM or a control plane of three; the `grep` of the bundle was not part of the run.
 
 ## Reaching a cluster
 

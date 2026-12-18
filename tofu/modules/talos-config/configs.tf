@@ -51,6 +51,7 @@ data "talos_machine_configuration" "this" {
       api_host         = var.cluster.api_host
       controlplane_ips = var.cluster.controlplane_ips
       pod_cidr         = var.cluster.pod_cidr
+      trust_roots      = var.trust_roots
     })],
     [templatefile("${path.module}/patches/${each.value.role}.yaml.tftpl", {
       network   = var.cluster.network

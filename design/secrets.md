@@ -10,13 +10,13 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 1. The rules
 
-| Rule                                                                                                     | Enforced by                                                                                                                                                  |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted       | The `sops-encrypted` check                                                                                                                                   |
-| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies | The `sops-placement` check                                                                                                                                   |
-| No secret is in any other file                                                                           | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                              |
-| A decrypted value lives only in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, with mode 0700     | `runtime_dir` in `autark8s-tools/lib/lib.sh`, which every script that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk |
-| A script never replaces a secret that exists                                                             | Each script that creates one                                                                                                                                 |
+| Rule                                                                                                      | Enforced by                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted        | The `sops-encrypted` check                                                                                                                                                  |
+| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies  | The `sops-placement` check                                                                                                                                                  |
+| No secret is in any other file                                                                            | The `gitleaks` check, which skips `*.sops.yaml`                                                                                                                             |
+| A decrypted value lives only in memory, under `autark8s/<cluster>/` in the runtime folder, with mode 0700 | `cli/internal/runtimedir`, which every command that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk, and makes the RAM disk on macOS |
+| A script never replaces a secret that exists                                                              | Each script that creates one                                                                                                                                                |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
 
@@ -34,7 +34,7 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   - `autark8s admin remove <name>` for an admin who is gone from `autark8s.yaml` already finishes the re-encryption, and fails with "has no admin" only when nothing is left to do. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
   - What is left to do is read from each file's own recipients, never from a record of rotations owed, which the files make unnecessary. `sops rotate --rm-age` drops the key and renews the data key in one write.
   - A secret whose key was dropped with `sops updatekeys` alone keeps its data key, and no command can tell: `sops rotate -i <file>` renews it.
-  - A secret whose path no rule matches fails `autark8s sops render` and its `--check`: nobody controls who can read it.
+  - A secret whose path no rule matches fails `autark8s secret sync` and its `--check`: nobody controls who can read it.
 
 ## 3. Where a secret lives
 
@@ -55,14 +55,14 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 4. Adding or changing a secret
 
-- **A new secret:** `autark8s-secret-skeleton` creates the file at the path its reader expects, already encrypted, with the keys you name and empty values. Then fill them in with `sops edit <file>`. The value is never on disk in plain text.
-  - A Kubernetes Secret: `autark8s-secret-skeleton --secret <namespace>/<name> kubernetes/<cluster>/apps/<app>/<file>.sops.yaml <key>...`. Its type is `Opaque` unless `--type` names another.
-  - A registry pull Secret, as an example of another type: `autark8s-secret-skeleton --secret my-app/registry-pull --type kubernetes.io/dockerconfigjson kubernetes/<cluster>/apps/my-app/registry-pull.sops.yaml .dockerconfigjson`.
-  - Any other file: `autark8s-secret-skeleton <path> <key>...`, with the keys at the top level.
+- **A new secret:** `autark8s secret new` creates the file at the path its reader expects, already encrypted, with the keys you name and empty values. Then fill them in with `sops edit <file>`. The value is never on disk in plain text.
+  - A Kubernetes Secret: `autark8s secret new --k8s-secret <namespace>/<name> kubernetes/<cluster>/apps/<app>/<file>.sops.yaml <key>...`. Its type is `Opaque` unless `--type` names another.
+  - A registry pull Secret, as an example of another type: `autark8s secret new --k8s-secret my-app/registry-pull --type kubernetes.io/dockerconfigjson kubernetes/<cluster>/apps/my-app/registry-pull.sops.yaml .dockerconfigjson`.
+  - Any other file: `autark8s secret new <path> <key>...`, with the keys at the top level.
   - Until every key has a value, the `sops-encrypted` check fails on the file, so an unfilled secret can't be pushed.
 - **An existing secret:** `sops edit <file>`, which decrypts it into an editor and encrypts it again on save. Never open the file in an editor and add a key yourself: the new value would be plain text.
 - **A value changed by a script:** `sops set`, never `yq -i`, which would write it in plain text.
-- **A script that needs one value** takes that one key, with `sops -d --extract '["<key>"]' <file>`, straight into a pipe, as `autark8s-kubernetes-ca` does.
+- **Code that needs one value** takes that one key, with `sops decrypt --extract '["<key>"]' <file>`, from its output, as `autark8s cluster sync` takes the Kubernetes CA certificate.
 - **An Ansible task that takes a secret** sets `no_log: true` and passes the value in a module's arguments or on `stdin`. Never on a command line, in `copy` with `content` (which writes a temporary file on the workstation), or in a `debug`. The storage role's `ops/format_luks.yml` is the example.
 - **`ansible-inventory --list` prints secrets.** The inventory decrypts `ansible/inventory/host_vars/*.sops.yaml` into each host's variables. To read one variable that isn't secret: `ansible <host> -m ansible.builtin.debug -a var=<name>`.
 - **A value that isn't secret** can stay readable in an encrypted file: SOPS doesn't encrypt a key that ends in `_unencrypted`. The file's integrity check still covers it, so it too is changed with `sops edit`.

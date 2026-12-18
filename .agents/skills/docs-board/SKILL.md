@@ -10,13 +10,13 @@ A board of named experts reviews autark8s's documentation against what was merge
 1. **Truth:** which pages did the merged code make wrong, or leave missing?
 2. **Quality:** on the pages it reads, is the writing clear, rigorous, well ordered and trustworthy?
 
-It is biased to action: what the code backs it fixes in one pull request; the rest becomes issues. The experts and their lenses are in [the roster](../../review-boards/roster.md).
+It is biased to action: what the code backs it fixes in one pull request; the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
 
 ## Rules
 
 - **Edit only documents:** `docs/`, `design/`, `web-docs/`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`. Never code, never `docs/releases/`.
 - **A fix to a technical claim cites the code that backs it** (`file:line` at the reviewed head) in its commit message. No citation, no edit: file an issue.
-- **Follow the repo's writing rules:** [AGENTS.md](../../../AGENTS.md) (Writing, Code blocks), [the documentation guide](../../../docs/contributing/documentation-guide.md), [the runbook guide](../../../docs/contributing/runbook-writing-guide.md) for runbooks, procedures and troubleshooting, and [the layout](../../../docs/contributing/layout.md) for where a page goes.
+- **Follow the repo's writing rules:** `AGENTS.md` (Writing, Code blocks), the documentation guide (`docs/contributing/documentation-guide.md`), the runbook guide (`docs/contributing/runbook-writing-guide.md`) for runbooks, procedures and troubleshooting, and the layout (`docs/contributing/layout.md`) for where a page goes.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Limits per run:** one pull request, with every page the run fixes, and at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
@@ -36,7 +36,7 @@ Leave out commits from this board's own pull requests. The last log comment's `C
 
 ## 2. Seat the board
 
-Seat it from the files the range touched, as [the roster](../../review-boards/roster.md#seating-a-run) says. A change to code seats the experts for that code: they judge the pages that describe it.
+Seat it from the files the range touched, as the roster (`.agents/review-boards/roster.md`, "Seating a run") says. A change to code seats the experts for that code: they judge the pages that describe it.
 
 ## 3. See what is already open
 
@@ -52,7 +52,7 @@ A finding an open issue or pull request already covers is dropped, or added as a
 Give each seated expert the range's diff and the pages in scope. If you can run reviewers in parallel, give each expert their own; otherwise review as each in turn. Each expert stays inside their lens.
 
 - **Truth pass:** for each change, find the pages that describe what it changed. Search for the names it touched: commands, flags, settings, file paths, labels, component names, error messages. A page is in scope when it names one.
-- **Feature pass:** for each `feat` commit and each breaking change, find the page an adopter would look in, as the table in [AGENTS.md](../../../AGENTS.md#where-to-look) says: the runbook in `docs/runbooks/`, the page in `docs/capabilities/`, or `examples/reference/`. When no page covers it, the finding is `missing`: write the section, citing the code. When where it belongs needs a decision, it is an issue.
+- **Feature pass:** for each `feat` commit and each breaking change, find the page an adopter would look in, as the table in `AGENTS.md` ("Where to look") says: the runbook in `docs/runbooks/`, the page in `docs/capabilities/`, or `examples/reference/`. When no page covers it, the finding is `missing`: write the section, citing the code. When where it belongs needs a decision, it is an issue.
 - **Quality pass:** the pages the range changed, and the pages the truth and feature passes found.
 
 Each finding has:
@@ -82,7 +82,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 
 - One commit per page, `docs(<scope>): <what the page now says>`, the expert and the backing `file:line` in the body.
 - Run the checks that cover documents before pushing: `autark8s-check --root . --checks scripts/check.d --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
-- The pull request follows [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests):
+- The pull request follows `CONTRIBUTING.md` ("Commits and pull requests"):
   - Title `docs: <the main thing the pages now say>`.
   - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`; `Follows up #<n>` for the pull requests whose changes the pages now describe.
   - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
@@ -92,7 +92,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 
 ## 7. File the rest as issues
 
-One issue per problem, up to the limit, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
+One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
 
 ## 8. Log the run
 
