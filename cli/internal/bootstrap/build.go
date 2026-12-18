@@ -7,7 +7,6 @@
 package bootstrap
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -92,14 +91,15 @@ func Build(ctx context.Context, env tool.Env, github update.GitHub, cluster stri
 	if err != nil {
 		return nil, err
 	}
+	kubernetes := filepath.Join(tree, "kubernetes")
 	for _, p := range phases {
 		switch p {
 		case CNI:
-			err = b.buildCilium(filepath.Join(tree, "kubernetes"))
+			err = b.buildCilium(kubernetes)
 		case Security:
-			err = b.buildPolicies(ctx, filepath.Join(tree, "kubernetes"), vars)
+			err = b.buildPolicies(ctx, kubernetes, vars)
 		case Flux:
-			err = b.buildFlux(ctx, filepath.Join(tree, "kubernetes"), vars)
+			err = b.buildFlux(ctx, kubernetes, vars)
 		}
 		if err != nil {
 			return nil, err
@@ -275,11 +275,4 @@ func scalar(doc *yaml.Node, path ...string) string {
 		at = yamledit.Get(at, key)
 	}
 	return yamledit.Scalar(at, path[len(path)-1])
-}
-
-// object is a Kubernetes object to apply, in YAML.
-func object(o map[string]any) ([]byte, error) {
-	var out bytes.Buffer
-	err := yaml.NewEncoder(&out).Encode(o)
-	return out.Bytes(), err
 }
