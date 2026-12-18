@@ -8,6 +8,7 @@ package entail
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -50,6 +52,8 @@ type Change struct {
 	Action Action
 
 	content []byte
+	// secret says the change is to a TSIG file, which sops writes.
+	secret bool
 }
 
 // Plan is what would bring a cluster's files in line with its topology.
@@ -60,10 +64,9 @@ type Plan struct {
 	// Unwritten are the DNS providers the cluster writes to whose writer file its controllers folder lacks: no external-dns
 	// and no DNS-01 solver serve them.
 	Unwritten []string
-	// DNS are the DNS providers the cluster's external-dns and DNS-01 solvers serve.
-	DNS []string
 
 	root string
+	tsig tsig
 	// lists are the entries each of the cluster's own kustomizations lacks, by file.
 	lists map[string][]kustomization.Entry
 }
@@ -137,13 +140,25 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	if err := p.compareList(own); err != nil {
 		return p, err
 	}
-	providers, unwritten := written(filepath.Join(root, controllers), dns, exists)
+	if err := refuseMissingWriters(root, own); err != nil {
+		return p, err
+	}
+	providers, unwritten := written(filepath.Join(root, controllers), dns)
 	p.Unwritten = unwritten
+	var names []string
 	for _, d := range providers {
-		p.DNS = append(p.DNS, d.Name)
+		names = append(names, d.Name)
+	}
+	if p.tsig, err = readTSIG(root, cluster, names); err != nil {
+		return p, err
 	}
 	configs := path.Join(folder, "configs")
 	if err := p.compareDNSLists(own, path.Join(configs, "kustomization.yaml"), providers); err != nil {
+		return p, err
+	}
+	// The configs' generated kustomization stays, with nothing in it, while the cluster's configs list it.
+	configsListed, err := lists(filepath.Join(root, configs, "kustomization.yaml"), "resources", Folder)
+	if err != nil {
 		return p, err
 	}
 
@@ -174,9 +189,8 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
 		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(providers)}, len(providers) == 0},
-		{path.Join(generated, bridgeConfigFile), dnsSource, []any{bridgeNameReference()}, len(providers) == 0},
 		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(providers)}, len(providers) == 0},
-		{path.Join(configs, Folder, "kustomization.yaml"), dnsSource, []any{configsKustomization()}, len(providers) == 0},
+		{path.Join(configs, Folder, "kustomization.yaml"), dnsSource, []any{configsKustomization(providers)}, len(providers) == 0 && !configsListed},
 		{path.Join(configs, Folder, issuerPatchFile), dnsSource, []any{solverPatches(providers)}, len(providers) == 0},
 	}
 	for _, d := range providers {
@@ -207,6 +221,7 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
+	p.Changes = append(p.Changes, p.tsig.changes()...)
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
 		p.Changes = append(p.Changes, Change{Path: file, Action: Update})
 	}
@@ -276,9 +291,16 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Write makes the plan's changes.
-func (p Plan) Write() error {
+// Write makes the plan's changes; a TSIG file is encrypted with the project's keys in env, and adding a key to one that
+// exists needs an age key.
+func (p Plan) Write(ctx context.Context, env tool.Env) error {
+	if err := p.tsig.write(ctx, env); err != nil {
+		return err
+	}
 	for _, c := range p.Changes {
+		if c.secret {
+			continue
+		}
 		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {

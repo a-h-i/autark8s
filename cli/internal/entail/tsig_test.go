@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package dns_test
+package entail
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -61,14 +59,16 @@ func writeFile(t *testing.T, path, text string) {
 
 func writeTSIG(t *testing.T, root string, env tool.Env, providers ...string) []string {
 	t.Helper()
-	tsig, err := dns.ReadTSIG(root, "ci", providers)
+	keys, err := readTSIG(root, "ci", providers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := tsig.Paths()
-	var out bytes.Buffer
-	if err := tsig.Write(context.Background(), env, &out); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
+	var paths []string
+	for _, c := range keys.changes() {
+		paths = append(paths, c.Path)
+	}
+	if err := keys.write(context.Background(), env); err != nil {
+		t.Fatal(err)
 	}
 	return paths
 }

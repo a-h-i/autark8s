@@ -63,17 +63,13 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			tsig, err := dns.ReadTSIG(env.Root(), cluster, files.DNS)
-			if err != nil {
-				return err
-			}
 			switch {
 			case check:
-				return checkFiles(cluster, files, tsig)
+				return checkFiles(cluster, files)
 			case filesOnly:
-				return writeFiles(cmd, env, cluster, files, tsig)
+				return writeFiles(cmd, env, cluster, files)
 			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c, tsig: tsig}
+			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c}
 			return s.run()
 		},
 	}
@@ -84,34 +80,28 @@ func syncCommand() *cobra.Command {
 	return cmd
 }
 
-func checkFiles(cluster string, files entail.Plan, tsig dns.TSIG) error {
-	if len(files.Changes) == 0 && len(tsig.Paths()) == 0 {
+func checkFiles(cluster string, files entail.Plan) error {
+	if len(files.Changes) == 0 {
 		return nil
 	}
 	var stale strings.Builder
 	for _, c := range files.Changes {
 		fmt.Fprintf(&stale, "\n  would %s %s", c.Action, c.Path)
 	}
-	for _, path := range tsig.Paths() {
-		fmt.Fprintf(&stale, "\n  would write %s", path)
-	}
 	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
 }
 
-func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan, tsig dns.TSIG) error {
+func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
 	nameUnwritten(cmd, cluster, files)
-	if len(files.Changes) == 0 && len(tsig.Paths()) == 0 {
+	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
-	}
-	if err := tsig.Write(cmd.Context(), env, cmd.OutOrStdout()); err != nil {
-		return err
 	}
 	if files.RemovesTopoLVM {
 		nameRemoval(cmd, cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
-	return write(cmd, files)
+	return write(cmd, env, files)
 }
 
 // nameUnwritten names each DNS provider that no external-dns or DNS-01 solver serves, for want of its writer file.
@@ -131,8 +121,8 @@ func nameRemoval(cmd *cobra.Command, cluster string) {
 }
 
 // write makes the changes to the files and names each.
-func write(cmd *cobra.Command, files entail.Plan) error {
-	if err := files.Write(); err != nil {
+func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
+	if err := files.Write(cmd.Context(), env); err != nil {
 		return err
 	}
 	report.Plan(cmd.OutOrStdout(), files)
@@ -146,16 +136,12 @@ type sync struct {
 	cluster string
 	files   entail.Plan
 	dns     dns.Cluster
-	tsig    dns.TSIG
 }
 
 func (s sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
-	}
-	for _, path := range s.tsig.Paths() {
-		fmt.Fprintf(out, "would write %s\n", path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
 	dnsPlan, err := s.planDNS()
@@ -218,7 +204,7 @@ func (s sync) run() error {
 		}
 		s.nameDeleted(deleted)
 	}
-	if !vmChanges && len(s.files.Changes) == 0 && len(s.tsig.Paths()) == 0 && dnsPlan.Empty() {
+	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -231,13 +217,10 @@ func (s sync) run() error {
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
-	if err := s.tsig.Write(ctx, s.env, out); err != nil {
+	if err := write(s.cmd, s.env, s.files); err != nil {
 		return err
 	}
-	if err := write(s.cmd, s.files); err != nil {
-		return err
-	}
-	if len(s.files.Changes) > 0 || len(s.tsig.Paths()) > 0 {
+	if len(s.files.Changes) > 0 {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	}
 	if !vmChanges {
@@ -293,7 +276,7 @@ func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
 // withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.
 func (s sync) withoutPlan(err error) error {
 	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
-		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu or an age key\n", s.cluster)
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
 	}
 	return err
 }

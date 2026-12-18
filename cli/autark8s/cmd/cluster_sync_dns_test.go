@@ -96,7 +96,7 @@ func TestSyncRendersTheBridgeForAProviderWithItsWriterFile(t *testing.T) {
 	if err == nil {
 		t.Fatalf("--check passed with the bridge unwritten\n%s", out)
 	}
-	contains(t, err.Error(), "would create kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml", "would write kubernetes/ci/configs/adi-bridge-tsig.sops.yaml")
+	contains(t, err.Error(), "would create kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml", "would create kubernetes/ci/configs/adi-bridge-tsig.sops.yaml")
 
 	out, err = p.sync(t, noTerminal(), "--files-only")
 	if err != nil {

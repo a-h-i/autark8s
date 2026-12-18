@@ -58,7 +58,7 @@ type ModuleVerifier interface {
 type Entailed interface {
 	// Paths are the files Write creates, changes or removes, relative to the project's root.
 	Paths() []string
-	Write() error
+	Write(ctx context.Context, env tool.Env) error
 }
 
 // AddCluster writes every part of a new cluster into the project: its topology file, Talos patch folders,
@@ -97,7 +97,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVe
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	created, err := writeCluster(root, name, append(plain, made.files...), func(file *yaml.Node) error {
+	created, err := writeCluster(ctx, env, root, name, append(plain, made.files...), func(file *yaml.Node) error {
 		if err := setIn(file, []string{"clusters", name, "age_key"}, made.recipient); err != nil {
 			return err
 		}
@@ -302,7 +302,7 @@ func kubernetesCA(bundle []byte) ([]byte, error) {
 
 // writeCluster writes files, changes the project file with edit, rewrites .sops.yaml, then writes what entail plans,
 // and returns the files it wrote of its own. On a failure it puts the project back as it was.
-func writeCluster(root, name string, files []file, edit func(file *yaml.Node) error, entail func() (Entailed, error)) (created []string, err error) {
+func writeCluster(ctx context.Context, env tool.Env, root, name string, files []file, edit func(file *yaml.Node) error, entail func() (Entailed, error)) (created []string, err error) {
 	before, err := keep(root, append(clusterRoots(root, name), filepath.Join(root, File), filepath.Join(root, SOPSFile)))
 	if err != nil {
 		return nil, err
@@ -340,5 +340,5 @@ func writeCluster(root, name string, files []file, edit func(file *yaml.Node) er
 	if beforeEntailed, err = keep(root, paths); err != nil {
 		return nil, err
 	}
-	return created, entailed.Write()
+	return created, entailed.Write(ctx, env)
 }

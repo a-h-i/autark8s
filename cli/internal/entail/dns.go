@@ -32,10 +32,10 @@ const (
 	// WriterFile is a provider's writer credentials in the cluster's controllers folder: a Secret dns-<provider> in external-dns.
 	WriterFile = "dns-%s.sops.yaml"
 	// TSIGFile is the bridge's TSIG keys, in both the controllers and the configs folder: a Secret adi-bridge-tsig.
-	TSIGFile = "adi-bridge-tsig.sops.yaml"
+	TSIGFile   = "adi-bridge-tsig.sops.yaml"
+	tsigSecret = "adi-bridge-tsig"
 
 	bridgeFile       = "bridge.yaml"
-	bridgeConfigFile = "adi-bridge-config.yaml"
 	bridgePatchFile  = "adi-bridge-patch.yaml"
 	issuerPatchFile  = "clusterissuer-patch.yaml"
 	instancePatch    = "helmrelease-patch.yaml"
@@ -72,22 +72,6 @@ func bridgeConfig(providers []DNSProvider) any {
 	return config
 }
 
-// bridgeNameReference makes Kustomize write the generated ConfigMap's hashed name into each external-dns's values.
-func bridgeNameReference() any {
-	type fieldSpec struct {
-		Path string `yaml:"path"`
-		Kind string `yaml:"kind"`
-	}
-	type reference struct {
-		Kind       string      `yaml:"kind"`
-		Version    string      `yaml:"version"`
-		FieldSpecs []fieldSpec `yaml:"fieldSpecs"`
-	}
-	return struct {
-		NameReference []reference `yaml:"nameReference"`
-	}{[]reference{{"ConfigMap", "v1", []fieldSpec{{"spec/values/extraVolumes/configMap/name", "HelmRelease"}}}}}
-}
-
 type mount struct {
 	Name      string `yaml:"name"`
 	MountPath string `yaml:"mountPath"`
@@ -111,8 +95,7 @@ func writerVolumeMount(provider string) mount {
 	return mount{Name: "writer-" + provider, MountPath: writerMount(provider), ReadOnly: true}
 }
 
-// driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets, with the writer's
-// credentials mounted where the bridge reads them, for a credential that names a file.
+// driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets.
 func driverSidecar(p DNSProvider) any {
 	type capabilities struct {
 		Drop []string `yaml:"drop"`
@@ -156,7 +139,7 @@ func driverSidecar(p DNSProvider) any {
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
-		VolumeMounts: []mount{{Name: "adi-sockets", MountPath: sockets}, writerVolumeMount(p.Name)},
+		VolumeMounts: []mount{{Name: "adi-sockets", MountPath: sockets}},
 	}
 }
 
@@ -260,7 +243,7 @@ func solverPatches(providers []DNSProvider) []jsonPatch {
 	for _, p := range providers {
 		var s solver
 		s.Selector.DNSZones = p.Zones
-		s.DNS01.RFC2136 = rfc2136{bridgeNameserver, p.Name, tsigAlgorithm, secretRef{"adi-bridge-tsig", p.Name}}
+		s.DNS01.RFC2136 = rfc2136{bridgeNameserver, p.Name, tsigAlgorithm, secretRef{tsigSecret, p.Name}}
 		patches = append(patches, jsonPatch{"add", "/spec/acme/solvers/-", s})
 	}
 	return patches
@@ -273,19 +256,20 @@ type generatorEntry struct {
 }
 
 // dnsKustomization adds the bridge, each provider's external-dns and bridge.yaml to the controllers' generated kustomization.
-func dnsKustomization(providers []DNSProvider) (resources []string, generators []generatorEntry, configurations []string, patches []patchEntry) {
+func dnsKustomization(providers []DNSProvider) (resources []string, generators []generatorEntry, patches []patchEntry) {
 	if len(providers) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, nil
 	}
 	resources = []string{platform + "/controllers/external-dns/common", platform + "/controllers/adi-bridge"}
 	for _, p := range providers {
 		resources = append(resources, instanceFolder(p.Name))
 	}
-	return resources, []generatorEntry{{"adi-bridge", "external-dns", []string{bridgeFile}}}, []string{bridgeConfigFile}, []patchEntry{{bridgePatchFile}}
+	return resources, []generatorEntry{{"adi-bridge", "external-dns", []string{bridgeFile}}}, []patchEntry{{bridgePatchFile}}
 }
 
-// configsKustomization is the configs' generated kustomization: the DNS-01 issuer with a solver for each provider.
-func configsKustomization() any {
+// configsKustomization is the configs' generated kustomization: the DNS-01 issuer with a solver for each provider, or
+// nothing for a cluster with none.
+func configsKustomization(providers []DNSProvider) any {
 	type target struct {
 		Kind string `yaml:"kind"`
 		Name string `yaml:"name"`
@@ -294,13 +278,17 @@ func configsKustomization() any {
 		Path   string `yaml:"path"`
 		Target target `yaml:"target"`
 	}
-	return struct {
+	type kustomization struct {
 		APIVersion string   `yaml:"apiVersion"`
 		Kind       string   `yaml:"kind"`
 		Resources  []string `yaml:"resources"`
-		Components []string `yaml:"components"`
-		Patches    []patch  `yaml:"patches"`
-	}{
+		Components []string `yaml:"components,omitempty"`
+		Patches    []patch  `yaml:"patches,omitempty"`
+	}
+	if len(providers) == 0 {
+		return kustomization{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
+	}
+	return kustomization{
 		APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization",
 		Resources:  []string{platform + "/configs/letsencrypt-dns01"},
 		Components: []string{platform + "/configs/letsencrypt-dns01/provider/adi"},
@@ -309,7 +297,7 @@ func configsKustomization() any {
 }
 
 // written are the providers whose writer file the cluster's controllers folder holds, and the names of those it lacks.
-func written(rootFolder string, providers []DNSProvider, exists func(string) bool) ([]DNSProvider, []string) {
+func written(rootFolder string, providers []DNSProvider) ([]DNSProvider, []string) {
 	var with []DNSProvider
 	var without []string
 	for _, p := range providers {
@@ -321,6 +309,20 @@ func written(rootFolder string, providers []DNSProvider, exists func(string) boo
 	}
 	slices.SortFunc(with, func(a, b DNSProvider) int { return cmp.Compare(a.Name, b.Name) })
 	return with, without
+}
+
+// refuseMissingWriters refuses a writer file the cluster's controllers kustomization lists that is gone.
+func refuseMissingWriters(root, own string) error {
+	values, err := kustomization.Values(filepath.Join(root, own), "resources")
+	if err != nil {
+		return err
+	}
+	for _, v := range values {
+		if ok, _ := path.Match(fmt.Sprintf(WriterFile, "*"), path.Clean(v)); ok && !exists(filepath.Join(root, path.Dir(own), v)) {
+			return fmt.Errorf("%s lists %s, which doesn't exist: remove it there to stop writing to that provider, or restore the file", own, v)
+		}
+	}
+	return nil
 }
 
 // platformDNS are the platform's parts the generated kustomizations list once a cluster writes DNS through the bridge,
@@ -346,8 +348,12 @@ func (p *Plan) compareDNSLists(controllers, configs string, providers []DNSProvi
 	if len(providers) == 0 {
 		return nil
 	}
-	for file, parts := range map[string][]struct{ list, entry string }{controllers: platformDNS, configs: platformIssuer} {
-		for _, part := range parts {
+	for _, own := range []struct {
+		file  string
+		parts []struct{ list, entry string }
+	}{{controllers, platformDNS}, {configs, platformIssuer}} {
+		file := own.file
+		for _, part := range own.parts {
 			listed, err := lists(filepath.Join(p.root, file), part.list, part.entry)
 			if err != nil {
 				return err

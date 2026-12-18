@@ -69,7 +69,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
 
 - `kubernetes/controllers/external-dns/instance/`: a HelmRelease base for one provider's external-dns (`releaseName` set per instance), so a cluster lists it once per provider; the old `helmrelease.yaml` and provider Components stay for projects on `dns.tf` (iteration 3).
 - `cli/internal/entail/dns.go`: renders, from `dns.Wanted` and the writers: `controllers/generated/external-dns-<p>/kustomization.yaml` (instance, `nameSuffix: -<p>`, provider/adi, patches: `--provider=<p>`, the driver sidecar, `dns-<p>` mount, `domainFilters`, `txtOwnerId: <c>-<p>`), `controllers/generated/bridge.yaml` and the `configMapGenerator`, the Deployment patch with a sidecar per provider, `configs/generated/kustomization.yaml` (letsencrypt-dns01, provider/adi, a solver per provider with its `dnsZones`).
-- `cli/internal/dns/tsig.go`: makes a missing `adi-bridge-tsig.sops.yaml` key (random 64 bytes, base64) straight into `secrets.Encrypt`, in both layers.
+- `cli/internal/entail/tsig.go`: makes a missing `adi-bridge-tsig.sops.yaml` key (random 64 bytes, base64) straight into `secrets.Encrypt`, in both layers; the files are changes of the cluster's `entail.Plan`, written by `Plan.Write(ctx, env)`.
 - `autark8s-tools/lib/check.d/`: `cluster-files` covers it through `sync --check`.
 
 ## Steps

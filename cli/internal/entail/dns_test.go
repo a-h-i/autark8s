@@ -38,6 +38,10 @@ func dnsProject(t *testing.T, writers ...string) string {
 	for _, p := range writers {
 		write(t, root, "kubernetes/t/controllers/dns-"+p+".sops.yaml", fmt.Sprintf("apiVersion: v1\nkind: Secret\nmetadata: { name: dns-%s, namespace: external-dns }\n", p))
 	}
+	// The TSIG keys in clear, so that sync has none to add: tsig_test.go covers how sops makes them.
+	for layer, namespace := range map[string]string{"controllers": "external-dns", "configs": "cert-manager"} {
+		write(t, root, "kubernetes/t/"+layer+"/"+TSIGFile, "apiVersion: v1\nkind: Secret\nmetadata: { name: adi-bridge-tsig, namespace: "+namespace+" }\nstringData: { main: k, aws: k }\n")
+	}
 	return root
 }
 
@@ -47,20 +51,15 @@ func syncDNS(t *testing.T, root string, providers []DNSProvider) Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Write(); err != nil {
-		t.Fatal(err)
-	}
+	writePlan(t, root, p)
 	return p
 }
 
-// build runs kustomize on a folder of the project, with the TSIG files it lists as plain Secrets.
+// build runs kustomize on a folder of the project.
 func build(t *testing.T, root, folder string) string {
 	t.Helper()
 	if _, err := exec.LookPath("kustomize"); err != nil {
 		t.Skip("kustomize is not installed")
-	}
-	for layer, namespace := range map[string]string{"controllers": "external-dns", "configs": "cert-manager"} {
-		write(t, root, "kubernetes/t/"+layer+"/"+TSIGFile, "apiVersion: v1\nkind: Secret\nmetadata: { name: adi-bridge-tsig, namespace: "+namespace+" }\n")
 	}
 	out, err := exec.Command("kustomize", "build", filepath.Join(root, folder)).CombinedOutput()
 	if err != nil {
@@ -91,8 +90,8 @@ func find(t *testing.T, docs []object, kind, name string) object {
 func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T) {
 	root := dnsProject(t, "main", "aws")
 	p := syncDNS(t, root, twoProviders)
-	if !slices.Equal(p.DNS, []string{"aws", "main"}) || len(p.Unwritten) != 0 {
-		t.Fatalf("DNS %v, unwritten %v", p.DNS, p.Unwritten)
+	if len(p.Unwritten) != 0 {
+		t.Fatalf("unwritten %v", p.Unwritten)
 	}
 	for _, want := range []string{"generated", TSIGFile, "dns-main.sops.yaml", "dns-aws.sops.yaml"} {
 		if !strings.Contains(read(t, root, ownFile), "- "+want+"\n") {
@@ -145,8 +144,8 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 func TestADNSProviderWithoutItsWriterFileIsLeftOut(t *testing.T) {
 	root := dnsProject(t, "main")
 	p := syncDNS(t, root, twoProviders)
-	if !slices.Equal(p.DNS, []string{"main"}) || !slices.Equal(p.Unwritten, []string{"aws"}) {
-		t.Fatalf("DNS %v, unwritten %v", p.DNS, p.Unwritten)
+	if !slices.Equal(p.Unwritten, []string{"aws"}) {
+		t.Fatalf("unwritten %v", p.Unwritten)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/controllers/generated/external-dns-aws")); err == nil {
 		t.Error("aws has an external-dns")
@@ -168,8 +167,24 @@ func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
 	}) {
 		t.Errorf("a cluster with no providers keeps DNS files: %v", changes(none))
 	}
-	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/configs/generated/kustomization.yaml")); err == nil {
-		t.Error("the configs' generated kustomization is left")
+	if out := build(t, root, "kubernetes/t/configs"); strings.Contains(out, "ClusterIssuer") {
+		t.Errorf("a cluster with no providers keeps its DNS-01 issuer:\n%s", out)
+	}
+	build(t, root, "kubernetes/t/controllers")
+	if again, _ := For(root, "t", nil); len(again.Changes) != 0 {
+		t.Errorf("a second sync changes %v", changes(again))
+	}
+}
+
+func TestDNSRefusesAWriterFileTheClusterListsThatIsGone(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	syncDNS(t, root, twoProviders)
+	if err := os.Remove(filepath.Join(root, "kubernetes/t/controllers/dns-aws.sops.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := For(root, "t", twoProviders)
+	if err == nil || !strings.Contains(err.Error(), "kubernetes/t/controllers/kustomization.yaml lists dns-aws.sops.yaml, which doesn't exist") {
+		t.Fatalf("got %v", err)
 	}
 }
 

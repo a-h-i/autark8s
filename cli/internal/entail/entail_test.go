@@ -6,6 +6,7 @@ package entail
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // hosts holds the host files: h1 has volume groups on NVMe (vms, encrypted), on a second NVMe (fast), on a mirror of two HDDs (bulk, encrypted)
@@ -68,10 +71,20 @@ func sync(t *testing.T, root string) Plan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Write(); err != nil {
+	writePlan(t, root, p)
+	return p
+}
+
+// writePlan writes the plan; a test whose TSIG files already hold every key runs no sops.
+func writePlan(t *testing.T, root string, p Plan) {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	if err := p.Write(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func changes(p Plan) []string {
