@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -50,11 +51,27 @@ func (c *canvas) rect(x, y, w, h, r, sw float64, dash string, st paint) {
 		num(x), num(y), num(w), num(h), num(r), num(sw), d, st.attrs(c.pal))
 }
 
+// textOpts is how one kind of text is drawn; the same value measures it.
 type textOpts struct {
 	size   float64
 	weight int
 	anchor string
 	fill   colour
+}
+
+// textWidth estimates the width of s at the font size.
+func textWidth(s string, size float64) float64 {
+	return float64(utf8.RuneCountInString(s)) * size * 0.55
+}
+
+func (o textOpts) width(s string) float64 { return textWidth(s, o.size) }
+
+// checkFit fails when s drawn in o is wider than avail, naming what holds it.
+func checkFit(what, s string, o textOpts, avail float64) error {
+	if need := o.width(s); need > avail {
+		return fmt.Errorf("%s: %q needs %.0fpx, %.0fpx is free; shorten it", what, s, need, avail)
+	}
+	return nil
 }
 
 func (c *canvas) text(x, y float64, s string, o textOpts) {
