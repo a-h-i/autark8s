@@ -2,6 +2,5 @@
 *
 !adi
 adi/bridge
-adi/drivers/google
-adi/drivers/rfc2136
-adi/drivers/route53
+adi/drivers
+!adi/drivers/azure

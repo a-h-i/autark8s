@@ -307,7 +307,7 @@ ADI's bridge and each of its drivers have versions of their own, apart from auta
 
 - **The tags are Go's module tags,** so a driver outside this repo can take the SDK at a version. An image is for linux/amd64 and linux/arm64.
 - **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main`, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
-- **It scans the image for each platform** with trivy, and stops on a finding with a fixed version. Then it pushes the image, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
+- **It builds the image once, into a registry of the job's own,** scans it there for each platform with trivy, and stops on a finding with a fixed version; a driver's image must also answer `version` with the tag's version. Then it copies that same image to ghcr.io, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
 - **A driver's GitHub release is never marked Latest,** which stays on autark8s's highest release.
 
 To release one:

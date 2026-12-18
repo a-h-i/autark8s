@@ -11,6 +11,7 @@ on:
       - adi/proto/**
       - adi/sdk/**
       - adi/drivers/rfc2136/**
+      - images/adi-driver-rfc2136/**
       - adi/go.mod
       - adi/go.sum
       - .github/workflows/adi-live-rfc2136.yaml

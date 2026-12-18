@@ -3,16 +3,17 @@ name: adi-release
 # of its own, apart from autark8s's releases (release.yaml).
 # - The tag is signed by a key in main's .github/release-signing-keys, and scripts/adi-release-gate holds the gate: the
 #   part's adi-live workflow passed on the tag's commit, on main.
-# - The image, images/adi-bridge or images/adi-driver-<driver>, is built for linux/amd64 and linux/arm64, scanned with
-#   trivy for each (a finding with a fixed version fails it), pushed to ghcr.io/<this repo>/<image>:X.Y.Z, signed with
-#   cosign as this workflow and given a provenance attestation.
+# - The image, images/adi-bridge or images/adi-driver-<driver>, is built once for linux/amd64 and linux/arm64 into a
+#   registry of the job's own, scanned there with trivy for each (a finding with a fixed version fails it), and its
+#   amd64 image answers `version`. That same image is copied to ghcr.io/<this repo>/<image>:X.Y.Z, signed with cosign
+#   as this workflow and given a provenance attestation.
 # - A driver also gets the GitHub release of its tag, never marked Latest, with the archives of
 #   scripts/build-adi-archives, attested.
 # Started by hand with a tag and `publish` off, it builds and scans, and publishes nothing:
 # gh workflow run adi-release.yaml --ref <tag> -f tag=<tag>
 on:
   push:
-    tags: ["adi/**"]
+    tags: ["adi/bridge/v*", "adi/drivers/*/v*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -69,6 +70,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PART: ${{ needs.gate.outputs.part }}
+    services:
+      registry:
+        image: registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+        ports: ["127.0.0.1:5000:5000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +86,7 @@ jobs:
           version: 2026.12.8
           # A release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
-          install_args: --locked go trivy cosign
+          install_args: --locked go trivy cosign oras
       - name: Name the image
         id: name
         run: |
@@ -93,40 +98,45 @@ jobs:
             echo "image=$image"
             echo "ref=ghcr.io/$GITHUB_REPOSITORY/$image"
           } >> "$GITHUB_OUTPUT"
-      - name: Build the image for each platform and scan it
+      - name: Build the image for both platforms, scan it, and try it
+        id: build
         env:
           VERSION: ${{ steps.name.outputs.version }}
           IMAGE: ${{ steps.name.outputs.image }}
         run: |
-          docker buildx create --use --driver docker-container >/dev/null
+          local=localhost:5000/$IMAGE:$VERSION
+          docker buildx create --use --driver docker-container --driver-opt network=host >/dev/null
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION" \
+            --tag "$local" --push --metadata-file "$RUNNER_TEMP/metadata.json" -f "images/$IMAGE/Dockerfile" .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
           for platform in linux/amd64 linux/arm64; do
-            archive=$RUNNER_TEMP/${platform//\//-}.tar
-            docker buildx build --platform "$platform" --build-arg "VERSION=$VERSION" \
-              --output "type=docker,dest=$archive" -f "images/$IMAGE/Dockerfile" .
             echo "== $IMAGE $platform"
-            mise exec -- trivy image --quiet --scanners vuln --input "$archive" --format table
-            mise exec -- trivy image --quiet --scanners vuln --input "$archive" --ignore-unfixed --exit-code 1 --format table >/dev/null \
+            mise exec -- trivy image --quiet --insecure --scanners vuln --platform "$platform" --format table "$local@$digest"
+            mise exec -- trivy image --quiet --insecure --scanners vuln --platform "$platform" --ignore-unfixed --exit-code 1 \
+              --format table "$local@$digest" >/dev/null \
               || { echo "::error::$IMAGE for $platform: a finding has a fixed version"; exit 1; }
           done
-      - name: Push the image for both platforms, and sign it as this workflow
-        id: push
+          if [[ $IMAGE == adi-driver-* ]]; then
+            docker run --rm --platform linux/amd64 "$local@$digest" version </dev/null | jq -e --arg v "$VERSION" '.driverVersion == $v'
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Copy the image to ghcr.io, and sign it as this workflow
         if: env.PUBLISH == 'true'
         env:
           VERSION: ${{ steps.name.outputs.version }}
           IMAGE: ${{ steps.name.outputs.image }}
           REF: ${{ steps.name.outputs.ref }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          mise exec -- oras cp --recursive --from-plain-http "localhost:5000/$IMAGE@$DIGEST" "$REF:$VERSION"
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION" \
-            --tag "$REF:$VERSION" --push --metadata-file "$RUNNER_TEMP/metadata.json" -f "images/$IMAGE/Dockerfile" .
-          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
-          mise exec -- cosign sign --yes "$REF@$digest"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          mise exec -- cosign sign --yes "$REF@$DIGEST"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: env.PUBLISH == 'true'
         with:
           subject-name: ${{ steps.name.outputs.ref }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
       - name: Build a driver's archives
         if: startsWith(env.PART, 'drivers/')
@@ -140,7 +150,7 @@ jobs:
         env:
           VERSION: ${{ steps.name.outputs.version }}
           REF: ${{ steps.name.outputs.ref }}
-          DIGEST: ${{ steps.push.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           driver=autark8s-dns-${PART#drivers/}
           gh release create "$TAG" --verify-tag --latest=false --title "$driver v$VERSION" \

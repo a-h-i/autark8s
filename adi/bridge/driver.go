@@ -19,36 +19,38 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
-// dialTimeout bounds how long the bridge waits for a driver to serve its socket when it starts.
-const dialTimeout = 30 * time.Second
+// startWait bounds how long the bridge, when it starts, waits for a driver's first answer: less than the 30 seconds
+// after which a failing liveness probe restarts it.
+const startWait = 20 * time.Second
 
-// SocketOf is the socket the driver of a provider serves, in the folder sockets.
-func SocketOf(sockets, provider string) string { return filepath.Join(sockets, provider+".sock") }
+// socketOf is the socket the driver of a provider serves, in the folder sockets.
+func socketOf(sockets, provider string) string { return filepath.Join(sockets, provider+".sock") }
 
-// dialDriver reaches the driver that serves a provider on its socket, and checks that it is that provider's driver.
-func dialDriver(ctx context.Context, provider, driver, sockets string) (adiv1.DriverClient, error) {
-	socket := SocketOf(sockets, provider)
+// dialDriver reaches the driver that serves a provider on its socket, and checks that it is wantDriver.
+func dialDriver(ctx context.Context, provider, wantDriver, sockets string) (_ adiv1.DriverClient, err error) {
+	socket := socketOf(sockets, provider)
 	conn, err := client.Dial(socket)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			_ = conn.Close()
+		}
+	}()
 	d := adiv1.NewDriverClient(waitingConn{conn})
-	asking, cancel := context.WithTimeout(ctx, dialTimeout)
+	asking, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
 	version, err := d.Version(asking, &adiv1.VersionRequest{})
-	if err != nil {
-		_ = conn.Close()
+	switch {
+	case err != nil:
 		return nil, fmt.Errorf("provider %s: no driver answered on %s: %w", provider, socket, err)
+	case version.GetDriver() != wantDriver:
+		return nil, fmt.Errorf("provider %s: %s is served by the driver %s, not %s", provider, socket, version.GetDriver(), wantDriver)
+	case !slices.Contains(version.GetProtocols(), sdk.Protocol):
+		return nil, fmt.Errorf("provider %s: the driver %s speaks ADI %v, not %s", provider, wantDriver, version.GetProtocols(), sdk.Protocol)
 	}
-	if version.GetDriver() != driver {
-		_ = conn.Close()
-		return nil, fmt.Errorf("provider %s: %s is served by the driver %s, not %s", provider, socket, version.GetDriver(), driver)
-	}
-	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
-		_ = conn.Close()
-		return nil, fmt.Errorf("provider %s: the driver %s speaks ADI %v, not %s", provider, driver, version.GetProtocols(), sdk.Protocol)
-	}
-	slog.Info("driver found", "provider", provider, "driver", driver, "version", version.GetDriverVersion())
+	slog.Info("driver found", "provider", provider, "driver", wantDriver, "version", version.GetDriverVersion())
 	return d, nil
 }
 

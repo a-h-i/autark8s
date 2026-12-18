@@ -74,15 +74,48 @@ func setUp(t *testing.T, config string) (Files, string) {
 // serve answers gRPC as a driver sidecar does, on the provider's socket, until the test ends or stop is called.
 func serve(t *testing.T, server adiv1.DriverServer, sockets, provider string) (stop func()) {
 	t.Helper()
-	listener, err := net.Listen("unix", SocketOf(sockets, provider))
+	stop, err := serveSocket(server, sockets, provider)
 	if err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// serveLater serves the provider's socket after a delay, as a sidecar that starts after the bridge.
+func serveLater(t *testing.T, delay time.Duration, server adiv1.DriverServer, sockets, provider string) {
+	t.Helper()
+	served := make(chan func(), 1)
+	failed := make(chan error, 1)
+	timer := time.AfterFunc(delay, func() {
+		stop, err := serveSocket(server, sockets, provider)
+		if err != nil {
+			failed <- err
+			return
+		}
+		served <- stop
+	})
+	t.Cleanup(func() {
+		timer.Stop()
+		select {
+		case stop := <-served:
+			stop()
+		case err := <-failed:
+			t.Errorf("serving %s later: %v", provider, err)
+		default:
+		}
+	})
+}
+
+func serveSocket(server adiv1.DriverServer, sockets, provider string) (stop func(), err error) {
+	listener, err := net.Listen("unix", socketOf(sockets, provider))
+	if err != nil {
+		return nil, err
 	}
 	s := grpc.NewServer()
 	adiv1.RegisterDriverServer(s, server)
 	go func() { _ = s.Serve(listener) }()
-	t.Cleanup(s.Stop)
-	return s.Stop
+	return s.Stop, nil
 }
 
 func open(t *testing.T, ctx context.Context, files Files, sockets string) (map[string]*provider, error) {
@@ -128,10 +161,8 @@ func TestEachProviderReachesItsOwnSocket(t *testing.T) {
 
 func TestADriverThatStartsLaterIsWaitedFor(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	time.AfterFunc(time.Second, func() {
-		serve(t, sdk.NewServer(echo("echo")), sockets, "main")
-		serve(t, sdk.NewServer(echo("echo")), sockets, "second")
-	})
+	serveLater(t, time.Second, sdk.NewServer(echo("echo")), sockets, "main")
+	serveLater(t, time.Second, sdk.NewServer(echo("echo")), sockets, "second")
 	providers, err := open(t, t.Context(), files, sockets)
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +182,8 @@ func TestADriverThatRestartsIsReachedAgain(t *testing.T) {
 	}
 	said(t, providers["main"])
 	stop()
-	_ = os.Remove(SocketOf(sockets, "main"))
-	time.AfterFunc(500*time.Millisecond, func() { serve(t, sdk.NewServer(echo("echo")), sockets, "main") })
+	_ = os.Remove(socketOf(sockets, "main"))
+	serveLater(t, 500*time.Millisecond, sdk.NewServer(echo("echo")), sockets, "main")
 	if got := said(t, providers["main"]); !strings.HasPrefix(got, "echo ") {
 		t.Errorf("after the restart the driver said %s", got)
 	}

@@ -64,7 +64,7 @@ Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and exter
 
 ## Steps
 
-1. **The bridge dials sockets.** Replace `findDriver`/`start` with `dialDriver(ctx, provider, config, sockets)`: `client.Dial(<sockets>/<provider>.sock)`, then `Version` until it answers or 30 s pass (the sidecar may start after), refusing a driver whose `version.driver` isn't the provider's `driver` or that doesn't speak `sdk.Protocol`. gRPC reconnects by itself when a sidecar restarts. One sidecar per provider, so two providers on one driver are two sockets. Tests in `driver_test.go`, the echo driver now served with `sdk.Main`'s `serve` from the test binary on a temp socket:
+1. **The bridge dials sockets.** Replace `findDriver`/`start` with `dialDriver(ctx, provider, config, sockets)`: `client.Dial(<sockets>/<provider>.sock)`, then `Version` until it answers or 20 s pass (the sidecar may start after; the liveness probe restarts at 30 s), refusing a driver whose `version.driver` isn't the provider's `driver` or that doesn't speak `sdk.Protocol`. gRPC reconnects by itself when a sidecar restarts. One sidecar per provider, so two providers on one driver are two sockets. Tests in `driver_test.go`, the echo driver now served with `sdk.Main`'s `serve` from the test binary on a temp socket:
    - a provider's calls reach its own socket, with its own settings and credentials (two providers, one driver);
    - a socket that appears 1 s after start is waited for;
    - no socket within the limit: `Open` fails naming the socket;

@@ -154,8 +154,8 @@ initContainers:
 ```
 
 - **The bridge dials `<provider>.sock`** in `/run/adi`, or the folder `--sockets` names, an `emptyDir` the platform's manifests share between the containers. A driver in a cluster serves gRPC; exec is for the CLI.
-- **When it starts, it waits up to 30 seconds** for each driver to answer, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. A driver that restarts later is waited for within each call's time limit.
-- **Every container runs as user 65532,** set on the pod: a driver's socket is its user's alone. A driver's image must run as that user.
+- **When it starts, it waits up to 20 seconds** for each driver to answer, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. A driver that restarts later is waited for within each call's time limit.
+- **The pod runs every container as user 65532:** a driver's socket is its user's alone.
 - **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
 
 **Its files** are in `/etc/adi-bridge`, or the folder `--config` names:
