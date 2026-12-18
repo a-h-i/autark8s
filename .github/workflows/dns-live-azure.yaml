@@ -1,0 +1,91 @@
+name: dns-live-azure
+# What `autark8s cluster sync` does for DNS, against Azure DNS in the sandbox of adi-live-azure: under a parent zone the
+# run makes, the cluster's infra zone and an app zone, their delegations, the API's record and the grants to this job's
+# service principal, then a second sync that changes nothing. The run deletes the zones and revokes the grants.
+# It logs in as adi-live-azure does, with the same environment and variables, one run of either at a time.
+# ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
+on:
+  push:
+    branches: [main]
+    paths:
+      - cli/internal/dns/**
+      - cli/go.mod
+      - adi/proto/**
+      - adi/sdk/**
+      - adi/drivers/azure/**
+      - .github/workflows/dns-live-azure.yaml
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: adi-live-azure
+  queue: max
+jobs:
+  azure:
+    # GitHub gives a fork's pull request no OIDC token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: adi-live
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ADI_AZURE_RESOURCE_GROUP: ${{ vars.ADI_AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Check that the sandbox's variables are set
+        run: |
+          missing=()
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SUBSCRIPTION_ID ADI_AZURE_RESOURCE_GROUP; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::the environment adi-live lacks the variables: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+          cache: false
+          install_args: --locked go
+      - name: Build the driver and the test
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          go -C adi/drivers/azure build -o "$RUNNER_TEMP/bin/autark8s-dns-azure" ./cmd/autark8s-dns-azure
+          go -C cli test -c -o "$RUNNER_TEMP/dns-live" ./internal/dns
+      # Each driver call is a process that logs in again, so GitHub's token, which lasts minutes, is renewed while the test runs.
+      - name: Test
+        env:
+          AUTARK8S_DNS_LIVE_AZURE: "1"
+        run: |
+          set -o pipefail
+          umask 077
+          export AZURE_FEDERATED_TOKEN_FILE=$RUNNER_TEMP/oidc-token PATH=$RUNNER_TEMP/bin:$PATH
+          trap 'kill "$renew" 2>/dev/null; rm -f "$RUNNER_TEMP/oidc-request" "$AZURE_FEDERATED_TOKEN_FILE"' EXIT
+          # In a file, the request's token is not in curl's arguments, which every process can read.
+          printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$RUNNER_TEMP/oidc-request"
+          token() {
+            curl -fsS --retry 3 -H @"$RUNNER_TEMP/oidc-request" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" \
+              | jq -ej .value >"$AZURE_FEDERATED_TOKEN_FILE.new" && mv "$AZURE_FEDERATED_TOKEN_FILE.new" "$AZURE_FEDERATED_TOKEN_FILE"
+          }
+          token
+          (while sleep 120; do token; done) &
+          renew=$!
+          # The service principal's object id, the writer sync grants the zones to: the oid claim of an Azure token.
+          ADI_AZURE_PRINCIPAL_ID=$(curl -fsS --retry 3 "https://login.microsoftonline.com/$AZURE_TENANT_ID/oauth2/v2.0/token" \
+            --data-urlencode "client_id=$AZURE_CLIENT_ID" \
+            --data-urlencode "scope=https://management.azure.com/.default" \
+            --data-urlencode "grant_type=client_credentials" \
+            --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+            --data-urlencode "client_assertion@$AZURE_FEDERATED_TOKEN_FILE" \
+            | jq -er '.access_token | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + "==" | @base64d | fromjson | .oid')
+          export ADI_AZURE_PRINCIPAL_ID
+          "$RUNNER_TEMP/dns-live" -test.run '^TestLiveAzure$' -test.v -test.timeout 25m
