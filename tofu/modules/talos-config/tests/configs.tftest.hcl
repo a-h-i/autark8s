@@ -69,6 +69,16 @@ run "render" {
     oidc           = { issuer_url = "https://issuer.example.com", client_id = "test-client" }
   }
 
+  # Without trusted roots, no node gets a trusted roots document.
+  assert {
+    condition = alltrue([
+      for c in values(output.machine_configs) : !anytrue([
+        for d in [for d in split("\n---\n", c) : yamldecode(d)] : try(d.kind, "") == "TrustedRootsConfig"
+      ])
+    ])
+    error_message = "Empty trust_roots must render no TrustedRootsConfig."
+  }
+
   # Without public routes, no node gets a routing rule.
   assert {
     condition = alltrue([
@@ -456,6 +466,28 @@ run "render" {
       if try(d.kind, "") == "KubeAuthenticationConfig"
     ])
     error_message = "t-cp-1 must require a role and a preferred_username, and nothing else."
+  }
+}
+
+# Two certificates with a trailing newline: the text the topology module gives.
+run "trust_roots" {
+  command = plan
+
+  variables {
+    secrets_bundle = run.setup.bundle
+    oidc           = { issuer_url = "https://issuer.example.com", client_id = "test-client" }
+    trust_roots    = "-----BEGIN CERTIFICATE-----\nQUJD\nREVG\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nR0hJ\n-----END CERTIFICATE-----\n"
+  }
+
+  # Every node, control plane and worker, gets one document named autark8s-trust-roots, with the text unchanged.
+  # Each part gets back the newline the split takes, which ends a block scalar.
+  assert {
+    condition = alltrue([
+      for c in values(output.machine_configs) : jsonencode([
+        for d in [for d in split("\n---\n", c) : yamldecode("${d}\n")] : [d.name, d.certificates] if try(d.kind, "") == "TrustedRootsConfig"
+      ]) == jsonencode([["autark8s-trust-roots", var.trust_roots]])
+    ])
+    error_message = "Every node must carry one TrustedRootsConfig, autark8s-trust-roots, whose certificates are trust_roots byte for byte."
   }
 }
 

@@ -516,6 +516,19 @@ Tried on the test laptop: one Talos v1.14.7 node with Kubernetes v1.37.3 in Dock
 
 Not tried: a node in a VM; a sign-in with a signed token; a control plane of three.
 
+## A root added to a running Talos cluster, tried (2026-12-18)
+
+Tried on gobag: Talos v1.14.7 with Kubernetes v1.37.3 in Docker, one control plane and one worker, `talosctl cluster create docker`. The trusted roots document was the one `talos-config` renders for the fixture project's throwaway root. An HTTPS issuer on the Docker network's gateway had a certificate from that root, and the control plane's authenticator named it with no `certificateAuthority`.
+
+- **Started without the root,** the API server logged `x509: certificate signed by unknown authority` for the issuer every 10 seconds, and an image pull from the issuer's address failed the same way.
+- **`talosctl patch mc --mode no-reboot` with the document** was applied on both nodes. The node's `/etc/ssl/certs/ca-certificates` went from 118 certificates to 119.
+- **containerd took the root without a restart.** Within 30 seconds the same image pull completed its TLS handshake and reached the server, while the CRI service ran the process it had started before the apply.
+- **The running API server did not.** It logged the same error until its pod was replaced.
+- **`talosctl -n <node> restart --namespace cri kube-system/kube-apiserver-<node name>` replaces the pod:** the pod's sandbox and its container both started again. The new API server logged that it uses the host's roots, and the issuer served it the discovery document. Naming the container, `kube-system/kube-apiserver-<node name>:kube-apiserver:<container id>`, restarts only the container, which also reads the root.
+- **Started with the document,** the first API server reached the issuer, with no error and no restart.
+
+Not tried: a node in a VM; a control plane of three, one replaced at a time; whether the `talos_machine` resource's apply restarts anything.
+
 ## What the probe reads, and what uses it (2026-12-17)
 
 Read in the repository, not run.

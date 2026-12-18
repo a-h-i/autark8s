@@ -1,0 +1,4 @@
+trust:
+  roots:
+    - trust/first.pem
+    - trust/second.pem

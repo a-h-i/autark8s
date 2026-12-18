@@ -1,0 +1,3 @@
+trust:
+  roots:
+    - trust/not-base64.pem

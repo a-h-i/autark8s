@@ -4,15 +4,15 @@
 
 **Tracked by:** [#456](https://github.com/a-h-i/autark8s/issues/456).
 
-**State:** the plan is approved (2026-12-18). Nothing is built.
+**State:** the plan is approved (2026-12-18). Iteration 1 is in review.
 
-| #   | Iteration                                            | Tracker | Pull request | State       |
-| --- | ---------------------------------------------------- | ------- | ------------ | ----------- |
-| 1   | Nodes and the API server trust the roots             |         |              | not started |
-| 2   | Hosts trust the roots                                |         |              | not started |
-| 3   | Pods get a bundle, and state reaches a private store |         |              | not started |
-| 4   | Sign-in and routes behind a private root             |         |              | not started |
-| 5   | Flux and the registry behind a private root          |         |              | not started |
+| #   | Iteration                                            | Tracker | Pull request                                       | State       |
+| --- | ---------------------------------------------------- | ------- | -------------------------------------------------- | ----------- |
+| 1   | Nodes and the API server trust the roots             |         | [#691](https://github.com/a-h-i/autark8s/pull/691) | in review   |
+| 2   | Hosts trust the roots                                |         |                                                    | not started |
+| 3   | Pods get a bundle, and state reaches a private store |         |                                                    | not started |
+| 4   | Sign-in and routes behind a private root             |         |                                                    | not started |
+| 5   | Flux and the registry behind a private root          |         |                                                    | not started |
 
 | File                         | Holds                                                        |
 | ---------------------------- | ------------------------------------------------------------ |

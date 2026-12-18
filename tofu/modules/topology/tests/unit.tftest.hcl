@@ -399,6 +399,168 @@ run "dns_project_file_primary_only" {
   expect_failures = [output.cluster]
 }
 
+run "trust_roots_two_files" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_two.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.trust_roots == file("tests/fixtures/projects/trust/expected.pem")
+    error_message = "trust_roots holds the blocks of every listed file, in the order listed, without the text around them or Windows line ends."
+  }
+  assert {
+    condition     = length(regexall("-----BEGIN CERTIFICATE-----", output.trust_roots)) == 2 && !strcontains(output.trust_roots, "\r") && !strcontains(output.trust_roots, "subject=")
+    error_message = "trust_roots holds the two certificates and nothing else."
+  }
+}
+
+run "trust_roots_none" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/cluster.yaml"
+    cluster      = "t"
+  }
+
+  assert {
+    condition     = output.trust_roots == ""
+    error_message = "A project without trust.roots gives no trusted roots."
+  }
+}
+
+run "trust_roots_missing_file" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_missing.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+run "trust_roots_file_with_key" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_key.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# Trust.roots that is not a list.
+run "trust_roots_not_list" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_list.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A path with a .. part.
+run "trust_roots_outside" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_outside.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A DER certificate, which is not UTF-8 text.
+run "trust_roots_der" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_der.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A file with no PEM block.
+run "trust_roots_no_block" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_no_block.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A CERTIFICATE block with no END line.
+run "trust_roots_not_whole" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_whole.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A CERTIFICATE block whose body is not base64.
+run "trust_roots_not_base64" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_not_base64.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A key block whose BEGIN line is indented.
+run "trust_roots_indented_key" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_indented_key.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
+# A folder in place of a file.
+run "trust_roots_directory" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_directory.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
 run "two_vswitches" {
   command = plan
 

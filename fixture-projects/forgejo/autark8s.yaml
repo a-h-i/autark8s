@@ -7,6 +7,7 @@
 # repo.known_hosts: the SSH host keys Flux checks the repository's host with, as known_hosts lines; `autark8s repo host-keys` renews them. A repository on github.com needs none.
 # admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add --ssh` sets it.
 # admins.<name>.age_key: an admin's age recipient; `autark8s admin add --age` sets it.
+# trust.roots: PEM files of the private CA roots every cluster's nodes trust, each a path from the project's root; a running cluster's API servers need a restart (docs/project/talos.md).
 # clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add` sets it.
 # .sops.yaml is written from the age keys: `autark8s secret sync`.
 dns:
@@ -36,3 +37,6 @@ clusters:
     age_key: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
   production:
     age_key: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+trust:
+  roots:
+    - trust/fixture-root.pem

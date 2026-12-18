@@ -55,6 +55,7 @@ module "talos_config" {
   installer_image   = "factory.talos.dev/metal-installer/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:${module.topology.cluster.talos_version}"
   extra_patches_dir = "${path.module}/../../../fixture-projects/forgejo/talos/${var.cluster}/patches"
   oidc              = yamldecode(file(coalesce(var.oidc_file, "${path.module}/../../../fixture-projects/forgejo/talos/oidc.yaml")))
+  trust_roots       = module.topology.trust_roots
 }
 
 resource "local_sensitive_file" "config" {

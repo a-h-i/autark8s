@@ -139,3 +139,13 @@ output "vms" {
     error_message = "Data disk names must match ^[a-z][a-z0-9-]*$ and not be `system`: ${join(", ", local.bad_disk_names)}."
   }
 }
+
+output "trust_roots" {
+  description = "The CERTIFICATE blocks of every file autark8s.yaml lists in trust.roots, in the order listed, as PEM text; empty when it lists none."
+  value       = local.trust_roots
+
+  precondition {
+    condition     = length(local.trust_root_problems) == 0
+    error_message = "trust.roots has bad files: ${join("; ", local.trust_root_problems)}."
+  }
+}

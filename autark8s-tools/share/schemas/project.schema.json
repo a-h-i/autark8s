@@ -16,6 +16,25 @@
         }
       }
     },
+    "trust": {
+      "description": "The project's private CA roots, which every cluster's nodes trust",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["roots"],
+      "properties": {
+        "roots": {
+          "description": "PEM files of CERTIFICATE blocks, each a path from the project's root: no absolute path, no .. part",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\n]+$",
+            "not": { "pattern": "^/|(^|/)\\.\\.(/|$)" }
+          }
+        }
+      }
+    },
     "dns": {
       "type": "object",
       "additionalProperties": false,
@@ -159,6 +178,7 @@
   },
   "examples": [
     {
+      "trust": { "roots": ["trust/company-root.pem"] },
       "dns": {
         "default": {
           "host": { "primary": "9.9.9.9", "secondary": "149.112.112.112" },

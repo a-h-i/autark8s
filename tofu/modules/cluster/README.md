@@ -14,7 +14,7 @@ One cluster's parts that don't belong to one host: its topology, the Talos image
 ## What it builds
 
 - **Talos image:** an Image Factory schematic for metal, with the cluster's extensions, the config read from the `metal-iso` volume and the serial console (`console=ttyS0`, the only console a headless VM has). The factory ISO's URL goes to `cluster-host`.
-- **Machine configs:** `talos-config`, from the topology, the secrets bundle, the cluster's own patches and the sign-in settings in `talos/oidc.yaml`.
+- **Machine configs:** `talos-config`, from the topology, the secrets bundle, the cluster's own patches, the sign-in settings in `talos/oidc.yaml`, and the trusted roots the topology module reads from `trust.roots` of `autark8s.yaml`.
 - **Bootstrap:** `talos-cluster`, once every VM exists.
 
 ## Why two modules

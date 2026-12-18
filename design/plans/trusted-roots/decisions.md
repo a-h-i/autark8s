@@ -25,6 +25,20 @@ The decisions in force. A changed decision is edited in place.
 - **A cluster that already runs** takes a root only once its API server pods are replaced: a running one does not read a root added to its node.
 - **Why it is built at all:** the dev platform stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without it. For an adopter it serves a company CA, and a setup with no public names; no adopter has asked.
 
+### What a root file is, and how the nodes get it
+
+- **Decided (the plan of iteration 1, 2026-12-18):** one trusted roots document for all the roots, named `autark8s-trust-roots`, not one per file.
+  - **Why:** Talos adds every document's certificates alike, so one per file buys nothing. One fixed name is the one a project's own patch must not reuse, and renaming a file changes no document.
+  - **Rejected:** one document per file, named after it.
+- **Decided (the plan of iteration 1, 2026-12-18):** a file may hold several certificates.
+  - **Why:** a company CA's export often holds its root with intermediates, and a node's bundle takes them all. An adopter commits the export as it is.
+  - **Rejected:** one certificate per file, which makes an adopter split an export.
+- **Decided (the plan of iteration 1, 2026-12-18):** `examples/reference` names no root; the fixture project does.
+  - **Why:** the reference is a project on public CAs, and adopters copy it: a root there would be trusted by clusters that have no use for it.
+- **Decided (the plan of iteration 1, 2026-12-18):** the topology module refuses a bad file itself, at plan time, besides the `trust-roots` check, by the same rules.
+  - **Why:** the check does not run before every command, and a bad file would otherwise reach every node's config. The Go reader of iteration 3 refuses in the same way.
+  - **Cost accepted:** OpenTofu cannot resolve a symlink, so only the check refuses a symlink that leaves the project.
+
 ### A cluster takes the component by itself
 
 - **Decided (Ahmed, 2026-12-18):** `cluster sync` adds `trust-roots` to a cluster's files when the project names a root, and removes it when it names none. There is no `add component` step.
@@ -40,7 +54,7 @@ The decisions in force. A changed decision is edited in place.
 
 ### A running cluster's API server is restarted by hand
 
-- **Decided (Ahmed, 2026-12-18):** a runbook names the command that replaces the API server's pods after a root changes on a cluster that already runs. Iteration 1 finds that command. Nothing does it automatically.
+- **Decided (Ahmed, 2026-12-18):** a runbook names the command that replaces the API server's pods after a root changes on a cluster that already runs. The command, found by trying it, is `talosctl restart --namespace cri kube-system/kube-apiserver-<node>` on each control plane ([docs/project/talos.md](../../../docs/project/talos.md#a-cluster-that-already-runs)). Nothing does it automatically.
 - **Why:** a new cluster needs nothing, and that is the dev platform's case and the common one.
 - **Rejected:** `cluster sync` replacing the pods itself, which restarts a control plane as a side effect of a settings change.
 
