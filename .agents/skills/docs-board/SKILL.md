@@ -108,16 +108,16 @@ Dropped as already open: #<n> | none
 
 ## Sweep mode
 
-A sweep reviews one page no merge touched: the one no sweep has read for longest. It finds pages the ranges never reach.
+A sweep reviews up to ten pages no merge touched, the ones no sweep has read for longest, in one pull request with a commit per page. It finds pages the ranges never reach.
 
-- **Pick the page** from `docs/`, `design/`, `web-docs/` and `README.md`. Leave out `docs/releases/`, `design/research/`, `design/plans/`, the generated pages (`docs/cli/`, `docs/reference/playbooks/`), and pages an open pull request touches. The open issue labelled `agent/docs-board` titled `Docs board: sweep log` has one `Swept: <path> at <sha>` comment per run. Take the largest page it never names; once it names every page, the one swept longest ago.
-- **Seat** the fixed seats and every expert whose paths match the page.
-- **Review** the page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
-- **Fix** as steps 5 to 7 say, with `Swept: <path> at <head sha>, <lines before> to <lines after> lines` in place of the `Reviewed:` line. A page already lean is a fine outcome.
+- **Pick the pages** from `docs/`, `design/`, `web-docs/` and `README.md`. Leave out `docs/releases/`, `design/research/`, `design/plans/`, the generated pages (`docs/cli/`, `docs/reference/playbooks/`), and pages an open pull request touches. The open issue labelled `agent/docs-board` titled `Docs board: sweep log` has one `Swept: <path> at <sha>` comment per run. Take the largest pages it never names; once it names every page, the ones swept longest ago.
+- **Seat** the fixed seats and every expert whose paths match the pages.
+- **Review** each page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
+- **Fix** as steps 5 to 7 say, with one `Swept: <path> at <head sha>, <lines before> to <lines after> lines` line per page in place of the `Reviewed:` line. A page already lean is a fine outcome.
 - **Log** on the sweep log (create it, labelled `agent/docs-board`, when there is none):
 
 ```text
-Swept: <path> at <head sha>
+Swept: <path> at <head sha>, one line per page
 Board: <experts seated>
 Pull request: #<n> | none
 Issues: #<n>, #<n> | none
