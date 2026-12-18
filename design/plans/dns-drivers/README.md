@@ -1,6 +1,6 @@
 # DNS drivers: plan
 
-A plan, not a description of the repo. Built so far: the schema, the Go SDK, the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, and the bridge that runs them in a cluster, in [adi/](../../../adi/README.md).
+A plan, not a description of the repo. Built so far: the schema, the Go SDK, the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, each with its image, and the bridge that runs them in a cluster as its sidecars, in [adi/](../../../adi/README.md), released on their own tags ([the release flow](../../../docs/contributing/release-flow.md#9-adis-releases)).
 
 **Goal:** a cluster's DNS is stated, and `cluster sync` makes it. That covers its zone, the delegation to it, its API record, its app zones and the credential external-dns and cert-manager write with. An adopter's repo holds no DNS code.
 

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v0.1`. Move to the line's latest patch to take it.
+A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v0.1`. Move to the line's latest patch to take it. ADI's SDK, bridge and each driver have lines of their own, such as `adi/drivers/azure/v0.1`, under the same rules.
 
 - **The newest minor line** gets security fixes and other fixes.
 - **An older minor line** gets security fixes and fixes for data loss until 90 days after the next minor line's first release. After that it gets none.
@@ -34,6 +34,7 @@ Include what is affected (the component, file or release), how to reproduce it, 
 In scope: everything in this repository and what it publishes:
 
 - The platform's Kubernetes manifests, OpenTofu modules, the host Ansible collection, the `autark8s` CLI and the tools.
+- ADI: its SDK, the bridge and the DNS drivers, with their images and archives.
 - The SELinux policy packages and the package repositories at `rpm.autark8s.org` and `deb.autark8s.org`.
 - The release artifacts and how they are signed.
 - How autark8s configures the projects it uses: a default that leaves a cluster or host exposed.

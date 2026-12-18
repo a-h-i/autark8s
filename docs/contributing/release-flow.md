@@ -1,6 +1,6 @@
 # The release flow
 
-For the people who release autark8s: what a release is made of, the script that prepares one, the workflow that publishes it, the gate a tag has to pass, and the release branches that patches are tagged on.
+For the people who release autark8s: what a release is made of, the script that prepares one, the workflow that publishes it, the gate a tag has to pass, and the release branches that patches are tagged on. ADI's parts are released apart, on tags of their own: [section 9](#9-adis-releases).
 
 A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a candidate for a version: it uses that version's notes, goes everywhere a release does, and its GitHub release is marked as a pre-release.
 
@@ -295,3 +295,40 @@ The three runs started by hand give the gate a run of each VM workflow on the br
    A backport that changes a file in `.github/workflows/` is always made by hand: the app has no `workflows` permission, and GitHub refuses its push.
 
 5. **If the cherry-pick doesn't apply** because `main` has rewritten the code, make the fix on the branch instead, in a pull request into `release/vX.Y` that names the `main` pull request or issue.
+
+## 9. ADI's releases
+
+ADI's bridge and each of its drivers have versions of their own, apart from autark8s's: a fix to a driver doesn't wait for a platform release, and a project takes only the drivers it names. Their releases have no notes; the GitHub release says what it holds.
+
+| Tag                           | Publishes                                                                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adi/bridge/vX.Y.Z`           | `ghcr.io/a-h-i/autark8s/adi-bridge:X.Y.Z`                                                                                                                                        |
+| `adi/drivers/<driver>/vX.Y.Z` | `ghcr.io/a-h-i/autark8s/adi-driver-<driver>:X.Y.Z`, and a GitHub release of the tag with `autark8s-dns-<driver>-X.Y.Z-<os>-<arch>.tar.gz` for linux and darwin, and `SHA256SUMS` |
+
+- **The tags are Go's module tags,** so a driver outside this repo can take the SDK at a version. An image is for linux/amd64 and linux/arm64.
+- **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main`, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
+- **It scans the image for each platform** with trivy, and stops on a finding with a fixed version. Then it pushes the image, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
+- **A driver's GitHub release is never marked Latest,** which stays on autark8s's highest release.
+
+To release one:
+
+1. **Find the part's live test on `main`'s tip.** A commit that didn't change the part has no run; start one there:
+
+   ```sh
+   gh workflow run adi-live-rfc2136.yaml --ref main
+   ```
+
+2. **Tag that commit once the run is green,** signed, and push the tag:
+
+   ```sh
+   git tag -s adi/drivers/rfc2136/v0.1.0 -m "autark8s-dns-rfc2136 v0.1.0" <commit>
+   git push origin adi/drivers/rfc2136/v0.1.0
+   ```
+
+3. **To try it first,** start the workflow on the tag with `publish` off: it builds and scans, and publishes nothing.
+
+   ```sh
+   gh workflow run adi-release.yaml --ref adi/drivers/rfc2136/v0.1.0 -f tag=adi/drivers/rfc2136/v0.1.0
+   ```
+
+**The gate takes only commits of `main`,** so a patch goes to a part's newest line. ADI has no release branches yet for an older one.
