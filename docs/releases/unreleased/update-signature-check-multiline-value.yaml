@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When the last value of a cluster's OCIRepository `spec` went on to a second line (a long plain or quoted string wrapped in the file), `update` wrote the `verify:` block into the middle of that value. It now stops with "the mapping ends in a value that is not one line" and names the line, so you can put the value on one line and run it again. `host pull` refuses a hardware block that ends that way too.
+custom:
+  Title: |-
+    `autark8s update` no longer splits a wrapped value at the end of an OCIRepository's `spec`.
