@@ -252,3 +252,132 @@ func TestWritePagesRemovesStalePages(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func kindOf(t *testing.T, tasks, label string) string {
+	t.Helper()
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":        demoPlay,
+		"roles/demo/tasks/main.yml": "---\n" + tasks,
+	})
+	_, k := node(t, out, label)
+	return k
+}
+
+func TestOnlyACheckThatYesAloneGetsPastIsAHalt(t *testing.T) {
+	for name, c := range map[string]struct{ tasks, want string }{
+		"single or":         {"- name: T\n  ansible.builtin.assert:\n    that: w | length == 0 or autark8s_yes | default(false) | bool\n", "halt"},
+		"single or in list": {"- name: T\n  ansible.builtin.assert:\n    that:\n      - w | length == 0 or autark8s_yes | default(false) | bool\n", "halt"},
+		"mixed conditions":  {"- name: T\n  ansible.builtin.assert:\n    that:\n      - a is defined\n      - w | length == 0 or autark8s_yes | default(false) | bool\n", "refuse"},
+		"fail when not yes": {"- name: T\n  ansible.builtin.fail:\n    msg: no\n  when: w and not autark8s_yes | default(false) | bool\n", "halt"},
+		"yes first":         {"- name: T\n  ansible.builtin.assert:\n    that: (autark8s_yes | bool or a) and b\n", "refuse"},
+		"bare yes":          {"- name: T\n  ansible.builtin.assert:\n    that: autark8s_yes | default(false) | bool\n", "halt"},
+		"fail when yes":     {"- name: T\n  ansible.builtin.fail:\n    msg: no\n  when: autark8s_yes | default(false) | bool\n", "refuse"},
+		"yes in the text":   {"- name: T\n  ansible.builtin.fail:\n    msg: set autark8s_yes to go on\n", "refuse"},
+	} {
+		if got := kindOf(t, c.tasks, "T"); got != c.want {
+			t.Errorf("%s: kind %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+func TestARescueThatRecoversJoinsTheNextTask(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: Guarded\n  block:\n    - name: Inside\n      ansible.builtin.command: a\n" +
+			"  rescue:\n    - name: Note it\n      ansible.builtin.set_fact: {x: true}\n" +
+			"  always:\n    - name: Clean up\n      ansible.builtin.command: c\n" +
+			"- name: After\n  ansible.builtin.command: b\n" +
+			"- name: Guarded again\n  block:\n    - name: Try\n      ansible.builtin.command: a\n" +
+			"  rescue:\n    - name: Give up\n      ansible.builtin.fail: {msg: no}\n" +
+			"- name: Last\n  ansible.builtin.command: d\n",
+	})
+	inside, _ := node(t, out, "Inside")
+	note, _ := node(t, out, "Note it")
+	cleanup, _ := node(t, out, "Clean up")
+	after, _ := node(t, out, "After")
+	try, _ := node(t, out, "Try")
+	giveUp, _ := node(t, out, "Give up")
+	last, _ := node(t, out, "Last")
+	for _, e := range [][2]string{{inside, cleanup}, {note, cleanup}, {cleanup, after}, {try, last}} {
+		if !hasEdge(out, e[0], "-->", "", e[1]) {
+			t.Errorf("no edge %s --> %s in:\n%s", e[0], e[1], out)
+		}
+	}
+	if strings.Contains(out, giveUp+" -->") {
+		t.Errorf("a rescue that refuses leads on:\n%s", out)
+	}
+}
+
+func TestAConditionOnTheFirstTaskGetsAnEntryNode(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: Guarded\n  when: not ansible_check_mode\n  block:\n    - name: Inside\n      ansible.builtin.command: a\n" +
+			"    - name: Next\n      ansible.builtin.command: b\n",
+	})
+	re := regexp.MustCompile(`(?m)^\s*(s\d+)\(\("Start"\)\)`)
+	m := re.FindStringSubmatch(out)
+	inside, _ := node(t, out, "Inside")
+	if m == nil || !hasEdge(out, m[1], "-->", "not a dry run", inside) {
+		t.Errorf("no entry node with the condition on the edge to the first task:\n%s", out)
+	}
+	if len(re.FindAllString(out, -1)) != 1 {
+		t.Errorf("want one entry node:\n%s", out)
+	}
+}
+
+func TestAnUnconditionalFirstTaskHasNoEntryNode(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":        demoPlay,
+		"roles/demo/tasks/main.yml": "---\n- name: First\n  ansible.builtin.command: a\n",
+	})
+	if strings.Contains(out, "Start") {
+		t.Errorf("an entry node where no condition needs one:\n%s", out)
+	}
+}
+
+const hostLike = "---\n- name: Dry run\n  hosts: hosts\n  roles:\n    - role: shared\n      when: ansible_check_mode\n    - role: drives\n      when: ansible_check_mode\n" +
+	"- name: Run\n  hosts: hosts\n  roles:\n    - shared\n    - role: drives\n      when: not ansible_check_mode\n"
+
+func TestARoleConditionIsShownAndARepeatedRoleHasOneSection(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":          hostLike,
+		"roles/shared/tasks/main.yml": "---\n- name: Share\n  ansible.builtin.command: a\n",
+		"roles/drives/tasks/main.yml": "---\n- name: Wipe\n  ansible.builtin.command: b\n",
+	})
+	overview := "  r1[\"shared (dry run)\"]:::step\n  r2[\"drives (dry run)\"]:::step\n  r3[\"shared\"]:::step\n  r4[\"drives (not a dry run)\"]:::step\n  r1 --> r2 --> r3 --> r4\n"
+	if !strings.Contains(out, overview) {
+		t.Errorf("the overview doesn't show each role's condition:\n%s", out)
+	}
+	for _, role := range []string{"shared", "drives"} {
+		if n := strings.Count(out, "\n## "+role+"\n"); n != 1 {
+			t.Errorf("role %s has %d sections, want 1:\n%s", role, n, out)
+		}
+	}
+	node(t, out, "Share")
+	node(t, out, "Wipe")
+	if !strings.Contains(out, "\n## drives\n\nRuns twice in this playbook: in a dry run, and when not a dry run.\n") {
+		t.Errorf("the repeated role's section doesn't say when it runs:\n%s", out)
+	}
+}
+
+func TestAConditionOnAnIncludeRoleTaskIsShown(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml": "---\n- name: Demo\n  hosts: all\n  tasks:\n    - name: One\n      ansible.builtin.include_role: {name: one}\n      when: ansible_check_mode\n" +
+			"    - name: Two\n      ansible.builtin.include_role: {name: two}\n",
+		"roles/one/tasks/main.yml": "---\n- name: A\n  ansible.builtin.command: a\n",
+		"roles/two/tasks/main.yml": "---\n- name: B\n  ansible.builtin.command: b\n",
+	})
+	if !strings.Contains(out, "r1[\"one (dry run)\"]:::step\n  r2[\"two\"]:::step") || !strings.Contains(out, "\n## one\n\nRuns only in a dry run.\n") {
+		t.Errorf("the include_role's condition isn't shown:\n%s", out)
+	}
+}
+
+func TestAnUnreadableRoleConditionIsNotCalledEveryRun(t *testing.T) {
+	out := page(t, map[string]string{
+		"playbooks/demo.yml":       "---\n- name: Demo\n  hosts: all\n  roles:\n    - role: one\n      when: foo is defined\n",
+		"roles/one/tasks/main.yml": "---\n- name: A\n  ansible.builtin.command: a\n",
+	})
+	if !strings.Contains(out, "\n## one\n\nRuns only under a condition.\n") {
+		t.Errorf("the role's condition isn't shown:\n%s", out)
+	}
+}
