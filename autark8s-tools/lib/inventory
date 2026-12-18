@@ -18,7 +18,7 @@
 # Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name, and
 # alloy_ingest_url_unencrypted: observability_remote_url, when it gives one; a group_vars file overrides it.
 # Every host gets trust_roots_pem: the CERTIFICATE blocks of the files trust.roots lists, in order, or "".
-# A listed file the trust-roots check refuses fails the inventory, with its name.
+# A listed file the trust-roots check or the topology module refuses fails the inventory, with its name.
 # The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
@@ -89,19 +89,26 @@ pem_certificates() {
   '
 }
 
-# The certificates of trust.roots, as a group var.
-trust_roots_pem=""
-if [[ -f $project && $(yq '.trust.roots | tag' "$project") != '!!null' ]]; then
-  [[ $(yq '.trust.roots | tag == "!!seq" and length > 0' "$project") == true ]] || die "autark8s.yaml: trust.roots must be a list of paths"
+# roots_pem: the certificates of the files trust.roots lists, in order, each listed once; a file refused dies.
+roots_pem() {
+  local p path certs pem=""
+  [[ -f $project && $(yq '.trust.roots | tag' "$project") != '!!null' ]] || return 0
+  [[ $(yq '(.trust.roots | tag) == "!!seq" and (.trust.roots | length) > 0' "$project") == true ]] \
+    || die "autark8s.yaml: trust.roots must be a list of paths"
   while IFS= read -r p; do
     [[ $p != /* && /$p/ != */../* ]] || die "$p leaves the project: name it from the project's root, with no .. part"
     [[ -f $root/$p ]] || die "$p: trust.roots names it, but there is no such file"
     path=$(realpath -- "$root/$p")
     [[ $path == "$root"/* ]] || die "$p: resolves to $path, outside the project"
+    iconv -f UTF-8 -t UTF-8 <"$path" >/dev/null 2>&1 || die "$p is not a text file"
     certs=$(pem_certificates <"$path") || die "$p: ${certs//$'\n'/$'\n'$p: }"
-    trust_roots_pem+=$certs$'\n'
+    pem+=$certs$'\n'
   done < <(yq '.trust.roots[]' "$project" | awk '!seen[$0]++')
-fi
+  printf '%s' "$pem"
+}
+# The command substitution drops the last certificate's newline; it is put back.
+trust_roots_pem=$(roots_pem) || exit 1
+[[ -z $trust_roots_pem ]] || trust_roots_pem+=$'\n'
 trust_roots_var=", \"trust_roots_pem\": $(T=$trust_roots_pem yq -n -o json -I0 'strenv(T)')"
 
 # Every host's address, by name.

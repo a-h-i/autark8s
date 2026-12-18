@@ -318,14 +318,53 @@ roots() {
   [[ "$output" == *"link.pem: resolves to"*"outside the project"* ]]
 }
 
-@test "--list fails for a file the trust-roots check refuses: no block, a broken BEGIN line, a body not base64" {
-  printf 'no block\n' >"$fx/none.pem"
-  printf -- ' -----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n' >"$fx/broken.pem"
-  pem bad.pem 'AA*A'
-  for f in none broken bad; do
-    roots "$f.pem"
+@test "--list fails for an empty trust.roots" {
+  printf 'trust:\n  roots: []\n' >"$fx/autark8s.yaml"
+  run "$inv" --list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"autark8s.yaml: trust.roots must be a list of paths"* ]]
+}
+
+# bad_roots: files the trust-roots check refuses for what they hold, one per problem, under $fx/bad/.
+bad_roots() {
+  mkdir -p "$fx/bad"
+  printf 'no block\n' >"$fx/bad/none.pem"
+  printf -- ' -----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n' >"$fx/bad/broken.pem"
+  pem bad/not-base64.pem 'AA*A'
+  pem bad/key.pem AAAA
+  printf -- '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' >>"$fx/bad/key.pem"
+  printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE----\n' >"$fx/bad/no-end.pem"
+  printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END X509 CRL-----\n' >"$fx/bad/mismatch.pem"
+  openssl x509 -in "$repo/fixture-projects/forgejo/trust/fixture-root.pem" -outform DER -out "$fx/bad/der.pem"
+}
+
+@test "--list fails for a file the trust-roots check refuses for what it holds, with the reason" {
+  bad_roots
+  for f in none:"holds no PEM block" broken:"line 1 is a BEGIN line that is not whole" not-base64:"block 1 is not base64" \
+    key:"block 2 is PRIVATE KEY, not a CERTIFICATE" no-end:"has no END line" der:"is not a text file"; do
+    roots "bad/${f%%:*}.pem"
     run "$inv" --list
     [ "$status" -ne 0 ]
-    [[ "$output" == *"$f.pem: "* ]]
+    [[ "$output" == *"bad/${f%%:*}.pem"*"${f#*:}"* ]] || {
+      echo "$f: $output"
+      false
+    }
+  done
+}
+
+@test "--list and the trust-roots check give the same problems for each file they refuse for what it holds" {
+  bad_roots
+  for f in "$fx"/bad/*.pem; do
+    roots "bad/${f##*/}"
+    run "$inv" --list
+    [ "$status" -ne 0 ]
+    inventory=$(grep "^bad/" <<<"$output")
+    run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only trust-roots
+    [ "$status" -ne 0 ]
+    check=$(grep -o "bad/.*" <<<"$output")
+    [ "$inventory" = "$check" ] || {
+      printf 'inventory:\n%s\ncheck:\n%s\n' "$inventory" "$check"
+      false
+    }
   done
 }
