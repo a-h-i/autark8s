@@ -8,7 +8,56 @@ on:
 permissions:
   contents: read
 jobs:
-  spike:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+          cache: false
+          install_args: --locked
+      - name: Install the published package and the tools the live tests need
+        run: |
+          set -x
+          sudo apt-get install --yes curl gpg jq bind9-dnsutils passt
+          sudo install -d /etc/apt/keyrings
+          curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+          sudo apt-get update
+          sudo apt-get install --yes autark8s-dev
+          sudo gpasswd -a "$USER" autark8s-dev
+          sudo gpasswd -a "$USER" kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart "user@$(id -u).service"
+          sleep 3
+          uid=$(id -u)
+          cat > "$RUNNER_TEMP/as-user" <<SCRIPT
+          #!/usr/bin/env bash
+          exec sudo -u $USER env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus HOME=$HOME PATH=\$PATH "\$@"
+          SCRIPT
+          chmod +x "$RUNNER_TEMP/as-user"
+          "$RUNNER_TEMP/as-user" id -nG
+          command -v go
+      - name: The live tests, one after another
+        run: |
+          u="$RUNNER_TEMP/as-user"
+          for t in net ca acme s3 oidc registry engine; do
+            echo "::group::$t-live"
+            s=$(date +%s)
+            "$u" timeout 25m dev-platform/tests/$t-live/run > "$RUNNER_TEMP/$t.log" 2>&1
+            rc=$?
+            echo "RESULT $t-live: exit $rc after $(( $(date +%s) - s )) s"
+            tail -25 "$RUNNER_TEMP/$t.log" | cut -c1-300
+            echo "::endgroup::"
+          done
+  nested:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -65,12 +114,22 @@ jobs:
           "$u" autark8s-dev ca show | head -8
           find /usr/local/share/ca-certificates/ | head
           "$u" autark8s-dev service ls --namespace dev
+      - name: A VM directly on the runner, as the baseline
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/debian.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+          cd "$RUNNER_TEMP"
+          qemu-img create -q -f qcow2 -b "$RUNNER_TEMP/debian.qcow2" -F qcow2 l2.qcow2
+          s=$(date +%s)
+          timeout 300 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 1024 -smp 2 -nographic -drive file=l2.qcow2,if=virtio -serial file:l2.log -monitor none -display none &
+          p=$!
+          while kill -0 $p 2>/dev/null; do grep -q 'login:' l2.log && { echo "runner VM with KVM: login prompt after $(( $(date +%s) - s )) s"; kill $p; break; }; sleep 1; done
+          grep -o '^\[ *[0-9.]*\]' l2.log | tail -1
+          /usr/bin/time -f "sha256 of 1 GiB on the runner: %e s" sh -c 'head -c 1G /dev/zero | sha256sum >/dev/null'
       - name: A server, with KVM
         run: |
           set -x
           u="$RUNNER_TEMP/as-user"
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
-          curl -fsSL -o "$RUNNER_TEMP/debian.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
           echo '{"cpu": "Intel Core i5-9600K", "memory_gib": 4, "drives": [{"type": "nvme", "capacity_gib": 8}]}' > "$RUNNER_TEMP/server.json"
           chmod a+rx "$RUNNER_TEMP"; chmod a+r "$RUNNER_TEMP/debian.qcow2" "$RUNNER_TEMP/server.json" "$RUNNER_TEMP/key.pub"; chmod 600 "$RUNNER_TEMP/key"
           free -g
@@ -109,8 +168,13 @@ jobs:
             done
             wait $p 2>/dev/null; echo "$1: end after $(( $(date +%s) - s )) s"; tail -3 /root/$1.log
           }
-          if [ -e /dev/kvm ]; then boot kvm kvm 300 host; else echo "no /dev/kvm in the server"; fi
-          boot tcg tcg 900 max
+          lscpu | grep -E 'Model name|Hypervisor|Virtualization'
+          sha() { /usr/bin/time -f "sha256 of 1 GiB: %e s" sh -c 'head -c 1G /dev/zero | sha256sum >/dev/null'; }
+          sha
+          boot tcg0 tcg 900 max
+          if [ -e /dev/kvm ]; then boot kvm1 kvm 400 host; boot kvm2 kvm 400 host; else echo "no /dev/kvm in the server"; fi
+          boot tcg3 tcg 900 max
+          for n in tcg0 kvm1 kvm2 tcg3; do echo "$n: last kernel timestamp: $(grep -o '^\[ *[0-9.]*\]' /root/$n.log | tail -1)"; done
           INNER
       - name: Logs
         if: always()
