@@ -68,3 +68,11 @@ The decisions in force. A changed decision is edited in place.
 
 - **Decided (Ahmed, 2026-12-18):** the issuer's ACME server and CA bundle as settings (#147) is built as its own piece before iteration 4.
 - **Why:** the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
+
+## Iteration 3 is cut in two (2026-12-18)
+
+Source: the lead, in the maintainer's place, with the plan of iteration 3.
+
+- Decision: iteration 3 brings the component and Loki; a new iteration 3b brings Mimir, Tempo, the Postgres backups and the OpenBao snapshot job.
+- Why: the component, the CLI's reader and five callers are too much for one review, and one caller proves the mechanism before four copy it.
+- Rejected: the component alone first. Nothing would use the bundle, and a pull request brings only what it uses.

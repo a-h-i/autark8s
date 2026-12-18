@@ -68,18 +68,27 @@ The order they are built in, and the rules each one follows.
   - Alloy reads the store when it starts, so it restarts when the store changed.
   - The role owns one file in the store, so a project that names no root leaves none.
 
-### 3. Pods get a bundle, and state reaches a private store
+### 3. Pods get a bundle, and logs reach a private store
 
-- **Outcome:** A cluster's logs, metrics, traces and backups reach object storage behind a private root.
-- **Holds:** The `trust-roots` component, all of it in the controllers layer; `cluster sync` writing the roots and adding or removing the component by the setting; trust-manager and the bundle; the patches of Loki, Mimir, Tempo, the Postgres backups, which take the bundle as a Secret, and the OpenBao snapshot job; every fixture cluster taking the component, as the fixture names a root; the component's page.
-- **Done when:** Checks: the fixture's clusters render with each caller reading the bundle, and the CLI's tests cover a project with no root. Live: on the dev platform each of those callers writes to a store behind the root, and one still reaches a public endpoint.
+- **Outcome:** A cluster's logs reach object storage behind a private root.
+- **Holds:** The `trust-roots` component, all of it in the controllers layer; `cluster sync` writing the roots and adding or removing the component by the setting; trust-manager and the bundle; Loki's patch; every fixture cluster taking the component, as the fixture names a root; the component's page.
+- **Done when:** Checks: the fixture's clusters render with Loki reading the bundle, and the CLI's tests cover a project with no root. Live: Loki writes to a store behind the root, and a cluster without the root still reaches a public endpoint.
 - **Watch:**
   - Twelve callers replace their roots when given a CA, so the bundle always holds the public roots too.
   - Callers in the controllers layer need the bundle, and the configs layer starts only once controllers is ready: the bundle cannot sit in configs.
   - A strategic-merge patch replaces whole lists, such as Alloy's extra mounts.
   - A cluster that took the component early must get the patches a later iteration adds.
   - Taking a root away removes the component and the file `cluster sync` wrote.
+
+### 3b. Metrics, traces and backups reach a private store
+
+- **Outcome:** A cluster's metrics, traces, Postgres backups and OpenBao snapshots reach object storage behind a private root.
+- **Holds:** The patches of Mimir, Tempo, the Postgres backups, which take the bundle as a Secret, and the OpenBao snapshot job.
+- **Done when:** Checks: the fixture's clusters render with each caller reading the bundle, and unchanged without the component. Live: each of those callers writes to a store behind the root.
+- **Watch:**
   - Mimir's and Tempo's CA settings are not confirmed at the pinned versions.
+  - The Postgres backups read a Secret, not a ConfigMap.
+  - The snapshot job's image reads a CA from its environment.
 
 ### 4. Sign-in and routes behind a private root
 
