@@ -1,6 +1,6 @@
 # Iteration 1: nodes and the API server trust the roots
 
-Status: draft
+Status: approved 2026-12-18
 
 The lines this serves: [design.md](../design.md), "1. Nodes and the API server trust the roots", and [outline.md](../outline.md). Size: ordinary. One pull request.
 
