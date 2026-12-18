@@ -60,6 +60,7 @@ jobs:
           time "$u" autark8s-dev namespace create dev --gateway 198.51.100.1/24
           "$u" autark8s-dev namespace ls
           "$u" autark8s-dev service ls --namespace dev
+          for s in acme s3 oidc registry git; do /usr/bin/time -f "service start $s: %e s" "$u" autark8s-dev service start $s --namespace dev 2>&1 | tail -3; done
           for s in acme s3 oidc registry git dns; do "$u" autark8s-dev service show $s --namespace dev | head -12; done
           "$u" autark8s-dev ca show | head -8
           find /usr/local/share/ca-certificates/ | head
@@ -75,12 +76,16 @@ jobs:
           free -g
           start=$(date +%s)
           time "$u" autark8s-dev server create --namespace dev --name s1 --image "$RUNNER_TEMP/debian.qcow2" --description "$RUNNER_TEMP/server.json" --address 198.51.100.10 --ssh-key "$RUNNER_TEMP/key.pub"
-          for _ in $(seq 120); do
+          for _ in $(seq 40); do
             if ssh -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -o BatchMode=yes root@198.51.100.10 true 2>/dev/null; then echo "ssh up after $(( $(date +%s) - start )) s"; break; fi
             sleep 3
           done
           "$u" autark8s-dev server ls
           free -g; nproc
+          "$u" systemctl --user list-units 'autark8s-dev-*' --no-pager | cut -c1-150
+          pgrep -a qemu-system | cut -c1-700
+          "$u" journalctl --user --no-pager -n 60 -u 'autark8s-dev-srv*' | cut -c1-250 || true
+          ssh -v -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -o BatchMode=yes root@198.51.100.10 true 2>&1 | tail -15 || true
           S="ssh -i $RUNNER_TEMP/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes root@198.51.100.10"
           $S 'nproc; free -m; ls -l /dev/kvm; grep -m1 "model name" /proc/cpuinfo; grep -c -E "vmx|svm" /proc/cpuinfo; dmesg | grep -i -E "kvm|hypervisor" | head -5; df -h /'
       - name: A VM inside the server, with and without KVM
