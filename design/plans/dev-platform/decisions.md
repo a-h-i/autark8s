@@ -580,6 +580,9 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 - **Decided (Ahmed):** the cloud-init seed a server keeps attached is a minor difference from a provider's server. Nothing detaches it for now. (2026-12-12)
   - **Revisit when:** a system installed on a server runs cloud-init and is changed by the seed.
 
+- **Decided (Ahmed):** a server's drives are of the types the workstation's QEMU can make. The engine asks QEMU which it makes; `server create` refuses a description with another type before it records anything, and `server start` refuses a server with one, saying why and what QEMU makes. Nothing names a distribution: AlmaLinux's QEMU is one that makes no NVMe drive. The engine runs `qemu-system-x86_64` from the `PATH`, and otherwise `/usr/libexec/qemu-kvm`. The live proofs order an SSD where QEMU has no NVMe drive, and say so. (2026-12-17)
+  - **Rejected:** requiring the CentOS Hyperscale SIG's QEMU on AlmaLinux, a repository outside the distribution and EPEL; making an `nvme` drive a SATA one there, which gives a server other than the one ordered.
+
 ### A server is ordered from a buyer's description, and autark8s probes it
 
 - **Decided (Ahmed):** `server create` takes the server's hardware from a description file, written as a buyer would order it: a CPU by its model, memory in GiB, and each drive by kind (`nvme`, `ssd`, `hdd`) and capacity. No drive model, no serial and no MAC address: the engine makes them, as a provider's hardware comes with its own. (2026-12-17)
@@ -710,13 +713,14 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The package for AlmaLinux (#575) is designed, not built.
+Built for Fedora, AlmaLinux, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/).
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.
 - **Decided (Ahmed):** it is an RPM and a deb. The RPM is built for Fedora and for AlmaLinux and published at `rpm.autark8s.org`; the deb is published at a repository of its own beside it. (2026-12-16; part of Q12)
-  - **Not proven:** the dev platform on AlmaLinux. Its proofs run on Fedora, Debian and Ubuntu.
 - **Decided (Ahmed):** it is released as the repository's other packages are: a new version in its spec, merged to `main`, is built, signed with the packages' key and published, apart from an autark8s release. A package whose file name the repository holds is never replaced. (2026-12-16)
+- **Decided (Ahmed):** on AlmaLinux, which leaves systemd-resolved off, the README's install turns it on; the package does not. (2026-12-17)
+  - **Rejected:** the package turning it on, which changes the whole workstation's DNS against the distribution's preset.
 - **Decided (Ahmed, on the lead's recommendation):** its RPM is built from a spec, as the others are, and its deb with Debian's own tools, not by a tool that writes both formats from one definition. (2026-12-16)
   - **Why:** the distributions' own tools proved better for support and for what a package can do (Ahmed, from the RPMs). Lint, the install test and publishing are shared with the other packages.
 - **Decided (Ahmed):** a package is published when the version in its spec changes, not at each change to what it holds. This is the rule for every package of the repository. (2026-12-16)

@@ -136,7 +136,6 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | `area/cluster`      | `tofu/modules/` and `kubernetes/`             |
 | `area/docs`         | `docs/`, `design/` and the website            |
 | `area/ci`           | Workflows, checks, hooks and the release flow |
-| `area/adi`          | The ADI schema, SDK and DNS drivers           |
 
 - **One area per issue,** or two when the work spans two parts.
 - **A kind label sits beside it:** `bug`, `enhancement` or `security`.

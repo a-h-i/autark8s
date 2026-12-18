@@ -394,7 +394,7 @@ cleanup() {
 
 [[ $EUID -ne 0 ]] || die "run it as yourself; it calls sudo where it needs root"
 require_store
-for tool in go python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen qemu-system-x86_64; do
+for tool in go python3 curl jq openssl podman resolvectl sg systemd-socket-activate ss ssh ssh-keygen "$qemu"; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 [[ -r /dev/kvm && -w /dev/kvm ]] || die "KVM is not open to you: /dev/kvm"
@@ -565,7 +565,7 @@ check "which refuses the token from before" refused_with "verification error" he
 say "a server of $a"
 keep_engine
 made_server=$(cli server create --namespace "$a" --name oidc-live --image "$(realpath -- "$image")" \
-  --description "$module/tests/lib/server.json" --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
+  --description "$server_description" --address "$server_address" --ssh-key "$key.pub" --json | jq -er .id)
 check "it is created" test -n "$made_server"
 check "it answers SSH" wait_ssh "$server_address"
 check "it reads the discovery document by name through its gateway" server_reads
