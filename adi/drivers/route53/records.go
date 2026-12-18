@@ -6,6 +6,7 @@ package route53
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -319,8 +320,7 @@ func quote(text string) string {
 			value.WriteByte('\\')
 			value.WriteByte(char)
 		case char < ' ' || char > '~':
-			value.WriteByte('\\')
-			value.WriteString(strconv.FormatUint(uint64(char)+0o1000, 8)[1:])
+			fmt.Fprintf(&value, `\%03o`, char)
 		default:
 			value.WriteByte(char)
 		}

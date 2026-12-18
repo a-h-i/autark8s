@@ -115,7 +115,7 @@ func (p *provider) unserved(ctx context.Context, doing, zone string, rcode int) 
 
 // keyRefused is the error for an answer whose TSIG record holds one.
 func (p *provider) keyRefused(doing string, code uint16) error {
-	why := ""
+	var why string
 	switch code {
 	case dns.RcodeBadKey:
 		why = "it has no such key with this algorithm"

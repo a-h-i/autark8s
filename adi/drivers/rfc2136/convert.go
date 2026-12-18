@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/miekg/dns"
+	"google.golang.org/protobuf/proto"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
@@ -91,32 +92,20 @@ func toDNS(set *adiv1.RecordSet) ([]dns.RR, error) {
 
 // normal gives a change with its values as a server's answer spells them, so they compare with what a zone holds.
 func normal(change *adiv1.Change) (*adiv1.Change, error) {
-	switch c := change.GetChange().(type) {
-	case *adiv1.Change_Create:
-		set, err := normalSet(c.Create)
-		return &adiv1.Change{Change: &adiv1.Change_Create{Create: set}}, err
-	case *adiv1.Change_Delete:
-		set, err := normalSet(c.Delete)
-		return &adiv1.Change{Change: &adiv1.Change_Delete{Delete: set}}, err
-	case *adiv1.Change_Update_:
-		from, err := normalSet(c.Update.GetFrom())
+	change = proto.CloneOf(change)
+	for _, set := range []*adiv1.RecordSet{change.GetCreate(), change.GetDelete(), change.GetUpdate().GetFrom(), change.GetUpdate().GetTo()} {
+		if set == nil {
+			continue
+		}
+		rrs, err := toDNS(set)
 		if err != nil {
 			return nil, err
 		}
-		to, err := normalSet(c.Update.GetTo())
-		return &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: from, To: to}}}, err
+		set.Values = fromDNS(setKey{}, rrs).GetValues()
+		slices.Sort(set.Values)
+		set.Values = slices.Compact(set.Values)
 	}
 	return change, nil
-}
-
-func normalSet(set *adiv1.RecordSet) (*adiv1.RecordSet, error) {
-	rrs, err := toDNS(set)
-	if err != nil {
-		return nil, err
-	}
-	values := fromDNS(setKey{}, rrs).GetValues()
-	slices.Sort(values)
-	return &adiv1.RecordSet{Name: set.GetName(), Type: set.GetType(), Ttl: set.GetTtl(), Values: slices.Compact(values)}, nil
 }
 
 // onWire is a record as it is read from a message, which spells some data in another way than a zone file may.
