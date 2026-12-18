@@ -219,7 +219,7 @@ flowchart TB
   n2["Write the project's trusted roots among the trust store's anchors"]:::step
   n3["Remove the trusted roots file when the project names no root"]:::step
   n4["Read when the anchors and the trust store last changed"]:::step
-  n5["Rebuild the trust store from its anchors when it is older than them"]:::step
+  n5["Rebuild the trust store when this run changed the roots or the store is older than its anchors"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
@@ -738,7 +738,7 @@ flowchart TB
   subgraph p14 ["Restart Alloy for a trust store newer than it"]
     n15["Read when Alloy started"]:::step
     n16["Read when the trust store last changed"]:::step
-    n17["Restart Alloy when it started before the trust store last changed"]:::step
+    n17["Restart Alloy when it started at or before the trust store's last change"]:::step
   end
   n1 --> n3
   n3 --> n4

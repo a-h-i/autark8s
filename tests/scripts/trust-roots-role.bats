@@ -125,3 +125,15 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
   [ "$status" -eq 0 ]
   [ "$(rebuilds)" -eq 1 ]
 }
+
+@test "a run that changes the roots rebuilds a store dated after them, as after a clock stepped back" {
+  touch -d '+1 hour' "$bundle"
+  play "$pem"
+  [ "$status" -eq 0 ] || {
+    echo "$output"
+    false
+  }
+  [ "$(rebuilds)" -eq 1 ]
+  play "$pem"
+  [ "$(changed)" = 0 ]
+}

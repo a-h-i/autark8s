@@ -81,19 +81,22 @@ PLAY
   fi
 }
 
-# restart_check <ActiveState> <ExecMainStartTimestamp>: runs the role's trust store tasks against a bundle written
-# now, with a systemctl on PATH that shows Alloy so and records each restart in $BATS_TEST_TMPDIR/restarts.
+# restart_check <ActiveState> <start, in seconds from the epoch, or "">: runs the role's trust store tasks against a
+# bundle last changed at $changed, with a systemctl on PATH that shows Alloy so and records each restart in
+# $BATS_TEST_TMPDIR/restarts.
 restart_check() {
+  local started=""
+  [[ -z $2 ]] || started=$(LC_ALL=C date -u -d "@$2" '+%a %Y-%m-%d %H:%M:%S.000000 UTC')
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/systemctl" <<STUB
 #!/bin/sh
 case "\$*" in
   *restart*) echo "\$*" >>$BATS_TEST_TMPDIR/restarts ;;
-  show*) printf 'Id=alloy.service\nLoadState=loaded\nActiveState=%s\nSubState=running\nExecMainStartTimestamp=%s\n' '$1' '$2' ;;
+  show*) printf 'Id=alloy.service\nLoadState=loaded\nActiveState=%s\nSubState=running\nExecMainStartTimestamp=%s\n' '$1' '$started' ;;
 esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/systemctl"
-  touch "$BATS_TEST_TMPDIR/bundle.pem"
+  touch -d "@$changed" "$BATS_TEST_TMPDIR/bundle.pem"
   cat >"$BATS_TEST_TMPDIR/trust.yml" <<'PLAY'
 - name: Trust store
   hosts: localhost
@@ -111,16 +114,25 @@ PLAY
 }
 
 @test "the alloy role restarts an Alloy that started before the trust store last changed" {
-  restart_check active "@$(($(date +%s) - 60))"
+  changed=$(date +%s)
+  restart_check active $((changed - 60))
   [ "$(cat "$BATS_TEST_TMPDIR/restarts")" = "restart alloy" ]
 }
 
 @test "the alloy role leaves an Alloy that started after the trust store last changed" {
-  restart_check active "@$(($(date +%s) + 60))"
+  changed=$(date +%s)
+  restart_check active $((changed + 60))
   [ ! -e "$BATS_TEST_TMPDIR/restarts" ]
 }
 
+@test "the alloy role restarts an Alloy that started in the same instant as the trust store's last change" {
+  changed=$(date +%s)
+  restart_check active "$changed"
+  [ "$(cat "$BATS_TEST_TMPDIR/restarts")" = "restart alloy" ]
+}
+
 @test "the alloy role starts no Alloy that is not running" {
+  changed=$(date +%s)
   restart_check inactive ""
   [ ! -e "$BATS_TEST_TMPDIR/restarts" ]
 }
