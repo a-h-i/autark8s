@@ -8,7 +8,7 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s-prove-mirror <host>` prints `PASS`.
 - **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s-prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
-Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2 and step 4 again: a step that finds a name empty stops and says so. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
+Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2, `GOOD=` to `BK=`, and step 4's block again: a step that finds a name empty stops and says so. Step 2's check isn't needed then, and after step 5's copy it prints a `STOP:` for each old array of a used drive until `new_clear` has run. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot a rescue system, and step 8 run from there is the way back. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
 
@@ -25,7 +25,7 @@ ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 
 `<id 1>` and `<id 2>` are the `drives` of the system array in the host file (`storage.arrays.<array>`).
 
-- **A drive that is gone or dead:** every array shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
+- **A drive that is gone or dead:** every array with a member on it shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
 - **A drive that is failing:** only the arrays that hit errors show `[U_]` or `[_U]`, and the others still show `[UU]`. The failed drive is the one with a member marked `(F)`, such as `sdb3[1](F)`, or missing, in any array. Don't take a drive for the good one because some arrays are `[UU]`.
 - The kernel's names, `sda` and `sdb`, can swap after any reboot. Map them to ids here, every time, and use only the ids after this step.
 - Which id is that drive: `ls -l` prints each id as a link, `<id> -> ../../sdb`. The drive with the `(F)` or missing members is the id whose arrow ends in the same name, `sdb` for `sdb3[1](F)`. For a drive that is gone, it is the id `ls` doesn't find.
@@ -72,14 +72,14 @@ If Hetzner has already replaced it, its members are gone, and the arrays only ha
 
 - Nothing is printed for an array that has no member to forget.
 
-Then `cat /proc/mdstat` shows every array with one member, `[2/1]`, and none `(F)`.
+Then `cat /proc/mdstat` shows every array that had a member on the failed drive with one member, `[2/1]`, and none `(F)`. An array on other drives only, such as a data mirror, stays `[UU]`.
 
 ## 3. The provider replaces the drive
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
 - When the host is back, unlock it: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
-- Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows every array with one member.
+- Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
 - The removal commands of step 2 are not needed again.
 
 ## 4. Find the new drive
