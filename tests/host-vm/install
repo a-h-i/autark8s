@@ -76,7 +76,7 @@ finish() {
     rm -rf "$HOST_VM_STATE"
   else
     rm -rf "$HOST_VM_STATE"/*.qcow2 "$HOST_VM_STATE"/tree-* "$HOST_VM_STATE"/id_ed25519* "$HOST_VM_STATE"/age.key \
-      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.img "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
+      "$HOST_VM_STATE"/vars.fd "$HOST_VM_STATE"/standin.* "$HOST_VM_STATE"/rpm "$HOST_VM_STATE"/rpm-key.pub
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }

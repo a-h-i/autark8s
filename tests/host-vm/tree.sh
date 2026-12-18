@@ -9,6 +9,10 @@
 #                                        is on disk (a checkout, or a plain copy of one), in which a
 #                                        fixture replaces the topology's hosts,
 #                                        clusters and vSwitches, the admins' keys and the SOPS files;
+#                                        the fixture's autark8s.yaml, when it has one, is merged into the
+#                                        tree's, each root it names being the stand-ins' certificate;
+#   tree_standin_certificate             $HOST_VM_STATE/standin.crt, a throwaway certificate for the stand-ins of
+#                                        tests/host-vm/verify, and standin.pem, it and its key; made once per state
 #                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_vars <tree>                     a file with the fixture's variables for that tree's playbooks, without a passphrase
@@ -44,6 +48,13 @@ make_tree() {
   mkdir -p "$tree/ansible/files" && cp "$HOST_VM_STATE/id_ed25519.pub" "$tree/ansible/files/admins.pub"
   [[ -f $tree/autark8s.yaml ]] || echo '{}' >"$tree/autark8s.yaml"
   K=$(cut -d' ' -f1,2 "$HOST_VM_STATE/id_ed25519.pub") mise -C "$HOST_VM_TOOLS" exec -- yq -i '.admins = {"host-vm": {"ssh_key": strenv(K)}}' "$tree/autark8s.yaml"
+  if [[ -f $fixture/autark8s.yaml ]]; then
+    tree_standin_certificate
+    F=$fixture/autark8s.yaml mise -C "$HOST_VM_TOOLS" exec -- yq -i '. *= load(strenv(F))' "$tree/autark8s.yaml"
+    while IFS= read -r file; do
+      mkdir -p "$(dirname "$tree/$file")" && cp "$HOST_VM_STATE/standin.crt" "$tree/$file"
+    done < <(mise -C "$HOST_VM_TOOLS" exec -- yq '.trust.roots // [] | .[]' "$fixture/autark8s.yaml")
+  fi
   rm -f "$tree"/ansible/inventory/group_vars/*.sops.yaml "$tree"/ansible/inventory/host_vars/*.sops.yaml
   [[ -s $HOST_VM_STATE/age.key ]] || mise -C "$HOST_VM_TOOLS" exec -- age-keygen -o "$HOST_VM_STATE/age.key" 2>/dev/null
   recipient=$(mise -C "$HOST_VM_TOOLS" exec -- age-keygen -y "$HOST_VM_STATE/age.key")
@@ -69,6 +80,15 @@ make_tree() {
   fi
   rm -rf "$tree/ansible/collections"
   ln -s "$collections" "$tree/ansible/collections"
+}
+
+tree_standin_certificate() {
+  [[ ! -s $HOST_VM_STATE/standin.pem ]] || return 0
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=api-standin -days 2 \
+    -addext subjectAltName=DNS:standin.host-vm.test \
+    -keyout "$HOST_VM_STATE/standin.key" -out "$HOST_VM_STATE/standin.crt" 2>/dev/null \
+    || vm_die "openssl can't make the stand-ins' certificate"
+  cat "$HOST_VM_STATE/standin.crt" "$HOST_VM_STATE/standin.key" >"$HOST_VM_STATE/standin.pem"
 }
 
 tree_fixture() {
