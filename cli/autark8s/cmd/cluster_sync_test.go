@@ -493,6 +493,13 @@ func TestSyncThatCannotReadTheCAFailsBeforeAnyPlanAndNamesTheBundle(t *testing.T
 	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.calls(t)) != 0 {
 		t.Errorf("no key: %v, %s, ran %v", err, out, p.calls(t))
 	}
+	p.setNode(t, oneDisk)
+	out, err = p.sync(t, noTerminal())
+	if err == nil {
+		t.Error("the run without a key passed")
+	}
+	contains(t, out, "would create "+syncedFolder+"storage-classes.yaml", filesOnlyHint)
+	p.setNode(t, noDisk)
 	os.Remove(filepath.Join(p.root, "talos", "ci", "secrets.sops.yaml"))
 	out, err = p.sync(t, noTerminal())
 	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.allCalls(t)) != 0 {

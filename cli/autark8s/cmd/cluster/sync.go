@@ -121,14 +121,18 @@ type sync struct {
 
 func (s sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	for _, c := range s.files.Changes {
+		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
+	}
 	ca, err := access.KubernetesCA(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
+	shown := len(s.files.Changes)
 	if err := s.files.WithCA(access.CAFile(s.cluster), ca); err != nil {
 		return err
 	}
-	for _, c := range s.files.Changes {
+	for _, c := range s.files.Changes[shown:] {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	if s.files.RemovesTopoLVM {

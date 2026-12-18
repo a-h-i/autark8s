@@ -68,7 +68,7 @@ A project is your own repository ([a project and the platform](concepts/project-
    autark8s-doctor admin
    ```
 
-   It checks the `admin` [role](concepts/admin-and-repo-roles.md), and says what is missing to decrypt secrets and run OpenTofu: your age key (its line fails until step 2 makes it), `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s-ramdisk` makes the in-memory folder. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
+   It checks the `admin` [role](concepts/admin-and-repo-roles.md), and says what is missing to decrypt secrets and run OpenTofu: your age key (its line fails until step 2 makes it), `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s` makes the in-memory folder itself, a RAM disk, the first time it decrypts a file. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
 
 ## 2. Add yourself as an admin
 

@@ -7,10 +7,10 @@ The project is already your team's own, made as [the quickstart](../quickstart.m
 
 What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
 
-| Role                | For                                                                                        | Steps                                                                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `repo`, the default | Editing the project, and running `autark8s-check`                                          | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                         |
-| `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs action on macOS only: the scripts keep credentials in memory, which needs a RAM disk there |
+| Role                | For                                                                                        | Steps                                                                                                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`, the default | Editing the project, and running `autark8s-check`                                          | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                                |
+| `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs no action: credentials stay in memory, and on macOS `autark8s` makes the RAM disk for them itself |
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
 
@@ -119,7 +119,7 @@ autark8s-doctor
 autark8s-doctor admin
 ```
 
-On macOS, run a command that makes the RAM disk (step 5), such as `autark8s cluster talosconfig <cluster>`, before `autark8s-doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
+Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
 
 ## 7. Access to clusters and hosts
 
