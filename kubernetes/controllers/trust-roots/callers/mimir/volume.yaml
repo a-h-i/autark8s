@@ -1,0 +1,72 @@
+- op: add
+  path: /spec/values/ingester/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/ingester/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/values/store_gateway/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/store_gateway/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/values/compactor/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/compactor/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/values/querier/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/querier/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/values/ruler/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/ruler/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/values/alertmanager/extraVolumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/values/alertmanager/extraVolumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true

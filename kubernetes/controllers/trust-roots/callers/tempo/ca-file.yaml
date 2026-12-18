@@ -1,0 +1,13 @@
+# A merge patch, so the keys a cluster sets in s3 stay.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: tempo
+  namespace: lgtm
+spec:
+  values:
+    tempo:
+      storage:
+        trace:
+          s3:
+            tls_ca_path: /etc/trust-roots/bundle.pem

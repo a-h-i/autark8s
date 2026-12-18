@@ -1,0 +1,15 @@
+# A merge patch, so the keys a cluster sets in http stay.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mimir
+  namespace: lgtm
+spec:
+  values:
+    mimir:
+      structuredConfig:
+        common:
+          storage:
+            s3:
+              http:
+                tls_ca_path: /etc/trust-roots/bundle.pem
