@@ -97,6 +97,15 @@ func TestAToolThatHadTheTerminalGivesItsExitCode(t *testing.T) {
 	}
 }
 
+func TestAProofThatFailsGivesItsExitCodeAndAutark8sAddsNothing(t *testing.T) {
+	root := project(t)
+	write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "address: 192.0.2.7\nstorage: { arrays: { system: { drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+	code, stderr := run(t, root, map[string]string{"ssh": "echo refused >&2; exit 255"}, "host", "prove", "mirror", "m")
+	if code != 1 || stderr != "" {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestAToolThatFailsInsideACommandIsNamed(t *testing.T) {
 	code, stderr := run(t, project(t), map[string]string{"sops": "exit 3"}, "host", "passphrase", "a")
 	if code != 1 || !strings.Contains(stderr, "sops: exit status 3") {

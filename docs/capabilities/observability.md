@@ -51,14 +51,14 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 The cluster needs the shared Gateway, `infra:envoy-gateway`, with DNS and certificates first ([DNS and certificates](dns-and-certificates.md)), and volumes, from a data disk on its nodes. The ingest's sign-in runs on the shared Gateway, so a gateway of your own doesn't take its place.
 
 ```sh
-autark8s add component <cluster> infra:alloy:write-local
-autark8s add component <cluster> app:lgtm
+autark8s cluster component add <cluster> infra:alloy:write-local
+autark8s cluster component add <cluster> app:lgtm
 ```
 
 Radar is optional. To add it:
 
 ```sh
-autark8s add component <cluster> app:radar
+autark8s cluster component add <cluster> app:radar
 ```
 
 `app:lgtm` writes the stack's folder, `kubernetes/<cluster>/apps/lgtm/`, with a tenant for each cluster the project has at that moment and one for the hosts. It prints every file to add and every value to change; the steps below go through them. [Adding an observability tenant](../runbooks/add-an-observability-tenant.md) covers a cluster that comes later.
@@ -110,7 +110,7 @@ It asks for the password and prints the line.
 Every other cluster adds the writer and a credential:
 
 ```sh
-autark8s add component <cluster> infra:alloy:write-remote
+autark8s cluster component add <cluster> infra:alloy:write-remote
 autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
 ```
 

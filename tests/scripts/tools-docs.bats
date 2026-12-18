@@ -19,7 +19,7 @@ tools_docs() {
   run tools_docs
   [ "$status" -eq 0 ]
   groups=$(grep '^## ' <<<"$output")
-  [ "$groups" = "$(printf '## This machine\n## Hosts\n## Creating a cluster\n## Checks')" ]
+  [ "$groups" = "$(printf '## This machine\n## Hosts\n## Checks')" ]
   # Every tool in bin/ has a heading.
   for f in "$bin"/*; do
     grep -qx "### $(basename "$f")" <<<"$output"
@@ -32,11 +32,11 @@ tools_docs() {
 @test "a tool's usage lines are a sh block, and its body follows as written" {
   run tools_docs
   [ "$status" -eq 0 ]
-  section=$(awk '/^### autark8s-prove-public-reply$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-prove-public-reply <cluster> <hostname>'$'\n''```'* ]]
+  section=$(awk '/^### autark8s-ramdisk$/{f=1; next} f && /^##/{exit} f' <<<"$output")
+  [[ "$section" == *'```sh'$'\n''autark8s-ramdisk [SIZE_MIB]'$'\n''```'* ]]
   [[ "$section" != *"Usage:"* ]]
-  [[ "$section" == *'Proves that a public address answers on the node NIC.'* ]]
-  [[ "$section" == *'Changes nothing on the cluster.'* ]]
+  [[ "$section" == *'macOS only. Makes a RAM disk for decrypted files'* ]]
+  [[ "$section" == *'`RAMDISK_VOLUMES` replaces `/Volumes`, for the tests.'* ]]
 }
 
 @test "a tool with several forms has one usage line per form in one block" {

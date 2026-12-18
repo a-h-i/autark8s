@@ -53,16 +53,15 @@ func ParseTools(value string) (Tools, error) {
 }
 
 // Init makes dir a project: a git repository if it is not in one, the project file, and every starter
-// file Generate writes. It returns what it created; a starter file already there is kept, and the
+// file. It returns what it created; a starter file already there is kept, and the
 // project file already there makes it fail with ErrExists.
 func Init(dir string, tools Tools) ([]string, error) {
 	if err := writeNew(filepath.Join(dir, File), settings); err != nil {
 		return nil, err
 	}
 	created := []string{File}
-	keep := func() (bool, error) { return false, nil }
 	for _, f := range starterFiles {
-		wrote, err := Generate(dir, f.path, tools, keep)
+		wrote, err := f.write(dir, tools)
 		if err != nil {
 			return created, err
 		}

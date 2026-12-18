@@ -32,7 +32,7 @@ Four objects do the work:
 ## 1. Add it to the cluster
 
 ```sh
-autark8s add component <cluster> infra:image-automation
+autark8s cluster component add <cluster> infra:image-automation
 ```
 
 It changes two files of the cluster:

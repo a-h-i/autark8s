@@ -162,3 +162,16 @@ func isExecutable(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
 }
+
+// bash5 stops a script on a bash older than 5, such as macOS's own; it parses in bash 3.2.
+const bash5 = `if [ -z "${BASH_VERSINFO-}" ] || [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
+printf 'autark8s runs its scripts with bash 5 or later, and this is bash %s: install it (brew install bash), and put it first on PATH\n' "${BASH_VERSION-?}" >&2
+exit 1
+fi
+`
+
+// Bash is a command that runs script with the bash on the environment's PATH, which must be bash 5 or later; args are its
+// positional parameters.
+func (e Env) Bash(ctx context.Context, script string, args ...string) *exec.Cmd {
+	return e.Command(ctx, "bash", append([]string{"-c", bash5 + script, "bash"}, args...)...)
+}

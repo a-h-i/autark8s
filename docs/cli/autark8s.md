@@ -6,7 +6,7 @@ Create and maintain autark8s projects
 
 **Synopsis**
 
-Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. `autark8s generate` is the one exception, and asks first. The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.
+Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches, components and admins. Starter files pass their schemas, and a command never replaces a file that exists: it stops instead. The project's shared files, such as `autark8s.yaml`, `.sops.yaml` and a cluster's `kustomization.yaml` files, it edits in place.
 
 A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project` starts the search in another folder.
 
@@ -29,10 +29,8 @@ A command works on the nearest folder, from the working folder upwards, that hol
 
 **SEE ALSO**
 
-* [autark8s add](#autark8s-add)	 - Add a part to the project
 * [autark8s admin](#autark8s-admin)	 - Manage the project's admins
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
-* [autark8s generate](#autark8s-generate)	 - Write one of init's starter files again
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -40,87 +38,6 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
-
-## autark8s add
-
-Add a part to the project
-
-**Options**
-
-```text
-  -h, --help   help for add
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s add component](#autark8s-add-component)	 - Add an optional part of the platform to a cluster
-
-## autark8s add component
-
-Add an optional part of the platform to a cluster
-
-**Synopsis**
-
-Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.
-
-Secrets are not written: the command says which files to add and which values to change.
-
-Components:
-
-- `app:arc-runners`: GitHub Actions runner scale sets, a lite and a heavy one
-- `app:buildkit`: BuildKit: image builds for the runners, with a cache on a volume
-- `app:forgejo`: Forgejo: a git forge, with its Postgres database and the database's backups
-- `app:lgtm`: LGTM: Mimir, Loki, Tempo, Grafana and Alertmanager, for the cluster that holds every cluster's signals
-- `app:radar`: Radar: a view of the cluster's resources and their health, behind single sign-on
-- `app:zot`: Zot: a pull-through cache of the registries the cluster pulls from
-- `infra:actions-runner-controller`: Actions Runner Controller: the controller for GitHub Actions runner sets, with its metrics
-- `infra:alloy:traces`: Alloy takes OpenTelemetry traces and logs from the cluster's pods, on each node
-- `infra:alloy:write-local`: Alloy writes metrics and logs to the backends in this cluster: for the cluster that runs them
-- `infra:alloy:write-remote`: Alloy writes metrics and logs to the observability cluster's ingest address, with a credential
-- `infra:cert-manager:azure-dns`: The issuer letsencrypt-dns01: Let's Encrypt certificates, proven through Azure DNS
-- `infra:cert-manager:route53`: The issuer letsencrypt-dns01: Let's Encrypt certificates, proven through AWS Route 53
-- `infra:cert-manager:selfsigned`: A self-signed issuer, for a cluster that serves nothing to the outside
-- `infra:cloudnative-pg`: CloudNativePG: the Postgres operator, with its clusters' metrics and alerts
-- `infra:envoy-gateway`: Envoy Gateway: the cluster's Gateway for HTTPS routes, on addresses from its load-balancer pool
-- `infra:external-dns:azure-dns`: external-dns writes the cluster's DNS records to Azure DNS
-- `infra:external-dns:route53`: external-dns writes the cluster's DNS records to AWS Route 53
-- `infra:external-secrets`: External Secrets Operator, with its alerts
-- `infra:image-automation`: Flux image automation: Flux commits new image tags to the project's repository
-- `infra:openbao`: OpenBao: a secret store on Raft, unsealed through KMIP, with daily snapshots and its alerts
-
-```text
-autark8s add component <cluster> <component> [flags]
-```
-
-**Examples**
-
-```text
-  autark8s add component production infra:envoy-gateway
-  autark8s add component production app:zot
-```
-
-**Options**
-
-```text
-  -h, --help   help for component
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s add](#autark8s-add)	 - Add a part to the project
 
 ## autark8s admin
 
@@ -280,7 +197,10 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s cluster add](#autark8s-cluster-add)	 - Add a cluster: its files, its keys and its secrets
 * [autark8s cluster bootstrap](#autark8s-cluster-bootstrap)	 - Install what a new cluster needs before Flux can run, and hand it to Flux
+* [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
+* [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
+* [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -397,6 +317,87 @@ autark8s cluster bootstrap <cluster> [flags]
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
+## autark8s cluster component
+
+Add the platform's optional parts to a cluster
+
+**Options**
+
+```text
+  -h, --help   help for component
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster component add](#autark8s-cluster-component-add)	 - Add an optional part of the platform to a cluster
+
+## autark8s cluster component add
+
+Add an optional part of the platform to a cluster
+
+**Synopsis**
+
+Adds the component's entries to the cluster's `kustomization.yaml` files under `kubernetes/<cluster>/`, keeping what is there. An app also gets a folder of starter files under `kubernetes/<cluster>/apps/`, which the cluster owns from then on. A cluster that already has the component is left as it is.
+
+Secrets are not written: the command says which files to add and which values to change.
+
+Components:
+
+- `app:arc-runners`: GitHub Actions runner scale sets, a lite and a heavy one
+- `app:buildkit`: BuildKit: image builds for the runners, with a cache on a volume
+- `app:forgejo`: Forgejo: a git forge, with its Postgres database and the database's backups
+- `app:lgtm`: LGTM: Mimir, Loki, Tempo, Grafana and Alertmanager, for the cluster that holds every cluster's signals
+- `app:radar`: Radar: a view of the cluster's resources and their health, behind single sign-on
+- `app:zot`: Zot: a pull-through cache of the registries the cluster pulls from
+- `infra:actions-runner-controller`: Actions Runner Controller: the controller for GitHub Actions runner sets, with its metrics
+- `infra:alloy:traces`: Alloy takes OpenTelemetry traces and logs from the cluster's pods, on each node
+- `infra:alloy:write-local`: Alloy writes metrics and logs to the backends in this cluster: for the cluster that runs them
+- `infra:alloy:write-remote`: Alloy writes metrics and logs to the observability cluster's ingest address, with a credential
+- `infra:cert-manager:azure-dns`: The issuer letsencrypt-dns01: Let's Encrypt certificates, proven through Azure DNS
+- `infra:cert-manager:route53`: The issuer letsencrypt-dns01: Let's Encrypt certificates, proven through AWS Route 53
+- `infra:cert-manager:selfsigned`: A self-signed issuer, for a cluster that serves nothing to the outside
+- `infra:cloudnative-pg`: CloudNativePG: the Postgres operator, with its clusters' metrics and alerts
+- `infra:envoy-gateway`: Envoy Gateway: the cluster's Gateway for HTTPS routes, on addresses from its load-balancer pool
+- `infra:external-dns:azure-dns`: external-dns writes the cluster's DNS records to Azure DNS
+- `infra:external-dns:route53`: external-dns writes the cluster's DNS records to AWS Route 53
+- `infra:external-secrets`: External Secrets Operator, with its alerts
+- `infra:image-automation`: Flux image automation: Flux commits new image tags to the project's repository
+- `infra:openbao`: OpenBao: a secret store on Raft, unsealed through KMIP, with daily snapshots and its alerts
+
+```text
+autark8s cluster component add <cluster> <component> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster component add production infra:envoy-gateway
+  autark8s cluster component add production app:zot
+```
+
+**Options**
+
+```text
+  -h, --help   help for add
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster component](#autark8s-cluster-component)	 - Add the platform's optional parts to a cluster
+
 ## autark8s cluster kubeconfig
 
 Make a kubeconfig and print the line to export
@@ -434,6 +435,126 @@ autark8s cluster kubeconfig <cluster> [flags]
 **SEE ALSO**
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster patch
+
+Add the cluster's own Talos config patches
+
+**Options**
+
+```text
+  -h, --help   help for patch
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster patch add](#autark8s-cluster-patch-add)	 - Add a Talos config patch, for every node, a role, a node pool or one node
+
+## autark8s cluster patch add
+
+Add a Talos config patch, for every node, a role, a node pool or one node
+
+**Synopsis**
+
+Writes a Talos config patch that changes nothing until you edit it, in the cluster's `talos/<cluster>/patches/`: `all/<name>.yaml` for every node, `<role>/<name>.yaml` with `--role controlplane` or `--role worker`, `pools/<pool>/<name>.yaml` with `--pool`, or `nodes/<vm>.yaml` with `--node <vm>`, which takes no name. The role, pool or node must be in `topology/clusters/<cluster>.yaml`. A patch that exists is left as it is.
+
+https://autark8s.org/docs/latest/project/talos/ says what a patch holds and in which order they apply.
+
+```text
+autark8s cluster patch add <cluster> [<name>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster patch add ci sysctls
+  autark8s cluster patch add ci kubelet --role worker
+  autark8s cluster patch add ci runners-disk --pool runners
+  autark8s cluster patch add ci --node ci-services
+```
+
+**Options**
+
+```text
+  -h, --help          help for add
+      --node string   for the one VM of that name
+      --pool string   for every node of the node pool
+      --role string   for every node of the role: controlplane or worker
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
+
+## autark8s cluster prove
+
+Prove, by reading a cluster and changing nothing, that it works as the topology says
+
+**Options**
+
+```text
+  -h, --help   help for prove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+* [autark8s cluster prove public-reply](#autark8s-cluster-prove-public-reply)	 - Prove that a public address answers on the node NIC
+
+## autark8s cluster prove public-reply
+
+Prove that a public address answers on the node NIC
+
+**Synopsis**
+
+Finds the Cilium L2 lease holder of the address `<hostname>` resolves to, and the nodes that run the Service's ready endpoints, which reply directly under Cilium's DSR. Captures 10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with `talosctl pcap` while curling the hostname, and prints `PASS` when the SYN reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN came from, and no `enp2s0` saw the address. Otherwise it prints one line naming what failed and exits 1.
+
+It reaches the cluster with an admin kubeconfig and a talosconfig whose certificate lasts an hour, made for this run and removed after it, so it needs your age key. Changes nothing on the cluster.
+
+```text
+autark8s cluster prove public-reply <cluster> <hostname> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster prove public-reply ci grafana.example.org
+```
+
+**Options**
+
+```text
+  -h, --help   help for public-reply
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 
 ## autark8s cluster sync
 
@@ -557,45 +678,6 @@ autark8s cluster tofu <cluster> -- <tofu args>... [flags]
 
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 
-## autark8s generate
-
-Write one of init's starter files again
-
-**Synopsis**
-
-Writes each named starter file, by its path in the project, as `autark8s init` does: `mise.toml`, `ansible/requirements.yml`, `AGENTS.md`, `.gitignore`, `.editorconfig`, `.prettierrc.yaml`, `.prettierignore`, `.gitleaks.toml`, `talos/oidc.yaml`, `kubernetes/settings/kustomization.yaml`, `kubernetes/settings/dns-vars.yaml`, `kubernetes/settings/azure-dns-vars.yaml`, `kubernetes/settings/operator-oidc-vars.yaml`.
-
-A file already there is replaced only once you answer yes, or with `--apply`; what it held is lost, so commit it first. Without a terminal to ask on and without `--apply`, it is kept.
-
-```text
-autark8s generate <file>... [flags]
-```
-
-**Examples**
-
-```text
-  autark8s generate AGENTS.md .gitleaks.toml
-  autark8s generate mise.toml --apply
-```
-
-**Options**
-
-```text
-      --apply          make the change without asking; outside a terminal the change is made only with it
-  -h, --help           help for generate
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
-```
-
-**Options inherited from parent commands**
-
-```text
-      --project string   a folder inside the project to work on (default ".")
-```
-
-**SEE ALSO**
-
-* [autark8s](#autark8s)	 - Create and maintain autark8s projects
-
 ## autark8s host
 
 Describe, install and run the project's hosts
@@ -619,6 +701,7 @@ Describe, install and run the project's hosts
 * [autark8s host configure](#autark8s-host-configure)	 - Set up hosts as their files describe them, their drives included
 * [autark8s host install](#autark8s-host-install)	 - Install hosts from scratch, erasing every drive
 * [autark8s host passphrase](#autark8s-host-passphrase)	 - Print a host's LUKS passphrase
+* [autark8s host prove](#autark8s-host-prove)	 - Prove, by reading a host and changing nothing, that it works as its host file says
 * [autark8s host pull](#autark8s-host-pull)	 - Replace a host file's hardware block with what its server has
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
@@ -787,6 +870,67 @@ autark8s host passphrase <host> [flags]
 
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 
+## autark8s host prove
+
+Prove, by reading a host and changing nothing, that it works as its host file says
+
+**Options**
+
+```text
+  -h, --help   help for prove
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+* [autark8s host prove mirror](#autark8s-host-prove-mirror)	 - Prove that a mirrored host keeps its system on the mirror
+
+## autark8s host prove mirror
+
+Prove that a mirrored host keeps its system on the mirror
+
+**Synopsis**
+
+Reads the host, whose `storage.system.on` names an array, over one SSH connection as `root`, and prints `PASS` when: every array on the system drives is RAID1, running, with a member up on every system drive and no rebuild under way; the root, `/boot`, `/boot/efi` and each volume group on the system array sit on those arrays; the boot loader is on every system drive, the same core image on each; and `/etc/mdadm.conf` names every array and `mdmonitor` is active. Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
+
+`--degraded <drive id>` proves the host after that drive of the system array was failed, removed or replaced by a blank one: every array lacks exactly its member on that drive, runs, and the boot loader is checked on the other drives only.
+
+The drives are the host file's ids; nothing is found by an array's or a kernel name. Only a BIOS boot loader is checked: a UEFI host is refused. The host is read, never changed, and no secret is needed.
+
+```text
+autark8s host prove mirror <host> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host prove mirror xeon-w2145
+  autark8s host prove mirror xeon-w2145 --degraded ata-EXAMPLE_HDD_6TB_S0000002
+```
+
+**Options**
+
+```text
+      --degraded string   the system drive, by its id in the host file, that was taken out
+  -h, --help              help for mirror
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host prove](#autark8s-host-prove)	 - Prove, by reading a host and changing nothing, that it works as its host file says
+
 ## autark8s host pull
 
 Replace a host file's hardware block with what its server has
@@ -952,7 +1096,7 @@ Makes the folder a git repository if it is not in one, and writes:
 - `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.
 
-The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.
+The folder is created if it does not exist. A file already there is kept; a project file already there stops it.
 
 ```text
 autark8s init [directory] [flags]

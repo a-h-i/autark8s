@@ -5,7 +5,6 @@
 package project
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-func TestGenerateRendersATemplateForItsTools(t *testing.T) {
+func TestInitRendersATemplateForItsTools(t *testing.T) {
 	release, folder := Tools{Release: "v0.1.2"}, Tools{Folder: "../autark8s-tools"}
 	for _, c := range []struct {
 		path  string
@@ -30,7 +29,7 @@ func TestGenerateRendersATemplateForItsTools(t *testing.T) {
 		{"AGENTS.md", folder, "https://autark8s.org/docs/latest/"},
 	} {
 		dir := t.TempDir()
-		if _, err := Generate(dir, c.path, c.tools, nil); err != nil {
+		if _, err := Init(dir, c.tools); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := os.ReadFile(filepath.Join(dir, c.path)); !strings.Contains(string(got), c.want) {
@@ -48,7 +47,7 @@ func TestMiseTomlExemptsTheReleasesOwnToolsFromMisesMinimumReleaseAge(t *testing
 		{Tools{Folder: "../autark8s-tools"}, nil},
 	} {
 		dir := t.TempDir()
-		if _, err := Generate(dir, "mise.toml", c.tools, nil); err != nil {
+		if _, err := Init(dir, c.tools); err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := os.ReadFile(filepath.Join(dir, "mise.toml"))
@@ -72,27 +71,20 @@ func TestMiseTomlExemptsTheReleasesOwnToolsFromMisesMinimumReleaseAge(t *testing
 	}
 }
 
-func TestGenerateReplacesAFileOnlyWhenTold(t *testing.T) {
+func TestInitKeepsAStarterFileThatIsThere(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".gitleaks.toml")
-	for _, replace := range []bool{false, true} {
-		if err := os.WriteFile(path, []byte("mine\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		wrote, err := Generate(dir, ".gitleaks.toml", Tools{}, func() (bool, error) { return replace, nil })
-		if err != nil || wrote != replace {
-			t.Fatalf("replace %v: wrote %v, err %v", replace, wrote, err)
-		}
-		if got, _ := os.ReadFile(path); (string(got) != "mine\n") != replace {
-			t.Errorf("replace %v: file is %q", replace, got)
-		}
+	if err := os.WriteFile(path, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestGenerateRefusesAFileThatIsNotAStarter(t *testing.T) {
-	for _, name := range []string{File, "../AGENTS.md"} {
-		if _, err := Generate(t.TempDir(), name, Tools{}, nil); !errors.Is(err, ErrNotStarter) {
-			t.Errorf("%s: got %v", name, err)
-		}
+	created, err := Init(dir, Tools{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(created, ".gitleaks.toml") {
+		t.Errorf("init says it created .gitleaks.toml: %v", created)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "mine\n" {
+		t.Errorf("the file is %q", got)
 	}
 }

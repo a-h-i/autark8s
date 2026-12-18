@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s update` makes the changes each release's notes name in the starter files your project has, and adds a starter file only in the release that introduces it: it does not bring back one you deleted. `autark8s init` writes them all in a new project.
+custom:
+  Title: |-
+    `autark8s generate` is gone.
+  Action: |-
+    to get back a starter file you deleted, restore it from git, or copy it from the starter files of the release your project pins.

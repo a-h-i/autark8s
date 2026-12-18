@@ -88,7 +88,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
   - a volume group on the system array added, removed, resized, or encrypted differently;
   - a stray partition on a system drive, which the plan would delete.
 - **A failing drive that still answers but reads badly** refuses the whole plan instead of holding it, and the `host` play stops at the storage role. The refusals say two tools disagree about a device on that drive, such as "wipefs finds a partition table (…) on /dev/<drive>, and sfdisk reads none", or "mdadm --detail of /dev/<array> names …, and mdadm --examine --scan names …". The device they name is on the failing drive. Nothing is changed while the plan refuses. Take its members out of the arrays (step 2 of the procedure), and have it swapped or wipe it: once the drive is gone or blank, the plan holds with its note and the play runs.
-- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards, on a BIOS host, `autark8s-prove-mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `autark8s-prove-mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
+- Replace the drive with [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md). Afterwards, on a BIOS host, `autark8s host prove mirror <host>` prints `PASS` when every array, the boot loader and `mdadm.conf` are as they should be; `autark8s host prove mirror <host> --degraded <drive id>` proves a host that is meant to be missing that drive.
 
 **Rebuilding:** a member was added back, and the array copies to it.
 
