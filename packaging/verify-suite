@@ -5,7 +5,7 @@
 
 # Check that a suite of an apt repository is one a machine accepts: apt takes the signature and the index, and gets
 # every package of TREE's pool as the index names it. packaging/publish-deb runs it after packaging/sign-suite, in the
-# release's base image, where apt is as Debian ships it. Usage: packaging/verify-suite TREE SUITE KEY
+# release's base image, where apt is as the distribution ships it. Usage: packaging/verify-suite TREE SUITE KEY
 #
 # KEY is the public key a machine trusts. apt works in throwaway folders, with no other source, never in TREE.
 # Exits 1 with a line starting `verify-suite:` that names TREE, the suite and what was refused.

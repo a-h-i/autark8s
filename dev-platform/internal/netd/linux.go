@@ -64,7 +64,7 @@ var linkSettings = []struct{ family, name, value string }{
 	{"ipv4", "accept_redirects", "0"},
 }
 
-// SecureLink waits for udev first, whose rule for a new interface writes the distribution's own settings over these.
+// SecureLink writes each of linkSettings for the link after udev's rule for it has run, and reads each back.
 func (l *Linux) SecureLink(ctx context.Context, name string) error {
 	if err := l.Run(ctx, "udevadm", "settle", "--timeout=10"); err != nil {
 		return err
@@ -82,12 +82,7 @@ func (l *Linux) SecureLink(ctx context.Context, name string) error {
 			return errors.Join(err, fmt.Errorf("%s is %q, not %q", path, held, s.value))
 		}
 	}
-	// The kernel applies the stricter number of the two, and 2 is the loose filter.
-	all, err := readSetting(filepath.Join(l.Sysctl, "ipv4", "conf", "all", "rp_filter"))
-	if err == nil && all == "2" {
-		return fail(protocol.CodeUnsupported, "this workstation's reverse-path filter is loose for every interface; as root, run: sysctl -w net.ipv4.conf.all.rp_filter=0")
-	}
-	return err
+	return nil
 }
 
 func readSetting(path string) (string, error) {

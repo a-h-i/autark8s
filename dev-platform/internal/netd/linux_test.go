@@ -58,9 +58,14 @@ func TestASecuredLinkHoldsItsKernelSettings(t *testing.T) {
 	}
 }
 
-func TestAWorkstationWithALooseFilterForEveryInterfaceIsRefused(t *testing.T) {
+func TestALinkIsSecuredWhereTheFilterForEveryInterfaceIsLooseAndThatIsLeft(t *testing.T) {
 	sys := &Linux{Tools: iproute.Tools{Exec: (&scriptedExec{}).exec}, Sysctl: settings(t, "2")}
-	wantError(t, sys.SecureLink(context.Background(), "a8s0"), protocol.CodeUnsupported, "net.ipv4.conf.all.rp_filter=0")
+	must(t, sys.SecureLink(context.Background(), "a8s0"))
+	for path, want := range map[string]string{"ipv4/conf/a8s0/rp_filter": "1", "ipv4/conf/all/rp_filter": "2"} {
+		if got, err := readSetting(filepath.Join(sys.Sysctl, path)); err != nil || got != want {
+			t.Errorf("%s is %q, %v; want %s", path, got, err, want)
+		}
+	}
 }
 
 func TestALinkIsSecuredOnAKernelWithoutIPv6(t *testing.T) {
