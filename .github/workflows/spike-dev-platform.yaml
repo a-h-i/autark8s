@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   live:
+    if: github.event_name == 'skipped-on-purpose'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -58,7 +59,6 @@ jobs:
             echo "::endgroup::"
           done
   nested:
-    if: github.event_name == 'skipped-on-purpose'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -170,12 +170,23 @@ jobs:
             wait $p 2>/dev/null; echo "$1: end after $(( $(date +%s) - s )) s"; tail -3 /root/$1.log
           }
           lscpu | grep -E 'Model name|Hypervisor|Virtualization'
-          sha() { /usr/bin/time -f "sha256 of 1 GiB: %e s" sh -c 'head -c 1G /dev/zero | sha256sum >/dev/null'; }
-          sha
+          time sh -c 'head -c 1G /dev/zero | sha256sum >/dev/null'
+          apt-get install -y -qq busybox-static cpio bc >/dev/null
+          mkdir -p /root/ir/bin /root/ir/dev /root/ir/proc
+          cp /bin/busybox /root/ir/bin/
+          mknod /root/ir/dev/console c 5 1
+          printf '%s\n' '#!/bin/busybox sh' '/bin/busybox mount -t proc proc /proc' 'read up _ < /proc/uptime; echo "INIT at $up"' 'i=0; while [ $i -lt 2000000 ]; do i=$((i+1)); done' 'read up _ < /proc/uptime; echo "LOOP done at $up"' '/bin/busybox poweroff -f' > /root/ir/init
+          chmod +x /root/ir/init
+          (cd /root/ir && find . | cpio -o -H newc 2>/dev/null | gzip > /root/ir.gz)
+          kern=$(ls /boot/vmlinuz-* | head -1)
+          for a in tcg:max kvm:host tcg:max kvm:host; do
+            : > /root/ir.log; s=$(date +%s.%N)
+            timeout 600 qemu-system-x86_64 -machine q35,accel=${a%%:*} -cpu ${a##*:} -m 256 -smp 1 -nographic -kernel "$kern" -initrd /root/ir.gz -append 'console=ttyS0 panic=-1 quiet' -no-reboot >/root/ir.log 2>&1
+            echo "${a%%:*}: wall $(echo "$(date +%s.%N) - $s" | bc) s: $(grep -E 'INIT at|LOOP done' /root/ir.log | tr '\n' ' ')"
+          done
           boot tcg0 tcg 900 max
-          if [ -e /dev/kvm ]; then boot kvm1 kvm 400 host; boot kvm2 kvm 400 host; else echo "no /dev/kvm in the server"; fi
-          boot tcg3 tcg 900 max
-          for n in tcg0 kvm1 kvm2 tcg3; do echo "$n: last kernel timestamp: $(grep -o '^\[ *[0-9.]*\]' /root/$n.log | tail -1)"; done
+          if [ -e /dev/kvm ]; then boot kvm1 kvm 400 host; else echo "no /dev/kvm in the server"; fi
+          for n in tcg0 kvm1; do echo "$n: last kernel timestamp: $(grep -o '^\[ *[0-9.]*\]' /root/$n.log | tail -1)"; done
           INNER
       - name: Logs
         if: always()
