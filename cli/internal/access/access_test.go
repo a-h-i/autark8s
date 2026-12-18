@@ -314,3 +314,17 @@ func envOf(t *testing.T, root string) tool.Env {
 	}
 	return env
 }
+
+func TestTheKubernetesCAIsTheBundlesCertificateByteForByte(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "{}\n", 0o644)
+	pem := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+	encoded := base64.StdEncoding.EncodeToString([]byte(pem))
+	for _, printed := range []string{encoded, encoded + "\n"} {
+		stub(t, "sops", "printf '%s' '"+printed+"'")
+		ca, err := KubernetesCA(context.Background(), envOf(t, root), "t")
+		if err != nil || string(ca) != pem {
+			t.Errorf("sops printed %q: %q, %v", printed, ca, err)
+		}
+	}
+}

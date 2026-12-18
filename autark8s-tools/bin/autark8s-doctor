@@ -96,11 +96,6 @@ runtime_on_tmpfs() {
     && [[ $(findmnt -no FSTYPE --target "$XDG_RUNTIME_DIR" 2>/dev/null) == tmpfs ]]
 }
 
-# shellcheck disable=SC2329 # `check` calls it by name
-runtime_on_ram_disk() {
-  [[ -n ${XDG_RUNTIME_DIR:-} ]] && on_ram_disk "$XDG_RUNTIME_DIR"
-}
-
 age_key=${SOPS_AGE_KEY_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/sops/age/keys.txt}
 
 group_repo() {
@@ -115,12 +110,8 @@ group_repo() {
 group_admin() {
   group "admin: decrypt secrets, run OpenTofu and the credential scripts"
   check "admin age key at $age_key" test -f "$age_key"
-  # Decrypted files live in memory: tmpfs on Linux, a RAM disk on macOS.
-  if [[ $(uname -s 2>/dev/null) == Darwin ]]; then
-    check "XDG_RUNTIME_DIR is on a RAM disk (autark8s-ramdisk)" runtime_on_ram_disk
-  else
-    check "XDG_RUNTIME_DIR is on tmpfs" runtime_on_tmpfs
-  fi
+  # Decrypted files live in memory: tmpfs on Linux; on macOS the CLI makes its RAM disk.
+  [[ $(uname -s 2>/dev/null) == Darwin ]] || check "XDG_RUNTIME_DIR is on tmpfs" runtime_on_tmpfs
   check "xorriso works (OpenTofu builds config ISOs with it)" xorriso -version
   # Prints the fingerprint of a public key: proves it runs, creates nothing.
   check "ssh-keyscan is installed (autark8s repo set and repo host-keys fetch a Git host's keys with it)" command -v ssh-keyscan

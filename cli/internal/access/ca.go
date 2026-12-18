@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -25,6 +26,9 @@ func CAFile(cluster string) string {
 // certificate is decrypted, never its key.
 func KubernetesCA(ctx context.Context, env tool.Env, cluster string) ([]byte, error) {
 	bundle := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
+	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); err != nil {
+		return nil, fmt.Errorf("read the Kubernetes CA from %s: %w", bundle, err)
+	}
 	encoded, err := secrets.Value(ctx, env, bundle, "certs", "k8s", "crt")
 	if err != nil {
 		return nil, err

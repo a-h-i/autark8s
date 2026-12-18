@@ -100,14 +100,18 @@ func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
 		s    NewSecret
 		says string
 	}{
-		"the file exists":                    {NewSecret{Rel: "tofu/kept.sops.yaml", Keys: []string{"a"}}, "exists; change it with: sops edit tofu/kept.sops.yaml"},
-		"no cluster's key applies":           {NewSecret{Rel: "kubernetes/apps/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "no cluster's key applies"},
-		"under kubernetes/ without a Secret": {NewSecret{Rel: "kubernetes/ci/x.sops.yaml", Keys: []string{"a"}}, "--k8s-secret <namespace>/<name>"},
-		"a Secret outside kubernetes/":       {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "--k8s-secret and --type are for files under kubernetes/"},
-		"no rule matches":                    {NewSecret{Rel: "docs/x.sops.yaml", Keys: []string{"a"}}, "does a rule in .sops.yaml match its path?"},
-		"not a secrets file's name":          {NewSecret{Rel: "tofu/x.yaml", Keys: []string{"a"}}, "must end in .sops.yaml"},
-		"outside the project":                {NewSecret{Rel: "../x.sops.yaml", Keys: []string{"a"}}, "relative to the project's root"},
-		"a key that is no key":               {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a b"}}, "not a key name: a b"},
+		"the file exists":                           {NewSecret{Rel: "tofu/kept.sops.yaml", Keys: []string{"a"}}, "exists; change it with: sops edit tofu/kept.sops.yaml"},
+		"no cluster's key applies":                  {NewSecret{Rel: "kubernetes/apps/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "no cluster's key applies"},
+		"under kubernetes/ without a Secret":        {NewSecret{Rel: "kubernetes/ci/x.sops.yaml", Keys: []string{"a"}}, "--k8s-secret <namespace>/<name>"},
+		"a Secret outside kubernetes/":              {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "--k8s-secret and --type are for files under kubernetes/"},
+		"no rule matches":                           {NewSecret{Rel: "docs/x.sops.yaml", Keys: []string{"a"}}, "no rule in .sops.yaml matches docs/x.sops.yaml"},
+		"a Secret that .. takes out of kubernetes/": {NewSecret{Rel: "kubernetes/ci/../../tofu/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "--k8s-secret and --type are for files under kubernetes/"},
+		"./ before kubernetes/ without a Secret":    {NewSecret{Rel: "./kubernetes/ci/x.sops.yaml", Keys: []string{"a"}}, "--k8s-secret <namespace>/<name>"},
+		"a file in kubernetes/ itself":              {NewSecret{Rel: "kubernetes/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "no cluster's key applies"},
+		"a key given twice":                         {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a", "b", "a"}}, "a is given twice"},
+		"not a secrets file's name":                 {NewSecret{Rel: "tofu/x.yaml", Keys: []string{"a"}}, "must end in .sops.yaml"},
+		"outside the project":                       {NewSecret{Rel: "../x.sops.yaml", Keys: []string{"a"}}, "relative to the project's root"},
+		"a key that is no key":                      {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a b"}}, "not a key name: a b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := c.s.Write(context.Background(), envOf(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
@@ -123,5 +127,14 @@ func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
 				t.Errorf("left %v", left)
 			}
 		})
+	}
+}
+
+func TestASopsFailureThatIsNoMissingRuleIsNotBlamedOnTheRules(t *testing.T) {
+	root := secretProject(t)
+	writeTestFile(t, filepath.Join(root, SOPSFile), "creation_rules:\n  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: not-an-age-recipient\n")
+	_, err := NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}}.Write(context.Background(), envOf(t, root))
+	if err == nil || strings.Contains(err.Error(), "no rule in") {
+		t.Errorf("%v", err)
 	}
 }

@@ -71,9 +71,6 @@ func TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs(t *testing.T) {
 	if err != nil || dir != ours || mode(t, ours) != 0o700 || mode(t, filepath.Dir(ours)) != 0o700 {
 		t.Errorf("%s, %v", dir, err)
 	}
-	if where, err := Where(context.Background(), envOf(t)); where != run || err != nil {
-		t.Errorf("where: %s, %v", where, err)
-	}
 
 	disk := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", disk)
@@ -89,7 +86,7 @@ func TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs(t *testing.T) {
 		t.Errorf("without findmnt: %v", err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := Where(context.Background(), envOf(t)); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
+	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
 		t.Errorf("unset: %v", err)
 	}
 }
@@ -105,9 +102,9 @@ func fakeMacOS(t *testing.T, ramFolders ...string) macOS {
 	on(t, "darwin")
 	m := macOS{volumes: t.TempDir(), log: filepath.Join(t.TempDir(), "log")}
 	m.attached = filepath.Join(t.TempDir(), "attached")
-	was := volumes
-	volumes = m.volumes
-	t.Cleanup(func() { volumes = was })
+	was, wasLock := volumes, lockFile
+	volumes, lockFile = m.volumes, filepath.Join(t.TempDir(), "lock")
+	t.Cleanup(func() { volumes, lockFile = was, wasLock })
 	var notice bytes.Buffer
 	notices = &notice
 	t.Cleanup(func() { notices = os.Stderr })
@@ -144,16 +141,12 @@ func TestOnMacOSARAMDiskInXDGRuntimeDirIsUsed(t *testing.T) {
 	}
 }
 
-func TestOnMacOSTheCLIMakesTheRAMDiskOnceAndSaysSo(t *testing.T) {
+func TestOnMacOSTheCLIMakesTheRAMDiskItsOwnersAloneAndSaysSo(t *testing.T) {
 	m := fakeMacOS(t)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	disk := filepath.Join(m.volumes, RAMDiskName)
-	if where, err := Where(context.Background(), envOf(t)); err != nil || !strings.HasPrefix(where, disk+", a 64 MiB RAM disk") || m.calls(t) != "" {
-		t.Errorf("before: %s, %v, diskutil: %s", where, err, m.calls(t))
-	}
-
 	var notice bytes.Buffer
 	notices = &notice
+	disk := filepath.Join(m.volumes, RAMDiskName)
 	dir, err := Cluster(context.Background(), envOf(t), "t")
 	if err != nil || dir != filepath.Join(disk, "autark8s", "t") || mode(t, disk) != 0o700 {
 		t.Fatalf("%s, %v", dir, err)
@@ -164,13 +157,49 @@ func TestOnMacOSTheCLIMakesTheRAMDiskOnceAndSaysSo(t *testing.T) {
 	if !strings.Contains(notice.String(), "made a 64 MiB RAM disk at "+disk) {
 		t.Errorf("notice: %q", notice.String())
 	}
+}
 
-	notice.Reset()
-	if _, err := Cluster(context.Background(), envOf(t), "u"); err != nil || notice.Len() != 0 || strings.Count(m.calls(t), "attach") != 1 {
-		t.Errorf("again: %v, %q, diskutil: %s", err, notice.String(), m.calls(t))
+func TestOnMacOSTheNextCommandUsesTheRAMDiskQuietly(t *testing.T) {
+	m := fakeMacOS(t)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	if _, err := Cluster(context.Background(), envOf(t), "t"); err != nil {
+		t.Fatal(err)
 	}
-	if where, err := Where(context.Background(), envOf(t)); err != nil || where != disk {
-		t.Errorf("after: %s, %v", where, err)
+	var notice bytes.Buffer
+	notices = &notice
+	if _, err := Cluster(context.Background(), envOf(t), "u"); err != nil || notice.Len() != 0 || strings.Count(m.calls(t), "attach") != 1 {
+		t.Errorf("%v, %q, diskutil: %s", err, notice.String(), m.calls(t))
+	}
+}
+
+func TestOnMacOSTwoCommandsAtOnceMakeOneRAMDisk(t *testing.T) {
+	m := fakeMacOS(t)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	env := envOf(t)
+	errs := make(chan error, 2)
+	for _, c := range []string{"t", "u"} {
+		go func() {
+			_, err := Cluster(context.Background(), env, c)
+			errs <- err
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if n := strings.Count(m.calls(t), "attach"); n != 1 {
+		t.Errorf("attached %d disks: %s", n, m.calls(t))
+	}
+}
+
+func TestOnMacOSADiskWhoseFolderIsNotWhereItShouldBeIsEjected(t *testing.T) {
+	m := fakeMacOS(t)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	// macOS names a second volume of the same name "autark8s-runtime 1".
+	stub(t, "diskutil", "echo \"$*\" >>"+m.log+"\ncase $1 in\n  image) echo /dev/disk9; touch "+m.attached+" ;;\n  erasevolume) mkdir -p '"+filepath.Join(m.volumes, RAMDiskName+" 1")+"' ;;\nesac")
+	if _, err := Cluster(context.Background(), envOf(t), "t"); err == nil || !strings.HasSuffix(m.calls(t), "eject /dev/disk9\n") {
+		t.Errorf("%v, diskutil: %s", err, m.calls(t))
 	}
 }
 

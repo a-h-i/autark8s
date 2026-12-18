@@ -485,3 +485,17 @@ func TestAClusterCommandWithoutATerminalNamesTheMissingCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncThatCannotReadTheCAFailsBeforeAnyPlanAndNamesTheBundle(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	stubTool(t, "sops", "#!/bin/sh\necho no key could decrypt the data >&2\nexit 1\n")
+	out, err := p.sync(t, noTerminal())
+	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.calls(t)) != 0 {
+		t.Errorf("no key: %v, %s, ran %v", err, out, p.calls(t))
+	}
+	os.Remove(filepath.Join(p.root, "talos", "ci", "secrets.sops.yaml"))
+	out, err = p.sync(t, noTerminal())
+	if err == nil || !strings.Contains(out+err.Error(), "talos/ci/secrets.sops.yaml") || len(p.allCalls(t)) != 0 {
+		t.Errorf("no bundle: %v, %s, ran %v", err, out, p.allCalls(t))
+	}
+}

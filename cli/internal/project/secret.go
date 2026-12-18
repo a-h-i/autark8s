@@ -32,38 +32,46 @@ type NewSecret struct {
 
 var (
 	keyName    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	secretName = regexp.MustCompile(`^[a-z0-9.-]+/[a-z0-9.-]+$`)
+	secretName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 )
 
 // Write encrypts the file by its rule in .sops.yaml and writes it, refusing one that exists. It returns the file's path.
 func (s NewSecret) Write(ctx context.Context, env tool.Env) (string, error) {
 	root := env.Root()
-	rel := filepath.ToSlash(s.Rel)
-	if !filepath.IsLocal(s.Rel) {
+	rel := path.Clean(filepath.ToSlash(s.Rel))
+	if !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("give the path relative to the project's root: %s", s.Rel)
 	}
 	if !strings.HasSuffix(rel, ".sops.yaml") && !strings.HasSuffix(rel, ".sops.yml") {
 		return "", fmt.Errorf("%s: the name must end in .sops.yaml", rel)
 	}
-	file := filepath.Join(root, s.Rel)
+	file := filepath.Join(root, filepath.FromSlash(rel))
 	if _, err := os.Lstat(file); err == nil {
 		return "", fmt.Errorf("%s exists; change it with: sops edit %s", rel, rel)
 	}
 	if err := s.checkPlace(root, rel); err != nil {
 		return "", err
 	}
+	seen := map[string]bool{}
 	for _, k := range s.Keys {
 		if !keyName.MatchString(k) {
 			return "", fmt.Errorf("not a key name: %s", k)
 		}
+		if seen[k] {
+			return "", fmt.Errorf("%s is given twice", k)
+		}
+		seen[k] = true
 	}
 	plain, err := yaml.Marshal(s.document())
 	if err != nil {
 		return "", err
 	}
 	encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
+	if err != nil && strings.Contains(err.Error(), "no matching creation rules") {
+		return "", fmt.Errorf("%w: no rule in %s matches %s", err, SOPSFile, rel)
+	}
 	if err != nil {
-		return "", fmt.Errorf("%w: does a rule in %s match its path?", err, SOPSFile)
+		return "", err
 	}
 	return file, writeNew(file, encrypted)
 }
@@ -79,7 +87,7 @@ func (s NewSecret) checkPlace(root, rel string) error {
 		return nil
 	}
 	cluster, _, _ := strings.Cut(under, "/")
-	if _, err := os.Stat(topology.ClusterFile(root, cluster)); err != nil || path.Dir(rel) == "kubernetes" {
+	if _, err := os.Stat(topology.ClusterFile(root, cluster)); err != nil {
 		return fmt.Errorf("%s: no cluster's key applies there; put it in a cluster's own folder", rel)
 	}
 	if !secretName.MatchString(s.Secret) {

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -63,17 +64,11 @@ func Private(ctx context.Context, env tool.Env, cluster string) (dir string, rem
 	if dir, err = os.MkdirTemp(parent, ".private."); err != nil {
 		return "", nil, err
 	}
-	return dir, func() { os.RemoveAll(dir) }, nil
-}
-
-// Where says where decrypted files go, and makes nothing: the folder, or why there is none. On macOS with no RAM disk
-// yet, it names the one the CLI would make.
-func Where(ctx context.Context, env tool.Env) (string, error) {
-	dir, err := find(ctx, env)
-	if errors.Is(err, errNoRAMDisk) {
-		return fmt.Sprintf("%s, a %d MiB RAM disk the first command that decrypts a file makes", ramDisk(), ramDiskMiB), nil
-	}
-	return dir, err
+	return dir, func() {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(notices, "could not remove %s, which holds decrypted files: remove it yourself: %v\n", dir, err)
+		}
+	}, nil
 }
 
 // base is the runtime folder, made on macOS when there is none.
@@ -122,11 +117,25 @@ func linux(ctx context.Context, env tool.Env) (string, error) {
 	return dir, nil
 }
 
-var device = regexp.MustCompile(`/dev/disk[0-9]+`)
+var device = regexp.MustCompile(`^/dev/disk[0-9]+`)
 
-// makeRAMDisk attaches a RAM disk, erases it as HFS+ named RAMDiskName, so macOS mounts it in /Volumes, and makes it its owner's alone. It
-// needs no root, and lasts until a reboot or an eject.
+// lockFile serialises the commands that would make the RAM disk, so two at once make one.
+var lockFile = filepath.Join(os.TempDir(), "autark8s-ramdisk.lock")
+
+// makeRAMDisk attaches a RAM disk, erases it as HFS+ named RAMDiskName, so macOS mounts it in /Volumes, and makes it its
+// owner's alone, unless another command made it meanwhile. It needs no root, and lasts until a reboot or an eject.
 func makeRAMDisk(ctx context.Context, env tool.Env) (string, error) {
+	lock, err := os.OpenFile(lockFile, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return "", err
+	}
+	if dir, err := find(ctx, env); !errors.Is(err, errNoRAMDisk) {
+		return dir, err
+	}
 	out, err := env.Output(ctx, nil, "diskutil", "image", "attach", "--noMount", fmt.Sprintf("ram://%d", ramDiskMiB*2048))
 	if err != nil {
 		return "", fmt.Errorf("make a RAM disk for decrypted files: %w", err)
@@ -135,15 +144,23 @@ func makeRAMDisk(ctx context.Context, env tool.Env) (string, error) {
 	if dev == "" {
 		return "", fmt.Errorf("make a RAM disk for decrypted files: diskutil named no disk: %s", strings.TrimSpace(string(out)))
 	}
-	if _, err := env.Output(ctx, nil, "diskutil", "erasevolume", "HFS+", RAMDiskName, dev); err != nil {
+	if err := mount(ctx, env, dev); err != nil {
 		env.Output(context.WithoutCancel(ctx), nil, "diskutil", "eject", dev)
 		return "", fmt.Errorf("make a RAM disk for decrypted files: %w", err)
 	}
-	if err := os.Chmod(ramDisk(), 0o700); err != nil {
-		return "", err
-	}
 	fmt.Fprintf(notices, "made a %d MiB RAM disk at %s for decrypted files: it lasts until a reboot, or `diskutil eject %s`\n", ramDiskMiB, ramDisk(), ramDisk())
 	return ramDisk(), nil
+}
+
+// mount erases the attached disk dev so macOS mounts it at the RAM disk's folder, and makes the folder its owner's alone.
+func mount(ctx context.Context, env tool.Env, dev string) error {
+	if _, err := env.Output(ctx, nil, "diskutil", "erasevolume", "HFS+", RAMDiskName, dev); err != nil {
+		return err
+	}
+	if !onRAMDisk(ctx, env, ramDisk()) {
+		return fmt.Errorf("%s did not mount at %s", dev, ramDisk())
+	}
+	return os.Chmod(ramDisk(), 0o700)
 }
 
 // onRAMDisk says whether dir is on a disk attached from ram://.
@@ -152,25 +169,32 @@ func onRAMDisk(ctx context.Context, env tool.Env, dir string) bool {
 	if err != nil {
 		return false
 	}
-	lines := strings.Split(string(df), "\n")
-	if len(lines) < 2 {
-		return false
-	}
-	dev, _, _ := strings.Cut(lines[1], " ")
-	if !strings.HasPrefix(dev, "/dev/disk") {
-		return false
-	}
-	whole := dev
-	if i := strings.LastIndex(dev, "s"); i > len("/dev/dis") {
-		whole = dev[:i]
-	}
 	images, err := env.Output(ctx, nil, "hdiutil", "info")
 	if err != nil {
 		return false
 	}
+	dev := deviceOf(string(df))
+	return dev != "" && ramDevices(string(images))[device.FindString(dev)]
+}
+
+// deviceOf is the device in `df -P` output for one folder, such as /dev/disk9s1, or "" when it is no disk.
+func deviceOf(df string) string {
+	lines := strings.Split(df, "\n")
+	if len(lines) < 2 {
+		return ""
+	}
+	dev, _, _ := strings.Cut(lines[1], " ")
+	if device.FindString(dev) == "" {
+		return ""
+	}
+	return dev
+}
+
+// ramDevices are the whole disks, such as /dev/disk9, that `hdiutil info` lists as attached from ram://.
+func ramDevices(info string) map[string]bool {
+	ram, devices := false, map[string]bool{}
 	// Each attached image is a block: its image-path, then its devices.
-	ram := false
-	for _, line := range strings.Split(string(images), "\n") {
+	for _, line := range strings.Split(info, "\n") {
 		fields := strings.Fields(line)
 		switch {
 		case len(fields) == 0:
@@ -178,9 +202,9 @@ func onRAMDisk(ctx context.Context, env tool.Env, dir string) bool {
 			ram = false
 		case fields[0] == "image-path":
 			ram = len(fields) > 2 && strings.HasPrefix(fields[2], "ram://")
-		case ram && (fields[0] == dev || fields[0] == whole):
-			return true
+		case ram && device.MatchString(fields[0]):
+			devices[device.FindString(fields[0])] = true
 		}
 	}
-	return false
+	return devices
 }
