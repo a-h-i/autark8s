@@ -1,0 +1,328 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package dns_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/cli/internal/dns"
+	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+func TestMain(m *testing.M) { dnstest.Main(m) }
+
+// world is a project with the providers main (driver fake) and aws (driver other), and the cluster ci with one control
+// plane on h1 and one on h2.
+type world struct {
+	fake    dnstest.Fake
+	dns     project.DNS
+	cluster topology.Cluster
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{fake: dnstest.Install(t, "fake", "other")}
+	w.dns.Infra.Zone, w.dns.Infra.Provider = "infra.example.com", "main"
+	w.dns.Providers = map[string]project.DNSProvider{
+		"main": {Driver: "fake", Credentials: "dns/main.sops.yaml"},
+		"aws":  {Driver: "other", Credentials: "dns/aws.sops.yaml"},
+	}
+	w.dns.Zones = map[string]project.DNSZone{
+		"example.com":      {Provider: "main"},
+		"dev.example.com":  {Provider: "main", Parent: "example.com"},
+		"wiki.example.org": {Provider: "aws"},
+	}
+	w.cluster = topology.Cluster{Name: "ci", APIHostname: "k8s.ci.infra.example.com", Nodes: []topology.Node{
+		{Name: "cp-1", Host: "h1", ControlPlane: true}, {Name: "cp-2", Host: "h2", ControlPlane: true}, {Name: "w", Host: "h3"},
+	}}
+	w.fake.AddZone(t, "infra.example.com")
+	w.fake.AddZone(t, "example.com")
+	w.fake.AddZone(t, "wiki.example.org")
+	return w
+}
+
+var addresses = map[string]string{"h1": "203.0.113.1", "h2": "203.0.113.2", "h3": "203.0.113.3"}
+
+func address(host string) (string, error) { return addresses[host], nil }
+
+// sync runs what cluster sync does for DNS: the dry run, and with apply the changes. It returns what both printed.
+func (w *world) sync(t *testing.T, apply bool) (string, error) {
+	t.Helper()
+	ctx := context.Background()
+	env, err := tool.For(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	drivers, err := dns.OpenAll(ctx, env, w.dns, w.cluster)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range drivers {
+		d.Login(map[string]string{"token": dnstest.Credential})
+	}
+	wanted, err := dns.Want(w.dns, w.cluster, address, func(p, c string) bool { return drivers[p].Has(c) })
+	if err != nil {
+		return "", err
+	}
+	plan, err := dns.NewPlan(ctx, wanted, drivers)
+	if err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	plan.Print(&out)
+	if plan.Empty() {
+		fmt.Fprintln(&out, "dns: nothing to change")
+	}
+	if apply {
+		err = plan.Apply(ctx, &out)
+	}
+	return out.String(), err
+}
+
+func (w *world) mustSync(t *testing.T, apply bool) string {
+	t.Helper()
+	out, err := w.sync(t, apply)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return out
+}
+
+func wantLines(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+func wantIn(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, s := range want {
+		if !strings.Contains(out, s) {
+			t.Errorf("no %q in:\n%s", s, out)
+		}
+	}
+}
+
+func TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	out := w.mustSync(t, false)
+	wantIn(t, out,
+		"dns: would make the zone ci.infra.example.com at main",
+		"dns: would write k8s.ci.infra.example.com A 203.0.113.1, 203.0.113.2 in ci.infra.example.com",
+		"dns: would delegate ci.infra.example.com from infra.example.com at main, to the name servers it is made with")
+	if w.fake.Sets(t, "ci.infra.example.com") != nil {
+		t.Fatal("the dry run changed the zone")
+	}
+
+	w.mustSync(t, true)
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"_autark8s-zone.ci.infra.example.com TXT heritage=autark8s",
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test")
+
+	var order []string
+	for _, l := range w.fake.Read(t).Log {
+		if op, _, _ := strings.Cut(l, " argv="); strings.HasPrefix(op, "zone-ensure") || strings.HasPrefix(op, "records-apply") {
+			order = append(order, op)
+		}
+	}
+	wantLines(t, order, "zone-ensure ci.infra.example.com", "records-apply ci.infra.example.com", "records-apply infra.example.com")
+
+	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+}
+
+func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
+	w := newWorld(t)
+	w.mustSync(t, true)
+	for _, l := range w.fake.Read(t).Log {
+		if strings.Contains(l, dnstest.Credential) {
+			t.Errorf("a driver's arguments hold the credential: %s", l)
+		}
+	}
+}
+
+func TestSyncWithoutZonesWritesIntoTheInfraZoneThatExistsWithNoDelegation(t *testing.T) {
+	w := newWorld(t)
+	w.fake.AddZone(t, "ci.infra.example.com")
+	out := w.mustSync(t, true)
+	wantIn(t, out, "autark8s writes no delegation for ci.infra.example.com")
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"))
+}
+
+func TestSyncWithoutZonesOrTheInfraZoneWritesIntoItsParent(t *testing.T) {
+	w := newWorld(t)
+	out := w.mustSync(t, true)
+	wantIn(t, out, "there is no zone ci.infra.example.com: its records go into infra.example.com, with no delegation")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+
+	// Once the zone exists, the records move into it.
+	w.fake.AddZone(t, "ci.infra.example.com")
+	wantIn(t, w.mustSync(t, true), "dns: done: delete k8s.ci.infra.example.com A 203.0.113.1, 203.0.113.2 from infra.example.com")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"))
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+}
+
+func TestSyncChangesTheAPIRecordWhenAControlPlaneHostGoes(t *testing.T) {
+	w := newWorld(t)
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.mustSync(t, true)
+	w.cluster.Nodes = w.cluster.Nodes[1:]
+	wantIn(t, w.mustSync(t, true), "dns: done: change k8s.ci.infra.example.com A 203.0.113.2 in ci.infra.example.com, from 203.0.113.1, 203.0.113.2")
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"k8s.ci.infra.example.com A 203.0.113.2")
+}
+
+func TestSyncRefusesARecordItHasNotMarked(t *testing.T) {
+	w := newWorld(t)
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
+	_, err := w.sync(t, true)
+	if err == nil || !strings.Contains(err.Error(), "k8s.ci.infra.example.com A in ci.infra.example.com exists and has no autark8s marker") {
+		t.Fatalf("got %v", err)
+	}
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"), "k8s.ci.infra.example.com A 198.51.100.7")
+}
+
+func TestSyncRefusesARecordAnotherClusterMarked(t *testing.T) {
+	w := newWorld(t)
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
+	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-k8s.ci.infra.example.com", Type: "TXT", Ttl: 60, Values: []string{"heritage=autark8s,cluster=old"}})
+	_, err := w.sync(t, true)
+	if err == nil || !strings.Contains(err.Error(), "is marked as the cluster old's, not the cluster ci's") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.cluster.DNS.AppZones = []string{"dev.example.com", "wiki.example.org"}
+	w.mustSync(t, true)
+	wantLines(t, w.fake.Sets(t, "example.com"),
+		"_autark8s-ns-dev.example.com TXT heritage=autark8s,project",
+		"dev.example.com NS ns1.fake.test,ns2.fake.test")
+	wantLines(t, w.fake.Sets(t, "dev.example.com"), "_autark8s-zone.dev.example.com TXT heritage=autark8s")
+	wantLines(t, w.fake.Sets(t, "wiki.example.org"))
+
+	w.cluster.DNS.AppZones = nil
+	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+	if w.fake.Read(t).Zones["dev.example.com"] == nil || len(w.fake.Sets(t, "example.com")) != 2 {
+		t.Fatal("the app zone or its delegation went with the cluster")
+	}
+}
+
+func TestSyncRefusesAnAppZoneThatDoesNotExistWithNoParent(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Zones["gone.example.org"] = project.DNSZone{Provider: "aws"}
+	w.cluster.DNS.AppZones = []string{"gone.example.org"}
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "there is no zone gone.example.org at aws") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestWantRefusesWhatNoCapabilityOrFallbackCovers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(w *world)
+		want   string
+	}{
+		{"an app zone with a parent on a driver that can't make zones", func(w *world) { w.cluster.DNS.AppZones = []string{"dev.example.com"} },
+			"dns.zones.dev.example.com has a parent, so autark8s makes it, and the driver of main can't make zones"},
+		{"a writer on a driver that can't grant", func(w *world) {
+			w.cluster.DNS.AppZones = []string{"wiki.example.org"}
+			w.cluster.DNS.Writers = map[string]string{"aws": "arn:aws:iam::1:user/ci"}
+		}, "dns.writers.aws: the driver of aws can't grant a writer its zones"},
+		{"a writer for a provider the cluster doesn't write to", func(w *world) { w.cluster.DNS.Writers = map[string]string{"aws": "x"} },
+			"dns.writers.aws: the cluster writes to no zone of aws"},
+		{"an app zone the project doesn't state", func(w *world) { w.cluster.DNS.AppZones = []string{"nope.example.com"} },
+			"dns.app_zones: nope.example.com is not in autark8s.yaml's dns.zones"},
+		{"an API name outside the infra zone", func(w *world) { w.cluster.APIHostname = "k8s.example.com" },
+			"api_hostname k8s.example.com is not below the cluster's infra zone ci.infra.example.com"},
+		{"an API name too long to mark", func(w *world) { w.cluster.APIHostname = strings.Repeat("a", 49) + ".ci.infra.example.com" },
+			"autark8s marks a name whose first label is at most 48 characters"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			tc.change(w)
+			_, err := w.sync(t, false)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSyncGrantsTheWriterEachZoneOnce(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones", "writer-grants")
+	w.cluster.DNS.AppZones = []string{"dev.example.com"}
+	w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"}
+	wantIn(t, w.mustSync(t, false),
+		"dns: would grant writer-ci the right to write ci.infra.example.com",
+		"dns: would grant writer-ci the right to write dev.example.com")
+	w.mustSync(t, true)
+	for _, zone := range []string{"ci.infra.example.com", "dev.example.com"} {
+		if g := w.fake.Read(t).Zones[zone].Grants; !slices.Equal(g, []string{"writer-ci"}) {
+			t.Errorf("%s grants %v", zone, g)
+		}
+	}
+	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+}
+
+func TestSyncWithoutAnInfraProviderNamesTheRecordsToMake(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Infra.Provider = ""
+	wantIn(t, w.mustSync(t, true), "dns: no dns.infra.provider: make k8s.ci.infra.example.com A 203.0.113.1, 203.0.113.2 yourself")
+}
+
+func TestOpenRefusesADriverThatIsNotInstalled(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Providers["main"] = project.DNSProvider{Driver: "azure", Credentials: "dns/main.sops.yaml"}
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "dns.providers.main: autark8s-dns-azure is not installed: pin it in mise.toml") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestTwoClustersShareAnAppZoneAndItsParent(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.cluster.DNS.AppZones = []string{"dev.example.com"}
+	w.mustSync(t, true)
+	w.cluster.Name, w.cluster.APIHostname = "web", "k8s.web.infra.example.com"
+	w.mustSync(t, true)
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"_autark8s-ns-web.infra.example.com TXT heritage=autark8s,cluster=web",
+		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test",
+		"web.infra.example.com NS ns1.fake.test,ns2.fake.test")
+	wantLines(t, w.fake.Sets(t, "example.com"),
+		"_autark8s-ns-dev.example.com TXT heritage=autark8s,project",
+		"dev.example.com NS ns1.fake.test,ns2.fake.test")
+}
