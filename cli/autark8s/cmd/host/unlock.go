@@ -64,9 +64,17 @@ func unlockCommand() *cobra.Command {
 				}
 			}
 			u := unlockWaits
-			u.Env, u.SSHOptions, u.Err = tool.For(root).Vars(), options, cmd.ErrOrStderr()
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
+			u.Env, u.SSHOptions, u.Err = env.Vars(), options, cmd.ErrOrStderr()
 			for _, h := range hosts {
-				if err := u.Host(cmd.Context(), addresses[h], filepath.Join(root, project.HostVarsSecrets(h))); err != nil {
+				passphrase, err := project.ReadPassphrase(cmd.Context(), env, h)
+				if err != nil {
+					return err
+				}
+				if err := u.Host(cmd.Context(), addresses[h], passphrase); err != nil {
 					if errors.Is(err, unlock.ErrRefused) {
 						return refused(err, h)
 					}

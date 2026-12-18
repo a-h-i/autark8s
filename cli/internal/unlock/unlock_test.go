@@ -46,15 +46,13 @@ esac
 
 type stub struct{ args, sent string }
 
-// stubs puts the stand-in ssh and a sops that prints the passphrase on PATH, in mode and after.
+// stubs puts the stand-in ssh on PATH, in mode and after.
 func stubs(t *testing.T, mode, after string) stub {
 	t.Helper()
 	bin := t.TempDir()
 	s := stub{args: filepath.Join(bin, "args"), sent: filepath.Join(bin, "sent")}
-	for name, script := range map[string]string{"ssh": sshStub, "sops": "#!/bin/sh\necho '" + passphrase + "'\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(sshStub), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ARGS", s.args)
@@ -68,7 +66,7 @@ func unlock(t *testing.T, options ...string) (string, error) {
 	t.Helper()
 	var errOut bytes.Buffer
 	u := Unlocker{Env: os.Environ(), SSHOptions: options, Err: &errOut, PromptWait: 5 * time.Second, Quiet: 100 * time.Millisecond, AfterWait: 5 * time.Second, AskWait: time.Second}
-	err := u.Host(context.Background(), "192.0.2.7", "vars.sops.yaml")
+	err := u.Host(context.Background(), "192.0.2.7", []byte(passphrase+"\n"))
 	if err != nil {
 		errOut.WriteString(err.Error())
 	}
@@ -157,5 +155,16 @@ func TestBothConnectionsTurnSharingOffAheadOfEveryOtherOption(t *testing.T) {
 		if !strings.HasPrefix(args, "-o ControlMaster=no -o ControlPath=none ") || !strings.Contains(args, " -o ControlMaster=auto -o ProxyJump=bastion root@192.0.2.7 ") {
 			t.Errorf("arguments %q", args)
 		}
+	}
+}
+
+func TestHostSendsNothingForAnEmptyPassphrase(t *testing.T) {
+	s := stubs(t, "ok", "gone")
+	u := Unlocker{Env: os.Environ(), Err: &bytes.Buffer{}}
+	if err := u.Host(context.Background(), "192.0.2.7", []byte(" \n\n")); err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := os.Stat(s.args); err == nil {
+		t.Error("ssh ran")
 	}
 }

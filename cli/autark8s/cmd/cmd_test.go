@@ -6,8 +6,10 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"io"
 	"os"
 	"os/exec"
@@ -660,7 +662,7 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 		t.Fatal(err)
 	}
 	secret := filepath.Join(root, "talos", "x.sops.yaml")
-	encrypted, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n"))
+	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,7 +751,7 @@ func TestAnAdminsNameWithADotOrAnAtSignLeavesSOPSWorking(t *testing.T) {
 			t.Fatalf("admin add %s: %v:\n%s", name, err, out)
 		}
 	}
-	if _, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
+	if _, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
 		t.Error(err)
 	}
 }
@@ -783,7 +785,7 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 				}
 			}
 			secret := filepath.Join(root, "talos", "x.sops.yaml")
-			encrypted, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n"))
+			encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/x.sops.yaml", []byte("key: value\n"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1077,4 +1079,14 @@ func TestAPathWithATildeNamesTheHomeFolderWhetherPromptedOrGivenOnAFlag(t *testi
 	if !strings.Contains(string(raw), key) {
 		t.Errorf("the key behind the prompted ~/... was not written:\n%s\n%s", raw, out.String())
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

@@ -26,21 +26,37 @@ type Env struct {
 	only      *[]string
 }
 
-// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when mise answers.
-func For(root string) Env {
+// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when it has one and mise is on PATH.
+func For(root string) (Env, error) {
 	e := Env{root: root, dir: root, vars: os.Environ()}
 	if !isFile(filepath.Join(root, "mise.toml")) {
-		return e
+		return e, nil
 	}
-	out, err := exec.Command("mise", "-C", root, "env", "--json").Output()
+	mise, err := exec.LookPath("mise")
+	if errors.Is(err, exec.ErrNotFound) {
+		return e, nil
+	}
 	if err != nil {
-		return e
+		return Env{}, err
 	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(mise, "-C", root, "env", "--json")
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
 	var vars map[string]string
-	if json.Unmarshal(out, &vars) != nil || vars["PATH"] == "" {
-		return e
+	if err == nil {
+		err = json.Unmarshal(stdout.Bytes(), &vars)
 	}
-	return e.With("PATH", vars["PATH"])
+	if err == nil && vars["PATH"] == "" {
+		err = errors.New("it gave no PATH")
+	}
+	if err != nil {
+		if said := strings.TrimSpace(stderr.String()); said != "" {
+			return Env{}, fmt.Errorf("mise env in %s: %w\n%s", root, err, said)
+		}
+		return Env{}, fmt.Errorf("mise env in %s: %w", root, err)
+	}
+	return e.With("PATH", vars["PATH"]), nil
 }
 
 // Root is the project's root.

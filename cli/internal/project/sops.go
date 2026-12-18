@@ -5,6 +5,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/hex"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // SOPSFile is the name of the file that says who can decrypt what.
@@ -99,38 +101,38 @@ func (s SecretsSync) Nothing() bool {
 	return !s.ConfigChanged && len(s.ReEncrypted) == 0 && len(s.Failed) == 0
 }
 
-// SyncSecrets writes the SOPS configuration of the project at root from its project file, and re-encrypts every secret
+// SyncSecrets writes the SOPS configuration of the project from its project file, and re-encrypts every secret
 // whose recipients are not its rule's. It finishes what an interrupted run left.
-func SyncSecrets(root string) (SecretsSync, error) {
+func SyncSecrets(ctx context.Context, env tool.Env) (SecretsSync, error) {
 	var s SecretsSync
 	var err error
-	if s.ConfigChanged, err = RenderSOPS(root); err != nil {
+	if s.ConfigChanged, err = RenderSOPS(env.Root()); err != nil {
 		return s, err
 	}
-	s.ReEncrypted, s.Failed, err = secrets.ReEncrypt(root)
+	s.ReEncrypted, s.Failed, err = secrets.ReEncrypt(ctx, env)
 	return s, err
 }
 
 // syncAfterChange is SyncSecrets after the project file changed, which its error says.
-func syncAfterChange(root string) (SecretsSync, error) {
-	s, err := SyncSecrets(root)
+func syncAfterChange(ctx context.Context, env tool.Env) (SecretsSync, error) {
+	s, err := SyncSecrets(ctx, env)
 	if err != nil {
 		err = fmt.Errorf("%s changed, but the secrets are not in line with it: %w; then run `autark8s sops render`", File, err)
 	}
 	return s, err
 }
 
-// CheckSecrets returns what keeps the secrets of the project at root from what its project file says, one line per
+// CheckSecrets returns what keeps the secrets of the project from what its project file says, one line per
 // problem, with its fix: a SOPS configuration that is not current, or a secret whose recipients are not its rule's.
-func CheckSecrets(root string) ([]string, error) {
-	current, err := SOPSIsCurrent(root)
+func CheckSecrets(ctx context.Context, env tool.Env) ([]string, error) {
+	current, err := SOPSIsCurrent(env.Root())
 	if err != nil {
 		return nil, err
 	}
 	if !current {
 		return []string{fmt.Sprintf("%s is not what %s gives: run `autark8s sops render`", SOPSFile, File)}, nil
 	}
-	drifts, err := secrets.Drifts(root)
+	drifts, err := secrets.Drifts(ctx, env)
 	if err != nil {
 		return nil, err
 	}

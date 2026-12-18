@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func renderCommand() *cobra.Command {
@@ -27,14 +28,18 @@ func renderCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
 			if !check {
-				synced, err := project.SyncSecrets(root)
+				synced, err := project.SyncSecrets(cmd.Context(), env)
 				if err != nil {
 					return err
 				}
 				return report.Secrets(cmd.OutOrStdout(), synced)
 			}
-			problems, err := project.CheckSecrets(root)
+			problems, err := project.CheckSecrets(cmd.Context(), env)
 			if err != nil {
 				return err
 			}

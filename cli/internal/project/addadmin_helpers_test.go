@@ -4,14 +4,31 @@
 
 package project
 
+import (
+	"context"
+	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+)
+
 // addSSH gives the admin an SSH key alone and says whether the project file changed.
-func addSSH(root, name, key string) (bool, error) {
-	added, err := AddAdmin(root, name, AdminKeys{SSH: key})
+func addSSH(t *testing.T, root, name, key string) (bool, error) {
+	added, err := AddAdmin(context.Background(), envOf(t, root), name, AdminKeys{SSH: key})
 	return added.SSHChanged, err
 }
 
 // addAge gives the admin an age key alone.
-func addAge(root, name, recipient string) (bool, SecretsSync, error) {
-	added, err := AddAdmin(root, name, AdminKeys{Age: recipient})
+func addAge(t *testing.T, root, name, recipient string) (bool, SecretsSync, error) {
+	added, err := AddAdmin(context.Background(), envOf(t, root), name, AdminKeys{Age: recipient})
 	return added.AgeChanged, added.Secrets, err
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

@@ -77,11 +77,11 @@ func cluster(t *testing.T) string {
 	t.Setenv("SOPS_AGE_KEY_FILE", keys)
 	write(t, filepath.Join(root, ".sops.yaml"), "creation_rules:\n  - age: "+recipient+"\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
-	bundle, err := secrets.TalosSecrets(root, "v1.14")
+	bundle, err := secrets.TalosSecrets(context.Background(), envOf(t, root), "v1.14")
 	if err != nil {
 		t.Fatal(err)
 	}
-	encrypted, err := secrets.Encrypt(root, "talos/t/secrets.sops.yaml", bundle)
+	encrypted, err := secrets.Encrypt(context.Background(), envOf(t, root), "talos/t/secrets.sops.yaml", bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func mode(t *testing.T, path string) os.FileMode {
 
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
 	run, root := inMemory(t), cluster(t)
-	c, err := Mint(context.Background(), tool.For(root), "t", "os:operator", 1)
+	c, err := Mint(context.Background(), envOf(t, root), "t", "os:operator", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestTheTalosconfigIsForTheFirstControlPlaneThroughTheAPIName(t *testing.T) 
 
 func TestAClusterWithoutTalosSecretsIsNamed(t *testing.T) {
 	inMemory(t)
-	if _, err := Mint(context.Background(), tool.For(t.TempDir()), "t", AdminRole, 1); err == nil || !strings.Contains(err.Error(), "no Talos secrets for t: talos/t/secrets.sops.yaml") {
+	if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", AdminRole, 1); err == nil || !strings.Contains(err.Error(), "no Talos secrets for t: talos/t/secrets.sops.yaml") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -208,7 +208,7 @@ echo fetched >"$last"`)
 func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 	run := inMemory(t)
 	root, count := fakeTalos(t, "3")
-	env, dir := tool.For(root), filepath.Join(run, "autark8s", "t")
+	env, dir := envOf(t, root), filepath.Join(run, "autark8s", "t")
 	var log bytes.Buffer
 	path, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 60, Log: &log})
 	if err != nil {
@@ -228,7 +228,7 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	run := inMemory(t)
 	root, count := fakeTalos(t, "1000")
 	dir := filepath.Join(run, "autark8s", "t")
-	_, err := Kubeconfig(context.Background(), tool.For(root), "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
+	_, err := Kubeconfig(context.Background(), envOf(t, root), "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "no kubeconfig for t from the API proxy") || !strings.Contains(err.Error(), "rpc error: proxy refused") {
 		t.Errorf("got %v", err)
 	}
@@ -311,21 +311,21 @@ func TestTheRuntimeFolderIsTheOwnersAloneAndInMemory(t *testing.T) {
 	if err := os.MkdirAll(ours, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := RuntimeDir(context.Background(), tool.For(t.TempDir()), "t")
+	dir, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t")
 	if err != nil || dir != ours || mode(t, ours) != 0o700 || mode(t, filepath.Dir(ours)) != 0o700 {
 		t.Errorf("%s, %v, modes %o and %o", dir, err, mode(t, ours), mode(t, filepath.Dir(ours)))
 	}
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	stub(t, "findmnt", "echo ext4")
-	if _, err := RuntimeDir(context.Background(), tool.For(t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "is not on tmpfs") || len(entries(t, os.Getenv("XDG_RUNTIME_DIR"))) != 0 {
+	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "is not on tmpfs") || len(entries(t, os.Getenv("XDG_RUNTIME_DIR"))) != 0 {
 		t.Errorf("on a disk: %v", err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if _, err := RuntimeDir(context.Background(), tool.For(t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "no findmnt") {
+	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "no findmnt") {
 		t.Errorf("without findmnt: %v", err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := RuntimeDir(context.Background(), tool.For(t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
+	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
 		t.Errorf("unset: %v", err)
 	}
 }
@@ -343,9 +343,19 @@ image-path      : ram://131072
 INFO`)
 	for device, want := range map[string]bool{"/dev/disk5": true, "/dev/disk5s1": true, "/dev/disk4s1": false, "/dev/disk1s1": false, "tmpfs": false} {
 		stub(t, "df", "echo Filesystem; echo '"+device+" 1 1 1 1% /x'")
-		err := onRAMDisk(context.Background(), tool.For(t.TempDir()), "/x")
+		err := onRAMDisk(context.Background(), envOf(t, t.TempDir()), "/x")
 		if (err == nil) != want || (err != nil && !strings.Contains(err.Error(), "XDG_RUNTIME_DIR (/x) is not on a RAM disk: make one with autark8s-ramdisk")) {
 			t.Errorf("%s: %v", device, err)
 		}
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func addCommand() *cobra.Command {
@@ -33,6 +34,10 @@ func addCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
 			var name string
 			if len(args) > 0 {
 				name = args[0]
@@ -43,7 +48,7 @@ func addCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			added, err := project.AddAdmin(root, name, keys)
+			added, err := project.AddAdmin(cmd.Context(), env, name, keys)
 			if err != nil {
 				return err
 			}

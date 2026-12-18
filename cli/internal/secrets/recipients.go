@@ -37,14 +37,15 @@ type Failure struct {
 	Retry bool
 }
 
-// Drifts compares every secrets file git lists in the project at root, tracked or not yet added, with .sops.yaml, and
+// Drifts compares every secrets file git lists in the project, tracked or not yet added, with .sops.yaml, and
 // returns those that differ, in order. It decrypts nothing and needs no key.
-func Drifts(root string) ([]Drift, error) {
+func Drifts(ctx context.Context, env tool.Env) ([]Drift, error) {
+	root := env.Root()
 	rules, err := readRules(filepath.Join(root, sopsConfig))
 	if err != nil {
 		return nil, err
 	}
-	files, err := secretFiles(root)
+	files, err := secretFiles(ctx, env)
 	if err != nil {
 		return nil, err
 	}
@@ -61,18 +62,17 @@ func Drifts(root string) ([]Drift, error) {
 // ReEncrypt gives every secrets file that Drifts returns the recipients .sops.yaml names. A file that loses a recipient
 // gets a new data key in the same write, so that recipient can't read it with the key it had. It returns the files it
 // re-encrypted and those it could not, relative to root and in order.
-func ReEncrypt(root string) ([]string, []Failure, error) {
-	drifts, err := Drifts(root)
+func ReEncrypt(ctx context.Context, env tool.Env) ([]string, []Failure, error) {
+	drifts, err := Drifts(ctx, env)
 	if err != nil || len(drifts) == 0 {
 		return nil, nil, err
 	}
-	env := tool.For(root)
 	var done []string
 	var failed []Failure
 	for _, d := range drifts {
 		err := d.Err
 		if err == nil {
-			_, err = env.Output(context.Background(), nil, "sops", d.fix(root)...)
+			_, err = env.Output(ctx, nil, "sops", d.fix(env.Root())...)
 		}
 		if err != nil {
 			failed = append(failed, Failure{d.Path, err, d.Err == nil})

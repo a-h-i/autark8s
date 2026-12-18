@@ -5,6 +5,7 @@
 package project
 
 import (
+	"context"
 	_ "embed"
 	"os"
 	"reflect"
@@ -132,7 +133,7 @@ func TestAddHostWritesTheHardwareItWasGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, _, err := AddHost(t.TempDir(), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
+	path, _, err := AddHost(context.Background(), envOf(t, t.TempDir()), Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: cpus, Hardware: hw})
 	if err != nil {
 		t.Fatal(err)
 	}

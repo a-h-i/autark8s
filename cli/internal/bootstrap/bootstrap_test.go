@@ -129,7 +129,7 @@ func (c testCluster) answer(t *testing.T, name, text string) {
 // run plans and installs the phases, and returns the plan's steps and what was logged.
 func (c testCluster) run(t *testing.T, phases ...Phase) (string, error) {
 	t.Helper()
-	ctx, env := context.Background(), tool.For(c.root)
+	ctx, env := context.Background(), envOf(t, c.root)
 	b, err := Build(ctx, env, update.GitHub{}, "ci", phases, t.TempDir())
 	if err != nil {
 		return "", err
@@ -420,4 +420,14 @@ func TestThePhasesWaitForTheClusterAndGiveUp(t *testing.T) {
 			t.Errorf("%s: %v", file, err)
 		}
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

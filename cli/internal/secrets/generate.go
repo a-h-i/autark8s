@@ -54,10 +54,10 @@ func DeployKey(comment string) (private, public string, err error) {
 	return string(pem.EncodeToMemory(block)), strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))) + " " + comment, nil
 }
 
-// TalosSecrets returns a new Talos secrets bundle for the Talos contract (v1.14), from the talosctl the project at
-// root pins.
-func TalosSecrets(root, contract string) ([]byte, error) {
-	out, err := tool.For(root).Output(context.Background(), nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
+// TalosSecrets returns a new Talos secrets bundle for the Talos contract (v1.14), from the talosctl the project
+// pins.
+func TalosSecrets(ctx context.Context, env tool.Env, contract string) ([]byte, error) {
+	out, err := env.Output(ctx, nil, "talosctl", "gen", "secrets", "--talos-version", contract, "-o", "-")
 	if err != nil {
 		return nil, fmt.Errorf("make the Talos secrets: %w", err)
 	}

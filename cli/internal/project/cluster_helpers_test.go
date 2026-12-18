@@ -5,7 +5,9 @@
 package project
 
 import (
+	"context"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"testing"
 )
 
 // The helpers below write one part of a cluster, without its secrets, for tests that need it on disk.
@@ -58,10 +60,10 @@ func addKubernetes(root string, k KubernetesFolder) ([]string, error) {
 	return writeFiles(files)
 }
 
-func setClusterAgeKey(root, cluster, recipient string) (bool, SecretsSync, error) {
+func setClusterAgeKey(t *testing.T, root, cluster, recipient string) (bool, SecretsSync, error) {
 	if err := setValue(root, []string{"clusters", cluster, "age_key"}, recipient); err != nil {
 		return false, SecretsSync{}, err
 	}
-	synced, err := syncAfterChange(root)
+	synced, err := syncAfterChange(context.Background(), envOf(t, root))
 	return true, synced, err
 }

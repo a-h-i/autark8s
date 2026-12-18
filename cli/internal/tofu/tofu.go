@@ -228,8 +228,8 @@ func (r Root) show(ctx context.Context, stdout, stderr io.Writer, args ...string
 }
 
 // Exec replaces this process with tofu: its input, signals and exit code are tofu's. It returns only an error.
-func (r Root) Exec(args ...string) error {
-	cmd := r.Command(context.Background(), args...)
+func (r Root) Exec(ctx context.Context, args ...string) error {
+	cmd := r.Command(ctx, args...)
 	if !filepath.IsAbs(cmd.Path) {
 		return errors.New("tofu is not on PATH: run mise install in the project")
 	}
