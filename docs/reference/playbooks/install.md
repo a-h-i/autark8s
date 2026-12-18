@@ -6,7 +6,7 @@ This page is generated from `playbooks/install.yml` in the host collection and t
 
 ## Reading the diagrams
 
-Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file.
+Each diagram runs top to bottom, in the order the tasks run. A check ends the host's run where it stands when it fires; otherwise the run goes on down. An arrow's label is when the next step runs, and a dotted arrow is taken only when a task fails. A box is a block or an included task file. A circle marks where the run starts, when the first step has a condition to show.
 
 ```mermaid
 flowchart TB
@@ -58,7 +58,7 @@ flowchart TB
     n25[/"Stop the dry run here"/]:::inform
     n26>"Halt for a warning unless the run was told yes"]:::halt
     subgraph p27 ["Jump into the installer"]
-      n28>"Refuse to jump without this run's guard verdict"]:::halt
+      n28{{"Refuse to jump without this run's guard verdict"}}:::refuse
       subgraph p29 ["Prepare the jump"]
         n30["Install the tools the server lacks"]:::step
         n31[["Prepare the jump in a folder in the server's memory"]]:::operator
@@ -153,6 +153,7 @@ flowchart TB
   n46 --> n49
   n49 -.->|"a task fails"| n51
   n49 --> n52
+  n51 --> n52
   n52 --> n53
   n53 --> n55
   n55 --> n56

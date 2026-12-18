@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -41,6 +42,7 @@ type unit struct {
 	name   string
 	source string // the task file it starts from, relative to the collection
 	header string
+	when   string // the condition the unit runs under: a label as in item, "a condition" when it doesn't read clearly, empty when it has none
 	items  []item
 }
 
@@ -102,14 +104,15 @@ func playbookUnits(dir, path string) (string, []unit, error) {
 func roleUnits(dir string, roles []any) ([]unit, error) {
 	var units []unit
 	for _, r := range roles {
-		name := str(r)
+		name, when := str(r), ""
 		if m, ok := r.(map[string]any); ok {
-			name = str(m["role"]) + str(m["name"])
+			name, when = str(m["role"])+str(m["name"]), unitWhen(m["when"])
 		}
 		u, err := roleUnit(dir, name, "main")
 		if err != nil {
 			return nil, err
 		}
+		u.when = when
 		units = append(units, u)
 	}
 	return units, nil
@@ -117,20 +120,25 @@ func roleUnits(dir string, roles []any) ([]unit, error) {
 
 // taskUnits makes a play's tasks one unit, or a unit per role when every task only runs a role.
 func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
-	var calls []map[string]any
+	type call struct {
+		args map[string]any
+		when string
+	}
+	var calls []call
 	for _, t := range tasks {
 		m, _ := t.(map[string]any)
 		args, ok := moduleArgs(m, "include_role", "import_role")
 		if !ok {
 			base := filepath.Dir(playbook)
-			l := loader{tasksDir: base, seen: map[string]bool{}}
+			l := loader{fallbackDir: base, seen: map[string]bool{}}
 			items, err := l.tasks(tasks, playbook, base)
 			return []unit{{name: play, items: items}}, err
 		}
-		calls = append(calls, args)
+		calls = append(calls, call{args, unitWhen(m["when"])})
 	}
 	var roles []unit
-	for _, args := range calls {
+	for _, c := range calls {
+		args := c.args
 		from := str(args["tasks_from"])
 		if from == "" {
 			from = "main"
@@ -139,6 +147,7 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 		if err != nil {
 			return nil, err
 		}
+		u.when = c.when
 		roles = append(roles, u)
 	}
 	return roles, nil
@@ -147,7 +156,7 @@ func taskUnits(dir, playbook, play string, tasks []any) ([]unit, error) {
 func roleUnit(dir, name, from string) (unit, error) {
 	tasksDir := filepath.Join(dir, "roles", name, "tasks")
 	path := filepath.Join(tasksDir, strings.TrimSuffix(from, ".yml")+".yml")
-	l := loader{tasksDir: tasksDir, seen: map[string]bool{path: true}}
+	l := loader{fallbackDir: tasksDir, seen: map[string]bool{path: true}}
 	items, data, err := l.file(path)
 	if err != nil {
 		return unit{}, err
@@ -156,10 +165,10 @@ func roleUnit(dir, name, from string) (unit, error) {
 	return unit{name: name, source: filepath.ToSlash(rel), header: headerComment(data), items: items}, nil
 }
 
-// loader reads the task files of one role, following includes. A file included again is one node.
+// loader reads one task tree, a role's or a play's, following includes. A file included again is one node.
 type loader struct {
-	tasksDir string
-	seen     map[string]bool // the files loaded so far, the entry file included
+	fallbackDir string          // where an include is looked for when the including file's folder lacks it
+	seen        map[string]bool // the files loaded so far, the entry file included
 }
 
 func (l *loader) file(path string) ([]item, []byte, error) {
@@ -247,13 +256,13 @@ func includeTarget(t map[string]any, module, short string) (string, bool) {
 }
 
 func (l *loader) resolve(target, dir string) (string, error) {
-	for _, d := range []string{dir, l.tasksDir} {
+	for _, d := range []string{dir, l.fallbackDir} {
 		path := filepath.Join(d, target)
 		if _, err := os.Stat(path); err == nil {
 			return path, nil
 		}
 	}
-	return "", fmt.Errorf("includes %s, which is in neither %s nor %s", target, dir, l.tasksDir)
+	return "", fmt.Errorf("includes %s, which is in neither %s nor %s", target, dir, l.fallbackDir)
 }
 
 // describeTask names a task by its name, or by its keys when it has none.
@@ -299,7 +308,7 @@ func moduleArgs(t map[string]any, shorts ...string) (map[string]any, bool) {
 func taskKind(t map[string]any, module, short string) kind {
 	switch short {
 	case "fail", "assert":
-		if strings.Contains(fmt.Sprint(t[module], t["when"]), "autark8s_yes") {
+		if onlyYesGetsPast(t, module) {
 			return halt
 		}
 		return refuse
@@ -319,6 +328,33 @@ func taskKind(t map[string]any, module, short string) kind {
 		return operator
 	}
 	return step
+}
+
+var (
+	orYes  = regexp.MustCompile(`(?:\bor\s+|^\s*)autark8s_yes\b(?:\s*\|\s*\w+(?:\([^()]*\))?)*\s*$`)
+	notYes = regexp.MustCompile(`\bnot\s+autark8s_yes\b`)
+)
+
+// onlyYesGetsPast is whether a fail or assert is a check that autark8s_yes alone gets past:
+// its one condition is `autark8s_yes`, or ends in `or autark8s_yes`, or its when has `not autark8s_yes`.
+func onlyYesGetsPast(t map[string]any, module string) bool {
+	if notYes.MatchString(fmt.Sprint(t["when"])) {
+		return true
+	}
+	args, _ := t[module].(map[string]any)
+	conditions, ok := args["that"].([]any)
+	if !ok {
+		conditions = []any{args["that"]}
+	}
+	return len(conditions) == 1 && orYes.MatchString(str(conditions[0]))
+}
+
+// unitWhen is the condition of a role: its label, or "a condition" when it has one that doesn't read clearly.
+func unitWhen(v any) string {
+	if label := whenLabel(v); label != "" || v == nil {
+		return label
+	}
+	return "a condition"
 }
 
 // whenLabel names the conditions that read clearly: whether the run is a dry run.
