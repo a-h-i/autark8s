@@ -119,6 +119,13 @@ func (o Options) continueState(st *state) error {
 	} else if head != st.Head {
 		return fmt.Errorf("HEAD is %s, not %s, where the update stopped; undo the commits made since with `git reset --soft %s`", head, st.Head, st.Head)
 	}
+	pins, err := readPins(o.Root)
+	if err != nil {
+		return err
+	}
+	if err := pins.refuseFolders(); err != nil {
+		return err
+	}
 	p := st.pending()
 	if bad := unfixed(o.Root, p.Named); len(bad) > 0 {
 		lines := make([]string, len(bad))
