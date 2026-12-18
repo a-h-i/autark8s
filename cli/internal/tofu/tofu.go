@@ -54,8 +54,8 @@ func Open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	if err != nil {
 		return r, err
 	}
-	cluster, under := strings.CutPrefix(r.Rel, "tofu/clusters/")
-	if !under || !slices.Contains(clusters, cluster) {
+	cluster, isCluster := topology.TofuCluster(r.Rel)
+	if !isCluster || !slices.Contains(clusters, cluster) {
 		return r, nil
 	}
 	return r.of(ctx, cluster)
@@ -63,7 +63,11 @@ func Open(ctx context.Context, env tool.Env, root string) (Root, error) {
 
 // OpenCluster opens the root of a cluster, with the build folder its modules write to.
 func OpenCluster(ctx context.Context, env tool.Env, cluster string) (Root, error) {
-	r, err := open(ctx, env, "clusters/"+cluster)
+	root, err := filepath.Rel("tofu", topology.TofuDir("", cluster))
+	if err != nil {
+		return Root{}, err
+	}
+	r, err := open(ctx, env, root)
 	if err != nil {
 		return r, err
 	}

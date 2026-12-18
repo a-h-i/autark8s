@@ -19,7 +19,7 @@ func talosFiles(root string, c topology.Cluster) []file {
 	}
 	var files []file
 	for _, folder := range folders {
-		files = append(files, file{filepath.Join(root, "talos", c.Name, "patches", folder, ".gitkeep"), nil})
+		files = append(files, file{filepath.Join(topology.TalosDir(root, c.Name), "patches", folder, ".gitkeep"), nil})
 	}
 	return files
 }

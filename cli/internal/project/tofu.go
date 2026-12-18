@@ -15,6 +15,7 @@ import (
 	"text/template"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed tofu/*.tmpl
@@ -101,7 +102,7 @@ func (t TofuRoot) rootFiles(root string) ([]file, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(root, "tofu", "clusters", t.Cluster)
+	dir := topology.TofuDir(root, t.Cluster)
 	var files []file
 	for _, f := range t.files() {
 		var out bytes.Buffer

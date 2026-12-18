@@ -156,9 +156,9 @@ func byDigest(modules string, verify ModuleVerifier) (string, error) {
 func clusterRoots(root, name string) []string {
 	return []string{
 		topology.ClusterFile(root, name),
-		filepath.Join(root, "talos", name),
-		filepath.Join(root, "tofu", "clusters", name),
-		filepath.Join(root, "kubernetes", name),
+		topology.TalosDir(root, name),
+		topology.TofuDir(root, name),
+		topology.KubernetesDir(root, name),
 	}
 }
 
@@ -224,12 +224,12 @@ func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster) (madeSecret
 	if err != nil {
 		return madeSecrets{}, err
 	}
-	tofu := filepath.Join("tofu", "clusters", name)
+	tofu, talosDir := topology.TofuDir("", name), topology.TalosDir("", name)
 	all := []clusterSecret{
-		{filepath.Join("talos", name, "bootstrap.sops.yaml"), mapping(
+		{filepath.Join(talosDir, "bootstrap.sops.yaml"), mapping(
 			"cluster_age_key", identity, "cluster_age_recipient", recipient,
 			"flux_deploy_key", deployKey, "flux_deploy_key_pub_unencrypted", deployKeyPub)},
-		{filepath.Join("talos", name, "secrets.sops.yaml"), talos},
+		{filepath.Join(talosDir, "secrets.sops.yaml"), talos},
 		{filepath.Join(tofu, "state.sops.yaml"), mapping("passphrase", passphrase)},
 	}
 	skeletons := []clusterSecret{{filepath.Join(tofu, "backend.sops.yaml"), skeleton(backendCredentials["s3"])}}
@@ -253,7 +253,7 @@ func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster) (madeSecret
 	for _, s := range skeletons {
 		made.skeletons = append(made.skeletons, filepath.Join(root, s.rel))
 	}
-	made.files = append(made.files, file{filepath.Join(root, "talos", name, "kubernetes-ca.crt"), ca})
+	made.files = append(made.files, file{filepath.Join(topology.TalosDir(root, name), "kubernetes-ca.crt"), ca})
 	return made, nil
 }
 

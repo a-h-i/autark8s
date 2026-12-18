@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Options is what Run works with.
@@ -328,12 +330,12 @@ func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
 // fetches its modules, without a check.
 func warnUnverified(out io.Writer, mirrors []mirrorRef) {
 	for _, m := range mirrors {
-		parts := strings.Split(m.File, "/")
-		if parts[0] == "tofu" {
-			fmt.Fprintf(out, "warning: cluster %s takes the platform's OpenTofu modules from %s, a mirror, by tag; OpenTofu fetches each release unverified\n", parts[2], m.Artifact)
-			continue
+		dir := path.Dir(m.File)
+		if cluster, ok := topology.TofuCluster(dir); ok {
+			fmt.Fprintf(out, "warning: cluster %s takes the platform's OpenTofu modules from %s, a mirror, by tag; OpenTofu fetches each release unverified\n", cluster, m.Artifact)
+		} else if cluster, ok := topology.KubernetesCluster(dir); ok {
+			fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", cluster, m.Artifact)
 		}
-		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", parts[1], m.Artifact)
 	}
 }
 

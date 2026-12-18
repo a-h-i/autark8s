@@ -17,16 +17,17 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // scanTofu reads each cluster's modules: the source of the platform's cluster and cluster-host.
 func (s *pinSet) scanTofu() error {
-	files, err := filepath.Glob(filepath.Join(s.root, "tofu", "clusters", "*", "main.tf"))
+	files, err := filepath.Glob(filepath.Join(topology.TofuDir(s.root, "*"), "main.tf"))
 	if err != nil {
 		return err
 	}
 	for _, f := range files {
-		rel := "tofu/clusters/" + filepath.Base(filepath.Dir(f)) + "/main.tf"
+		rel := filepath.ToSlash(filepath.Join(topology.TofuDir("", filepath.Base(filepath.Dir(f))), "main.tf"))
 		doc, err := s.read(rel)
 		if err != nil {
 			return err

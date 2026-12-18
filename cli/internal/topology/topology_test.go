@@ -167,3 +167,29 @@ func TestAddressBlocksAreInFileOrderAndFromOneVSwitch(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestProjectFoldersAreBuiltFromTheRootAndTakenApartAgain(t *testing.T) {
+	if got := TofuDir("/p", "ci"); got != "/p/tofu/clusters/ci" {
+		t.Errorf("TofuDir = %q", got)
+	}
+	if got := KubernetesDir("", "ci"); got != "kubernetes/ci" {
+		t.Errorf("KubernetesDir without a root = %q", got)
+	}
+	if got := TalosDir("/p", "ci"); got != "/p/talos/ci" {
+		t.Errorf("TalosDir = %q", got)
+	}
+	if got := HostsDir("/p"); got != "/p/topology/hosts" {
+		t.Errorf("HostsDir = %q", got)
+	}
+	if c, ok := TofuCluster("tofu/clusters/ci"); !ok || c != "ci" {
+		t.Errorf("TofuCluster = %q, %v", c, ok)
+	}
+	if c, ok := KubernetesCluster("kubernetes/ci"); !ok || c != "ci" {
+		t.Errorf("KubernetesCluster = %q, %v", c, ok)
+	}
+	for _, rel := range []string{"tofu/clusters", "tofu/clusters/", "tofu/clusters/ci/sub", "tofu/dns", "kubernetes/ci", "x"} {
+		if c, ok := TofuCluster(rel); ok {
+			t.Errorf("TofuCluster(%q) = %q", rel, c)
+		}
+	}
+}

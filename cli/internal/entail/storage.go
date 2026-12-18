@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -82,7 +83,7 @@ func diskStorage(root string, n topology.Node, d topology.DataDisk) (disk, error
 	refuse := func(format string, args ...any) (disk, error) {
 		return disk{}, fmt.Errorf("%s: data disk %s in pool %s: %s", n.Name, d.Key, d.Pool, fmt.Sprintf(format, args...))
 	}
-	file := "topology/hosts/" + n.Host + ".yaml"
+	file := filepath.ToSlash(topology.HostFile("", n.Host))
 	if _, err := os.Stat(topology.HostFile(root, n.Host)); errors.Is(err, os.ErrNotExist) {
 		return refuse("no host file %s", file)
 	}

@@ -26,7 +26,7 @@ func ClusterFile(root, cluster string) string {
 
 // HostFile is the path of the host's topology file in the project at root.
 func HostFile(root, host string) string {
-	return filepath.Join(root, "topology", "hosts", host+".yaml")
+	return filepath.Join(HostsDir(root), host+".yaml")
 }
 
 // VSwitchFile is the path of the vSwitch's topology file in the project at root.
@@ -34,9 +34,33 @@ func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
 }
 
+// HostsDir is the folder of the host topology files in the project at root; an empty root gives the path relative to the project.
+func HostsDir(root string) string { return filepath.Join(root, "topology", "hosts") }
+
+// TofuDir is the cluster's OpenTofu root in the project at root; an empty root gives the path relative to the project.
+func TofuDir(root, cluster string) string { return filepath.Join(root, "tofu", "clusters", cluster) }
+
+// KubernetesDir is the cluster's folder under kubernetes/ in the project at root; an empty root gives the path relative to the project.
+func KubernetesDir(root, cluster string) string { return filepath.Join(root, "kubernetes", cluster) }
+
+// TalosDir is the cluster's folder under talos/ in the project at root; an empty root gives the path relative to the project.
+func TalosDir(root, cluster string) string { return filepath.Join(root, "talos", cluster) }
+
+// TofuCluster returns the cluster whose OpenTofu root is the folder at rel, relative to the project's root.
+func TofuCluster(rel string) (string, bool) { return clusterIn(rel, TofuDir("", "")) }
+
+// KubernetesCluster returns the cluster whose folder under kubernetes/ is the folder at rel, relative to the project's root.
+func KubernetesCluster(rel string) (string, bool) { return clusterIn(rel, KubernetesDir("", "")) }
+
+// clusterIn returns the name of the folder rel when it is directly in the folder parent.
+func clusterIn(rel, parent string) (string, bool) {
+	cluster, ok := strings.CutPrefix(filepath.ToSlash(rel), filepath.ToSlash(parent)+"/")
+	return cluster, ok && cluster != "" && !strings.Contains(cluster, "/")
+}
+
 // EntryFile is the path of the cluster's Flux entry file under kubernetes/ in the project at root.
 func EntryFile(root, cluster string) string {
-	return filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml")
+	return filepath.Join(KubernetesDir(root, cluster), cluster+".autark8s.yaml")
 }
 
 // Entry is a cluster's Flux entry file.

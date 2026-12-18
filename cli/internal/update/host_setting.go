@@ -26,7 +26,7 @@ func (s RenameHostSetting) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	for _, f := range files {
-		rel := "topology/hosts/" + filepath.Base(f)
+		rel := filepath.ToSlash(filepath.Join(topology.HostsDir(""), filepath.Base(f)))
 		doc, err := os.ReadFile(f)
 		if err != nil {
 			return changed, err
