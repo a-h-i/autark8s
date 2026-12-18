@@ -4,8 +4,8 @@
 
 // ADI, the Autark8s DNS Interface, protocol version 1.0.
 //
-// A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport; the gRPC one is
-// optional:
+// A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
+// driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
 //
 // - exec: `autark8s-dns-<driver> <operation>`. The operation is the method's name in kebab case (RecordsList is
 //   records-list). The request is on stdin and the response on stdout, both in the proto3 JSON mapping. On failure the

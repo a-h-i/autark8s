@@ -1,6 +1,6 @@
 # Iteration 1: driver images and archives, the bridge's driver sidecars, ADI's first release
 
-Status: draft
+Status: approved 2026-12-18
 
 Serves [outline.md](../outline.md): "each driver runs beside the bridge as a sidecar, serving gRPC on a Unix socket", and the assumption that a driver ships both as an image and as an archive. Decisions in force: "Drivers ship as their own images", "Each driver runs as a sidecar serving gRPC on a Unix socket", "ADI is versioned apart", "The bridge's names", "bridge.yaml is a hash-named ConfigMap".
 
@@ -11,7 +11,7 @@ Serves [outline.md](../outline.md): "each driver runs beside the bridge as a sid
 - A signed tag `adi/bridge/vX.Y.Z` or `adi/drivers/<driver>/vX.Y.Z` on main, whose part's adi-live workflow passed on the tagged commit, publishes that part: the image, both architectures, scanned, pushed and cosign-signed; for a driver also its archives on a GitHub release of the tag.
 - `adi/bridge/live/run` passes with the RFC 2136 driver as a sidecar, in CI and on gobag.
 
-## The names this plan uses (for your yes)
+## The names this plan uses
 
 The brief says `ghcr.io/a-h-i/autark8s/<part>` and `adi/<part>/vX.Y.Z`. The tag must be Go's module tag, so `<part>` is the module's folder below `adi/`: `bridge`, `drivers/azure`. Images and archives:
 
@@ -24,13 +24,38 @@ The brief says `ghcr.io/a-h-i/autark8s/<part>` and `adi/<part>/vX.Y.Z`. The tag 
 
 Rejected: `ghcr.io/a-h-i/autark8s/adi/drivers/azure` (mirrors the tag, but renames the decided `adi-bridge`); `…/autark8s-dns-azure` (repeats the repo's name).
 
+## The pod's shape (what iteration 2 renders)
+
+Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and external-dns (its `webhook` sidecar), have:
+
+- **A volume `adi-sockets`:** an `emptyDir` (`medium: Memory`, `sizeLimit: 16Mi`) mounted at `/run/adi` in the bridge's container and in every driver's. The platform's manifests bring it.
+- **Every container as user and group 65532** (the pod's `securityContext`): a driver's socket has mode 0600. The platform's manifests bring it.
+- **A driver per provider, which the cluster adds:** a native sidecar in `initContainers`, with `restartPolicy: Always`:
+
+  ```yaml
+  initContainers:
+    - name: driver-<provider>
+      image: ghcr.io/a-h-i/autark8s/adi-driver-<driver>:X.Y.Z
+      restartPolicy: Always
+      args: [serve, --socket, /run/adi/<provider>.sock]
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      resources: { requests: { cpu: 5m, memory: 64Mi } }
+      volumeMounts:
+        - { name: adi-sockets, mountPath: /run/adi }
+  ```
+
+  In the Deployment, a patch adds one for each provider. In external-dns, the HelmRelease's `values.initContainers` holds the one for the provider that instance serves.
+
+- **The bridge finds the driver by the provider's name:** `/run/adi/<provider>.sock` (`--sockets` changes the folder). bridge.yaml's `driver` must match the name the driver gives in `version`, or the bridge doesn't start.
+- **Credentials stay with the bridge:** `writers/<provider>` is mounted in the bridge's container and sent with each call. A credential that names a file (`federated_token_file`, `web_identity_token_file`) is read by the driver, so that file is mounted in the driver's container.
+
 ## Files
 
 - `adi/bridge/driver.go`: dials a provider's socket and checks the driver once; no exec, no PATH. `config.go`, `provider.go`: a socket per provider.
 - `adi/bridge/cmd/adi-bridge/main.go`: `--sockets <folder>`, `/run/adi` by default.
 - `images/adi-bridge/Dockerfile`: the bridge alone, cross-compiled (`--platform=$BUILDPLATFORM`, `TARGETOS`/`TARGETARCH`).
 - `images/adi-driver-{azure,google,rfc2136,route53}/Dockerfile` (+ `.dockerignore`): one driver each, same shape, distroless static nonroot, `ENTRYPOINT ["/usr/local/bin/autark8s-dns-<driver>"]`.
-- `kubernetes/controllers/adi-bridge/deployment.yaml`: the `sockets` emptyDir at `/run/adi`; pod `runAsUser`/`runAsGroup` 65532 so a socket of mode 0600 is the bridge's too. Its header says the cluster adds a driver sidecar per provider.
+- `kubernetes/controllers/adi-bridge/deployment.yaml`: the `adi-sockets` emptyDir at `/run/adi`; pod `runAsUser`/`runAsGroup` 65532 so a socket of mode 0600 is the bridge's too. Its header says the cluster adds a driver sidecar per provider.
 - `kubernetes/controllers/external-dns/provider/adi/`: the same emptyDir mounted in the webhook; the header says the cluster adds the provider's driver in `initContainers`.
 - `adi/bridge/live/cluster/controllers/*-patch.yaml`, `adi/bridge/live/run`: a sidecar per provider from `adi-driver-rfc2136`, built and loaded like the bridge's image.
 - `scripts/adi-release-gate`: the gate. `scripts/build-adi-archives`: a driver's archives and `SHA256SUMS`.
@@ -82,7 +107,7 @@ One, on `a-h-i/adi-dns-1`.
 ## Decisions this plan makes
 
 1. The names in the table above.
-2. The bridge keeps no exec path: a driver without gRPC can't run in the cluster.
+2. The bridge keeps no exec path: in a cluster a driver must serve gRPC; exec stays enough for the CLI.
 3. A sidecar per provider, not per driver: a socket per provider, so two accounts at one cloud never share a process.
 4. Drivers in `initContainers` as native sidecars (Kubernetes ≥ 1.29).
 5. The gate counts a push or a hand-started run of the part's adi-live workflow on the exact commit; ADI tags are signed like the platform's.
