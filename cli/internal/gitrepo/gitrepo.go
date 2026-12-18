@@ -38,12 +38,21 @@ type URL struct {
 func ParseURL(text string) (URL, error) {
 	m := urlPattern.FindStringSubmatch(text)
 	if m == nil {
-		if scp := scpPattern.FindStringSubmatch(text); scp != nil && !strings.Contains(text, "://") {
-			return URL{}, fmt.Errorf("repository %q: write it as ssh://%s%s/%s", text, scp[1], scp[2], strings.TrimPrefix(scp[3], "/"))
+		if ssh, ok := sshForm(text); ok {
+			return URL{}, fmt.Errorf("repository %q: write it as %s", text, ssh)
 		}
 		return URL{}, fmt.Errorf("the repository's URL is ssh://<user>@<host>[:<port>]/<path>, or https://<host>[:<port>]/<path> without a user or password")
 	}
 	return URL{strings.HasPrefix(text, "ssh://"), m[3], strings.TrimPrefix(m[4], ":"), text, strings.TrimPrefix(text, m[1]+m[3]+m[4])}, nil
+}
+
+// sshForm is the ssh:// URL of an scp-like address, such as git@host:org/repo; ok is false for any other text.
+func sshForm(text string) (url string, ok bool) {
+	m := scpPattern.FindStringSubmatch(text)
+	if m == nil || strings.Contains(text, "://") {
+		return "", false
+	}
+	return "ssh://" + m[1] + m[2] + "/" + strings.TrimPrefix(m[3], "/"), true
 }
 
 func (u URL) String() string { return u.text }

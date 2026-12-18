@@ -45,8 +45,8 @@ func Remote(ctx context.Context, env tool.Env) (NamedRemote, error) {
 	if strings.HasPrefix(address, "https://") || strings.HasPrefix(address, "http://") {
 		return NamedRemote{}, fmt.Errorf("the git remote %s is over HTTPS, and Flux reads the repository with an SSH deploy key: give its ssh:// URL", name)
 	}
-	if m := scpPattern.FindStringSubmatch(address); m != nil && !strings.Contains(address, "://") {
-		address = "ssh://" + m[1] + m[2] + "/" + strings.TrimPrefix(m[3], "/")
+	if ssh, ok := sshForm(address); ok {
+		address = ssh
 	}
 	u, err := ParseURL(address)
 	if err != nil {
