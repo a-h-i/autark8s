@@ -86,7 +86,7 @@ func (w *world) sync(t *testing.T, apply bool) (string, error) {
 	var out bytes.Buffer
 	plan.Print(&out)
 	if plan.Empty() {
-		fmt.Fprintln(&out, "dns: nothing to change")
+		fmt.Fprintln(&out, "(the plan is empty)")
 	}
 	if apply {
 		err = plan.Apply(ctx, &out)
@@ -148,7 +148,7 @@ func TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing(t *te
 	}
 	wantLines(t, order, "zone-ensure ci.infra.example.com", "records-apply ci.infra.example.com", "records-apply infra.example.com")
 
-	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
@@ -200,6 +200,17 @@ func TestSyncChangesTheAPIRecordWhenAControlPlaneHostGoes(t *testing.T) {
 		"k8s.ci.infra.example.com A 203.0.113.2")
 }
 
+func TestSyncKeepsTheDelegationItWroteWhenTheDriverStopsMakingZones(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.mustSync(t, true)
+	dnstest.Capabilities(t, "fake")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test")
+}
+
 func TestSyncRefusesARecordItHasNotMarked(t *testing.T) {
 	w := newWorld(t)
 	w.fake.AddZone(t, "ci.infra.example.com")
@@ -232,7 +243,7 @@ func TestSyncLowerCasesTheAPIName(t *testing.T) {
 	w.fake.AddZone(t, "ci.infra.example.com")
 	w.cluster.APIHostname = "K8s.CI.infra.example.com"
 	w.mustSync(t, true)
-	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestSyncGrantsNoWriterTheZoneItFellBackTo(t *testing.T) {
@@ -268,7 +279,7 @@ func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt
 	wantLines(t, w.fake.Sets(t, "wiki.example.org"))
 
 	w.cluster.DNS.AppZones = nil
-	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 	if w.fake.Read(t).Zones["dev.example.com"] == nil || len(w.fake.Sets(t, "example.com")) != 2 {
 		t.Fatal("the app zone or its delegation went with the cluster")
 	}
@@ -330,7 +341,7 @@ func TestSyncGrantsTheWriterEachZoneOnce(t *testing.T) {
 			t.Errorf("%s grants %v", zone, g)
 		}
 	}
-	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestSyncWithoutAnInfraProviderNamesTheRecordsToMake(t *testing.T) {

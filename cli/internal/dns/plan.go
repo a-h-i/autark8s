@@ -37,7 +37,9 @@ type step struct {
 	changes  []*adiv1.Change
 	lines    []string
 	delegate *delegation
-	grant    string
+	// keptIn is the parent whose delegation of the zone sync keeps but no longer writes, when the driver can't make zones.
+	keptIn string
+	grant  string
 }
 
 // delegation is the NS set of a zone in its parent; its values are the zone's name servers, known once the zone exists.
@@ -79,6 +81,9 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		}
 		if s.delegate != nil {
 			wanted[s.delegate.parent] = append(wanted[s.delegate.parent], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
+		}
+		if s.keptIn != "" {
+			wanted[s.keptIn] = append(wanted[s.keptIn], owned{Record{Name: s.zone.Name, Type: "NS"}, w.Cluster})
 		}
 		p.steps = append(p.steps, s)
 	}
@@ -148,12 +153,11 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 		}
 	}
 	if s.delegate != nil {
-		// A zone still to make has no name servers yet, but who owns its delegation is known now.
 		planned, lines, err := s.delegate.diff(z.Name, s.delegate.nameServers)
 		if err != nil {
 			return s, err
 		}
-		if !s.create {
+		if !s.create { // a zone still to make has no name servers yet: Apply works out its delegation
 			s.delegate.planned, s.delegate.lines = planned, lines
 		}
 	}
@@ -206,7 +210,7 @@ func (p *Plan) read(ctx context.Context, s *step, drivers map[string]*Driver, li
 		return nil, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 	case err == nil && z.Else != "":
 		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, which must be delegated already", z.Provider, z.Name))
-		// Its records may be in the zone it gave way to before it was made: listed, they are cleaned up.
+		s.keptIn = z.Else
 		if _, err := lists.list(ctx, d, z.Else); err != nil {
 			return nil, err
 		}
@@ -364,7 +368,7 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 			nameServers = made.GetNameServers()
 			fmt.Fprintf(w, "dns: made the zone %s at %s\n", zone, s.zone.Provider)
 		}
-		if err := applied(ctx, w, s.driver, zone, s.changes, s.lines); err != nil {
+		if err := applyChanges(ctx, w, s.driver, zone, s.changes, s.lines); err != nil {
 			return err
 		}
 		if s.delegate != nil {
@@ -372,7 +376,7 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if err := applied(ctx, w, s.delegate.driver, s.delegate.parent, changes, lines); err != nil {
+			if err := applyChanges(ctx, w, s.delegate.driver, s.delegate.parent, changes, lines); err != nil {
 				return err
 			}
 		}
@@ -384,15 +388,15 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 		}
 	}
 	for _, c := range p.cleanups {
-		if err := applied(ctx, w, c.driver, c.zone, c.changes, c.lines); err != nil {
+		if err := applyChanges(ctx, w, c.driver, c.zone, c.changes, c.lines); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// applied makes changes in a zone and names what they did.
-func applied(ctx context.Context, w io.Writer, d *Driver, zone string, changes []*adiv1.Change, lines []string) error {
+// applyChanges makes changes in a zone and names what they did.
+func applyChanges(ctx context.Context, w io.Writer, d *Driver, zone string, changes []*adiv1.Change, lines []string) error {
 	if len(changes) == 0 {
 		return nil
 	}

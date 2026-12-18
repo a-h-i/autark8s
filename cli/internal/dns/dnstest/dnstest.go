@@ -25,10 +25,9 @@ import (
 const Credential = "fake-token"
 
 const (
-	stateVar   = "ADI_FAKE_STATE"
-	prefix     = "autark8s-dns-"
-	capsVar    = "ADI_FAKE_CAPABILITIES_"
-	versionVar = "ADI_FAKE_VERSION"
+	stateVar = "ADI_FAKE_STATE"
+	prefix   = "autark8s-dns-"
+	capsVar  = "ADI_FAKE_CAPABILITIES_"
 )
 
 // Serve runs the fake driver and exits when the test binary runs as one; a package's TestMain calls it first.
@@ -78,9 +77,6 @@ func Install(t *testing.T, names ...string) Fake {
 func Capabilities(t *testing.T, name string, capabilities ...string) {
 	t.Setenv(capsVar+name, strings.Join(capabilities, ","))
 }
-
-// Version sets the driver version every fake answers with.
-func Version(t *testing.T, version string) { t.Setenv(versionVar, version) }
 
 // AddZone adds an empty zone, with name servers ns1 and ns2 of fake.test.
 func (f Fake) AddZone(t *testing.T, name string) {
@@ -181,13 +177,9 @@ func (z *Zone) setSets(sets []*adiv1.RecordSet) {
 func nameServers() []string { return []string{"ns1.fake.test", "ns2.fake.test"} }
 
 func driver(name string) sdk.Driver {
-	version := os.Getenv(versionVar)
-	if version == "" {
-		version = "1.2.3"
-	}
 	return sdk.Driver{
 		Name:    name,
-		Version: version,
+		Version: "1.2.3",
 		Capabilities: func(map[string]any) ([]string, error) {
 			caps := os.Getenv(capsVar + name)
 			if caps == "" {
@@ -296,13 +288,6 @@ func (p *provider) EnsureZone(_ context.Context, zone string) (made *adiv1.Zone,
 	return made, created, err
 }
 
-func (p *provider) DeleteZone(_ context.Context, zone string) error {
-	return p.change("zone-delete "+zone, func(s *State) error {
-		delete(s.Zones, zone)
-		return nil
-	})
-}
-
 func (p *provider) Grants(_ context.Context, zone string) (grants []string, err error) {
 	err = p.change("writer-grant-list "+zone, func(s *State) error {
 		z, err := p.zone(s, zone)
@@ -321,14 +306,5 @@ func (p *provider) Grant(_ context.Context, zone, principal string) error {
 			z.Grants = append(z.Grants, principal)
 		}
 		return err
-	})
-}
-
-func (p *provider) Revoke(_ context.Context, zone, principal string) error {
-	return p.change("writer-revoke "+zone+" "+principal, func(s *State) error {
-		if z := s.Zones[zone]; z != nil {
-			z.Grants = slices.DeleteFunc(z.Grants, func(g string) bool { return g == principal })
-		}
-		return nil
 	})
 }

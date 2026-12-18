@@ -27,7 +27,7 @@ import (
 type Driver struct {
 	// Provider is the provider's name in the project.
 	Provider string
-	// Name is the <driver> of autark8s-dns-<driver>, and Version the version it answers with.
+	// Name is the <driver> of autark8s-dns-<driver>.
 	Name string
 
 	capabilities []string
@@ -78,7 +78,7 @@ func (d *Driver) Login(credentials map[string]string) {
 }
 
 // retryLimit is how long a call that fails with a retryable error is sent again.
-var retryLimit = 3 * time.Minute
+const retryLimit = 3 * time.Minute
 
 // call runs one operation, sending it again while it fails with a retryable error, and names the operation in its error.
 func call[T any](ctx context.Context, d *Driver, operation, zone string, run func() (T, error)) (T, error) {
@@ -168,7 +168,10 @@ func notFound(err error) bool {
 
 // openAll opens the driver of each provider the cluster names, by provider. It reads no credentials.
 func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluster) (map[string]*Driver, error) {
-	names := map[string]bool{d.Infra.Provider: d.Infra.Zone != ""}
+	names := map[string]bool{}
+	if d.Infra.Zone != "" && d.Infra.Provider != "" {
+		names[d.Infra.Provider] = true
+	}
 	for _, zone := range c.DNS.AppZones {
 		z := d.Zones[zone]
 		names[z.Provider] = true
@@ -182,7 +185,7 @@ func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluste
 	drivers := map[string]*Driver{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		p, ok := d.Providers[name]
-		if !names[name] || !ok {
+		if !ok {
 			continue
 		}
 		driver, err := Open(ctx, env, name, p)
