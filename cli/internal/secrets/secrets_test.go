@@ -222,9 +222,13 @@ func TestReEncryptSwapsARecipientForAnotherAndThenHasNothingLeftToDo(t *testing.
 	joined, added := newKey(t)
 	root := project(t, identity, recipient, removed)
 	path := encryptAt(t, root, "secrets/a.sops.yaml")
+	key := value(t, path, "key")
 	write(t, filepath.Join(root, sopsConfig), "creation_rules:\n  - path_regex: secrets/.*\\.sops\\.yaml$\n    age:\n      - "+recipient+"\n      - "+added+"\n")
 	if done, failed, err := ReEncrypt(context.Background(), envOf(t, root)); err != nil || len(failed) > 0 || len(done) != 1 {
 		t.Fatalf("done %v, failed %v, %v", done, failed, err)
+	}
+	if value(t, path, "key") == key {
+		t.Error("the value is not encrypted again, so it keeps the data key the removed recipient had")
 	}
 	if decrypts(t, gone, path) || !decrypts(t, joined, path) || !decrypts(t, identity, path) {
 		t.Error("want the new recipient and the one who stays to decrypt the file, and the removed one not to")
