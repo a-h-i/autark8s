@@ -58,7 +58,7 @@ jobs:
             echo "::endgroup::"
           done
   nested:
-    if: false
+    if: github.event_name == 'skipped-on-purpose'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
