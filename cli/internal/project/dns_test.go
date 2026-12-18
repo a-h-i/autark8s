@@ -11,20 +11,12 @@ import (
 	"testing"
 )
 
-const projectDNS = `dns:
-  default:
-    cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
-  infra: { zone: infra.example.com, provider: main }
-  providers:
-    main:
-      driver: azure
-      settings: { subscription_id: s, resource_group: g }
-      credentials: dns/main.sops.yaml
-    aws: { driver: route53, credentials: dns/aws.sops.yaml }
-  zones:
-    example.com: { provider: main }
-    dev.example.com: { provider: main, parent: example.com }
-    wiki.example.org: { provider: aws }
+const projectDNS = `dns: { default: { cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 } },
+infra: { zone: infra.example.com, provider: main },
+providers: {
+main: { driver: azure, settings: { subscription_id: s, resource_group: g }, credentials: dns/main.sops.yaml },
+aws: { driver: route53, credentials: dns/aws.sops.yaml } },
+zones: { example.com: { provider: main }, dev.example.com: { provider: main, parent: example.com }, wiki.example.org: { provider: aws } } }
 `
 
 func readDNSOf(t *testing.T, text string) (DNS, error) {
