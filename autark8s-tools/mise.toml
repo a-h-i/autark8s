@@ -28,7 +28,7 @@ editorconfig-checker = "4.0.2"
 cosign = "3.1.6"
 # flux envsubst renders the security policies the way Flux does (autark8s cluster bootstrap).
 flux2 = "2.10.2"
-# kubectl reads and changes the clusters (autark8s cluster bootstrap, autark8s cluster kubeconfig, autark8s-prove-public-reply).
+# kubectl reads and changes the clusters (autark8s cluster bootstrap, autark8s cluster kubeconfig, autark8s cluster prove public-reply).
 kubectl = "1.37.3"
 # kubectl oidc-login: sign-in through the OpenID Connect provider (autark8s cluster kubeconfig --oidc).
 kubelogin = "1.36.5"

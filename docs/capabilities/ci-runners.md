@@ -34,10 +34,10 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 ## 1. Add the parts to the cluster
 
 ```sh
-autark8s add component <cluster> infra:actions-runner-controller
-autark8s add component <cluster> app:arc-runners
-autark8s add component <cluster> app:zot
-autark8s add component <cluster> app:buildkit
+autark8s cluster component add <cluster> infra:actions-runner-controller
+autark8s cluster component add <cluster> app:arc-runners
+autark8s cluster component add <cluster> app:zot
+autark8s cluster component add <cluster> app:buildkit
 ```
 
 Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They are yours to change. The starters are sized for a services node with 16 GiB and a 200 GiB data disk, and a runners node with 48 GiB, 16 vCPUs and a 300 GiB data disk.

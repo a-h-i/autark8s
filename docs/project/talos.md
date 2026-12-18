@@ -36,6 +36,8 @@ Each file is a Talos config patch: one or more config documents, separated by `-
 
 Within a folder, files apply in name order. A missing folder means no patches.
 
+`autark8s cluster patch add <cluster> <name>` writes a new patch in `all/`, in `<role>/` with `--role`, or in `pools/<pool>/` with `--pool`; `autark8s cluster patch add <cluster> --node <vm>` writes `nodes/<vm>.yaml`. The file changes nothing until you edit it.
+
 For example, a label on one node of `ci`, in `talos/ci/patches/nodes/ci-services.yaml`:
 
 ```yaml

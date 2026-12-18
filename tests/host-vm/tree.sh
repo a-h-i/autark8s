@@ -117,6 +117,10 @@ tree_exec() {
         ;;
     esac
   fi
+  if [[ $name == prove-mirror && -f $tree/cli/internal/prove/mirror.sh ]]; then
+    tree_host "$tree" prove mirror "$@"
+    return
+  fi
   tree_env bash -c '
     tree=$1 name=$2
     shift 2

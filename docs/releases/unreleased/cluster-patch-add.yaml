@@ -1,0 +1,5 @@
+component: Added
+kind: cluster
+custom:
+  Title: |-
+    `autark8s cluster patch add` writes a Talos config patch that changes nothing until you edit it, in the folder for every node, a role (`--role`), a node pool (`--pool`) or one node (`--node`), checked against the topology.

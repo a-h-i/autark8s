@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  `autark8s update` adds and merges the starter files a release changes, and `autark8s init` writes them in a new project.
+custom:
+  Title: |-
+    `autark8s generate` is gone.
+  Action: |-
+    to get back a starter file you deleted, restore it from git, or copy it from the starter files of the release your project pins.

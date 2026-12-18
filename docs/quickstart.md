@@ -170,7 +170,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 2. Add the optional parts the cluster needs:
 
    ```sh
-   autark8s add component <cluster> <component>
+   autark8s cluster component add <cluster> <component>
    ```
 
    | To get                                              | Add                                                                                        |
@@ -180,7 +180,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    | Postgres                                            | `infra:cloudnative-pg`                                                                     |
    | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                             |
 
-   `autark8s add component --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
+   `autark8s cluster component add --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 
 3. Check, commit and push:
 

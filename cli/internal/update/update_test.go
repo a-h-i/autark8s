@@ -460,7 +460,7 @@ func TestUncommittedChangesToTrackedFilesAreRefusedButUntrackedFilesAreNot(t *te
 
 func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "add", "component", "a", "infra:image-automation")
+	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:image-automation")
 	f := "kubernetes/a/a.autark8s.yaml"
 	mirror := "oci://registry.example.com/mirror/kubernetes"
 	write(t, root, f, strings.Replace(read(t, root, f), artifact, mirror, 1))
@@ -913,7 +913,7 @@ func beforeTheSignatureCheck(t *testing.T, root, cluster string) (with, without 
 
 func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	root := newProject(t, pinned, "a", "b", "mirrored", "checked")
-	autark8s(t, "--project", root, "add", "component", "a", "infra:image-automation")
+	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:image-automation")
 	file := func(c string) string { return "kubernetes/" + c + "/" + c + ".autark8s.yaml" }
 	wantA, _ := beforeTheSignatureCheck(t, root, "a")
 	wantB, _ := beforeTheSignatureCheck(t, root, "b")

@@ -1,0 +1,17 @@
+component: Breaking
+kind: cli
+body: |-
+  The names, before and now:
+
+  | Before                                            | Now                                                  |
+  | ------------------------------------------------- | ---------------------------------------------------- |
+  | `autark8s add component <cluster> <component>`    | `autark8s cluster component add <cluster> <component>` |
+  | `autark8s-prove-public-reply <cluster> <hostname>` | `autark8s cluster prove public-reply <cluster> <hostname>` |
+  | `autark8s-prove-mirror <host> [--degraded <id>]`  | `autark8s host prove mirror <host> [--degraded <id>]` |
+
+  `autark8s host prove mirror` turns SSH connection sharing off, so its one connection checks the host's key itself.
+custom:
+  Title: |-
+    Adding a component and the two proofs are `autark8s cluster` and `autark8s host` commands; `autark8s add`, `autark8s-prove-public-reply` and `autark8s-prove-mirror` are gone.
+  Action: |-
+    rename them in scripts, CI and runbooks.

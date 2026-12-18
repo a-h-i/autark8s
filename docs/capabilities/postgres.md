@@ -43,7 +43,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 ## 1. Add the operator to the cluster
 
 ```sh
-autark8s add component <cluster> infra:cloudnative-pg
+autark8s cluster component add <cluster> infra:cloudnative-pg
 ```
 
 It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, and the volumes are on every cluster that `autark8s cluster add` made.
