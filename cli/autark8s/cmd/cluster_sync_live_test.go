@@ -42,7 +42,8 @@ func TestLiveSyncOnTheDevPlatform(t *testing.T) {
 	server, port, _ := strings.Cut(service.Address, ":")
 	suffix := service.Zones[0]
 	infra, app := "ci."+suffix, "apps."+suffix
-	addZone(t, namespace, app)
+	runtime := os.Getenv("XDG_RUNTIME_DIR")
+	addZone(t, runtime, namespace, app)
 
 	p := newSyncProject(t, noDisk)
 	credentials := filepath.Join(t.TempDir(), "credentials.json")
@@ -80,16 +81,23 @@ dns:
 			t.Errorf("a second sync would change DNS:\n%s", out)
 		}
 	}
-	apply("there is no zone "+infra, "dns: done: write k8s."+infra+" A 203.0.113.6 in "+suffix)
-	addZone(t, namespace, infra)
-	apply("dns: done: write k8s."+infra+" A 203.0.113.6 in "+infra, "dns: done: delete k8s."+infra+" A 203.0.113.6 in "+suffix)
+	// The record lands in the suffix, unless a run before left it there; the move below proves it is there.
+	apply("there is no zone " + infra)
+	addZone(t, runtime, namespace, infra)
+	apply("dns: done: write k8s."+infra+" A 203.0.113.6 in "+infra, "dns: done: delete k8s."+infra+" A 203.0.113.6 from "+suffix)
 }
 
-// addZone adds a zone to the namespace's DNS service for the length of the test.
-func addZone(t *testing.T, namespace, zone string) {
+// addZone adds a zone to the namespace's DNS service for the length of the test, reaching the engine through the
+// runtime folder the test started with.
+func addZone(t *testing.T, runtime, namespace, zone string) {
 	t.Helper()
-	if out, err := exec.Command("autark8s-dev", "zone", "add", zone, "--namespace", namespace).CombinedOutput(); err != nil {
+	dev := func(args ...string) *exec.Cmd {
+		cmd := exec.Command("autark8s-dev", append(args, "--namespace", namespace)...)
+		cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtime)
+		return cmd
+	}
+	if out, err := dev("zone", "add", zone).CombinedOutput(); err != nil {
 		t.Fatalf("zone add %s: %v\n%s", zone, err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("autark8s-dev", "zone", "rm", zone, "--namespace", namespace).Run() })
+	t.Cleanup(func() { _ = dev("zone", "rm", zone).Run() })
 }

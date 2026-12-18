@@ -199,7 +199,7 @@ func (p *Plan) read(ctx context.Context, s *step, drivers map[string]*Driver, li
 	listed, err := lists.list(ctx, d, z.Name)
 	switch {
 	case notFound(err) && z.Else != "":
-		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones, and there is no zone %s: its records go into %s, with no delegation, and the cluster's writer may write all of %s", z.Provider, z.Name, z.Else, z.Else))
+		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones, and there is no zone %s: its records go into %s, with no delegation", z.Provider, z.Name, z.Else))
 		s.zone.Name = z.Else
 		return lists.list(ctx, d, z.Else)
 	case notFound(err):
