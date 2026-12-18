@@ -13,6 +13,7 @@ import (
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
 // transportTime is what a driver call may take beyond its operation's limit.
@@ -20,40 +21,55 @@ const transportTime = 5 * time.Second
 
 // provider writes a provider's zones through its driver.
 type provider struct {
-	name    string
-	zones   []string
-	account func() (*adiv1.Provider, error)
-	driver  adiv1.DriverClient
+	name       string
+	zones      []string
+	account    func() (*adiv1.Provider, error)
+	driver     adiv1.DriverClient
+	socket     string
+	wantDriver string
 }
 
 // Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets. It waits for
-// them all at once.
+// them all at once, and fails on a driver that answers but is not its provider's. A driver that doesn't answer is
+// logged, and its provider's calls fail until it does.
 func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
 	providers := map[string]*provider{}
 	for name, config := range configs {
-		p := &provider{name: name, zones: config.Zones}
+		p := &provider{name: name, zones: config.Zones, socket: socketOf(sockets, name), wantDriver: config.Driver}
 		p.account = func() (*adiv1.Provider, error) { return files.account(name, config.settings) }
 		if _, err := p.account(); err != nil {
 			return nil, err
 		}
+		conn, err := client.Dial(p.socket)
+		if err != nil {
+			return nil, err
+		}
+		p.driver = adiv1.NewDriverClient(conn)
 		providers[name] = p
 	}
+	waiting, cancel := context.WithTimeout(ctx, startWait)
+	defer cancel()
 	errs := make(chan error, len(providers))
-	for name, p := range providers {
+	for _, p := range providers {
 		go func() {
-			var err error
-			p.driver, err = dialDriver(ctx, name, configs[name].Driver, sockets)
+			version, err := p.check(waiting)
+			if err == nil {
+				slog.Info("driver found", "provider", p.name, "driver", p.wantDriver, "version", version.GetDriverVersion())
+			}
 			errs <- err
 		}()
 	}
-	var failed []error
+	var wrong []error
 	for range providers {
-		if err := <-errs; err != nil {
-			failed = append(failed, err)
+		err := <-errs
+		if errors.As(err, new(wrongDriver)) {
+			wrong = append(wrong, err)
+		} else if err != nil {
+			slog.Error("driver not answering: its provider's calls fail until it does", "error", err)
 		}
 	}
-	if len(failed) > 0 {
-		return nil, errors.Join(failed...)
+	if len(wrong) > 0 {
+		return nil, errors.Join(wrong...)
 	}
 	return providers, nil
 }
