@@ -132,12 +132,13 @@ list() {
   sort -u "$work/images" "$work/envoy"
 }
 
-# scan <image> <file>: trivy's findings with a fixed version, critical or high, one `<severity> <id>` a line.
+# scan <image> <file>: trivy's findings with a fixed version, critical or high, one `<severity> <id>` a line; fails, with
+# why last in <file>.err, when trivy can't scan the image or its findings can't be read.
 scan() {
   retry trivy image --quiet --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --image-src remote \
     --platform linux/amd64 --cache-backend memory --skip-db-update --skip-java-db-update --timeout 15m \
     --format json "$1" >"$2.json" 2>"$2.err" || return 1
-  jq -r '[.Results[]?.Vulnerabilities[]? | select((.FixedVersion // "") != "") | .Severity + " " + .VulnerabilityID] | unique[]' "$2.json" >"$2"
+  jq -r '[.Results[]?.Vulnerabilities[]? | select((.FixedVersion // "") != "") | .Severity + " " + .VulnerabilityID] | unique[]' "$2.json" >"$2" 2>>"$2.err" || return 1
   rm -f "$2.json"
 }
 
