@@ -290,8 +290,12 @@ eventually 120 "the challenge says REFUSED" challenge_says refused REFUSED
 no_record _acme-challenge.wrong.adi-main.test TXT || fail "the bridge wrote another provider's zone"
 kubectl delete namespace refused --wait=false
 # The namespace's TSIG secret may go before cert-manager cleans the challenge up, which then never can.
-kubectl -n refused get challenges -o name | xargs -r kubectl -n refused patch --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null
-eventually 120 "the namespace with the refused challenge goes" bash -c '! kubectl get namespace refused'
+refused_gone() {
+  kubectl -n refused get challenges -o name 2>/dev/null \
+    | xargs -r kubectl -n refused patch --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true
+  ! kubectl get namespace refused >/dev/null 2>&1
+}
+eventually 120 "the namespace with the refused challenge goes" refused_gone
 
 step "Only cert-manager reaches the bridge"
 kubectl run stranger --namespace web --image="$bind_image" --restart=Never --command -- sh -c \
