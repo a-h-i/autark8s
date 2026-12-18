@@ -1,10 +1,10 @@
 name: adi-live-bridge
 # The ADI bridge's live test (adi/bridge/live/run): external-dns and cert-manager write DNS through the bridge, the
 # RFC 2136 driver as its sidecar, and a BIND server, in a kind cluster the job makes from the platform's manifests. It
-# runs when the bridge, what it is built from or a manifest it uses changes. Every key is made in the job and ends with it, so it
-# needs no environment, no variable and no secret.
+# runs when the bridge, what it is built from or a manifest it uses changes. Every key is made in the job and ends with
+# it, so it needs no environment, no variable and no secret.
 # ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
-# ADI has versions of its own, so autark8s's release gate does not read it.
+# ADI has versions of its own: autark8s's release gate does not read it; adi-release.yaml's gate does.
 on:
   push:
     branches: [main]
