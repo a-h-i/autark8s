@@ -20,6 +20,12 @@
 - **Why:** a scenario reads as the story of a feature, and stepping through it shows one thing at a time instead of everything at once.
 - **Not:** a test format. The scenarios describe what the page shows; the staleness check of the generated output is what CI runs.
 
+### The scenarios live in autark8s
+
+- **Decided (Ahmed, 2026-12-18):** each feature's scenario is a file in autark8s, beside the generator, and a feature's pull request adds or changes it.
+- **Why:** the words and the commands they run change with the code, are reviewed with it, and are tagged with the release.
+- **Rejected:** the scenarios in autark8s.org: a scenario and its output could drift apart across releases, and a feature's pull request wouldn't show what the page says about it.
+
 ## Release
 
 ### Nothing before its release
