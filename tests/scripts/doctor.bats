@@ -77,6 +77,8 @@ setup() {
 @test "doctor admin on macOS checks no runtime folder: the CLI makes its RAM disk" {
   macos_stubs
   PATH=$BATS_TEST_TMPDIR/bin:$PATH run "$repo/autark8s-tools/bin/autark8s-doctor" admin
+  [[ "$output" == *"admin: decrypt secrets"* ]]
+  [[ "$output" == *"xorriso works"* ]]
   if [[ "$output" == *"XDG_RUNTIME_DIR"* ]]; then
     echo "checked XDG_RUNTIME_DIR on macOS"; return 1
   fi
