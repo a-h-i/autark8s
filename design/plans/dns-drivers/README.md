@@ -8,7 +8,7 @@ A plan, not a description of the repo. Built so far: the schema, the Go SDK, the
 
 **Guided by:** [the project model](../../the-project-model.md): a cluster's names and its DNS provider are stated; the zones, records and credentials follow; `cluster sync` acts.
 
-**State:** the interface and its contract are decided; the stated facts' names and the spikes below are open.
+**State:** the interface, its contract, and the outcome and names of `cluster sync` making DNS are decided ([outline.md](outline.md)). The iterations below build it.
 
 ## How DNS works today
 
@@ -62,7 +62,7 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 - The ADI spec, and a conformance test any driver can run against itself.
 - Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library.
 - **One schema, two transports.** ADI's operations and messages are a `.proto` schema; the exec form's JSON is its proto3 JSON mapping. Exec and JSON is required of every driver, so any language can write one. gRPC, long-running over a Unix socket, is optional and declared in `version`: the bridge uses it when a driver offers it, reusing the driver's cloud login across calls.
-- **A driver is released as its own archive** for each platform, on the autark8s release: `autark8s-dns-azure-<version>-<os>-<arch>.tar.gz`. A project's `mise.toml` installs it as it does `autark8s-tools`, with a `matching_regex`, and takes only the drivers it names.
+- **A driver is released on its own tag,** `adi/<driver>/vX.Y.Z`, apart from the platform's releases: as an image for the cluster, where it runs as a sidecar of the bridge serving gRPC on a Unix socket, and as an archive for each platform, which a project's `mise.toml` installs so the CLI can run it. A project takes only the drivers it names.
 - **A Go SDK carries both.** A driver implements one Go interface and gets `autark8s-dns-<driver> <operation>` and `autark8s-dns-<driver> serve`. The SDK's own tests cover both transports once; a driver's conformance test covers its operations once.
 
 ## A cluster's names
@@ -82,7 +82,7 @@ A cluster has two kinds of names, and they behave differently:
 
 ## How it works
 
-Proposed, not decided: every field and file name is a placeholder. The example is a cluster `ci` using two providers.
+The names below are decided ([outline.md](outline.md)). The example is a cluster `ci` using two providers.
 
 ### The files
 
@@ -210,10 +210,16 @@ The dry run shows each fallback; `check` refuses only what has none.
 3. **Taking over existing DNS:** an adopter's zones, records and credentials made by OpenTofu move to driver ownership without recreating a zone. Markers are added; nothing is deleted.
 4. **The RFC 2136 driver on the dev platform:** records and delegations against its DNS server, end to end.
 
+## Iterations
+
+| #   | Iteration                                                                                                                                  | Tracker | Pull request |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------ |
+| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                          |         |              |
+| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability |         |              |
+| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing                              |         |              |
+
 ## Open questions
 
-- The stated facts' names (above).
-- An app zone's lifetime when its cluster is deleted.
 - The writer levels: the driver makes the writer (`writers`), grants rights to one the operator made (`writer-grants`), or neither.
 - Whether a cluster's root becomes the platform's entirely once DNS leaves it.
 - How the conformance test runs against a cloud driver: a real account, or a provider's emulator.
