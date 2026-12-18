@@ -1,0 +1,41 @@
+# Proving a change live
+
+How a change is run on something real before it merges, and on which machine, for anyone changing the platform, people and agents alike. [testing.md](testing.md) says what the tests can't show; this page closes that gap for one change.
+
+## 1. When a change needs one
+
+- **A change to what a host, a VM or a cluster runs needs a live proof:** the host collection, the install, the OpenTofu modules, the manifests, the dev platform, and CLI commands that act on any of them.
+- **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. The builder runs it before removing `DO NOT MERGE`, and the reviewer counts a missing proof as a finding.
+- **`Proven live:` gives the command and its result.** It says `no` only when no machine below can run the change, such as a real server's firmware, and names what would.
+- **Docs, checks, CI and the tests' own machinery need none.** `Proven live: no` with the reason is enough.
+
+## 2. Which run proves what
+
+| The change touches                           | Prove it with                                                                                                   |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The host playbook or its roles               | `mise run host-vm`                                                                                              |
+| The install playbook                         | `mise run install-vm`                                                                                           |
+| The dev platform's code                      | Its live tests in [dev-platform/tests/](../../dev-platform/tests/), on a build from source, on the test rig     |
+| Servers, networks or services a project runs | The installed dev platform, in a namespace of your own ([dev-platform/README.md](../../dev-platform/README.md)) |
+| The DNS drivers or the ADI bridge            | Their live tests ([testing.md](testing.md#1-the-approach))                                                      |
+| A CLI command                                | The command itself, against what it acts on: a VM, a namespace on the dev platform, or the fixture project      |
+
+## 3. The machines
+
+- **The workstation, `barn`:** VMs, and the dev platform installed from its package, `autark8s-dev`. No root here, as [AGENTS.md](../../AGENTS.md#safety-rules) says, so nothing that installs the dev platform from source.
+- **The test rig, `gobag`:** a shared laptop set aside for tests, reachable as `ssh gobag` and as the Orca server `gobag`. Root is allowed. A build of the dev platform from source is installed and proven here.
+- **Several VMs at once are fine on either.** Check free memory first (`free -g`): other runs may be using it.
+- **On the dev platform, each run makes its own namespace,** named after its branch, and removes it with `autark8s-dev namespace rm <name>` when done. Namespaces keep testers apart; nothing else needs a lock.
+
+## 4. Sharing the test rig
+
+Other sessions and other projects work on `gobag`, and some run Docker there. Find the sessions with `orca agent list --environment gobag --json`, and message them through Orca.
+
+- **Ask them first, and tell them after,** before you:
+  - reload or restart firewalld;
+  - restart Docker: their containers stay down until they bring them back;
+  - load or unload `br_netfilter`;
+  - reboot. The disk asks for a passphrase only the maintainer can type, so a reboot also waits for the maintainer.
+- **Never `modprobe -r br_netfilter`.** It also unloads `bridge`, which deletes every bridge, Docker's too. Use `rmmod br_netfilter`.
+- **Building and installing the dev platform from source goes through [dev-platform/tests/with-lock](../../dev-platform/tests/with-lock),** from the install to the end of its proof: one build in place at a time. Bridges named `a8s*` and their taps are the dev platform's.
+- **The pre-push hook is off there.** Run the check that covers the change, push, and read `gh pr checks <n>` before you report done. Never report done on a red pull request, and never push with `--no-verify`.
