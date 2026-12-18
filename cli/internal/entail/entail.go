@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools, and
-// TopoLVM with its storage classes when a node has a data disk. It renders the settings every cluster shares from the project file too.
+// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools,
+// TopoLVM with its storage classes when a node has a data disk, and the trusted roots' part when the project names a root.
+// It renders the settings every cluster shares from the project file too.
 package entail
 
 import (
@@ -22,6 +23,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 )
 
 const (
@@ -58,6 +60,8 @@ type Plan struct {
 	Changes []Change
 	// RemovesTopoLVM says the cluster's files have TopoLVM and its topology has no data disk.
 	RemovesTopoLVM bool
+	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
+	TrustRoots Action
 
 	root string
 }
@@ -139,6 +143,10 @@ func For(root, cluster string) (Plan, error) {
 	if err := refuseConflicts(disks); err != nil {
 		return p, err
 	}
+	roots, err := trustroots.Read(root)
+	if err != nil {
+		return p, err
+	}
 
 	source := "topology/clusters/" + cluster + ".yaml"
 	generated := path.Join(controllers, Folder)
@@ -151,14 +159,25 @@ func For(root, cluster string) (Plan, error) {
 		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
 		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
+		{path.Join(generated, rootsFile), "the files trust.roots lists in autark8s.yaml", []any{rootsConfigMap(roots)}, roots == nil},
 	}
 	if len(disks) == 0 {
 		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
 			return p, err
 		}
+	}
+	hadRoots, err := lists(filepath.Join(root, kustomizationFile), "resources", trustRoots)
+	if err != nil {
+		return p, err
+	}
+	switch {
+	case roots != nil && !hadRoots:
+		p.TrustRoots = Create
+	case roots == nil && hadRoots:
+		p.TrustRoots = Remove
 	}
 	for _, f := range files {
 		var content []byte
@@ -170,6 +189,9 @@ func For(root, cluster string) (Plan, error) {
 		if err := p.compare(f.path, content); err != nil {
 			return p, err
 		}
+	}
+	if err := p.compareCallers(path.Join(folder, "apps", "kustomization.yaml"), roots != nil); err != nil {
+		return p, err
 	}
 	if err := p.compareRepo(); err != nil {
 		return p, err

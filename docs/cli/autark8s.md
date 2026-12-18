@@ -441,11 +441,11 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. While it does, the cluster's `apps/kustomization.yaml` lists the Component that points the apps at the bundle. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
-When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.
+When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. It names it too when trust-manager comes or goes.
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
