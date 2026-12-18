@@ -64,9 +64,7 @@ var linkSettings = []struct{ family, name, value string }{
 	{"ipv4", "accept_redirects", "0"},
 }
 
-// SecureLink waits for udev first, whose rule for a new interface writes the distribution's own settings over these.
-// The workstation's filter for every interface, net.ipv4.conf.all.rp_filter, is left as it is: the kernel applies the
-// looser of it and the link's.
+// SecureLink writes each of linkSettings for the link after udev's rule for it has run, and reads each back.
 func (l *Linux) SecureLink(ctx context.Context, name string) error {
 	if err := l.Run(ctx, "udevadm", "settle", "--timeout=10"); err != nil {
 		return err

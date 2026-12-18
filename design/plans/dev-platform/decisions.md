@@ -375,7 +375,7 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
 
 - **Decided (Ahmed):** the network daemon sets each link's own reverse-path filter strict, and leaves the workstation's filter for every interface, `net.ipv4.conf.all.rp_filter`, as its owner set it, on every distribution. A loose one, as Ubuntu ships it, is the owner's choice: the daemon makes the link, and the package ships no sysctl setting. (2026-12-17)
   - **Cost:** where that filter is loose, the kernel applies it to the link too, and a member of the group can send the workstation packets from a namespace with a source address that is not the namespace's, as long as it is routed somewhere.
-  - **Replaces:** the daemon refused a link while that filter was loose, and said to turn it off.
+  - **Rejected:** refusing a link while that filter is loose, and shipping a sysctl file that turns it off: either overrides a setting that is the owner's.
   - **Lead's objection, recorded:** this drops the source check on such workstations; a root-side packet filter on the link would keep it without touching the setting, not built.
 
 ### Security findings known and left

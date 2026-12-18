@@ -562,7 +562,7 @@ Debian 13.8 from its generic cloud image, in a QEMU VM with nested KVM, AppArmor
 
 Ubuntu 26.04 from its server cloud image, in a QEMU VM with nested KVM, AppArmor 5.0.2 as Ubuntu ships it, with `kernel.apparmor_restrict_unprivileged_userns=1`: kernel 7.0, systemd 259.9, Podman 5.7.0, passt 0.0~git20260120, QEMU 10.2.1, nftables 1.1.6, OVMF 2025.11. The proofs ran on the installed deb.
 
-- **Ubuntu sets the reverse-path filter loose for every interface:** procps's `55-network-security.conf` sets `net.ipv4.conf.all.rp_filter=2`, which wins over each link's strict filter. The daemon refused a link there; it now makes it and leaves the setting to the workstation's owner (decisions.md, "The workstation's filter for every interface is its owner's").
+- **Ubuntu sets the reverse-path filter loose for every interface:** procps's `55-network-security.conf` sets `net.ipv4.conf.all.rp_filter=2`, which wins over each link's strict filter. The daemon makes the link there and leaves the setting as it is (decisions.md, "The workstation's filter for every interface is its owner's").
 - **AppArmor's limit on unprivileged user namespaces does not reach the dev platform:** Ubuntu ships profiles that allow them for `podman`, `crun` and `pasta`, and the engine makes its namespaces through `podman unshare`. A plain `unshare --user` of a user is denied `CAP_SYS_ADMIN` in the new namespace; only net-live's second user did that, and now gets the capability from root.
 - **No AppArmor denial of the dev platform's.** Ubuntu's own profile for `who` is denied `/etc/passwd`, apart from the dev platform.
 - **Ubuntu's lintian refuses a changelog that names a Debian release,** so the build names the release it builds for in the changelog's newest entry, from one `debian/`.
