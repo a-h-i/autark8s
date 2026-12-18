@@ -49,10 +49,9 @@ func (futureServer) Version(context.Context, *adiv1.VersionRequest) (*adiv1.Vers
 	return &adiv1.VersionResponse{Driver: "echo", Protocols: []string{"2.0"}, Transports: []string{"grpc"}}, nil
 }
 
-const echoConfig = `providers:
-  main: { driver: echo, settings: { region: eu, nested: { count: 2 } }, zones: [Example.com.] }
-  second: { driver: echo, settings: { region: us }, zones: [example.org] }
-`
+const echoConfig = "providers: {" +
+	" main: { driver: echo, settings: { region: eu, nested: { count: 2 } }, zones: [Example.com.] }," +
+	" second: { driver: echo, settings: { region: us }, zones: [example.org] } }"
 
 // setUp gives the bridge's files and a folder for the drivers' sockets.
 func setUp(t *testing.T, config string) (Files, string) {
