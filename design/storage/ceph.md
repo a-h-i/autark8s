@@ -30,7 +30,6 @@ Most stateful workloads don't. A data store that replicates itself runs better o
 - **How the clusters reach it.** Over the public addresses of the storage servers, through each node's way out. It needs nothing the servers don't already have, which is why it comes first.
   - **Keep the storage servers in the same location as the clusters.** Every write waits for a round trip to them. Within one datacentre that is a fraction of a millisecond; between locations it is the difference between a usable volume and a slow one.
   - **The hosts need the fast uplink too.** A 10 Gbit/s link on the storage side is worth little behind a 1 Gbit/s link on the client side, and storage then shares that link with everything else the clusters send.
-  - **Encryption is not optional on this path.**
   - **A firewall on Ceph's side as one more layer:** the storage servers accept Ceph's ports only from a short list of addresses, those of the hosts and of each other. Keys and encryption still do the real work; the list keeps everyone else from trying.
 
 **What a volume on it does that a local one can't.** A pod runs on one host with its volume attached over the network. That host fails: the VM is gone, the data isn't, because Ceph keeps its copies on the storage servers. Kubernetes starts the pod on another host and the driver attaches the same volume, with no restore and no copy. On a local volume the pod waits for its host to come back, or for a restore from backup.
@@ -66,7 +65,6 @@ A common assumption is that distributed storage runs fine on old, cheap servers 
   - A used or auctioned server can have either. Measure synchronous writes on the actual drives before building on four of them.
 - **The network:** one link carries client traffic, replication and recovery together. On a 10 Gbit/s link, two SATA SSDs at about 550 MB/s each nearly fill it for large sequential work.
   - **Don't work out recovery time from the link's speed.** Ceph holds recovery back on purpose, so that clients stay responsive, and recovery shares the link and the drives with them. Re-copying a lost server's data is a matter of hours, not of the minutes the arithmetic gives.
-  - What that means for sizing: the cluster runs with fewer copies of some data for that long, which is a reason for the fourth server and for the spare capacity above.
 
 ## 3. How to run it
 

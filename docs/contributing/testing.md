@@ -33,7 +33,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 ## 3. What the tests can't show
 
-Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run.
+Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them. Only the ADI bridge's live test applies platform manifests, in kind, and only its own.

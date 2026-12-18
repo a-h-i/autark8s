@@ -85,7 +85,7 @@ How every cluster and host is observed: one observability cluster that all of th
 
 ## 7. What runs on a host
 
-Alloy is the one agent that sends, here as in a cluster. Beside it on a host are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.
+Beside Alloy on a host are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.
 
 | Piece                       | What it is                                                               | Role                |
 | --------------------------- | ------------------------------------------------------------------------ | ------------------- |
@@ -96,18 +96,18 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a host are
 | Pressure stall information  | A kernel setting, on at boot                                             | `base`              |
 | The API proxy's metrics     | HAProxy's own endpoint, on a host that runs a control plane              | `api_proxy`         |
 
-- **Alloy only pushes,** so the host's firewall opens no port for it. It is set up the same whether the ingest runs or not, and retries until it answers.
+- **Alloy is set up the same whether the ingest runs or not,** and retries until it answers.
 - **What Alloy collects itself:**
   - host metrics, through its built-in node exporter, with each systemd unit's state;
   - each cgroup's CPU, memory, disk I/O and pressure, through its built-in cAdvisor. A service is one cgroup and so is a VM, so this is what each VM costs its host;
   - its own health;
   - the journal, labelled with the unit that wrote each line;
   - the SELinux audit log. The role lets Alloy's group read that file and nothing else.
-- **The two exporters and the API proxy's metrics listen on localhost only,** and Alloy scrapes them there. Nothing outside the host can reach them.
+- **The two exporters and the API proxy's metrics listen on localhost only,** and Alloy scrapes them there.
   - **The libvirt exporter runs unprivileged:** libvirt's read-only socket is open to every user. It comes from the package `autark8s-libvirt-exporter`. [What its metrics mean](libvirt-exporter.md).
   - **The smartctl exporter runs as root,** which the kernel requires for SMART commands, and keeps only the two capabilities they use. It asks the drives every 5 minutes. It comes from the package `autark8s-smartctl-exporter`.
 - **A VM's series carry its name** as `vm`, whichever of the three they come from, so a VM's cost, state and disks join on one label.
-- **Drives test themselves on a schedule:** a short self-test every Sunday at 02:00, a long one on the first Sunday of the month at 03:00.
+- **Drives test themselves on a schedule:** a long self-test at 03:00 on the first Sunday of the month, and a short one at 02:00 on every other Sunday.
   - Each drive's SMART data and self-test log is written to the journal daily at 12:00, as one line of JSON, so the history of a drive is in Loki when it fails.
 - **Pressure stall information is on at boot.** The kernel ships it off, and without it neither the host's nor the cgroups' pressure figures exist. A host that was installed before the setting needs one reboot.
 - **Why exporters at all, and not only Alloy:** Alloy has no reader for libvirt or SMART. Two small services that do one thing each, on localhost, are less than a second agent.
@@ -132,7 +132,7 @@ Alloy is the one agent that sends, here as in a cluster. Beside it on a host are
   - logs everything else at `Metadata`.
 - **Alloy ships it to Loki,** from each control plane, as its own stream in the cluster's tenant.
   - A control plane's disk doesn't survive a rebuild, so what Alloy hasn't sent is lost with it.
-- **The audit stream has its own retention,** apart from the rest of the tenant's logs.
+- **The audit stream has its own retention** ([§10](#10-retention)).
 
 ## 10. Retention
 

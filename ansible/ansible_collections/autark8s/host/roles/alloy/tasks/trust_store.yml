@@ -1,0 +1,28 @@
+---
+# Alloy reads the trust store only when it starts: one that started before the store last changed is restarted.
+# The module gives the start time only as local text; systemctl gives it in UTC to the microsecond.
+- name: Read when Alloy started
+  ansible.builtin.command: systemctl show --property=ActiveState,ExecMainStartTimestamp --timestamp=us+utc alloy # noqa: command-instead-of-module
+  register: alloy_started
+  changed_when: false
+  check_mode: false
+
+- name: Read when the trust store last changed
+  ansible.builtin.stat:
+    path: "{{ alloy_trust_bundle }}"
+  register: alloy_trust_bundle_stat
+
+# At or before, so a start in the same instant as the change, or a clock stepped back, still restarts.
+- name: Restart Alloy when it started at or before the trust store's last change
+  ansible.builtin.systemd_service:
+    name: alloy
+    state: restarted
+  vars:
+    shown: "{{ dict(alloy_started.stdout_lines | map('split', '=', 1)) }}"
+    started: "{{ shown.ExecMainStartTimestamp | default('') }}"
+    started_at: "{{ ((started | to_datetime('%a %Y-%m-%d %H:%M:%S.%f UTC')) - ('1970-01-01 00:00:00' | to_datetime)).total_seconds() }}"
+  when:
+    - shown.ActiveState | default('') == 'active'
+    - started | length > 0
+    - alloy_trust_bundle_stat.stat.exists
+    - started_at | float <= alloy_trust_bundle_stat.stat.mtime

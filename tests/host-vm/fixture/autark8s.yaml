@@ -1,0 +1,4 @@
+# What the host VM test adds to a tree's autark8s.yaml. Each root it names is the stand-ins' certificate, made for the run.
+trust:
+  roots:
+    - trust/host-vm-standin.pem

@@ -49,3 +49,6 @@
     name: alloy
     enabled: true
     state: started
+
+- name: Restart Alloy for a trust store newer than it
+  ansible.builtin.import_tasks: trust_store.yml
