@@ -6,8 +6,16 @@
 # Tests for the DNS and certificate settings (kubernetes/settings/dns-vars.yaml of a project)
 # and what the observability cluster builds from them. They run on a copy of the reference project and on the repo's platform files.
 
+# The fixture's DNS provider's driver, which `cluster sync` asks for the version its image tags carry.
+setup_file() {
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  go build -C "$repo/adi/drivers/route53" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   platform=$repo/kubernetes

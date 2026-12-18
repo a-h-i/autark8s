@@ -7,8 +7,16 @@
 # for a cluster once Flux's substitution has run, and how the cluster's name gets into the
 # paths. Run on a copy of the reference project and on the repo's platform files.
 
+# The fixture's DNS provider's driver, which `cluster sync` asks for the version its image tags carry.
+setup_file() {
+  local repo
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  go build -C "$repo/adi/drivers/route53" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
   source "$repo/autark8s-tools/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"
@@ -152,7 +160,7 @@ components() {
 new_cluster() {
   local d=$clusters/$1
   mkdir "$d"
-  yq ".name = \"$1\"" "$project/topology/clusters/ci.yaml" >"$project/topology/clusters/$1.yaml"
+  yq ".name = \"$1\" | .api_hostname = \"k8s.$1.infra.example.com\"" "$project/topology/clusters/ci.yaml" >"$project/topology/clusters/$1.yaml"
   cp "$clusters/ci/kustomization.yaml" "$d/"
   cp "$clusters/ci/ci.autark8s.yaml" "$d/$1.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$1.autark8s.yaml\"" "$d/kustomization.yaml"
