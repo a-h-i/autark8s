@@ -97,6 +97,9 @@ func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
 	return write(cmd, files)
 }
 
+// bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
+const bundleWarning = "the ConfigMap trust-roots leaves every namespace: a pod of yours that mounts it without optional: true won't start again"
+
 // volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
 const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
 
@@ -113,6 +116,7 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 		fmt.Fprintf(cmd.OutOrStdout(), "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
 	case entail.Remove:
 		fmt.Fprintf(cmd.OutOrStdout(), "this removes trust-manager and its bundle from %s, and the apps' patches that read the bundle\n", cluster)
+		fmt.Fprintln(cmd.OutOrStdout(), "  "+bundleWarning)
 	}
 }
 
