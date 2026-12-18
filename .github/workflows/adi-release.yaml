@@ -1,0 +1,148 @@
+name: adi-release
+# Publishes a part of ADI when its tag is pushed: adi/bridge/vX.Y.Z, or adi/drivers/<driver>/vX.Y.Z. ADI has versions
+# of its own, apart from autark8s's releases (release.yaml).
+# - The tag is signed by a key in main's .github/release-signing-keys, and scripts/adi-release-gate holds the gate: the
+#   part's adi-live workflow passed on the tag's commit, on main.
+# - The image, images/adi-bridge or images/adi-driver-<driver>, is built for linux/amd64 and linux/arm64, scanned with
+#   trivy for each (a finding with a fixed version fails it), pushed to ghcr.io/<this repo>/<image>:X.Y.Z, signed with
+#   cosign as this workflow and given a provenance attestation.
+# - A driver also gets the GitHub release of its tag, never marked Latest, with the archives of
+#   scripts/build-adi-archives, attested.
+# Started by hand with a tag and `publish` off, it builds and scans, and publishes nothing:
+# gh workflow run adi-release.yaml --ref <tag> -f tag=<tag>
+on:
+  push:
+    tags: ["adi/**"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing tag to build, adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z.
+        type: string
+        required: true
+      publish:
+        description: Publish it. Off, the run builds and scans only.
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: adi-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      part: ${{ steps.gate.outputs.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is signed by a key in main's .github/release-signing-keys
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          trusted=$(mktemp -d)
+          git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
+          "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
+      - name: The part's live test passed on the tag's commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          part=$(scripts/adi-release-gate "$TAG")
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PART: ${{ needs.gate.outputs.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+          # A release is built from tools downloaded fresh, never from a cache another run wrote.
+          cache: false
+          install_args: --locked go trivy cosign
+      - name: Name the image
+        id: name
+        run: |
+          version=${TAG##*/v}
+          image=adi-bridge
+          [[ $PART == bridge ]] || image=adi-driver-${PART#drivers/}
+          {
+            echo "version=$version"
+            echo "image=$image"
+            echo "ref=ghcr.io/$GITHUB_REPOSITORY/$image"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build the image for each platform and scan it
+        env:
+          VERSION: ${{ steps.name.outputs.version }}
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          docker buildx create --use --driver docker-container >/dev/null
+          for platform in linux/amd64 linux/arm64; do
+            archive=$RUNNER_TEMP/${platform//\//-}.tar
+            docker buildx build --platform "$platform" --build-arg "VERSION=$VERSION" \
+              --output "type=docker,dest=$archive" -f "images/$IMAGE/Dockerfile" .
+            echo "== $IMAGE $platform"
+            mise exec -- trivy image --quiet --scanners vuln --input "$archive" --format table
+            mise exec -- trivy image --quiet --scanners vuln --input "$archive" --ignore-unfixed --exit-code 1 --format table >/dev/null \
+              || { echo "::error::$IMAGE for $platform: a finding has a fixed version"; exit 1; }
+          done
+      - name: Push the image for both platforms, and sign it as this workflow
+        id: push
+        if: env.PUBLISH == 'true'
+        env:
+          VERSION: ${{ steps.name.outputs.version }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          REF: ${{ steps.name.outputs.ref }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION" \
+            --tag "$REF:$VERSION" --push --metadata-file "$RUNNER_TEMP/metadata.json" -f "images/$IMAGE/Dockerfile" .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
+          mise exec -- cosign sign --yes "$REF@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true'
+        with:
+          subject-name: ${{ steps.name.outputs.ref }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Build a driver's archives
+        if: startsWith(env.PART, 'drivers/')
+        run: mise exec -- scripts/build-adi-archives "$TAG" "$RUNNER_TEMP/archives"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true' && startsWith(env.PART, 'drivers/')
+        with:
+          subject-path: ${{ runner.temp }}/archives/*.tar.gz
+      - name: Publish a driver's release, never marked Latest
+        if: env.PUBLISH == 'true' && startsWith(env.PART, 'drivers/')
+        env:
+          VERSION: ${{ steps.name.outputs.version }}
+          REF: ${{ steps.name.outputs.ref }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          driver=autark8s-dns-${PART#drivers/}
+          gh release create "$TAG" --verify-tag --latest=false --title "$driver v$VERSION" \
+            --notes "The ADI driver $driver, $VERSION. Its image, for a cluster: \`$REF:$VERSION\` (\`$DIGEST\`)." \
+            "$RUNNER_TEMP"/archives/*

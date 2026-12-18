@@ -1,6 +1,6 @@
 name: adi-live-bridge
-# The ADI bridge's live test (adi/bridge/live/run): external-dns and cert-manager write DNS through the bridge, its
-# RFC 2136 driver and a BIND server, in a kind cluster the job makes from the platform's manifests. It runs when the
+# The ADI bridge's live test (adi/bridge/live/run): external-dns and cert-manager write DNS through the bridge, the
+# RFC 2136 driver as its sidecar, and a BIND server, in a kind cluster the job makes from the platform's manifests. It runs when the
 # bridge, what it is built from or a manifest it uses changes. Every key is made in the job and ends with it, so it
 # needs no environment, no variable and no secret.
 # ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
@@ -16,6 +16,7 @@ on:
       - adi/go.mod
       - adi/go.sum
       - images/adi-bridge/**
+      - images/adi-driver-rfc2136/**
       - kubernetes/configs/letsencrypt-dns01/**
       - kubernetes/configs/security/**
       - kubernetes/controllers/adi-bridge/**
