@@ -147,8 +147,10 @@
       "managerFilePatterns": ["/^ansible/ansible_collections/autark8s/host/roles/alloy/defaults/main\\.yml$/"],
       "matchStrings": ["alloy_version: (?<currentValue>\\S+)"],
       "depNameTemplate": "grafana/alloy",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v(?<version>.+)$"
+      "packageNameTemplate": "alloy",
+      "datasourceTemplate": "rpm",
+      "registryUrlTemplate": "https://rpm.grafana.com/repodata/",
+      "extractVersionTemplate": "^(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)-[0-9]+$"
     },
     {
       "customType": "regex",
