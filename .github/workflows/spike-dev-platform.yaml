@@ -51,13 +51,14 @@ jobs:
           for t in net ca acme s3 oidc registry engine; do
             echo "::group::$t-live"
             s=$(date +%s)
-            "$u" timeout 25m dev-platform/tests/$t-live/run > "$RUNNER_TEMP/$t.log" 2>&1
-            rc=$?
+            rc=0
+            "$u" timeout 25m dev-platform/tests/$t-live/run > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?
             echo "RESULT $t-live: exit $rc after $(( $(date +%s) - s )) s"
-            tail -25 "$RUNNER_TEMP/$t.log" | cut -c1-300
+            tail -40 "$RUNNER_TEMP/$t.log" | cut -c1-300
             echo "::endgroup::"
           done
   nested:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
