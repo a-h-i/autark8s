@@ -24,3 +24,33 @@ The decisions in force. A changed decision is edited in place.
 - **Left for later:** OpenBao's sign-in on a cluster that already runs, whose settings are written only when a cluster is new.
 - **A cluster that already runs** takes a root only once its API server pods are replaced: a running one does not read a root added to its node.
 - **Why it is built at all:** the dev platform stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without it. For an adopter it serves a company CA, and a setup with no public names; no adopter has asked.
+
+### A cluster takes the component by itself
+
+- **Decided (Ahmed, 2026-12-18):** `cluster sync` adds `trust-roots` to a cluster's files when the project names a root, and removes it when it names none. There is no `add component` step.
+- **Why:** naming a root is then the only step, as the outcome asks. `cluster sync` already adds and removes TopoLVM by a cluster's data disks.
+- **Rejected:** `autark8s add component trust-roots`, with a check that the two agree. It leaves a state the adopter must notice: roots named, component missing, and pods that trust nothing new.
+
+### The backups' namespace gets the bundle as a Secret too
+
+- **Decided (Ahmed, 2026-12-18):** where a caller takes its CA from a Secret, as the Postgres backups do, the bundle is also written as a Secret in that namespace.
+- **Why:** that caller's setting is a Secret reference; a ConfigMap cannot serve it.
+
+## What the first version leaves out
+
+### A running cluster's API server is restarted by hand
+
+- **Decided (Ahmed, 2026-12-18):** a runbook names the command that replaces the API server's pods after a root changes on a cluster that already runs. Iteration 1 finds that command. Nothing does it automatically.
+- **Why:** a new cluster needs nothing, and that is the dev platform's case and the common one.
+- **Rejected:** `cluster sync` replacing the pods itself, which restarts a control plane as a side effect of a settings change.
+
+### Git over HTTPS and the Actions runners
+
+- **Decided (Ahmed, 2026-12-18):** a Git repository reached over HTTPS behind a private root, and the Actions runners' CA, are not in the first version.
+- **Why:** neither can be proven: the dev platform's Git service speaks SSH only, and nothing stands in for GitHub Enterprise Server. An adopter with such a Git host uses the `ssh://` URL.
+- **This narrows** "the first version covers every caller a project meets".
+
+### #147 comes before iteration 4
+
+- **Decided (Ahmed, 2026-12-18):** the issuer's ACME server and CA bundle as settings (#147) is built as its own piece before iteration 4.
+- **Why:** the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
