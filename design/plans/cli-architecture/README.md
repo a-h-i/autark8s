@@ -28,7 +28,9 @@ A plan, not a description of the repo. Where each part stands: [iterations.md](i
 ### Tools
 
 - **Decided (2026-12-17):** a project whose `mise.toml` mise refuses, such as an untrusted one, stops the command with mise's error.
+- **Decided (2026-12-18):** cancelling a command sends SIGTERM to a tool whose output is read. Streaming runs (tofu plan, apply and init, ansible-playbook) are left to end by themselves: a second interrupt would make tofu quit without saving its state.
 
 ### Not done
 
 - **Splitting up `project`** (design 8 of #374) and **reworking `StateBackend`:** neither has a fault behind it.
+- **`autark8s sops render --rotate`** (Ahmed, 2026-12-18): outside the catch-up after v0.1.1 it only wraps `sops rotate -i`, and the CLI rotates on every removal already. Reopen when adopters need scheduled rotation for a policy.

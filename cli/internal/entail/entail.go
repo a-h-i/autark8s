@@ -228,6 +228,15 @@ func (p *Plan) compare(rel string, content []byte) error {
 	return nil
 }
 
+// Paths are the files Write creates, changes or removes, relative to the project's root.
+func (p Plan) Paths() []string {
+	var paths []string
+	for _, c := range p.Changes {
+		paths = append(paths, c.Path)
+	}
+	return paths
+}
+
 // Write makes the plan's changes.
 func (p Plan) Write() error {
 	for _, c := range p.Changes {

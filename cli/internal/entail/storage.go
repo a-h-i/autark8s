@@ -110,7 +110,7 @@ func diskStorage(root string, n topology.Node, d topology.DataDisk) (disk, error
 	for _, id := range drives {
 		t := host.DriveTypes[id]
 		if t == "" {
-			return refuse("the drive %s has no type in the hardware.drives of host %s; run autark8s-robot host probe %s --write --force", id, n.Host, n.Host)
+			return refuse("the drive %s has no type in the hardware.drives of host %s; run autark8s host pull %s", id, n.Host, n.Host)
 		}
 		types = append(types, t)
 	}
