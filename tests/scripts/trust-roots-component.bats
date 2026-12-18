@@ -61,6 +61,15 @@ loki() {
   [ "$(loki '.spec.values.singleBinary.extraVolumeMounts[].name' <<<"$built")" = $'own\ntrust-roots' ]
 }
 
+@test "with the callers, an http_config key the cluster gives Loki stays" {
+  P='[{"op": "add", "path": "/spec/values/loki/storage/s3/http_config", "value": {"idle_conn_timeout": "5m"}}]' \
+    yq -i '.patches += [{"target": {"kind": "HelmRelease", "name": "loki"}, "patch": strenv(P)}]' \
+    "$project/kubernetes/observability/apps/lgtm/kustomization.yaml"
+  built=$(build observability apps)
+  [ "$(loki '.spec.values.loki.storage.s3.http_config.idle_conn_timeout' <<<"$built")" = 5m ]
+  [ "$(loki '.spec.values.loki.storage.s3.http_config.ca_file' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+}
+
 @test "without the callers, Loki builds as the platform's base has it" {
   without_callers observability
   diff <(build observability apps | loki '.') <(kustomize build "$repo/kubernetes/apps/lgtm" | loki '.')
