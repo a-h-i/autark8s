@@ -79,7 +79,7 @@ Source: the lead, in the maintainer's place, with the plan of iteration 3.
 
 ## Each layer with a caller lists the callers' Component (2026-12-18)
 
-Source: the builder of iteration 3, decided by the lead in the maintainer's place.
+Source: Ahmed, 2026-12-18, on the builder finding.
 
 - Decision: `cluster sync` adds `../../autark8s/controllers/trust-roots/callers` under `components:` of the cluster's own `apps/kustomization.yaml` while the project names a root and the cluster has that file, and takes it out when it names none, naming both in its plan output. The controllers layer gains the same line with its first caller. trust-manager, the roots and the Bundle stay in `controllers/generated/`.
 - Why: a Component patches only what the build that lists it holds; listed in the generated folder it reached no caller, not Loki in the apps layer, not Alloy in the generated folder's parent. The line matches how `cluster sync` already lists `generated`, the patches stay plain files in one platform folder that later releases extend, and `cluster sync --check` catches a cluster that lacks the line.
