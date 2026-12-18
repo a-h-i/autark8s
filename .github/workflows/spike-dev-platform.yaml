@@ -9,13 +9,14 @@ permissions:
   contents: read
 jobs:
   live:
-    if: github.event_name == 'skipped-on-purpose'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: 2026.12.8
@@ -24,7 +25,7 @@ jobs:
       - name: Install the published package and the tools the live tests need
         run: |
           set -x
-          sudo apt-get install --yes curl gpg jq bind9-dnsutils passt
+          sudo apt-get install --yes curl gpg jq bind9-dnsutils passt default-jdk-headless
           sudo install -d /etc/apt/keyrings
           curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null
           . /etc/os-release
@@ -49,13 +50,14 @@ jobs:
       - name: The live tests, one after another
         run: |
           u="$RUNNER_TEMP/as-user"
-          for t in net ca acme s3 oidc registry engine; do
+          for t in ca registry acme; do
             echo "::group::$t-live"
             s=$(date +%s)
             rc=0
-            "$u" timeout 25m dev-platform/tests/$t-live/run > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?
+            "$u" env CA_JAVA=/usr/bin/java timeout 25m dev-platform/tests/$t-live/run > "$RUNNER_TEMP/$t.log" 2>&1 || rc=$?
             echo "RESULT $t-live: exit $rc after $(( $(date +%s) - s )) s"
-            tail -40 "$RUNNER_TEMP/$t.log" | cut -c1-300
+            tail -12 "$RUNNER_TEMP/$t.log" | cut -c1-300
+            grep -n -B30 '^FAIL' "$RUNNER_TEMP/$t.log" | grep -v 'No route to host' | cut -c1-300 | head -90
             echo "::endgroup::"
           done
   nested:
@@ -161,7 +163,7 @@ jobs:
             qemu-img create -q -f qcow2 -b /root/d.qcow2 -F qcow2 /root/$1.qcow2
             : > /root/$1.log
             s=$(date +%s)
-            timeout "$3" qemu-system-x86_64 -machine q35,accel=$2 -cpu $4 -m 1024 -smp 2 -nographic -drive file=/root/$1.qcow2,if=virtio -serial file:/root/$1.log -monitor none -display none >/dev/null 2>&1 &
+            timeout "$3" qemu-system-x86_64 -machine q35,accel=$2 -cpu $4 -m 1024 -smp 2 -nographic -drive file=/root/$1.qcow2,if=virtio -serial file:/root/$1.log -monitor none -display none >/dev/null 2>&1 </dev/null &
             p=$!
             while kill -0 $p 2>/dev/null; do
               if grep -q -E 'login:' /root/$1.log; then echo "$1: login prompt after $(( $(date +%s) - s )) s"; kill $p; break; fi
