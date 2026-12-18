@@ -2,7 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package project creates an autark8s project and finds the one a path is in.
+// Package project is what the commands do to a project's own files: it finds the project a path is in,
+// creates it, and adds its hosts, clusters, vSwitches, components, admins and repository. It reads a host's
+// hardware over SSH into its host file, renders .sops.yaml and re-encrypts the secrets, and keeps the hosts'
+// LUKS passphrases and the telemetry URL.
 package project
 
 import (
