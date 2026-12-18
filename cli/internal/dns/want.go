@@ -36,8 +36,6 @@ type Zone struct {
 	// Else is the zone the records go to when this one does not exist, for a driver that can't make zones; "" for none.
 	Else    string
 	Records []Record
-	// App says the zone is an app zone, which the cluster's apps write to; else it is the cluster's infra zone.
-	App bool
 }
 
 // Wanted is a cluster's DNS.
@@ -51,25 +49,12 @@ type Wanted struct {
 	Writers map[string]string
 }
 
-// Providers are the providers the cluster writes to, sorted.
-func (w Wanted) Providers() []string {
-	var names []string
-	for _, z := range w.Zones {
-		names = append(names, z.Provider)
-		if z.Make {
-			names = append(names, z.ParentProvider)
-		}
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
-}
-
 // Capable says whether a provider's driver declares a capability.
 type Capable func(provider, capability string) bool
 
-// Want works out the cluster's DNS. addresses gives a host's public address. It refuses what no driver capability or
+// wantDNS works out the cluster's DNS. addresses gives a host's public address. It refuses what no driver capability or
 // fallback can make.
-func Want(d project.DNS, c topology.Cluster, addresses func(host string) (string, error), has Capable) (Wanted, error) {
+func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (string, error), has Capable) (Wanted, error) {
 	w := Wanted{Cluster: c.Name, Writers: map[string]string{}}
 	if !d.Stated() {
 		if len(c.DNS.AppZones) > 0 || len(c.DNS.Writers) > 0 {
@@ -90,7 +75,7 @@ func Want(d project.DNS, c topology.Cluster, addresses func(host string) (string
 		if !ok {
 			return w, fmt.Errorf("dns.app_zones: %s is not in %s's dns.zones", name, project.File)
 		}
-		zone := Zone{Name: name, Provider: z.Provider, App: true}
+		zone := Zone{Name: name, Provider: z.Provider}
 		if z.Parent != "" {
 			if !has(z.Provider, sdk.Zones) {
 				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
@@ -115,6 +100,7 @@ func Want(d project.DNS, c topology.Cluster, addresses func(host string) (string
 // wantInfra adds the cluster's infra zone with its API record, or the records for the operator.
 func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(string) (string, error), has Capable) error {
 	zone := c.Name + "." + d.Infra.Zone
+	c.APIHostname = strings.ToLower(c.APIHostname)
 	if !strings.HasSuffix(c.APIHostname, "."+zone) {
 		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s", c.APIHostname, zone)
 	}

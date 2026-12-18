@@ -85,9 +85,9 @@ Sync decrypts it into memory and gives it to the driver on stdin. The credential
 
 A driver declares what it can do beyond writing records in a zone that exists. Sync asks it first, and the dry run says what it does in place of what is missing:
 
-| Missing         | What sync does                                                                                                                                                                                          |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zones`         | The infra zone is used when you made it, with no delegation from sync. Without it, the records go into `dns.infra.zone`. An app zone with a `parent` is refused: make the zone and remove its `parent`. |
-| `writer-grants` | A cluster's `dns.writers` entry for that provider is refused: grant its identity the zones by hand.                                                                                                     |
+| Missing         | What sync does                                                                                                                                                                                                                                     |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zones`         | The infra zone is used when you made it, with no delegation from sync. Without it, the records go into `dns.infra.zone`, and no writer is granted that shared zone. An app zone with a `parent` is refused: make the zone and remove its `parent`. |
+| `writer-grants` | A cluster's `dns.writers` entry for that provider is refused: grant its identity the zones by hand.                                                                                                                                                |
 
 `autark8s cluster sync <cluster> --check`, which the `cluster-files` check runs, refuses what has no fallback. It asks the drivers without their credentials, so the drivers must be installed where the check runs.

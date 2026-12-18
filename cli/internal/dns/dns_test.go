@@ -211,6 +211,40 @@ func TestSyncRefusesARecordItHasNotMarked(t *testing.T) {
 	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"), "k8s.ci.infra.example.com A 198.51.100.7")
 }
 
+func TestSyncRefusesADelegationItHasNotMarkedBeforeMakingTheZone(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 60, Values: []string{"ns.elsewhere.test"}})
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "ci.infra.example.com NS in infra.example.com exists and has no autark8s marker") {
+		t.Fatalf("the dry run gave %v", err)
+	}
+	if _, err := w.sync(t, true); err == nil {
+		t.Fatal("applied")
+	}
+	if w.fake.Read(t).Zones["ci.infra.example.com"] != nil {
+		t.Error("the zone was made")
+	}
+}
+
+func TestSyncLowerCasesTheAPIName(t *testing.T) {
+	w := newWorld(t)
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.cluster.APIHostname = "K8s.CI.infra.example.com"
+	w.mustSync(t, true)
+	wantIn(t, w.mustSync(t, true), "dns: nothing to change")
+}
+
+func TestSyncGrantsNoWriterTheZoneItFellBackTo(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "writer-grants")
+	w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"}
+	wantIn(t, w.mustSync(t, true), "writer-ci is not granted infra.example.com, which holds other clusters' records: grant it ci.infra.example.com once that zone exists")
+	if g := w.fake.Read(t).Zones["infra.example.com"].Grants; len(g) != 0 {
+		t.Errorf("infra.example.com grants %v", g)
+	}
+}
+
 func TestSyncRefusesARecordAnotherClusterMarked(t *testing.T) {
 	w := newWorld(t)
 	w.fake.AddZone(t, "ci.infra.example.com")

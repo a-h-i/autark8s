@@ -17,7 +17,7 @@ import (
 // ttl is the TTL of every set autark8s writes.
 const ttl = 300
 
-// Plan is what brings a cluster's DNS at its providers in line with what it wants. NewPlan reads the providers; Apply
+// Plan is what brings a cluster's DNS at its providers in line with what it wants. newPlan reads the providers; Apply
 // makes the changes, in the order Print shows them.
 type Plan struct {
 	cluster string
@@ -47,7 +47,7 @@ type delegation struct {
 	owner       string
 	listed      []*adiv1.RecordSet
 	nameServers []string
-	// planned and lines are the changes NewPlan found for a zone that exists.
+	// planned and lines are the changes newPlan found for a zone that exists.
 	planned []*adiv1.Change
 	lines   []string
 }
@@ -64,8 +64,8 @@ type zoneChanges struct {
 	lines   []string
 }
 
-// NewPlan lists what the providers hold for each zone of w, through drivers, by provider, each logged in.
-func NewPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, error) {
+// newPlan lists what the providers hold for each zone of w, through drivers, by provider, each logged in.
+func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, error) {
 	p := Plan{cluster: w.Cluster, manual: w.Manual}
 	lists := &listings{}
 	wanted := map[string][]owned{} // the sets the cluster wants in each zone, by zone
@@ -83,10 +83,7 @@ func NewPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		p.steps = append(p.steps, s)
 	}
 	for _, zone := range lists.order {
-		c, err := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
-		if err != nil {
-			return p, err
-		}
+		c := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
 		if len(c.changes) > 0 {
 			c.driver = lists.drivers[zone]
 			p.cleanups = append(p.cleanups, c)
@@ -150,10 +147,19 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 			p.notes = append(p.notes, fmt.Sprintf("the zone %s exists and autark8s didn't make it: it writes its records there, and never deletes the zone", z.Name))
 		}
 	}
-	if s.delegate != nil && !s.create {
-		if s.delegate.planned, s.delegate.lines, err = s.delegate.diff(z.Name, s.delegate.nameServers); err != nil {
+	if s.delegate != nil {
+		// A zone still to make has no name servers yet, but who owns its delegation is known now.
+		planned, lines, err := s.delegate.diff(z.Name, s.delegate.nameServers)
+		if err != nil {
 			return s, err
 		}
+		if !s.create {
+			s.delegate.planned, s.delegate.lines = planned, lines
+		}
+	}
+	if principal != "" && s.zone.Name != z.Name {
+		p.notes = append(p.notes, fmt.Sprintf("%s is not granted %s, which holds other clusters' records: grant it %s once that zone exists", principal, s.zone.Name, z.Name))
+		principal = ""
 	}
 	if principal != "" {
 		granted := false
@@ -242,7 +248,7 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) ([]*adiv1.Change
 			return nil, nil, fmt.Errorf("%s %s in %s is marked as %s's, not %s's", set.Name, set.Type, zone, ownerName(markerOwner(haveMarker.Values)), ownerName(w.owner))
 		}
 		if have != nil && haveMarker == nil {
-			return nil, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or let autark8s take it over with `autark8s update`", set.Name, set.Type, zone)
+			return nil, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, set.Type, zone)
 		}
 		switch {
 		case have == nil:
@@ -260,7 +266,7 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) ([]*adiv1.Change
 }
 
 // cleanup is the changes that delete the cluster's own marked sets in a zone that it no longer wants, with their markers.
-func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) (zoneChanges, error) {
+func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zoneChanges {
 	c := zoneChanges{zone: zone}
 	for _, m := range listed {
 		name, kind, ok := markedSet(m.Name)
@@ -276,7 +282,7 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) (zon
 		}
 		c.changes = append(c.changes, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}
-	return c, nil
+	return c
 }
 
 func marker(w owned) (*adiv1.RecordSet, error) {

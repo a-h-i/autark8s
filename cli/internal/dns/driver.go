@@ -28,7 +28,7 @@ type Driver struct {
 	// Provider is the provider's name in the project.
 	Provider string
 	// Name is the <driver> of autark8s-dns-<driver>, and Version the version it answers with.
-	Name, Version string
+	Name string
 
 	capabilities []string
 	client       adiv1.DriverClient
@@ -61,7 +61,6 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
 		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, version.GetProtocols(), sdk.Protocol, sdk.Protocol)
 	}
-	d.Version = version.GetDriverVersion()
 	caps, err := d.client.Capabilities(ctx, &adiv1.CapabilitiesRequest{Provider: d.account})
 	if err != nil {
 		return nil, fmt.Errorf("%s capabilities: %w", name, err)
@@ -167,8 +166,8 @@ func notFound(err error) bool {
 	return errors.As(err, &e) && e.Code == sdk.NotFound
 }
 
-// OpenAll opens the driver of each provider the cluster names, by provider. It reads no credentials.
-func OpenAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluster) (map[string]*Driver, error) {
+// openAll opens the driver of each provider the cluster names, by provider. It reads no credentials.
+func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluster) (map[string]*Driver, error) {
 	names := map[string]bool{d.Infra.Provider: d.Infra.Zone != ""}
 	for _, zone := range c.DNS.AppZones {
 		z := d.Zones[zone]
@@ -195,8 +194,8 @@ func OpenAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluste
 	return drivers, nil
 }
 
-// LoginAll gives each driver its provider's credentials, decrypted from the project's files into memory.
-func LoginAll(ctx context.Context, env tool.Env, d project.DNS, drivers map[string]*Driver) error {
+// loginAll gives each driver its provider's credentials, decrypted from the project's files into memory.
+func loginAll(ctx context.Context, env tool.Env, d project.DNS, drivers map[string]*Driver) error {
 	for _, name := range slices.Sorted(maps.Keys(drivers)) {
 		credentials, err := secrets.Values(ctx, env, d.Providers[name].Credentials)
 		if err != nil {

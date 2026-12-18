@@ -31,12 +31,12 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	if err != nil {
 		return Cluster{}, err
 	}
-	drivers, err := OpenAll(ctx, env, d, c)
+	drivers, err := openAll(ctx, env, d, c)
 	if err != nil {
 		return Cluster{}, err
 	}
 	addresses := func(host string) (string, error) { return topology.ReadHostAddress(root, host) }
-	w, err := Want(d, c, addresses, func(p, capability string) bool { return drivers[p] != nil && drivers[p].Has(capability) })
+	w, err := wantDNS(d, c, addresses, func(p, capability string) bool { return drivers[p] != nil && drivers[p].Has(capability) })
 	return Cluster{Wanted: w, dns: d, drivers: drivers}, err
 }
 
@@ -45,8 +45,8 @@ func (c Cluster) Stated() bool { return len(c.Zones) > 0 || len(c.Manual) > 0 }
 
 // Plan decrypts the providers' credentials and lists what they hold.
 func (c Cluster) Plan(ctx context.Context, env tool.Env) (Plan, error) {
-	if err := LoginAll(ctx, env, c.dns, c.drivers); err != nil {
+	if err := loginAll(ctx, env, c.dns, c.drivers); err != nil {
 		return Plan{}, err
 	}
-	return NewPlan(ctx, c.Wanted, c.drivers)
+	return newPlan(ctx, c.Wanted, c.drivers)
 }
