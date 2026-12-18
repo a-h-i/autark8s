@@ -15,8 +15,8 @@ On the landing page, pick "Add an app". The page shows the command, the few file
 ## First version
 
 - **One flow frame, one flow on screen at a time:** add an app, add a component, DNS and certificates through ADI, lose a host. Each runs through the same steps: the command, the diff in the repository, the push, what the cluster runs.
-- **Flows are written as scenarios, in the spirit of Gherkin:** Given a project, When a command runs, Then these files change and the cluster runs this. A new feature adds a scenario.
-- **autark8s runs each scenario's commands with the real CLI** on a copy of the reference project, and commits what the site shows, with a check in CI that fails when the CLI's output no longer matches.
+- **The site presents each flow as a feature scenario, in the spirit of Gherkin,** and plays it step by step: Given a project with a cluster, When you run a command, Then these files change, And the cluster runs this. A new feature adds a scenario. The scenarios describe what the page shows; they are not tests.
+- **autark8s runs each scenario's commands with the real CLI** on a copy of the reference project, and commits the output each step shows, with a check in CI that fails when it is stale.
 - **The site renders the flows** from the release's tag, or from an autark8s checkout's `main` for a local demo.
 - **The topology widget becomes the "lose a host" flow.** The repository tree and the cluster file become a flow's diff step.
 - **Short sections the hero promises:** cost, what you get, proof, getting started.
