@@ -184,7 +184,7 @@ func (o Options) proceed(st *state) error {
 		}
 		if err != nil {
 			st.Pending.Changed = changed
-			return o.failed(st, v, err)
+			return o.failed(st, v, err, stopped)
 		}
 		st.Todo = st.Todo[1:]
 		end := o.committed(st, v)
@@ -198,13 +198,20 @@ func (o Options) proceed(st *state) error {
 	return o.finish(st)
 }
 
-// failed saves the state of an update that failed at version v, prints the commands that follow and returns why.
-func (o Options) failed(st *state, v string, cause error) error {
+// failed saves the state of an update that failed at version v, with the files its earlier steps stopped on, prints
+// them and the commands that follow, and returns why.
+func (o Options) failed(st *state, v string, cause error, stopped []Unsettled) error {
 	err := fmt.Errorf("%s: %w", v, cause)
+	st.Pending.Named = unionOf(st.Pending.Named, files(stopped))
 	if serr := st.save(o.Root); serr != nil {
 		return errors.Join(err, serr)
 	}
-	fmt.Fprintf(o.Out, "failed at %s on branch %s; go on or give up:\n", v, st.Branch)
+	if len(stopped) > 0 {
+		fmt.Fprintf(o.Out, "failed at %s on branch %s; fix these files, then go on or give up:\n", v, st.Branch)
+		printUnsettled(o.Out, stopped)
+	} else {
+		fmt.Fprintf(o.Out, "failed at %s on branch %s; go on or give up:\n", v, st.Branch)
+	}
 	o.printCommands(st)
 	return err
 }
@@ -403,7 +410,7 @@ func (o Options) startedBy() string {
 }
 
 // apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and
-// the files a step could not settle.
+// the files a step could not settle, those of the steps before a failing one included.
 func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
 	from := st.From
 	if len(st.Taken) > 0 {
@@ -417,7 +424,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
 		} else if err != nil {
-			return changed, nil, err
+			return changed, stopped, err
 		}
 	}
 	return changed, stopped, nil

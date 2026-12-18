@@ -9,6 +9,7 @@ package update
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,10 +21,7 @@ import (
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
 func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
-	st.Pending.Stopped, st.Pending.Changed, st.Pending.Named = true, changed, nil
-	for _, u := range stopped {
-		st.Pending.Named = append(st.Pending.Named, u.File)
-	}
+	st.Pending.Stopped, st.Pending.Changed, st.Pending.Named = true, changed, files(stopped)
 	if err := st.save(o.Root); err != nil {
 		return err
 	}
@@ -33,17 +31,31 @@ func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled
 	}
 	fmt.Fprintf(o.Out, "stopped at %s on branch %s; committed: %s\n", v, st.Branch, committed)
 	fmt.Fprintln(o.Out, "fix these files, then go on or give up:")
+	printUnsettled(o.Out, stopped)
+	o.printCommands(st)
+	return ErrStopped
+}
+
+// printUnsettled prints each file a step could not settle with why, and the runbook when one is a conflict.
+func printUnsettled(out io.Writer, stopped []Unsettled) {
 	for _, u := range stopped {
-		fmt.Fprintf(o.Out, "  %s: %s\n", u.File, u.reason())
+		fmt.Fprintf(out, "  %s: %s\n", u.File, u.reason())
 	}
 	for _, u := range stopped {
 		if u.Kind == Conflict {
-			fmt.Fprintln(o.Out, "how to settle a conflict: "+runbookURL)
-			break
+			fmt.Fprintln(out, "how to settle a conflict: "+runbookURL)
+			return
 		}
 	}
-	o.printCommands(st)
-	return ErrStopped
+}
+
+// files lists the files of stopped.
+func files(stopped []Unsettled) []string {
+	out := make([]string, len(stopped))
+	for i, u := range stopped {
+		out[i] = u.File
+	}
+	return out
 }
 
 // runbookURL is the procedure that says how to settle a stop.
@@ -133,7 +145,7 @@ func (o Options) continueState(st *state) error {
 	}
 	if p.Stopped {
 		if err := commitAll(o.Root, commitMessage(p.Version), p.Changed); err != nil {
-			return o.failed(st, p.Version, err)
+			return o.failed(st, p.Version, err, nil)
 		}
 		end := o.committed(st, p.Version)
 		if end {
