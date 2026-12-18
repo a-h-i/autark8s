@@ -42,7 +42,7 @@ locals {
     flatten([
       for p in local.root_paths : (
         local.root_outside[p] ? ["${p} leaves the project: name it from the project's root, with no .. part"] :
-        !fileexists("${local.project_dir}/${p}") ? ["${p}: trust.roots names it, but there is no such file"] :
+        !try(fileexists("${local.project_dir}/${p}"), false) ? ["${p}: trust.roots names it, but there is no such file"] :
         local.root_texts[p] == null ? ["${p} is not a text file"] :
         length(local.root_begin_lines[p]) != length(local.root_types[p]) ? ["${p} has a BEGIN line that is not whole"] :
         length(local.root_types[p]) == 0 ? ["${p} holds no PEM block"] :

@@ -535,6 +535,19 @@ run "trust_roots_indented_key" {
   expect_failures = [output.trust_roots]
 }
 
+# A folder in place of a file.
+run "trust_roots_directory" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_directory.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
 run "two_vswitches" {
   command = plan
 
