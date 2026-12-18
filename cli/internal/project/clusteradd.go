@@ -152,7 +152,7 @@ func byDigest(modules string, verify ModuleVerifier) (string, error) {
 	return release.ModuleByDigest(digest), nil
 }
 
-// clusterRoots are the file and folders and folders a cluster's parts live in.
+// clusterRoots are the file and folders a cluster's parts live in.
 func clusterRoots(root, name string) []string {
 	return []string{
 		topology.ClusterFile(root, name),

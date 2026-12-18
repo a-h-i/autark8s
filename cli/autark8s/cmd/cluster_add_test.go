@@ -73,3 +73,14 @@ func TestClusterAddWithModulesThatDoNotVerifyWritesNothing(t *testing.T) {
 		t.Error("a refused run changed the project")
 	}
 }
+
+func TestClusterAddSaysTheRepositoryIsMissingBeforeItAsksForAnything(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, "--project", root, "cluster", "add")
+	if err == nil || !strings.Contains(err.Error(), "autark8s repo set") {
+		t.Errorf("got %v, want the repo.url message", err)
+	}
+}
