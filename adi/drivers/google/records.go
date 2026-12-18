@@ -6,6 +6,7 @@ package google
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"reflect"
@@ -185,8 +186,7 @@ func textData(text string) string {
 			data.WriteByte('\\')
 			data.WriteByte(b)
 		case b < ' ' || b > '~':
-			digits := strconv.Itoa(int(b))
-			data.WriteString(`\` + strings.Repeat("0", 3-len(digits)) + digits)
+			fmt.Fprintf(&data, `\%03d`, b)
 		default:
 			data.WriteByte(b)
 		}
