@@ -11,12 +11,18 @@ jobs:
   talos:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mem: "3072", smp: "2", rounds: "3" }
+          - { mem: "2048", smp: "2", rounds: "2" }
     env:
       TALOS_VERSION: "1.14.7"
       SERVER_MEM_GIB: "8"
-      TALOS_MEM_MIB: "3072"
-      TALOS_SMP: "2"
-      ROUNDS: "3"
+      TALOS_MEM_MIB: ${{ matrix.mem }}
+      TALOS_SMP: ${{ matrix.smp }}
+      ROUNDS: ${{ matrix.rounds }}
     steps:
       - name: The runner
         run: |
@@ -123,7 +129,8 @@ jobs:
             kubectl --kubeconfig /root/kubeconfig get nodes -o wide 2>&1 | cut -c1-200
             kubectl --kubeconfig /root/kubeconfig get pods -A --no-headers 2>&1 | awk '{print $1"/"$2" "$4}' | head -20
             echo "server mem after: $(free -m | awk '/Mem:/{print "used "$3" avail "$7}'); peak used (sampled): $(sort -k2 -n /root/mem.$round | tail -1)"
-            echo "last console lines:"; tail -3 /root/talos.log | cut -c1-200
+            echo "talos memory: $(talosctl memory 2>&1 | tail -1 | cut -c1-200)"
+            echo "dmesg milestones:"; talosctl dmesg 2>/dev/null | grep -E -i 'machine is running|etcd.*(running|healthy)|kubelet.*(running|healthy)|bootstrap|pulled|pulling|phase .* (start|done)' | cut -c1-170 | head -50
             echo "::endgroup::"
             kill $qpid 2>/dev/null; wait 2>/dev/null
           done
