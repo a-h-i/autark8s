@@ -137,7 +137,8 @@ const (
 // mergeFile merges ours with theirs from base, by the first rule that settles it: ours equal to theirs, ours equal
 // to the base, then git merge-file, whose merge of a YAML file must pass checkYAML. When none does, it returns git's
 // merge with its conflict markers, labelled with the base's release and theirs, or the whole of each side between
-// markers when git merged it.
+// markers when git merged it. The merge is by lines: a structural YAML merge brings back an entry ours deleted, drops
+// an explicit null, and loses a change to a list whose entries share a name.
 func mergeFile(path, ours, base, theirs, baseTag, theirsTag string) (string, mergedBy, error) {
 	if ours == theirs {
 		return ours, mergedNothing, nil

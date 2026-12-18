@@ -12,7 +12,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
 - **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
 - **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `@AUTARK8S_TAG@`.
-  - **Your machine also reaches `api.github.com` and `tuf-repo-cdn.sigstore.dev`,** to check a release's signature and that its tag is on `main`.
+  - **Your machine also reaches `api.github.com` and `tuf-repo-cdn.sigstore.dev`,** to check a release's signature and that its tag is on `main` or its release branch.
   - **Your clusters also reach `rekor.sigstore.dev`,** where Flux checks the release's signature ([project/kubernetes.md](project/kubernetes.md#how-the-platform-and-your-files-meet)), and more hosts as they take components ([what a cluster reaches outside](concepts/networks.md#what-a-cluster-reaches-outside)).
 - **Access from your hosts to their package sources:** `rpm.autark8s.org`, `rpm.grafana.com`, and AlmaLinux's and EPEL's mirrors. dnf picks those mirrors from a list that changes, so they can't be allowed by name.
 
@@ -25,14 +25,21 @@ A project is your own repository ([a project and the platform](concepts/project-
    **mise** (default)
 
    ```sh
-   mise use -g github:a-h-i/autark8s
+   mise use -g github:a-h-i/autark8s@@AUTARK8S_TAG@
    ```
 
-   This installs the latest release's CLI and puts `autark8s` on your `PATH`, with mise activated in your shell (`mise activate`, from [mise's install page](https://mise.jdx.dev/installing-mise.html)). The `autark8s-*` tools need it too.
+   This installs the CLI of the release these docs describe and puts `autark8s` on your `PATH`, with mise activated in your shell (`mise activate`, from [mise's install page](https://mise.jdx.dev/installing-mise.html)). The `autark8s-*` tools need it too.
 
    **Release archive**
 
-   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`; it holds `bin/autark8s`. Put it on your `PATH`.
+   Get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`. Verify it against the release workflow, with the GitHub CLI:
+
+   ```sh
+   gh attestation verify autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+     --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
+   ```
+
+   It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`.
    <!-- /tabs -->
 
 2. Make the project and install its tools:

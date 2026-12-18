@@ -1,6 +1,6 @@
 ---
 name: docs-board
-description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, or check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, fixes what the code backs in one pull request, and files the rest as issues.
+description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear, or sweep the docs one page at a time for bloat. Reviews the commits merged since its last run (or a given PR, commit range or path, or in a sweep the next page) through named experts, fixes what the code backs in one pull request, and files the rest as issues.
 ---
 
 # The docs board
@@ -19,10 +19,11 @@ It is biased to action: what the code backs it fixes in one pull request; the re
 - **Follow the repo's writing rules:** [AGENTS.md](../../../AGENTS.md) (Writing, Code blocks), [the documentation guide](../../../docs/contributing/documentation-guide.md), [the runbook guide](../../../docs/contributing/runbook-writing-guide.md) for runbooks, procedures and troubleshooting, and [the layout](../../../docs/contributing/layout.md) for where a page goes.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** one pull request, at most five new issues. With three open pull requests labelled `agent/docs-board`, open none: file the fixes as issues.
+- **Limits per run:** one pull request, with every page the run fixes, and at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 1. Settle the range
 
+- **Asked to sweep:** follow [Sweep mode](#sweep-mode) instead of steps 1 to 4 and 8.
 - **Given a PR, a commit range or a path:** review that. A path means every page under it, with no truth pass. Skip step 8.
 - **Otherwise:** find the open issue labelled `agent/docs-board` titled `Docs board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
 
@@ -31,7 +32,7 @@ gh issue list --label agent/docs-board --search '"Docs board: run log" in:title'
 git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
 ```
 
-Leave out commits from this board's own pull requests. Nothing left: comment on the log (step 8) and stop.
+Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
 
 ## 2. Seat the board
 
@@ -51,7 +52,8 @@ A finding an open issue or pull request already covers is dropped, or added as a
 Give each seated expert the range's diff and the pages in scope. If you can run reviewers in parallel, give each expert their own; otherwise review as each in turn. Each expert stays inside their lens.
 
 - **Truth pass:** for each change, find the pages that describe what it changed. Search for the names it touched: commands, flags, settings, file paths, labels, component names, error messages. A page is in scope when it names one.
-- **Quality pass:** the pages the range changed, and the pages the truth pass found.
+- **Feature pass:** for each `feat` commit and each breaking change, find the page an adopter would look in, as the table in [AGENTS.md](../../../AGENTS.md#where-to-look) says: the runbook in `docs/runbooks/`, the page in `docs/capabilities/`, or `examples/reference/`. When no page covers it, the finding is `missing`: write the section, citing the code. When where it belongs needs a decision, it is an issue.
+- **Quality pass:** the pages the range changed, and the pages the truth and feature passes found.
 
 Each finding has:
 
@@ -82,7 +84,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 - Run the checks that cover documents before pushing: `autark8s-check --root . --checks scripts/check.d --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
 - The pull request follows [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests):
   - Title `docs: <the main thing the pages now say>`.
-  - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`.
+  - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`; `Follows up #<n>` for the pull requests whose changes the pages now describe.
   - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
   - `## The board`: who sat, and each fix with its expert.
   - `## Checks and runs`.
@@ -90,7 +92,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 
 ## 7. File the rest as issues
 
-One issue per problem, at most five, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
+One issue per problem, up to the limit, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
 
 ## 8. Log the run
 
@@ -103,6 +105,24 @@ Board: <experts seated>
 Pull request: #<n> (<k> pages) | none
 Issues: #<n>, #<n> | none
 Dropped as already open: #<n> | none
+Carried over: <expert · file:line · kind · one line>, ... | none
+```
+
+## Sweep mode
+
+A sweep reviews up to ten pages no merge touched, the ones no sweep has read for longest, in one pull request with a commit per page. It finds pages the ranges never reach.
+
+- **Pick the pages** from `docs/`, `design/`, `web-docs/` and `README.md`. Leave out `docs/releases/`, `design/research/`, `design/plans/`, the generated pages (`docs/cli/`, `docs/reference/playbooks/`), and pages an open pull request touches. The open issue labelled `agent/docs-board` titled `Docs board: sweep log` has one `Swept: <path> at <sha>` comment per run. Take the largest pages it never names; once it names every page, the ones swept longest ago.
+- **Seat** the fixed seats and every expert whose paths match the pages.
+- **Review** each page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
+- **Fix** as steps 5 to 7 say, with one `Swept: <path> at <head sha>, <lines before> to <lines after> lines` line per page in place of the `Reviewed:` line. A page already lean is a fine outcome.
+- **Log** on the sweep log (create it, labelled `agent/docs-board`, when there is none):
+
+```text
+Swept: <path> at <head sha>, one line per page
+Board: <experts seated>
+Pull request: #<n> | none
+Issues: #<n>, #<n> | none
 ```
 
 ## 9. Report
