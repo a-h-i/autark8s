@@ -1,0 +1,7 @@
+# The image needs ADI's schema, its SDK and this driver.
+*
+!adi
+adi/bridge
+adi/drivers/azure
+adi/drivers/rfc2136
+adi/drivers/route53
