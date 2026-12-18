@@ -1,5 +1,7 @@
 # The dev platform: design as it stands
 
+Status: approved 2026-12-11 (decisions.md, "The engine's design and its steps")
+
 ## 1. The interface is a local provider
 
 The dev platform is a local provider of dedicated servers. A person drives it through a CLI the way they drive Docker: create, list, stop, start and remove. It knows nothing of autark8s projects, and has no file of its own that describes an environment.

@@ -1,0 +1,14 @@
+# One `autark8s` command: decisions
+
+The design's decisions are in [design.md](design.md); this file keeps the alternatives it rejected.
+
+## Rejected alternatives
+
+- **One command per script:** rejected. It moves the scripts' names into the CLI and keeps the flows as long as they are.
+- **Verb first (`autark8s add cluster`, `autark8s sync cluster`):** rejected. The verbs multiply as the scripts move in, and nothing lists what can be done to one cluster.
+- **The Git host's keys in a file of their own (`kubernetes/settings/git-known-hosts`) beside a hand-edited `repo-vars.yaml`:** rejected. Two files, and no single owner of the repository's settings.
+- **`init` writing GitHub's keys into the project:** rejected. A rotation of GitHub's keys would break every project until each is edited; the release's copy stays current.
+- **A state backend as a `backend:` field beside flat fields:** rejected. Which fields are valid would depend on another field's value.
+- **State only per cluster, with no project default:** rejected. Most projects use one bucket, and every cluster would ask again.
+- **The tool list embedded in the CLI, or the CLI checking the tools' versions itself:** rejected. The first rebuilds what mise does; the second loses `mise.lock`.
+- **The scripts kept as scripts the CLI runs:** rejected. Their dependencies, flags and errors stay separate from the CLI's.
