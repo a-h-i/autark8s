@@ -50,7 +50,7 @@ Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and exter
 
   In the Deployment, a patch adds one for each provider. In external-dns, the HelmRelease's `values.initContainers` holds the one for the provider that instance serves.
 
-- **A driver that doesn't answer stops only its provider:** the bridge serves the others, `/healthz/<provider>` fails with 503 for it, and the sidecar's probe restarts it.
+- **A driver that doesn't answer stops only its provider:** the bridge serves the others, `/drivers/<provider>` fails with 503 for it, and the sidecar's probe restarts it.
 - **The bridge finds the driver by the provider's name:** `/run/adi/<provider>.sock` (`--sockets` changes the folder). bridge.yaml's `driver` must match the name the driver gives in `version`, or the bridge doesn't start.
 - **Credentials stay with the bridge:** `writers/<provider>` is mounted in the bridge's container and sent with each call. A credential that names a file (`federated_token_file`, `web_identity_token_file`) is read by the driver, so that file is mounted in the driver's container.
 

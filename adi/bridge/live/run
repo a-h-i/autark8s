@@ -37,6 +37,7 @@ work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig KIND_EXPERIMENTAL_DOCKER_NETWORK=$name
 cleanup() {
   local status=$?
+  if [[ -n ${forward:-} ]]; then kill "$forward" 2>/dev/null || true; fi
   if ((status)); then diagnose >&2 || true; fi
   if $keep; then
     echo "kept: export KUBECONFIG=$KUBECONFIG"
@@ -340,30 +341,47 @@ echo "the RFC 2136 server:"
 costs deployment/adi-bridge
 kubectl -n external-dns get pods
 
-step "A broken driver stops only its provider, and its probe restarts it"
+step "A broken driver stops only its provider, and its probe fires"
+bridge_pod() {
+  kubectl -n external-dns get pods -l app.kubernetes.io/name=adi-bridge -o json \
+    | jq -e "[.items[] | select(.metadata.deletionTimestamp == null)] | select(length == 1) | .[0] | $1"
+}
+forward_drivers() {
+  kubectl -n external-dns port-forward deployment/adi-bridge :8080 >"$work/forward" 2>&1 &
+  forward=$!
+  eventually 30 "the port-forward listens" grep -q '^Forwarding from 127.0.0.1:' "$work/forward"
+  drivers=http://127.0.0.1:$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/forward" | head -1)/drivers
+}
+answers() { [[ $(curl -s -o /dev/null -w '%{http_code}' "$drivers/$1") == "$2" ]]; }
 # driver-second serves a socket the bridge doesn't dial, so it never answers for second.
 kubectl -n external-dns patch deployment adi-bridge --type=strategic -p '{"spec": {"template": {"spec": {"initContainers": [
   {"name": "driver-second", "args": ["serve", "--socket", "/run/adi/elsewhere.sock"]}]}}}}' >/dev/null
-eventually 180 "the bridge serves with second's driver down" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
-kubectl -n external-dns port-forward deployment/adi-bridge 18080:8080 >/dev/null 2>&1 &
-forward=$!
-health() { [[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18080/healthz/$1") == "$2" ]]; }
-eventually 60 "/healthz/second fails" health second 503
-eventually 10 "/healthz/main succeeds" health main 200
-curl -s http://127.0.0.1:18080/healthz
-driver_restarts() {
-  kubectl -n external-dns get pods -l app.kubernetes.io/name=adi-bridge -o json \
-    | jq -e '[.items[].status.initContainerStatuses[] | select(.name == "driver-second") | .restartCount] | add > 0'
+eventually 180 "the new pod's bridge serves with second's driver down" bridge_pod \
+  '(.spec.initContainers[] | select(.name == "driver-second") | .args[2]) == "/run/adi/elsewhere.sock"
+    and any(.status.containerStatuses[]; .name == "adi-bridge" and .ready)'
+forward_drivers
+eventually 60 "/drivers/second fails" answers second 503
+eventually 10 "/drivers/main succeeds" answers main 200
+curl -s "$drivers"
+eventually 180 "the probe restarts the broken driver" bridge_pod \
+  'any(.status.initContainerStatuses[]; .name == "driver-second" and .restartCount > 0)'
+service_ready() {
+  kubectl -n external-dns get endpointslices -l kubernetes.io/service-name=adi-bridge -o json \
+    | jq -e 'any(.items[].endpoints[]?; .conditions.ready)'
 }
-eventually 180 "the probe restarts the broken driver" driver_restarts
+for _ in 1 2 3 4 5 6; do
+  echo "pod ready: $(bridge_pod '.status.conditions[] | select(.type == "Ready") | .status')"
+  service_ready >/dev/null || fail "the Service dropped the bridge while one driver restarts"
+  sleep 10
+done
 certificate during-break ClusterIssuer letsencrypt-dns01 during-break.adi-main.test
 eventually 300 "cert-manager gets a certificate through main meanwhile" issued during-break
 kill "$forward"
+# The patch keeps driver-second broken, so it comes back only with the manifests applied again.
 applied controllers >/dev/null
 eventually 180 "the bridge's pod is whole again" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
-kubectl -n external-dns port-forward deployment/adi-bridge 18080:8080 >/dev/null 2>&1 &
-forward=$!
-eventually 60 "/healthz/second succeeds again" health second 200
+forward_drivers
+eventually 60 "/drivers/second succeeds again" answers second 200
 kill "$forward"
 
 step "A change of bridge.yaml takes effect with no restart by hand"

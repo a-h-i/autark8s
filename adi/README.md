@@ -141,8 +141,11 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 
 Both answer on port 8080. With `--debug` they log what each driver call took.
 
-- `/healthz` succeeds while the bridge serves, with a line per provider: `ok`, or why its driver doesn't answer.
-- `/healthz/<provider>` fails with 503 while that provider's driver doesn't answer.
+- `/healthz` succeeds while the bridge serves, whatever its drivers do: its liveness and readiness probes.
+- `/drivers` has a line per provider: `ok`, or why its driver doesn't answer.
+- `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
+
+A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers.
 
 **Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
 
@@ -167,7 +170,7 @@ initContainers:
 ```
 
 - **The bridge dials `<provider>.sock`** in `/run/adi`, or the folder `--sockets` names, an `emptyDir` the platform's manifests share between the containers. A driver in a cluster serves gRPC; exec is for the CLI.
-- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A driver that restarts later is waited for within each call's time limit.
+- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit.
 - **`autark8s-dns-<driver> probe --socket <path>`** exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds: the sidecar's liveness probe, since a driver's image has no shell.
 - **The pod runs every container as user 65532:** a driver's socket is its user's alone.
 - **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
