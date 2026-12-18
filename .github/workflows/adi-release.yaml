@@ -2,11 +2,12 @@ name: adi-release
 # Publishes a part of ADI when its tag is pushed: adi/bridge/vX.Y.Z, or adi/drivers/<driver>/vX.Y.Z. ADI has versions
 # of its own, apart from autark8s's releases (release.yaml).
 # - The tag is signed by a key in main's .github/release-signing-keys, and scripts/adi-release-gate holds the gate: the
-#   part's adi-live workflow passed on the tag's commit, on main. A version already published stops it.
+#   part's adi-live workflow passed on the tag's commit, on main. A driver whose tag has a release stops it.
 # - The image, images/adi-bridge or images/adi-driver-<driver>, is built once for linux/amd64 and linux/arm64 into a
 #   registry of the job's own, scanned there with trivy for each (a finding with a fixed version fails it), and its
 #   amd64 image answers `version`. That same image is copied to ghcr.io/<this repo>/<image>:X.Y.Z, signed with cosign
-#   as this workflow and given a provenance attestation.
+#   as this workflow and given a provenance attestation. When ghcr.io already holds the version, from a run that failed
+#   later, the run signs, attests and releases that digest instead, and never moves the tag.
 # - A driver also gets the GitHub release of its tag, never marked Latest, with the archives of
 #   scripts/build-adi-archives, attested.
 # Started by hand with a tag and `publish` off, it builds and scans, and publishes nothing:
@@ -89,25 +90,30 @@ jobs:
           # A release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked go trivy cosign oras
-      - name: Stop when this version is already published, so a re-run never moves its tag
+      - name: Find what of this version is published, so a re-run resumes and never moves its tag
+        id: published
         if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if found=$(mise exec -- oras manifest fetch --descriptor "$REF:$VERSION" 2>&1); then
-            echo "::error::$REF:$VERSION is already published: $found"
-            exit 1
-          fi
-          # ghcr.io denies a package that doesn't exist yet; one that does and is denied fails the push.
-          [[ $found =~ "not found"|"name unknown"|"denied" ]] || { echo "::error::can't tell whether $REF:$VERSION exists: $found"; exit 1; }
-          mise exec -- oras logout ghcr.io
           if [[ $PART == drivers/* ]] && gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::$TAG already has a release"
             exit 1
           fi
+          echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if found=$(mise exec -- oras manifest fetch --descriptor "$REF:$VERSION" 2>"$RUNNER_TEMP/fetch.err"); then
+            digest=$(jq -er .digest <<<"$found")
+            echo "::notice::$REF:$VERSION is already published as $digest: the run signs, attests and releases that"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          else
+            found=$(<"$RUNNER_TEMP/fetch.err")
+            # ghcr.io denies a package that doesn't exist yet; one that does and is denied fails the push.
+            [[ $found =~ "not found"|"name unknown"|"denied" ]] || { echo "::error::can't tell whether $REF:$VERSION exists: $found"; exit 1; }
+          fi
+          mise exec -- oras logout ghcr.io
       - name: Build the image for both platforms, scan it, and try it
         id: build
+        if: steps.published.outputs.digest == ''
         run: |
           local=localhost:5000/$IMAGE:$VERSION
           docker buildx create --use --driver docker-container --driver-opt network=host \
@@ -126,21 +132,27 @@ jobs:
             docker run --rm --platform linux/amd64 "$local@$digest" version </dev/null | jq -e --arg v "$VERSION" '.driverVersion == $v'
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Copy the image to ghcr.io, and sign it as this workflow
-        if: env.PUBLISH == 'true'
+      - name: Copy the image to ghcr.io
+        if: env.PUBLISH == 'true' && steps.published.outputs.digest == ''
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           mise exec -- oras cp --recursive --from-plain-http "localhost:5000/$IMAGE@$DIGEST" "$REF:$VERSION"
+      - name: Sign the image as this workflow
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
+        run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           mise exec -- cosign sign --yes "$REF@$DIGEST"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: env.PUBLISH == 'true'
         with:
           subject-name: ${{ env.REF }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
           push-to-registry: true
       - name: Build a driver's archives
         if: startsWith(env.PART, 'drivers/')
@@ -153,7 +165,7 @@ jobs:
         if: env.PUBLISH == 'true' && startsWith(env.PART, 'drivers/')
         env:
           GH_TOKEN: ${{ github.token }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
         run: |
           driver=autark8s-dns-${PART#drivers/}
           gh release create "$TAG" --verify-tag --latest=false --title "$driver v$VERSION" \

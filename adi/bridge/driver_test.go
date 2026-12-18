@@ -214,15 +214,35 @@ func TestAProviderWhoseDriverCannotServeIt(t *testing.T) {
 	}
 }
 
+// slowServer takes a while to answer version, as a driver that is still logging in.
+type slowServer struct {
+	adiv1.DriverServer
+	delay time.Duration
+}
+
+func (s slowServer) Version(ctx context.Context, r *adiv1.VersionRequest) (*adiv1.VersionResponse, error) {
+	time.Sleep(s.delay)
+	return s.DriverServer.Version(ctx, r)
+}
+
 func TestDriversAreWaitedForAtOnce(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	started := time.Now()
-	_, err := open(t, ctx, files, sockets)
-	if took := time.Since(started); took > 3*time.Second {
-		t.Errorf("waiting for two drivers took %s, not one wait", took)
+	for _, provider := range []string{"main", "second"} {
+		serve(t, slowServer{sdk.NewServer(echo("echo", provider)), 1500 * time.Millisecond}, sockets, provider)
 	}
+	// One after the other, the two answers would take 3 seconds.
+	ctx, cancel := context.WithTimeout(t.Context(), 2500*time.Millisecond)
+	defer cancel()
+	if _, err := open(t, ctx, files, sockets); err != nil {
+		t.Errorf("the drivers were not waited for at once: %v", err)
+	}
+}
+
+func TestEveryProviderWhoseDriverDoesNotAnswerIsNamed(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := open(t, ctx, files, sockets)
 	for _, provider := range []string{"provider main", "provider second"} {
 		if err == nil || !strings.Contains(err.Error(), provider) {
 			t.Errorf("got %v, want an error about %s", err, provider)
