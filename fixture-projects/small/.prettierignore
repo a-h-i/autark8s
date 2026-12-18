@@ -1,0 +1,11 @@
+# Encrypted files: only sops writes them.
+*.sops.*
+
+# Written by tools.
+mise.lock
+.mise/locks/
+.terraform.lock.hcl
+
+# Formatted with ansible-lint.
+ansible/**/*.yml
+ansible/**/*.yaml

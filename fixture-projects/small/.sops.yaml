@@ -1,0 +1,25 @@
+# Managed by the autark8s CLI from autark8s.yaml: who can decrypt what, by path.
+# `autark8s secret sync` rewrites it; do not edit by hand.
+#
+# - The first rule that matches a file's path wins. There's no catch-all, so encrypting anywhere else fails.
+# - Rules use unanchored path_regex, so relative and absolute paths both match.
+
+# Admins: one age recipient per person.
+x-admins: &admins
+  - &admin-test-admin age1qpq26fku9jef9q2yy344mvpxlfnu2r2a883v53rzm8z0cev9sc9q4t4fnn
+
+# Cluster keys: one per cluster.
+x-cluster-keys:
+  small: &cluster-small age1u0yey0cuclxmvx7ktrs4juj6jk4uat4u0k6u9va7r03yff4k3c8s24fmjt
+
+creation_rules:
+  # The small cluster's secrets: admins plus the cluster's key. Only data and stringData are
+  # encrypted: Flux can't decrypt a manifest whose apiVersion, kind or metadata is encrypted.
+  - path_regex: kubernetes/small/.*\.sops\.ya?ml$
+    encrypted_regex: ^(data|stringData)$
+    age:
+      - *admin-test-admin
+      - *cluster-small
+  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
+  - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
+    age: *admins

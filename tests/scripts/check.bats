@@ -91,6 +91,22 @@ autark8s_check() {
   [[ "$output" == *"leak"*"private-key"* ]]
 }
 
+@test "gitleaks accepts the small fixture's own test key, and fails on another key placed beside it" {
+  cp "$repo/fixture-projects/small/.gitleaks.toml" "$repo/fixture-projects/small/age.key" "$fx/"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"leak"*"private-key"* ]]
+  rm "$fx/leak" "$fx/leak.pub"
+  printf '%s\n' "$(age-keygen -pq=false 2>/dev/null | grep '^AGE-SECRET-KEY-')" >"$fx/other-age-key"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"other-age-key"* ]]
+}
+
 @test "gitleaks passes on a tree with no secret" {
   printf 'a: 1\n' >"$fx/ok.yaml"
   run autark8s_check --root "$fx" --only gitleaks

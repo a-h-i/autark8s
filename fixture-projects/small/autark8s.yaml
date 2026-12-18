@@ -1,0 +1,40 @@
+# The project's settings. Every section is optional: what is missing keeps its built-in default.
+#
+# dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
+# dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
+# state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in, unless `autark8s cluster add` is given another; the first cluster sets it.
+# repo.url: this repository, which every cluster's Flux syncs from; `autark8s repo set` sets it.
+# repo.known_hosts: the SSH host keys Flux checks the repository's host with, as known_hosts lines; `autark8s repo host-keys` renews them. A repository on github.com needs none.
+# admins.<name>.ssh_key: an admin's SSH public key; `autark8s admin add --ssh` sets it.
+# admins.<name>.age_key: an admin's age recipient; `autark8s admin add --age` sets it.
+# observability.base_remote_url: where hosts and clusters send metrics, logs and traces; unset, https://observability.<DNS_DOMAIN>.
+# trust.roots: PEM files of the private CA roots every cluster's nodes trust, each a path from the project's root; a running cluster's API servers need a restart (docs/project/talos.md).
+# clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add` sets it.
+# .sops.yaml is written from the age keys: `autark8s secret sync`.
+dns:
+  default:
+    host:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112
+    cluster:
+      primary: 9.9.9.9
+      secondary: 149.112.112.112
+admins:
+  test-admin:
+    ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ
+    age_key: age1qpq26fku9jef9q2yy344mvpxlfnu2r2a883v53rzm8z0cev9sc9q4t4fnn
+repo:
+  url: ssh://git@github.com/example-org/small
+  known_hosts:
+    - github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+    - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    - github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+clusters:
+  small:
+    age_key: age1u0yey0cuclxmvx7ktrs4juj6jk4uat4u0k6u9va7r03yff4k3c8s24fmjt
+state:
+  default:
+    s3:
+      bucket: example-tofu-state
+      endpoint: https://s3.region-1.example.com
+      region: region-1
