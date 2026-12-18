@@ -129,14 +129,14 @@ func rpFilter(t *testing.T, iface string) string {
 }
 
 // TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults starts from the defaults a new network namespace
-// takes from a workstation whose own filter strictly.
+// takes from a workstation that filters strictly.
 func TestANamespaceFiltersByReversePathLooselyWhereItTookStrictDefaults(t *testing.T) {
 	if !inNamespace(t) {
 		return
 	}
 	runtime.LockOSThread()
 	must(t, unix.Unshare(unix.CLONE_NEWNET))
-	for _, iface := range []string{"default", "lo"} {
+	for _, iface := range []string{"all", "default", "lo"} {
 		must(t, os.WriteFile("/proc/sys/net/ipv4/conf/"+iface+"/rp_filter", []byte("1"), 0))
 	}
 	must(t, setUp())

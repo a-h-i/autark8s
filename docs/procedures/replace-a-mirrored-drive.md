@@ -8,7 +8,7 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s-prove-mirror <host>` prints `PASS`.
 - **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s-prove-mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
-Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2 and step 4 again: a step that finds a name empty stops and says so. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
+Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2, `GOOD=` to `BK=`, and step 4's block again: a step that finds a name empty stops and says so. Step 2's check isn't needed then, and after step 5's copy it prints a `STOP:` for each old array of a used drive until `new_clear` has run. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot a rescue system, and step 8 run from there is the way back. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
 
@@ -25,7 +25,7 @@ ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 
 `<id 1>` and `<id 2>` are the `drives` of the system array in the host file (`storage.arrays.<array>`).
 
-- **A drive that is gone or dead:** every array shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
+- **A drive that is gone or dead:** every array with a member on it shows one member missing, `[2/1]` with `[U_]` or `[_U]`.
 - **A drive that is failing:** only the arrays that hit errors show `[U_]` or `[_U]`, and the others still show `[UU]`. The failed drive is the one with a member marked `(F)`, such as `sdb3[1](F)`, or missing, in any array. Don't take a drive for the good one because some arrays are `[UU]`.
 - The kernel's names, `sda` and `sdb`, can swap after any reboot. Map them to ids here, every time, and use only the ids after this step.
 - Which id is that drive: `ls -l` prints each id as a link, `<id> -> ../../sdb`. The drive with the `(F)` or missing members is the id whose arrow ends in the same name, `sdb` for `sdb3[1](F)`. For a drive that is gone, it is the id `ls` doesn't find.
@@ -72,14 +72,14 @@ If Hetzner has already replaced it, its members are gone, and the arrays only ha
 
 - Nothing is printed for an array that has no member to forget.
 
-Then `cat /proc/mdstat` shows every array with one member, `[2/1]`, and none `(F)`.
+Then `cat /proc/mdstat` shows every array that had a member on the failed drive with one member, `[2/1]`, and none `(F)`. An array on other drives only, such as a data mirror, stays `[UU]`.
 
 ## 3. The provider replaces the drive
 
 Skip this step if the provider has already done it. Ask the provider to replace the drive, naming the host and the drive's serial from step 1; at Hetzner, ask support in Robot and name the host by `provider_id` in the host file. Ask for the same model or a drive at least as big. The host is powered down for it.
 
 - When the host is back, unlock it: `autark8s host unlock <host>`. It reaches the unlock as fast as usual, since the members removed in step 2 are not waited for. The initramfs waits only for a member the arrays still expect, such as a drive that died between a shutdown and the boot, and then starts the root's array without it (dracut's `rd.retry`; that wait is not measured).
-- Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows every array with one member.
+- Open a new shell, and run the naming lines and the check of step 2 again, with the same ids: the check must print `ok`, since `$BAD` is gone and `$GOOD` must still be the drive with the members. Then check that `cat /proc/mdstat` shows those arrays with one member.
 - The removal commands of step 2 are not needed again.
 
 ## 4. Find the new drive
@@ -91,7 +91,7 @@ ls -l /dev/disk/by-id/ | grep -v -- -part
 - The new drive is the id with the new serial in it, linked to a name that is not the good drive's (`$GK`). Its size is the good drive's or more: `lsblk -d -o NAME,SIZE,MODEL,SERIAL`.
 - When the new drive is the failed drive, wiped, it has the failed drive's id.
 
-Name it, and define the two checks the next steps use. `<new id>` is that id:
+Name it, and define the two checks and the clearing the next steps use. `<new id>` is that id:
 
 ```
 NEW=/dev/disk/by-id/<new id>
@@ -107,13 +107,42 @@ new_ok() {
     [ "$(blockdev --getsize64 "/dev/$NK")" -ge "$(blockdev --getsize64 "/dev/$GK")" ] ||
     { echo "STOP: $NEW holds partitions, or is smaller than the good drive"; return 1; }
 }
+new_clear() {
+  [ -n "$GOOD" ] && [ -n "$GK" ] && [ -n "$NEW" ] || { echo "STOP: a name is empty: run the naming lines of step 2 and step 4"; return 1; }
+  NK=$(basename "$(readlink -f "$NEW")")
+  { [ -b "/dev/$NK" ] && [ -e "/sys/block/$NK" ] && [ "$NK" != "$GK" ]; } ||
+    { echo "STOP: $NEW is missing, isn't a whole drive, or is the good drive"; return 1; }
+  local old="" m s p
+  udevadm settle
+  for m in /sys/block/md*; do
+    compgen -G "$m/slaves/$NK*" >/dev/null || continue
+    for s in "$m"/slaves/*; do
+      [ "$(basename "$(dirname "$(readlink -f "/sys/class/block/${s##*/}")")")" = "$NK" ] ||
+        { echo "STOP: ${m##*/} has a member that isn't on $NEW"; return 1; }
+    done
+    s=$(mdadm --detail --export "/dev/${m##*/}" | sed -n 's/^MD_UUID=//p')
+    { [ -n "$s" ] && ! grep -qiF "$s" /etc/mdadm.conf 2>/dev/null; } ||
+      { echo "STOP: ${m##*/} is one of the host's arrays, in /etc/mdadm.conf, or its UUID can't be read"; return 1; }
+    old="$old ${m##*/}"
+  done
+  for m in $old; do mdadm --stop "/dev/$m" || { echo "STOP: $m is in use"; return 1; }; done
+  udevadm settle
+  new_safe || return 1
+  for p in "/sys/block/$NK/$NK"*; do
+    [ -e "$p/partition" ] || continue
+    wipefs -a "/dev/${p##*/}" || { echo "STOP: wipefs failed on /dev/${p##*/}"; return 1; }
+  done
+  udevadm settle
+  echo "cleared $NEW"
+}
 new_ok && echo ok
 ```
 
 - It prints `ok`: `$NEW` is a whole drive other than the good one, holds no member of an array and no partition, and is as big as the good drive.
 - A `STOP:` line says which part failed. Never go on with `$NEW` set to the good drive: the next step overwrites `$NEW`.
 - If `$NEW` holds partitions from before, such as a drive Hetzner has used, and the only `STOP:` is "holds partitions", `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` refuses when `$NEW` is missing, is the good drive, or holds a member of a running array, and then `wipefs` doesn't run. It also refuses a partition: `/sys/block/` lists only whole drives, and the good drive's BIOS boot partition is a member of no array.
-- If a used drive's old superblocks were assembled by the kernel into an array of their own, `new_safe` stops with "holds a member of an array". `cat /proc/mdstat` shows it: an array with no member on the good drive (`$GK`), only on the new one. Stop that array, `mdadm --stop /dev/<that array>`, then wipe as above. Never stop an array that has a member on the good drive: that is the host's own.
+- If a used drive's old superblocks were assembled by the kernel into an array of their own, `new_safe` stops with "holds a member of an array". `cat /proc/mdstat` shows it: an array with no member on the good drive (`$GK`), only on the new one. `new_clear` stops that array and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive: step 5 says what each of its lines means.
+- If `wipefs -a "$NEW"` prints `Device or resource busy`, something on an old partition is in use, such as a volume group. Run `new_clear`: it says what holds the drive, as step 5 lists, and once it prints `cleared`, wipe as above.
 - Run again after step 5, the check stops with "holds partitions": those are the partitions step 5 copied. It isn't a reason to wipe.
 
 ## 5. Copy the partition table from the good drive
@@ -126,7 +155,7 @@ new_ok && sgdisk --replicate="$NEW" "$GOOD" && sgdisk --randomize-guids "$NEW"
 
 - **`--replicate=` names the target:** the drive that is overwritten, `$NEW`. **The last argument is the source:** the drive that is read, `$GOOD`. Swapped, the command destroys the good drive's partition table, and the host's only copy of its data with it.
 - `--randomize-guids` gives the new drive its own disk and partition GUIDs: two drives with the same GUIDs confuse the kernel and GRUB.
-- Both print `The operation has completed successfully.`
+- Both print `The operation has completed successfully.` Each may print before it `Warning: The kernel is still using the old partition table.`, three lines: the check below shows the kernel has the new one.
 - If `$NEW` is bigger than `$GOOD`, also run `sgdisk --move-second-header "$NEW"`, so the backup table sits at its end.
 
 Check that the new drive has the same partitions at the same sizes and a different disk GUID:
@@ -138,6 +167,23 @@ sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 
 - Both list the same partition numbers, start sectors and names: 1 the BIOS boot partition (on a UEFI host, the EFI partition), 2 `/boot`, 3 the root, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
 
+Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays. Run it once the copy above has printed its two successes:
+
+```
+new_clear
+```
+
+- It ends with `cleared <new drive>`. On a blank drive that is all it prints.
+- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive and that `/etc/mdadm.conf` doesn't name, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member): fc 4e 2b a9`.
+- Skipped, an old array makes step 6 stop with "holds a member of an array", and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
+- A `STOP:` line says why it ended early:
+  - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped or wiped.
+  - **"has a member that isn't on":** an array holds a partition of `$NEW` and something else: a partition of another drive, a whole drive, or a partition of a drive whose name starts with the new drive's, such as `sdaa1` for `sda`. Nothing was stopped or wiped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `cat /proc/mdstat` shows the array's members: if it is one of the host's, `$NEW` names a drive the host uses, so check it against step 4.
+  - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped or wiped. `$NEW` names a drive the host uses: check it against step 4.
+  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. `mdadm` prints `Cannot get exclusive access to /dev/<array>` before it. The old arrays listed before it are already stopped, and nothing was wiped. Then run `new_clear` again.
+  - **"holds a member of an array":** an old array came up after the others were stopped. Nothing was wiped. Run `new_clear` again.
+  - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly; `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops one. The partitions before it are wiped. Then run `new_clear` again.
+
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
 ```
@@ -148,7 +194,6 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
 
 - It prints `emptied /dev/<name>`, where `<name>` is partition 1 of the new drive, such as `sdb1` or `nvme1n1p1`. `new_safe` sets the drive it looks on, so it is never a partition of the good drive (`$GK`).
 - It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
-- This step is untested.
 
 ## 6. Add each member back
 
@@ -163,7 +208,7 @@ done
 - `new_safe` is true until the first member is added, so run the loop once. If one `mdadm` fails, run that array's `mdadm /dev/<array> --add "$NEW-part<n>"` by hand.
 - The partition number comes from the good drive's partition, so it is right for `sdb3` and for `nvme0n1p3`. It adds the partition with that number on the new drive to each array: `mdadm: added /dev/disk/by-id/<new id>-part<n>`, once for each array.
 - `cat /proc/mdstat` shows one array with `recovery = <n>%` and a finish time. The others wait with `resync=DELAYED` and start one after another.
-- If `mdadm` says a partition belongs to another array, it holds an old superblock: `mdadm --zero-superblock "$NEW-part<n>"`, then add it again.
+- If the loop prints `STOP: … holds a member of an array` and adds nothing, an array of the drive's old contents holds a partition: run step 5's `new_clear`, then the loop again.
 
 ## 7. Record the new drive
 

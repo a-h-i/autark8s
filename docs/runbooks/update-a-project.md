@@ -3,7 +3,7 @@
 - **The goal:** the project, its clusters and its hosts run a newer release of autark8s.
 - **Triggered by:** a new release, which its notes on [the GitHub release](https://github.com/a-h-i/autark8s/releases) announce, or a fix the project needs.
 
-`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root. A release's notes: <https://github.com/a-h-i/autark8s/releases>.
+`autark8s update` moves the project's files; it never touches a cluster or a host and pushes nothing. The deploy is the merge of its branch and the steps the release notes give. Run every command from the project's root.
 
 A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer CLI, so start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 
@@ -47,7 +47,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    autark8s update
    ```
 
-   - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too. `--apply` runs the two installs at the end without asking; a v0.1.0 CLI, which starts the update to v0.2.0, calls it `--yes`.
+   - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too.
    - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
 
@@ -63,10 +63,9 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.
    3. Run `autark8s update` again: it goes on from the merged state to the target.
-7. **A stop:** a step of a version can need you or fail. `update` then stops, and [When `update` stops](#when-update-stops) says what to do.
-8. **Fix or give up:** after a step or commit fails, fix its cause and run `--continue`, or run `--abort`. `--continue` retries the step or commit and goes on. `--abort` puts the project back on the branch and commit where `update` started and deletes the update branch.
-9. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--apply` answers for you (`--yes` in a v0.1.0 CLI). A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
-10. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
+7. **A stop:** a step or a commit of a version can need you or fail. `update` then stops: fix the cause, then `--continue` retries it and goes on, or `--abort` puts the project back on the branch and commit where `update` started and deletes the update branch. [When `update` stops](#when-update-stops) says how.
+8. **The end:** `update` asks to run `mise install` and `mise run ansible-deps`, which install the tools and collections the new pins name; `--apply` answers for you without asking (`--yes` in a v0.1.0 CLI, which starts the update to v0.2.0). A refusal leaves the commits as they are and prints both commands. Then it prints each version's release-notes link.
+9. **Read each version's notes.** What to run on clusters and hosts, and what a release changes for you, is there.
 
 ### Special cases
 

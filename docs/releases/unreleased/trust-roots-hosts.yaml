@@ -1,0 +1,7 @@
+component: Added
+kind: host
+body: |-
+  `autark8s host configure` puts the certificates of the files `trust.roots` of `autark8s.yaml` lists in each host's trust store, as one file, `autark8s-trust-roots.pem`, among its anchors, before it sets up the package repositories. So Alloy on the host can send to an ingest whose certificate your private CA signed. A run after the roots change (one added, dropped or renewed) rebuilds the store and restarts Alloy; a project that names no root leaves no such file, and a host that has one loses it. The host run refuses a listed file that is missing, leaves the project or holds anything but certificates, naming the file, before it changes any host.
+custom:
+  Title: |-
+    Hosts trust the private CA roots `trust.roots` names, Alloy's sending included.

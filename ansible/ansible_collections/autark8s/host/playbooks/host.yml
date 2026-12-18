@@ -1,6 +1,6 @@
 ---
-# Sets up a host from its topology: base, its resolvers, SSH, storage, libvirt, bridges and VLANs,
-# the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
+# Sets up a host from its topology: the project's trusted roots, base, its resolvers, SSH, storage, libvirt,
+# bridges and VLANs, the firewall, the API proxy, diagnosis, the libvirt and SMART exporters, and Alloy.
 # A dry run (--check) shows the storage plan first, complete on a host that lacks packages the other roles use.
 - name: Show a host's storage plan
   hosts: hosts
@@ -15,6 +15,7 @@
 - name: Set up a host
   hosts: hosts
   roles:
+    - trust_roots
     - autark8s_repo
     - base
     - resolvers

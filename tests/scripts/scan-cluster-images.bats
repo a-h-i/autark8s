@@ -71,6 +71,24 @@ findings() {
   [[ $output == *"| \`example.org/other:1.0.0\` | 0 | 1 |"* ]]
 }
 
+@test "an image whose findings trivy wrote unreadably fails as not scanned" {
+  echo 'not json' >"$FOUND/app:1.2.0"
+  run "$scan" example.org/app:1.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.2.0: not scanned: "* ]]
+  [[ $output != *"| \`example.org/app:1.2.0\` | 0 | 0 |"* ]]
+}
+
+@test "a newer image whose findings trivy wrote unreadably is not said to clear a finding" {
+  findings app:1.2.0 CVE-1:CRITICAL:9
+  echo 'not json' >"$FOUND/app:1.3.0"
+  printf '%s\n' 1.2.0 1.3.0 >"$TAGS"
+  run "$scan" example.org/app:1.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"example.org/app:1.3.0: not scanned: "* ]]
+  [[ $output != *"clears"* ]]
+}
+
 @test "a newer image renovate.json does not allow is passed over" {
   findings app:1.2.0 CVE-1:CRITICAL:9
   findings app:1.4.1 CVE-1:CRITICAL:9

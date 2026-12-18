@@ -38,7 +38,7 @@ autark8s.yaml                trust/company-root.pem
 - **What counts as a root.** A file in which every PEM block is a `CERTIFICATE`. A check refuses a path that is missing or leaves the project, and a file with any other block, such as an export that carries its private key. The check does not run before every command, so each reader also keeps only `CERTIFICATE` blocks and refuses a file that holds anything else. The check looks at paths, block types and the base64 of each block, and adds no tool; the CLI parses each certificate where it first reads the roots, in `cluster sync`.
 - **Three readers, no shared code.** OpenTofu, the inventory script and the CLI each read the same files in their own language, as they already each read `autark8s.yaml`. The alternative is the CLI reading them once and passing the text on. That would leave the OpenTofu validation, the test-only render root and a bare `ansible-playbook` run without the setting, since none of them goes through the CLI. Cost accepted: the rule "a path is relative to the project's root" lives in three places, held together by the check.
 - **Nodes and the API server.** Built in iteration 1: how it works in [docs/project/talos.md](../../../docs/project/talos.md#trusted-roots), why in [decisions.md](decisions.md), "What a root file is, and how the nodes get it".
-- **Hosts.** The inventory script passes the files' text to a new role, which writes them as one file where the host's trust store takes anchors, rebuilds the store, and restarts Alloy when the store changed. It owns that file, so a project that names no root leaves none.
+- **Hosts.** Built in iteration 2: [design/hosts.md](../../hosts.md#3-what-runs-on-a-host) and [docs/project/hosts.md](../../../docs/project/hosts.md#host-configure).
 - **Pods.** Built in iteration 3: how it works and why in [design/trusted-roots.md](../../trusted-roots.md). trust-manager, the roots and the Bundle sit in the controllers layer; the callers' Component is listed by each layer of the cluster that has a caller. Where a caller takes its CA from a Secret, the bundle is written as a Secret in that namespace too.
 - **What crosses a trust boundary.** A root is a public certificate, not a secret, and it travels in clear in the project's repository. Whoever can change the project can already change what its clusters run, so naming a root grants nothing new. What counts as a root is enforced by the check and again by each reader.
 - **Reused:** the schema and its check, the topology module's reading of `autark8s.yaml`, the inventory script's group vars, `cluster sync`'s derived files and its adding of TopoLVM, cert-manager (always present), and the way a provider variant patches another part's HelmRelease.
@@ -47,7 +47,7 @@ autark8s.yaml                trust/company-root.pem
 
 The order they are built in, and the rules each one follows.
 
-- **Iteration 1 is built:** it settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
+- **Iterations 1 and 2 are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
 - **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
@@ -62,11 +62,7 @@ The order they are built in, and the rules each one follows.
 ### 2. Hosts trust the roots
 
 - **Outcome:** A host trusts a private root, so its Alloy can send to an ingest route behind one.
-- **Holds:** The inventory's new group var; the `trust_roots` role and its place in the host playbook; its line on the hosts' pages.
-- **Done when:** Checks: the role's tests show a named root in the store and a dropped one gone, and a run with no roots changes nothing. Live: the host VM run, whose HTTPS stand-ins already use a throwaway certificate, shows a host trusting that root.
-- **Watch:**
-  - Alloy reads the store when it starts, so it restarts when the store changed.
-  - The role owns one file in the store, so a project that names no root leaves none.
+- **Built:** the inventory's `trust_roots_pem` and the `trust_roots` role, first in the host playbook. How each works is on the pages named in [the iteration's plan](iterations/2-hosts-trust-the-roots.md), "Where it will be described".
 
 ### 3. Pods get a bundle, and logs reach a private store
 
@@ -105,13 +101,11 @@ The order they are built in, and the rules each one follows.
 1. Three readers of the files, with OpenTofu's in the topology module.
 2. A root file holds only certificates, and every reader refuses one that holds more.
 3. trust-manager, the roots and the Bundle sit in the controllers layer; each layer with a caller lists the callers' Component.
-4. The host role owns one file in the trust store.
-5. The callers are split over iterations 3 to 5 by what they let a cluster do, not built in one pull request.
-6. The facts stay in the dev platform's findings; only the decisions moved here.
+4. The callers are split over iterations 3 to 5 by what they let a cluster do, not built in one pull request.
+5. The facts stay in the dev platform's findings; only the decisions moved here.
 
 ## Left to the builder
 
 - The trusted roots document's name.
-- The role's file names in the trust store.
 - How each caller's chart takes a CA file, and the patch's shape.
-- The names of the check and of the group var.
+- The name of the check.

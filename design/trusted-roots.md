@@ -1,6 +1,6 @@
 # Trusted roots
 
-How a project's private CA roots reach the nodes and the pods of its clusters, and why it is built this way. How to name a root: [docs/project/topology.md](../docs/project/topology.md#autark8syaml-the-projects-settings). What trusts it today: [the Trusted roots capability](../docs/capabilities/trusted-roots.md).
+How a project's private CA roots reach the hosts, and the nodes and the pods of its clusters, and why it is built this way. How to name a root: [docs/project/topology.md](../docs/project/topology.md#autark8syaml-the-projects-settings). What trusts it today: [the Trusted roots capability](../docs/capabilities/trusted-roots.md).
 
 ## 1. One setting, read by each tool that needs it
 
@@ -9,15 +9,16 @@ How a project's private CA roots reach the nodes and the pods of its clusters, a
 ```text
 autark8s.yaml: trust.roots ──► trust/company-root.pem
         │
+        ├── the inventory (autark8s host) ───► the trust store of every host
         ├── the topology module (OpenTofu) ──► a TrustedRootsConfig on every node
         └── autark8s cluster sync (CLI) ─────► kubernetes/<cluster>/controllers/generated/trust-roots.yaml
                                                 └► trust-manager ──► the ConfigMap trust-roots in every namespace
 ```
 
-- **No shared reader.** OpenTofu and the CLI each read the files in their own language, as each already reads `autark8s.yaml`. The OpenTofu validation and the test-only render root go through no CLI, so a CLI that read the files once and passed the text on would leave them without the setting. Cost accepted: the rule "a path is relative to the project's root" lives in each reader.
+- **No shared reader.** The inventory, OpenTofu and the CLI each read the files in their own language, as each already reads `autark8s.yaml`. The OpenTofu validation, the test-only render root and a bare `ansible-playbook` run go through no CLI, so a CLI that read the files once and passed the text on would leave them without the setting. Cost accepted: the rule "a path is relative to the project's root" lives in each reader.
 - **What a root file is,** for every reader: one or more `CERTIFICATE` blocks, each base64, with text around them allowed and nothing else. A path that leaves the project, a missing file and a file with any other block, such as an export that carries its private key, are refused.
-- **What holds them together:** the `trust-roots` check refuses the same files, by the same rules, and the readers' tests give the same messages for the same bad files. The check does not run before every command, so each reader refuses a bad file itself.
-- **Where they differ:** OpenTofu cannot resolve a symlink, so only the check and the CLI refuse one that leaves the project. The CLI also parses each certificate as X.509, where it first reads the roots for the pods.
+- **What holds them together:** the `trust-roots` check refuses the same files, by the same rules, and a test (`tests/scripts/inventory.bats`) holds the inventory, `cluster sync` and the check to the same problems for the same bad files. The check does not run before every command, so each reader refuses a bad file itself.
+- **Where they differ:** OpenTofu cannot resolve a symlink, so it alone follows one that leaves the project. The CLI also parses each certificate as X.509, where it first reads the roots for the pods.
 
 ## 2. Nodes and the API server
 

@@ -1,0 +1,7 @@
+---
+# The project's trusted roots in the host's trust store: one file of their certificates among the store's anchors,
+# none when trust_roots_pem is empty. trust_roots_pem comes from the inventory; a group var of that name replaces it.
+# Where the trust store takes anchors.
+trust_roots_anchors_dir: /etc/pki/ca-trust/source/anchors
+# The bundle `update-ca-trust extract` writes from the anchors; older than them means the store is stale.
+trust_roots_bundle: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem

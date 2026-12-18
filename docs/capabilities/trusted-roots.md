@@ -1,6 +1,6 @@
 # Trusted roots
 
-Let your clusters reach services whose certificates come from your own CA: a company CA, or a setup with no public names. You name the CA's root once, and the nodes and the platform's apps trust it beside the public roots they already trust.
+Let your clusters reach services whose certificates come from your own CA: a company CA, or a setup with no public names. You name the CA's root once, and the hosts, the nodes and the platform's apps trust it beside the public roots they already trust.
 
 **Built from:**
 
@@ -15,11 +15,12 @@ Let your clusters reach services whose certificates come from your own CA: a com
 
 ## What trusts the root
 
-| What                                                      | How                                                                                |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots)) |
-| Loki, writing logs to its object store                    | It reads the bundle                                                                |
-| Your own apps, if you mount the bundle                    | The ConfigMap `trust-roots`, key `bundle.pem`, in every namespace                  |
+| What                                                      | How                                                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure)) |
+| Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
+| Loki, writing logs to its object store                    | It reads the bundle                                                                                    |
+| Your own apps, if you mount the bundle                    | The ConfigMap `trust-roots`, key `bundle.pem`, in every namespace                                      |
 
 Not yet: Mimir, Tempo, the Postgres backups, the OpenBao snapshots, Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
 

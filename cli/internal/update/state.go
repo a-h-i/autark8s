@@ -94,7 +94,7 @@ type pending struct {
 	Version string
 	// Stopped says a step stopped the version, so --continue commits it; otherwise its steps run again.
 	Stopped bool
-	// Named are the files the stop named; Changed those the version's steps changed.
+	// Named are the files a step stopped on, which --continue waits to see fixed; Changed those the version's steps changed.
 	Named   []string
 	Changed []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.

@@ -6,13 +6,11 @@ Who is notified of what, and how fast. The cluster that does it is in [observabi
 
 Alert fatigue is real: people who are notified too often stop reading, and then miss the one that matters. The aim is that a notification is rare enough to be read and complete enough to act on.
 
-- **An alert that needs action now is repeated** until it is resolved, every 30 minutes.
-- **An alert that should be checked is sent once,** and not again the same day while it keeps firing.
-- **Every alert has a `severity` label** that says which of the two it is:
+- **Every alert has a `severity` label,** which sets how often it notifies:
 
   | `severity` | Meaning                                        | Notification                                       |
   | ---------- | ---------------------------------------------- | -------------------------------------------------- |
-  | `critical` | Act now: something is down or about to be lost | Repeated every 30 minutes                          |
+  | `critical` | Act now: something is down or about to be lost | Repeated every 30 minutes until it resolves        |
   | `warning`  | Check it today: nothing is lost yet            | Once; again after 24 hours if it still fires       |
   | `none`     | Not for people                                 | `Watchdog` only, which feeds the dead man's switch |
   - Pick by what the reader must do, not by how bad the number looks. If nobody would get up for it, it is a `warning`.
@@ -22,7 +20,7 @@ Alert fatigue is real: people who are notified too often stop reading, and then 
   - `summary` says what this could mean, in a few words: "Host may be down", "Root filesystem nearly full".
   - `description` gives the specifics of this firing: which host, VM, unit or disk, and the value that tripped it.
 - **An alert has a `runbook_url` when a page exists for it:** a runbook, a procedure or a troubleshooting page. The platform's alerts link to its own pages on the website, as `https://autark8s.org/docs/latest/<route>/`; a release's Kubernetes artifact links to that release's docs, `https://autark8s.org/docs/vX.Y/<route>/`, instead. A project's alerts may link anywhere, such as a wiki. An alert without one is allowed; a link to a page that doesn't help is not.
-- **Alerts are written by hand,** a short list, to avoid alert fatigue. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
+- **Alerts are written by hand,** a short list. The upstream mixins are a reference: a source of expressions, and a list to check against. They aren't installed.
 
 | Rule                                                                                           | Enforced by                                           |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
