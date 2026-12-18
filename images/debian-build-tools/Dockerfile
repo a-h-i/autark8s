@@ -6,8 +6,6 @@
 ARG RELEASE=trixie
 # A base for each release packaging/distributions.yaml lists; Renovate moves its digest.
 FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS release-trixie
-# Go at mise.toml's version, not Debian's; Renovate moves both.
-FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS go
 
 FROM release-${RELEASE}
 ARG RELEASE
@@ -19,13 +17,18 @@ RUN export DEBIAN_FRONTEND=noninteractive \
   && apt-get -y install --no-install-recommends \
     apt-utils \
     build-essential \
+    ca-certificates \
+    curl \
     debhelper \
     gnupg \
     gpgv \
     lintian \
     xz-utils \
   && rm -rf /var/lib/apt/lists/*
-# Not COPY: podman reads the whole tree again at every build to find that in its cache.
-RUN --mount=type=bind,from=go,source=/usr/local/go,target=/mnt/go cp -a /mnt/go /usr/local/go
+# Go from go.dev at mise.lock's pin, not Debian's.
+RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
+  --mount=type=bind,source=images/install-go,target=/mnt/install-go \
+  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
 # The image's Go alone builds: it fetches no other toolchain.
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

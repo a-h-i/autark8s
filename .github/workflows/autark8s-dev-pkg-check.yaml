@@ -14,7 +14,9 @@ env:
     LICENSE
     packaging/*
     images/*-build-tools/**
+    images/install-go
     mise.toml
+    mise.lock
     .github/workflows/autark8s-dev-pkg-check.yaml
     .github/workflows/pkg-check.yaml
     .github/workflows/rpm-publish.yaml

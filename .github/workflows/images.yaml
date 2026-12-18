@@ -7,6 +7,8 @@ on:
     branches: [main, "release/**"]
     paths:
       - images/**
+      - mise.toml
+      - mise.lock
       - scripts/scan-image
       - .github/workflows/images.yaml
   workflow_call:
