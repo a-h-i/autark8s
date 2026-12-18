@@ -1,7 +1,7 @@
 <what changed and why, in a few lines: what git log readers need first>
 
 Adopter impact: none.
-Proven live: no; tests and checks only.
+Proven live: <the live run and its result, or no and why no machine can run it>
 
 Closes #
 
