@@ -1,3 +1,11 @@
+autark8s-dev (0.2.1-1) trixie; urgency=medium
+
+  * The network daemon makes a namespace's link where the machine-wide
+    reverse-path filter is loose, and leaves it so.
+  * Built for Ubuntu 26.04, resolute, too.
+
+ -- autark8s maintainers <maintainers@autark8s.org>  Fri, 18 Dec 2026 09:00:00 +0000
+
 autark8s-dev (0.2.0-1) trixie; urgency=medium
 
   * server create takes a server's hardware from a description file; the
