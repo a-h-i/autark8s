@@ -48,6 +48,8 @@ const (
 
 func instanceFolder(provider string) string { return "external-dns-" + provider }
 
+func socket(provider string) string { return path.Join(sockets, provider+".sock") }
+
 func writerMount(provider string) string { return "/etc/adi-bridge/writers/" + provider }
 
 // bridgeConfig is bridge.yaml: each provider, its driver, the driver's settings and its zones.
@@ -124,12 +126,22 @@ func driverSidecar(p DNSProvider) any {
 		CPU    string `yaml:"cpu"`
 		Memory string `yaml:"memory"`
 	}
+	type probe struct {
+		Exec struct {
+			Command []string `yaml:"command"`
+		} `yaml:"exec"`
+		TimeoutSeconds int `yaml:"timeoutSeconds"`
+	}
+	var liveness probe
+	liveness.Exec.Command = []string{"/usr/local/bin/autark8s-dns-" + p.Driver, "probe", "--socket", socket(p.Name)}
+	liveness.TimeoutSeconds = 5
 	return struct {
 		Name            string          `yaml:"name"`
 		Image           string          `yaml:"image"`
 		RestartPolicy   string          `yaml:"restartPolicy"`
 		Args            []string        `yaml:"args"`
 		SecurityContext securityContext `yaml:"securityContext"`
+		LivenessProbe   probe           `yaml:"livenessProbe"`
 		Resources       struct {
 			Requests requests `yaml:"requests"`
 		} `yaml:"resources"`
@@ -138,8 +150,9 @@ func driverSidecar(p DNSProvider) any {
 		Name:            "driver-" + p.Name,
 		Image:           fmt.Sprintf(driverImage, p.Driver, p.Version),
 		RestartPolicy:   "Always",
-		Args:            []string{"serve", "--socket", path.Join(sockets, p.Name+".sock")},
+		Args:            []string{"serve", "--socket", socket(p.Name)},
 		SecurityContext: securityContext{false, true, capabilities{[]string{"ALL"}}},
+		LivenessProbe:   liveness,
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
