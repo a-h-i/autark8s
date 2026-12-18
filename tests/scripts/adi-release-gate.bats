@@ -62,20 +62,26 @@ run_of() {
     '{databaseId: $id, workflowName: $w, headBranch: $b, headSha: $s, event: $e, status: $st, conclusion: $c}' >>"$RUNS"
 }
 
-@test "a driver's tag whose live test passed on its push prints the part" {
+@test "a driver's tag whose live test passed on its push prints its part, version and image" {
+  bats_require_minimum_version 1.5.0
   git tag adi/drivers/rfc2136/v0.1.0 "$main_tip"
   run_of adi-live-rfc2136 main "$main_tip" push success
-  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.1.0
+  run --separate-stderr "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.1.0
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = drivers/rfc2136 ]
+  [ "$output" = "part=drivers/rfc2136
+version=0.1.0
+image=adi-driver-rfc2136" ]
 }
 
 @test "the bridge's tag counts a run of adi-live-bridge started by hand" {
-  git tag adi/bridge/v0.1.0 "$main_tip"
+  bats_require_minimum_version 1.5.0
+  git tag adi/bridge/v0.1.2 "$main_tip"
   run_of adi-live-bridge main "$main_tip" workflow_dispatch success
-  run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
+  run --separate-stderr "$repo/scripts/adi-release-gate" adi/bridge/v0.1.2
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = bridge ]
+  [ "$output" = "part=bridge
+version=0.1.2
+image=adi-bridge" ]
 }
 
 @test "the newest run on the commit decides" {

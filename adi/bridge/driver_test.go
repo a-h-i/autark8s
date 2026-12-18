@@ -20,13 +20,13 @@ import (
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
-// echo is a driver whose zones hold one record that tells its name, the settings and the credentials.
-func echo(name string) sdk.Driver {
+// echo is a driver whose zones hold one record that tells its label, the settings and the credentials.
+func echo(name, label string) sdk.Driver {
 	return sdk.Driver{
 		Name:         name,
 		Capabilities: func(map[string]any) ([]string, error) { return nil, nil },
 		Open: func(_ context.Context, settings map[string]any, credentials map[string]string) (sdk.Provider, error) {
-			return echoProvider{said: fmt.Sprint(name, " ", settings, " ", credentials)}, nil
+			return echoProvider{said: fmt.Sprint(label, " ", settings, " ", credentials)}, nil
 		},
 	}
 }
@@ -138,15 +138,15 @@ func said(t *testing.T, p *provider) string {
 
 func TestEachProviderReachesItsOwnSocket(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	serve(t, sdk.NewServer(echo("echo")), sockets, "main")
-	serve(t, sdk.NewServer(echo("echo")), sockets, "second")
+	serve(t, sdk.NewServer(echo("echo", "main's")), sockets, "main")
+	serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
 	providers, err := open(t, t.Context(), files, sockets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"main":   "echo map[nested:map[count:2] region:eu] map[token:first]",
-		"second": "echo map[region:us] map[token:other]",
+		"main":   "main's map[nested:map[count:2] region:eu] map[token:first]",
+		"second": "second's map[region:us] map[token:other]",
 	} {
 		if got := said(t, providers[name]); got != want {
 			t.Errorf("%s's driver got %s, not %s", name, got, want)
@@ -160,21 +160,21 @@ func TestEachProviderReachesItsOwnSocket(t *testing.T) {
 
 func TestADriverThatStartsLaterIsWaitedFor(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	serveLater(t, time.Second, sdk.NewServer(echo("echo")), sockets, "main")
-	serveLater(t, time.Second, sdk.NewServer(echo("echo")), sockets, "second")
+	serveLater(t, time.Second, sdk.NewServer(echo("echo", "late")), sockets, "main")
+	serveLater(t, time.Second, sdk.NewServer(echo("echo", "late")), sockets, "second")
 	providers, err := open(t, t.Context(), files, sockets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := said(t, providers["main"]); !strings.HasPrefix(got, "echo ") {
+	if got := said(t, providers["main"]); !strings.HasPrefix(got, "late ") {
 		t.Errorf("the driver said %s", got)
 	}
 }
 
 func TestADriverThatRestartsIsReachedAgain(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	stop := serve(t, sdk.NewServer(echo("echo")), sockets, "main")
-	serve(t, sdk.NewServer(echo("echo")), sockets, "second")
+	stop := serve(t, sdk.NewServer(echo("echo", "first")), sockets, "main")
+	serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
 	providers, err := open(t, t.Context(), files, sockets)
 	if err != nil {
 		t.Fatal(err)
@@ -182,8 +182,8 @@ func TestADriverThatRestartsIsReachedAgain(t *testing.T) {
 	said(t, providers["main"])
 	stop()
 	_ = os.Remove(socketOf(sockets, "main"))
-	serveLater(t, 500*time.Millisecond, sdk.NewServer(echo("echo")), sockets, "main")
-	if got := said(t, providers["main"]); !strings.HasPrefix(got, "echo ") {
+	serveLater(t, 500*time.Millisecond, sdk.NewServer(echo("echo", "restarted")), sockets, "main")
+	if got := said(t, providers["main"]); !strings.HasPrefix(got, "restarted ") {
 		t.Errorf("after the restart the driver said %s", got)
 	}
 }
@@ -195,12 +195,12 @@ func TestAProviderWhoseDriverCannotServeIt(t *testing.T) {
 		says   string
 	}{
 		{"nothing on the socket", nil, "no driver answered on "},
-		{"another driver", sdk.NewServer(echo("other")), "is served by the driver other, not echo"},
+		{"another driver", sdk.NewServer(echo("other", "other")), "is served by the driver other, not echo"},
 		{"another protocol", futureServer{}, "speaks ADI [2.0], not 1.0"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			files, sockets := setUp(t, echoConfig)
-			serve(t, sdk.NewServer(echo("echo")), sockets, "second")
+			serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
 			if c.server != nil {
 				serve(t, c.server, sockets, "main")
 			}
@@ -211,6 +211,22 @@ func TestAProviderWhoseDriverCannotServeIt(t *testing.T) {
 				t.Errorf("got %v, want an error about provider main with %q", err, c.says)
 			}
 		})
+	}
+}
+
+func TestDriversAreWaitedForAtOnce(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err := open(t, ctx, files, sockets)
+	if took := time.Since(started); took > 3*time.Second {
+		t.Errorf("waiting for two drivers took %s, not one wait", took)
+	}
+	for _, provider := range []string{"provider main", "provider second"} {
+		if err == nil || !strings.Contains(err.Error(), provider) {
+			t.Errorf("got %v, want an error about %s", err, provider)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -25,7 +26,8 @@ type provider struct {
 	driver  adiv1.DriverClient
 }
 
-// Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets.
+// Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets. It waits for
+// them all at once.
 func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
 	providers := map[string]*provider{}
 	for name, config := range configs {
@@ -34,11 +36,24 @@ func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, 
 		if _, err := p.account(); err != nil {
 			return nil, err
 		}
-		var err error
-		if p.driver, err = dialDriver(ctx, name, config.Driver, sockets); err != nil {
-			return nil, err
-		}
 		providers[name] = p
+	}
+	errs := make(chan error, len(providers))
+	for name, p := range providers {
+		go func() {
+			var err error
+			p.driver, err = dialDriver(ctx, name, configs[name].Driver, sockets)
+			errs <- err
+		}()
+	}
+	var failed []error
+	for range providers {
+		if err := <-errs; err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) > 0 {
+		return nil, errors.Join(failed...)
 	}
 	return providers, nil
 }

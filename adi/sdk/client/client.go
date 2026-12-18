@@ -28,8 +28,8 @@ import (
 // Exec runs a driver's executable, once for each operation.
 func Exec(executable string) grpc.ClientConnInterface { return execConn{executable: executable} }
 
-// Dial reaches the driver that serves gRPC on a Unix socket. It connects on the first call, and again within a second
-// of the driver's coming back.
+// Dial reaches the driver that serves gRPC on a Unix socket. It connects on the first call, and again about a second
+// after the driver comes back. A call waits, within its deadline, for the driver to serve.
 func Dial(socket string) (*grpc.ClientConn, error) {
 	return grpc.NewClient("unix:"+socket,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -37,7 +37,7 @@ func Dial(socket string) (*grpc.ClientConn, error) {
 			Backoff:           backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: time.Second},
 			MinConnectTimeout: time.Second,
 		}),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(sdk.MaxMessage)),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(sdk.MaxMessage), grpc.WaitForReady(true)),
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, request, reply any, conn *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 			if err := invoke(ctx, method, request, reply, conn, options...); err != nil {
 				return sdk.AsError(err)

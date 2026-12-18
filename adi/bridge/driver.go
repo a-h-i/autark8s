@@ -12,14 +12,12 @@ import (
 	"slices"
 	"time"
 
-	"google.golang.org/grpc"
-
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
 	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
-// startWait bounds how long the bridge, when it starts, waits for a driver's first answer: less than the 30 seconds
+// startWait bounds how long the bridge, when it starts, waits for its drivers' first answers: less than the 30 seconds
 // after which a failing liveness probe restarts it.
 const startWait = 20 * time.Second
 
@@ -38,7 +36,7 @@ func dialDriver(ctx context.Context, provider, wantDriver, sockets string) (_ ad
 			_ = conn.Close()
 		}
 	}()
-	d := adiv1.NewDriverClient(waitingConn{conn})
+	d := adiv1.NewDriverClient(conn)
 	asking, cancel := context.WithTimeout(ctx, startWait)
 	defer cancel()
 	version, err := d.Version(asking, &adiv1.VersionRequest{})
@@ -52,11 +50,4 @@ func dialDriver(ctx context.Context, provider, wantDriver, sockets string) (_ ad
 	}
 	slog.Info("driver found", "provider", provider, "driver", wantDriver, "version", version.GetDriverVersion())
 	return d, nil
-}
-
-// waitingConn has each call wait, within its time limit, for a driver that restarts.
-type waitingConn struct{ *grpc.ClientConn }
-
-func (c waitingConn) Invoke(ctx context.Context, method string, request, reply any, options ...grpc.CallOption) error {
-	return c.ClientConn.Invoke(ctx, method, request, reply, append(options, grpc.WaitForReady(true))...)
 }

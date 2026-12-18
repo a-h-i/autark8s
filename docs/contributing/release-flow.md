@@ -305,7 +305,7 @@ ADI's bridge and each of its drivers have versions of their own, apart from auta
 | `adi/bridge/vX.Y.Z`           | `ghcr.io/a-h-i/autark8s/adi-bridge:X.Y.Z`                                                                                                                                        |
 | `adi/drivers/<driver>/vX.Y.Z` | `ghcr.io/a-h-i/autark8s/adi-driver-<driver>:X.Y.Z`, and a GitHub release of the tag with `autark8s-dns-<driver>-X.Y.Z-<os>-<arch>.tar.gz` for linux and darwin, and `SHA256SUMS` |
 
-- **The tags are Go's module tags,** so a driver outside this repo can take the SDK at a version. An image is for linux/amd64 and linux/arm64.
+- **The tags are the Go module tags** of `adi/bridge` and `adi/drivers/<driver>`. An image is for linux/amd64 and linux/arm64.
 - **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main`, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
 - **It builds the image once, into a registry of the job's own,** scans it there for each platform with trivy, and stops on a finding with a fixed version; a driver's image must also answer `version` with the tag's version. Then it copies that same image to ghcr.io, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
 - **A driver's GitHub release is never marked Latest,** which stays on autark8s's highest release.
@@ -325,10 +325,10 @@ To release one:
    git push origin adi/drivers/rfc2136/v0.1.0
    ```
 
-3. **To try it first,** start the workflow on the tag with `publish` off: it builds and scans, and publishes nothing.
+**To build and scan a published tag again,** for a new advisory, start the workflow on it with `publish` off. It publishes nothing. A run with `publish` on stops on a version that is already published, so a re-run never moves an image's tag.
 
-   ```sh
-   gh workflow run adi-release.yaml --ref adi/drivers/rfc2136/v0.1.0 -f tag=adi/drivers/rfc2136/v0.1.0
-   ```
+```sh
+gh workflow run adi-release.yaml --ref adi/drivers/rfc2136/v0.1.0 -f tag=adi/drivers/rfc2136/v0.1.0
+```
 
 **The gate takes only commits of `main`,** so a patch goes to a part's newest line. ADI has no release branches yet for an older one.

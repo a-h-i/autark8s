@@ -5,8 +5,9 @@
 
 # Usage: scripts/adi-release-gate <tag>
 #
-# Succeeds, printing the part, when ADI's <tag> may be released: adi/bridge/vX.Y.Z prints bridge,
-# adi/drivers/<driver>/vX.Y.Z prints drivers/<driver>. The tag's commit holds the part's Go module and is on
+# Succeeds when ADI's <tag> may be released, printing what it releases as lines for $GITHUB_OUTPUT:
+#   part=bridge or part=drivers/<driver>, version=X.Y.Z, image=adi-bridge or image=adi-driver-<driver>
+# The tag's commit holds the part's Go module and is on
 # origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
 # commit succeeded: adi-live-bridge for the bridge, adi-live-<driver> for a driver.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed in or with GH_TOKEN set, and
@@ -27,7 +28,12 @@ tag=$1
 [[ $tag =~ ^adi/(bridge|drivers/([a-z0-9]+))/v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
   || fail "$tag is not adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z"
 part=${BASH_REMATCH[1]}
-workflow=adi-live-${BASH_REMATCH[2]:-bridge}
+driver=${BASH_REMATCH[2]}
+if [[ -n $driver ]]; then
+  workflow=adi-live-$driver image=adi-driver-$driver
+else
+  workflow=adi-live-bridge image=adi-bridge
+fi
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
 if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
@@ -46,4 +52,4 @@ IFS=$'\t' read -r id event status conclusion <<<"${runs%%$'\n'*}"
 [[ $status == completed && $conclusion == success ]] \
   || fail "the newest run of $workflow on $sha is run $id ($event): $status $conclusion"
 echo "adi-release-gate: $workflow passed on $sha in run $id ($event)" >&2
-echo "$part"
+printf 'part=%s\nversion=%s\nimage=%s\n' "$part" "${tag##*/v}" "$image"

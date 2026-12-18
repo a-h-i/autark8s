@@ -13,6 +13,9 @@ spec:
           tag: 0.1.0
         args:
           - webhook
+        # 30 seconds before a restart, past the 20 the bridge waits for its driver when it starts.
+        livenessProbe:
+          failureThreshold: 3
         resources:
           requests:
             cpu: 5m
