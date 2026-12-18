@@ -483,6 +483,19 @@ run "trust_roots_outside" {
   expect_failures = [output.trust_roots]
 }
 
+# A DER certificate, which is not UTF-8 text.
+run "trust_roots_der" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/valid"
+    project_file = "tests/fixtures/projects/roots_der.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.trust_roots]
+}
+
 # A file with no PEM block.
 run "trust_roots_no_block" {
   command = plan

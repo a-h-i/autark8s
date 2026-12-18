@@ -1163,11 +1163,19 @@ roots() {
 
 @test "trust-roots fails for a file with no PEM block" {
   roots trust/root.pem
+  printf 'subject=the fixture root\n' >"$fx/trust/root.pem"
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/root.pem: holds no PEM block"* ]]
+}
+
+@test "trust-roots fails for a DER certificate, as not a text file" {
+  roots trust/root.pem
   openssl x509 -in "$fx/trust/root.pem" -outform DER -out "$fx/trust/root.der"
   mv "$fx/trust/root.der" "$fx/trust/root.pem"
   run autark8s_check --root "$fx" --only trust-roots
   [ "$status" -eq 1 ]
-  [[ "$output" == *"trust/root.pem: holds no PEM block"* ]]
+  [[ "$output" == *"trust/root.pem is not a text file"* ]]
 }
 
 @test "trust-roots fails for a block whose body is not base64" {

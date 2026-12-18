@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Each file autark8s.yaml lists in trust.roots exists, resolves inside the
-# project, symlinks followed, and holds one or more PEM blocks, every one a
+# project, symlinks followed, is UTF-8 text, and holds one or more PEM blocks, every one a
 # CERTIFICATE whose body is base64. Text outside the blocks is allowed, but not a
 # BEGIN line that is not whole. It does not parse X.509. The topology module
 # holds the files to the same rules, except that it cannot resolve a symlink.
@@ -23,6 +23,12 @@ check_trust_roots() {
     path=$(realpath -- "$f")
     if [[ $path != "$root"/* ]]; then
       echo "$f: resolves to $path, outside the project"
+      bad=1
+      continue
+    fi
+    # Not UTF-8, as file() in the topology module refuses it; macOS awk cannot read it either.
+    if ! iconv -f UTF-8 -t UTF-8 <"$f" >/dev/null 2>&1; then
+      echo "$f is not a text file"
       bad=1
       continue
     fi

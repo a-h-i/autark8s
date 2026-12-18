@@ -37,3 +37,12 @@ indent_style = tab
 [tofu/modules/topology/tests/fixtures/projects/trust/first.pem]
 end_of_line = unset
 trim_trailing_whitespace = unset
+
+# A DER certificate, which is binary: the topology module refuses it as not a text file.
+[tofu/modules/topology/tests/fixtures/projects/trust/der.pem]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset
