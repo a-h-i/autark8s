@@ -119,6 +119,9 @@ new_clear() {
       [ "$(basename "$(dirname "$(readlink -f "/sys/class/block/${s##*/}")")")" = "$NK" ] ||
         { echo "STOP: ${m##*/} has a member that isn't on $NEW"; return 1; }
     done
+    s=$(mdadm --detail --export "/dev/${m##*/}" | sed -n 's/^MD_UUID=//p')
+    { [ -n "$s" ] && ! grep -qiF "$s" /etc/mdadm.conf 2>/dev/null; } ||
+      { echo "STOP: ${m##*/} is one of the host's arrays, in /etc/mdadm.conf, or its UUID can't be read"; return 1; }
     old="$old ${m##*/}"
   done
   for m in $old; do mdadm --stop "/dev/$m" || { echo "STOP: $m is in use"; return 1; }; done
@@ -168,11 +171,12 @@ new_clear
 ```
 
 - It ends with `cleared <new drive>`. On a blank drive that is all it prints.
-- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
+- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive and that `/etc/mdadm.conf` doesn't name, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
 - Skipped, an old array makes step 6 stop with "holds a member of an array", and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
 - A `STOP:` line means nothing was wiped:
   - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped.
   - **"has a member that isn't on":** an array holds a partition of `$NEW` and a partition of another drive. Nothing was stopped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `$NEW` names a drive the host uses: check it against step 4.
+  - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped. `$NEW` names a drive the host uses: check it against step 4.
   - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Then run `new_clear` again. This case is untested.
 - This step was run on loop devices with mdadm 4.6, not on a host.
 
