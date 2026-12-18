@@ -53,6 +53,7 @@ module "talos_config" {
   installer_image   = data.talos_image_factory_urls.this.urls.installer
   extra_patches_dir = "${local.talos_dir}/patches"
   oidc              = yamldecode(file("${var.project_dir}/talos/oidc.yaml"))
+  trust_roots       = module.topology.trust_roots
 }
 
 module "talos_cluster" {
