@@ -6,10 +6,12 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func script(t *testing.T, dir, name, body string) {
@@ -105,5 +107,27 @@ func TestForKeepsThePathWithoutAMiseTomlOrMise(t *testing.T) {
 				t.Errorf("PATH %q", got)
 			}
 		})
+	}
+}
+
+func TestCancellingStopsAToolWhoseOutputIsRead(t *testing.T) {
+	dir, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	script(t, dir, "thing", ": >"+started+"\nexec sleep 20")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := forProject(t, t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for _, err := os.Stat(started); err != nil && ctx.Err() == nil; _, err = os.Stat(started) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	begun := time.Now()
+	if _, err := env.Output(ctx, nil, "thing"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("the tool ran on for %s", took)
 	}
 }

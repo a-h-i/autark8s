@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -104,7 +105,7 @@ func (e Env) Path(name string) string {
 	return name
 }
 
-// Command is name with args, to run in the environment. Cancelling ctx leaves the tool to end by itself: Ctrl-C reaches it
+// Command is name with args, to run in the environment. Cancelling ctx leaves this command's tool to end by itself: Ctrl-C reaches it
 // from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
 func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, e.Path(name), args...)
@@ -124,9 +125,16 @@ func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd
 	return cmd
 }
 
-// Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr.
+// Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
 	cmd := e.Command(ctx, name, args...)
+	kill := cmd.Cancel
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
+		return kill()
+	}
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
