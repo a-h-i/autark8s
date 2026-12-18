@@ -91,7 +91,7 @@ autark8s_check() {
   [[ "$output" == *"leak"*"private-key"* ]]
 }
 
-@test "gitleaks accepts the small fixture's own test key, and fails on another key placed beside it" {
+@test "gitleaks accepts the small fixture's own test key, and fails on another SSH key or classic age key placed beside it" {
   cp "$repo/fixture-projects/small/.gitleaks.toml" "$repo/fixture-projects/small/age.key" "$fx/"
   run autark8s_check --root "$fx" --only gitleaks
   [ "$status" -eq 0 ]

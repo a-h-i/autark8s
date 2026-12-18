@@ -8,7 +8,7 @@
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
 #             works on a copy of fixture-projects/small, whose state is pointed at the namespace's bucket, then judges:
-#     trust       the project names the user's root in trust.roots; `autark8s check` and `cluster sync --files-only` accept it
+#     trust       the project names the user's root in trust.roots; `autark8s check` accepts it, and `cluster sync --files-only` writes it under kubernetes/ byte for byte
 #     state       OpenTofu keeps the cluster's state in the namespace's S3 store, and an object lands there
 #     repository  the copy is pushed to the namespace's Git service with `repo set` and `git`, and read back
 #     issuer      the namespace's OIDC discovery document answers over the system's trust, with no flag that turns checking off
@@ -54,7 +54,11 @@ cleanup() {
   trap - EXIT
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $keep == true ]]; then
-    e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
+    if [[ $made == true ]]; then
+      e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
+    else
+      e2e_say "kept: copy $E2E_PROJECT (no namespace was made)"
+    fi
   else
     if [[ $made == true ]]; then
       autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"

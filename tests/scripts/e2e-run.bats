@@ -156,6 +156,14 @@ made_namespace() {
   [ "$(grep -c '^namespace create' "$STUB_LOG")" -eq 2 ]
 }
 
+@test "--keep names no namespace when none was made" {
+  export STUB_OVERLAPS=1 STUB_OVERLAP_TEXT="autark8s-dev: the engine is out of namespaces"
+  run "$repo/tests/e2e/run" services --keep
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"kept: namespace"* ]]
+  [[ "$output" == *"no namespace was made"* ]]
+}
+
 @test "a namespace that was never made is not removed, and nothing says it was left" {
   export STUB_OVERLAPS=1 STUB_OVERLAP_TEXT="autark8s-dev: the engine is out of namespaces"
   run "$repo/tests/e2e/run" services

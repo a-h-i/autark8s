@@ -113,9 +113,9 @@ e2e_ca_pem() {
 }
 
 # Trusted roots: the project names a file that holds the user's root, and its checks and sync accept it.
-# --break trust names a root cut short, which the trust-roots check must refuse.
+# --break trust names a root cut short, which the trust-roots check must refuse. The ConfigMap sync writes for trust-manager holds the root.
 e2e_judge_trust() {
-  local ca roots file named=false
+  local ca roots file written named=false
   ca=$(e2e_ca_pem)
   [[ -n $ca ]] || e2e_fail trust "autark8s-dev ca show printed no root"
   mkdir -p "$E2E_PROJECT/trust"
@@ -136,7 +136,9 @@ e2e_judge_trust() {
     fi
   done <<<"$roots"
   [[ $named == true ]] || e2e_fail trust "trust.roots names no file that holds the user's root"
-  e2e_say "trust: the project names the user's root, and its checks and sync accept it"
+  written=$(yq -r '.data["roots.pem"]' "$E2E_PROJECT/kubernetes/small/controllers/generated/trust-roots.yaml" 2>/dev/null || true)
+  [[ $written == "$ca" ]] || e2e_fail trust "the roots cluster sync wrote under kubernetes/ are not the user's root"
+  e2e_say "trust: the project names the user's root, and sync wrote it under kubernetes/ byte for byte"
 }
 
 # The copy of the fixture, with its state kept in the namespace's bucket. The fixture's own test key decrypts its secrets.
