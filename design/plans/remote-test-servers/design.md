@@ -1,5 +1,7 @@
 # Real hardware for the tests: design as it stands
 
+Status: draft
+
 ## 1. What the lab is for
 
 The static checks, the VM tests in CI and the dev platform cover most of the platform. What none of them covers is the machine and the real network it sits on:

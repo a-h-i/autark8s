@@ -228,7 +228,7 @@ run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host
 # The `mise install` and entering hooks run it, and each task that reads what it installs depends on it.
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
-depends = ["ansible-deps", "diagrams-deps"]
+depends = ["ansible-deps", "diagrams-deps", "agent-plugins"]
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 # Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
@@ -248,6 +248,15 @@ run = [
 ]
 
 # `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
+# `mise run agent-plugins`: the Claude Code plugins .claude/settings.json enables, where `claude` is installed.
+[tasks.agent-plugins]
+description = "Install the Claude Code plugins the project enables, when claude is installed"
+run = """
+command -v claude >/dev/null || exit 0
+claude plugin marketplace add a-h-i/claude-plugins --scope project >/dev/null
+for plugin in flow groundwork ui; do claude plugin install "$plugin@ahi" --scope project >/dev/null; done
+"""
+
 [tasks.diagrams-deps]
 description = "Install the npm packages the diagram generator reads"
 dir = "scripts/diagrams"
