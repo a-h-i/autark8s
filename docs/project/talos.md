@@ -73,8 +73,8 @@ Naming, changing or removing a root changes the config of every node, so the nex
 talosctl -n <control-plane address> restart --namespace cri kube-system/kube-apiserver-<control-plane name>
 ```
 
-- **It worked when** `talosctl -n <control-plane address> containers -k` shows a new `kube-apiserver` container running, and `kubectl get --raw /readyz` answers `ok`. Then go on to the next control plane.
-- **If the issuer is still refused,** the API server's log, `talosctl -n <control-plane address> logs -k <the container's ID from containers -k>`, shows `x509: certificate signed by unknown authority`: check that the node holds the root with `talosctl -n <control-plane address> read /etc/ssl/certs/ca-certificates`.
+- **It worked when** `talosctl -n <control-plane address> containers -k` shows a new `kube-apiserver` container running, and its log, `talosctl -n <control-plane address> logs -k <its ID from containers -k>`, says `will use host's root CA set` with no `x509` error after it. Then go on to the next control plane.
+- **If the log still shows** `x509: certificate signed by unknown authority`, check that the node holds the root: `talosctl -n <control-plane address> read /etc/ssl/certs/ca-certificates`.
 
 These steps were run on a Talos node in Docker with one control plane, not yet on a VM or a control plane of three.
 
