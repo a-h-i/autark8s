@@ -11,19 +11,29 @@
     content: "{{ trust_roots_pem }}"
     dest: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
     mode: "0644"
-  register: trust_roots_present
   when: trust_roots_pem | length > 0
 
 - name: Remove the trusted roots file when the project names no root
   ansible.builtin.file:
     path: "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
     state: absent
-  register: trust_roots_absent
   when: trust_roots_pem | length == 0
 
-# Runs now, not as a handler: the later roles' package repositories may sit behind a root.
-- name: Rebuild the trust store from its anchors
+- name: Read when the anchors and the trust store last changed
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ trust_roots_anchors_dir }}"
+    - "{{ trust_roots_anchors_dir }}/autark8s-trust-roots.pem"
+    - "{{ trust_roots_bundle }}"
+  register: trust_roots_times
+
+# Decided by the files' times, not by what this run changed, so a run after one that failed still rebuilds.
+# The folder's time moves when a file in it is added, replaced or removed.
+- name: Rebuild the trust store from its anchors when it is older than them
   ansible.builtin.command: update-ca-trust extract
   changed_when: true
-  when: trust_roots_present is changed or trust_roots_absent is changed
-  notify: Restart alloy for the new trust store
+  vars:
+    anchors: "{{ trust_roots_times.results[:2] | selectattr('stat.exists') | map(attribute='stat.mtime') | max }}"
+    bundle: "{{ trust_roots_times.results[2].stat }}"
+  when: not bundle.exists or bundle.mtime < anchors

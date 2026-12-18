@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the alloy role, run by Ansible on this machine: its guard, which stops before any change, and its config.
+# Tests for the alloy role, run by Ansible on this machine: its guard, which stops before any change, its config, and
+# its restart for a trust store newer than Alloy.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -78,4 +79,48 @@ PLAY
     echo "a host with no control plane runs no API proxy to scrape"
     return 1
   fi
+}
+
+# restart_check <ActiveState> <ExecMainStartTimestamp>: runs the role's trust store tasks against a bundle written
+# now, with a systemctl on PATH that shows Alloy so and records each restart in $BATS_TEST_TMPDIR/restarts.
+restart_check() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/systemctl" <<STUB
+#!/bin/sh
+case "\$*" in
+  *restart*) echo "\$*" >>$BATS_TEST_TMPDIR/restarts ;;
+  show*) printf 'Id=alloy.service\nLoadState=loaded\nActiveState=%s\nSubState=running\nExecMainStartTimestamp=%s\n' '$1' '$2' ;;
+esac
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/systemctl"
+  touch "$BATS_TEST_TMPDIR/bundle.pem"
+  cat >"$BATS_TEST_TMPDIR/trust.yml" <<'PLAY'
+- name: Trust store
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: The role's trust store tasks
+      ansible.builtin.import_tasks: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/alloy/tasks/trust_store.yml"
+PLAY
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/trust.yml" -e "repo=$repo" \
+    -e "alloy_trust_bundle=$BATS_TEST_TMPDIR/bundle.pem"
+  [ "$status" -eq 0 ] || {
+    echo "$output"
+    return 1
+  }
+}
+
+@test "the alloy role restarts an Alloy that started before the trust store last changed" {
+  restart_check active "@$(($(date +%s) - 60))"
+  [ "$(cat "$BATS_TEST_TMPDIR/restarts")" = "restart alloy" ]
+}
+
+@test "the alloy role leaves an Alloy that started after the trust store last changed" {
+  restart_check active "@$(($(date +%s) + 60))"
+  [ ! -e "$BATS_TEST_TMPDIR/restarts" ]
+}
+
+@test "the alloy role starts no Alloy that is not running" {
+  restart_check inactive ""
+  [ ! -e "$BATS_TEST_TMPDIR/restarts" ]
 }

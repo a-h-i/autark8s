@@ -218,10 +218,12 @@ flowchart TB
   n1{{"Refuse a host without its trusted roots"}}:::refuse
   n2["Write the project's trusted roots among the trust store's anchors"]:::step
   n3["Remove the trusted roots file when the project names no root"]:::step
-  n4["Rebuild the trust store from its anchors"]:::step
+  n4["Read when the anchors and the trust store last changed"]:::step
+  n5["Rebuild the trust store from its anchors when it is older than them"]:::step
   n1 --> n2
   n2 --> n3
   n3 --> n4
+  n4 --> n5
 ```
 
 ## autark8s_repo
@@ -733,6 +735,11 @@ flowchart TB
   n11["Give Alloy the ingest password"]:::step
   n12["Write Alloy's config"]:::step
   n13["Run Alloy"]:::step
+  subgraph p14 ["Restart Alloy for a trust store newer than it"]
+    n15["Read when Alloy started"]:::step
+    n16["Read when the trust store last changed"]:::step
+    n17["Restart Alloy when it started before the trust store last changed"]:::step
+  end
   n1 --> n3
   n3 --> n4
   n4 --> n5
@@ -744,4 +751,7 @@ flowchart TB
   n10 --> n11
   n11 --> n12
   n12 --> n13
+  n13 --> n15
+  n15 --> n16
+  n16 --> n17
 ```
