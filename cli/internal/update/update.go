@@ -131,12 +131,8 @@ func Run(o Options) error {
 // preflight returns the release the project pins, or why it cannot be updated: a pin on a folder, pins on
 // different releases, or uncommitted changes to tracked files.
 func preflight(pins *pinSet, changes []string) (version, error) {
-	if folders := pins.folders(); len(folders) > 0 {
-		lines := make([]string, len(folders))
-		for i, p := range folders {
-			lines[i] = "  " + p.String()
-		}
-		return version{}, fmt.Errorf("the project pins a folder of the platform, not a release; it follows that checkout and cannot be updated:\n%s", strings.Join(lines, "\n"))
+	if err := pins.refuseFolders(); err != nil {
+		return version{}, err
 	}
 	pinned, err := pins.release()
 	if err != nil {
