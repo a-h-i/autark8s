@@ -49,6 +49,8 @@ type Change struct {
 	Action Action
 
 	content []byte
+	// edit changes the file in place, when the file is not rewritten whole.
+	edit func(file string) error
 }
 
 // Plan is what would bring a cluster's files in line with its topology.
@@ -58,8 +60,6 @@ type Plan struct {
 	RemovesTopoLVM bool
 
 	root string
-	// list is the cluster's own kustomization when it doesn't list the generated one, else "".
-	list string
 }
 
 // CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
@@ -119,7 +119,8 @@ func For(root, cluster string) (Plan, error) {
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
-	if err := p.compareList(own); err != nil {
+	listOwn, err := p.compareList(own)
+	if err != nil {
 		return p, err
 	}
 
@@ -173,32 +174,34 @@ func For(root, cluster string) (Plan, error) {
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
-	if p.list != "" {
-		p.Changes = append(p.Changes, Change{Path: p.list, Action: Update})
+	if listOwn != nil {
+		p.Changes = append(p.Changes, *listOwn)
 	}
 	return p, nil
 }
 
-// compareList notes whether own lists the generated kustomization, and refuses what both would list.
-func (p *Plan) compareList(own string) error {
+// compareList gives the change to own when it doesn't list the generated kustomization, and refuses what both would list.
+func (p *Plan) compareList(own string) (*Change, error) {
 	path := filepath.Join(p.root, own)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
+		return nil, fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
 	}
 	for _, e := range [][2]string{{"resources", "../../autark8s/controllers/topolvm"}, {"resources", "topolvm/" + classesFile}, {"patches", "topolvm/" + nodesFile}} {
 		listed, err := lists(path, e[0], e[1])
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if listed {
-			return fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
+			return nil, fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
 		}
 	}
 	listed, err := lists(path, "resources", Folder)
-	if err == nil && !listed {
-		p.list = own
+	if err != nil || listed {
+		return nil, err
 	}
-	return err
+	return &Change{Path: own, Action: Update, edit: addEntry(kustomization.Entry{
+		List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`.",
+	})}, nil
 }
 
 // lists says whether the kustomization at path has the entry under list; a missing file lists nothing.
@@ -243,8 +246,8 @@ func (p Plan) Write() error {
 		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {
-		case c.Path == p.list:
-			_, err = kustomization.Add(file, []kustomization.Entry{{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}})
+		case c.edit != nil:
+			err = c.edit(file)
 		case c.Action == Remove:
 			err = os.Remove(file)
 		default:
@@ -257,6 +260,14 @@ func (p Plan) Write() error {
 		}
 	}
 	return nil
+}
+
+// addEntry is an edit that adds e to a kustomization.
+func addEntry(e kustomization.Entry) func(string) error {
+	return func(file string) error {
+		_, err := kustomization.Add(file, []kustomization.Entry{e})
+		return err
+	}
 }
 
 // render writes the generated file's header and its documents.
