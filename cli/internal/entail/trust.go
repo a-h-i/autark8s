@@ -7,7 +7,6 @@ package entail
 import (
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
@@ -17,10 +16,10 @@ const (
 	rootsFile  = "trust-roots.yaml"
 	trustRoots = "../../../autark8s/controllers/trust-roots"
 
-	// TrustNamespace is trust-manager's namespace, where the bundle's sources are.
-	TrustNamespace = "trust-manager"
-	// RootsConfigMap is the ConfigMap of the project's roots, and RootsKey its key.
-	RootsConfigMap, RootsKey = "project-roots", "roots.pem"
+	// trustNamespace is trust-manager's namespace, where the bundle's sources are.
+	trustNamespace = "trust-manager"
+	// rootsName is the ConfigMap of the project's roots, and rootsKey its key.
+	rootsName, rootsKey = "project-roots", "roots.pem"
 )
 
 // callers is the Component of the patches that point callers at the bundle, as a layer of the cluster lists it.
@@ -33,20 +32,19 @@ var callers = kustomization.Entry{
 // rootsConfigMap holds the project's roots for the bundle; Flux substitutes nothing in it.
 func rootsConfigMap(roots []byte) any {
 	return configMap{"v1", "ConfigMap", metadata{
-		Name:        RootsConfigMap,
-		Namespace:   TrustNamespace,
+		Name:        rootsName,
+		Namespace:   trustNamespace,
 		Annotations: map[string]string{"kustomize.toolkit.fluxcd.io/substitute": "disabled"},
-	}, map[string]string{RootsKey: string(roots)}}
+	}, map[string]string{rootsKey: string(roots)}}
 }
 
-// compareCallers adds the change that lists the callers in the apps layer while there are roots, and takes them out
-// when there are none. A cluster without an apps layer is left alone.
+// compareCallers lists the callers in the apps layer at file, if it exists, while there are roots, and takes them out when not.
 func (p *Plan) compareCallers(apps string, roots bool) error {
 	file := filepath.Join(p.root, apps)
 	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	listed, err := lists(file, callers.List, path.Clean(callers.Value))
+	listed, err := kustomization.Has(file, []kustomization.Entry{callers})
 	switch {
 	case err != nil:
 		return err
@@ -58,4 +56,18 @@ func (p *Plan) compareCallers(apps string, roots bool) error {
 		}})
 	}
 	return nil
+}
+
+// trustRootsAction is Create when the generated kustomization at file gains the trusted roots' part, Remove when it loses it.
+func trustRootsAction(file string, roots bool) (Action, error) {
+	had, err := lists(file, "resources", trustRoots)
+	switch {
+	case err != nil:
+		return "", err
+	case roots && !had:
+		return Create, nil
+	case !roots && had:
+		return Remove, nil
+	}
+	return "", nil
 }

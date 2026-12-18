@@ -1,5 +1,4 @@
-# trust-manager: it writes the Bundle in bundle.yaml into every namespace. Its webhook's certificate
-# comes from cert-manager.
+# trust-manager, whose webhook's certificate comes from cert-manager.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

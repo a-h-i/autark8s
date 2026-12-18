@@ -1,6 +1,4 @@
-# trust-manager and the bundle of trusted roots it writes into every namespace. `autark8s cluster sync`
-# lists this part, and the project's roots beside it, while autark8s.yaml names a root. callers/ is the
-# Component a layer of the cluster lists to point its callers at the bundle.
+# trust-manager and its bundle in every namespace, listed by `autark8s cluster sync` while autark8s.yaml names a root.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

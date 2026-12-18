@@ -2,9 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools,
-// TopoLVM with its storage classes when a node has a data disk, and the trusted roots' part when the project names a root.
-// It renders the settings every cluster shares from the project file too.
+// Package entail renders the Kubernetes files a cluster's topology and the project file entail, and the shared settings.
 package entail
 
 import (
@@ -169,15 +167,8 @@ func For(root, cluster string) (Plan, error) {
 			return p, err
 		}
 	}
-	hadRoots, err := lists(filepath.Join(root, kustomizationFile), "resources", trustRoots)
-	if err != nil {
+	if p.TrustRoots, err = trustRootsAction(filepath.Join(root, kustomizationFile), roots != nil); err != nil {
 		return p, err
-	}
-	switch {
-	case roots != nil && !hadRoots:
-		p.TrustRoots = Create
-	case roots == nil && hadRoots:
-		p.TrustRoots = Remove
 	}
 	for _, f := range files {
 		var content []byte

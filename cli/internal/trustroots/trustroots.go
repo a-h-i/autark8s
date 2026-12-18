@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package trustroots reads the private CA roots that trust.roots of autark8s.yaml lists. It refuses a file by the
-// trust-roots check's rules, with its messages, and also parses each certificate as X.509.
+// Package trustroots reads the roots trust.roots lists, refusing a file by the trust-roots check's rules and as X.509.
 package trustroots
 
 import (
@@ -59,18 +58,19 @@ func listed(root string) ([]string, error) {
 	if err != nil || s.Trust.Roots == nil {
 		return nil, err
 	}
-	list, ok := s.Trust.Roots.([]any)
+	list, isList := s.Trust.Roots.([]any)
+	allPaths := isList
 	var paths []string
 	for _, v := range list {
 		p, isString := v.(string)
 		if !isString || p == "" {
-			ok = false
+			allPaths = false
 		}
 		if !slices.Contains(paths, p) {
 			paths = append(paths, p)
 		}
 	}
-	if !ok || len(paths) == 0 {
+	if !allPaths || len(paths) == 0 {
 		return nil, fmt.Errorf("%s: trust.roots must be a list of paths", project.File)
 	}
 	return paths, nil
@@ -146,10 +146,9 @@ func certificateBodies(text string) ([]string, []string) {
 			switch {
 			case end[1] != kind:
 				problems = append(problems, fmt.Sprintf("block %d begins as %s but ends otherwise", blocks, kind))
-			case kind != "CERTIFICATE":
-			case len(b)%4 != 0 || !base64Body.MatchString(b):
+			case kind == "CERTIFICATE" && (len(b)%4 != 0 || !base64Body.MatchString(b)):
 				problems = append(problems, fmt.Sprintf("block %d is not base64", blocks))
-			default:
+			case kind == "CERTIFICATE":
 				bodies = append(bodies, b)
 			}
 		case open:
