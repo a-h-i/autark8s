@@ -1,5 +1,5 @@
 name: macos
-# The static checks and the script tests on macOS, with its own tools and Homebrew's bash.
+# The checks of the platform and the fixture and the script tests on macOS, with its own tools and Homebrew's bash.
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
 # Started by hand with `tests`, it runs that file of tests/scripts/ alone:
 #   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
@@ -59,9 +59,12 @@ jobs:
       # The tests of decrypted files keep them where an adopter's Mac does.
       - name: The RAM disk
         run: autark8s-tools/bin/autark8s-ramdisk
-      - name: Static checks and script tests
+      # The lints read files and run nothing: Linux's result holds here.
+      - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run --continue-on-error check ::: test"
+        run: |
+          mise run setup
+          mise run --continue-on-error check-platform ::: check-fixture ::: test
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
