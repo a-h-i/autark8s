@@ -191,6 +191,51 @@ func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
 	}
 }
 
+// The stubs print lines of what QEMU 11.1, and a qemu-kvm 10.1 built without NVMe, print of their devices.
+func TestDriveTypesAreThoseTheFirstQEMUInstalledMakes(t *testing.T) {
+	dir := t.TempDir()
+	full, trimmed, none, missing := filepath.Join(dir, "full"), filepath.Join(dir, "trimmed"), filepath.Join(dir, "none"), filepath.Join(dir, "missing")
+	sata := `name "ich9-ahci", bus PCI, alias "ahci"` + "\n" + `name "ide-hd", bus IDE, desc "virtual IDE disk"`
+	for path, devices := range map[string]string{
+		full:    `name "nvme", bus PCI, desc "Non-Volatile Memory Express"` + "\n" + `name "nvme-ns", bus nvme-bus, desc "Virtual NVMe namespace"` + "\n" + sata,
+		trimmed: `name "nvme-ns", bus nvme-bus` + "\n" + sata,
+		none:    `name "virtio-blk-pci", bus PCI, alias "virtio-blk"`,
+	} {
+		script := "#!/bin/sh\n[ \"$*\" = '-device help' ] || exit 1\ncat <<'END'\n" + devices + "\nEND\n"
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed := qemuPrograms
+	t.Cleanup(func() { qemuPrograms = installed })
+	for _, c := range []struct {
+		programs []string
+		types    []protocol.DriveType
+	}{
+		{[]string{full, trimmed}, []protocol.DriveType{protocol.DriveNVMe, protocol.DriveSSD, protocol.DriveHDD}},
+		{[]string{missing, trimmed}, []protocol.DriveType{protocol.DriveSSD, protocol.DriveHDD}},
+		{[]string{none}, nil},
+	} {
+		qemuPrograms = c.programs
+		if types, err := (Systemd{}).DriveTypes(context.Background()); err != nil || !slices.Equal(types, c.types) {
+			t.Fatalf("%v: %v, %v", c.programs, types, err)
+		}
+	}
+	qemuPrograms = []string{missing}
+	var refused *protocol.Error
+	if _, err := (Systemd{}).DriveTypes(context.Background()); !errors.As(err, &refused) || refused.Code != protocol.CodeUnsupported {
+		t.Fatalf("with no QEMU: %v", err)
+	}
+	broken := filepath.Join(dir, "broken")
+	if err := os.WriteFile(broken, []byte("#!/bin/sh\necho 'qemu-kvm: cannot open the module directory' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	qemuPrograms = []string{broken}
+	if _, err := (Systemd{}).DriveTypes(context.Background()); !errors.As(err, &refused) || !strings.Contains(refused.Message, "cannot open the module directory") {
+		t.Fatalf("with a QEMU that fails: %v", err)
+	}
+}
+
 func TestKillCutsAUnitAtOnceThoughItIgnoresSIGTERMAndSIGABRT(t *testing.T) {
 	if exec.Command("systemctl", "--user", "show-environment").Run() != nil {
 		t.Skip("no systemd user session")
