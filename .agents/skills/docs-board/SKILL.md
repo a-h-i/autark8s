@@ -19,7 +19,7 @@ It is biased to action: what the code backs it fixes in one pull request; the re
 - **Follow the repo's writing rules:** [AGENTS.md](../../../AGENTS.md) (Writing, Code blocks), [the documentation guide](../../../docs/contributing/documentation-guide.md), [the runbook guide](../../../docs/contributing/runbook-writing-guide.md) for runbooks, procedures and troubleshooting, and [the layout](../../../docs/contributing/layout.md) for where a page goes.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** one pull request, at most five new issues. With three open pull requests labelled `agent/docs-board`, open none: file the fixes as issues.
+- **Limits per run:** one pull request, with every page the run fixes, and at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 1. Settle the range
 
@@ -32,7 +32,7 @@ gh issue list --label agent/docs-board --search '"Docs board: run log" in:title'
 git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
 ```
 
-Leave out commits from this board's own pull requests. Nothing left: comment on the log (step 8) and stop.
+Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
 
 ## 2. Seat the board
 
@@ -91,7 +91,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 
 ## 7. File the rest as issues
 
-One issue per problem, at most five, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
+One issue per problem, up to the limit, in the problem shape [CONTRIBUTING.md](../../../CONTRIBUTING.md#issues) gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
 
 ## 8. Log the run
 
@@ -104,6 +104,7 @@ Board: <experts seated>
 Pull request: #<n> (<k> pages) | none
 Issues: #<n>, #<n> | none
 Dropped as already open: #<n> | none
+Carried over: <expert · file:line · kind · one line>, ... | none
 ```
 
 ## Sweep mode
