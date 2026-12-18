@@ -142,6 +142,7 @@ new_ok && echo ok
 - A `STOP:` line says which part failed. Never go on with `$NEW` set to the good drive: the next step overwrites `$NEW`.
 - If `$NEW` holds partitions from before, such as a drive Hetzner has used, and the only `STOP:` is "holds partitions", `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` refuses when `$NEW` is missing, is the good drive, or holds a member of a running array, and then `wipefs` doesn't run. It also refuses a partition: `/sys/block/` lists only whole drives, and the good drive's BIOS boot partition is a member of no array.
 - If a used drive's old superblocks were assembled by the kernel into an array of their own, `new_safe` stops with "holds a member of an array". `cat /proc/mdstat` shows it: an array with no member on the good drive (`$GK`), only on the new one. `new_clear` stops that array and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive: step 5 says what each of its lines means.
+- If `wipefs -a "$NEW"` prints `Device or resource busy`, something on an old partition is in use, such as a volume group. Run `new_clear`: it says what holds the drive, as step 5 lists, and once it prints `cleared`, wipe as above.
 - Run again after step 5, the check stops with "holds partitions": those are the partitions step 5 copied. It isn't a reason to wipe.
 
 ## 5. Copy the partition table from the good drive
@@ -154,7 +155,7 @@ new_ok && sgdisk --replicate="$NEW" "$GOOD" && sgdisk --randomize-guids "$NEW"
 
 - **`--replicate=` names the target:** the drive that is overwritten, `$NEW`. **The last argument is the source:** the drive that is read, `$GOOD`. Swapped, the command destroys the good drive's partition table, and the host's only copy of its data with it.
 - `--randomize-guids` gives the new drive its own disk and partition GUIDs: two drives with the same GUIDs confuse the kernel and GRUB.
-- Both print `The operation has completed successfully.`
+- Both print `The operation has completed successfully.` Each may print before it `Warning: The kernel is still using the old partition table.`, three lines: the check below shows the kernel has the new one.
 - If `$NEW` is bigger than `$GOOD`, also run `sgdisk --move-second-header "$NEW"`, so the backup table sits at its end.
 
 Check that the new drive has the same partitions at the same sizes and a different disk GUID:
@@ -179,10 +180,9 @@ new_clear
   - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped or wiped.
   - **"has a member that isn't on":** an array holds a partition of `$NEW` and something else: a partition of another drive, a whole drive, or a partition of a drive whose name starts with the new drive's, such as `sdaa1` for `sda`. Nothing was stopped or wiped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `cat /proc/mdstat` shows the array's members: if it is one of the host's, `$NEW` names a drive the host uses, so check it against step 4.
   - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped or wiped. `$NEW` names a drive the host uses: check it against step 4.
-  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. The old arrays listed before it are already stopped, and nothing was wiped. Then run `new_clear` again. This case is untested.
+  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. `mdadm` prints `Cannot get exclusive access to /dev/<array>` before it. The old arrays listed before it are already stopped, and nothing was wiped. Then run `new_clear` again.
   - **"holds a member of an array":** an old array came up after the others were stopped. Nothing was wiped. Run `new_clear` again.
-  - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly; `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops one. The partitions before it are wiped. Then run `new_clear` again. This case is untested.
-- This step was run on loop devices with mdadm 4.6, not on a host.
+  - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly; `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops one. The partitions before it are wiped. Then run `new_clear` again.
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
@@ -194,7 +194,6 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
 
 - It prints `emptied /dev/<name>`, where `<name>` is partition 1 of the new drive, such as `sdb1` or `nvme1n1p1`. `new_safe` sets the drive it looks on, so it is never a partition of the good drive (`$GK`).
 - It prints nothing when the new drive has no BIOS boot partition. On a UEFI host that is expected; on a BIOS host, look at the partition list above again.
-- This step is untested.
 
 ## 6. Add each member back
 
