@@ -21,7 +21,7 @@
 #   - the dry run of `autark8s host configure` must accept the host, then
 #     configure runs, udev's database must say what the disks hold
 #     (tests/host-vm/check-probed), the host reboots, and its boot must end well;
-#   - on a mirror with BIOS, autark8s-prove-mirror must pass.
+#   - on a mirror with BIOS, autark8s host prove mirror must pass.
 # uefi-mirror installs twice: first from Debian (tests/host-vm/standin-debian),
 # then, over that host as configure left it, from AlmaLinux's
 # installer, which is what every other install starts from.
@@ -93,7 +93,7 @@ play() {
   fi
 }
 
-# prove_mirror: autark8s-prove-mirror from the working tree, with an ssh that reaches the VM.
+# prove_mirror: autark8s host prove mirror from the working tree, with an ssh that reaches the VM.
 prove_mirror() {
   local options
   mapfile -t options < <(vm_ssh_options)
@@ -105,10 +105,10 @@ prove_mirror() {
     echo ' "$@"'
   } >"$HOST_VM_STATE/bin/ssh"
   chmod +x "$HOST_VM_STATE/bin/ssh"
-  vm_say "proving the mirror with autark8s-prove-mirror"
+  vm_say "proving the mirror with autark8s host prove mirror"
   vm_ssh 'for m in /dev/md[0-9]*; do mdadm --wait "$m" || true; done'
   PATH=$HOST_VM_STATE/bin:$PATH tree_exec "$HOST_VM_STATE/tree-head" prove-mirror "$HOST_VM_NAME" >&2 \
-    || vm_die "autark8s-prove-mirror did not pass"
+    || vm_die "autark8s host prove mirror did not pass"
 }
 
 # after_install <name>: what the install left, host configure on it, and the host's next boot.

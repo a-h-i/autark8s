@@ -61,5 +61,5 @@ ansible/collections/ansible_collections/
 .DS_Store
 Thumbs.db
 
-# Downloads autark8s-check caches: kubeconform's schemas, OpenTofu's providers
+# Downloads autark8s check caches: kubeconform's schemas, OpenTofu's providers
 .cache/

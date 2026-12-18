@@ -78,7 +78,7 @@ Thumbs.db
 # mise unpacks what its task cache restores here, and removes it.
 .mise-task-cache-*/
 
-# Downloads autark8s-check caches: kubeconform's schemas, OpenTofu's providers
+# Downloads autark8s check caches: kubeconform's schemas, OpenTofu's providers
 .cache/
 
 # npm packages: `mise run setup` installs them.

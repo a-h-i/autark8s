@@ -6,7 +6,6 @@ overview:
   repository:
     title: One Git repository
     text: hosts, clusters, configuration and encrypted secrets, as files
-  host_caption: libvirt, KVM
   # What each cluster runs, by cluster name. A cluster without one fails.
   captions:
     observability: Grafana, Loki, Mimir, Tempo

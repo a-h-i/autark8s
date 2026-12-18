@@ -144,7 +144,7 @@ func (c dnsConfig) namedConf() string {
 	fmt.Fprintf(&b, "zone %q { type primary; file %q; };\n", protocol.TopDomain, dnsConfDir+"/"+protocol.TopDomain+".db")
 	for _, zone := range append([]string{c.Suffix}, c.Zones...) {
 		records, _ := zoneFiles(zone)
-		fmt.Fprintf(&b, "zone %q { type primary; file %q; update-policy { grant %q zonesub ANY; }; };\n",
+		fmt.Fprintf(&b, "zone %q { type primary; file %q; update-policy { grant %[3]q zonesub ANY; }; allow-transfer { key %[3]q; }; };\n",
 			zone, dnsZonesDir+"/"+records, c.KeyName)
 	}
 	return b.String()

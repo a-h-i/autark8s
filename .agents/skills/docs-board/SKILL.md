@@ -1,6 +1,6 @@
 ---
 name: docs-board
-description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear, or sweep the docs one page at a time for bloat. Reviews the commits merged since its last run (or a given PR, commit range or path, or in a sweep the next page) through named experts, fixes what the code backs in one pull request, and files the rest as issues.
+description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear, or sweep the docs one page at a time for bloat. Reviews the commits merged since its last run (or a given PR, commit range or path, or in a sweep the next page) through named experts, follows up its own pull requests and the open docs issues the code settles, runs the steps a runbook gives, fixes what the code backs, merges contributor and design pages once reviewed, and files the rest as issues.
 ---
 
 # The docs board
@@ -10,7 +10,7 @@ A board of named experts reviews autark8s's documentation against what was merge
 1. **Truth:** which pages did the merged code make wrong, or leave missing?
 2. **Quality:** on the pages it reads, is the writing clear, rigorous, well ordered and trustworthy?
 
-It is biased to action: what the code backs it fixes in one pull request; the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
+It is biased to action: what the code backs it fixes, it finishes its own open work before starting new, and the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
 
 ## Rules
 
@@ -19,7 +19,35 @@ It is biased to action: what the code backs it fixes in one pull request; the re
 - **Follow the repo's writing rules:** `AGENTS.md` (Writing, Code blocks), the documentation guide (`docs/contributing/documentation-guide.md`), the runbook guide (`docs/contributing/runbook-writing-guide.md`) for runbooks, procedures and troubleshooting, and the layout (`docs/contributing/layout.md`) for where a page goes.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** one pull request, with every page the run fixes, and at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+- **Two kinds of page:**
+  - **Internal:** `docs/contributing/`, `design/` and `CONTRIBUTING.md`, read by maintainers and agents.
+  - **Adopter:** every other page, `AGENTS.md` included, since it binds every agent.
+- **What you may merge:** your own pull request whose pages are all internal, as step 0 says. An adopter page waits for the maintainer.
+- **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+
+## 0. Finish open work first
+
+Every run, range or sweep, starts here.
+
+**Your open pull requests** (label `agent/docs-board`):
+
+```sh
+gh pr list --label agent/docs-board --state open --json number,title,mergeable,mergeStateStatus,reviewDecision,labels,files
+```
+
+- **A conflict:** merge `origin/main` into the branch, fix the pages, run the checks, push.
+- **Review comments:** triage them with `flow:triage-review` ("On your own pull request"). Decide within these rules: fix what the code backs, reply on each thread with the commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
+- **Merge** a pull request when all hold:
+  - every page it changes is internal;
+  - its checks pass, and it carries no `DO NOT MERGE`;
+  - no review thread is open, and no maintainer review asks for changes;
+  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, as `flow:review-pr` ("As a reviewer worker") says. When it finds something, fix it and have a fresh reviewer look again. Once a review comes back clean, merge. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+
+  ```sh
+  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
+  ```
+
+**Open docs issues the code settles:** `gh issue list --state open --label area/docs --json number,title,body,labels,assignees`. Take your own (`agent/docs-board`) first, then the others, up to the limit. Skip one with an assignee, an open pull request that names it, or an open question only the maintainer can answer. Fix each in this run's pull request for its kind of page, with `Closes #<n>`, citing the code as the rules say.
 
 ## 1. Settle the range
 
@@ -74,14 +102,16 @@ Act as the orchestrator, not another reviewer:
 - Rank by what a wrong page costs an adopter: a runbook step that fails beats a clumsy sentence.
 - Split into **fix now** (backed, within the rules) and **issue**.
 
-## 6. Fix in one pull request
+## 6. Fix, one pull request for each kind of page
 
 ```sh
-git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyyymmdd-hhmm> origin/main
+git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm>-<internal|adopter> -b docs-board/<yyyymmdd-hhmm>-<internal|adopter> origin/main
 ```
 
+- Internal and adopter pages never share a pull request, so the internal one can merge.
+
 - One commit per page, `docs(<scope>): <what the page now says>`, the expert and the backing `file:line` in the body.
-- Run the checks that cover documents before pushing: `autark8s-check --root . --checks scripts/check.d --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
+- Run the checks that cover documents before pushing: `mise run check-platform -- --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
 - The pull request follows `CONTRIBUTING.md` ("Commits and pull requests"):
   - Title `docs: <the main thing the pages now say>`.
   - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`; `Follows up #<n>` for the pull requests whose changes the pages now describe.
@@ -102,7 +132,9 @@ Comment on the log issue (create it, labelled `agent/docs-board`, when there is 
 Reviewed through: <head sha>
 Range: <base>..<head>, <n> commits
 Board: <experts seated>
-Pull request: #<n> (<k> pages) | none
+Pull requests: #<n> internal (<k> pages), #<n> adopter (<k> pages) | none
+Followed up: merged #<n>, triaged #<n>, rebased #<n> | none
+Issues fixed: #<n>, ... | none
 Issues: #<n>, #<n> | none
 Dropped as already open: #<n> | none
 Carried over: <expert · file:line · kind · one line>, ... | none
@@ -114,17 +146,21 @@ A sweep reviews up to ten pages no merge touched, the ones no sweep has read for
 
 - **Pick the pages** from `docs/`, `design/`, `web-docs/` and `README.md`. Leave out `docs/releases/`, `design/research/`, `design/plans/`, the generated pages (`docs/cli/`, `docs/reference/playbooks/`), and pages an open pull request touches. The open issue labelled `agent/docs-board` titled `Docs board: sweep log` has one `Swept: <path> at <sha>` comment per run. Take the largest pages it never names; once it names every page, the ones swept longest ago.
 - **Seat** the fixed seats and every expert whose paths match the pages.
+- **Run its steps,** on a runbook, a procedure, a troubleshooting page or a CLI page: build the CLI from the checkout (`cd cli && go build -o "$tmp/autark8s" ./autark8s`), make a throwaway project with `"$tmp/autark8s" init "$tmp/project"`, and run each step that acts on the project's files or on the dev platform installed from its package, in a namespace of your own that you remove after (`docs/contributing/live-proofs.md`). Never run a step that needs root, a real host or a real cluster: note it as not run. A step that fails, or gives other output than the page shows, is a finding: a `wrong` fix when the code backs the page's fix, else an issue (`bug`, with the `area/` of the code when the code is at fault).
 - **Review** each page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
 - **Fix** as steps 5 to 7 say, with one `Swept: <path> at <head sha>, <lines before> to <lines after> lines` line per page in place of the `Reviewed:` line. A page already lean is a fine outcome.
 - **Log** on the sweep log (create it, labelled `agent/docs-board`, when there is none):
 
 ```text
 Swept: <path> at <head sha>, one line per page
+Ran: <path>: <n> steps passed, <n> failed (<step>), <n> not run (<why>) | none
 Board: <experts seated>
-Pull request: #<n> | none
+Pull requests: #<n> internal, #<n> adopter | none
+Followed up: merged #<n>, triaged #<n>, rebased #<n> | none
+Issues fixed: #<n>, ... | none
 Issues: #<n>, #<n> | none
 ```
 
 ## 9. Report
 
-The first line says the state: the pull request and issues opened, or nothing found. Then the range and who sat. End with at most one question.
+The first line says the state: what merged, the pull requests and issues opened, the issues fixed, or nothing found. Then the range and who sat. End with at most one question.

@@ -30,17 +30,10 @@ done
 
 # The page's groups, in order: a "## " line names a group, the lines after it are its tools.
 groups='## This machine
-autark8s-doctor
 autark8s-ramdisk
 ## Hosts
 autark8s-robot
-autark8s-host-capacity
-autark8s-prove-mirror
-autark8s-hetzner-auction-watch
-## Creating a cluster
-autark8s-prove-public-reply
-## Checks
-autark8s-check'
+autark8s-hetzner-auction-watch'
 
 listed=$(grep -v '^## ' <<<"$groups" | sort)
 present=$(for f in "$bin"/autark8s-*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done | sort)

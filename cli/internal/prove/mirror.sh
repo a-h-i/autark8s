@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-prove-mirror <host> [--degraded <drive id>]
+# mirror.sh <host> [<degraded drive id>]: run by `autark8s host prove mirror`, in the project's root.
 #
 # Proves that a mirrored host (`storage.system.on` names an array) keeps its
 # system on the mirror. Reads the host over one SSH connection and prints
@@ -32,55 +32,34 @@
 # BIOS boot loader is checked: a UEFI host is refused. The host is read, never
 # changed, and no secret is needed.
 set -euo pipefail
-_self=${BASH_SOURCE[0]}
-while [[ -L $_self ]]; do
-  _link=$(readlink -- "$_self")
-  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
-done
-# shellcheck source=../lib/lib.sh
-source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
-unset _self _link
 
-usage="usage: autark8s-prove-mirror <host> [--degraded <drive id>]"
-host=
-degraded=
-while (($#)); do
-  case $1 in
-    --degraded)
-      [[ $# -ge 2 ]] || die "$usage"
-      degraded=$2
-      shift 2
-      ;;
-    -*) die "$usage" ;;
-    *)
-      [[ -z $host ]] || die "$usage"
-      host=$1
-      shift
-      ;;
-  esac
-done
-[[ -n $host ]] || die "$usage"
+# die <message>: the arguments or the host file are wrong.
+die() {
+  echo "$*" >&2
+  exit 1
+}
 
-root=$(project_root) || exit 1
-file=$root/topology/hosts/$host.yaml
+fail() {
+  echo "FAIL: $*"
+  exit 1
+}
+
+host=$1
+degraded=${2:-}
+file=topology/hosts/$host.yaml
 [[ $host =~ ^[a-z0-9-]+$ && -f $file ]] || die "no host file for $host: topology/hosts/$host.yaml"
 on=$(yq '.storage.system.on // ""' "$file")
 mapfile -t drives < <(ON=$on yq '.storage.arrays[strenv(ON)].drives[]' "$file" 2>/dev/null || true)
-((${#drives[@]} > 0)) || die "$host's system is not on an array: autark8s-prove-mirror is for a mirrored host"
+((${#drives[@]} > 0)) || die "$host's system is not on an array: autark8s host prove mirror is for a mirrored host"
 if [[ -n $degraded ]]; then
   [[ " ${drives[*]} " == *" $degraded "* ]] \
     || die "$degraded is not a drive of $host's system array $on: ${drives[*]}"
 fi
 mapfile -t vgs < <(ON=$on yq '(.storage.volume_groups // {}) | to_entries | .[] | select(.value.on == strenv(ON)) | .key' "$file")
 for word in "${drives[@]}" "${vgs[@]}"; do
-  [[ $word =~ ^[A-Za-z0-9._:-]+$ ]] || die "$host's host file has a name this script will not send to a host: $word"
+  [[ $word =~ ^[A-Za-z0-9._:-]+$ ]] || die "$host's host file has a name autark8s will not send to a host: $word"
 done
 address=$(yq -e '.address' "$file")
-
-fail() {
-  echo "FAIL: $*"
-  exit 1
-}
 
 # What is read on the host: sysfs for the arrays and what sits on what, findmnt
 # and pvs for the mounts and the volume groups, dd for the boot loader. Every
@@ -134,7 +113,8 @@ remote="ids='${drives[*]}'"$'\n'"$remote_body"
 
 err=$(mktemp)
 trap 'rm -f -- "$err"' EXIT
-answer=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" 2>"$err") \
+# shellcheck disable=SC2086 # the options are words
+answer=$(ssh $SSH_OPTIONS -o BatchMode=yes -o ConnectTimeout=10 "root@$address" "$remote" 2>"$err") \
   || fail "cannot read $host over SSH: $(head -n 1 "$err")"
 grep -qx end <<<"$answer" || fail "the answer of $host was cut short"
 
@@ -205,7 +185,7 @@ for id in "${want[@]}"; do
   [[ -n ${drive_kernel[$id]:-} && ${drive_kernel[$id]} != absent ]] || fail "the drive $id is not on the host"
 done
 [[ $firmware == bios ]] \
-  || fail "$host boots in ${firmware^^} mode, and autark8s-prove-mirror proves only a BIOS boot loader"
+  || fail "$host boots in ${firmware^^} mode, and autark8s host prove mirror proves only a BIOS boot loader"
 
 # The arrays on the system drives: those with a member on one of them. Sorted, so
 # the first fault named is the same on every run.

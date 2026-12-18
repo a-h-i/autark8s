@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
+# shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-prove-public-reply <cluster> <hostname>
+# public-reply.sh <hostname>: run by `autark8s cluster prove public-reply`, with KUBECONFIG and TALOSCONFIG set.
 #
 # Proves that a public address answers on the node NIC. Finds the Cilium L2
 # lease holder of the address `<hostname>` resolves to and the nodes that run the
@@ -14,19 +14,7 @@
 # came from, and no `enp2s0` saw the address. Otherwise it prints one line naming
 # what failed and exits 1. Changes nothing on the cluster.
 set -euo pipefail
-_self=${BASH_SOURCE[0]}
-while [[ -L $_self ]]; do
-  _link=$(readlink -- "$_self")
-  [[ $_link == /* ]] && _self=$_link || _self=$(dirname -- "$_self")/$_link
-done
-# shellcheck source=../lib/lib.sh
-source "$(cd -P -- "$(dirname -- "$_self")/../lib" && pwd -P)/lib.sh"
-unset _self _link
-
-[[ $# -eq 2 ]] || die "usage: autark8s-prove-public-reply <cluster> <hostname>"
-cluster=$1
-hostname=$2
-root=$(project_root) || exit 1
+hostname=$1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -34,10 +22,6 @@ fail() {
   echo "FAIL: $*"
   exit 1
 }
-
-kubeconfig=$(autark8s --project "$root" cluster kubeconfig "$cluster")
-eval "$kubeconfig"
-talosconfig=$(autark8s --project "$root" cluster talosconfig "$cluster" --hours 1)
 
 url=https://$hostname/
 ip=$(curl -sS -o /dev/null -m 10 -w '%{remote_ip}' "$url") || fail "curl $url did not connect"
@@ -61,7 +45,7 @@ for node in "${nodes[@]}"; do
   node_ip=$(kubectl get node "$node" -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
   [[ -n $node_ip ]] || fail "no address for node $node"
   for nic in "${nics[@]}"; do
-    talosctl --talosconfig "$talosconfig" -n "$node_ip" pcap --interface "$nic" --duration 10s -o - \
+    talosctl --talosconfig "$TALOSCONFIG" -n "$node_ip" pcap --interface "$nic" --duration 10s -o - \
       >"$work/$node-$nic.pcap" 2>"$work/$node-$nic.err" &
     pids+=($!)
     names+=("$node $nic")

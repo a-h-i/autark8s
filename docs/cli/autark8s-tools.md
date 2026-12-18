@@ -4,23 +4,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 
 ## This machine
 
-### autark8s-doctor
-
-```sh
-autark8s-doctor [repo]
-autark8s-doctor admin
-```
-
-Checks that this machine is ready for a role:
-
-- `repo` (the default): edit the project and run `autark8s-check`
-- `admin`: also decrypt secrets, run OpenTofu and the credential scripts
-
-Each role includes the ones before it. Prints a header per group and one
-indented OK/FAIL line per check. Exits 1 if a check failed, 2 on bad usage.
-Read-only, apart from `mise install --locked`, which installs nothing that is
-already present.
-
 ### autark8s-ramdisk
 
 ```sh
@@ -105,87 +88,8 @@ vSwitch by its Robot name.
 
 The credentials are decrypted into memory only, and reach `curl` on stdin.
 
-### autark8s-host-capacity
-
-```sh
-autark8s-host-capacity
-```
-
-Prints one block per host in `topology/hosts/`: its memory, its CPU threads and
-each storage pool, against what the VMs in `topology/clusters/` are allocated,
-each with a bar of the share allocated. Sizes are in GiB from 1 GiB up, else
-in MiB. Shared vCPUs show as vCPUs per thread, and may pass 100%. A pool whose
-capacity the host file's `storage` block doesn't give shows as unknown. A line
-over 100% is overcommitted, and shows in orange on a terminal unless `NO_COLOR`
-is set. Memory or a pool over 100% fails the `host-capacity` check.
-
-### autark8s-prove-mirror
-
-```sh
-autark8s-prove-mirror <host> [--degraded <drive id>]
-```
-
-Proves that a mirrored host (`storage.system.on` names an array) keeps its
-system on the mirror. Reads the host over one SSH connection and prints
-PASS when:
-
-- every array on the system drives is RAID1, running, with a member up on
-  every system drive and no rebuild under way;
-- the root, `/boot`, `/boot/efi` and each volume group on the system array sit
-  on those arrays;
-- the boot loader is on every system drive: GRUB's boot code in the first
-  440 bytes, pointing at the start of the drive's BIOS boot partition, which
-  holds a core image (each drive on its own), and the core image is the same
-  on every drive. A used drive's old core image differs from this system's,
-  so a skipped `grub2-install` on such a drive is caught;
-- `/etc/mdadm.conf` names every array and `mdmonitor` is active.
-
-Otherwise it prints one line, `FAIL:` and what is wrong, and exits 1.
-
-`--degraded <drive id>` proves the host after that drive of the system array
-was failed, removed or replaced by a blank one: every array lacks exactly its
-member on that drive, runs, and the boot loader is checked on the other
-drives only. The drive may be gone from the host, or on it and blank.
-
-Nothing is found by an array's name or a kernel name (`md2`, `sda`): the drives
-are the host file's ids, and the rest is followed from the mounts. Only a
-BIOS boot loader is checked: a UEFI host is refused. The host is read, never
-changed, and no secret is needed.
-
 ### autark8s-hetzner-auction-watch
 
 Watch the Hetzner Server Auction for servers that are good value by your own measure.
 
 Its guide: [autark8s-hetzner-auction-watch](autark8s-hetzner-auction-watch.md).
-
-## Creating a cluster
-
-### autark8s-prove-public-reply
-
-```sh
-autark8s-prove-public-reply <cluster> <hostname>
-```
-
-Proves that a public address answers on the node NIC. Finds the Cilium L2
-lease holder of the address `<hostname>` resolves to and the nodes that run the
-Service's ready endpoints, which reply directly under Cilium's DSR. Captures
-10 s on each one's `enp1s0` (node NIC) and `enp2s0` (way-out NIC) with
-`talosctl pcap` while curling the hostname, and prints PASS when the SYN
-reaches the lease holder, every reply on an `enp1s0` goes to the MAC the SYN
-came from, and no `enp2s0` saw the address. Otherwise it prints one line naming
-what failed and exits 1. Changes nothing on the cluster.
-
-## Checks
-
-### autark8s-check
-
-```sh
-autark8s-check [--root DIR] [--checks DIR]... [--only NAME]... [--skip NAME]...
-```
-
-Runs the static checks. `--only` runs only the named checks; `--skip` then leaves the named ones out.
-
-Sources every `<name>.sh` in the tools tree's `lib/check.d` and in each `--checks DIR`.
-Each defines `check_<name>` (`-` becomes `_`), which runs from the root of the
-tree being checked, prints the offending paths, and returns non-zero when the
-check fails. A name in two folders is an error. To add a check, add a file.

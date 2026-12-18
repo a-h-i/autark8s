@@ -52,18 +52,18 @@ depends = ["setup"]
 run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
 
 [tasks.check-platform]
-description = "Run autark8s-check on this repo"
+description = "Run autark8s check on this repo"
 depends = ["setup"]
-run = "autark8s-check --root . --checks scripts/check.d"
+run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
 
 [tasks.check-fixture]
-description = "Run autark8s-check on the fixture project"
+description = "Run autark8s check on the fixture project"
 run = "scripts/check-fixture"
 
 # `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
 [tasks.schema-lint]
 description = "Lint the JSON Schemas (jsonschema lint)"
-sources = ["autark8s-tools/share/schemas/*.json", "web-docs/*.schema.json", "dev-platform/*.schema.json"]
+sources = ["cli/internal/check/home/share/schemas/*.json", "web-docs/*.schema.json", "dev-platform/*.schema.json"]
 run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
 
 # `mise run lint-go`: go vet on each Go module, only when its Go files changed since its last run.

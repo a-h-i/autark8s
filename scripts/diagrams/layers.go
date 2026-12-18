@@ -19,16 +19,51 @@ const (
 	logoPad, logoGap           = 9.0, 6.0
 	boxLabelPad                = 8.0
 	minLabelSize               = 8.0
+	titleInset                 = 16.0
+	toolGap                    = 24.0
 )
 
-// titleLines splits a layer's title in two at its first space when it is too long for the label column.
-func titleLines(title string) []string {
+// Layer is one row of the layers diagram: its boxes, the tool that applies it, and the plumbing listed under them.
+type Layer struct {
+	Title      string
+	Tool       Component
+	Components []Component
+	Plumbing   []string
+}
+
+// LayersView is what the layers diagram draws.
+type LayersView struct {
+	Title, Description, AppliedBy, PlumbingPrefix string
+	Layers                                        []Layer
+}
+
+// Component is a box: a label, the logo file under design/assets/ it shows, and whether it marks a place for the reader's own.
+type Component struct {
+	Label string
+	Logo  string
+	Slot  bool
+}
+
+var (
+	plumbingText   = textOpts{size: plumbingSize, fill: roleText2}
+	layerTitleText = textOpts{size: 15.5, weight: 600, fill: roleText}
+	appliedByText  = textOpts{size: 13, anchor: "middle", fill: roleText3}
+)
+
+// titleLines splits a layer's title in two at its first space when it is too long for the label column, and fails when a line is still too wide.
+func titleLines(title string) ([]string, error) {
+	lines := []string{title}
 	if utf8.RuneCountInString(title) > 10 {
 		if a, b, ok := strings.Cut(title, " "); ok {
-			return []string{a, b}
+			lines = []string{a, b}
 		}
 	}
-	return []string{title}
+	for _, line := range lines {
+		if err := checkFit("layers[].title", line, layerTitleText, labelWidth-titleInset-boxLabelPad); err != nil {
+			return nil, err
+		}
+	}
+	return lines, nil
 }
 
 // wrapPlumbing lays "prefix a, b, c" out in lines no wider than width.
@@ -40,13 +75,13 @@ func wrapPlumbing(prefix string, items []string, width float64) ([]string, error
 		if i < len(items)-1 {
 			piece += ","
 		}
-		if textWidth(piece, plumbingSize) > width {
+		if plumbingText.width(piece) > width {
 			return nil, fmt.Errorf("%q is too wide to fit a line", item)
 		}
 		switch {
 		case line == "":
 			line = piece
-		case textWidth(line+" "+piece, plumbingSize) > width:
+		case plumbingText.width(line+" "+piece) > width:
 			lines = append(lines, line)
 			line = piece
 		default:
@@ -85,15 +120,22 @@ func renderLayers(view LayersView, logos logoSource, pal palette) ([]byte, error
 	if len(view.Layers) == 0 {
 		return nil, fmt.Errorf("the catalogue has no layers")
 	}
-	chipWidth := (contentWidth - labelWidth - toolWidth - 24 - float64(chipsPerRow-1)*chipGap) / chipsPerRow
+	chipWidth := (contentWidth - labelWidth - toolWidth - toolGap - float64(chipsPerRow-1)*chipGap) / chipsPerRow
 	chipsLeft := margin + labelWidth
 	chipsRight := chipsLeft + float64(chipsPerRow)*chipWidth + float64(chipsPerRow-1)*chipGap
 
+	if err := checkFit("layers.applied_by", view.AppliedBy, appliedByText, 2*(toolInset+toolWidth/2)); err != nil {
+		return nil, err
+	}
 	layouts := make([]layerLayout, len(view.Layers))
+	titles := make([][]string, len(view.Layers))
 	total := layersTop
 	for i, l := range view.Layers {
 		lay, err := layoutLayer(l, view.PlumbingPrefix, chipsRight-chipsLeft)
 		if err != nil {
+			return nil, err
+		}
+		if titles[i], err = titleLines(l.Title); err != nil {
 			return nil, err
 		}
 		layouts[i] = lay
@@ -102,16 +144,16 @@ func renderLayers(view LayersView, logos logoSource, pal palette) ([]byte, error
 	total += margin - layersGap
 
 	c := newCanvas(pal, total, view.Title, view.Description)
-	c.text(margin+contentWidth-toolInset-toolWidth/2, 28, view.AppliedBy, textOpts{size: 13, anchor: "middle", fill: roleText3})
+	c.text(margin+contentWidth-toolInset-toolWidth/2, 28, view.AppliedBy, appliedByText)
 
 	y := layersTop
 	for i, layer := range view.Layers {
 		lay := layouts[i]
 		c.rect(margin, y, contentWidth, lay.height, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderSubtle})
-		lines := titleLines(layer.Title)
+		lines := titles[i]
 		for n, line := range lines {
 			ty := y + lay.height/2 + 5.5 + (float64(n)-float64(len(lines)-1)/2)*19
-			c.text(margin+16, ty, line, textOpts{size: 15.5, weight: 600, fill: roleText})
+			c.text(margin+titleInset, ty, line, layerTitleText)
 		}
 		for k, comp := range layer.Components {
 			px := chipsLeft + float64(k%chipsPerRow)*(chipWidth+chipGap)
@@ -126,7 +168,7 @@ func renderLayers(view LayersView, logos logoSource, pal palette) ([]byte, error
 			}
 		}
 		for n, line := range lay.plumbingLines {
-			c.text(chipsLeft, y+lay.plumbingTop+plumbingSize+float64(n)*plumbingLine-2, line, textOpts{size: plumbingSize, fill: roleText2})
+			c.text(chipsLeft, y+lay.plumbingTop+plumbingSize+float64(n)*plumbingLine-2, line, plumbingText)
 		}
 		tx, ty := margin+contentWidth-toolInset-toolWidth, y+lay.height/2-chipHeight/2
 		c.rect(tx, ty, toolWidth, chipHeight, 6, 1.5, "", paint{fill: roleAccentSurface, stroke: roleAccent})

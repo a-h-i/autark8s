@@ -44,7 +44,7 @@ clusters:
   <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
 ```
 
-Check it: `autark8s-check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
+Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
 For a cluster with public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
 
@@ -91,6 +91,6 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
    - `kubectl -n kube-system exec <cilium pod> -c cilium-agent -- cilium-dbg status` shows WireGuard with one peer for each other node.
 
 6. **The old bridge:** `autark8s host configure <each host> --apply` deletes it, as no VM uses it any more. Without this, it stays, empty.
-7. **Public addresses,** when the cluster takes them from the vSwitch: `autark8s-prove-public-reply <cluster> <hostname>` prints `PASS` for each; [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md) says what a healthy address looks like and how to read a capture.
+7. **Public addresses,** when the cluster takes them from the vSwitch: `autark8s cluster prove public-reply <cluster> <hostname>` prints `PASS` for each; [public-address-not-answering.md](../troubleshooting/public-address-not-answering.md) says what a healthy address looks like and how to read a capture.
 
 When it doesn't work: [cross-vswitch-connectivity.md](../troubleshooting/cross-vswitch-connectivity.md).

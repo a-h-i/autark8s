@@ -11,7 +11,7 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 - **Test behaviour.** No test asserts who imports what, and none greps or parses the source to check how it is written. A test runs the code and judges what it does.
 - **No test has a metric as its subject,** neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules.
 - **No test only proves that a cascade or a key works** in a store we don't implement. A test of our behaviour around one is fine.
-- **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `autark8s-prove-mirror` reads each drive's own core image.
+- **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `autark8s host prove mirror` reads each drive's own core image.
 - **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for a mirrored system, changed what a host with one system drive plans.
 - **A test covers the platform's own machinery,** in the general case. None asserts what one cluster or app was configured to do, such as a cluster's default StorageClass. A test may copy real topology files into its fixture to test generic behaviour.
 
@@ -19,17 +19,17 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 
 - **Tests run in parallel** (`bats --jobs`, through rush, in the `test` task of [mise.toml](../../mise.toml)). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
-  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s-check --root <dir> --only <name>`.
+  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
   - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
   - A test that needs the runtime folder uses a fresh tmpfs folder, `mktemp -d /dev/shm/autark8s-test.XXXXXX`, and skips when `/dev/shm` isn't tmpfs.
-  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `autark8s-check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
+  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `autark8s check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
   - Never run a network tool such as `nmcli`, `ip` or `sysctl` for real in a test: the workstation's network is real. `nmcli --offline`, and `nft -c` in a private namespace (`unshare -rn`), change nothing.
 - **A stub prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A stub more forgiving than the tool hides the fault the test exists for. Take a fixture from a real run when one exists.
 - **A test that needs a tool, or a capability of the machine, skips and says why:** `skip "xorriso is not installed"`, `skip "/dev/shm is not tmpfs"`. It never fails for a missing one, so a workstation runs more tests than CI does.
 - **A secret a test must hide is a sentinel.** The test plants a known value and asserts it appears in no output, log or file. Secrets in fixtures are throwaway, made by the test.
 - **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
 - **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
-- **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s-check` on it beside the tests, so a new check can't land while the repo fails it.
+- **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s check` on it beside the tests, so a new check can't land while the repo fails it.
 
 ### Roles and scripts that change a machine
 
@@ -87,13 +87,13 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 ## 4. Writing a check
 
-| Rule                                                                                                                                                                                   | Enforced by                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| A check is one file, `<name>.sh`, that defines `check_<name>`: in `autark8s-tools/lib/check.d/` when it checks a project's files, in `scripts/check.d/` when it checks this repo's own | The runner, [autark8s-check](../../autark8s-tools/bin/autark8s-check), which sources every file in both folders |
-| A check writes only to its own `mktemp` folder, or to a download cache under `.cache/`, and depends on no other check having run                                                       | Review; the checks run in parallel                                                                              |
-| A check's `mktemp` folders go when the run ends, also when it is stopped by INT, TERM or HUP                                                                                           | The runner, which points `TMPDIR` into its own folder and removes it                                            |
-| A check prints each offending path and returns non-zero to fail                                                                                                                        | Review                                                                                                          |
-| A check has a passing fixture and a failing one that asserts the message                                                                                                               | Review, in [tests/scripts/check.bats](../../tests/scripts/check.bats)                                           |
+| Rule                                                                                                                                                                                        | Enforced by                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A check is one file, `<name>.sh`, that defines `check_<name>`: in `cli/internal/check/home/check.d/` when it checks a project's files, in `scripts/check.d/` when it checks this repo's own | The runner, `autark8s check` ([cli/internal/check/check.go](../../cli/internal/check/check.go)), which embeds the first folder and takes the second with `--checks` |
+| A check writes only to its own `mktemp` folder, or to a download cache under `.cache/`, and depends on no other check having run                                                            | Review; the checks run in parallel                                                                                                                                  |
+| A check's `mktemp` folders go when the run ends, also when it is stopped by INT, TERM or HUP                                                                                                | The runner, which points `TMPDIR` into its own folder and removes it                                                                                                |
+| A check prints each offending path and returns non-zero to fail                                                                                                                             | Review                                                                                                                                                              |
+| A check has a passing fixture and a failing one that asserts the message                                                                                                                    | Review, in [tests/scripts/check.bats](../../tests/scripts/check.bats)                                                                                               |
 
 - **A check installs nothing.** One that reads what `mise run setup` installs fails when it is missing, with a message that names the command.
 - **A check lists files with `check_files`,** which returns what git would commit: tracked files, plus untracked ones that aren't ignored.

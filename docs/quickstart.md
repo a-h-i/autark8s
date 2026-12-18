@@ -65,7 +65,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 5. Check the machine:
 
    ```sh
-   autark8s-doctor admin
+   autark8s doctor admin
    ```
 
    It checks the `admin` [role](concepts/admin-and-repo-roles.md), and says what is missing to decrypt secrets and run OpenTofu: your age key (its line fails until step 2 makes it), `XDG_RUNTIME_DIR` in memory, `xorriso`. On macOS, `autark8s` makes the in-memory folder itself, a RAM disk, the first time it decrypts a file. [Setting up a workstation](runbooks/set-up-a-workstation.md) has the commands for each: [`xorriso`](runbooks/set-up-a-workstation.md#2-the-root-step-admin), [bash 5 on macOS](runbooks/set-up-a-workstation.md#3-the-tools) and [the folder in memory](runbooks/set-up-a-workstation.md#5-a-folder-in-memory-admin).
@@ -170,7 +170,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 2. Add the optional parts the cluster needs:
 
    ```sh
-   autark8s add component <cluster> <component>
+   autark8s cluster component add <cluster> <component>
    ```
 
    | To get                                              | Add                                                                                        |
@@ -180,7 +180,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    | Postgres                                            | `infra:cloudnative-pg`                                                                     |
    | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                             |
 
-   `autark8s add component --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
+   `autark8s cluster component add --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 
 3. Check, commit and push:
 
