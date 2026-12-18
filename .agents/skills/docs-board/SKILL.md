@@ -83,6 +83,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm> -b docs-board/<yyy
 - The pull request follows [CONTRIBUTING.md](../../../CONTRIBUTING.md#commits-and-pull-requests):
   - Title `docs: <the main thing the pages now say>`.
   - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`.
+  - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
   - `## The board`: who sat, and each fix with its expert.
   - `## Checks and runs`.
   - Labels `area/docs` and `agent/docs-board`.

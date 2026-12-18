@@ -84,6 +84,7 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - A fix to released behaviour adds its release note in `docs/releases/unreleased/`, and the `backport/vX.Y` label when [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) says it qualifies.
 - Below them: `## The board` (the experts behind it), `## Special things to note` (what was left alone on purpose, and why), `## Change outline`, `## Checks and runs`.
 - Labels `agent/code-board` and the `area/` label of the code.
+- Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
 
 ## 7. File the rest as issues
 
