@@ -30,7 +30,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
 - **Loki waits for the bundle.** Its pod mounts it, so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
-- **trust-manager's webhook checks every Bundle.** The webhook refuses what it cannot check, so while trust-manager is down or the API server cannot reach it, Flux cannot apply the Bundle, and the controllers layer stays not ready, its Kustomization naming `failed calling webhook "trust.cert-manager.io"`. `kubectl -n trust-manager get pods,ciliumnetworkpolicies` shows which. Flux checks the Bundle before it applies anything in the layer, so it cannot bring back a missing network policy itself: apply `controllers/trust-roots/policies/webhook.yaml` of the platform release by hand, and Flux goes on.
+- **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle trust-roots`.
 
 ## Steps
 

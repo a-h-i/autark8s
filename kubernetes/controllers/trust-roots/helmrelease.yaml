@@ -24,3 +24,10 @@ spec:
       requests:
         cpu: 5m
         memory: 64Mi
+  postRenderers:
+    - kustomize:
+        patches:
+          # A webhook it cannot reach lets the Bundle through, so Flux can still apply the fix in this layer.
+          - target: { kind: ValidatingWebhookConfiguration, name: trust-manager }
+            patch: |
+              - { op: replace, path: /webhooks/0/failurePolicy, value: Ignore }
