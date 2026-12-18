@@ -47,17 +47,22 @@ func Run(cmd *cobra.Command, args []string, rootOf func(projectRoot, name string
 	if err != nil {
 		return err
 	}
+	ctx := cmd.Context()
 	root, err := open(cmd, projectRoot, name, tofu.NeedsCertificate(args[1]))
 	if err != nil {
 		return err
 	}
-	return root.Exec(args[1:]...)
+	return root.Exec(ctx, args[1:]...)
 }
 
 // open opens the root, with a Talos certificate when the tofu command needs one.
 func open(cmd *cobra.Command, projectRoot, root string, certificate bool) (tofu.Root, error) {
 	defer interact.Interruptible(cmd)()
-	r, err := tofu.Open(cmd.Context(), tool.For(projectRoot), root)
+	env, err := tool.For(projectRoot)
+	if err != nil {
+		return tofu.Root{}, err
+	}
+	r, err := tofu.Open(cmd.Context(), env, root)
 	if err != nil || !certificate {
 		return r, err
 	}

@@ -5,6 +5,7 @@
 package project
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -36,7 +37,7 @@ func clusterProject(t *testing.T) string {
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := addAge(root, "ada", testAge("ada")); err != nil {
+	if _, _, err := addAge(t, root, "ada", testAge("ada")); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -101,7 +102,7 @@ func sopsRecipientsOf(t *testing.T, path string) []string {
 
 func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T) {
 	root := clusterProject(t)
-	added, err := AddCluster(root, newCluster("ci", bucketA))
+	added, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +154,15 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 
 func TestASecondClusterTakesTheProjectDefaultAndOneWithItsOwnLeavesIt(t *testing.T) {
 	root := clusterProject(t)
-	if _, err := AddCluster(root, newCluster("ci", bucketA)); err != nil {
+	if _, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA)); err != nil {
 		t.Fatal(err)
 	}
-	second, err := AddCluster(root, newCluster("second", nil))
+	second, err := AddCluster(context.Background(), envOf(t, root), newCluster("second", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := &S3State{Bucket: "bucket-b", Endpoint: "https://s3.example.org", Region: "region-2"}
-	if _, err := AddCluster(root, newCluster("third", own)); err != nil {
+	if _, err := AddCluster(context.Background(), envOf(t, root), newCluster("third", own)); err != nil {
 		t.Fatal(err)
 	}
 	versions := func(c string) string {
@@ -202,7 +203,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 		if c.prepare == nil {
 			state = nil
 		}
-		_, err := AddCluster(root, newCluster("ci", state))
+		_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", state))
 		if err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: %v, want an error saying %q", name, err, c.says)
 		}
@@ -223,7 +224,7 @@ func TestAddClusterThatFailsAfterItsFirstWriteLeavesTheProjectAsItWasWithItsEmpt
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(clusters, 0o755) })
-	_, err := AddCluster(root, newCluster("ci", bucketA))
+	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("got %v, want a permission error", err)
 	}
@@ -243,7 +244,7 @@ func TestAddClusterThatFailsOnItsLastStepPutsBothProjectFilesBack(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(sops, 0o644) })
-	_, err := AddCluster(root, newCluster("ci", bucketA))
+	_, err := AddCluster(context.Background(), envOf(t, root), newCluster("ci", bucketA))
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("got %v, want a permission error", err)
 	}

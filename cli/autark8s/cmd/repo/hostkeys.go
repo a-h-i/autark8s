@@ -61,7 +61,11 @@ func hostKeys(cmd *cobra.Command, root string, check bool) error {
 	} else if err != nil {
 		return fmt.Errorf("repo.%w", err)
 	}
-	keys, err := gitrepo.FetchKeys(cmd.Context(), tool.For(root), update.GitHub{}, r.URL)
+	env, err := tool.For(root)
+	if err != nil {
+		return err
+	}
+	keys, err := gitrepo.FetchKeys(cmd.Context(), env, update.GitHub{}, r.URL)
 	if err != nil {
 		return err
 	}

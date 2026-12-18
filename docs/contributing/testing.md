@@ -4,14 +4,20 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 ## 1. The approach
 
-- **Nothing needs a cluster, a host or a real secret.** The tests run on fixtures, so anyone can run them, and CI does on every change. [fixture-projects/forgejo](../../fixture-projects/forgejo/) stands in for an adopter's project. Configs render from throwaway secrets.
+- **Most tests need no cluster, host or real secret.** The checks and the unit, script and module tests run on fixtures, so anyone can run them, and CI does on every change. [fixture-projects/forgejo](../../fixture-projects/forgejo/) stands in for an adopter's project. Configs render from throwaway secrets.
+- **The rest run against something real, made for the test or set aside for it:**
+  - the VM tests start throwaway QEMU VMs, and need KVM;
+  - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
+  - the ADI bridge's live test makes a kind cluster;
+  - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on a test rig ([AGENTS.md](../../AGENTS.md#safety-rules)) or by a person on their workstation.
 - **A check holds files to a rule; a test runs code and judges what it does.** `autark8s-check` runs one file per check. The checks of a project's files are in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/check.d/), and every project runs them too. The checks of this repo's own files are in [scripts/check.d/](../../scripts/check.d/). Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
   - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins;
   - scripts and Ansible tasks, in bats with stub tools ([tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
   - the `install` and `host` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
-  - the DNS drivers and the ADI bridge, in live tests against a sandbox zone or a kind cluster.
+  - the DNS drivers and the ADI bridge, in live tests against a sandbox zone or a kind cluster;
+  - the dev platform's daemons, in live tests on the workstation.
 - **Code that can destroy data decides in a pure function.** The storage planner and the install guard take raw command output and give back a plan or a refusal. Every plan in their tests is checked against an invariant worked out from the raw output alone: what must not be touched. The invariant catches a plan that no single test expected.
 - **Real output becomes a fixture.** A capture from a real host, or a real tool's output, is the fixture before the code is written. A design taken from documentation misses what real systems do.
 - **Mocks and stubs pin a shape.** A fact that only a real run showed goes back into the test that pins it, so the next change can't lose it.
@@ -25,23 +31,12 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
-## 3. What a person proves live
+## 3. What the tests can't show
 
-A change to what a host or a cluster runs is trusted only after a real run. Only a person starts one, and nothing above replaces it.
+Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run.
 
-- `ansible/`: the playbook against a host, twice. The second run reports `changed=0`.
-- `topology/`, `tofu/`, `talos/`: `autark8s cluster tofu <cluster> -- plan`.
-- Anything Flux applies: the sync on the cluster that runs it.
-- A network policy: its verdicts in Hubble ([network-policies.md](../../design/networking/network-policies.md)).
-- A mirrored host's system: `autark8s-prove-mirror <host>`, which prints `PASS` or the first fault.
-- The public-address path: `autark8s-prove-public-reply` on a running cluster ([public-address-not-answering.md](../troubleshooting/public-address-not-answering.md)).
-- The SSH unlock at early boot: by hand on a real host ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md)).
-
-## 4. What the tests can't show
-
-- **A real provider, kernel or tool.** A mock shows the shape of a change, not what a provider, a kernel or a tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets.
-- **What no cluster builds.** The checks build what the cluster folders list, so an app overlay that no cluster lists is never built. No check runs a chart's `postStart` against its image.
-- **A StorageClass limited to some nodes,** live: a claim landing only on its nodes, or staying Pending when they are full ([storage-classes.md](../../design/storage/storage-classes.md#2-a-class-per-type)).
+- **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
+- **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them. Only the ADI bridge's live test applies platform manifests, in kind, and only its own.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS variants have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
@@ -59,10 +54,10 @@ A change to what a host or a cluster runs is trusted only after a real run. Only
   - a kernel update on a mirrored host;
   - a system array of three or more drives;
   - a drive the provider swapped for a new id.
-- **The planner's mirrored states, on real tools.** They are tested on rendered scenarios only: a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), and a recovering array, where only a first sync was captured.
+- **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
 - **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
-## 5. Traps across files
+## 4. Traps across files
 
 - **`gitleaks` and `sops-encrypted` depend on each other.** `gitleaks` skips `*.sops.yaml` (`cli/internal/project/starter/gitleaks.toml`, which this repo's `.gitleaks.toml` extends). That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted. Don't loosen one without the other.
 - **A change that narrows the core network policies,** or turns on enforcement, must reach a cluster after every allow it needs. Every check passes either way ([bootstrap.md](../../design/bootstrap.md)).

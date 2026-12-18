@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -54,6 +55,10 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
+			if err != nil {
+				return err
+			}
+			env, err := tool.For(root)
 			if err != nil {
 				return err
 			}
@@ -98,7 +103,7 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			if err := defaultRelease(build, &c.Kubernetes); err != nil {
 				return err
 			}
-			added, err := project.AddCluster(root, c)
+			added, err := project.AddCluster(cmd.Context(), env, c)
 			if err != nil {
 				return err
 			}

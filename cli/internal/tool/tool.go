@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,21 +27,37 @@ type Env struct {
 	only      *[]string
 }
 
-// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when mise answers.
-func For(root string) Env {
+// For returns the environment of the project at root: this process's, with PATH from the project's mise.toml when it has one and mise is on PATH.
+func For(root string) (Env, error) {
 	e := Env{root: root, dir: root, vars: os.Environ()}
 	if !isFile(filepath.Join(root, "mise.toml")) {
-		return e
+		return e, nil
 	}
-	out, err := exec.Command("mise", "-C", root, "env", "--json").Output()
+	mise, err := exec.LookPath("mise")
+	if errors.Is(err, exec.ErrNotFound) {
+		return e, nil
+	}
 	if err != nil {
-		return e
+		return Env{}, err
 	}
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(mise, "-C", root, "env", "--json")
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
 	var vars map[string]string
-	if json.Unmarshal(out, &vars) != nil || vars["PATH"] == "" {
-		return e
+	if err == nil {
+		err = json.Unmarshal(stdout.Bytes(), &vars)
 	}
-	return e.With("PATH", vars["PATH"])
+	if err == nil && vars["PATH"] == "" {
+		err = errors.New("it gave no PATH")
+	}
+	if err != nil {
+		if said := strings.TrimSpace(stderr.String()); said != "" {
+			return Env{}, fmt.Errorf("mise env in %s: %w\n%s", root, err, said)
+		}
+		return Env{}, fmt.Errorf("mise env in %s: %w", root, err)
+	}
+	return e.With("PATH", vars["PATH"]), nil
 }
 
 // Root is the project's root.
@@ -88,7 +105,7 @@ func (e Env) Path(name string) string {
 	return name
 }
 
-// Command is name with args, to run in the environment. Cancelling ctx leaves the tool to end by itself: Ctrl-C reaches it
+// Command is name with args, to run in the environment. Cancelling ctx leaves this command's tool to end by itself: Ctrl-C reaches it
 // from the terminal, and a second interrupt would make tofu quit without saving its state. A deadline on ctx kills the tool.
 func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, e.Path(name), args...)
@@ -108,9 +125,16 @@ func (e Env) Command(ctx context.Context, name string, args ...string) *exec.Cmd
 	return cmd
 }
 
-// Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr.
+// Output runs name with stdin and returns what it printed; an error holds what the tool wrote to stderr. Cancelling ctx stops the tool with SIGTERM.
 func (e Env) Output(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
 	cmd := e.Command(ctx, name, args...)
+	kill := cmd.Cancel
+	cmd.Cancel = func() error {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
+		return kill()
+	}
 	cmd.Stdin = bytes.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

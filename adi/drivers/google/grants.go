@@ -94,11 +94,11 @@ func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var principals []string
 	admins := writerBindings[0].in(policy)
 	if admins == nil {
 		return nil, nil
 	}
+	var principals []string
 	for _, member := range admins.Members {
 		if principal, live := strings.CutPrefix(member, memberPrefix); live && holdsAll(policy, member) {
 			principals = append(principals, principal)

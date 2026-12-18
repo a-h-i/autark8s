@@ -62,7 +62,7 @@ Checked 2026-12-03, at the same tag.
   - So two StorageClasses with the same `topolvm.io/device-class` differ only in what Kubernetes sends: a class's `allowedTopologies` on that key limits it to the listed nodes. I, from the above and https://kubernetes.io/docs/concepts/storage/storage-classes/#allowed-topologies
 - **The chart runs csi-provisioner with `--feature-gates=Topology=true`,** and with `--enable-capacity` while storage capacity tracking is on, its default. V (code): B/charts/topolvm/templates/controller/deployment.yaml
 - **A claim whose class has no capacity on an allowed node stays Pending with its pod:** Kubernetes considers only nodes with enough storage, for a class that waits for its first consumer and a driver that publishes capacity. V: https://kubernetes.io/docs/concepts/storage/storage-capacity/#scheduling
-  - That csi-provisioner publishes capacity only for a class's allowed nodes was not read in its source. I. Not yet seen on a cluster.
+  - That csi-provisioner publishes capacity only for a class's allowed nodes was not read in its source. Seen live on a cluster.
 
 ## Storage classes
 

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -35,7 +36,7 @@ var ErrRefused = errors.New("the passphrase was not accepted")
 
 // Unlocker unlocks hosts; Defaults holds the waits a real host needs.
 type Unlocker struct {
-	// Env is the environment ssh and sops run in.
+	// Env is the environment ssh runs in.
 	Env []string
 	// SSHOptions go to ssh after the options that turn connection sharing off and check the host's key.
 	// -S or -M among them turn sharing back on.
@@ -57,15 +58,15 @@ type Unlocker struct {
 // Defaults are the waits a real host needs.
 var Defaults = Unlocker{PromptWait: 30 * time.Second, Quiet: 500 * time.Millisecond, AfterWait: 60 * time.Second, Settle: 8 * time.Second, AskWait: 60 * time.Second}
 
-// Host types the luks_passphrase of the SOPS file vars at the prompt of the host at address. The passphrase is held in
-// memory only, and is typed only after the host asks for it.
-func (u Unlocker) Host(ctx context.Context, address, vars string) error {
-	passphrase, err := u.passphrase(ctx, vars)
-	if err != nil {
-		return err
+// Host types passphrase, without its trailing newlines, at the prompt of the host at address, only after the host asks for it.
+func (u Unlocker) Host(ctx context.Context, address string, passphrase []byte) error {
+	passphrase = bytes.TrimRight(passphrase, "\n")
+	if len(bytes.TrimSpace(passphrase)) == 0 {
+		return fmt.Errorf("the passphrase of %s is empty: nothing was sent", address)
 	}
 	deadline := time.Now().Add(u.AskWait)
 	var s *session
+	var err error
 	for {
 		if s, err = u.connect(ctx, address); err != nil {
 			return err
@@ -86,7 +87,7 @@ func (u Unlocker) Host(ctx context.Context, address, vars string) error {
 		return fmt.Errorf("%s asked for no passphrase: nothing was sent", address)
 	}
 	s.readUntil(func([]byte) bool { return false }, u.Quiet)
-	if _, err := s.terminal.Write(append(passphrase, '\r')); err != nil {
+	if _, err := s.terminal.Write(append(slices.Clip(passphrase), '\r')); err != nil {
 		s.stop()
 		s.wait()
 		return err
@@ -115,17 +116,6 @@ func (u Unlocker) Host(ctx context.Context, address, vars string) error {
 		return fmt.Errorf("%s is still asking: %w, or another volume asks first:\n  %s", address, ErrRefused, strings.Join(asking, "\n  "))
 	}
 	return nil
-}
-
-func (u Unlocker) passphrase(ctx context.Context, vars string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "sops", "-d", "--extract", `["luks_passphrase"]`, vars)
-	cmd.Env = u.Env
-	out, err := cmd.Output()
-	passphrase := bytes.TrimRight(out, "\n")
-	if err != nil || len(bytes.TrimSpace(passphrase)) == 0 {
-		return nil, fmt.Errorf("cannot decrypt luks_passphrase from %s", vars)
-	}
-	return passphrase, nil
 }
 
 func (u Unlocker) inInitramfs(ctx context.Context, address string) bool {

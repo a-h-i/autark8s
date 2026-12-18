@@ -4,6 +4,7 @@
 package project
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -96,7 +98,8 @@ type AdminAdded struct {
 // AddAdmin sets the keys of admins.<name> in the project file of the project at root, and brings the
 // secrets in line when an age key was given. Both keys are checked before either is written; an admin who has a
 // key already changes nothing for it.
-func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
+func AddAdmin(ctx context.Context, env tool.Env, name string, keys AdminKeys) (AdminAdded, error) {
+	root := env.Root()
 	var added AdminAdded
 	if err := checkAdminName(name); err != nil {
 		return added, err
@@ -149,9 +152,9 @@ func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
 	}
 	switch {
 	case added.AgeChanged:
-		added.Secrets, err = syncAfterChange(root)
+		added.Secrets, err = syncAfterChange(ctx, env)
 	case keys.Age != "":
-		added.Secrets, err = SyncSecrets(root)
+		added.Secrets, err = SyncSecrets(ctx, env)
 	}
 	return added, err
 }
@@ -244,14 +247,15 @@ type AdminRemoved struct {
 // RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line when
 // the admin had an age key. For an admin who is gone already it finishes what an interrupted removal left, and fails
 // when nothing is left. The last admin with an age key stays: nobody could decrypt after.
-func RemoveAdmin(root, name string) (AdminRemoved, error) {
+func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
+	root := env.Root()
 	have, err := ReadSettings(root)
 	if err != nil {
 		return AdminRemoved{}, err
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		return finishRemoval(root, name)
+		return finishRemoval(ctx, env, name)
 	}
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
 		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
@@ -273,14 +277,14 @@ func RemoveAdmin(root, name string) (AdminRemoved, error) {
 		return AdminRemoved{}, err
 	}
 	removed := AdminRemoved{HadAgeKey: true}
-	removed.Secrets, err = syncAfterChange(root)
+	removed.Secrets, err = syncAfterChange(ctx, env)
 	return removed, err
 }
 
 // finishRemoval brings the secrets in line after the admin left the project file, and fails when they are already.
-func finishRemoval(root, name string) (AdminRemoved, error) {
+func finishRemoval(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
 	missing := fmt.Errorf("%s has no admin %s", File, name)
-	done, err := SyncSecrets(root)
+	done, err := SyncSecrets(ctx, env)
 	if err != nil {
 		return AdminRemoved{}, fmt.Errorf("%w, and its secrets can't be checked: %w", missing, err)
 	}

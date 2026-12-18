@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/openssh"
 )
 
 // hardwareScript prints what parseHardware reads, in sections that each start with a line `== <name>`.
@@ -46,7 +48,7 @@ func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardwa
 		return Hardware{}, nil, err
 	}
 	var out bytes.Buffer
-	ssh := exec.CommandContext(ctx, "ssh", "root@"+address, "sh -s")
+	ssh := exec.CommandContext(ctx, "ssh", append(openssh.Options(), "root@"+address, "sh -s")...)
 	ssh.Stdin = strings.NewReader(hardwareScript)
 	ssh.Stdout = &out
 	ssh.Stderr = stderr

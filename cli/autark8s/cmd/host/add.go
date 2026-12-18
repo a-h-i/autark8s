@@ -13,6 +13,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func addCommand() *cobra.Command {
@@ -32,6 +33,10 @@ func addCommand() *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
+			if err != nil {
+				return err
+			}
+			env, err := tool.For(root)
 			if err != nil {
 				return err
 			}
@@ -59,7 +64,7 @@ func addCommand() *cobra.Command {
 			} else {
 				host.CPUs = project.CPUsUpTo(cpus)
 			}
-			path, passphrase, err := project.AddHost(root, host)
+			path, passphrase, err := project.AddHost(cmd.Context(), env, host)
 			report.Passphrase(cmd.OutOrStdout(), root, passphrase)
 			if err != nil {
 				return err

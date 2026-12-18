@@ -5,6 +5,7 @@
 package project
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -46,11 +48,12 @@ type ClusterAdded struct {
 	StateDefault bool
 }
 
-// AddCluster writes every part of a new cluster into the project at root: its topology file, Talos patch folders,
+// AddCluster writes every part of a new cluster into the project: its topology file, Talos patch folders,
 // OpenTofu root and Kubernetes folder; its age key, Talos secrets, state passphrase and Flux deploy key, encrypted;
 // and the skeletons of the credentials a person fills in. It sets the cluster's age key, and the default state
 // backend when the project has none, in the project file, and rewrites .sops.yaml. It writes all of it or nothing.
-func AddCluster(root string, c NewCluster) (ClusterAdded, error) {
+func AddCluster(ctx context.Context, env tool.Env, c NewCluster) (ClusterAdded, error) {
+	root := env.Root()
 	name := c.Topology.Name
 	settings, err := ReadSettings(root)
 	if err != nil {
@@ -70,7 +73,7 @@ func AddCluster(root string, c NewCluster) (ClusterAdded, error) {
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	encrypted, recipient, err := clusterSecrets(root, c, &added)
+	encrypted, recipient, err := clusterSecrets(ctx, env, c, &added)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
@@ -160,7 +163,8 @@ type clusterSecret struct {
 
 // clusterSecrets makes the cluster's secrets and encrypts them, every one under talos/ or tofu/, where the admins'
 // rule applies already. It returns them and the cluster's age recipient. Nothing decrypted leaves memory.
-func clusterSecrets(root string, c NewCluster, added *ClusterAdded) ([]file, string, error) {
+func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster, added *ClusterAdded) ([]file, string, error) {
+	root := env.Root()
 	name := c.Topology.Name
 	identity, recipient, err := secrets.AgeKey()
 	if err != nil {
@@ -175,7 +179,7 @@ func clusterSecrets(root string, c NewCluster, added *ClusterAdded) ([]file, str
 		return nil, "", err
 	}
 	contract := talosContract.FindString(c.Topology.TalosVersion)
-	talos, err := secrets.TalosSecrets(root, contract)
+	talos, err := secrets.TalosSecrets(ctx, env, contract)
 	if err != nil {
 		return nil, "", err
 	}
@@ -204,7 +208,7 @@ func clusterSecrets(root string, c NewCluster, added *ClusterAdded) ([]file, str
 				return nil, "", err
 			}
 		}
-		out, err := secrets.Encrypt(root, s.rel, plain)
+		out, err := secrets.Encrypt(ctx, env, s.rel, plain)
 		if err != nil {
 			return nil, "", err
 		}

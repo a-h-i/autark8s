@@ -95,14 +95,15 @@ func (f *fixture) entry(t *testing.T, text string) {
 
 func (f *fixture) pulled() string { return filepath.Join(f.cache, "autark8s", "kubernetes", sum) }
 
-func (f *fixture) dir() (string, error) {
-	return Dir(context.Background(), tool.For(f.root), f.github, "p")
+func (f *fixture) dir(t *testing.T) (string, error) {
+	t.Helper()
+	return Dir(context.Background(), envOf(t, f.root), f.github, "p")
 }
 
 // refused checks that the release was neither pulled nor kept, for a reason that holds want.
 func (f *fixture) refused(t *testing.T, want string) {
 	t.Helper()
-	if _, err := f.dir(); err == nil || !strings.Contains(err.Error(), want) {
+	if _, err := f.dir(t); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want an error with %q, got %v", want, err)
 	}
 	if pulls := lines(t, f.log+"/pulls"); pulls != nil {
@@ -116,7 +117,7 @@ func (f *fixture) refused(t *testing.T, want string) {
 func TestDirVerifiesAndPullsThePinnedReleaseOnce(t *testing.T) {
 	f := newFixture(t, mirror, "v1.2.3", []string{"^bad$", "^good$"}, nil)
 	for range 2 {
-		dir, err := f.dir()
+		dir, err := f.dir(t)
 		if err != nil || dir != f.pulled() || lines(t, dir+"/cluster")[0] != "pulled" {
 			t.Fatalf("%q, %v", dir, err)
 		}
@@ -136,7 +137,7 @@ func TestDirVerifiesAndPullsThePinnedReleaseOnce(t *testing.T) {
 func TestDirKeepsWhatAnotherRunPulledFirst(t *testing.T) {
 	f := newFixture(t, mirror, "v1.2.3", nil, nil)
 	t.Setenv("STUB_RACE", "1")
-	dir, err := f.dir()
+	dir, err := f.dir(t)
 	if err != nil || lines(t, dir+"/cluster")[0] != "other" {
 		t.Fatalf("%q, %v", dir, err)
 	}
@@ -161,7 +162,7 @@ func TestDirBindsAGhcrReleaseToItsTagsCommit(t *testing.T) {
 		"on its line's branch": {"main": "diverged", "release/v1.2": "behind"},
 	} {
 		f := newFixture(t, ghcr, "v1.2.3", []string{"^good$"}, compare)
-		if _, err := f.dir(); err != nil {
+		if _, err := f.dir(t); err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
@@ -196,7 +197,7 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 	f.refused(t, "has no cluster/")
 	write(t, filepath.Join(folder, "cluster", "kustomization.yaml"), "platform\n", 0o644)
 	tree := t.TempDir()
-	if err := Compose(context.Background(), tool.For(f.root), f.github, "p", tree); err != nil {
+	if err := Compose(context.Background(), envOf(t, f.root), f.github, "p", tree); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"p/p.autark8s.yaml", "autark8s/cluster/kustomization.yaml"} {
@@ -204,4 +205,14 @@ func TestComposePutsTheNamedFolderBesideTheProjectsFiles(t *testing.T) {
 			t.Error(err)
 		}
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

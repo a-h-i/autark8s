@@ -50,29 +50,29 @@ func PlanNewPassphrase(root, host string) (Passphrase, error) {
 }
 
 // HostPassphrase gives the host a random LUKS passphrase in its encrypted host variables unless it has one.
-func HostPassphrase(root, host string) (Passphrase, error) {
-	return writePassphrase(root, host, false)
+func HostPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, error) {
+	return writePassphrase(ctx, env, host, false)
 }
 
 // NewPassphrase gives the host a new random LUKS passphrase in its encrypted host variables, replacing the one it has.
-func NewPassphrase(root, host string) (Passphrase, error) {
-	return writePassphrase(root, host, true)
+func NewPassphrase(ctx context.Context, env tool.Env, host string) (Passphrase, error) {
+	return writePassphrase(ctx, env, host, true)
 }
 
 // ReadPassphrase decrypts the host's LUKS passphrase.
-func ReadPassphrase(root, host string) ([]byte, error) {
+func ReadPassphrase(ctx context.Context, env tool.Env, host string) ([]byte, error) {
 	if err := checkName(host); err != nil {
 		return nil, err
 	}
 	rel := HostVarsSecrets(host)
-	if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
+	if _, err := os.Stat(filepath.Join(env.Root(), rel)); err != nil {
 		return nil, fmt.Errorf("no passphrase for %s: %s", host, rel)
 	}
-	return secrets.Value(context.Background(), tool.For(root), rel, passphraseKey)
+	return secrets.Value(ctx, env, rel, passphraseKey)
 }
 
-func writePassphrase(root, host string, replace bool) (Passphrase, error) {
-	planned, rel, err := planPassphrase(root, host, replace)
+func writePassphrase(ctx context.Context, env tool.Env, host string, replace bool) (Passphrase, error) {
+	planned, rel, err := planPassphrase(env.Root(), host, replace)
 	if err != nil || planned.Status == PassphraseKept {
 		return planned, err
 	}
@@ -86,14 +86,14 @@ func writePassphrase(root, host string, replace bool) (Passphrase, error) {
 		if err != nil {
 			return done, err
 		}
-		encrypted, err := secrets.Encrypt(root, rel, plain)
+		encrypted, err := secrets.Encrypt(ctx, env, rel, plain)
 		if err != nil {
 			return done, noPassphrase(err)
 		}
 		if err := writeNew(planned.Path, encrypted); err != nil {
 			return done, err
 		}
-	} else if err := secrets.Set(root, rel, passphraseKey, passphrase); err != nil {
+	} else if err := secrets.Set(ctx, env, rel, passphraseKey, passphrase); err != nil {
 		return done, noPassphrase(err)
 	}
 	return planned, nil

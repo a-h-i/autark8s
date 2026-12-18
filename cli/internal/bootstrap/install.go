@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -178,7 +180,7 @@ func (b *Bootstrap) applyPolicies(ctx context.Context, c Cluster, install bool) 
 
 func (b *Bootstrap) installFlux(ctx context.Context, c Cluster, installOperator bool) error {
 	// Under default deny, the label is the operator's only way to the API server until Flux's own policies exist.
-	ns, err := object(map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{
+	ns, err := yaml.Marshal(map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{
 		"name": namespace, "labels": map[string]string{"autark8s.org/api-server-access": "true"}}})
 	if err != nil {
 		return err
@@ -198,13 +200,11 @@ func (b *Bootstrap) installFlux(ctx context.Context, c Cluster, installOperator 
 	if b.knownHosts != "" {
 		source["known_hosts"] = []byte(b.knownHosts)
 	}
-	for _, s := range []struct {
-		name string
-		data map[string][]byte
-	}{{namespace, source}, {"sops-age", map[string][]byte{"age.agekey": b.ageKey}}} {
-		if err := c.applySecret(ctx, s.name, s.data); err != nil {
-			return err
-		}
+	if err := c.applySecret(ctx, namespace, source); err != nil {
+		return err
+	}
+	if err := c.applySecret(ctx, "sops-age", map[string][]byte{"age.agekey": b.ageKey}); err != nil {
+		return err
 	}
 	c.say(Flux, "applying the FluxInstance, which syncs "+b.syncRef+" from "+b.Repo.URL.String())
 	return c.apply(ctx, ownManager, b.instance)
@@ -216,7 +216,7 @@ func (c Cluster) applySecret(ctx context.Context, name string, values map[string
 	for key, value := range values {
 		data[key] = base64.StdEncoding.EncodeToString(value)
 	}
-	secret, err := object(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+	secret, err := yaml.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
 		"metadata": map[string]string{"name": name, "namespace": namespace}, "data": data})
 	if err != nil {
 		return err

@@ -36,10 +36,14 @@ func setCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
 			var text string
 			if len(args) > 0 {
 				text = args[0]
-			} else if remote, err := gitrepo.Remote(cmd.Context(), tool.For(root)); err != nil {
+			} else if remote, err := gitrepo.Remote(cmd.Context(), env); err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), err)
 			} else {
 				text = remote.URL.String()
@@ -55,14 +59,15 @@ func setCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return set(cmd, session, root, u)
+			return set(cmd, session, env, u)
 		},
 	}
 	interact.AddApply(cmd)
 	return cmd
 }
 
-func set(cmd *cobra.Command, session *interact.Session, root string, u gitrepo.URL) error {
+func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.URL) error {
+	root := env.Root()
 	settings, err := project.ReadSettings(root)
 	if err != nil {
 		return err
@@ -71,7 +76,7 @@ func set(cmd *cobra.Command, session *interact.Session, root string, u gitrepo.U
 	out := cmd.OutOrStdout()
 	var change gitrepo.Change
 	if u.SSH {
-		keys, err := gitrepo.FetchKeys(cmd.Context(), tool.For(root), update.GitHub{}, u)
+		keys, err := gitrepo.FetchKeys(cmd.Context(), env, update.GitHub{}, u)
 		if err != nil {
 			return fmt.Errorf("%w; nothing changed", err)
 		}

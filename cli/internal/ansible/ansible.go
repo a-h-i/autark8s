@@ -19,8 +19,6 @@ import (
 
 // Play is one run of a playbook of the host collection.
 type Play struct {
-	// Root is the project's root.
-	Root string
 	// Playbook is the playbook's name in the collection, such as host.
 	Playbook string
 	// Hosts are the hosts the run is limited to, each named by its file in topology/hosts/.
@@ -33,10 +31,10 @@ type Play struct {
 	Args []string
 }
 
-// Run runs the play, its output to stdout and stderr. Ansible's settings are set only where the environment leaves
+// Run runs the play in the project of env, its output to stdout and stderr. Ansible's settings are set only where the environment leaves
 // them unset, but for AUTARK8S_PROJECT, which the inventory reads.
-func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
-	env := tool.For(p.Root)
+func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) error {
+	root := env.Root()
 	inventory, err := inventoryScript(env)
 	if err != nil {
 		return err
@@ -50,7 +48,7 @@ func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
 		return err
 	}
 	for _, dir := range []string{"group_vars", "host_vars"} {
-		project := filepath.Join(p.Root, "ansible", "inventory", dir)
+		project := filepath.Join(root, "ansible", "inventory", dir)
 		if info, err := os.Stat(project); err == nil && info.IsDir() {
 			if err := os.Symlink(project, filepath.Join(folder, dir)); err != nil {
 				return err
@@ -61,12 +59,12 @@ func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
 		{"ANSIBLE_INVENTORY", folder},
 		{"ANSIBLE_INVENTORY_ENABLED", "script"},
 		{"ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED", "True"},
-		{"ANSIBLE_COLLECTIONS_PATH", filepath.Join(p.Root, "ansible") + ":" + filepath.Join(p.Root, "ansible", "collections")},
+		{"ANSIBLE_COLLECTIONS_PATH", filepath.Join(root, "ansible") + ":" + filepath.Join(root, "ansible", "collections")},
 		{"ANSIBLE_VARS_ENABLED", "host_group_vars,community.sops.sops"},
 		{"ANSIBLE_REMOTE_USER", "root"},
 		{"ANSIBLE_PIPELINING", "True"},
 	}
-	if config := filepath.Join(p.Root, "ansible", "ansible.cfg"); fileExists(config) {
+	if config := filepath.Join(root, "ansible", "ansible.cfg"); fileExists(config) {
 		defaults = append(defaults, [2]string{"ANSIBLE_CONFIG", config})
 	}
 	for _, d := range defaults {
@@ -74,7 +72,7 @@ func Run(ctx context.Context, p Play, stdout, stderr io.Writer) error {
 			env = env.With(d[0], d[1])
 		}
 	}
-	env = env.With("AUTARK8S_PROJECT", p.Root)
+	env = env.With("AUTARK8S_PROJECT", root)
 
 	args := []string{"autark8s.host." + p.Playbook, "--limit", strings.Join(p.Hosts, ",")}
 	if p.Yes {
