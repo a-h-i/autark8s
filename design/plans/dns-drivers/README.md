@@ -117,21 +117,24 @@ dns:
     aws:
       driver: route53
       credentials: dns/aws.sops.yaml
+  zones:
+    example.com: { provider: main } # exists; only delegations are written into it
+    dev.example.com: { provider: main, parent: example.com }
+    stage.example.com: { provider: main, parent: example.com }
+    wiki.example.org: { provider: aws } # exists; clusters write records into it
 ```
 
 - **Providers are named once,** each with its driver, its settings and its credentials file. A named provider is one account: two accounts at one cloud are two providers.
 - **The infra domain and its provider are stated once.** Each cluster's infra zone follows from its name.
+- **App zones are stated once, for the project,** each with its provider and, when sync makes it, its parent. Clusters refer to them by name, so two clusters can share a zone or a parent.
+  - A zone with a `parent` is made by the first sync that needs it, delegated from its parent, and kept when a cluster that uses it goes.
+  - A zone with no `parent` exists already and may be served by a cluster autark8s doesn't run. Sync writes only its own records there, each with a marker, and never its apex.
 
 ### `topology/clusters/ci.yaml`
 
 ```yaml
 dns:
-  app_zones:
-    - zone: dev.example.com
-      provider: main
-      parent: { zone: example.com } # delegated from it; same provider unless named
-    - zone: wiki.example.org
-      provider: aws # no parent: a zone that exists; the cluster only writes to it
+  app_zones: [dev.example.com, wiki.example.org] # names from autark8s.yaml's dns.zones
 ```
 
 ### What `cluster sync ci` does

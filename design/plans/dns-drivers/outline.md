@@ -11,14 +11,16 @@ Status: approved 2026-12-18
   - a writer per provider, made by the driver or stated by the operator;
   - the bridge, rendered: one external-dns per provider, a driver sidecar each;
   - `check` and the dry run refuse a topology that needs a capability the driver lacks.
-- **Not doing:** deleting an app zone when its cluster goes: the zone stays and the cluster's rights are revoked.
+- **Not doing:** deleting an app zone when a cluster goes: zones belong to the project, and only that cluster's rights are revoked.
+- **Zones are shared:** clusters can share an app zone or its parent (`dev.example.app` and `stage.example.app` under `example.app`, which a cluster autark8s doesn't run may serve). Each cluster gets its own writer on a shared zone; external-dns's owner ID keeps their records apart.
 - **A failure even if it works:** a sync that recreates or deletes a zone it didn't make.
 - **Costly choices, decided:**
   - The first version covers infra and app zones, so `dns.tf` goes in one step.
   - Each driver runs beside the bridge as a sidecar, serving gRPC on a Unix socket.
   - The names an adopter writes:
     - in `autark8s.yaml`: `dns.infra.zone`, `dns.infra.provider`, and `dns.providers.<name>.driver`, `.settings` and `.credentials` (`dns/<name>.sops.yaml`);
-    - in the topology: `dns.app_zones[]` with `zone`, `provider` and `parent: {zone, provider}`;
+    - in `autark8s.yaml`, the project's app zones: `dns.zones.<zone>` with `provider` and, for a zone sync makes, `parent`;
+    - in the topology: `dns.app_zones`, a list of those zones' names;
     - in each cluster: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, with the rendered files under `controllers/generated/`.
   - `autark8s update` moves a project from v0.1 to v0.2: it takes over the zones `dns.tf` made, adds markers, deletes nothing, and removes `dns.tf`.
 - **Assuming:**
