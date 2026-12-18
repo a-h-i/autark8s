@@ -47,7 +47,7 @@ autark8s.yaml                trust/company-root.pem
 
 The order they are built in, and the rules each one follows.
 
-- **Iterations 1 and 2 are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
+- **Iterations 1 to 3b are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
 - **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
@@ -57,26 +57,22 @@ The order they are built in, and the rules each one follows.
 
 - **Outcome:** A new cluster whose project names a root discovers its sign-in issuer behind that root, with no other setting.
 - **Done when:** Checks: the module's tests show the document for a project with roots and none without, and the Talos validation accepts it. Live: a Talos cluster started with a root reaches an issuer behind it, and one started without does not.
-- **Built:** the setting, its check, the topology module's reading and the Talos document. How each works is on the pages named in [the iteration's plan](iterations/1-nodes-trust-the-roots.md), "Where it will be described".
+- **Built:** the setting, its check, the topology module's reading and the Talos document. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 2. Hosts trust the roots
 
 - **Outcome:** A host trusts a private root, so its Alloy can send to an ingest route behind one.
-- **Built:** the inventory's `trust_roots_pem` and the `trust_roots` role, first in the host playbook. How each works is on the pages named in [the iteration's plan](iterations/2-hosts-trust-the-roots.md), "Where it will be described".
+- **Built:** the inventory's `trust_roots_pem` and the `trust_roots` role, first in the host playbook. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 3. Pods get a bundle, and logs reach a private store
 
 - **Outcome:** A cluster's logs reach object storage behind a private root.
-- **Built:** the `trust-roots` part, `cluster sync` writing the roots and listing the part and the callers' Component, and Loki's patch. How each works is on the pages named in [the iteration's plan](iterations/3-pods-get-a-bundle.md), "Where it will be described".
+- **Built:** the `trust-roots` part, `cluster sync` writing the roots and listing the part and the callers' Component, and Loki's patch. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 3b. Metrics and traces reach a private store
 
 - **Outcome:** A cluster's metrics and traces reach object storage behind a private root.
-- **Holds:** The patches of Mimir and Tempo.
-- **Done when:** Checks: the fixture's clusters render with each reading the bundle, and unchanged without the component. Live: each writes to a store behind the root, on a cluster under Cilium's default deny.
-- **Watch:**
-  - Mimir's and Tempo's CA settings are not confirmed at the pinned versions.
-  - Mimir has more than one storage block.
+- **Built:** the patches of Mimir and Tempo, in the callers' Component. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 3c. Backups and snapshots reach a private store
 

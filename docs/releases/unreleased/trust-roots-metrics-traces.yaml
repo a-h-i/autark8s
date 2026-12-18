@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  On a cluster that took trust-manager, because its `autark8s.yaml` names a root in `trust.roots`, Mimir and Tempo read the bundle too, so they can reach an object store behind your root. Nothing to run and no file changes: when the cluster takes this release, Flux rolls the Mimir and Tempo pods once, with the bundle mounted. A pod that starts before trust-manager has written the bundle into `lgtm` waits until it has. A cluster that names no root sees no change. See the Trusted roots capability.
+custom:
+  Title: |-
+    Mimir and Tempo trust your private CA roots: metrics and traces can reach an object store behind one.
