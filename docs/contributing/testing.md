@@ -9,7 +9,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
-  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services, on a workstation, on the test rig and in CI on a hosted runner ([dev-platform-tests.md](dev-platform-tests.md));
+  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services, on a workstation or the test rig ([dev-platform-tests.md](dev-platform-tests.md));
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on a test rig ([AGENTS.md](../../AGENTS.md#safety-rules)) or by a person on their workstation.
 - **A check holds files to a rule; a test runs code and judges what it does.** `autark8s-check` runs one file per check. The checks of a project's files are in [autark8s-tools/lib/check.d/](../../autark8s-tools/lib/check.d/), and every project runs them too. The checks of this repo's own files are in [scripts/check.d/](../../scripts/check.d/). Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**

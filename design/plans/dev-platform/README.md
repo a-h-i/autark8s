@@ -1,6 +1,6 @@
 # The dev platform: plan
 
-**Goal:** end-to-end tests and development environments for autark8s on a workstation, with practically no limit on how closely they simulate a real environment. For local development and testing; its services, and what fits a hosted runner, also run in CI.
+**Goal:** end-to-end tests and development environments for autark8s on a workstation, with practically no limit on how closely they simulate a real environment. For local development and testing, not for CI.
 
 **Where it runs:** a Linux workstation, the only supported platform.
 

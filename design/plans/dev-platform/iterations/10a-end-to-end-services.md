@@ -2,30 +2,27 @@
 
 Status: approved 2026-12-18
 
-The lines this serves: [design.md](../design.md), section 8, step 10, and [decisions.md](../decisions.md), "The end-to-end test runs in CI too". Size: ordinary. One pull request.
+The lines this serves: [design.md](../design.md), section 8, step 10, and [decisions.md](../decisions.md), "The end-to-end test is run by hand, not in CI". Size: ordinary. One pull request.
 
 ## Outcome
 
-A change to the CLI, the tools or the dev platform is run against real services before it merges, with one command: in CI on a hosted runner, and by anyone on a workstation or the test rig. This stage starts no VM.
+A change to the CLI, the tools or the dev platform is run against real services before it merges, with one command, run by an agent or a person on a workstation or the test rig, with the result posted under `Proven live:` in the pull request. This stage starts no VM.
 
 ## Read first
 
 - [docs/contributing/live-proofs.md](../../../../docs/contributing/live-proofs.md) and [testing.md](../../../../docs/contributing/testing.md).
 - [dev-platform/README.md](../../../../dev-platform/README.md): namespaces, services, and installing the package.
 - [fixture-projects/README.md](../../../../fixture-projects/README.md) and `scripts/check-fixture`.
-- `.github/workflows/host-vm.yaml`: a heavy workflow with a path filter, and how `ci / gate` treats a skipped one.
-- The spike's findings in [findings.md](../findings.md), "The dev platform on a hosted runner".
 
 ## Files
 
-| File                         | Responsible for                                                                                                                                                                                                        |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fixture-projects/small/`    | a project with one host of 8 GiB and one cluster with one control plane, taking few parts; made with `autark8s init` and the commands an adopter runs, its secrets mock ones as the other fixture's                    |
-| `tests/e2e/run`              | the stages: making a namespace of its own with the services, pointing a copy of the fixture at them, running the adopter's commands, judging the results, and removing the namespace; `services` is the only stage now |
-| `tests/e2e/` beside it       | what `run` needs, such as a library of its judgements                                                                                                                                                                  |
-| `.github/workflows/e2e.yaml` | installing the published dev platform on the runner and running the stage, when a watched path changes                                                                                                                 |
-| `mise.toml`                  | a task, `e2e`                                                                                                                                                                                                          |
-| docs                         | below                                                                                                                                                                                                                  |
+| File                      | Responsible for                                                                                                                                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fixture-projects/small/` | a project with one host of 8 GiB and one cluster with one control plane, taking few parts; made with `autark8s init` and the commands an adopter runs, its secrets mock ones as the other fixture's                    |
+| `tests/e2e/run`           | the stages: making a namespace of its own with the services, pointing a copy of the fixture at them, running the adopter's commands, judging the results, and removing the namespace; `services` is the only stage now |
+| `tests/e2e/` beside it    | what `run` needs, such as a library of its judgements                                                                                                                                                                  |
+| `mise.toml`               | a task, `e2e`                                                                                                                                                                                                          |
+| docs                      | below                                                                                                                                                                                                                  |
 
 ## Steps
 
@@ -37,24 +34,23 @@ A change to the CLI, the tools or the dev platform is run against real services 
 5. **The repository behind the namespace.** The copy is pushed to the namespace's Git service with the commands an adopter runs, and read back.
 6. **The issuer.** The namespace's OIDC issuer answers its discovery document over a certificate the namespace's CA signed, with the system's trust and no flag that turns checking off.
 7. **Each judgement fails when it should.** For every step from 3 to 6, a run with the service absent or the root not named fails with that step's name. Shown once by hand in the pull request, and for the frame in bats.
-8. **The workflow.** `e2e` runs on a pull request and on `main` when `cli/**`, `autark8s-tools/**`, `dev-platform/**`, `fixture-projects/small/**`, `tests/e2e/**` or its own file changes; `ci / gate` treats it as the other heavy workflows. It installs the dev platform from the published package, as the spike did, and prints no credential.
-9. **The pages.** Below.
+8. **The pages.** Below.
 
 ## What could bite
 
-- **The runner's user needs its groups in a new session.** The spike restarted the user's manager; the workflow does the same, and the script does not: on a workstation it refuses with what to do.
+- **A session older than its group** cannot reach the network daemon: on a workstation the script refuses and says what to do. It never uses root.
 - **The registry service fails on Ubuntu** for a known reason. This stage does not use it.
 - **A service can answer "No route to host" once,** as the spike saw. A step waits for its service to answer before it judges, with a limit.
-- **A credential in a log.** The script never echoes one; the workflow masks what it reads.
-- **The published package is behind the tree.** A change to the dev platform itself is proven by its own live tests on a source build, not by this job. The page says which proves what.
+- **A credential in a log.** The script never echoes one.
+- **The installed package may be behind the tree.** A change to the dev platform itself is proven by its own live tests on a source build; the page says which proves what.
 - **A leftover namespace** on a shared machine. Cleanup runs on every exit, and the script lists namespaces it made and no longer finds a run for.
 - **`scripts/update-reference`, the image scan and other loops over fixtures** may assume one fixture. Find each and say what it does with the second.
 
 ## Where it will be described
 
-- A new `docs/contributing/` page: how to run a dev platform test, on a workstation, on the test rig and in CI, and how a session that predates its group gets in.
+- A new `docs/contributing/` page: how to run a dev platform test, on a workstation and on the test rig, and how a session that predates its group gets in.
 - `live-proofs.md`: the row for a CLI command or a project's use of the platform names `mise run e2e`.
-- `testing.md`: the two fixtures and what each is for; the dev platform's services in CI.
+- `testing.md`: the two fixtures and what each is for.
 - `fixture-projects/README.md`: the new row.
 - The plan's README: the goal line, and step 10's state.
 
@@ -65,5 +61,5 @@ Servers, a host install and a cluster: the `host` and `cluster` stages, planned 
 ## Decisions this plan makes
 
 1. **The CA is written at run time,** not committed: each namespace has its own.
-2. **The script refuses, and does not repair, a workstation that is not ready.** Only the workflow prepares its runner.
-3. **CI uses the published package.** A source build needs root steps the live tests already own.
+2. **The script refuses, and does not repair, a workstation that is not ready.** It needs no root, so it runs on a workstation with the published package as on the test rig.
+3. **Nobody runs it in CI.** An agent or a person runs it, and posts the result under `Proven live:`.

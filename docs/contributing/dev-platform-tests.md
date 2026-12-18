@@ -1,6 +1,6 @@
 # Testing against the dev platform's services
 
-How to run an adopter's commands on a small project against the dev platform's services, on a workstation, on the test rig and in CI. For anyone who changes the CLI, the tools or the dev platform. [live-proofs.md](live-proofs.md) says when a change needs it.
+How to run an adopter's commands on a small project against the dev platform's services, on a workstation and on the test rig. For anyone who changes the CLI, the tools or the dev platform. [live-proofs.md](live-proofs.md) says when a change needs it.
 
 ## 1. What the run does
 
@@ -37,15 +37,9 @@ sudo -n setfacl -x "u:$USER" /run/autark8s-dev/net.sock
 
 Other sessions work in the same systemd session: do not log out or restart it.
 
-## 4. In CI
+## 4. What it proves, and what not
 
-The `e2e` workflow ([.github/workflows/e2e.yaml](../../.github/workflows/e2e.yaml)) runs the same on a hosted runner, when a pull request or `main` changes `cli/`, `autark8s-tools/`, `dev-platform/`, `fixture-projects/small/`, `tests/e2e/` or the workflow. `ci / gate` treats it as the other path-filtered workflows: skipped counts as passed.
-
-- It installs the published package. The runner's user manager started before the group, so the workflow restarts it and runs the script as the user through `sudo -u`.
-- It reads no secret and prints no credential: the services' credentials are the namespace's and stay in the script's variables.
-
-## 5. What it proves, and what not
-
-- **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** in CI is the published package, so a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build, on the test rig.
+- **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** is the one installed, which may be the published package: a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build, on the test rig.
+- **Nothing in the script needs root.** A workstation with the published package runs it as it is; the result goes under `Proven live:` in the pull request.
 - **Not covered:** servers, a host install and a cluster. Those are later stages.
 - **A sign that the machine, not the change, failed:** `No route to host` once, from a service that had just started. The steps wait for a service to answer, with a limit.

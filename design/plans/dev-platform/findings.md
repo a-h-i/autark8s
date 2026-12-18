@@ -618,4 +618,7 @@ Seven runs on `ubuntu-latest` (Ubuntu 26.04, 4 vCPUs, 15 GiB), 2026-12-18.
 - **A server answers SSH 17 to 21 seconds after `server create`,** with KVM.
 - **KVM works inside a server.** A VM in it boots to login in 52 to 78 seconds, and computes about 15 times faster than without KVM.
 - **About 13 GiB are free.** A 16 GiB server does not fit; 4 or 8 GiB does.
-- **Not tried:** a Talos node, a host install.
+- **A Talos control plane in a server** (a second spike, 3 runs, Talos v1.14.7, an 8 GiB server with KVM): the maintenance API answers 84 to 134 seconds after start, and the node is Ready after 161 to 1805 seconds. The same configuration took 161 and 183 seconds on one runner CPU, 333 to 357 on another and 609 to 1805 on a third. The first round of each 3 GiB job was 2 to 3 times slower than the next. 2 GiB works: Talos had about 950 MB free. Ready came while the CNI was still starting, so it is not a working cluster.
+- **A host install** was not run in a server; the existing `install-vm` jobs on the same runner class took 355 to 626 seconds for `autark8s host install`, and `host configure` about 210.
+- **A host and a one-node cluster:** adding the parts gives 16 to 48 minutes, with no margin on a slow runner. Memory fits.
+- **Not tried:** a larger runner, pre-pulled images or a registry mirror to take out the pulls, a workload on the cluster.

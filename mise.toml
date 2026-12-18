@@ -299,7 +299,7 @@ description = "Run the host playbook against a throwaway VM, twice"
 run = "tests/host-vm/run fresh"
 
 # `mise run e2e`: an adopter's commands on a small project against the dev platform's services (tests/e2e/run services).
-# Needs the dev platform installed and your session in its group; CI's e2e workflow runs the same.
+# Needs the dev platform installed and your session in its group (docs/contributing/dev-platform-tests.md).
 [tasks.e2e]
 description = "Run the end-to-end test against the dev platform's services"
 run = "tests/e2e/run services"
