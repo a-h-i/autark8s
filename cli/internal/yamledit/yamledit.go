@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -134,15 +133,13 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 }
 
 // EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
-// its keys start at. It fails for a mapping written in flow style or ending in a multi-line value.
+// its keys start at. It fails for a mapping written in flow style or ending in a value that goes on past its
+// first line; a flow list or mapping that closes on the line it opens on counts as one line.
 func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 || len(m.Content) == 0 {
 		return 0, 0, fmt.Errorf("line %d: expected a block mapping", m.Line)
 	}
-	last := lastNode(m)
-	if last.Kind != yaml.ScalarNode || last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || strings.Contains(last.Value, "\n") || last.Style&yaml.FlowStyle != 0 {
-		return 0, 0, fmt.Errorf("line %d: the mapping ends in a value that is not one line", last.Line)
-	}
+	last := lastValue(m)
 	offset = 0
 	for line := 1; line <= last.Line; line++ {
 		i := bytes.IndexByte(doc[offset:], '\n')
@@ -150,9 +147,12 @@ func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 			if line != last.Line {
 				return 0, 0, fmt.Errorf("line %d is not in the file", last.Line)
 			}
-			return len(doc), m.Content[0].Column - 1, nil
+			i = len(doc) - offset
 		}
 		if line == last.Line {
+			if !wholeOn(lineFrom(doc[offset:offset+i], last.Column-1), last) {
+				return 0, 0, fmt.Errorf("line %d: the mapping ends in a value that is not one line", last.Line)
+			}
 			return offset + i, m.Content[0].Column - 1, nil
 		}
 		offset += i + 1
@@ -160,10 +160,33 @@ func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 	return offset, m.Content[0].Column - 1, nil
 }
 
-// lastNode returns the last node of n in the file: the deepest last child.
-func lastNode(n *yaml.Node) *yaml.Node {
-	for len(n.Content) > 0 {
+// lastValue returns the last value of the block mapping m that is not itself a block list or mapping.
+func lastValue(m *yaml.Node) *yaml.Node {
+	n := m
+	for (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0 {
 		n = n.Content[len(n.Content)-1]
 	}
 	return n
+}
+
+// wholeOn reports whether text, the rest of n's first line from n on, holds all of n: it parses to a node of
+// n's kind, with n's value for a scalar.
+func wholeOn(text []byte, n *yaml.Node) bool {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		return false
+	}
+	if len(doc.Content) == 0 {
+		return n.Kind == yaml.ScalarNode && n.Value == ""
+	}
+	parsed := doc.Content[0]
+	return parsed.Kind == n.Kind && (n.Kind != yaml.ScalarNode || parsed.Value == n.Value)
+}
+
+// lineFrom is the part of line from the column on, or nothing when the line is shorter.
+func lineFrom(line []byte, column int) []byte {
+	if column > len(line) {
+		return nil
+	}
+	return line[column:]
 }

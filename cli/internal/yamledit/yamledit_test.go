@@ -186,3 +186,50 @@ func TestEnsureRefusesANodeThatIsNotAMappingAndLeavesItAlone(t *testing.T) {
 		t.Error("a refused call changed the node")
 	}
 }
+
+func TestEndOfMappingTakesAnEmptyFlowValueOnlyWhenItClosesOnItsLine(t *testing.T) {
+	end := func(src string) error {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := EndOfMapping([]byte(src), doc.Content[0])
+		return err
+	}
+	for _, src := range []string{"a: 1\nb: {}\n", "a: 1\nb: []\n", "a: 1\nb: [ ]\n"} {
+		if err := end(src); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+	for _, src := range []string{"a: 1\nb: {\n}\n", "a: 1\nb: [\n]\n", "a: 1\nb: [\n\n  ]\n"} {
+		if err := end(src); err == nil {
+			t.Errorf("%q: accepted", src)
+		}
+	}
+}
+
+func TestEndOfMappingRefusesAValueThatGoesOnToTheNextLineAndEndsAtOneThatDoesNot(t *testing.T) {
+	end := func(src string) (int, error) {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		at, _, err := EndOfMapping([]byte(src), Get(doc.Content[0], "hardware"))
+		return at, err
+	}
+	for _, value := range []string{"a\n    b", "\"a\n    b\"", "'a\n    b'", "|\n    a", "{tag:\n    v1}"} {
+		src := "hardware:\n  model: " + value + "\nnext: 1\n"
+		if at, err := end(src); err == nil {
+			t.Errorf("%q: accepted, ending at %d", src, at)
+		}
+	}
+	for _, value := range []string{"a # b", "\"a b\"", "'a: b'", "\"a\\nb\"", "&m a", "!!str 5", "~", "", "{tag: v1}", "[a, b] # c", "|"} {
+		src := "hardware:\n  model: " + value + "\nnext: 1\n"
+		at, err := end(src)
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+		} else if want := strings.Index(src, "\nnext"); at != want {
+			t.Errorf("%q: ends at %d, want %d", src, at, want)
+		}
+	}
+}
