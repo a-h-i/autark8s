@@ -35,7 +35,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
   - the API record: `api_hostname`, which must be below the infra zone, an A set of the public addresses of the hosts that run a control plane (what the cluster module's `dns_records` gives today);
   - each name in `dns.app_zones`, as `dns.zones` states it; a zone with `parent` gets a delegation, the parent must be in `dns.zones`;
   - a writer per provider the cluster writes to.
-- **Without `zones`:** sync lists the infra zone (`records-list`): when it exists and `dns.infra.zone` holds an NS set for it, the records go there and no delegation is written (sync can't learn its name servers); otherwise into `dns.infra.zone`. An app zone with a `parent` on such a driver must exist; `check` refuses one that doesn't only at apply time (`records-list` needs credentials), so `--check` refuses `parent` on a zone whose provider lacks `zones`.
+- **Without `zones`:** sync lists the infra zone (`records-list`): when it exists and `dns.infra.zone` holds an NS set for it, the records go there and no delegation is written (sync can't learn its name servers); otherwise the dry run refuses, naming the zone and the NS records to make. The bridge serves the infra zone by its own name, so records never go into the shared parent. An app zone with a `parent` on such a driver must exist; `check` refuses one that doesn't only at apply time (`records-list` needs credentials), so `--check` refuses `parent` on a zone whose provider lacks `zones`.
 - **No `dns.infra.provider`:** the dry run prints the infra records for the operator; nothing is written.
 - **Markers.** A TXT set beside each record, in the same zone: `_autark8s-<type>-<first label>.<rest>`, value `heritage=autark8s,cluster=<c>`; a delegation of an app zone has `heritage=autark8s,project`. A zone sync made gets `_autark8s-zone.<zone>` with `heritage=autark8s`. The sibling form keeps a delegation's marker out of the occluded space below the cut. A first label longer than 48 is refused.
 - **Diff:** in each zone the cluster writes, records with this cluster's marker that are not wanted are deleted (a control plane host gone); a wanted record that exists unmarked or with another owner stops the run naming it. Records of app-zone delegations marked `project` are only created or updated, never deleted.
@@ -111,7 +111,7 @@ Moving a project off `dns.tf` (iteration 3); `writer-ensure`; revoking grants wh
 
 1. Two stacked PRs, 2a and 2b, as above.
 2. The marker scheme: sibling TXT `_autark8s-<type>-<label>`, values `heritage=autark8s,cluster=<c>` or `,project`.
-3. Without `zones`, an operator-made infra zone is used with no delegation.
+3. Without `zones`, the operator makes the infra zone and its delegation before sync, which refuses until both exist; sync writes no delegation. (The worker's call on 2b's review, 2026-12-18: the bridge names the infra zone, so records written into the parent would be out of its reach.)
 4. The CLI imports the `adi` module by a `replace`, and calls drivers over exec only.
 5. The image tag is the installed driver's own `driver_version`.
 6. Grants are only added, never revoked, in this iteration.

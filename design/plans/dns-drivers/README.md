@@ -53,7 +53,7 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 
 - **The CLI reads `capabilities` first** and never calls an operation the driver did not declare.
 - **The platform runs on the required core alone:** records in a zone that already exists.
-- **No zone capability:** the cluster gets no zone of its own. Its records go into the nearest parent zone that exists, with no delegation. The dry run says so, and that a writer then covers the whole parent zone.
+- **No zone capability:** the operator makes the cluster's zone and its delegation; until both exist, the dry run refuses and names them. Its records never go into a shared parent zone, which the bridge would not serve.
 - **No writer capability:** the operator states a credential in the cluster's secrets. Without one, external-dns and cert-manager's DNS-01 are not set up, and the cluster runs without them.
 - **Refused early:** `check` and the `sync` dry run refuse a topology that needs a capability the chosen driver lacks and that has no fallback, before anything is applied.
 
@@ -197,11 +197,11 @@ cert-manager:
 
 ### When a driver lacks a capability
 
-| Missing                       | What happens                                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `zones`                       | No infra zone of its own: the records go into `infra.example.com`, with no delegation. An app zone must exist already. |
-| `writers` and `writer-grants` | The operator fills `dns-<provider>.sops.yaml` and grants its rights by hand.                                           |
-| No infra provider stated      | `sync` prints the infra records for the operator to create.                                                            |
+| Missing                       | What happens                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `zones`                       | The operator makes the infra zone and its delegation before sync. An app zone must exist already. |
+| `writers` and `writer-grants` | The operator fills `dns-<provider>.sops.yaml` and grants its rights by hand.                      |
+| No infra provider stated      | `sync` prints the infra records for the operator to create.                                       |
 
 The dry run shows each fallback; `check` refuses only what has none.
 

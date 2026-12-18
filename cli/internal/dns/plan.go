@@ -40,10 +40,8 @@ type step struct {
 	grant    string
 }
 
-// target is where a zone's records go, as the providers hold it.
+// target is a zone as the providers hold it.
 type target struct {
-	// in is the zone the records go to: the wanted zone, or its fallback when the driver can't make it.
-	in string
 	// create says the zone is still to make.
 	create bool
 	// keptIn is the parent whose delegation of the zone sync keeps but no longer writes, when the driver can't make zones.
@@ -51,9 +49,6 @@ type target struct {
 	delegate *delegation
 	listed   []*adiv1.RecordSet
 }
-
-// fellBack says the records go to another zone than the wanted one.
-func (t target) fellBack(z Zone) bool { return t.in != z.Name }
 
 // batch is the changes to one zone: markers are made before the sets they mark, and deleted after them, each in its own
 // call, so a set a driver wrote is never left without its marker.
@@ -98,7 +93,7 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 			return p, err
 		}
 		for _, r := range s.zone.Records {
-			wanted[s.in] = append(wanted[s.in], owned{r, clusterOwner(w.Cluster)})
+			wanted[z.Name] = append(wanted[z.Name], owned{r, clusterOwner(w.Cluster)})
 		}
 		if s.delegate != nil {
 			wanted[s.delegate.parent] = append(wanted[s.delegate.parent], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
@@ -162,7 +157,7 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 	for _, r := range z.Records {
 		want = append(want, owned{r, clusterOwner(p.cluster)})
 	}
-	if s.changes, s.lines, err = diff(s.in, want, s.listed); err != nil {
+	if s.changes, s.lines, err = diff(z.Name, want, s.listed); err != nil {
 		return s, err
 	}
 	if z.Make && !s.create && find(s.listed, zoneMarkerName(z.Name), "TXT") == nil {
@@ -177,10 +172,6 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 		if _, _, err := s.delegate.diff(z.Name, nil); err != nil {
 			return s, err
 		}
-	}
-	if principal != "" && s.fellBack(z) {
-		p.notes = append(p.notes, fmt.Sprintf("%s is not granted %s, which holds other clusters' records: grant it %s once that zone exists", principal, s.in, z.Name))
-		principal = ""
 	}
 	if principal != "" {
 		granted := false
@@ -198,10 +189,9 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 	return s, nil
 }
 
-// read finds where the zone's records go, and lists that zone and the parent. A zone the driver can't make gives way to
-// its fallback until it exists and its parent delegates it.
+// read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.
 func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lists *listings) (target, error) {
-	t, d := target{in: z.Name}, drivers[z.Provider]
+	t, d := target{}, drivers[z.Provider]
 	if z.Make {
 		zone, err := d.Zone(ctx, z.Name)
 		if err != nil {
@@ -219,31 +209,25 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
-	if z.Else == "" {
-		if notFound(err) {
-			return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
-		}
+	if notFound(err) && z.Delegator == "" {
+		return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
+	}
+	if notFound(err) {
+		return t, fmt.Errorf("there is no zone %s at %s, whose driver can't make zones: make it, and delegate it from %s", z.Name, z.Provider, z.Delegator)
+	}
+	if err != nil || z.Delegator == "" {
 		t.listed = listed
 		return t, err
 	}
-	if err != nil && !notFound(err) {
+	parent, err := lists.list(ctx, d, z.Delegator)
+	if err != nil {
 		return t, err
 	}
-	parent, perr := lists.list(ctx, d, z.Else)
-	if perr != nil {
-		return t, perr
+	if find(parent, z.Name, "NS") == nil {
+		return t, fmt.Errorf("%s doesn't delegate the zone %s: add its NS records to %s", z.Delegator, z.Name, z.Delegator)
 	}
-	switch {
-	case notFound(err):
-		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones, and there is no zone %s: its records go into %s, with no delegation", z.Provider, z.Name, z.Else))
-	case find(parent, z.Name, "NS") == nil:
-		p.notes = append(p.notes, fmt.Sprintf("the zone %s exists, and %s doesn't delegate it: its records stay in %s until it does", z.Name, z.Else, z.Else))
-	default:
-		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, and keeps the one %s holds", z.Provider, z.Name, z.Else))
-		t.keptIn, t.listed = z.Else, listed
-		return t, nil
-	}
-	t.in, t.listed = z.Else, parent
+	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, and keeps the one %s holds", z.Provider, z.Name, z.Delegator))
+	t.keptIn, t.listed = z.Delegator, listed
 	return t, nil
 }
 
@@ -383,24 +367,24 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 			nameServers = s.delegate.nameServers
 		}
 		if s.create {
-			made, created, err := s.driver.EnsureZone(ctx, s.in)
+			made, created, err := s.driver.EnsureZone(ctx, s.zone.Name)
 			if err != nil {
 				return err
 			}
 			nameServers = made.GetNameServers()
 			if created {
-				marker := &adiv1.RecordSet{Name: zoneMarkerName(s.in), Type: "TXT", Ttl: ttl, Values: []string{heritage}}
-				if err := s.driver.Apply(ctx, s.in, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: marker}}}); err != nil {
+				marker := &adiv1.RecordSet{Name: zoneMarkerName(s.zone.Name), Type: "TXT", Ttl: ttl, Values: []string{heritage}}
+				if err := s.driver.Apply(ctx, s.zone.Name, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: marker}}}); err != nil {
 					return err
 				}
 			}
-			fmt.Fprintf(w, "dns: made the zone %s at %s\n", s.in, s.zone.Provider)
+			fmt.Fprintf(w, "dns: made the zone %s at %s\n", s.zone.Name, s.zone.Provider)
 		}
-		if err := applyChanges(ctx, w, s.driver, s.in, s.changes, s.lines); err != nil {
+		if err := applyChanges(ctx, w, s.driver, s.zone.Name, s.changes, s.lines); err != nil {
 			return err
 		}
 		if s.delegate != nil {
-			changes, lines, err := s.delegate.diff(s.in, nameServers)
+			changes, lines, err := s.delegate.diff(s.zone.Name, nameServers)
 			if err != nil {
 				return err
 			}
@@ -409,10 +393,10 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 			}
 		}
 		if s.grant != "" {
-			if err := s.driver.Grant(ctx, s.in, s.grant); err != nil {
+			if err := s.driver.Grant(ctx, s.zone.Name, s.grant); err != nil {
 				return err
 			}
-			fmt.Fprintf(w, "dns: granted %s the right to write %s\n", s.grant, s.in)
+			fmt.Fprintf(w, "dns: granted %s the right to write %s\n", s.grant, s.zone.Name)
 		}
 	}
 	for _, c := range p.cleanups {
