@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
+#
+# Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
+#   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
+#             works on a copy of fixture-projects/small, whose state is pointed at the namespace's bucket, then judges:
+#     trust       the project names the namespace's root in trust.roots; `autark8s-check` and `cluster sync --files-only` accept it
+#     state       OpenTofu keeps the cluster's state in the namespace's S3 store, and an object lands there
+#     repository  the copy is pushed to the namespace's Git service with `repo set` and `git`, and read back
+#     issuer      the namespace's OIDC discovery document answers over the system's trust, with no flag that turns checking off
+# The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
+# "FAIL <step>: <why>" and exits 1. --break makes one step fail (its root not named, or its service stopped), to show it
+# can. Several runs at once are fine: each makes a namespace of its own, named after the branch and the run.
+# Needs the dev platform installed, your session in its group ("A session older than its group" in
+# docs/contributing/dev-platform-tests.md), and the repo's tools (mise). It prepares nothing: a machine that is not ready is refused.
+set -euo pipefail
+here=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
+E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
+# shellcheck source=tests/e2e/lib.sh
+source "$here/lib.sh"
+
+usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]"
+[[ ${1:-} == services ]] || e2e_die "$usage"
+shift
+keep=false E2E_BREAK=
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --keep)
+      keep=true
+      shift
+      ;;
+    --break)
+      [[ ${2:-} =~ ^(trust|state|repository|issuer)$ ]] || e2e_die "$usage"
+      E2E_BREAK=$2
+      shift 2
+      ;;
+    *) e2e_die "$usage" ;;
+  esac
+done
+
+e2e_preflight
+e2e_leftovers
+
+E2E_NS=$(e2e_namespace_name)
+E2E_WORK=$(mktemp -d)
+E2E_PROJECT=$E2E_WORK/project
+runs=${XDG_RUNTIME_DIR:-/tmp}/autark8s-e2e
+mkdir -p "$runs"
+echo $$ >"$runs/$E2E_NS.pid"
+
+cleanup() {
+  local status=$?
+  trap - EXIT
+  rm -f "$runs/$E2E_NS.pid"
+  if [[ $keep == true ]]; then
+    e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
+  else
+    autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
+    rm -rf -- "$E2E_WORK"
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap, so try again.
+made=false
+for _ in 1 2 3 4 5 6; do
+  gateway="10.$((RANDOM % 100 + 130)).$((RANDOM % 250 + 1)).1/24"
+  if autark8s-dev namespace create "$E2E_NS" --gateway "$gateway" >/dev/null 2>"$E2E_WORK/create.log"; then
+    made=true
+    break
+  fi
+  grep -q 'overlap' "$E2E_WORK/create.log" || break
+done
+if [[ $made != true ]]; then
+  cat "$E2E_WORK/create.log" >&2
+  e2e_die "could not make the namespace $E2E_NS"
+fi
+e2e_say "namespace $E2E_NS, gateway $gateway"
+
+for service in s3 git oidc; do
+  autark8s-dev service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
+done
+
+export PATH=$E2E_WORK/bin:$PATH
+(cd "$E2E_ROOT/cli" && go build -ldflags "-X main.version=v0.2.0" -o "$E2E_WORK/bin/autark8s" ./autark8s)
+e2e_make_project
+
+e2e_judge_trust
+e2e_judge_state
+e2e_judge_repository
+e2e_judge_issuer
+e2e_say "services: every step passed"
