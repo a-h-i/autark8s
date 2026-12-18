@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -58,10 +59,14 @@ func doctorCommand() *cobra.Command {
 					fmt.Fprintln(out, "        fix: "+l.Fix)
 				}
 			}
-			if n := doctor.Failed(groups); n > 0 {
+			switch n := doctor.Failed(groups); n {
+			case 0:
+				return nil
+			case 1:
+				return errors.New("1 check failed")
+			default:
 				return fmt.Errorf("%d checks failed", n)
 			}
-			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&fix, "fix", false, "first fix the workstation's tools through mise")

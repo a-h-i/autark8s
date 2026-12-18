@@ -126,7 +126,7 @@ func (t miseTool) line() Line {
 	if t.Installed {
 		return Line{OK: true, What: t.Name + " " + t.Version}
 	}
-	return Line{What: fmt.Sprintf("%s %s is not installed", t.Name, t.Requested), Fix: "autark8s doctor --fix, which runs mise install --locked"}
+	return Line{What: fmt.Sprintf("%s %s is not installed", t.Name, t.Requested), Fix: "autark8s doctor --fix, which runs mise install --locked; after changing a pin, run mise lock first"}
 }
 
 // tools are the project's tools as mise resolves them, by name.

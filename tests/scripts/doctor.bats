@@ -103,7 +103,7 @@ setup() {
   run autark8s doctor admin
   [ "${#lines[@]}" -gt 3 ]
   for line in "${lines[@]}"; do
-    [[ $line =~ ^[a-z]+:\  || $line == "  OK    "* || $line == "  FAIL  "* || $line == "        fix: "* || $line == "autark8s: "*" checks failed" ]] || {
+    [[ $line =~ ^[a-z]+:\  || $line == "  OK    "* || $line == "  FAIL  "* || $line == "        fix: "* || $line == "autark8s: "*" failed" ]] || {
       echo "bad line: $line"; return 1
     }
   done
