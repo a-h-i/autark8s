@@ -103,15 +103,10 @@ Nothing to do. `/run/user/<uid>` is a tmpfs of your own, which systemd removes w
 
 **macOS**
 
-macOS has no tmpfs, so make a RAM disk, without root:
+Nothing to do. macOS has no tmpfs, so the first `autark8s` command that decrypts a file makes a 64 MiB RAM disk at `/Volumes/autark8s-runtime`, without root, and says so.
 
-```sh
-autark8s-ramdisk
-export XDG_RUNTIME_DIR=/Volumes/autark8s-runtime
-```
-
-- Put the `export` in your shell's profile.
-- The disk lasts until a reboot, not until you log out: run `autark8s-ramdisk` again after each reboot.
+- A RAM disk `XDG_RUNTIME_DIR` points at is used instead.
+- The disk lasts until a reboot, not until you log out; the next command after a reboot makes it again.
 - Remove it, with everything on it, when you're done: `diskutil eject /Volumes/autark8s-runtime`.
 - Its pages can reach swap, which macOS always encrypts on disk.
 
@@ -124,7 +119,7 @@ autark8s-doctor
 autark8s-doctor admin
 ```
 
-On macOS, make the RAM disk (step 5) before `autark8s-doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
+On macOS, run a command that makes the RAM disk (step 5), such as `autark8s cluster talosconfig <cluster>`, before `autark8s-doctor admin`. Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
 
 ## 7. Access to clusters and hosts
 

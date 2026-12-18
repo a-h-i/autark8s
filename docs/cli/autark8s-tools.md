@@ -158,38 +158,6 @@ Watch the Hetzner Server Auction for servers that are good value by your own mea
 
 Its guide: [autark8s-hetzner-auction-watch](autark8s-hetzner-auction-watch.md).
 
-## A cluster's keys and secrets
-
-### autark8s-kubernetes-ca
-
-```sh
-autark8s-kubernetes-ca <cluster>
-```
-
-Writes the cluster's Kubernetes CA certificate, from its Talos secrets bundle,
-to `talos/<cluster>/kubernetes-ca.crt`. The certificate is public.
-Run it after a CA rotation. Only the certificate is decrypted, never the key.
-
-### autark8s-secret-skeleton
-
-```sh
-autark8s-secret-skeleton [--secret NAMESPACE/NAME] [--type TYPE] <path> <key>...
-```
-
-Creates a new encrypted file at `<path>`, a `*.sops.yaml` in this repo, holding
-the given keys with empty values. A person then fills in the values with the
-`sops edit` command it prints. No secret value passes through this script.
-
-- `--secret NAMESPACE/NAME`: write a Kubernetes Secret with the keys under
-  `stringData`. Needed under `kubernetes/`, and only there.
-- `--type TYPE`: the Secret's type (default `Opaque`), such as
-  `kubernetes.io/dockerconfigjson` with the key `.dockerconfigjson`.
-
-Without `--secret` the keys sit at the top level of the file.
-Refuses if the file exists, or sits where no cluster's key applies.
-SOPS leaves an empty value as it is, so the `sops-encrypted` check fails on the
-file until every key has a value.
-
 ## Creating a cluster
 
 ### autark8s-prove-public-reply

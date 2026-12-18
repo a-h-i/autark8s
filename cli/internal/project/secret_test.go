@@ -1,0 +1,127 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package project
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// secretProject is a project with the cluster ci whose .sops.yaml encrypts under kubernetes/ci/ and tofu/ to an age key made here.
+func secretProject(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("sops"); err != nil {
+		t.Skip("sops is not installed")
+	}
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, SOPSFile), "creation_rules:\n"+
+		"  - path_regex: kubernetes/ci/.*\\.sops\\.ya?ml$\n    encrypted_regex: ^(data|stringData)$\n    age: "+testAge("s")+"\n"+
+		"  - path_regex: tofu/.*\\.sops\\.ya?ml$\n    age: "+testAge("s")+"\n")
+	writeTestFile(t, filepath.Join(root, "topology", "clusters", "ci.yaml"), "name: ci\n")
+	return root
+}
+
+func writeTestFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readYAML(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func TestANewKubernetesSecretHasEmptyValuesReadableMetadataAndSOPSsIntegrityCheck(t *testing.T) {
+	root := secretProject(t)
+	file, err := NewSecret{Rel: "kubernetes/ci/apps/my-app/db.sops.yaml", Keys: []string{"user", "password"}, Secret: "my-app/db"}.Write(context.Background(), envOf(t, root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := readYAML(t, file)
+	metadata, _ := doc["metadata"].(map[string]any)
+	if doc["kind"] != "Secret" || doc["type"] != "Opaque" || metadata["namespace"] != "my-app" || metadata["name"] != "db" {
+		t.Errorf("%v", doc)
+	}
+	if data, _ := doc["stringData"].(map[string]any); len(data) != 2 || data["user"] != "" || data["password"] != "" {
+		t.Errorf("stringData: %v", doc["stringData"])
+	}
+	if s, _ := doc["sops"].(map[string]any); s["mac"] == nil {
+		t.Errorf("no MAC: %v", doc["sops"])
+	}
+	if raw, _ := os.ReadFile(file); strings.Index(string(raw), "user") > strings.Index(string(raw), "password") {
+		t.Errorf("the keys are out of order:\n%s", raw)
+	}
+}
+
+func TestANewSecretsTypeIsSetAndOutsideKubernetesTheKeysSitAtTheTop(t *testing.T) {
+	root := secretProject(t)
+	env := envOf(t, root)
+	file, err := NewSecret{Rel: "kubernetes/ci/apps/my-app/pull.sops.yaml", Keys: []string{".dockerconfigjson"}, Secret: "my-app/pull", Type: "kubernetes.io/dockerconfigjson"}.Write(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := readYAML(t, file); doc["type"] != "kubernetes.io/dockerconfigjson" {
+		t.Errorf("type: %v", doc["type"])
+	}
+	file, err = NewSecret{Rel: "tofu/clusters/ci/dns.sops.yaml", Keys: []string{"access_key"}}.Write(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc := readYAML(t, file); len(doc) != 2 || doc["sops"] == nil {
+		t.Errorf("%v", doc)
+	}
+}
+
+func TestANewSecretIsRefusedAndNothingWrittenWhere(t *testing.T) {
+	root := secretProject(t)
+	writeTestFile(t, filepath.Join(root, "tofu", "kept.sops.yaml"), "kept\n")
+	for name, c := range map[string]struct {
+		s    NewSecret
+		says string
+	}{
+		"the file exists":                    {NewSecret{Rel: "tofu/kept.sops.yaml", Keys: []string{"a"}}, "exists; change it with: sops edit tofu/kept.sops.yaml"},
+		"no cluster's key applies":           {NewSecret{Rel: "kubernetes/apps/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "no cluster's key applies"},
+		"under kubernetes/ without a Secret": {NewSecret{Rel: "kubernetes/ci/x.sops.yaml", Keys: []string{"a"}}, "--k8s-secret <namespace>/<name>"},
+		"a Secret outside kubernetes/":       {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a"}, Secret: "a/b"}, "--k8s-secret and --type are for files under kubernetes/"},
+		"no rule matches":                    {NewSecret{Rel: "docs/x.sops.yaml", Keys: []string{"a"}}, "does a rule in .sops.yaml match its path?"},
+		"not a secrets file's name":          {NewSecret{Rel: "tofu/x.yaml", Keys: []string{"a"}}, "must end in .sops.yaml"},
+		"outside the project":                {NewSecret{Rel: "../x.sops.yaml", Keys: []string{"a"}}, "relative to the project's root"},
+		"a key that is no key":               {NewSecret{Rel: "tofu/x.sops.yaml", Keys: []string{"a b"}}, "not a key name: a b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := c.s.Write(context.Background(), envOf(t, root)); err == nil || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("%v", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, "docs")); err == nil {
+				t.Error("wrote under docs/")
+			}
+			if raw, _ := os.ReadFile(filepath.Join(root, "tofu", "kept.sops.yaml")); string(raw) != "kept\n" {
+				t.Error("replaced the file")
+			}
+			if left, _ := filepath.Glob(filepath.Join(root, "tofu", ".*")); len(left) > 0 {
+				t.Errorf("left %v", left)
+			}
+		})
+	}
+}

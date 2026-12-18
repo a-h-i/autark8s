@@ -37,9 +37,6 @@ autark8s-robot
 autark8s-host-capacity
 autark8s-prove-mirror
 autark8s-hetzner-auction-watch
-## A cluster'"'"'s keys and secrets
-autark8s-kubernetes-ca
-autark8s-secret-skeleton
 ## Creating a cluster
 autark8s-prove-public-reply
 ## Checks

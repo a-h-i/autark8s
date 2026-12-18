@@ -18,6 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -29,12 +30,13 @@ func syncCommand() *cobra.Command {
 		Short: "Bring a cluster in line with its topology",
 		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
+			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
-			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.",
+			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is.",
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -119,6 +121,13 @@ type sync struct {
 
 func (s sync) run() error {
 	ctx, out, errOut := s.cmd.Context(), s.cmd.OutOrStdout(), s.cmd.ErrOrStderr()
+	ca, err := access.KubernetesCA(ctx, s.env, s.cluster)
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	if err := s.files.WithCA(access.CAFile(s.cluster), ca); err != nil {
+		return err
+	}
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
@@ -139,7 +148,7 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "changed %s: commit it\n", root.LockFile())
 		nothing = "nothing else changed"
 	}
-	private, remove, err := access.Private(ctx, s.env, s.cluster)
+	private, remove, err := runtimedir.Private(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
 	}

@@ -75,7 +75,7 @@ ARC registers runners as a GitHub App. Confirm the permissions in ARC's own docu
 3. Write the Secret:
 
    ```sh
-   autark8s-secret-skeleton --secret arc-runners/arc-github-app kubernetes/<cluster>/apps/arc-runners/arc-github-app.sops.yaml github_app_id github_app_installation_id github_app_private_key
+   autark8s secret new --k8s-secret arc-runners/arc-github-app kubernetes/<cluster>/apps/arc-runners/arc-github-app.sops.yaml github_app_id github_app_installation_id github_app_private_key
    ```
 
    Fill in the three values with the `sops edit` command it prints.
@@ -85,7 +85,7 @@ ARC registers runners as a GitHub App. Confirm the permissions in ARC's own docu
 Zot signs in to Docker Hub, so anonymous pull limits do not stop the runners. Create a read-only access token in Docker Hub, then:
 
 ```sh
-autark8s-secret-skeleton --secret zot/zot-sync-credentials kubernetes/<cluster>/apps/zot/zot-sync-credentials.sops.yaml credentials.json
+autark8s secret new --k8s-secret zot/zot-sync-credentials kubernetes/<cluster>/apps/zot/zot-sync-credentials.sops.yaml credentials.json
 ```
 
 The value of `credentials.json` is `{"index.docker.io": {"username": "<user>", "password": "<token>"}}`. ghcr.io needs no credential.

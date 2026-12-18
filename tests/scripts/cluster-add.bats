@@ -56,7 +56,7 @@ fill() {
   fill tofu/clusters/web/backend.sops.yaml "" access_key_id secret_access_key
   fill tofu/clusters/web/dns.sops.yaml "" access_key_id secret_access_key
   autark8s add component web infra:alloy:write-remote >/dev/null
-  autark8s-secret-skeleton --secret alloy/alloy-ingest kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml username password >/dev/null
+  autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml username password >/dev/null
   fill kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml '["stringData"]' username password
   run autark8s-check --skip tofu-validate
   [ "$status" -eq 0 ] || {

@@ -162,7 +162,7 @@ func TestOpenRefusesWhatIsNoRootOfTheProject(t *testing.T) {
 		"":                                 "not a folder under tofu/",
 		"away":                             "not a folder under tofu/",
 		"nowhere":                          "no root module: tofu/nowhere",
-		"modules/bare":                     "`autark8s-secret-skeleton tofu/modules/bare/state.sops.yaml passphrase`",
+		"modules/bare":                     "`autark8s secret new tofu/modules/bare/state.sops.yaml passphrase`",
 	} {
 		if _, err := Open(context.Background(), envOf(t, root), name); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: got %v, want %q", name, err, says)

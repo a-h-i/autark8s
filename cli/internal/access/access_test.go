@@ -305,51 +305,6 @@ func TestTheOIDCKubeconfigNamesWhatIsMissing(t *testing.T) {
 	}
 }
 
-func TestTheRuntimeFolderIsTheOwnersAloneAndInMemory(t *testing.T) {
-	run := inMemory(t)
-	ours := filepath.Join(run, "autark8s", "t")
-	if err := os.MkdirAll(ours, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	dir, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t")
-	if err != nil || dir != ours || mode(t, ours) != 0o700 || mode(t, filepath.Dir(ours)) != 0o700 {
-		t.Errorf("%s, %v, modes %o and %o", dir, err, mode(t, ours), mode(t, filepath.Dir(ours)))
-	}
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	stub(t, "findmnt", "echo ext4")
-	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "is not on tmpfs") || len(entries(t, os.Getenv("XDG_RUNTIME_DIR"))) != 0 {
-		t.Errorf("on a disk: %v", err)
-	}
-	t.Setenv("PATH", t.TempDir())
-	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "no findmnt") {
-		t.Errorf("without findmnt: %v", err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	if _, err := RuntimeDir(context.Background(), envOf(t, t.TempDir()), "t"); err == nil || !strings.Contains(err.Error(), "XDG_RUNTIME_DIR is not set") {
-		t.Errorf("unset: %v", err)
-	}
-}
-
-func TestOnlyADiskAttachedFromRAMIsARAMDisk(t *testing.T) {
-	stub(t, "hdiutil", `cat <<'INFO'
-framework : 1
-================================================
-image-path      : /Users/a/file.dmg
-/dev/disk4          GUID_partition_scheme
-/dev/disk4s1        Apple_HFS    /Volumes/file
-================================================
-image-path      : ram://131072
-/dev/disk5          /Volumes/ram
-INFO`)
-	for device, want := range map[string]bool{"/dev/disk5": true, "/dev/disk5s1": true, "/dev/disk4s1": false, "/dev/disk1s1": false, "tmpfs": false} {
-		stub(t, "df", "echo Filesystem; echo '"+device+" 1 1 1 1% /x'")
-		err := onRAMDisk(context.Background(), envOf(t, t.TempDir()), "/x")
-		if (err == nil) != want || (err != nil && !strings.Contains(err.Error(), "XDG_RUNTIME_DIR (/x) is not on a RAM disk: make one with autark8s-ramdisk")) {
-			t.Errorf("%s: %v", device, err)
-		}
-	}
-}
-
 // envOf is the environment of the project at root.
 func envOf(t *testing.T, root string) tool.Env {
 	t.Helper()

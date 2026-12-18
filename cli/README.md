@@ -28,7 +28,7 @@ cli/
 │       │   ├── cluster.go       the command itself
 │       │   ├── add.go           a subcommand: one file
 │       │   └── access.go        or one file for a few that belong together
-│       ├── add/, admin/, host/, repo/, sops/, vswitch/
+│       ├── add/, admin/, host/, repo/, secret/, vswitch/
 │       │                        the other commands with subcommands
 │       ├── tofu/                the tofu command, in a folder because `cluster tofu` runs it too
 │       ├── flags/               the flags every command shares

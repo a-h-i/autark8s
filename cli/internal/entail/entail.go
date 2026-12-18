@@ -275,3 +275,8 @@ func render(source string, docs []any) ([]byte, error) {
 	}
 	return out.Bytes(), enc.Close()
 }
+
+// WithCA adds the cluster's Kubernetes CA certificate, at file relative to the project's root, when the file differs from ca.
+func (p *Plan) WithCA(file string, ca []byte) error {
+	return p.compare(file, ca)
+}

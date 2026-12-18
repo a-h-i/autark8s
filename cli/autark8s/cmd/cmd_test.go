@@ -693,7 +693,7 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 	if err != nil || !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") || !slices.Equal(recipientsOf(t, secret), both) {
 		t.Errorf("admin add: %v, recipients %v:\n%s", err, recipientsOf(t, secret), out)
 	}
-	out, err = run(t, "--project", root, "sops", "render")
+	out, err = run(t, "--project", root, "secret", "sync")
 	if err != nil || strings.Contains(out, "re-encrypted") || !strings.Contains(out, "is current") {
 		t.Errorf("render with nothing changed: %v:\n%s", err, out)
 	}
@@ -713,7 +713,7 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 		t.Fatal(err)
 	}
 	out, err = run(t, "--project", root, "admin", "add", "carol", "--age", testAgeRecipient(t))
-	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "autark8s sops render") {
+	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "autark8s secret sync") {
 		t.Errorf("without the key: %v:\n%s", err, out)
 	}
 }
@@ -729,11 +729,11 @@ func TestASecretNoRuleMatchesIsNamedWithAFixThatIsNotSOPSRender(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "x.sops.yaml"), []byte("sops:\n  age:\n    - recipient: "+testAgeRecipient(t)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := run(t, "--project", root, "sops", "render")
+	out, err := run(t, "--project", root, "secret", "sync")
 	if err == nil || !strings.Contains(out, "x.sops.yaml: no rule of .sops.yaml matches") || strings.Contains(out, "next:") {
 		t.Errorf("render: %v:\n%s", err, out)
 	}
-	if _, err := run(t, "--project", root, "sops", "render", "--check"); err == nil || !strings.Contains(err.Error(), "x.sops.yaml: no rule") || strings.Contains(err.Error(), "run `autark8s sops render`") {
+	if _, err := run(t, "--project", root, "secret", "sync", "--check"); err == nil || !strings.Contains(err.Error(), "x.sops.yaml: no rule") || strings.Contains(err.Error(), "run `autark8s secret sync`") {
 		t.Errorf("check: %v", err)
 	}
 }
@@ -813,7 +813,7 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 				}
 			}
 
-			if out, err := run(t, "--project", root, "sops", "render", "--check"); err == nil {
+			if out, err := run(t, "--project", root, "secret", "sync", "--check"); err == nil {
 				t.Errorf("the check passes while bob can decrypt a secret:\n%s", out)
 			}
 			out, err := run(t, "--project", root, "admin", "remove", "bob")
@@ -823,7 +823,7 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 			if got := recipientsOf(t, secret); !slices.Equal(got, []string{ada.Recipient().String()}) {
 				t.Errorf("recipients %v, want only ada", got)
 			}
-			if out, err := run(t, "--project", root, "sops", "render", "--check"); err != nil {
+			if out, err := run(t, "--project", root, "secret", "sync", "--check"); err != nil {
 				t.Errorf("the check after: %v:\n%s", err, out)
 			}
 		})

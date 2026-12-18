@@ -33,12 +33,12 @@ Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what c
 ```text
 autark8s
   init | update | check | doctor | sync
-  repo       set | trust
+  repo       set | host-keys
   admin      add | remove | check
   host       add | pull | install | configure | update | reboot | unlock | sync | capacity | prove
   vswitch    add
-  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | ca | prove
-  secret     new
+  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | prove
+  secret     new | sync
   hetzner    host … | vswitch … | keys
 ```
 
@@ -161,6 +161,5 @@ Every iteration ships in one release, **v0.2.0**. Each iteration removes the com
 
 ## Open questions
 
-- **`autark8s-ramdisk`:** a fix `doctor` offers, or a `workstation` noun.
 - **`generate`:** whether it goes, now that `update` adds and merges starter files.
 - **`unlock`:** a PTY library in Go, or the CLI keeps running `unlock.py`.

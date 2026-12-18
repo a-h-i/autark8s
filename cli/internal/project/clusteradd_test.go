@@ -218,7 +218,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 		}, "clusters.ci"},
 		"a .sops.yaml behind the project file": {func(root string) {
 			_ = os.WriteFile(filepath.Join(root, SOPSFile), []byte("creation_rules: []\n"), 0o644)
-		}, "sops render"},
+		}, "secret sync"},
 		"no state": {nil, "no state backend"},
 	} {
 		root := clusterProject(t)

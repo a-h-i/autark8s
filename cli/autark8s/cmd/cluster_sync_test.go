@@ -69,6 +69,7 @@ exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
 	p.write(t, "topology/hosts/h6.yaml", string(host))
 	p.write(t, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\nresources:\n  - ours\n")
 	p.write(t, "talos/ci/secrets.sops.yaml", "{}\n")
+	p.write(t, "talos/ci/kubernetes-ca.crt", "x")
 	p.write(t, "tofu/clusters/ci/state.sops.yaml", "{}\n")
 	p.setNode(t, node)
 	if _, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
@@ -80,6 +81,15 @@ exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
 func (p syncProject) write(t *testing.T, rel, text string) {
 	t.Helper()
 	writeFile(t, filepath.Join(p.root, rel), text)
+}
+
+func (p syncProject) read(t *testing.T, rel string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(p.root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func (p syncProject) answer(t *testing.T, name, text string) {
@@ -156,6 +166,25 @@ func TestSyncOfAnUnchangedClusterShowsAnEmptyPlanAndAsksNothing(t *testing.T) {
 			t.Errorf("%s: ran %v", name, got)
 		}
 	}
+}
+
+func TestSyncWritesTheCACertificateOfARotatedCAOnTheYesAndCheckLeavesIt(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "talos/ci/kubernetes-ca.crt", "the CA before the rotation")
+	for _, args := range [][]string{{"--check"}, {"--files-only"}, nil} {
+		out, err := p.sync(t, noTerminal(), args...)
+		if ca := p.read(t, "talos/ci/kubernetes-ca.crt"); ca != "the CA before the rotation" {
+			t.Errorf("%v wrote the CA: %v, %s", args, err, out)
+		}
+		if args == nil {
+			contains(t, out, "would change talos/ci/kubernetes-ca.crt", dryRunMessage)
+		}
+	}
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil || p.read(t, "talos/ci/kubernetes-ca.crt") != "x" {
+		t.Errorf("%v, %s", err, out)
+	}
+	contains(t, out, "changed talos/ci/kubernetes-ca.crt")
 }
 
 func TestSyncOnlyShowsATopologyEditUntilItIsAgreedTo(t *testing.T) {

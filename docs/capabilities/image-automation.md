@@ -70,7 +70,7 @@ data:
 3. Write the Secret:
 
    ```sh
-   autark8s-secret-skeleton --secret flux-system/flux-image-automation kubernetes/<cluster>/configs/flux-image-automation.sops.yaml githubAppID githubAppInstallationID githubAppPrivateKey
+   autark8s secret new --k8s-secret flux-system/flux-image-automation kubernetes/<cluster>/configs/flux-image-automation.sops.yaml githubAppID githubAppInstallationID githubAppPrivateKey
    ```
 
    Fill in the three values with the `sops edit` command it prints.

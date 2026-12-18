@@ -17,13 +17,13 @@ autark8s tofu dns -- plan
 - **`state.sops.yaml`,** with the passphrase that encrypts the state and plans. Make the file, then fill in a random passphrase, one line of at least 16 characters, with the `sops edit` command it prints, and commit it. A lost passphrase loses the state.
 
   ```sh
-  autark8s-secret-skeleton tofu/dns/state.sops.yaml passphrase
+  autark8s secret new tofu/dns/state.sops.yaml passphrase
   ```
 
 - **`backend.sops.yaml`,** with the state bucket's keys, when the bucket needs them. They reach `tofu` as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, so an AWS provider in the root uses them too unless you give it its own.
 
   ```sh
-  autark8s-secret-skeleton tofu/dns/backend.sops.yaml access_key_id secret_access_key
+  autark8s secret new tofu/dns/backend.sops.yaml access_key_id secret_access_key
   ```
 
 The command refuses to run anywhere outside `tofu/`.
