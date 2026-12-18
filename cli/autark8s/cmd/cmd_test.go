@@ -705,12 +705,127 @@ func TestAChangeOfTheRecipientsReEncryptsEverySecretAndNamesTheOnesItCannot(t *t
 	if encryptedValue() == first {
 		t.Error("admin remove kept the file's data key")
 	}
+	if out, err = run(t, "--project", root, "admin", "remove", "bob"); err == nil || !strings.Contains(err.Error(), "has no admin bob") {
+		t.Errorf("removing bob again with nothing left to do: %v:\n%s", err, out)
+	}
 	if err := os.WriteFile(keys, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err = run(t, "--project", root, "admin", "add", "carol", "--age", testAgeRecipient(t))
-	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "\n  sops updatekeys -y talos/x.sops.yaml\n") {
+	if err == nil || !strings.Contains(out, "could not re-encrypt talos/x.sops.yaml") || !strings.Contains(out, "autark8s sops render") {
 		t.Errorf("without the key: %v:\n%s", err, out)
+	}
+}
+
+func TestASecretNoRuleMatchesIsNamedWithAFixThatIsNotSOPSRender(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "--project", root, "admin", "add", "ada", "--age", testAgeRecipient(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "x.sops.yaml"), []byte("sops:\n  age:\n    - recipient: "+testAgeRecipient(t)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "sops", "render")
+	if err == nil || !strings.Contains(out, "x.sops.yaml: no rule of .sops.yaml matches") || strings.Contains(out, "next:") {
+		t.Errorf("render: %v:\n%s", err, out)
+	}
+	if _, err := run(t, "--project", root, "sops", "render", "--check"); err == nil || !strings.Contains(err.Error(), "x.sops.yaml: no rule") || strings.Contains(err.Error(), "run `autark8s sops render`") {
+		t.Errorf("check: %v", err)
+	}
+}
+
+func TestAnAdminsNameWithADotOrAnAtSignLeavesSOPSWorking(t *testing.T) {
+	needTools(t)
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ada.l", "ada@example.com", "ada_l"} {
+		if out, err := run(t, "--project", root, "admin", "add", name, "--age", testAgeRecipient(t)); err != nil {
+			t.Fatalf("admin add %s: %v:\n%s", name, err, out)
+		}
+	}
+	if _, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
+	for name, files := range map[string][]string{
+		"before .sops.yaml was written":     {"autark8s.yaml"},
+		"before the secrets were encrypted": {"autark8s.yaml", ".sops.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			needTools(t)
+			root := t.TempDir()
+			if _, err := run(t, "init", root); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {
+				t.Fatal(err)
+			}
+			ada, err := age.GenerateX25519Identity()
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := filepath.Join(t.TempDir(), "keys.txt")
+			if err := os.WriteFile(keys, []byte(ada.String()+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SOPS_AGE_KEY_FILE", keys)
+			for admin, key := range map[string]string{"ada": ada.Recipient().String(), "bob": testAgeRecipient(t)} {
+				if _, err := run(t, "--project", root, "admin", "add", admin, "--age", key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			secret := filepath.Join(root, "talos", "x.sops.yaml")
+			encrypted, err := secrets.Encrypt(root, "talos/x.sops.yaml", []byte("key: value\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(secret), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(secret, encrypted, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := map[string][]byte{}
+			for _, f := range []string{".sops.yaml", "talos/x.sops.yaml"} {
+				if before[f], err = os.ReadFile(filepath.Join(root, f)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := run(t, "--project", root, "admin", "remove", "bob"); err != nil {
+				t.Fatal(err)
+			}
+			for f, content := range before {
+				if !slices.Contains(files, f) {
+					if err := os.WriteFile(filepath.Join(root, f), content, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			if out, err := run(t, "--project", root, "sops", "render", "--check"); err == nil {
+				t.Errorf("the check passes while bob can decrypt a secret:\n%s", out)
+			}
+			out, err := run(t, "--project", root, "admin", "remove", "bob")
+			if err != nil || !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") {
+				t.Errorf("admin remove run again: %v:\n%s", err, out)
+			}
+			if got := recipientsOf(t, secret); !slices.Equal(got, []string{ada.Recipient().String()}) {
+				t.Errorf("recipients %v, want only ada", got)
+			}
+			if out, err := run(t, "--project", root, "sops", "render", "--check"); err != nil {
+				t.Errorf("the check after: %v:\n%s", err, out)
+			}
+		})
 	}
 }
 

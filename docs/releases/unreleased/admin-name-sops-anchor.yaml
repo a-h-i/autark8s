@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s admin add --age` took such a name and wrote a `.sops.yaml` that `sops` could not read. `autark8s sops render` writes the file again.
+custom:
+  Title: |-
+    An admin's name may hold a dot or an `@` without breaking `.sops.yaml`.

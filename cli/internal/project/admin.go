@@ -87,14 +87,14 @@ func CheckAdminAge(given string) error {
 type AdminKeys struct{ SSH, Age string }
 
 // AdminAdded says what AddAdmin did: whether each key changed the project file, and, when an age key was
-// given, what rewriting the SOPS configuration did.
+// given, what bringing the secrets in line did.
 type AdminAdded struct {
 	SSHChanged, AgeChanged bool
-	SOPS                   SOPSChange
+	Secrets                SecretsSync
 }
 
-// AddAdmin sets the keys of admins.<name> in the project file of the project at root, and rewrites the SOPS
-// configuration when an age key was given. Both keys are checked before either is written; an admin who has a
+// AddAdmin sets the keys of admins.<name> in the project file of the project at root, and brings the
+// secrets in line when an age key was given. Both keys are checked before either is written; an admin who has a
 // key already changes nothing for it.
 func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
 	var added AdminAdded
@@ -127,17 +127,31 @@ func AddAdmin(root, name string, keys AdminKeys) (AdminAdded, error) {
 		}
 	}
 	if keys.Age != "" {
-		if _, err = ageOwners(have).claim(me, keys.Age, ageHint); err != nil {
-			return added, err
+		if added.AgeChanged, err = ageOwners(have).claim(me, keys.Age, ageHint); err != nil {
+			return AdminAdded{}, err
 		}
 	}
-	if added.SSHChanged {
-		if err := setValue(root, []string{"admins", name, "ssh_key"}, keys.SSH); err != nil {
-			return added, err
+	if added.SSHChanged || added.AgeChanged {
+		err := editProject(root, func(file *yaml.Node) error {
+			if added.SSHChanged {
+				if err := setIn(file, []string{"admins", name, "ssh_key"}, keys.SSH); err != nil {
+					return err
+				}
+			}
+			if added.AgeChanged {
+				return setIn(file, []string{"admins", name, "age_key"}, keys.Age)
+			}
+			return nil
+		})
+		if err != nil {
+			return AdminAdded{}, err
 		}
 	}
-	if keys.Age != "" {
-		added.AgeChanged, added.SOPS, err = setAgeKey(root, have, me, []string{"admins", name, "age_key"}, keys.Age, ageHint)
+	switch {
+	case added.AgeChanged:
+		added.Secrets, err = syncAfterChange(root)
+	case keys.Age != "":
+		added.Secrets, err = SyncSecrets(root)
 	}
 	return added, err
 }
@@ -218,20 +232,29 @@ func CheckAgeKeys(root string) ([]string, error) {
 	return problems, nil
 }
 
-// RemoveAdmin removes admins.<name> from the project file of the project at root. It says whether the
-// admin had an age key, and then rewrites the SOPS configuration and says what that did. The last
-// admin with an age key stays: nobody could decrypt after.
-func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
+// AdminRemoved says what RemoveAdmin did.
+type AdminRemoved struct {
+	// Finished says the admin was gone already, and an earlier removal's work on the secrets was left to do.
+	Finished bool
+	// HadAgeKey says the admin could decrypt, so Secrets says what was done to the secrets.
+	HadAgeKey bool
+	Secrets   SecretsSync
+}
+
+// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line when
+// the admin had an age key. For an admin who is gone already it finishes what an interrupted removal left, and fails
+// when nothing is left. The last admin with an age key stays: nobody could decrypt after.
+func RemoveAdmin(root, name string) (AdminRemoved, error) {
 	have, err := ReadSettings(root)
 	if err != nil {
-		return false, SOPSUnchanged, err
+		return AdminRemoved{}, err
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		return false, SOPSUnchanged, fmt.Errorf("%s has no admin %s", File, name)
+		return finishRemoval(root, name)
 	}
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
-		return false, SOPSUnchanged, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
+		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
 	}
 	err = editProject(root, func(file *yaml.Node) error {
 		admins, err := yamledit.EnsureMap(file, "admins")
@@ -247,36 +270,24 @@ func RemoveAdmin(root, name string) (bool, SOPSChange, error) {
 		return nil
 	})
 	if err != nil || admin.AgeKey == "" {
-		return false, SOPSUnchanged, err
+		return AdminRemoved{}, err
 	}
-	return renderAfterChange(root)
+	removed := AdminRemoved{HadAgeKey: true}
+	removed.Secrets, err = syncAfterChange(root)
+	return removed, err
 }
 
-// setAgeKey makes the age recipient h's, at the path in the project file of the project at root, and rewrites the
-// SOPS configuration. It says whether the project file changed, and what the rewrite did.
-func setAgeKey(root string, have Settings, h holder, path []string, recipient, hint string) (bool, SOPSChange, error) {
-	changed, err := ageOwners(have).claim(h, recipient, hint)
+// finishRemoval brings the secrets in line after the admin left the project file, and fails when they are already.
+func finishRemoval(root, name string) (AdminRemoved, error) {
+	missing := fmt.Errorf("%s has no admin %s", File, name)
+	done, err := SyncSecrets(root)
 	if err != nil {
-		return false, SOPSUnchanged, err
+		return AdminRemoved{}, fmt.Errorf("%w, and its secrets can't be checked: %w", missing, err)
 	}
-	if !changed {
-		sops, err := RenderSOPS(root)
-		return false, sops, err
+	if done.Nothing() {
+		return AdminRemoved{}, missing
 	}
-	if err := setValue(root, path, recipient); err != nil {
-		return false, SOPSUnchanged, err
-	}
-	return renderAfterChange(root)
-}
-
-// renderAfterChange rewrites the SOPS configuration of the project at root after the project file
-// changed, and says so.
-func renderAfterChange(root string) (bool, SOPSChange, error) {
-	sops, err := RenderSOPS(root)
-	if err != nil {
-		err = fmt.Errorf("%s changed, but %s did not: %w", File, SOPSFile, err)
-	}
-	return true, sops, err
+	return AdminRemoved{Finished: true, HadAgeKey: true, Secrets: done}, nil
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.
