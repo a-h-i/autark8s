@@ -59,7 +59,11 @@ func writeFile(t *testing.T, path, text string) {
 
 func writeTSIG(t *testing.T, root string, env tool.Env, providers ...string) []string {
 	t.Helper()
-	keys, err := readTSIG(root, "ci", providers)
+	var named []DNSProvider
+	for _, p := range providers {
+		named = append(named, DNSProvider{Name: p})
+	}
+	keys, err := readTSIG(root, "kubernetes/ci/controllers", "kubernetes/ci/configs", named)
 	if err != nil {
 		t.Fatal(err)
 	}

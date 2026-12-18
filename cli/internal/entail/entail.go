@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools, and
-// TopoLVM with its storage classes when a node has a data disk. It renders the settings every cluster shares from the project file too.
+// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools,
+// TopoLVM with its storage classes when a node has a data disk, and the DNS bridge with its TSIG keys for the DNS
+// providers it writes to. It renders the settings every cluster shares from the project file too.
 package entail
 
 import (
@@ -140,24 +141,8 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	if err := p.compareList(own); err != nil {
 		return p, err
 	}
-	if err := refuseMissingWriters(root, own); err != nil {
-		return p, err
-	}
-	providers, unwritten := written(filepath.Join(root, controllers), dns)
-	p.Unwritten = unwritten
-	var names []string
-	for _, d := range providers {
-		names = append(names, d.Name)
-	}
-	if p.tsig, err = readTSIG(root, cluster, names); err != nil {
-		return p, err
-	}
 	configs := path.Join(folder, "configs")
-	if err := p.compareDNSLists(own, path.Join(configs, "kustomization.yaml"), providers); err != nil {
-		return p, err
-	}
-	// The configs' generated kustomization stays, with nothing in it, while the cluster's configs list it.
-	configsListed, err := lists(filepath.Join(root, configs, "kustomization.yaml"), "resources", Folder)
+	bridge, err := p.planDNS(controllers, configs, dns)
 	if err != nil {
 		return p, err
 	}
@@ -185,21 +170,12 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
 		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, providers)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, bridge)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
-		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(providers)}, len(providers) == 0},
-		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(providers)}, len(providers) == 0},
-		{path.Join(configs, Folder, "kustomization.yaml"), dnsSource, []any{configsKustomization(providers)}, len(providers) == 0 && !configsListed},
-		{path.Join(configs, Folder, issuerPatchFile), dnsSource, []any{solverPatches(providers)}, len(providers) == 0},
 	}
-	for _, d := range providers {
-		instance := path.Join(generated, instanceFolder(d.Name))
-		files = append(files,
-			entailed{path.Join(instance, "kustomization.yaml"), dnsSource, []any{instanceKustomization(d.Name)}, false},
-			entailed{path.Join(instance, instancePatch), dnsSource, []any{instancePatches(d)}, false})
-	}
-	if err := p.removeInstances(generated, providers); err != nil {
+	files = append(files, dnsFiles(generated, path.Join(configs, Folder), bridge)...)
+	if err := p.removeInstances(generated, bridge.providers); err != nil {
 		return p, err
 	}
 	if len(disks) == 0 {

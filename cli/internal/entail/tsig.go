@@ -37,14 +37,15 @@ type tsigFile struct {
 	exists bool
 }
 
-// readTSIG finds the keys the cluster's TSIG files lack for providers, without decrypting them: sops leaves keys in clear.
-func readTSIG(root, cluster string, providers []string) (tsig, error) {
+// readTSIG finds the keys the TSIG files in the controllers and configs folders lack for providers, without decrypting
+// them: sops leaves keys in clear.
+func readTSIG(root, controllers, configs string, providers []DNSProvider) (tsig, error) {
 	t := tsig{}
 	if len(providers) == 0 {
 		return t, nil
 	}
-	for _, f := range []struct{ layer, namespace string }{{"controllers", "external-dns"}, {"configs", "cert-manager"}} {
-		file := tsigFile{rel: path.Join("kubernetes", cluster, f.layer, TSIGFile), namespace: f.namespace}
+	for _, f := range []struct{ folder, namespace string }{{controllers, bridgeNamespace}, {configs, "cert-manager"}} {
+		file := tsigFile{rel: path.Join(f.folder, TSIGFile), namespace: f.namespace}
 		raw, err := os.ReadFile(filepath.Join(root, file.rel))
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -65,8 +66,8 @@ func readTSIG(root, cluster string, providers []string) (tsig, error) {
 		t.files = append(t.files, file)
 	}
 	for _, p := range providers {
-		if slices.ContainsFunc(t.files, func(f tsigFile) bool { return !slices.Contains(f.keys, p) }) {
-			t.providers = append(t.providers, p)
+		if slices.ContainsFunc(t.files, func(f tsigFile) bool { return !slices.Contains(f.keys, p.Name) }) {
+			t.providers = append(t.providers, p.Name)
 		}
 	}
 	return t, nil

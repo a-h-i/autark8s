@@ -170,7 +170,9 @@ func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
 	if out := build(t, root, "kubernetes/t/configs"); strings.Contains(out, "ClusterIssuer") {
 		t.Errorf("a cluster with no providers keeps its DNS-01 issuer:\n%s", out)
 	}
-	build(t, root, "kubernetes/t/controllers")
+	if out := build(t, root, "kubernetes/t/controllers"); !strings.Contains(out, "kind: Namespace\n") || !strings.Contains(out, "  name: external-dns\n") || strings.Contains(out, "HelmRelease") {
+		t.Errorf("with its Secrets still listed, the cluster keeps the namespace external-dns and no external-dns:\n%s", out)
+	}
 	if again, _ := For(root, "t", nil); len(again.Changes) != 0 {
 		t.Errorf("a second sync changes %v", changes(again))
 	}
@@ -199,5 +201,15 @@ func TestDNSRefusesThePlatformsExternalDNSInTheClustersOwnList(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") {
 			t.Errorf("%s: %v", file, err)
 		}
+	}
+}
+
+func TestDNSRefusesADriverBuiltWithNoRelease(t *testing.T) {
+	root := dnsProject(t, "main")
+	dev := []DNSProvider{twoProviders[0]}
+	dev[0].Version = "dev"
+	_, err := For(root, "t", dev)
+	if err == nil || !strings.Contains(err.Error(), `the rfc2136 driver reports the version "dev", whose image no cluster can pull`) {
+		t.Fatalf("got %v", err)
 	}
 }

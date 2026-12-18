@@ -34,6 +34,9 @@ const (
 	// TSIGFile is the bridge's TSIG keys, in both the controllers and the configs folder: a Secret adi-bridge-tsig.
 	TSIGFile   = "adi-bridge-tsig.sops.yaml"
 	tsigSecret = "adi-bridge-tsig"
+	// bridgeNamespace holds the bridge, each external-dns and their Secrets.
+	bridgeNamespace = "external-dns"
+	instancePrefix  = "external-dns-"
 
 	bridgeFile       = "bridge.yaml"
 	bridgePatchFile  = "adi-bridge-patch.yaml"
@@ -45,8 +48,6 @@ const (
 	dnsSource        = "autark8s.yaml's dns, the cluster's topology and its writer files"
 	bridgeNameserver = "adi-bridge.external-dns.svc.cluster.local:53"
 )
-
-func instanceFolder(provider string) string { return "external-dns-" + provider }
 
 func socket(provider string) string { return path.Join(sockets, provider+".sock") }
 
@@ -85,14 +86,19 @@ type volume struct {
 	} `yaml:"secret"`
 }
 
+func writerVolumeName(provider string) string { return "writer-" + provider }
+
+// writerSecret is the Secret the provider's writer file holds.
+func writerSecret(provider string) string { return "dns-" + provider }
+
 func writerVolume(provider string) volume {
-	v := volume{Name: "writer-" + provider}
-	v.Secret.SecretName = "dns-" + provider
+	v := volume{Name: writerVolumeName(provider)}
+	v.Secret.SecretName = writerSecret(provider)
 	return v
 }
 
 func writerVolumeMount(provider string) mount {
-	return mount{Name: "writer-" + provider, MountPath: writerMount(provider), ReadOnly: true}
+	return mount{Name: writerVolumeName(provider), MountPath: writerMount(provider), ReadOnly: true}
 }
 
 // driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets.
@@ -170,7 +176,7 @@ func bridgePatch(providers []DNSProvider) any {
 		Spec       struct {
 			Template template `yaml:"template"`
 		} `yaml:"spec"`
-	}{"apps/v1", "Deployment", metadata{Name: "adi-bridge", Namespace: "external-dns"}, struct {
+	}{"apps/v1", "Deployment", metadata{Name: "adi-bridge", Namespace: bridgeNamespace}, struct {
 		Template template `yaml:"template"`
 	}{template{spec}}}
 }
@@ -255,16 +261,21 @@ type generatorEntry struct {
 	Files     []string `yaml:"files"`
 }
 
-// dnsKustomization adds the bridge, each provider's external-dns and bridge.yaml to the controllers' generated kustomization.
-func dnsKustomization(providers []DNSProvider) (resources []string, generators []generatorEntry, patches []patchEntry) {
-	if len(providers) == 0 {
+// dnsKustomization adds the bridge, each provider's external-dns and bridge.yaml to the controllers' generated
+// kustomization; with no provider, only the bridge's namespace, while the cluster's own Secrets there are listed.
+func dnsKustomization(b bridged) (resources []string, generators []generatorEntry, patches []patchEntry) {
+	common := platform + "/controllers/external-dns/common"
+	if len(b.providers) == 0 {
+		if b.secretsListed {
+			return []string{common}, nil, nil
+		}
 		return nil, nil, nil
 	}
-	resources = []string{platform + "/controllers/external-dns/common", platform + "/controllers/adi-bridge"}
-	for _, p := range providers {
-		resources = append(resources, instanceFolder(p.Name))
+	resources = []string{common, platform + "/controllers/adi-bridge"}
+	for _, p := range b.providers {
+		resources = append(resources, instancePrefix+p.Name)
 	}
-	return resources, []generatorEntry{{"adi-bridge", "external-dns", []string{bridgeFile}}}, []patchEntry{{bridgePatchFile}}
+	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}}}, []patchEntry{{bridgePatchFile}}
 }
 
 // configsKustomization is the configs' generated kustomization: the DNS-01 issuer with a solver for each provider, or
@@ -293,6 +304,73 @@ func configsKustomization(providers []DNSProvider) any {
 		Resources:  []string{platform + "/configs/letsencrypt-dns01"},
 		Components: []string{platform + "/configs/letsencrypt-dns01/provider/adi"},
 		Patches:    []patch{{issuerPatchFile, target{"ClusterIssuer", "letsencrypt-dns01"}}},
+	}
+}
+
+// bridged is what the cluster's DNS bridge serves, and what its own kustomizations still list of it.
+type bridged struct {
+	// providers are those the cluster writes to whose writer file its controllers folder holds, by name.
+	providers []DNSProvider
+	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
+	secretsListed bool
+	// configsListed says the configs list their generated kustomization, which stays, empty, while they do.
+	configsListed bool
+}
+
+// planDNS finds the providers the bridge serves, their TSIG keys, and the entries the cluster's own kustomizations lack,
+// and refuses what they list that the bridge brings or that is gone.
+func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged, error) {
+	var b bridged
+	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
+	if err := refuseMissingWriters(p.root, own); err != nil {
+		return b, err
+	}
+	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
+	for _, d := range b.providers {
+		if d.Version == "" || d.Version == "dev" {
+			return b, fmt.Errorf("the %s driver reports the version %q, whose image no cluster can pull: install a released driver", d.Driver, d.Version)
+		}
+	}
+	var err error
+	if p.tsig, err = readTSIG(p.root, controllers, configs, b.providers); err != nil {
+		return b, err
+	}
+	if len(b.providers) > 0 {
+		if err := p.refuseOwnDNS(own, ownConfigs); err != nil {
+			return b, err
+		}
+		if err := p.noteDNSEntries(own, ownConfigs, b.providers); err != nil {
+			return b, err
+		}
+	}
+	if b.secretsListed, err = lists(filepath.Join(p.root, own), "resources", TSIGFile); err != nil {
+		return b, err
+	}
+	b.configsListed, err = lists(filepath.Join(p.root, ownConfigs), "resources", Folder)
+	return b, err
+}
+
+// dnsFiles are the files the bridge's providers entail, in the controllers' and the configs' generated folders.
+func dnsFiles(generated, configsGenerated string, b bridged) []entailed {
+	none := len(b.providers) == 0
+	files := []entailed{
+		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(b.providers)}, none},
+		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(b.providers)}, none},
+		{path.Join(configsGenerated, "kustomization.yaml"), dnsSource, []any{configsKustomization(b.providers)}, none && !b.configsListed},
+		{path.Join(configsGenerated, issuerPatchFile), dnsSource, []any{solverPatches(b.providers)}, none},
+	}
+	for _, d := range b.providers {
+		files = append(files, instanceFiles(generated, d)...)
+	}
+	return files
+}
+
+// instanceFiles are one provider's external-dns.
+func instanceFiles(generated string, d DNSProvider) []entailed {
+	instance := path.Join(generated, instancePrefix+d.Name)
+	return []entailed{
+		{path.Join(instance, "kustomization.yaml"), dnsSource, []any{instanceKustomization(d.Name)}, false},
+		{path.Join(instance, instancePatch), dnsSource, []any{instancePatches(d)}, false},
 	}
 }
 
@@ -325,44 +403,49 @@ func refuseMissingWriters(root, own string) error {
 	return nil
 }
 
+// listEntry is an entry of one of a kustomization's lists.
+type listEntry struct{ list, entry string }
+
 // platformDNS are the platform's parts the generated kustomizations list once a cluster writes DNS through the bridge,
-// which its own kustomizations must not list too.
-var platformDNS = []struct{ list, entry string }{
-	{"resources", "../../autark8s/controllers/external-dns"},
-	{"resources", "../../autark8s/controllers/adi-bridge"},
-	{"components", "../../autark8s/controllers/external-dns/provider/adi"},
-	{"components", "../../autark8s/controllers/external-dns/provider/route53"},
-	{"components", "../../autark8s/controllers/external-dns/provider/azure-dns"},
-}
-
-var platformIssuer = []struct{ list, entry string }{
-	{"resources", "../../autark8s/configs/letsencrypt-dns01"},
-	{"components", "../../autark8s/configs/letsencrypt-dns01/provider/adi"},
-	{"components", "../../autark8s/configs/letsencrypt-dns01/provider/route53"},
-	{"components", "../../autark8s/configs/letsencrypt-dns01/provider/azure-dns"},
-}
-
-// compareDNSLists refuses what the cluster's own kustomizations list that the generated ones would list too, and notes
-// the files they must list: the writers' and the TSIG keys in controllers, the generated folder and the keys in configs.
-func (p *Plan) compareDNSLists(controllers, configs string, providers []DNSProvider) error {
-	if len(providers) == 0 {
-		return nil
+// which its own kustomizations must not list too; a prefix stands for each provider's Component.
+var (
+	platformDNS = []listEntry{
+		{"resources", "../../autark8s/controllers/external-dns"},
+		{"resources", "../../autark8s/controllers/adi-bridge"},
+		{"components", "../../autark8s/controllers/external-dns/provider/"},
 	}
+	platformIssuer = []listEntry{
+		{"resources", "../../autark8s/configs/letsencrypt-dns01"},
+		{"components", "../../autark8s/configs/letsencrypt-dns01/provider/"},
+	}
+)
+
+// refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
+func (p *Plan) refuseOwnDNS(controllers, configs string) error {
 	for _, own := range []struct {
 		file  string
-		parts []struct{ list, entry string }
+		parts []listEntry
 	}{{controllers, platformDNS}, {configs, platformIssuer}} {
-		file := own.file
 		for _, part := range own.parts {
-			listed, err := lists(filepath.Join(p.root, file), part.list, part.entry)
-			if err != nil {
+			values, err := kustomization.Values(filepath.Join(p.root, own.file), part.list)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			} else if err != nil {
 				return err
 			}
-			if listed {
-				return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it", file, part.entry, part.list, Folder)
+			for _, v := range values {
+				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
+					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it", own.file, v, part.list, Folder)
+				}
 			}
 		}
 	}
+	return nil
+}
+
+// noteDNSEntries notes the files the cluster's own kustomizations must list: the writers' and the TSIG keys in
+// controllers, the generated folder and the keys in configs.
+func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvider) error {
 	if !exists(filepath.Join(p.root, configs)) {
 		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
 	}
@@ -373,13 +456,13 @@ func (p *Plan) compareDNSLists(controllers, configs string, providers []DNSProvi
 	for _, d := range providers {
 		want[controllers] = append(want[controllers], kustomization.Entry{List: "resources", Value: fmt.Sprintf(WriterFile, d.Name), Comment: "The credentials external-dns and the ADI bridge write " + d.Name + " with."})
 	}
-	for file, entries := range want {
-		for _, e := range entries {
+	for _, file := range []string{controllers, configs} {
+		for _, e := range want[file] {
 			listed, err := lists(filepath.Join(p.root, file), e.List, e.Value)
 			if err != nil {
 				return err
 			}
-			if !listed && !slices.ContainsFunc(p.lists[file], func(have kustomization.Entry) bool { return have.Value == e.Value }) {
+			if !listed {
 				p.lists[file] = append(p.lists[file], e)
 			}
 		}
@@ -396,12 +479,12 @@ func (p *Plan) removeInstances(generated string, providers []DNSProvider) error 
 		return err
 	}
 	for _, e := range entries {
-		name, ok := strings.CutPrefix(e.Name(), "external-dns-")
+		name, ok := strings.CutPrefix(e.Name(), instancePrefix)
 		if !ok || !e.IsDir() || slices.ContainsFunc(providers, func(d DNSProvider) bool { return d.Name == name }) {
 			continue
 		}
-		for _, file := range []string{"kustomization.yaml", instancePatch} {
-			if err := p.compare(path.Join(generated, e.Name(), file), nil); err != nil {
+		for _, f := range instanceFiles(generated, DNSProvider{Name: name}) {
+			if err := p.compare(f.path, nil); err != nil {
 				return err
 			}
 		}

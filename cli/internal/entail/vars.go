@@ -91,7 +91,7 @@ type patchEntry struct {
 	Path string `yaml:"path"`
 }
 
-func generatedKustomization(withTopoLVM bool, dns []DNSProvider) any {
+func generatedKustomization(withTopoLVM bool, dns bridged) any {
 	k := struct {
 		APIVersion         string           `yaml:"apiVersion"`
 		Kind               string           `yaml:"kind"`
