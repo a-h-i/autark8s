@@ -14,7 +14,7 @@
 }
 
 Name:           autark8s-dev
-Version:        0.2.0
+Version:        0.2.1
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
@@ -128,6 +128,12 @@ fi
 %ghost %dir /run/%{name}
 
 %changelog
+* Fri Dec 18 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.1-1
+- The package installs on AlmaLinux 10.
+- server create refuses a drive the workstation's QEMU cannot make, saying which it makes; server start refuses a server with one.
+- The engine runs QEMU from /usr/libexec/qemu-kvm where qemu-system-x86_64 is not installed.
+- A namespace filters by reverse path loosely, whatever the workstation's default, so the workstation reaches a server on a vSwitch.
+
 * Thu Dec 17 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.0-1
 - server create takes a server's hardware from a description file; the hardware flags are gone.
 - server create and server start say, in a remote session, that a logout stops the servers.
