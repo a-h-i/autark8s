@@ -43,6 +43,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [mise.md](mise.md)                                                           | How the tools are pinned and verified, and why with mise                                                                              |
 | [research/](research/README.md)                                              | The vendor facts behind the design, one file per tool, each fact with its source                                                      |
 | [sign-in-and-roles.md](sign-in-and-roles.md)                                 | How people sign in to the clusters, Grafana, Radar and OpenBao, and what each role may do                                             |
+| [trusted-roots.md](trusted-roots.md)                                         | How a project's private CA roots reach the nodes and the pods: the readers of the setting, and one bundle in every namespace          |
 | [labelling-convention.md](labelling-convention.md)                           | The labels the repo sets, and what selects on each                                                                                    |
 | [not-doing.md](not-doing.md)                                                 | What was proposed and left out, why, and what would reopen it                                                                         |
 

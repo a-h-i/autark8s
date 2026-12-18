@@ -18,7 +18,8 @@ kubernetes/
     ├── cluster-vars.yaml        generated: the cluster's name and node network
     ├── lb-pools.yaml            generated: one entry per public address block of the cluster
     ├── controllers/             CRDs, operators and controllers
-    │   └── generated/           generated: TopoLVM and its storage classes, while a node has a data disk
+    │   └── generated/           generated: TopoLVM and its storage classes, while a node has a data disk;
+    │                            trust-manager and your roots, while autark8s.yaml names one
     ├── configs/                 cluster-wide resources: issuers, the Gateway, alerts, RBAC
     └── apps/                    the apps the cluster runs
 ```
@@ -33,7 +34,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
-- `cluster-vars.yaml`, `lb-pools.yaml` and `controllers/generated/` come from the cluster's topology file, its vSwitch file and its hosts' files; `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
+- `cluster-vars.yaml`, `lb-pools.yaml` and `controllers/generated/` come from the cluster's topology file, its vSwitch file and its hosts' files, and from `trust.roots` of `autark8s.yaml`. While that names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `apps/kustomization.yaml`, and takes the line out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
 - `--files-only` needs no age key and no cluster, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo). Without it, `autark8s cluster sync <cluster>` also shows OpenTofu's plan for the cluster's VMs, and makes both changes on your yes ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet

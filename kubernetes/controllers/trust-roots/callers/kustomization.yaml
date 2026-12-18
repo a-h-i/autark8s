@@ -1,0 +1,5 @@
+# The callers' patches to read the bundle; a patch whose caller is not in the listing layer's build changes nothing.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+components:
+  - loki

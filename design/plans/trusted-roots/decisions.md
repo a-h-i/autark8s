@@ -68,3 +68,35 @@ The decisions in force. A changed decision is edited in place.
 
 - **Decided (Ahmed, 2026-12-18):** the issuer's ACME server and CA bundle as settings (#147) is built as its own piece before iteration 4.
 - **Why:** the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
+
+## Iteration 3 is cut in two (2026-12-18)
+
+Source: the lead, in the maintainer's place, with the plan of iteration 3.
+
+- Decision: iteration 3 brings the component and Loki; a new iteration 3b brings Mimir, Tempo, the Postgres backups and the OpenBao snapshot job.
+- Why: the component, the CLI's reader and five callers are too much for one review, and one caller proves the mechanism before four copy it.
+- Rejected: the component alone first. Nothing would use the bundle, and a pull request brings only what it uses.
+
+## Each layer with a caller lists the callers' Component (2026-12-18)
+
+Source: Ahmed, 2026-12-18, on the builder finding.
+
+- Decision: `cluster sync` adds `../../autark8s/controllers/trust-roots/callers` under `components:` of the cluster's own `apps/kustomization.yaml` while the project names a root and the cluster has that file, and takes it out when it names none, naming both in its plan output. The controllers layer gains the same line with its first caller. trust-manager, the roots and the Bundle stay in `controllers/generated/`.
+- Why: a Component patches only what the build that lists it holds; listed in the generated folder it reached no caller, not Loki in the apps layer, not Alloy in the generated folder's parent. The line matches how `cluster sync` already lists `generated`, the patches stay plain files in one platform folder that later releases extend, and `cluster sync --check` catches a cluster that lacks the line.
+- Rejected: a Component in `<cluster>.autark8s.yaml` that appends `spec.patches` to the layers' Flux Kustomizations, as `helm-defaults` does: one entry for every layer, but each caller's patch becomes text inside another patch, and it changes the file the CLI manages for Flux. A generated Component folder in each layer: the same line in the layer's kustomization, and more files.
+
+## Taking the last root away removes the bundle (2026-12-18)
+
+Source: Ahmed, 2026-12-18, on round 1 of the review of #731.
+
+- Decision: with the last root gone, `cluster sync` removes trust-manager, the Bundle and so the ConfigMap `autark8s-trust-roots` from every namespace. It says so before the plan applies, naming what a pod of the adopter's own that mounts it then does, and the capability page tells adopters to mount it with `optional: true`.
+- Why: the design takes the component away with the roots, and a bundle left behind would hold only public roots while looking like the project's.
+- Rejected: keeping the ConfigMap after the roots go, which leaves an object no part manages.
+
+## The bundle's ConfigMap is `autark8s-trust-roots` (2026-12-18)
+
+Source: Ahmed, 2026-12-18, on round 2 of the review of #731.
+
+- Decision: the Bundle, and so the ConfigMap it writes into every namespace, is named `autark8s-trust-roots`; its key stays `bundle.pem`.
+- Why: trust-manager takes over an unlabelled ConfigMap of the target's name that a namespace already holds, and when the root goes the garbage collector deletes it with the adopter's keys; a name that is plainly the platform's keeps that from happening by accident. The other names stay: the Bundle is a trust-manager object only the platform makes, and `project-roots` lives in the platform's own `trust-manager` namespace.
+- Rejected: `trust-roots`, a generic name an adopter's app or another chart could already use.

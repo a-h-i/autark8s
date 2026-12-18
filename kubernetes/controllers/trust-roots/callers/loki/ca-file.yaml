@@ -1,0 +1,13 @@
+# A merge patch, so the keys a cluster sets in http_config stay.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: loki
+  namespace: lgtm
+spec:
+  values:
+    loki:
+      storage:
+        s3:
+          http_config:
+            ca_file: /etc/trust-roots/bundle.pem
