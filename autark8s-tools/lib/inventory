@@ -17,6 +17,8 @@
 # `dns.default.host` of the root autark8s.yaml, else Quad9's.
 # Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name, and
 # alloy_ingest_url_unencrypted: observability_remote_url, when it gives one; a group_vars file overrides it.
+# Every host gets trust_roots_pem: the CERTIFICATE blocks of the files trust.roots lists, in order, or "".
+# A listed file the trust-roots check refuses fails the inventory, with its name.
 # The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
@@ -57,6 +59,51 @@ default_resolvers=$(resolvers "$project" .dns.default.host)
 ingest_url_var=""
 ingest_url=$(observability_remote_url "$root")
 [[ -z $ingest_url ]] || ingest_url_var=", \"alloy_ingest_url_unencrypted\": $(U=$ingest_url yq -n -o json -I0 'strenv(U)')"
+# pem_certificates: reads a PEM file and prints its CERTIFICATE blocks, without text around them, carriage
+# returns or blanks in a body; prints each problem instead, and fails, when the trust-roots check refuses the file.
+pem_certificates() {
+  awk '
+    function problem(m) { problems = problems m "\n"; bad = 1 }
+    { sub(/\r$/, "") }
+    /-----BEGIN/ && !/^-----BEGIN [^-]+-----$/ { problem("line " NR " is a BEGIN line that is not whole"); next }
+    !open && /^-----BEGIN [^-]+-----$/ {
+      open = 1; blocks++; type = substr($0, 12, length($0) - 16); body = ""; lines = ""
+      if (type != "CERTIFICATE") problem("block " blocks " is " type ", not a CERTIFICATE")
+      next
+    }
+    open && /^-----END [^-]+-----$/ {
+      open = 0
+      if (substr($0, 10, length($0) - 14) != type) problem("block " blocks " begins as " type " but ends otherwise")
+      else if (type == "CERTIFICATE" && (body == "" || length(body) % 4 != 0 || body !~ /^[A-Za-z0-9+\/]+(=|==)?$/))
+        problem("block " blocks " is not base64")
+      else if (type == "CERTIFICATE") certs = certs "-----BEGIN CERTIFICATE-----\n" lines "-----END CERTIFICATE-----\n"
+      next
+    }
+    open { gsub(/[ \t]/, ""); body = body $0; if ($0 != "") lines = lines $0 "\n" }
+    END {
+      if (open) problem("block " blocks " has no END line")
+      if (blocks == 0) problem("holds no PEM block")
+      printf "%s", bad ? problems : certs
+      exit bad
+    }
+  '
+}
+
+# The certificates of trust.roots, as a group var.
+trust_roots_pem=""
+if [[ -f $project && $(yq '.trust.roots | tag' "$project") != '!!null' ]]; then
+  [[ $(yq '.trust.roots | tag == "!!seq" and length > 0' "$project") == true ]] || die "autark8s.yaml: trust.roots must be a list of paths"
+  while IFS= read -r p; do
+    [[ $p != /* && /$p/ != */../* ]] || die "$p leaves the project: name it from the project's root, with no .. part"
+    [[ -f $root/$p ]] || die "$p: trust.roots names it, but there is no such file"
+    path=$(realpath -- "$root/$p")
+    [[ $path == "$root"/* ]] || die "$p: resolves to $path, outside the project"
+    certs=$(pem_certificates <"$path") || die "$p: ${certs//$'\n'/$'\n'$p: }"
+    trust_roots_pem+=$certs$'\n'
+  done < <(yq '.trust.roots[]' "$project" | awk '!seen[$0]++')
+fi
+trust_roots_var=", \"trust_roots_pem\": $(T=$trust_roots_pem yq -n -o json -I0 'strenv(T)')"
+
 # Every host's address, by name.
 declare -A address=()
 for f in "$topology"/hosts/*.yaml; do
@@ -127,7 +174,7 @@ done
 printf '{"hosts": {"hosts": [%s], "vars": {"admin_ssh_keys": %s%s}}, "_meta": {"hostvars": {%s}}}\n' "$(
   IFS=,
   echo "${names[*]}"
-)" "$admin_ssh_keys" "$ingest_url_var" "$(
+)" "$admin_ssh_keys" "$ingest_url_var$trust_roots_var" "$(
   IFS=,
   echo "${vars[*]}"
 )" \
