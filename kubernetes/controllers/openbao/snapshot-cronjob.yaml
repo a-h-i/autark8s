@@ -34,7 +34,7 @@ spec:
           initContainers:
             # Signs in with the job's service account and saves the snapshot from the active replica.
             - name: save
-              image: quay.io/openbao/openbao:2.7.3
+              image: quay.io/openbao/openbao:2.7.4
               command: ["/bin/sh", "-euc"]
               args:
                 - |
