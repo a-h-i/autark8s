@@ -10,7 +10,8 @@
 # holds the files to the same rules, except that it cannot resolve a symlink.
 check_trust_roots() {
   local f path root bad=0 out line
-  check_files | grep -qx autark8s.yaml || return 0
+  # No -q: grep must read the whole list, or pipefail turns the lister's SIGPIPE into a pass.
+  check_files | grep -x autark8s.yaml >/dev/null || return 0
   root=$(pwd -P)
   while IFS= read -r f; do
     [[ -n $f ]] || continue

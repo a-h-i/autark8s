@@ -1112,6 +1112,16 @@ roots() {
   [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
 }
 
+@test "trust-roots checks the files when many more follow autark8s.yaml in the project" {
+  roots trust/gone.pem
+  git -C "$fx" init -q
+  mkdir "$fx/z"
+  for i in $(seq 2000); do : >"$fx/z/$i"; done
+  run autark8s_check --root "$fx" --only trust-roots
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"trust/gone.pem: trust.roots names it, but there is no such file"* ]]
+}
+
 @test "trust-roots fails for a symlink that leaves the project" {
   roots trust/link.pem
   cp "$fx/trust/root.pem" "$BATS_TEST_TMPDIR/outside.pem"
