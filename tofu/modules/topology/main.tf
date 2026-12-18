@@ -28,6 +28,7 @@ locals {
   dns = local.cluster_dns != null ? local.cluster_dns : (local.project_dns != null ? local.project_dns : local.builtin_dns)
   dns_problems = concat(
     try(local.raw.dns.resolvers, null) != null && local.cluster_dns == null ? ["the cluster file's dns.resolvers needs a primary and a secondary"] : [],
+    try(local.raw.dns.primary, local.raw.dns.secondary, null) != null ? ["the cluster file's dns.primary and dns.secondary are now dns.resolvers.primary and dns.resolvers.secondary: run autark8s update"] : [],
     try(local.project.dns.default.cluster, null) != null && local.project_dns == null ? ["${local.project_file}: dns.default.cluster needs a primary and a secondary"] : [],
   )
 

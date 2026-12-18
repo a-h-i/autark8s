@@ -9,7 +9,12 @@ on:
     branches: [main]
     paths:
       - cli/internal/dns/**
+      - cli/internal/project/**
+      - cli/internal/topology/**
       - cli/go.mod
+      - cli/go.sum
+      - adi/go.mod
+      - adi/go.sum
       - adi/proto/**
       - adi/sdk/**
       - adi/drivers/azure/**
@@ -60,6 +65,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           go -C adi/drivers/azure build -o "$RUNNER_TEMP/bin/autark8s-dns-azure" ./cmd/autark8s-dns-azure
           go -C cli test -c -o "$RUNNER_TEMP/dns-live" ./internal/dns
+          go -C adi/drivers/azure test -c -o "$RUNNER_TEMP/adi-sweep" .
       # Each driver call is a process that logs in again, so GitHub's token, which lasts minutes, is renewed while the test runs.
       - name: Test
         env:
@@ -88,4 +94,6 @@ jobs:
             --data-urlencode "client_assertion@$AZURE_FEDERATED_TOKEN_FILE" \
             | jq -er '.access_token | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + "==" | @base64d | fromjson | .oid')
           export ADI_AZURE_PRINCIPAL_ID
+          # A cancelled run never cleans up: this deletes the zones and grants such runs left over an hour ago.
+          ADI_AZURE_SWEEP=1 "$RUNNER_TEMP/adi-sweep" -test.run '^TestSweep$' -test.v
           "$RUNNER_TEMP/dns-live" -test.run '^TestLiveAzure$' -test.v -test.timeout 25m

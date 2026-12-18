@@ -41,6 +41,8 @@ func Serve() {
 type State struct {
 	Zones map[string]*Zone `json:"zones"`
 	Log   []string         `json:"log"`
+	// Refuse are the sets, as "<name> <type>", whose change fails a records-apply after the changes before it in the call.
+	Refuse []string `json:"refuse,omitempty"`
 }
 
 // Zone is one zone at the fake.
@@ -91,7 +93,10 @@ func (f Fake) Put(t *testing.T, zone string, set *adiv1.RecordSet) {
 	t.Helper()
 	s := f.Read(t)
 	z := s.Zones[zone]
-	records := z.sets()
+	records, err := z.sets()
+	if err != nil {
+		t.Fatal(err)
+	}
 	records = slices.DeleteFunc(records, func(r *adiv1.RecordSet) bool { return r.Name == set.Name && r.Type == set.Type })
 	z.setSets(append(records, set))
 	f.Write(t, s)
@@ -104,8 +109,12 @@ func (f Fake) Sets(t *testing.T, zone string) []string {
 	if z == nil {
 		return nil
 	}
+	sets, err := z.sets()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var lines []string
-	for _, r := range z.sets() {
+	for _, r := range sets {
 		values := slices.Clone(r.Values)
 		slices.Sort(values)
 		lines = append(lines, r.Name+" "+r.Type+" "+strings.Join(values, ","))
@@ -155,15 +164,16 @@ func writeState(path string, s State) error {
 	return os.WriteFile(path, raw, 0o644)
 }
 
-func (z *Zone) sets() []*adiv1.RecordSet {
+func (z *Zone) sets() ([]*adiv1.RecordSet, error) {
 	var sets []*adiv1.RecordSet
 	for _, raw := range z.Records {
 		set := &adiv1.RecordSet{}
-		if protojson.Unmarshal(raw, set) == nil {
-			sets = append(sets, set)
+		if err := protojson.Unmarshal(raw, set); err != nil {
+			return nil, err
 		}
+		sets = append(sets, set)
 	}
-	return sets
+	return sets, nil
 }
 
 func (z *Zone) setSets(sets []*adiv1.RecordSet) {
@@ -226,9 +236,10 @@ func (p *provider) zone(s *State, name string) (*Zone, error) {
 func (p *provider) Records(_ context.Context, zone string) (sets []*adiv1.RecordSet, err error) {
 	err = p.change("records-list "+zone, func(s *State) error {
 		z, err := p.zone(s, zone)
-		if err == nil {
-			sets = z.sets()
+		if err != nil {
+			return err
 		}
+		sets, err = z.sets()
 		return err
 	})
 	return sets, err
@@ -240,9 +251,16 @@ func (p *provider) Apply(_ context.Context, zone string, changes []*adiv1.Change
 		if err != nil {
 			return err
 		}
-		sets := z.sets()
+		sets, err := z.sets()
+		if err != nil {
+			return err
+		}
 		for _, c := range changes {
 			target := sdk.Target(c)
+			if slices.Contains(s.Refuse, target.Name+" "+target.Type) {
+				z.setSets(sets)
+				return sdk.Errorf(sdk.PermissionDenied, "the fake refuses %s %s", target.Name, target.Type)
+			}
 			i := slices.IndexFunc(sets, func(r *adiv1.RecordSet) bool { return r.Name == target.Name && r.Type == target.Type })
 			var current *adiv1.RecordSet
 			if i >= 0 {
