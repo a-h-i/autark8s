@@ -70,7 +70,7 @@ func runDiagrams(root, out string) error {
 	}
 	layers, err := renderLayers(view, logos, pal)
 	if err != nil {
-		return fmt.Errorf("layers from %s: %w", cataloguePath, err)
+		return fmt.Errorf("layers from %s and %s: %w", cataloguePath, configPath, err)
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err

@@ -41,8 +41,13 @@ func (o *ordered[T]) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: expected a mapping", n.Line)
 	}
+	lines := map[string]int{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key := n.Content[i].Value
+		if first, ok := lines[key]; ok {
+			return fmt.Errorf("%s (line %d): already defined on line %d", key, n.Content[i].Line, first)
+		}
+		lines[key] = n.Content[i].Line
 		data, err := yaml.Marshal(n.Content[i+1])
 		if err != nil {
 			return err

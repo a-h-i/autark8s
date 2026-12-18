@@ -34,29 +34,28 @@ const (
 
 // role is a colour of the diagrams: its light value is a presentation attribute, its dark value a rule under prefers-color-scheme.
 type role struct {
-	name       string
-	fill, line bool
-	// token is the brand token that gives the values; ownLight, when set, is the generator's own light value instead.
+	name string
+	// token is the brand token that gives the values, empty for a role with no dark value; ownLight, when set, is the generator's own light value instead.
 	token, ownLight string
 }
 
 var roles = [...]role{
-	roleNone:          {"none", false, false, "", "none"}, // no brand token: it paints nothing
-	roleCanvas:        {"canvas", true, false, "bg-canvas", ""},
-	roleSurface:       {"surface", true, false, "bg-surface", ""},
-	roleElevated:      {"elevated", true, false, "bg-elevated", ""},
-	roleText:          {"text", true, false, "text-primary", ""},
-	roleText2:         {"text-2", true, false, "text-secondary", ""},
-	roleText3:         {"text-3", true, false, "text-muted", ""},
-	roleAccentSurface: {"accent-surface", true, false, "accent-surface", ""},
-	roleTile:          {"tile", true, false, "text-primary", "none"}, // a logo's tile shows in dark mode only
-	roleBorderSubtle:  {"border-subtle", false, true, "border-subtle", ""},
-	roleBorderStrong:  {"border-strong", false, true, "border-strong", ""},
-	roleBorderControl: {"border-control", false, true, "border-control", ""},
-	roleAccent:        {"accent", false, true, "accent-primary", ""},
-	roleClusterA:      {"c-a", true, true, "cluster-a", ""},
-	roleClusterB:      {"c-b", true, true, "cluster-b", ""},
-	roleClusterC:      {"c-c", true, true, "cluster-c", ""},
+	roleNone:          {name: "none", ownLight: "none"}, // no brand token: it paints nothing
+	roleCanvas:        {name: "canvas", token: "bg-canvas"},
+	roleSurface:       {name: "surface", token: "bg-surface"},
+	roleElevated:      {name: "elevated", token: "bg-elevated"},
+	roleText:          {name: "text", token: "text-primary"},
+	roleText2:         {name: "text-2", token: "text-secondary"},
+	roleText3:         {name: "text-3", token: "text-muted"},
+	roleAccentSurface: {name: "accent-surface", token: "accent-surface"},
+	roleTile:          {name: "tile", token: "text-primary", ownLight: "none"}, // a logo's tile shows in dark mode only
+	roleBorderSubtle:  {name: "border-subtle", token: "border-subtle"},
+	roleBorderStrong:  {name: "border-strong", token: "border-strong"},
+	roleBorderControl: {name: "border-control", token: "border-control"},
+	roleAccent:        {name: "accent", token: "accent-primary"},
+	roleClusterA:      {name: "c-a", token: "cluster-a"},
+	roleClusterB:      {name: "c-b", token: "cluster-b"},
+	roleClusterC:      {name: "c-c", token: "cluster-c"},
 }
 
 // name is the role's name in the output: the light value's attribute class and the dark rule's selector.
@@ -96,8 +95,8 @@ func loadPalette(path string) (palette, error) {
 	return p, nil
 }
 
-// clusterVars are the roles a cluster takes by its position in id order, cycling.
-var clusterVars = []colour{roleClusterA, roleClusterB, roleClusterC}
+// clusterRoles are the roles a cluster takes by its position in id order, cycling.
+var clusterRoles = []colour{roleClusterA, roleClusterB, roleClusterC}
 
 // paint is the fill and stroke roles of a shape, roleNone for neither, and the fill's opacity.
 type paint struct {
@@ -132,11 +131,8 @@ func styleBlock(pal palette) string {
 	var b strings.Builder
 	b.WriteString("  <style>\n    @media (prefers-color-scheme: dark) {\n")
 	for i, r := range roles {
-		if r.fill {
-			fmt.Fprintf(&b, "      .f-%s { fill: %s }\n", r.name, pal[i].dark)
-		}
-		if r.line {
-			fmt.Fprintf(&b, "      .s-%s { stroke: %s }\n", r.name, pal[i].dark)
+		if r.token != "" {
+			fmt.Fprintf(&b, "      .f-%s { fill: %s }\n      .s-%s { stroke: %s }\n", r.name, pal[i].dark, r.name, pal[i].dark)
 		}
 	}
 	b.WriteString("    }\n  </style>\n")
