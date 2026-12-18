@@ -46,7 +46,8 @@ e2e_preflight
 e2e_leftovers
 
 E2E_NS=$(e2e_namespace_name)
-E2E_WORK=$(mktemp -d "${TMPDIR%/}/e2e.XXXXXX")
+tmp=${TMPDIR:-/tmp}
+E2E_WORK=$(mktemp -d "${tmp%/}/e2e.XXXXXX")
 E2E_PROJECT=$E2E_WORK/project
 runs=${XDG_RUNTIME_DIR:-/tmp}/autark8s-e2e
 mkdir -p "$runs"
