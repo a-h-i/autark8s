@@ -754,3 +754,12 @@ Built for the RPMs and for the deb repository: [packaging/README.md](../../../pa
 - **Decided (Ahmed):** the deb's repository has one suite for each major version, named by its codename, as the RPMs' has a folder for each. (2026-12-16)
   - **Rejected:** one suite for every Debian and Ubuntu release (the lead's proposal: the programs are static, so one build runs on all). A release that needs a build of its own would then need a second repository.
 - **An adopter's machine sees no change:** the packages' names, the repository's layout and the key stay.
+
+## The end-to-end test runs in CI too (2026-12-18)
+
+Source: Ahmed, after a spike on a hosted runner ([findings.md](findings.md), "The dev platform on a hosted runner").
+
+- Decision: step 10 is one script with stages, `tests/e2e/run`, on a second, small fixture project, `fixture-projects/small/`. A workflow, `e2e`, runs the stages that fit a hosted runner; a workstation or the test rig runs all of them. The first stage uses the services only and starts no VM.
+- Why: the spike showed the published package installs on a runner, a namespace and its services work there, and a server boots with KVM. A proof run by hand is run once; a job runs on every change.
+- Rejected: keeping the dev platform out of CI, as the goal first said. Rejected: the `forgejo` fixture for it, with four hosts and three clusters, which no runner holds.
+- Open: whether a host and a one-node cluster fit a hosted runner. A second spike measures a real Talos node there.
