@@ -1,4 +1,24 @@
 - op: add
+  path: /spec/values/initContainers
+  value:
+    - name: driver-main
+      image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
+      restartPolicy: Always
+      args: [serve, --socket, /run/adi/main.sock]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      resources:
+        requests:
+          cpu: 5m
+          memory: 64Mi
+      volumeMounts:
+        - name: adi-sockets
+          mountPath: /run/adi
+- op: add
   path: /spec/values/provider/webhook/args/-
   value: --provider=main
 - op: add

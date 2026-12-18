@@ -6,6 +6,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -22,29 +23,37 @@ type provider struct {
 	name    string
 	zones   []string
 	account func() (*adiv1.Provider, error)
-	client  func(ctx context.Context) (adiv1.DriverClient, error)
+	driver  adiv1.DriverClient
 }
 
-// Open finds the driver of every provider in configs. ctx ends the drivers that keep running, whose sockets go in the
-// folder sockets.
+// Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets. It waits for
+// them all at once.
 func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
-	drivers := map[string]*driver{}
 	providers := map[string]*provider{}
 	for name, config := range configs {
-		d := drivers[config.Driver]
-		if d == nil {
-			var err error
-			if d, err = findDriver(ctx, config.Driver, sockets); err != nil {
-				return nil, err
-			}
-			drivers[config.Driver] = d
-		}
-		p := &provider{name: name, zones: config.Zones, client: d.client}
+		p := &provider{name: name, zones: config.Zones}
 		p.account = func() (*adiv1.Provider, error) { return files.account(name, config.settings) }
 		if _, err := p.account(); err != nil {
 			return nil, err
 		}
 		providers[name] = p
+	}
+	errs := make(chan error, len(providers))
+	for name, p := range providers {
+		go func() {
+			var err error
+			p.driver, err = dialDriver(ctx, name, configs[name].Driver, sockets)
+			errs <- err
+		}()
+	}
+	var failed []error
+	for range providers {
+		if err := <-errs; err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) > 0 {
+		return nil, errors.Join(failed...)
 	}
 	return providers, nil
 }
@@ -80,11 +89,7 @@ func (p *provider) call(ctx context.Context, operation, zone string, changes int
 		if err != nil {
 			return err
 		}
-		driver, err := p.client(ctx)
-		if err != nil {
-			return err
-		}
-		return run(ctx, driver, account)
+		return run(ctx, p.driver, account)
 	}()
 	log := slog.With("provider", p.name, "operation", operation, "zone", zone, "changes", changes, "ms", time.Since(started).Milliseconds())
 	if err != nil {

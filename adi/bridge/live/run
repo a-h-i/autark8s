@@ -10,7 +10,8 @@
 # providers are zones of a BIND server in a container, through the RFC 2136 driver, and the certificates come from
 # Pebble, a test ACME server, which checks them over DNS.
 #
-# - It builds images/adi-bridge and loads it into the cluster under the version the manifests name.
+# - It builds images/adi-bridge and images/adi-driver-rfc2136, and loads them into the cluster under the versions the
+#   manifests name. Each provider's driver runs as a sidecar of each bridge.
 # - The TSIG keys are made for the run. The cluster, the containers, their network and the keys go when it ends.
 # - --keep leaves them, and prints how to reach and remove them.
 # - Prints what the driver's calls took. Takes about ten minutes.
@@ -51,7 +52,7 @@ diagnose() {
   kubectl get pods,helmreleases,challenges,certificates -A
   kubectl get events -A --field-selector type=Warning | tail -n 30
   echo "== adi-bridge"
-  kubectl -n external-dns logs deployment/adi-bridge --tail=40
+  kubectl -n external-dns logs deployment/adi-bridge --all-containers --tail=40
   echo "== external-dns"
   kubectl -n external-dns logs deployment/external-dns --all-containers --tail=40
   echo "== cert-manager"
@@ -164,15 +165,17 @@ tar -C "$work" --owner=0 --group=0 -c live | docker cp - "$name-bind:/"
 eventually 60 "BIND answers" has_record ns.adi-main.test A "$BIND_ADDRESS"
 
 step "The cluster"
-version=$(yq .spec.template.spec.containers[0].image "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")
-docker buildx build --load -q -t "$version" -f "$repo/images/adi-bridge/Dockerfile" "$repo"
+bridge_image=$(yq .spec.template.spec.containers[0].image "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")
+driver_image=$(yq .spec.template.spec.initContainers[0].image "$here/cluster/controllers/adi-bridge-patch.yaml")
+docker buildx build --load -q -t "$bridge_image" -f "$repo/images/adi-bridge/Dockerfile" "$repo"
+docker buildx build --load -q -t "$driver_image" -f "$repo/images/adi-driver-rfc2136/Dockerfile" "$repo"
 kind create cluster --name "$name" --image "$node_image" --config - <<'YAML'
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 networking:
   disableDefaultCNI: true
 YAML
-kind load docker-image --name "$name" "$version"
+kind load docker-image --name "$name" "$bridge_image" "$driver_image"
 helm install cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
   --version "$(yq .spec.chart.spec.version "$repo/kubernetes/controllers/cilium/helmrelease.yaml")" \
   --set ipam.mode=kubernetes --set operator.replicas=1 --set policyEnforcementMode=always >/dev/null

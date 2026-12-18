@@ -57,6 +57,15 @@
     },
     {
       "customType": "regex",
+      "description": "The BuildKit that builds ADI's released images",
+      "managerFilePatterns": ["/^\\.github/workflows/adi-release\\.yaml$/"],
+      "matchStrings": [
+        "image=(?<depName>moby/buildkit):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "The Flux version a FluxInstance installs",
       "managerFilePatterns": ["/^kubernetes/cluster/.+\\.ya?ml$/"],
       "matchStrings": ["version: \"(?<currentValue>[0-9.]+)\"\\n\\s+registry: ghcr\\.io/fluxcd"],

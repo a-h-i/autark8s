@@ -29,7 +29,7 @@ type Files string
 
 // ProviderConfig is one provider in bridge.yaml.
 type ProviderConfig struct {
-	// Driver is the <driver> of autark8s-dns-<driver>.
+	// Driver is the <driver> of autark8s-dns-<driver>, which serves the provider on its socket.
 	Driver string `yaml:"driver"`
 	// Settings go to the driver as they are.
 	Settings map[string]any `yaml:"settings"`

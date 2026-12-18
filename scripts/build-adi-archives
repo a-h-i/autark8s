@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/build-adi-archives <tag> <out-dir>
+#
+# Builds the archives of an ADI driver's release, <tag> adi/drivers/<driver>/vX.Y.Z, from the working tree into
+# <out-dir>. <version> is X.Y.Z.
+#
+#   autark8s-dns-<driver>-<version>-<os>-<arch>.tar.gz   the driver, as bin/autark8s-dns-<driver>, for linux and
+#                                                        darwin on amd64 and arm64
+#   SHA256SUMS                                           the checksum of each archive
+#
+# An archive's files are sorted, owned by 0:0 and dated at the tag's commit (a fixed date when git has no such tag),
+# so two builds of one tag give the same archive on one tar. Needs go and tar.
+set -euo pipefail
+
+[[ $# -eq 2 ]] || {
+  echo "usage: scripts/build-adi-archives <tag> <out-dir>" >&2
+  exit 2
+}
+tag=$1
+out=$2
+[[ $tag =~ ^adi/drivers/([a-z0-9]+)/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || {
+  echo "build-adi-archives: $tag is not adi/drivers/<driver>/vX.Y.Z" >&2
+  exit 1
+}
+driver=${BASH_REMATCH[1]}
+version=${BASH_REMATCH[2]}
+root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+module=$root/adi/drivers/$driver
+[[ -f $module/go.mod ]] || {
+  echo "build-adi-archives: there is no driver adi/drivers/$driver" >&2
+  exit 1
+}
+
+epoch=$(git -C "$root" log -1 --format=%ct "$tag^{commit}" 2>/dev/null || echo 946684800)
+touch_stamp=$(date -u -d "@$epoch" +%Y%m%d%H%M.%S 2>/dev/null || date -u -r "$epoch" +%Y%m%d%H%M.%S)
+if tar --version 2>/dev/null | grep 'GNU tar' >/dev/null; then
+  owner=(--owner=0 --group=0 --numeric-owner)
+else
+  owner=(--format ustar --uid 0 --gid 0 --uname '' --gname '' --numeric-owner)
+fi
+
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+name=autark8s-dns-$driver
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  stage=$work/${target//\//-}
+  mkdir -p "$stage/bin"
+  (
+    cd "$module"
+    GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 \
+      go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/bin/$name" "./cmd/$name"
+  )
+  chmod 755 "$stage/bin/$name"
+  (
+    cd "$stage"
+    find . -exec touch -h -t "$touch_stamp" {} +
+    tar -c --no-recursion "${owner[@]}" -f "$work/archive.tar" bin "bin/$name"
+    gzip -n <"$work/archive.tar" >"$out/$name-$version-${target//\//-}.tar.gz"
+  )
+done
+
+(
+  cd "$out"
+  if command -v sha256sum >/dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
+  "${sum[@]}" "$name"-*.tar.gz >SHA256SUMS
+)

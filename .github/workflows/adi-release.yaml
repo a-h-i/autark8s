@@ -1,0 +1,161 @@
+name: adi-release
+# Publishes a part of ADI when its tag is pushed: adi/bridge/vX.Y.Z, or adi/drivers/<driver>/vX.Y.Z. ADI has versions
+# of its own, apart from autark8s's releases (release.yaml).
+# - The tag is signed by a key in main's .github/release-signing-keys, and scripts/adi-release-gate holds the gate: the
+#   part's adi-live workflow passed on the tag's commit, on main. A version already published stops it.
+# - The image, images/adi-bridge or images/adi-driver-<driver>, is built once for linux/amd64 and linux/arm64 into a
+#   registry of the job's own, scanned there with trivy for each (a finding with a fixed version fails it), and its
+#   amd64 image answers `version`. That same image is copied to ghcr.io/<this repo>/<image>:X.Y.Z, signed with cosign
+#   as this workflow and given a provenance attestation.
+# - A driver also gets the GitHub release of its tag, never marked Latest, with the archives of
+#   scripts/build-adi-archives, attested.
+# Started by hand with a tag and `publish` off, it builds and scans, and publishes nothing:
+# gh workflow run adi-release.yaml --ref <tag> -f tag=<tag>
+on:
+  push:
+    tags: ["adi/bridge/v*", "adi/drivers/*/v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing tag to build, adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z.
+        type: string
+        required: true
+      publish:
+        description: Publish it. Off, the run builds and scans only.
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: adi-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      part: ${{ steps.gate.outputs.part }}
+      version: ${{ steps.gate.outputs.version }}
+      image: ${{ steps.gate.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is signed by a key in main's .github/release-signing-keys
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          trusted=$(mktemp -d)
+          git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
+          "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
+      - name: The part's live test passed on the tag's commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/adi-release-gate "$TAG" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      packages: write
+    env:
+      PART: ${{ needs.gate.outputs.part }}
+      VERSION: ${{ needs.gate.outputs.version }}
+      IMAGE: ${{ needs.gate.outputs.image }}
+      REF: ghcr.io/${{ github.repository }}/${{ needs.gate.outputs.image }}
+    services:
+      registry:
+        image: registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+        ports: ["127.0.0.1:5000:5000"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.8
+          # A release is built from tools downloaded fresh, never from a cache another run wrote.
+          cache: false
+          install_args: --locked go trivy cosign oras
+      - name: Stop when this version is already published, so a re-run never moves its tag
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if found=$(mise exec -- oras manifest fetch --descriptor "$REF:$VERSION" 2>&1); then
+            echo "::error::$REF:$VERSION is already published: $found"
+            exit 1
+          fi
+          # ghcr.io denies a package that doesn't exist yet; one that does and is denied fails the push.
+          [[ $found =~ "not found"|"name unknown"|"denied" ]] || { echo "::error::can't tell whether $REF:$VERSION exists: $found"; exit 1; }
+          mise exec -- oras logout ghcr.io
+          if [[ $PART == drivers/* ]] && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already has a release"
+            exit 1
+          fi
+      - name: Build the image for both platforms, scan it, and try it
+        id: build
+        run: |
+          local=localhost:5000/$IMAGE:$VERSION
+          docker buildx create --use --driver docker-container --driver-opt network=host \
+            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c >/dev/null
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$VERSION" \
+            --tag "$local" --push --metadata-file "$RUNNER_TEMP/metadata.json" -f "images/$IMAGE/Dockerfile" .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
+          for platform in linux/amd64 linux/arm64; do
+            echo "== $IMAGE $platform"
+            mise exec -- trivy image --quiet --insecure --scanners vuln --platform "$platform" --format table "$local@$digest"
+            mise exec -- trivy image --quiet --insecure --scanners vuln --platform "$platform" --ignore-unfixed --exit-code 1 \
+              --format table "$local@$digest" >/dev/null \
+              || { echo "::error::$IMAGE for $platform: a finding has a fixed version"; exit 1; }
+          done
+          if [[ $IMAGE == adi-driver-* ]]; then
+            docker run --rm --platform linux/amd64 "$local@$digest" version </dev/null | jq -e --arg v "$VERSION" '.driverVersion == $v'
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Copy the image to ghcr.io, and sign it as this workflow
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          mise exec -- oras cp --recursive --from-plain-http "localhost:5000/$IMAGE@$DIGEST" "$REF:$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          mise exec -- cosign sign --yes "$REF@$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true'
+        with:
+          subject-name: ${{ env.REF }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Build a driver's archives
+        if: startsWith(env.PART, 'drivers/')
+        run: mise exec -- scripts/build-adi-archives "$TAG" "$RUNNER_TEMP/archives"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true' && startsWith(env.PART, 'drivers/')
+        with:
+          subject-path: ${{ runner.temp }}/archives/*.tar.gz
+      - name: Publish a driver's release, never marked Latest
+        if: env.PUBLISH == 'true' && startsWith(env.PART, 'drivers/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          driver=autark8s-dns-${PART#drivers/}
+          gh release create "$TAG" --verify-tag --latest=false --title "$driver v$VERSION" \
+            --notes "The ADI driver $driver, $VERSION. Its image, for a cluster: \`$REF:$VERSION\` (\`$DIGEST\`)." \
+            "$RUNNER_TEMP"/archives/*

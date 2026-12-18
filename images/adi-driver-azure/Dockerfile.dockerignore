@@ -1,0 +1,6 @@
+# The image needs ADI's schema, its SDK and this driver.
+*
+!adi
+adi/bridge
+adi/drivers
+!adi/drivers/azure
