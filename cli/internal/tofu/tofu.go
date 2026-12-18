@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -83,7 +84,7 @@ func open(ctx context.Context, env tool.Env, root string) (Root, error) {
 	}
 	state := rel + "/state.sops.yaml"
 	if _, err := os.Stat(filepath.Join(env.Root(), state)); errors.Is(err, os.ErrNotExist) {
-		return r, fmt.Errorf("%s has no state.sops.yaml, whose passphrase encrypts its state: make it with `autark8s-secret-skeleton %s passphrase`, then fill it in", rel, state)
+		return r, fmt.Errorf("%s has no state.sops.yaml, whose passphrase encrypts its state: make it with `autark8s secret new %s passphrase`, then fill it in", rel, state)
 	}
 	passphrase, err := secrets.Value(ctx, env, state, "passphrase")
 	if err != nil {
@@ -144,7 +145,7 @@ func checkInside(root, rel string) error {
 
 // of makes r the cluster's root, with the build folder its modules write to.
 func (r Root) of(ctx context.Context, cluster string) (Root, error) {
-	dir, err := access.RuntimeDir(ctx, r.env, cluster)
+	dir, err := runtimedir.Cluster(ctx, r.env, cluster)
 	if err != nil {
 		return r, err
 	}

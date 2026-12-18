@@ -35,7 +35,7 @@ It reads the server over SSH and changes nothing there. It writes `topology/host
 `autark8s-robot` does the same through Robot, from the rescue system, and names the server there. It logs in as a Robot webservice user, which you create in Robot under "Settings", "Web service and app settings". Put its login in the project (person), with the `sops edit` command this prints:
 
 ```sh
-autark8s-secret-skeleton accounts/hetzner-robot.sops.yaml username password
+autark8s secret new accounts/hetzner-robot.sops.yaml username password
 ```
 
 Then:

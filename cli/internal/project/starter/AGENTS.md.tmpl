@@ -16,7 +16,7 @@ Everything this project's hosts and clusters run is described here; the rest com
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`. Give the person the exact command, then check the result once they have run it.
 - **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.
   - You may write everything around a secret: the manifests that use it, and the keys it must hold. A SOPS file's keys are plain text, so you can see what a file holds without decrypting it.
-  - A new secret file is yours to create, with `autark8s-secret-skeleton`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
+  - A new secret file is yours to create, with `autark8s secret new`: it writes the file encrypted, with the keys you name and empty values. The person fills them in with the `sops edit` command it prints. Never add a key to an encrypted file with an editor.
   - The autark8s scripts may encrypt and decrypt, and you may run them. They keep decrypted values in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`. Never copy a value out of there.
   - Never run `ansible-inventory --list` or print a host's variables: the inventory decrypts each host's secrets into them.
   - Public keys are not secrets: SSH `authorized_keys` entries and age recipients.
@@ -56,7 +56,7 @@ If one of these fails for lack of a key or of access, say so once and name the c
 - **Look at precedent first.** Before adding a patch or a setting, read how the other clusters and apps here already do the same thing.
 - **Settle what is hard to reverse before building:** which cluster hosts it, its names, its hostname. Offer two or three options with what each costs, and ask.
 - **Dry runs are yours.** Run `mise run check`, `kustomize build`, `kubectl diff` and `autark8s cluster sync <cluster>` yourself. Then ask for one OK that covers every apply.
-- **Secrets the person must supply:** create every file first with `autark8s-secret-skeleton`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
+- **Secrets the person must supply:** create every file first with `autark8s secret new`, then ask for all the values in one message. Per file: its path, its keys, where each value comes from, and the `sops edit` command.
 - **A breaking merge:** say when a merge to `main` would break a running cluster the moment Flux applies it.
 - **Nothing proves a change live but the cluster.** The checks are static. After an apply, verify what a user would see, for every kind of user: the admin's path, a plain member's, and no sign-in at all. Look at logs, public URLs and Flux's status before you say it works.
 - **Reports:** the first line says what state the work is in: uncommitted, committed, pushed, or applied. End with at most one explicit question.

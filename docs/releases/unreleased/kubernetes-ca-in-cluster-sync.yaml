@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  `autark8s cluster sync <cluster>` writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, and shows the change in its dry run. `--check` and `--files-only` leave the file as it is.
+custom:
+  Title: |-
+    `autark8s cluster sync` writes the cluster's Kubernetes CA certificate, and `autark8s-kubernetes-ca` is gone.
+  Action: |-
+    after a CA rotation, run `autark8s cluster sync <cluster>` where you ran `autark8s-kubernetes-ca <cluster>`, and commit the certificate.

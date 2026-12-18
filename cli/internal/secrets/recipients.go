@@ -149,7 +149,7 @@ type rule struct {
 	recipients []string
 }
 
-// readRules reads the creation rules of the SOPS configuration at path, as `autark8s sops render` writes them, in order.
+// readRules reads the creation rules of the SOPS configuration at path, as `autark8s secret sync` writes them, in order.
 func readRules(path string) ([]rule, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

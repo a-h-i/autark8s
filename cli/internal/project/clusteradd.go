@@ -134,7 +134,7 @@ func checkNewCluster(root, name string, settings Settings) error {
 		return err
 	}
 	if !current {
-		return fmt.Errorf("%s is not what %s says: run `autark8s sops render` first", SOPSFile, File)
+		return fmt.Errorf("%s is not what %s says: run `autark8s secret sync` first", SOPSFile, File)
 	}
 	return nil
 }

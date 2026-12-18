@@ -36,7 +36,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
-* [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
+* [autark8s secret](#autark8s-secret)	 - Make the project's secrets files, and keep them encrypted to the right keys
 * [autark8s tofu](#autark8s-tofu)	 - Run OpenTofu in one of the project's roots
 * [autark8s update](#autark8s-update)	 - Move the project to a newer release of autark8s
 * [autark8s vswitch](#autark8s-vswitch)	 - Manage the project's vSwitches
@@ -155,7 +155,7 @@ Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as 
 
 `--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.
 
-`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, and `autark8s sops render`, run by an admin who can, re-encrypts it.
+`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, and `autark8s secret sync`, run by an admin who can, re-encrypts it.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -403,7 +403,7 @@ Make a kubeconfig and print the line to export
 
 **Synopsis**
 
-Fetches an admin kubeconfig through the hosts' API proxy and writes it to `$XDG_RUNTIME_DIR/autark8s/<cluster>/kubeconfig`, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+Fetches an admin kubeconfig through the hosts' API proxy and writes it to `autark8s/<cluster>/kubeconfig` in the runtime folder, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
 
 With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
 
@@ -441,7 +441,7 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
@@ -449,7 +449,7 @@ When the last data disk goes, TopoLVM goes with it. The dry run names that, and 
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
-`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them.
+`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is.
 
 ```text
 autark8s cluster sync <cluster> [flags]
@@ -488,9 +488,9 @@ Make a talosconfig and print its path
 
 **Synopsis**
 
-Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `$XDG_RUNTIME_DIR/autark8s/<cluster>/talosconfig`, which only you can read. Prints its path.
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `autark8s/<cluster>/talosconfig` in the runtime folder, which only you can read. Prints its path.
 
-It needs your age key, and `XDG_RUNTIME_DIR` in memory: tmpfs, or a RAM disk on macOS (`autark8s-ramdisk`).
+It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
 
 ```text
 autark8s cluster talosconfig <cluster> [flags]
@@ -1085,14 +1085,14 @@ autark8s repo set [url] [flags]
 
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
 
-## autark8s sops
+## autark8s secret
 
-Manage the project's SOPS configuration
+Make the project's secrets files, and keep them encrypted to the right keys
 
 **Options**
 
 ```text
-  -h, --help   help for sops
+  -h, --help   help for secret
 ```
 
 **Options inherited from parent commands**
@@ -1104,34 +1104,38 @@ Manage the project's SOPS configuration
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s sops render](#autark8s-sops-render)	 - Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
+* [autark8s secret new](#autark8s-secret-new)	 - Make an encrypted secrets file with empty values to fill in
+* [autark8s secret sync](#autark8s-secret-sync)	 - Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
 
-## autark8s sops render
+## autark8s secret new
 
-Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
+Make an encrypted secrets file with empty values to fill in
 
 **Synopsis**
 
-Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. Then it re-encrypts each secret git lists whose recipients are not its rule's, with the age key of the admin who runs it. A secret that loses a recipient gets a new data key. It names each file it could not re-encrypt, and run again it does only what is left.
+Writes a new `*.sops.yaml` at `<path>`, relative to the project's root, holding each key with an empty value, encrypted by its rule in `.sops.yaml`. Fill in the values with the `sops edit` command it prints: no value passes through this command.
 
-With `--check` it writes nothing, needs no age key, and fails naming what it would change.
+Under `kubernetes/` the file is a Kubernetes Secret, named by `--k8s-secret`, with the keys under `stringData`, and it must sit in a cluster's own folder. Elsewhere the keys sit at the top of the file.
+
+It refuses a file that exists, and a path no rule in `.sops.yaml` matches. The `sops-encrypted` check fails on the file until every key has a value.
 
 ```text
-autark8s sops render [flags]
+autark8s secret new <path> <key>... [flags]
 ```
 
 **Examples**
 
 ```text
-  autark8s sops render
-  autark8s sops render --check
+  autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3
+  autark8s secret new tofu/clusters/production/dns.sops.yaml access_key secret_key
 ```
 
 **Options**
 
 ```text
-      --check   write nothing; fail when .sops.yaml or a secret's recipients are not current
-  -h, --help    help for render
+  -h, --help                help for new
+      --k8s-secret string   the Kubernetes Secret's <namespace>/<name>; needed under kubernetes/, and only there
+      --type string         the Kubernetes Secret's type, such as kubernetes.io/dockerconfigjson (Opaque)
 ```
 
 **Options inherited from parent commands**
@@ -1142,7 +1146,45 @@ autark8s sops render [flags]
 
 **SEE ALSO**
 
-* [autark8s sops](#autark8s-sops)	 - Manage the project's SOPS configuration
+* [autark8s secret](#autark8s-secret)	 - Make the project's secrets files, and keep them encrypted to the right keys
+
+## autark8s secret sync
+
+Write .sops.yaml from autark8s.yaml, and re-encrypt the secrets to match
+
+**Synopsis**
+
+Writes `.sops.yaml` from the admins' and the clusters' age keys in `autark8s.yaml`: a rule per cluster that has a key, and one for what only admins read. Then it re-encrypts each secret git lists whose recipients are not its rule's, with the age key of the admin who runs it. A secret that loses a recipient gets a new data key. It names each file it could not re-encrypt, and run again it does only what is left.
+
+With `--check` it writes nothing, needs no age key, and fails naming what it would change.
+
+```text
+autark8s secret sync [flags]
+```
+
+**Examples**
+
+```text
+  autark8s secret sync
+  autark8s secret sync --check
+```
+
+**Options**
+
+```text
+      --check   write nothing; fail when .sops.yaml or a secret's recipients are not current
+  -h, --help    help for sync
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s secret](#autark8s-secret)	 - Make the project's secrets files, and keep them encrypted to the right keys
 
 ## autark8s tofu
 

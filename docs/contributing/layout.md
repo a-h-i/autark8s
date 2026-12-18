@@ -101,13 +101,14 @@ A direct `ssh` call, one the platform runs itself rather than through Ansible, t
 Every tool in `autark8s-tools/bin/` opens, after its licence and a blank line, with a header that says what it does and how to call it. The tool's `--help` prints it, and the website's reference of the tools is built from it, so it reads as plain text in a terminal and as Markdown on a page.
 
 ```sh
-# Usage: autark8s-secret-skeleton [--secret NAMESPACE/NAME] [--type TYPE] <path> <key>...
+# Usage: autark8s-robot host list
+# Usage: autark8s-robot keys [--apply]
 #
-# Creates a new encrypted file at `<path>`, a `*.sops.yaml` in this repo, holding
-# the given keys with empty values.
+# Works on Hetzner Robot through its webservice, with the credentials in
+# `accounts/hetzner-robot.sops.yaml`.
 #
-# - `--secret NAMESPACE/NAME`: write a Kubernetes Secret with the keys under
-#   `stringData`. Needed under `kubernetes/`, and only there.
+# - `host list`: every Robot server against the host files, by main IP.
+# - `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key store.
 ```
 
 - **Usage first:** one or more `# Usage:` lines, one per form of the command.

@@ -5,9 +5,6 @@
 
 # Unit tests for autark8s-tools/lib/lib.sh.
 
-load macos-stubs
-load memory-dir
-
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   # A fixture project under a fake home, with a topology: cluster v
@@ -47,16 +44,6 @@ node_pools:
 EOF
   printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
   source "$repo/autark8s-tools/lib/lib.sh"
-  shm_dir=""
-}
-
-teardown() {
-  [[ -z $shm_dir ]] || rm -rf -- "$shm_dir"
-}
-
-# mode_of <path>: the permission bits in octal, such as 700 (GNU stat, else BSD stat).
-mode_of() {
-  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
 }
 
 @test "project_root finds autark8s.yaml in the working folder" {
@@ -160,104 +147,6 @@ mode_of() {
   run die "something broke"
   [ "$status" -eq 1 ]
   [ "$output" = "something broke" ]
-}
-
-@test "runtime_dir fails when XDG_RUNTIME_DIR is unset" {
-  unset XDG_RUNTIME_DIR
-  run runtime_dir t
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"XDG_RUNTIME_DIR is not set"* ]]
-}
-
-@test "runtime_dir fails when XDG_RUNTIME_DIR is not on tmpfs" {
-  # The test directory lives in the checkout, which is on a disk file system.
-  # Without findmnt (macOS), the test above covers the refusal.
-  command -v findmnt >/dev/null || skip "no findmnt"
-  [[ $(findmnt -no FSTYPE --target "$BATS_TEST_DIRNAME") != tmpfs ]] || skip "checkout is on tmpfs"
-  XDG_RUNTIME_DIR=$BATS_TEST_DIRNAME run runtime_dir t
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"not on tmpfs"* ]]
-  [ ! -e "$BATS_TEST_DIRNAME/autark8s" ]
-}
-
-@test "runtime_dir refuses without findmnt on Linux, under set -e too, and says why" {
-  # A script runs with set -e, where the failed lookup once ended it
-  # silently, before any message. With no uname on PATH either, it takes the
-  # Linux path.
-  mkdir "$BATS_TEST_TMPDIR/nopath"
-  XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR run bash -c 'set -euo pipefail; source "$1"; PATH=$2; runtime_dir t' _ "$repo/autark8s-tools/lib/lib.sh" "$BATS_TEST_TMPDIR/nopath"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot tell whether XDG_RUNTIME_DIR"*"is on tmpfs: no findmnt"* ]]
-  [[ "$output" == *"Decrypted credentials live only in memory"* ]]
-}
-
-@test "runtime_dir sets mode 0700 on what it creates, wherever findmnt says tmpfs" {
-  # A stub findmnt lets this run without a tmpfs, on macOS too: the chmod is
-  # what's under test. GNU chmod took "0700 --", BSD chmod read -- as a path.
-  mkdir "$BATS_TEST_TMPDIR/bin" "$BATS_TEST_TMPDIR/run"
-  printf '#!/bin/sh\necho tmpfs\n' >"$BATS_TEST_TMPDIR/bin/findmnt"
-  printf '#!/bin/sh\necho Linux\n' >"$BATS_TEST_TMPDIR/bin/uname"
-  chmod +x "$BATS_TEST_TMPDIR/bin/findmnt" "$BATS_TEST_TMPDIR/bin/uname"
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR/run run runtime_dir t
-  [ "$status" -eq 0 ]
-  [ "$output" = "$BATS_TEST_TMPDIR/run/autark8s/t" ]
-  [ "$(mode_of "$BATS_TEST_TMPDIR/run/autark8s/t")" = 700 ]
-  [ "$(mode_of "$BATS_TEST_TMPDIR/run/autark8s")" = 700 ]
-}
-
-# macOS has no tmpfs: decrypted files go on a RAM disk.
-@test "runtime_dir on macOS accepts a RAM disk, without findmnt, and creates autark8s/<cluster> with mode 0700" {
-  macos_stubs
-  export STUB_RAM_MOUNT=$BATS_TEST_TMPDIR/ram
-  mkdir -p "$STUB_RAM_MOUNT"
-  "$BATS_TEST_TMPDIR/bin/diskutil" image attach --noMount ram://131072 >/dev/null
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT PATH=$BATS_TEST_TMPDIR/bin:$PATH run runtime_dir t
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  [ "$output" = "$STUB_RAM_MOUNT/autark8s/t" ]
-  [ "$(mode_of "$STUB_RAM_MOUNT/autark8s/t")" = 700 ]
-  [ "$(mode_of "$STUB_RAM_MOUNT/autark8s")" = 700 ]
-}
-
-@test "runtime_dir on macOS refuses a folder on the system disk, or on a disk image that isn't a RAM disk, and names autark8s-ramdisk" {
-  macos_stubs
-  export STUB_IMAGE_MOUNT=$BATS_TEST_TMPDIR/image
-  mkdir -p "$STUB_IMAGE_MOUNT" "$BATS_TEST_TMPDIR/disk"
-  for d in "$BATS_TEST_TMPDIR/disk" "$STUB_IMAGE_MOUNT"; do
-    XDG_RUNTIME_DIR=$d PATH=$BATS_TEST_TMPDIR/bin:$PATH run runtime_dir t
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"XDG_RUNTIME_DIR ($d) is not on a RAM disk"*"autark8s-ramdisk"* ]]
-    [ ! -e "$d/autark8s" ]
-  done
-}
-
-@test "runtime_dir on macOS refuses once the RAM disk is detached" {
-  macos_stubs
-  export STUB_RAM_MOUNT=$BATS_TEST_TMPDIR/ram
-  mkdir -p "$STUB_RAM_MOUNT"
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT PATH=$BATS_TEST_TMPDIR/bin:$PATH run runtime_dir t
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"is not on a RAM disk"* ]]
-}
-
-@test "runtime_dir creates autark8s/<cluster> with mode 0700 and prints it" {
-  memory_dir
-  XDG_RUNTIME_DIR=$shm_dir run runtime_dir t
-  [ "$status" -eq 0 ]
-  [ "$output" = "$shm_dir/autark8s/t" ]
-  [ "$(mode_of "$shm_dir/autark8s/t")" = 700 ]
-  [ "$(mode_of "$shm_dir/autark8s")" = 700 ]
-}
-
-@test "runtime_dir tightens an existing directory to 0700" {
-  memory_dir
-  mkdir -p "$shm_dir/autark8s/t"
-  chmod 0755 "$shm_dir/autark8s" "$shm_dir/autark8s/t"
-  XDG_RUNTIME_DIR=$shm_dir run runtime_dir t
-  [ "$status" -eq 0 ]
-  [ "$(mode_of "$shm_dir/autark8s/t")" = 700 ]
-  [ "$(mode_of "$shm_dir/autark8s")" = 700 ]
 }
 
 @test "topo evaluates a yq expression against the cluster's topology file" {

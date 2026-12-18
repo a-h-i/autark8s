@@ -9,7 +9,7 @@ The existing admin does every step, from the repo root.
 
 1. **Add the age public key (person)** to `autark8s.yaml`: `autark8s admin add <name> --age <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule, and re-encrypts every secrets file git lists, tracked or not yet added, to the new list, with your age key.
    - Every file changes: only its list of recipients, not its values.
-   - A file you can't decrypt is named, and the command exits 1. Commit what it wrote; an admin who can decrypt the file then runs `autark8s sops render`, which re-encrypts what is left.
+   - A file you can't decrypt is named, and the command exits 1. Commit what it wrote; an admin who can decrypt the file then runs `autark8s secret sync`, which re-encrypts what is left.
 2. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`.
 3. **Check and commit:**
 

@@ -13,12 +13,12 @@ Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what c
 ```text
 autark8s
   init | update | check | doctor | sync
-  repo       set | trust
+  repo       set | host-keys
   admin      add | remove | check
   host       add | pull | install | configure | update | reboot | unlock | sync | capacity | prove
   vswitch    add
-  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | ca | prove
-  secret     new
+  cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | prove
+  secret     new | sync
   hetzner    host … | vswitch … | keys
 ```
 
@@ -166,7 +166,7 @@ The order they are built in, and the rules each one follows.
 
 ### 6. The rest of the tree ([#441](https://github.com/a-h-i/autark8s/issues/441))
 
-- **Holds:** `check` (the checks embedded), `doctor`, `secret new`, `cluster patch`, `cluster component`, `cluster ca`, `cluster prove public-reply`, `host capacity`, `host prove mirror`, and the RAM disk; the scripts it replaces and `sops render` removed.
+- **Holds:** `check` (the checks embedded), `doctor`, `secret new`, `secret sync`, `cluster patch`, `cluster component`, `cluster prove public-reply`, `host capacity`, `host prove mirror`, and the RAM disk; `cluster sync` writes the Kubernetes CA certificate; the scripts it replaces and the `sops` noun removed.
 - **Done when:** Every runbook and procedure but the Hetzner tabs runs with `autark8s` alone.
 
 ### 7. `hetzner` ([#442](https://github.com/a-h-i/autark8s/issues/442))

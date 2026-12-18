@@ -78,7 +78,7 @@ func Secrets(w io.Writer, s project.SecretsSync) error {
 		fmt.Fprintf(w, "could not re-encrypt %s: %v\n", f.Path, f.Err)
 	}
 	if retry {
-		fmt.Fprintln(w, "next: run `autark8s sops render` as an admin who can decrypt them: it re-encrypts what is left")
+		fmt.Fprintln(w, "next: run `autark8s secret sync` as an admin who can decrypt them: it re-encrypts what is left")
 	}
 	return fmt.Errorf("could not re-encrypt %d file(s)", len(s.Failed))
 }

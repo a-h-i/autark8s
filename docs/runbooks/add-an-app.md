@@ -183,7 +183,7 @@ patches:
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
    ```
-   autark8s-secret-skeleton --secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
+   autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
    ```
 
    **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.

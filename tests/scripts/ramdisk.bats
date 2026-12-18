@@ -81,18 +81,6 @@ mode_of() {
   fi
 }
 
-# What runtime_dir checks, end to end: the disk ramdisk makes is one it accepts.
-@test "runtime_dir accepts the disk ramdisk makes" {
-  export STUB_RAM_MOUNT=$RAMDISK_VOLUMES/autark8s-runtime
-  run "$repo/autark8s-tools/bin/autark8s-ramdisk"
-  [ "$status" -eq 0 ]
-  XDG_RUNTIME_DIR=$STUB_RAM_MOUNT run bash -c 'source "$1"; runtime_dir t' _ "$repo/autark8s-tools/lib/lib.sh"
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-  [ "$output" = "$STUB_RAM_MOUNT/autark8s/t" ]
-}
-
 # hdiutil attach and detach are deprecated on recent macOS, and print a warning.
 @test "ramdisk calls no deprecated hdiutil command" {
   run "$repo/autark8s-tools/bin/autark8s-ramdisk"

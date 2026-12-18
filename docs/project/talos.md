@@ -55,7 +55,7 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bootstrap.sops.yaml` | The cluster's age key and Flux deploy key, encrypted to the admins, and the deploy key's public half in plain text. `autark8s cluster add` writes it and adds the age recipient to `autark8s.yaml`. |
 | `secrets.sops.yaml`   | The Talos secrets bundle, encrypted to the admins. `autark8s cluster add` writes it, for the Talos version in `topology/clusters/<cluster>.yaml`.                                                   |
-| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s cluster add` writes it, and `autark8s-kubernetes-ca <cluster>` writes it again from the bundle, after a CA rotation.                             |
+| `kubernetes-ca.crt`   | The Kubernetes CA's certificate, public. `autark8s cluster add` writes it, and `autark8s cluster sync <cluster>` writes it again from the bundle, after a CA rotation.                              |
 
 `cluster add` never replaces a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
 

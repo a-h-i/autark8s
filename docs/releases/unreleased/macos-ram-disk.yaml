@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  When `XDG_RUNTIME_DIR` is not on a RAM disk and none is attached at `/Volumes/autark8s-runtime`, the first command that decrypts a file makes one there, without root, and says so. It takes 64 MiB of RAM. It lasts until a reboot or `diskutil eject /Volumes/autark8s-runtime`.
+custom:
+  Title: |-
+    On macOS, `autark8s` makes the RAM disk for decrypted files itself: you no longer run `autark8s-ramdisk` or set `XDG_RUNTIME_DIR` for it.
