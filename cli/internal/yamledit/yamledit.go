@@ -134,13 +134,14 @@ func ensure(m *yaml.Node, key string, kind yaml.Kind, what string) (*yaml.Node, 
 }
 
 // EndOfMapping returns the byte offset of the end of the last line a block mapping holds, and the column
-// its keys start at. It fails for a mapping written in flow style or ending in a multi-line value.
+// its keys start at. It fails for a mapping written in flow style or ending in a multi-line value; an empty
+// flow list or mapping, such as `[]`, counts as one line.
 func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 	if m.Kind != yaml.MappingNode || m.Style&yaml.FlowStyle != 0 || len(m.Content) == 0 {
 		return 0, 0, fmt.Errorf("line %d: expected a block mapping", m.Line)
 	}
 	last := lastNode(m)
-	if last.Kind != yaml.ScalarNode || last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 || strings.Contains(last.Value, "\n") || last.Style&yaml.FlowStyle != 0 {
+	if !oneLine(last) {
 		return 0, 0, fmt.Errorf("line %d: the mapping ends in a value that is not one line", last.Line)
 	}
 	offset = 0
@@ -158,6 +159,14 @@ func EndOfMapping(doc []byte, m *yaml.Node) (offset, indent int, err error) {
 		offset += i + 1
 	}
 	return offset, m.Content[0].Column - 1, nil
+}
+
+// oneLine reports whether n is a plain scalar on one line, or an empty flow list or mapping.
+func oneLine(n *yaml.Node) bool {
+	if n.Kind == yaml.SequenceNode || n.Kind == yaml.MappingNode {
+		return n.Style&yaml.FlowStyle != 0 && len(n.Content) == 0
+	}
+	return n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle|yaml.FlowStyle) == 0 && !strings.Contains(n.Value, "\n")
 }
 
 // lastNode returns the last node of n in the file: the deepest last child.

@@ -108,7 +108,7 @@ func replaceHardware(path string, hw Hardware) ([]string, error) {
 }
 
 // hardwareSpan is the byte range of the top-level hardware key in raw, from its line's start to the end
-// of the line of its last value, line end included.
+// of the line of its last value, line end included, and of the indented comment lines right after it.
 func hardwareSpan(raw []byte) (start, end int, err error) {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
@@ -125,7 +125,26 @@ func hardwareSpan(raw []byte) (start, end int, err error) {
 	if end < len(raw) {
 		end++
 	}
+	end = past(raw, end, func(line []byte) bool {
+		trimmed := bytes.TrimLeft(line, " \t")
+		return len(trimmed) < len(line) && bytes.HasPrefix(trimmed, []byte("#"))
+	})
 	return offsetOfLine(raw, yamledit.Key(top, "hardware").Line), end, nil
+}
+
+// past returns the offset after the lines of raw from end on, as long as match accepts them.
+func past(raw []byte, end int, match func(line []byte) bool) int {
+	for end < len(raw) {
+		next := len(raw)
+		if i := bytes.IndexByte(raw[end:], '\n'); i >= 0 {
+			next = end + i + 1
+		}
+		if !match(raw[end:next]) {
+			break
+		}
+		end = next
+	}
+	return end
 }
 
 // sameOutsideHardware fails when a top-level key other than hardware decodes differently in before and after.
