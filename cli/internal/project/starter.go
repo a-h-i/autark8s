@@ -38,15 +38,6 @@ var starterFiles = []starterFile{
 	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", false},
 }
 
-// starterPaths lists the paths, in the project, of the files Init writes.
-func starterPaths() []string {
-	paths := make([]string, len(starterFiles))
-	for i, f := range starterFiles {
-		paths[i] = f.path
-	}
-	return paths
-}
-
 // write writes the starter file in root, for tools, and keeps a file already there. It returns whether it wrote it.
 func (f starterFile) write(root string, tools Tools) (bool, error) {
 	content, err := f.render(tools)

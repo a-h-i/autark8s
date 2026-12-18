@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-h-i/autark8s/cli/internal/openssh"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
@@ -80,7 +79,7 @@ func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(
 		t.Errorf("out %q, err %q", out.String(), errOut.String())
 	}
 	raw, _ := os.ReadFile(log)
-	if want := strings.Join(openssh.Options(), " ") + " "; !strings.HasPrefix(string(raw), want) || !strings.Contains(string(raw), "root@192.0.2.7") {
+	if want := "-o ControlMaster=no -o ControlPath=none "; !strings.HasPrefix(string(raw), want) || !strings.Contains(string(raw), "root@192.0.2.7") {
 		t.Errorf("ssh ran with %q, want it to start with %q", raw, want)
 	}
 }

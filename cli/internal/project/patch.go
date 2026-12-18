@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -20,6 +21,9 @@ type Patch struct {
 	Cluster, Name    string
 	Role, Pool, Node string
 }
+
+// TalosDocs is the website's page on a project's Talos files and how patches apply.
+var TalosDocs = release.DocsURL("") + "/project/talos/"
 
 var patchName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
@@ -35,7 +39,7 @@ func (p Patch) Write(root string) (string, error) {
 	}
 	path := filepath.Join(topology.TalosDir(root, p.Cluster), "patches", rel)
 	// A comment alone is not a patch Talos can apply: an empty machine block changes nothing and is one.
-	content := fmt.Sprintf("# A Talos config patch for %s of %s: https://autark8s.org/docs/latest/project/talos/ says how patches apply.\nmachine: {}\n", who, p.Cluster)
+	content := fmt.Sprintf("# A Talos config patch for %s of %s: %s says how patches apply.\nmachine: {}\n", who, p.Cluster, TalosDocs)
 	if err := writeNew(path, []byte(content)); err != nil {
 		if errors.Is(err, ErrExists) {
 			return "", fmt.Errorf("%s exists: edit it", path)
@@ -45,9 +49,9 @@ func (p Patch) Write(root string) (string, error) {
 	return path, nil
 }
 
-// place is the patch's path in the cluster's patches folder, and the nodes it applies to.
+// place is the patch's path in the cluster's patches folder, and the nodes it applies to; it refuses any invalid mix of
+// fields.
 func (p Patch) place(c topology.Cluster) (rel, who string, err error) {
-	// Every invalid mix of fields is refused here, whoever builds the Patch.
 	if p.Node != "" {
 		if p.Name != "" || p.Role != "" || p.Pool != "" {
 			return "", "", errors.New("a patch for one node is named after it: give --node alone, without a name, --role or --pool")

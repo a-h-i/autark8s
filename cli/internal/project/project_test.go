@@ -18,7 +18,11 @@ func TestInitWritesTheProjectFileAndEveryStarterFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(append([]string{File}, starterPaths()...), ".git/")
+	want := []string{File}
+	for _, f := range starterFiles {
+		want = append(want, f.path)
+	}
+	want = append(want, ".git/")
 	if strings.Join(created, " ") != strings.Join(want, " ") {
 		t.Errorf("created %v, want %v", created, want)
 	}
