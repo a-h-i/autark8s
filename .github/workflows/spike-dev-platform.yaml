@@ -72,7 +72,7 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
           curl -fsSL -o "$RUNNER_TEMP/debian.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
           echo '{"cpu": "Intel Core i5-9600K", "memory_gib": 4, "drives": [{"type": "nvme", "capacity_gib": 8}]}' > "$RUNNER_TEMP/server.json"
-          chmod -R a+rX "$RUNNER_TEMP"
+          chmod a+rx "$RUNNER_TEMP"; chmod a+r "$RUNNER_TEMP/debian.qcow2" "$RUNNER_TEMP/server.json" "$RUNNER_TEMP/key.pub"; chmod 600 "$RUNNER_TEMP/key"
           free -g
           start=$(date +%s)
           time "$u" autark8s-dev server create --namespace dev --name s1 --image "$RUNNER_TEMP/debian.qcow2" --description "$RUNNER_TEMP/server.json" --address 198.51.100.10 --ssh-key "$RUNNER_TEMP/key.pub"
