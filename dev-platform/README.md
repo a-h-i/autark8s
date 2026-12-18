@@ -546,7 +546,7 @@ oras cp -r ghcr.io/a-h-i/autark8s/tofu:v0.1.0 "$host/autark8s/tofu:v0.1.0"
 
 The digests are the release's, so its signatures verify there as they do at `ghcr.io`.
 
-**To have a Talos node pull through the mirrors,** patch its machine configuration with the mirrors and the root. The node falls back to the public registry when the mirror does not answer. This patch is valid to `talosctl` 1.14.7, and was not run on a node:
+**To have a Talos node pull through the mirrors,** the node needs the root and the mirrors. For the root, save what `autark8s-dev ca show` prints in the project, such as `trust/autark8s-dev.pem`, and name it in `trust.roots` of `autark8s.yaml` ([the setting](../docs/project/topology.md#autark8syaml-the-projects-settings)). Save it again when the dev platform's CA changes, such as after `ca rm` or a reinstall. For the mirrors, patch the machine configuration. The node falls back to the public registry when the mirror does not answer. This patch is valid to `talosctl` 1.14.7, and was not run on a node:
 
 ```yaml
 apiVersion: v1alpha1
@@ -576,14 +576,6 @@ name: registry.k8s.io
 endpoints:
   - url: https://registry.dev.u1000.autark8s.internal:5000/v2/registry.k8s.io
     overridePath: true
----
-apiVersion: v1alpha1
-kind: TrustedRootsConfig
-name: autark8s-dev
-certificates: |
-  -----BEGIN CERTIFICATE-----
-  # what `autark8s-dev ca show` prints
-  -----END CERTIFICATE-----
 ```
 
 Put your namespace's suffix in the URLs. The node resolves the name through its namespace's gateway.

@@ -155,3 +155,11 @@ name: ${jsonencode(ip)}
 hostnames:
   - ${jsonencode(api_host)}
 %{ endfor ~}
+%{ if trust_roots != "" ~}
+---
+# The project's trusted roots, added to the node's own, which image pulls and the API server read.
+apiVersion: v1alpha1
+kind: TrustedRootsConfig
+name: autark8s-trust-roots
+certificates: ${jsonencode(trust_roots)}
+%{ endif ~}

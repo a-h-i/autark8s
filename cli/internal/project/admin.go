@@ -304,11 +304,6 @@ func anotherAdminHoldsAnAgeKey(owners keyOwners, name string) bool {
 	return false
 }
 
-// setValue sets the value at the path of mappings in the project file, making the mappings it lacks.
-func setValue(root string, path []string, value string) error {
-	return editProject(root, func(file *yaml.Node) error { return setIn(file, path, value) })
-}
-
 // setIn sets the value at the path of mappings under the mapping, making the mappings it lacks.
 func setIn(file *yaml.Node, path []string, value string) error {
 	at := file

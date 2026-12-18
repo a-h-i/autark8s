@@ -14,6 +14,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
     - `prefix` (default `oidc:`): put before every user name and group;
     - `required_claims` (default none): claims a token must carry, each with an exact value, text or `true` or `false`.
     - The file's shape is checked against `cli/internal/check/home/share/schemas/oidc.schema.json`, as the `oidc-schema` check. The module itself refuses only what would break the expressions it builds: a claim name that isn't letters, digits and underscores, and a prefix or value with a single quote, backslash or control character.
+  - `trust_roots`: PEM text of the `CERTIFICATE` blocks every node trusts besides its own roots, the topology module's `trust_roots`. Optional: empty renders no document.
 - **Outputs,** both sensitive:
   - `machine_configs`: each VM's config, a multi-document YAML, keyed by VM name;
   - `machine_secrets`: the secrets in the talos provider's `machine_secrets` shape.
@@ -41,6 +42,7 @@ Renders each VM's Talos machine config from the topology and the cluster's Talos
    - the ingress firewall set to `block`, and seven rules: kubelet (10250), metrics-server (4443), cilium-health (4240), Hubble (4244) and WireGuard (UDP 51871) from the node network; Hubble (4244, for Hubble Relay) and OTLP (4317 and 4318, for the node's Alloy) from the pod range;
    - one `LVMVolumeGroupConfig` per data disk: the whole disk, as a volume group of the disk's name, for TopoLVM;
    - the API name (`api_host`) in the node's hosts file: one `StaticHostConfig` per control plane, at its node address (`cluster.controlplane_ips`).
+   - with `trust_roots`, one `TrustedRootsConfig` named `autark8s-trust-roots`, holding the text as given; Talos adds it to the node's roots, which image pulls and the API server's pod read.
 2. **`patches/<role>.yaml.tftpl`:**
    - **Control plane:**
      - cert SANs (the cluster's `api_host`) for Talos and the API server;

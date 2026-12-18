@@ -28,6 +28,13 @@ variable "extra_patches_dir" {
   type        = string
 }
 
+variable "trust_roots" {
+  description = "PEM text of the CERTIFICATE blocks every node trusts besides its own roots: the topology module's `trust_roots` output. Empty renders no trusted roots document."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
 variable "oidc" {
   description = "The OpenID Connect provider every API server trusts (talos/oidc.yaml, whose shape cli/internal/check/home/share/schemas/oidc.schema.json checks). Without issuer_url, no JWT authenticator is rendered."
   type = object({

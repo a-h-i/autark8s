@@ -137,7 +137,7 @@ func TestADriveQEMUCannotMakeIsRefusedAtCreateAndAtStart(t *testing.T) {
 	}
 
 	_, err := w.client.CreateServer(context.Background(), w.spec("dev", "db", "198.51.100.11"))
-	refusedSaying(err, "drive 0 is of the type nvme", "it makes ssd, hdd")
+	refusedSaying(err, "drive 0 is of the type nvme", "it makes ssd, hdd): order one of those")
 	if servers := w.listServers(""); len(servers) != 1 {
 		t.Fatalf("the refused server is recorded: %+v", servers)
 	}

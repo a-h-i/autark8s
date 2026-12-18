@@ -32,3 +32,17 @@ indent_style = tab
 # SELinux policy sources, indented with tabs as refpolicy is.
 [*.{te,if,fc}]
 indent_style = tab
+
+# A root file with Windows line ends, which the topology module reads as any other.
+[tofu/modules/topology/tests/fixtures/projects/trust/first.pem]
+end_of_line = unset
+trim_trailing_whitespace = unset
+
+# A DER certificate, which is binary: the topology module refuses it as not a text file.
+[tofu/modules/topology/tests/fixtures/projects/trust/der.pem]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

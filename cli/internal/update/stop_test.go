@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -742,5 +743,26 @@ func TestAbortRemovesAFileCreatedWithGlobCharactersThatWouldMatchATrackedFile(t 
 	}
 	if _, err := os.Stat(filepath.Join(root, "[a].txt")); !os.IsNotExist(err) {
 		t.Error("--abort left a file a step created")
+	}
+}
+
+func TestContinueRefusesAModuleSourcePointedAtAFolderWhileStopped(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
+	stoppedAtV004(t, root, o)
+	main := read(t, root, "tofu/clusters/a/main.tf")
+	source := regexp.MustCompile(`source *= *"[^"]*"`).FindString(main)
+	if source == "" {
+		t.Fatalf("no module source in main.tf:\n%s", main)
+	}
+	write(t, root, "tofu/clusters/a/main.tf", strings.Replace(main, source, `source = "../../../platform/tofu/modules/cluster"`, 1))
+
+	head := git(t, root, "rev-parse", "HEAD")
+	_, err := runWith(t, root, o, update.Continue)
+	if err == nil || !strings.Contains(err.Error(), "pins a folder") || !strings.Contains(err.Error(), "tofu/clusters/a/main.tf") {
+		t.Errorf("error: %v", err)
+	}
+	if got := git(t, root, "rev-parse", "HEAD"); got != head {
+		t.Errorf("a refused --continue committed:\n%s", subjects(t, root, head))
 	}
 }

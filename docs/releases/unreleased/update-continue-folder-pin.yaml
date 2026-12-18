@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When a module source or another pin pointed at a folder of the platform while an update was stopped, `--continue` crashed with a Go panic. It now stops with the message `update` gives such a project at the start, names the file, and commits nothing; point the pin back at the release and run it again.
+custom:
+  Title: |-
+    `autark8s update --continue` refuses a pin on a folder instead of crashing.

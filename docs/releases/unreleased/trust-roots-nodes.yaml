@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  Name your private CA roots once, as PEM files in your project, in `trust.roots` of `autark8s.yaml`, a list of paths from the project's root under `trust:` and `roots:`; the topology page of the docs shows it. Every node of every cluster trusts them besides its own roots: its image pulls, and its API server reaching a sign-in issuer behind your root, with no CA in `talos/oidc.yaml`. The `trust-roots` check refuses a file that is missing, leaves the project or holds anything but certificates. Naming a root shows a change on every node of every cluster, applied to all of them at once; a running cluster's API servers read it only once their pods are replaced, with the command on the Talos page of the docs. Adding a root needed no reboot in a trial with `talosctl`; an apply through `autark8s cluster tofu` was not tried. Take this release before you set the key: an older release's `topology-schema` check refuses it.
+custom:
+  Title: |-
+    Clusters' nodes and API servers trust the private CA roots `trust.roots` names.
