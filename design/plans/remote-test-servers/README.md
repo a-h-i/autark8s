@@ -8,11 +8,19 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Tracked in:** [#139](https://github.com/a-h-i/autark8s/issues/139). The €4.99 Atom floor probe is noted on [#141](https://github.com/a-h-i/autark8s/issues/141).
 
-**State:** being designed. The first host is one OVH Kimsufi KS-1. The overlay is built on the dev platform first, and its design is a plan of its own.
+**State:** being designed; no phase is started. The phases are [design.md](design.md) section 3:
 
-| File                         | Holds                                              |
-| ---------------------------- | -------------------------------------------------- |
-| [design.md](design.md)       | The design as it stands, rewritten as it changes   |
-| [decisions.md](decisions.md) | Each decision, dated, with its reason, append-only |
-| [questions.md](questions.md) | What is still open, and who has to answer          |
-| [findings.md](findings.md)   | Facts looked up for the plan, with their sources   |
+| Phase | What it proves                                                                                   | State       |
+| ----- | ------------------------------------------------------------------------------------------------ | ----------- |
+| 1     | One box: the rescue install, the host playbook, a single-host cluster, an update and a reinstall | not started |
+| 2     | Two boxes: the overlay on a real network                                                         | not started |
+| 3     | Three boxes: etcd quorum, a lost host, a rolling upgrade                                         | not started |
+
+The first host is one OVH Kimsufi KS-1. The overlay is built on the dev platform first, and its design is a plan of its own.
+
+| File                         | Holds                                            |
+| ---------------------------- | ------------------------------------------------ |
+| [design.md](design.md)       | The design as it stands, rewritten as it changes |
+| [decisions.md](decisions.md) | The decisions in force, by topic                 |
+| [questions.md](questions.md) | What is still open, and who has to answer        |
+| [findings.md](findings.md)   | Facts looked up for the plan, with their sources |

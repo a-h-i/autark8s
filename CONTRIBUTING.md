@@ -92,6 +92,20 @@ Each question has one home:
 - **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
 - **A plan's README** links the issue that tracks it.
 
+### From idea to merged
+
+A roadmap item goes through five stages. Each has a skill from the `flow` plugin, which `.claude/settings.json` installs, and moves the item's `Status`:
+
+1. **Shape** (`flow:shape-idea`): a lead session settles the outcome with the maintainer. `Status` is Shaping. It ends in the plan's `outline.md`, or a line in `design/not-doing.md`.
+2. **Plan** (`flow:plan-iterations`): goals, architecture and iterations in `design.md`, decisions in `decisions.md`. The maintainer's approval makes it Ready.
+3. **Build** (`flow:build-iteration`): an Orca worker per iteration, briefed as `groundwork:orca-workers` says, opens the iteration's pull request with the `DO NOT MERGE` label. In progress, then In review.
+4. **Review** (`flow:review-pr`): a second worker, which never edits, reviews the pull request through the `groundwork` reviewers and the experts of `.agents/review-boards/roster.md` whose paths it touches, and posts its findings on it. The worker that built it triages them with `flow:triage-review`, fixes them, and sends any finding that changes a decision to the lead session. At most two rounds; then it removes `DO NOT MERGE` and the pull request waits for the maintainer. A tiny iteration, one file with no design change, skips the second worker and reviews itself with the `groundwork` reviewers as subagents.
+5. **Close,** as `flow:flow-conventions` says, not by copying the plan into pages. Each iteration's pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`, and removes the folder. The issue closes as completed: Done.
+
+`flow:flow-conventions` also holds the plan folder's layout. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
+
+**Spikes** answer a question the plan needs. A subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests. Each result goes in the plan's `findings.md`, with its source.
+
 ### Issues
 
 Through the web UI, an issue starts from one of three forms:
