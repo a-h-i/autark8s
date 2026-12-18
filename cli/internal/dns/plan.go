@@ -312,14 +312,14 @@ func sorted(values []string) []string {
 	return s
 }
 
-// Empty says the plan changes nothing and has nothing for the operator.
+// Empty says the plan changes nothing at the providers.
 func (p Plan) Empty() bool {
 	for _, s := range p.steps {
 		if s.create || len(s.changes) > 0 || s.grant != "" || s.delegate != nil && len(s.delegate.planned) > 0 {
 			return false
 		}
 	}
-	return len(p.cleanups) == 0 && len(p.manual) == 0
+	return len(p.cleanups) == 0
 }
 
 // Print writes what the plan would do, and each fallback it takes.

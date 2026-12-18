@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,10 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-func TestMain(m *testing.M) { dnstest.Main(m) }
+func TestMain(m *testing.M) {
+	dnstest.Serve()
+	os.Exit(m.Run())
+}
 
 // world is a project with the providers main (driver fake) and aws (driver other), and the cluster ci with one control
 // plane on h1 and one on h2.

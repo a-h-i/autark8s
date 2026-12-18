@@ -31,12 +31,11 @@ const (
 	versionVar = "ADI_FAKE_VERSION"
 )
 
-// Main runs the fake driver when the test binary runs as one, and the package's tests otherwise.
-func Main(m *testing.M) {
+// Serve runs the fake driver and exits when the test binary runs as one; a package's TestMain calls it first.
+func Serve() {
 	if name, ok := strings.CutPrefix(filepath.Base(os.Args[0]), prefix); ok {
 		sdk.Main(driver(name))
 	}
-	os.Exit(m.Run())
 }
 
 // State is what the fake holds: its zones, and a line per operation it ran.

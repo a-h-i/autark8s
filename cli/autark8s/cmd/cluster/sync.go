@@ -17,6 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
@@ -31,12 +32,17 @@ func syncCommand() *cobra.Command {
 		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
-			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
+			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
+			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
+			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
+			"It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone. " +
+			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
-			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is.",
+			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
+			"`--check` also refuses DNS that needs a capability the provider's driver lacks, which it asks the driver without its credentials.",
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,6 +61,9 @@ func syncCommand() *cobra.Command {
 			}
 			switch {
 			case check:
+				if _, err := dns.Read(cmd.Context(), env, cluster); err != nil {
+					return err
+				}
 				return checkFiles(cluster, files)
 			case filesOnly:
 				return writeFiles(cmd, cluster, files)
@@ -124,6 +133,11 @@ func (s sync) run() error {
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
+	dnsPlan, err := s.planDNS()
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	dnsPlan.Print(out)
 	ca, err := access.KubernetesCA(ctx, s.env, s.cluster)
 	if err != nil {
 		return s.withoutPlan(err)
@@ -179,7 +193,7 @@ func (s sync) run() error {
 		}
 		s.nameDeleted(deleted)
 	}
-	if !vmChanges && len(s.files.Changes) == 0 {
+	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -189,6 +203,9 @@ func (s sync) run() error {
 		return err
 	}
 
+	if err := dnsPlan.Apply(ctx, out); err != nil {
+		return err
+	}
 	if err := write(s.cmd, s.files); err != nil {
 		return err
 	}
@@ -202,6 +219,15 @@ func (s sync) run() error {
 		return err
 	}
 	return root.Apply(ctx, planFile, out, errOut)
+}
+
+// planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
+func (s sync) planDNS() (dns.Plan, error) {
+	c, err := dns.Read(s.cmd.Context(), s.env, s.cluster)
+	if err != nil || !c.Stated() {
+		return dns.Plan{}, err
+	}
+	return c.Plan(s.cmd.Context(), s.env)
 }
 
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
