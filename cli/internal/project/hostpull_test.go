@@ -110,7 +110,7 @@ func fakeSSH(t *testing.T) {
 	if err := os.WriteFile(server, dedicatedServer, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\n[ \"$1\" = root@198.51.100.10 ] || { echo \"no server $1\" >&2; exit 255; }\ncat >/dev/null\ncat " + server + "\n"
+	script := "#!/bin/sh\n[ \"$5\" = root@198.51.100.10 ] || { echo \"no server $5\" >&2; exit 255; }\ncat >/dev/null\ncat " + server + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

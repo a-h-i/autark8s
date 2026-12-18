@@ -5,11 +5,11 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,6 +19,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/ansible"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -28,8 +29,6 @@ type playVerb struct {
 	// install gives each host a new passphrase before the real run, and answers the install's warnings with the yes.
 	install bool
 }
-
-var hostNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 var playVerbs = []playVerb{
 	{
@@ -91,7 +90,11 @@ func playCommand(v playVerb) *cobra.Command {
 			if err := checkHosts(root, hosts); err != nil {
 				return err
 			}
-			return runPlay(cmd, session, v, root, hosts, extra)
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
+			return runPlay(cmd, session, v, env, hosts, extra)
 		},
 	}
 	interact.AddApply(cmd)
@@ -100,7 +103,7 @@ func playCommand(v playVerb) *cobra.Command {
 
 func checkHosts(root string, hosts []string) error {
 	for _, h := range hosts {
-		if !hostNamePattern.MatchString(h) {
+		if project.CheckHostName(h) != nil {
 			return fmt.Errorf("no host %q: a host is named by its file in topology/hosts/", h)
 		}
 		if _, err := os.Stat(topology.HostFile(root, h)); err != nil {
@@ -111,18 +114,19 @@ func checkHosts(root string, hosts []string) error {
 }
 
 // runPlay shows the dry run and makes the change on the person's yes, or on --apply.
-func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, root string, hosts, extra []string) error {
+func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool.Env, hosts, extra []string) error {
+	root := env.Root()
 	out := cmd.OutOrStdout()
 	play := func(check bool, args []string) error {
 		if !v.install || check {
-			return ansible.Run(cmd.Context(), ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}, out, cmd.ErrOrStderr())
+			return ansible.Run(cmd.Context(), env, ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}, out, cmd.ErrOrStderr())
 		}
-		written, err := newPassphrases(out, root, hosts)
+		written, err := newPassphrases(cmd.Context(), out, env, hosts)
 		if err != nil {
 			return err
 		}
-		p := ansible.Play{Root: root, Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
-		if err := ansible.Run(cmd.Context(), p, out, cmd.ErrOrStderr()); err != nil {
+		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
+		if err := ansible.Run(cmd.Context(), env, p, out, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
 		for _, path := range written {
@@ -177,14 +181,14 @@ func planPassphrases(w io.Writer, root string, hosts []string) ([]string, error)
 }
 
 // newPassphrases gives each host a new passphrase and returns the files it wrote.
-func newPassphrases(w io.Writer, root string, hosts []string) ([]string, error) {
+func newPassphrases(ctx context.Context, w io.Writer, env tool.Env, hosts []string) ([]string, error) {
 	var written []string
 	for _, h := range hosts {
-		made, err := project.NewPassphrase(root, h)
+		made, err := project.NewPassphrase(ctx, env, h)
 		if err != nil {
 			return written, err
 		}
-		report.Passphrase(w, root, made)
+		report.Passphrase(w, env.Root(), made)
 		written = append(written, made.Path)
 	}
 	return written, nil

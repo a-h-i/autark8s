@@ -12,6 +12,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func removeCommand() *cobra.Command {
@@ -26,6 +27,10 @@ func removeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			env, err := tool.For(root)
+			if err != nil {
+				return err
+			}
 			var name string
 			if len(args) > 0 {
 				name = args[0]
@@ -33,7 +38,7 @@ func removeCommand() *cobra.Command {
 			if err := interact.New(cmd).Fill([]interact.Value{interact.Arg("name", "the admin to remove", &name)}, nil); err != nil {
 				return err
 			}
-			removed, err := project.RemoveAdmin(root, name)
+			removed, err := project.RemoveAdmin(cmd.Context(), env, name)
 			if err != nil {
 				return err
 			}

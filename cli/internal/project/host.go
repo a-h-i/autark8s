@@ -6,6 +6,7 @@ package project
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strconv"
 	"text/template"
 
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
@@ -65,6 +67,9 @@ func (h Host) validate() error {
 	return checkIPv4(h.Address)
 }
 
+// CheckHostName refuses a name no host can have.
+func CheckHostName(name string) error { return checkName(name) }
+
 func checkName(name string) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("name %q: lower-case letters, digits and dashes, starting with a letter", name)
@@ -94,9 +99,10 @@ func checkIPv4(address string) error {
 	return nil
 }
 
-// AddHost writes the host's starter file into the project at root, and never overwrites one. It gives the host its
+// AddHost writes the host's starter file into the project, and never overwrites one. It gives the host its
 // LUKS passphrase first, so a host file is never left without one.
-func AddHost(root string, h Host) (string, Passphrase, error) {
+func AddHost(ctx context.Context, env tool.Env, h Host) (string, Passphrase, error) {
+	root := env.Root()
 	if err := h.validate(); err != nil {
 		return "", Passphrase{}, err
 	}
@@ -108,7 +114,7 @@ func AddHost(root string, h Host) (string, Passphrase, error) {
 	if _, err := os.Lstat(path); err == nil {
 		return path, Passphrase{}, fmt.Errorf("%s: %w", path, ErrExists)
 	}
-	passphrase, err := HostPassphrase(root, h.Name)
+	passphrase, err := HostPassphrase(ctx, env, h.Name)
 	if err != nil {
 		return path, passphrase, err
 	}

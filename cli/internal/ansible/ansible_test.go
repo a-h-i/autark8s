@@ -7,6 +7,7 @@ package ansible
 import (
 	"bytes"
 	"context"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,8 +60,7 @@ func TestRunLimitsThePlaybookToTheHostsAndPassesTheRestOn(t *testing.T) {
 		{Play{Playbook: "host", Hosts: []string{"a", "b"}, Check: true, Args: []string{"--diff"}}, []string{"autark8s.host.host", "--limit", "a,b", "--check", "--diff"}},
 		{Play{Playbook: "install", Hosts: []string{"a"}, Yes: true}, []string{"autark8s.host.install", "--limit", "a", "-e", `{"autark8s_yes": true}`}},
 	} {
-		c.play.Root = root
-		if err := Run(context.Background(), c.play, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		if err := Run(context.Background(), envOf(t, root), c.play, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := lines(t, filepath.Join(records, "args")); !slices.Equal(got, c.want) {
@@ -73,7 +73,7 @@ func TestRunSetsAnsiblesSettingsTheEnvironmentLeavesUnset(t *testing.T) {
 	root, records := fakeAnsible(t)
 	write(t, filepath.Join(root, "ansible", "ansible.cfg"), "[defaults]\n", 0o644)
 	t.Setenv("ANSIBLE_REMOTE_USER", "admin")
-	if err := Run(context.Background(), Play{Root: root, Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+	if err := Run(context.Background(), envOf(t, root), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	env := lines(t, filepath.Join(records, "env"))
@@ -96,7 +96,7 @@ func TestRunSetsAnsiblesSettingsTheEnvironmentLeavesUnset(t *testing.T) {
 func TestRunsInventoryIsTheToolsScriptBesideTheProjectsVars(t *testing.T) {
 	root, records := fakeAnsible(t)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "x: y\n", 0o644)
-	if err := Run(context.Background(), Play{Root: root, Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+	if err := Run(context.Background(), envOf(t, root), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	got := lines(t, filepath.Join(records, "inventory"))
@@ -108,8 +108,18 @@ func TestRunsInventoryIsTheToolsScriptBesideTheProjectsVars(t *testing.T) {
 
 func TestRunWithoutTheToolsSaysWhatToRun(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	err := Run(context.Background(), Play{Root: t.TempDir(), Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{})
+	err := Run(context.Background(), envOf(t, t.TempDir()), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "mise install") {
 		t.Errorf("got %v", err)
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

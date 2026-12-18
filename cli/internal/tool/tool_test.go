@@ -6,10 +6,12 @@ package tool
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func script(t *testing.T, dir, name, body string) {
@@ -22,6 +24,15 @@ func script(t *testing.T, dir, name, body string) {
 	}
 }
 
+func forProject(t *testing.T, root string) Env {
+	t.Helper()
+	env, err := For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
 func TestToolsRunFromTheProjectsPathInItsFolder(t *testing.T) {
 	root, ours, pinned := t.TempDir(), t.TempDir(), t.TempDir()
 	script(t, ours, "mise", `echo '{"PATH":"`+pinned+":"+os.Getenv("PATH")+`"}'`)
@@ -31,7 +42,7 @@ func TestToolsRunFromTheProjectsPathInItsFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "mise.toml"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := For(root).Output(context.Background(), []byte("input"), "thing")
+	out, err := forProject(t, root).Output(context.Background(), []byte("input"), "thing")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +56,7 @@ func TestOutputsErrorHoldsWhatTheToolSaid(t *testing.T) {
 	dir := t.TempDir()
 	script(t, dir, "thing", "echo printed; echo why >&2; exit 2")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	_, err := For(t.TempDir()).Output(context.Background(), nil, "thing")
+	_, err := forProject(t, t.TempDir()).Output(context.Background(), nil, "thing")
 	if err == nil || err.Error() != "thing: why" || strings.Contains(err.Error(), "printed") {
 		t.Errorf("got %v", err)
 	}
@@ -53,8 +64,70 @@ func TestOutputsErrorHoldsWhatTheToolSaid(t *testing.T) {
 
 func TestWithReplacesAVariable(t *testing.T) {
 	t.Setenv("AUTARK8S_TEST", "old")
-	e := For(t.TempDir())
+	e := forProject(t, t.TempDir())
 	if got := e.With("AUTARK8S_TEST", "new"); got.Get("AUTARK8S_TEST") != "new" || e.Get("AUTARK8S_TEST") != "old" {
 		t.Errorf("copy %q, original %q", got.Get("AUTARK8S_TEST"), e.Get("AUTARK8S_TEST"))
+	}
+}
+
+func TestForFailsWithWhatMiseSaidWhenItCannotGiveThePath(t *testing.T) {
+	for name, mise := range map[string]string{
+		"refused":  "echo 'mise.toml is not trusted' >&2; exit 1",
+		"not JSON": "echo 'mise.toml is not trusted' >&2; echo nonsense",
+		"no PATH":  "echo 'mise.toml is not trusted' >&2; echo '{}'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, bin := t.TempDir(), t.TempDir()
+			script(t, bin, "mise", mise)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if err := os.WriteFile(filepath.Join(root, "mise.toml"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := For(root); err == nil || !strings.Contains(err.Error(), "mise.toml is not trusted") {
+				t.Errorf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestForKeepsThePathWithoutAMiseTomlOrMise(t *testing.T) {
+	bin := t.TempDir()
+	script(t, bin, "mise", "exit 1")
+	pinned := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pinned, "mise.toml"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ root, path string }{
+		"no mise.toml":   {t.TempDir(), bin},
+		"no mise binary": {pinned, t.TempDir()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("PATH", c.path)
+			if got := forProject(t, c.root).Get("PATH"); got != c.path {
+				t.Errorf("PATH %q", got)
+			}
+		})
+	}
+}
+
+func TestCancellingStopsAToolWhoseOutputIsRead(t *testing.T) {
+	dir, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	script(t, dir, "thing", ": >"+started+"\nexec sleep 20")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := forProject(t, t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for _, err := os.Stat(started); err != nil && ctx.Err() == nil; _, err = os.Stat(started) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	begun := time.Now()
+	if _, err := env.Output(ctx, nil, "thing"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("the tool ran on for %s", took)
 	}
 }

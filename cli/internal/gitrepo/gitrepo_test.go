@@ -167,7 +167,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	env, github := tool.For(t.TempDir()), update.GitHub{API: server.URL}
+	env, github := envOf(t, t.TempDir()), update.GitHub{API: server.URL}
 
 	keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@github.com/o/p"))
 	if err != nil || len(keys) != 2 || !has(keys, a) || !has(keys, b) {
@@ -198,7 +198,7 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	remote := func() (NamedRemote, error) { return Remote(context.Background(), tool.For(root)) }
+	remote := func() (NamedRemote, error) { return Remote(context.Background(), envOf(t, root)) }
 	git("init", "-q", "-b", "main")
 	if r, err := remote(); err == nil {
 		t.Errorf("a checkout without a remote has %v", r)
@@ -237,4 +237,14 @@ func TestRemoteTakesOriginElseTheBranchsUpstream(t *testing.T) {
 			t.Errorf("%s: %v", says, err)
 		}
 	}
+}
+
+// envOf is the environment of the project at root.
+func envOf(t *testing.T, root string) tool.Env {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
 }

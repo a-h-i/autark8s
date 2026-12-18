@@ -9,10 +9,8 @@ package secrets
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -25,9 +23,9 @@ import (
 const sopsConfig = ".sops.yaml"
 
 // Encrypt returns plain, a YAML document, encrypted by the rule of the project's .sops.yaml that matches rel, the
-// path it will have in the project at root.
-func Encrypt(root, rel string, plain []byte) ([]byte, error) {
-	out, err := tool.For(root).Output(context.Background(), plain, "sops", "--config", filepath.Join(root, sopsConfig), "encrypt",
+// path it will have in the project.
+func Encrypt(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byte, error) {
+	out, err := env.Output(ctx, plain, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "encrypt",
 		"--filename-override", filepath.ToSlash(rel), "--input-type", "yaml", "--output-type", "yaml", "/dev/stdin")
 	if err != nil {
 		return nil, fmt.Errorf("encrypt %s: %w", rel, err)
@@ -35,8 +33,8 @@ func Encrypt(root, rel string, plain []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Set sets key, at the top of the encrypted file at rel in the project at root, to value; the value reaches sops on stdin.
-func Set(root, rel, key, value string) error {
+// Set sets key, at the top of the encrypted file at rel in the project, to value; the value reaches sops on stdin.
+func Set(ctx context.Context, env tool.Env, rel, key, value string) error {
 	path, err := json.Marshal([]string{key})
 	if err != nil {
 		return err
@@ -45,7 +43,7 @@ func Set(root, rel, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tool.For(root).Output(context.Background(), quoted, "sops", "--config", filepath.Join(root, sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
+	if _, err := env.Output(ctx, quoted, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
 		return fmt.Errorf("set %s in %s: %w", key, rel, err)
 	}
 	return nil
@@ -68,15 +66,12 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 	return out, nil
 }
 
-// secretFiles lists the *.sops.yaml files git knows in the project at root, tracked or untracked but not ignored,
-// relative to root and sorted.
-func secretFiles(root string) ([]string, error) {
-	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-		"--", "*.sops.yaml", "*.sops.yml").Output()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		err = errors.New(strings.TrimSpace(string(exit.Stderr)))
-	}
+// secretFiles lists the *.sops.yaml files git knows in the project, tracked or untracked but not ignored,
+// relative to its root and sorted.
+func secretFiles(ctx context.Context, env tool.Env) ([]string, error) {
+	root := env.Root()
+	out, err := env.Output(ctx, nil, "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+		"--", "*.sops.yaml", "*.sops.yml")
 	if err != nil {
 		return nil, fmt.Errorf("list the secrets files with git in %s: %w", root, err)
 	}

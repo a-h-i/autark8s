@@ -40,7 +40,7 @@ func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
 	if _, err := topology.ReadCluster(root, cluster); err != nil {
 		return tool.Env{}, err
 	}
-	return tool.For(root), nil
+	return tool.For(root)
 }
 
 func talosconfigCommand() *cobra.Command {
