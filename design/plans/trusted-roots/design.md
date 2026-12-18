@@ -37,7 +37,7 @@ autark8s.yaml                trust/company-root.pem
 - **The setting.** `trust.roots` is a list of paths to PEM files inside the project. The schema of `autark8s.yaml` gains the key.
 - **What counts as a root.** A file in which every PEM block is a `CERTIFICATE`. A check refuses a path that is missing or leaves the project, and a file with any other block, such as an export that carries its private key. The check does not run before every command, so each reader also keeps only `CERTIFICATE` blocks and refuses a file that holds anything else. The check looks at paths, block types and the base64 of each block, and adds no tool; the CLI parses each certificate where it first reads the roots, in `cluster sync`.
 - **Three readers, no shared code.** OpenTofu, the inventory script and the CLI each read the same files in their own language, as they already each read `autark8s.yaml`. The alternative is the CLI reading them once and passing the text on. That would leave the OpenTofu validation, the test-only render root and a bare `ansible-playbook` run without the setting, since none of them goes through the CLI. Cost accepted: the rule "a path is relative to the project's root" lives in three places, held together by the check.
-- **Nodes and the API server.** The topology module, which already reads `autark8s.yaml` for a cluster and for the test-only render root, reads the files; the cluster module passes their text to `talos-config`, which renders one trusted roots document for every node, and none when the list is empty. Talos adds them to the node's roots, which image pulls and the API server's pod read.
+- **Nodes and the API server.** Built in iteration 1: [docs/project/talos.md](../../../docs/project/talos.md#trusted-roots).
 - **Hosts.** The inventory script passes the files' text to a new role, which writes them as one file where the host's trust store takes anchors, rebuilds the store, and restarts Alloy when the store changed. It owns that file, so a project that names no root leaves none.
 - **Pods.** Flux sees only what is under `kubernetes/`, so `cluster sync` writes the roots there, as it writes the other files it derives from `autark8s.yaml`. The `trust-roots` component sits in the controllers layer whole: trust-manager, its CRDs as plain manifests with the chart's own turned off, the bundle, and one platform folder that lists every caller's patch, so a cluster that takes the component gets the patches a later iteration adds. It cannot sit in the configs layer: Alloy and the OpenBao snapshot job are in controllers, and configs starts only once controllers is ready. The CRDs are plain manifests because Flux refuses a bundle whose CRD the same layer has yet to install, as the Gateway API's and the Prometheus operator's are. The bundle reaches every namespace, so no namespace needs a label and a project's own apps can read it. A cluster takes it by itself: `cluster sync` adds it to the cluster's files when the project names a root and removes it when it names none, as it does TopoLVM by the cluster's data disks. Like TopoLVM it is not in the registry `autark8s add component` offers: no command takes its name. Where a caller takes its CA from a Secret, the bundle is written as a Secret in that namespace too.
 - **What crosses a trust boundary.** A root is a public certificate, not a secret, and it travels in clear in the project's repository. Whoever can change the project can already change what its clusters run, so naming a root grants nothing new. What counts as a root is enforced by the check and again by each reader.
@@ -47,7 +47,7 @@ autark8s.yaml                trust/company-root.pem
 
 The order they are built in, and the rules each one follows.
 
-- **Iteration 1 comes first:** it settles the setting. 2, 3 and 5 can then be built side by side; 4 follows 3.
+- **Iteration 1 is built:** it settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
 - **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
@@ -56,16 +56,8 @@ The order they are built in, and the rules each one follows.
 ### 1. Nodes and the API server trust the roots
 
 - **Outcome:** A new cluster whose project names a root discovers its sign-in issuer behind that root, with no other setting.
-- **Holds:** `trust.roots` with its schema and check; the topology module's reading of the files; the Talos module's trusted roots document; the fixture project naming a throwaway root; the adopter's pages for the setting; the command that replaces a running cluster's API server pods, found by trying it, and the runbook line that names it; the release note.
 - **Done when:** Checks: the module's tests show the document for a project with roots and none without, and the Talos validation accepts it. Live: a Talos cluster started with a root reaches an issuer behind it, and one started without does not.
-- **Watch:**
-  - A running API server reads a new root only when its pod is replaced, and nothing replaces it today. Whether a running node's containerd takes a new root without a restart is not known: the same trial answers it.
-  - `design/settings-and-configuration.md` lists where each value is set, and gets the new one.
-  - The dev platform's README has a trusted roots document written by hand, which the setting replaces.
-  - An empty list renders no document at all, not an empty one.
-  - The test-only render root reads the setting through the topology module, as a cluster does.
-  - A project's own Talos patch of the same document name merges into it.
-  - The old schema refuses the new key, so the release note says to take the release before setting it.
+- **Built:** the setting, its check, the topology module's reading and the Talos document. How each works is on the pages named in [the iteration's plan](iterations/1-nodes-trust-the-roots.md), "Where it will be described".
 
 ### 2. Hosts trust the roots
 

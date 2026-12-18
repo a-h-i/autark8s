@@ -40,7 +40,7 @@ The decisions in force. A changed decision is edited in place.
 
 ### A running cluster's API server is restarted by hand
 
-- **Decided (Ahmed, 2026-12-18):** a runbook names the command that replaces the API server's pods after a root changes on a cluster that already runs. Iteration 1 finds that command. Nothing does it automatically.
+- **Decided (Ahmed, 2026-12-18):** a runbook names the command that replaces the API server's pods after a root changes on a cluster that already runs. The command, found by trying it, is `talosctl restart --namespace cri kube-system/kube-apiserver-<node>` on each control plane ([docs/project/talos.md](../../../docs/project/talos.md#a-cluster-that-already-runs)). Nothing does it automatically.
 - **Why:** a new cluster needs nothing, and that is the dev platform's case and the common one.
 - **Rejected:** `cluster sync` replacing the pods itself, which restarts a control plane as a side effect of a settings change.
 

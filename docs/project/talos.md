@@ -59,6 +59,25 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 `cluster add` never replaces a file that exists. [design/secrets.md](../../design/secrets.md) says who can decrypt them.
 
+## Trusted roots
+
+Every node gets one `TrustedRootsConfig` document, named `autark8s-trust-roots`, holding the certificates of `trust.roots` in [`autark8s.yaml`](topology.md#autark8syaml-the-projects-settings), in the order listed. A project that names none gets no document. Talos adds the certificates to the node's own roots, which containerd's image pulls and the API server's pod read, so the API server reaches an issuer behind your root with no CA in `oidc.yaml`.
+
+A patch of yours with a `TrustedRootsConfig` of the same name merges into the module's. Give a document of your own another name.
+
+### A cluster that already runs
+
+Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster tofu <cluster> -- apply` shows a change on each. Talos applies it without a reboot, and containerd uses the new roots at once. The API server reads its roots only when its pod starts, so replace that pod on each control plane, one at a time:
+
+```sh
+talosctl -n <control-plane address> restart --namespace cri kube-system/kube-apiserver-<control-plane name>
+```
+
+- **It worked when** `talosctl -n <control-plane address> containers -k` shows a new `kube-apiserver` container running, and `kubectl get --raw /readyz` answers `ok`. Then go on to the next control plane.
+- **If the issuer is still refused,** the API server's log, `talosctl -n <control-plane address> logs -k <the container's ID from containers -k>`, shows `x509: certificate signed by unknown authority`: check that the node holds the root with `talosctl -n <control-plane address> read /etc/ssl/certs/ca-certificates`.
+
+These steps were run on a Talos node in Docker with one control plane, not yet on a VM or a control plane of three.
+
 ## Reaching a cluster
 
 - **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, and prints the path of a talosconfig on tmpfs.
