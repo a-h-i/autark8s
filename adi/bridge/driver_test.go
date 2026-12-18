@@ -7,7 +7,10 @@ package bridge
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,16 +197,13 @@ func TestAProviderWhoseDriverCannotServeIt(t *testing.T) {
 		server adiv1.DriverServer
 		says   string
 	}{
-		{"nothing on the socket", nil, "no driver answered on "},
 		{"another driver", sdk.NewServer(echo("other", "other")), "is served by the driver other, not echo"},
 		{"another protocol", futureServer{}, "speaks ADI [2.0], not 1.0"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			files, sockets := setUp(t, echoConfig)
 			serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
-			if c.server != nil {
-				serve(t, c.server, sockets, "main")
-			}
+			serve(t, c.server, sockets, "main")
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			_, err := open(t, ctx, files, sockets)
@@ -214,19 +214,74 @@ func TestAProviderWhoseDriverCannotServeIt(t *testing.T) {
 	}
 }
 
+// slowServer takes a while to answer version, as a driver that is still logging in.
+type slowServer struct {
+	adiv1.DriverServer
+	delay time.Duration
+}
+
+func (s slowServer) Version(ctx context.Context, r *adiv1.VersionRequest) (*adiv1.VersionResponse, error) {
+	time.Sleep(s.delay)
+	return s.DriverServer.Version(ctx, r)
+}
+
 func TestDriversAreWaitedForAtOnce(t *testing.T) {
 	files, sockets := setUp(t, echoConfig)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
-	started := time.Now()
-	_, err := open(t, ctx, files, sockets)
-	if took := time.Since(started); took > 3*time.Second {
-		t.Errorf("waiting for two drivers took %s, not one wait", took)
+	for _, provider := range []string{"main", "second"} {
+		serve(t, slowServer{sdk.NewServer(echo("echo", provider)), 1500 * time.Millisecond}, sockets, provider)
 	}
-	for _, provider := range []string{"provider main", "provider second"} {
-		if err == nil || !strings.Contains(err.Error(), provider) {
-			t.Errorf("got %v, want an error about %s", err, provider)
-		}
+	// One after the other, the two answers would take 3 seconds.
+	ctx, cancel := context.WithTimeout(t.Context(), 2500*time.Millisecond)
+	defer cancel()
+	if _, err := open(t, ctx, files, sockets); err != nil {
+		t.Errorf("the drivers were not waited for at once: %v", err)
+	}
+}
+
+func TestADriverThatIsDownStopsOnlyItsProvider(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	serve(t, sdk.NewServer(echo("echo", "main's")), sockets, "main")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	providers, err := open(t, ctx, files, sockets)
+	if err != nil {
+		t.Fatalf("the bridge did not start with one driver down: %v", err)
+	}
+	health := httptest.NewServer(Health(providers))
+	t.Cleanup(health.Close)
+
+	if got := said(t, providers["main"]); !strings.HasPrefix(got, "main's ") {
+		t.Errorf("main's driver said %s", got)
+	}
+	short, cancelShort := context.WithTimeout(t.Context(), time.Second)
+	defer cancelShort()
+	if _, err := providers["second"].list(short, zone); err == nil {
+		t.Error("a call to the provider whose driver is down succeeded")
+	}
+	wantHealth(t, health.URL+"/healthz", http.StatusOK, "main: ok\nsecond: provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/healthz/main", http.StatusOK, "ok")
+	wantHealth(t, health.URL+"/healthz/second", http.StatusServiceUnavailable, "provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/healthz/third", http.StatusNotFound, "")
+
+	serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
+	if got := said(t, providers["second"]); !strings.HasPrefix(got, "second's ") {
+		t.Errorf("once it serves, second's driver said %s", got)
+	}
+	wantHealth(t, health.URL+"/healthz", http.StatusOK, "main: ok\nsecond: ok\n")
+	wantHealth(t, health.URL+"/healthz/second", http.StatusOK, "ok")
+}
+
+// wantHealth checks a health answer's status, and that its body starts with a text.
+func wantHealth(t *testing.T, url string, status int, starts string) {
+	t.Helper()
+	response, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, _ := io.ReadAll(response.Body)
+	if response.StatusCode != status || !strings.HasPrefix(string(body), starts) {
+		t.Errorf("%s: %d %q, want %d and a body that starts with %q", url, response.StatusCode, body, status, starts)
 	}
 }
 
