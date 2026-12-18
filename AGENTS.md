@@ -16,7 +16,9 @@ A change reaches an adopter only through a release they move to. Nothing here ru
 ## Safety rules
 
 - **Root:** never run `sudo`, `su`, `run0` or `pkexec`, unless the person has told you this machine is a test rig: one set aside for tests, such as the dev platform's live tests, where agents may use root. Elsewhere, give the person the exact command, then check the result once they have run it. A test rig lifts only this rule.
-- **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). The fixture and example projects' secret files are encrypted like an adopter's: create one with `autark8s secret new`, never with an editor. Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it.
+- **Secrets:** never generate, write, decrypt, print or read the value of a secret, from a `*.sops.yaml`, a cluster or disk (`~/.ssh/`). Never run `ansible-inventory --list`: the inventory decrypts each host's secrets into it. Two kinds of project in this repo differ:
+  - **A fixture project (`fixture-projects/`) is ours, and its keys and secrets are test values.** Make, read and change them freely. A fixture may keep its own test key in its folder, private half included, in plain text. That key is used by that fixture and nothing else.
+  - **An example project (`examples/`) keeps keys nobody holds,** so an adopter who copies it and keeps a key shares it with no one ([examples/reference/README.md](examples/reference/README.md#the-example-keys)). Create its secret files with `autark8s secret new`, never with an editor.
 - **Commit and push:** work on a branch, never on `main`. Commit, push and open a pull request there when you judge it is time, without asking.
 
 ## Where to look
