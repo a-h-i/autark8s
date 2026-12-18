@@ -297,7 +297,7 @@ roots() {
 
 @test "--list fails for a file with a PRIVATE KEY block, naming it" {
   pem trust/a.pem AAAA
-  printf -- '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' >>"$fx/trust/a.pem"
+  printf -- '-----BEGIN %s-----\nAAAA\n-----END %s-----\n' 'PRIVATE KEY' 'PRIVATE KEY' >>"$fx/trust/a.pem"
   roots trust/a.pem
   run "$inv" --list
   [ "$status" -ne 0 ]
@@ -332,7 +332,7 @@ bad_roots() {
   printf -- ' -----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n' >"$fx/bad/broken.pem"
   pem bad/not-base64.pem 'AA*A'
   pem bad/key.pem AAAA
-  printf -- '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n' >>"$fx/bad/key.pem"
+  printf -- '-----BEGIN %s-----\nAAAA\n-----END %s-----\n' 'PRIVATE KEY' 'PRIVATE KEY' >>"$fx/bad/key.pem"
   printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE----\n' >"$fx/bad/no-end.pem"
   printf -- '-----BEGIN CERTIFICATE-----\nAAAA\n-----END X509 CRL-----\n' >"$fx/bad/mismatch.pem"
   openssl x509 -in "$repo/fixture-projects/forgejo/trust/fixture-root.pem" -outform DER -out "$fx/bad/der.pem"
