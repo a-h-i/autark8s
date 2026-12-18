@@ -138,6 +138,26 @@ sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 
 - Both list the same partition numbers, start sectors and names: 1 the BIOS boot partition (on a UEFI host, the EFI partition), 2 `/boot`, 3 the root, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
 
+Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays:
+
+```
+[ -n "$GK" ] && [ -n "$NK" ] && [ "$NK" != "$GK" ] && for m in /sys/block/md*; do
+  compgen -G "$m/slaves/$NK*" >/dev/null || continue
+  compgen -G "$m/slaves/$GK*" >/dev/null && { echo "STOP: ${m##*/} has a member on the good drive"; break; }
+  mdadm --stop "/dev/${m##*/}"
+done
+udevadm settle
+new_safe && for p in $(lsblk -rno NAME "/dev/$NK" | tail -n +2); do wipefs -a "/dev/$p"; done
+udevadm settle
+```
+
+- On a blank drive it prints nothing.
+- On a used drive it prints `mdadm: stopped /dev/<array>` for each array made only of the new drive's partitions, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
+- It stops no array that has a member on the good drive (`$GK`), and wipes only partitions of the new drive: `new_safe` sets the drive, and refuses while an array still holds one of them.
+- Left in place, an old array makes step 6 fail with `Device or resource busy`, and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
+- If `mdadm --stop` fails, something on that array is in use. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Then run the block again. This case is untested.
+- This step was run on loop devices with mdadm 4.6, not on a host.
+
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
 ```
@@ -163,7 +183,7 @@ done
 - `new_safe` is true until the first member is added, so run the loop once. If one `mdadm` fails, run that array's `mdadm /dev/<array> --add "$NEW-part<n>"` by hand.
 - The partition number comes from the good drive's partition, so it is right for `sdb3` and for `nvme0n1p3`. It adds the partition with that number on the new drive to each array: `mdadm: added /dev/disk/by-id/<new id>-part<n>`, once for each array.
 - `cat /proc/mdstat` shows one array with `recovery = <n>%` and a finish time. The others wait with `resync=DELAYED` and start one after another.
-- If `mdadm` says a partition belongs to another array, it holds an old superblock: `mdadm --zero-superblock "$NEW-part<n>"`, then add it again.
+- If `mdadm` says `Cannot open …: Device or resource busy`, an array assembled from the drive's old contents holds the partition, and `new_safe` stops too: run step 5's clearing block again, then the loop.
 
 ## 7. Record the new drive
 
