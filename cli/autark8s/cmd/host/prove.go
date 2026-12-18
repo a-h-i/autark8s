@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/prove"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -38,6 +39,7 @@ func proveMirrorCommand() *cobra.Command {
 		Example: "  autark8s host prove mirror xeon-w2145\n  autark8s host prove mirror xeon-w2145 --degraded ata-EXAMPLE_HDD_6TB_S0000002",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err

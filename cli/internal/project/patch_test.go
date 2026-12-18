@@ -49,7 +49,7 @@ func TestAPatchGoesInTheFolderOfTheNodesItIsFor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(raw), "# A Talos config patch for ") || !strings.Contains(string(raw), "docs/project/talos.md") || !strings.HasSuffix(string(raw), "\nmachine: {}\n") {
+		if !strings.HasPrefix(string(raw), "# A Talos config patch for ") || !strings.Contains(string(raw), "https://autark8s.org/docs/latest/project/talos/") || !strings.HasSuffix(string(raw), "\nmachine: {}\n") {
 			t.Errorf("%s:\n%s", want, raw)
 		}
 	}

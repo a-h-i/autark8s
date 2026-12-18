@@ -465,7 +465,7 @@ Add a Talos config patch, for every node, a role, a node pool or one node
 
 Writes a Talos config patch that changes nothing until you edit it, in the cluster's `talos/<cluster>/patches/`: `all/<name>.yaml` for every node, `<role>/<name>.yaml` with `--role controlplane` or `--role worker`, `pools/<pool>/<name>.yaml` with `--pool`, or `nodes/<vm>.yaml` with `--node <vm>`, which takes no name. The role, pool or node must be in `topology/clusters/<cluster>.yaml`. A patch that exists is left as it is.
 
-docs/project/talos.md says what a patch holds and in which order they apply.
+https://autark8s.org/docs/latest/project/talos/ says what a patch holds and in which order they apply.
 
 ```text
 autark8s cluster patch add <cluster> [<name>] [flags]

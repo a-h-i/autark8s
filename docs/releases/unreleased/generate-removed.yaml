@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  `autark8s update` adds and merges the starter files a release changes, and `autark8s init` writes them in a new project.
+  `autark8s update` makes the changes each release's notes name in the starter files your project has, and adds a starter file only in the release that introduces it: it does not bring back one you deleted. `autark8s init` writes them all in a new project.
 custom:
   Title: |-
     `autark8s generate` is gone.

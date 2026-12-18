@@ -30,7 +30,7 @@ func patchAddCommand() *cobra.Command {
 			"`all/<name>.yaml` for every node, `<role>/<name>.yaml` with `--role controlplane` or `--role worker`, " +
 			"`pools/<pool>/<name>.yaml` with `--pool`, or `nodes/<vm>.yaml` with `--node <vm>`, which takes no name. " +
 			"The role, pool or node must be in `topology/clusters/<cluster>.yaml`. A patch that exists is left as it is.\n\n" +
-			"docs/project/talos.md says what a patch holds and in which order they apply.",
+			"https://autark8s.org/docs/latest/project/talos/ says what a patch holds and in which order they apply.",
 		Example: "  autark8s cluster patch add ci sysctls\n  autark8s cluster patch add ci kubelet --role worker\n  autark8s cluster patch add ci runners-disk --pool runners\n  autark8s cluster patch add ci --node ci-services",
 		Args:    cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {

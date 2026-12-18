@@ -3,11 +3,11 @@ kind: cli
 body: |-
   The names, before and now:
 
-  | Before                                            | Now                                                  |
-  | ------------------------------------------------- | ---------------------------------------------------- |
-  | `autark8s add component <cluster> <component>`    | `autark8s cluster component add <cluster> <component>` |
+  | Before                                             | Now                                                        |
+  | -------------------------------------------------- | ---------------------------------------------------------- |
+  | `autark8s add component <cluster> <component>`     | `autark8s cluster component add <cluster> <component>`     |
   | `autark8s-prove-public-reply <cluster> <hostname>` | `autark8s cluster prove public-reply <cluster> <hostname>` |
-  | `autark8s-prove-mirror <host> [--degraded <id>]`  | `autark8s host prove mirror <host> [--degraded <id>]` |
+  | `autark8s-prove-mirror <host> [--degraded <id>]`   | `autark8s host prove mirror <host> [--degraded <id>]`      |
 
   `autark8s host prove mirror` turns SSH connection sharing off, so its one connection checks the host's key itself.
 custom:
