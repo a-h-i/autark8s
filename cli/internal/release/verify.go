@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// verify.go checks a release before Run trusts it: the platform's artifacts by their cosign signature, and the
+// verify.go checks a release before update trusts it: the platform's artifacts by their cosign signature, and the
 // archives of the CLI and of autark8s-tools by their build attestation, each from the release workflow, run on the release's tag at a commit on main or on the release branch of its minor line.
 
-package update
+package release
 
 import (
 	"archive/tar"
@@ -19,13 +19,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// Verifier checks a release of the platform before Run trusts it.
+// Verifier checks a release of the platform before update trusts it.
 type Verifier interface {
-	// Artifact returns the digest of the version's artifact at release.PlatformArtifact or ModuleArtifact, once its signature verifies.
+	// Artifact returns the digest of the version's artifact at PlatformArtifact or ModuleArtifact, once its signature verifies.
 	Artifact(artifact, version string) (string, error)
 	// CLI calls run with the path of the version's CLI for this machine, once its archive's build attestation
 	// verifies, and returns run's error; the CLI is gone once run returns.
@@ -46,7 +44,7 @@ type Sigstore struct {
 
 // Artifact reads the digest the version's tag names at the artifact on ghcr.io and verifies the signature on that digest.
 func (s Sigstore) Artifact(artifact, version string) (string, error) {
-	if artifact != release.PlatformArtifact && artifact != release.ModuleArtifact {
+	if artifact != PlatformArtifact && artifact != ModuleArtifact {
 		return "", fmt.Errorf("%s is not an artifact of the platform's release workflow", artifact)
 	}
 	_, commit, err := s.GitHub.Branch(version)
@@ -58,7 +56,7 @@ func (s Sigstore) Artifact(artifact, version string) (string, error) {
 		return "", err
 	}
 	ref := strings.TrimPrefix(artifact, "oci://") + "@" + digest
-	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, release.CosignIdentity(version, commit)...), ref)...); err != nil {
+	if out, err := s.Cosign(s.Root, append(append([]string{"verify"}, CosignIdentity(version, commit)...), ref)...); err != nil {
 		return "", fmt.Errorf("cosign does not verify %s: %s", ref, said(out, err))
 	}
 	return digest, nil
@@ -127,7 +125,7 @@ func (s Sigstore) attested(version, commit, archive, sum, work string) error {
 		if err := os.WriteFile(bundle, b, 0o600); err != nil {
 			return err
 		}
-		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, release.CosignIdentity(version, commit)...)
+		args := append([]string{"verify-blob-attestation", "--bundle", bundle, "--type", "https://slsa.dev/provenance/v1"}, CosignIdentity(version, commit)...)
 		out, err := s.Cosign(s.Root, append(args, archive)...)
 		if err == nil {
 			return nil

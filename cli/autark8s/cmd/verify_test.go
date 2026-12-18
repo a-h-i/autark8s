@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 func TestTheCLIsVerifierRunsTheCosignTheCLIWasBuiltWith(t *testing.T) {
@@ -23,7 +22,7 @@ func TestTheCLIsVerifierRunsTheCosignTheCLIWasBuiltWith(t *testing.T) {
 	release.CosignVersion = "3.1.6"
 	t.Cleanup(func() { release.CosignVersion = was })
 
-	s, ok := sigstore(t.TempDir()).(update.Sigstore)
+	s, ok := sigstore(t.TempDir()).(release.Sigstore)
 	if !ok {
 		t.Fatalf("the CLI verifies with %T", sigstore(""))
 	}

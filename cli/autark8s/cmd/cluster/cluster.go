@@ -5,14 +5,14 @@
 package cluster
 
 import (
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // Command returns the cluster command; build is the running CLI's; verify gives, for a project's folder, what verifies the platform's artifacts.
-func Command(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
+func Command(build buildinfo.Build, verify func(root string) release.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cluster",
 		Short: "Add a cluster, reach it, and bring it in line with the project",

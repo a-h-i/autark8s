@@ -12,8 +12,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/access"
 	"github.com/a-h-i/autark8s/cli/internal/bootstrap"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 func bootstrapCommand() *cobra.Command {
@@ -65,7 +65,7 @@ func bootstrapCluster(cmd *cobra.Command, env tool.Env, cluster string, phases [
 		return err
 	}
 	defer remove()
-	b, err := bootstrap.Build(ctx, env, update.GitHub{}, cluster, phases, work)
+	b, err := bootstrap.Build(ctx, env, release.GitHub{}, cluster, phases, work)
 	if err != nil {
 		return err
 	}

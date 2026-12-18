@@ -11,6 +11,8 @@ import (
 	_ "embed"
 	"io"
 	"slices"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // Runner runs a command in dir, showing its output.
@@ -23,7 +25,7 @@ type Env struct {
 	// Version is the release the snapshot reaches; From the release the project comes from, the one before it in the update.
 	Version string
 	From    string
-	Digests Digests
+	Digests release.Digests
 	Run     Runner
 	// Out takes what a step has to tell the person.
 	Out io.Writer

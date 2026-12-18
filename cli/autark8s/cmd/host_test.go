@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
-	"github.com/a-h-i/autark8s/cli/internal/update"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // hostProject is a project with the hosts' files, and on PATH an autark8s-tools tree whose ansible-playbook
@@ -57,7 +57,7 @@ func writeFile(t *testing.T, path, text string) {
 func runIn(t *testing.T, in io.Reader, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(in)

@@ -20,9 +20,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -64,7 +64,7 @@ type Bootstrap struct {
 }
 
 // Build reads and builds everything the phases need, in the private folder work. It reaches no cluster, and decrypts nothing.
-func Build(ctx context.Context, env tool.Env, github update.GitHub, cluster string, phases []Phase, work string) (*Bootstrap, error) {
+func Build(ctx context.Context, env tool.Env, github release.GitHub, cluster string, phases []Phase, work string) (*Bootstrap, error) {
 	b := &Bootstrap{env: env, cluster: cluster, phases: phases}
 	root := env.Root()
 	topo, err := topology.ReadCluster(root, cluster)

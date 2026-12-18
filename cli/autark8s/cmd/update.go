@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/spf13/cobra"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
@@ -14,7 +15,7 @@ import (
 )
 
 // updateCommand is `autark8s update`: it runs update.Run, Continue or Abort on the project; build is the CLI's own release and verify checks releases.
-func updateCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
+func updateCommand(build buildinfo.Build, verify func(root string) release.Verifier) *cobra.Command {
 	var to string
 	var apply, yes, goOn, giveUp bool
 	cmd := &cobra.Command{

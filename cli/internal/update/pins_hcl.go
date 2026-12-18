@@ -9,13 +9,14 @@ package update
 
 import (
 	"fmt"
-	"github.com/a-h-i/autark8s/cli/internal/release"
 	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // scanTofu reads each cluster's modules: the source of the platform's cluster and cluster-host.
@@ -71,15 +72,15 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 	switch tag, digest := release.QueryValue(source, release.ModuleTagKey), release.QueryValue(source, release.ModuleDigestKey); {
 	case tag != "":
 		p.release = tag
-		p.render = func(tag string, _ Digests) (string, error) {
+		p.render = func(tag string, _ release.Digests) (string, error) {
 			return release.SetQuery(source, release.ModuleTagKey, tag)
 		}
 		if address == release.ModuleArtifact {
-			p.toDigest = func(tag string, digests Digests) (string, error) { return moduleByDigest(source, tag, digests) }
+			p.toDigest = func(tag string, digests release.Digests) (string, error) { return moduleByDigest(source, tag, digests) }
 		}
 	case digest != "":
 		p.digest = true
-		p.render = func(tag string, digests Digests) (string, error) {
+		p.render = func(tag string, digests release.Digests) (string, error) {
 			d, err := digests.Digest(release.ModuleArtifact, tag, false)
 			if err != nil {
 				return "", err
@@ -94,7 +95,7 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 }
 
 // moduleByDigest returns source with its ?tag= replaced by ?digest= and the release's digest: OpenTofu takes one or the other.
-func moduleByDigest(source, tag string, digests Digests) (string, error) {
+func moduleByDigest(source, tag string, digests release.Digests) (string, error) {
 	d, err := digests.Digest(release.ModuleArtifact, tag, false)
 	if err != nil {
 		return "", err

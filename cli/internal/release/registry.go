@@ -4,7 +4,7 @@
 
 // registry.go reads an OCI artifact's digest from its registry, for the pins that carry one.
 
-package update
+package release
 
 import (
 	"encoding/json"
@@ -14,6 +14,11 @@ import (
 	"regexp"
 	"strings"
 )
+
+// Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
+type Digests interface {
+	Digest(artifact, tag string, insecure bool) (string, error)
+}
 
 // Registry reads digests from an OCI registry, over HTTPS unless the artifact is insecure, with an anonymous bearer token when it asks for one.
 type Registry struct{}

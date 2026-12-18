@@ -20,11 +20,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
-type Digests interface {
-	Digest(artifact, tag string, insecure bool) (string, error)
-}
-
 // pin is one place a file names the platform's release. The release the pin names is in release, or the
 // pin is on a folder; a pin with neither (an artifact's digest) follows the pin beside it, or the project's release.
 type pin struct {
@@ -37,9 +32,9 @@ type pin struct {
 	insecure, digest   bool
 	// start and end are the byte range in the file that render's result replaces.
 	start, end int
-	render     func(release string, digests Digests) (string, error)
+	render     func(release string, digests release.Digests) (string, error)
 	// toDigest, on a module source on ghcr.io by tag, returns the source by the release's verified digest instead.
-	toDigest func(release string, digests Digests) (string, error)
+	toDigest func(release string, digests release.Digests) (string, error)
 }
 
 func (p pin) String() string { return p.file + ": " + p.name }
@@ -124,7 +119,7 @@ func (s *pinSet) release() (string, error) {
 }
 
 // apply moves every pin to release and writes the files; it returns them, relative to the project.
-func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
+func (s *pinSet) apply(release string, digests release.Digests) ([]string, error) {
 	byFile := map[string][]pin{}
 	for _, p := range s.pins {
 		byFile[p.file] = append(byFile[p.file], p)
@@ -155,7 +150,7 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 }
 
 // checkModuleDigests refuses a module source by digest that is not the project's release's digest at ModuleArtifact, as verify gives it.
-func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
+func (s *pinSet) checkModuleDigests(tag string, verify release.Verifier) error {
 	var wrong []string
 	want := ""
 	for _, p := range s.pins {

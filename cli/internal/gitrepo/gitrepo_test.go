@@ -21,8 +21,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 func parse(t *testing.T, text string) URL {
@@ -167,7 +167,7 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	env, github := envOf(t, t.TempDir()), update.GitHub{API: server.URL}
+	env, github := envOf(t, t.TempDir()), release.GitHub{API: server.URL}
 
 	keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@github.com/o/p"))
 	if err != nil || len(keys) != 2 || !has(keys, a) || !has(keys, b) {

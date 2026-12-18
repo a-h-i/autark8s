@@ -20,14 +20,13 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/vswitch"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // New returns the autark8s command, reporting version as its own.
 func New(version string) *cobra.Command { return NewWith(version, sigstore) }
 
 // NewWith returns the autark8s command with verify giving, for a project's folder, what verifies the platform's artifacts.
-func NewWith(version string, verify func(root string) update.Verifier) *cobra.Command {
+func NewWith(version string, verify func(root string) release.Verifier) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "autark8s",
 		Short: "Create and maintain autark8s projects",
@@ -50,6 +49,6 @@ func NewWith(version string, verify func(root string) update.Verifier) *cobra.Co
 }
 
 // sigstore verifies with cosign, at the version the CLI was built with.
-func sigstore(root string) update.Verifier {
-	return update.Sigstore{Root: root, Digests: update.Registry{}, Cosign: update.Cosign(release.CosignVersion)}
+func sigstore(root string) release.Verifier {
+	return release.Sigstore{Root: root, Digests: release.Registry{}, Cosign: release.Cosign(release.CosignVersion)}
 }

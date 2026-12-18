@@ -32,10 +32,10 @@ type Options struct {
 	StartedBy string
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
 	Handoff  Handoff
-	Releases Releases
+	Releases release.Releases
 	// Digests reads a mirror's digests; Verify gives the platform's, verified.
-	Digests   Digests
-	Verify    Verifier
+	Digests   release.Digests
+	Verify    release.Verifier
 	Snapshots Snapshots
 	Run       Runner
 	// Confirm asks the person the question; an update without Apply needs it.
@@ -51,7 +51,7 @@ const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 	return Options{
 		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
-		Releases: GitHub{}, Digests: Registry{},
+		Releases: release.GitHub{}, Digests: release.Registry{},
 		Snapshots: Registered(), Run: Exec, Out: out,
 	}
 }
@@ -339,7 +339,7 @@ func warnUnverified(out io.Writer, mirrors []mirrorRef) {
 
 // chooseTarget returns the release to reach: --to when it is listed and not older than the pin, else the
 // newest full release, which is the pin itself when the pin is newer.
-func chooseTarget(to string, current version, releases []Release) (version, error) {
+func chooseTarget(to string, current version, releases []release.Release) (version, error) {
 	if to == "" {
 		newest, ok := newestFull(releases)
 		if !ok {

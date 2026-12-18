@@ -18,8 +18,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 //go:embed known_hosts.github
@@ -170,7 +170,7 @@ func fluxReads(line string) error {
 
 // FetchKeys asks for the host's keys of the types Flux reads: GitHub's from its API over HTTPS, any other's from the host itself with ssh-keyscan,
 // which proves nothing about who answered.
-func FetchKeys(ctx context.Context, env tool.Env, github update.GitHub, u URL) ([]Key, error) {
+func FetchKeys(ctx context.Context, env tool.Env, github release.GitHub, u URL) ([]Key, error) {
 	var texts []string
 	if u.IsGitHub() {
 		listed, err := github.HostKeys()
