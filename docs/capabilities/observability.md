@@ -127,8 +127,8 @@ autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_pa
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
 - **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
-- **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)); the host run puts it in each host's trust store, which Alloy reads.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
+- **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)); the host run puts it in each host's trust store, which Alloy reads.
 
 ## 7. Dashboards
 

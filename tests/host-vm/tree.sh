@@ -11,9 +11,9 @@
 #                                        clusters and vSwitches, the admins' keys and the SOPS files;
 #                                        the fixture's autark8s.yaml, when it has one, is merged into the
 #                                        tree's, each root it names being the stand-ins' certificate;
+#                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_standin_certificate             $HOST_VM_STATE/standin.crt, a throwaway certificate for the stand-ins of
 #                                        tests/host-vm/verify, and standin.pem, it and its key; made once per state
-#                                        a variant other than uefi (vm.sh) brings its own host file
 #   tree_fixture <tree>                  the fixture that tree uses: its own commit's, or the working tree's
 #   tree_vars <tree>                     a file with the fixture's variables for that tree's playbooks, without a passphrase
 #   tree_secrets <tree>                  the tree's SOPS file

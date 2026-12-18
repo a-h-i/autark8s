@@ -9,7 +9,7 @@
 | #   | Iteration                                            | Tracker | Pull request                                       | State       |
 | --- | ---------------------------------------------------- | ------- | -------------------------------------------------- | ----------- |
 | 1   | Nodes and the API server trust the roots             |         | [#691](https://github.com/a-h-i/autark8s/pull/691) | in review   |
-| 2   | Hosts trust the roots                                |         |                                                    | in review   |
+| 2   | Hosts trust the roots                                |         | [#692](https://github.com/a-h-i/autark8s/pull/692) | in review   |
 | 3   | Pods get a bundle, and state reaches a private store |         |                                                    | not started |
 | 4   | Sign-in and routes behind a private root             |         |                                                    | not started |
 | 5   | Flux and the registry behind a private root          |         |                                                    | not started |
