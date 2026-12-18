@@ -464,6 +464,45 @@ topology_reset() {
   [[ "$output" == *"additional properties 'defualt' not allowed"* ]]
 }
 
+@test "topology-schema passes a project file's trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/company-root.pem", "trust/second.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+}
+
+@test "topology-schema fails for trust.root: the key is trust.roots" {
+  topology
+  yq '.trust.root = ["trust/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"additional properties 'root' not allowed"* ]]
+}
+
+@test "topology-schema fails for an empty trust.roots" {
+  topology
+  yq '.trust.roots = []' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots"* ]]
+}
+
+@test "topology-schema fails for an absolute path in trust.roots" {
+  topology
+  yq '.trust.roots = ["/etc/pki/company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
+@test "topology-schema fails for a path with .. in trust.roots" {
+  topology
+  yq '.trust.roots = ["trust/../../company-root.pem"]' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"/trust/roots/0"* ]]
+}
+
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
   topology
   yq '.dns.default.host |= del(.secondary)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
