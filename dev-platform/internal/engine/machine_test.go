@@ -191,15 +191,18 @@ func TestResetFailsWithoutAQMPSocketWhereShutdownHasNothingToDo(t *testing.T) {
 	}
 }
 
-// The stubs print lines of what QEMU 11.1, and a qemu-kvm 10.1 built without NVMe, print of their devices.
+// The stubs print lines of what QEMU 11.1, and a qemu-kvm 10.1 built without NVMe, print of their devices, and one that has
+// IDE disks without the AHCI controller.
 func TestDriveTypesAreThoseTheFirstQEMUInstalledMakes(t *testing.T) {
 	dir := t.TempDir()
 	full, trimmed, none, missing := filepath.Join(dir, "full"), filepath.Join(dir, "trimmed"), filepath.Join(dir, "none"), filepath.Join(dir, "missing")
+	noAHCI := filepath.Join(dir, "no-ahci")
 	sata := `name "ich9-ahci", bus PCI, alias "ahci"` + "\n" + `name "ide-hd", bus IDE, desc "virtual IDE disk"`
 	for path, devices := range map[string]string{
 		full:    `name "nvme", bus PCI, desc "Non-Volatile Memory Express"` + "\n" + `name "nvme-ns", bus nvme-bus, desc "Virtual NVMe namespace"` + "\n" + sata,
 		trimmed: `name "nvme-ns", bus nvme-bus` + "\n" + sata,
 		none:    `name "virtio-blk-pci", bus PCI, alias "virtio-blk"`,
+		noAHCI:  `name "ide-hd", bus IDE, desc "virtual IDE disk"`,
 	} {
 		script := "#!/bin/sh\n[ \"$*\" = '-device help' ] || exit 1\ncat <<'END'\n" + devices + "\nEND\n"
 		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -215,6 +218,7 @@ func TestDriveTypesAreThoseTheFirstQEMUInstalledMakes(t *testing.T) {
 		{[]string{full, trimmed}, []protocol.DriveType{protocol.DriveNVMe, protocol.DriveSSD, protocol.DriveHDD}},
 		{[]string{missing, trimmed}, []protocol.DriveType{protocol.DriveSSD, protocol.DriveHDD}},
 		{[]string{none}, nil},
+		{[]string{noAHCI}, nil},
 	} {
 		qemuPrograms = c.programs
 		if types, err := (Systemd{}).DriveTypes(context.Background()); err != nil || !slices.Equal(types, c.types) {
