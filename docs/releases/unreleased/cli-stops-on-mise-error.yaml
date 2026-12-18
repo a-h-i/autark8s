@@ -1,7 +1,0 @@
-component: Changed
-kind: cli
-body: |-
-  An untrusted `mise.toml`, as in a fresh clone, is one such case: run `mise trust` in the project, then the command again. The command runs no tool from your own `PATH` instead.
-custom:
-  Title: |-
-    A command stops with `mise`'s error when `mise` refuses the project's `mise.toml`.
