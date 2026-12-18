@@ -114,6 +114,9 @@ spec:
             name: observability-s3
         - configMapRef:
             name: object-storage
+      # Empty, for the trusted roots' patch to add to: every pod gets them, so a component that reaches the store needs no list.
+      extraVolumes: []
+      extraVolumeMounts: []
     minio:
       enabled: false
     # Newer than the chart's defaults.
@@ -165,9 +168,6 @@ spec:
           memory: 32Mi
     # The components that read or write the bucket.
     ingester:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       resources:
         requests:
           memory: 2Gi
@@ -176,30 +176,18 @@ spec:
       persistentVolume:
         size: 25Gi
     store_gateway:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       # A cache: a generic ephemeral volume from the post-renderer.
       persistentVolume:
         enabled: false
     compactor:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       # Scratch space: a generic ephemeral volume from the post-renderer.
       persistentVolume:
         enabled: false
     querier:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       resources:
         requests:
           memory: 256Mi
     ruler:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       resources:
         requests:
           cpu: 10m
@@ -219,9 +207,6 @@ spec:
         requests:
           cpu: 5m
     alertmanager:
-      # Empty, for the trusted roots' patch to add to.
-      extraVolumes: []
-      extraVolumeMounts: []
       resources:
         requests:
           memory: 64Mi

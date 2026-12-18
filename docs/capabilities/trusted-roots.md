@@ -29,7 +29,13 @@ Not yet: the Postgres backups, the OpenBao snapshots, Grafana's and Radar's sign
 When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the apps at the bundle in the cluster's `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
-- **Loki, Mimir and Tempo wait for the bundle.** Each pod that reaches the store mounts it, so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
+- **Loki, Mimir and Tempo wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
+- **A pod that already fails against your store needs one delete.** If Loki, Mimir or Tempo was crash-looping with `x509: certificate signed by unknown authority`, its rollout waits on the broken pod. Once Flux has applied the change, delete those pods, and the new ones start with the bundle:
+
+  ```sh
+  kubectl -n lgtm get pods --no-headers | awk '$3 == "CrashLoopBackOff" || $3 == "Error" {print $1}' | xargs -r kubectl -n lgtm delete pod
+  ```
+
 - **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle autark8s-trust-roots`.
 
 ## Steps
@@ -64,4 +70,4 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
 Remove it from `trust.roots` and run `autark8s cluster sync <cluster> --files-only`. With the last root gone it says `this removes trust-manager and its bundle from <cluster>`: the ConfigMap `autark8s-trust-roots` then leaves every namespace. A pod of yours that mounts it without `optional: true` keeps running, and won't start again until the mount is made optional or removed.
 
-These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo writing to the dev platform's S3 store behind its CA; not yet on a VM.
+These steps were run on a Talos cluster in Docker, by hand, with Loki, and in a second run Mimir and Tempo, writing to the dev platform's S3 store behind its CA; not yet on a VM.

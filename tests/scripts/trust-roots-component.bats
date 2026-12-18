@@ -93,7 +93,7 @@ patch_release() {
   [ "$(loki '.spec.values.singleBinary.extraVolumeMounts | length' <<<"$built")" = 0 ]
 }
 
-@test "a cluster without Loki builds the same with the callers as without" {
+@test "a cluster without Loki, Mimir and Tempo builds the same with the callers as without" {
   with=$(build ci apps)
   without_callers ci
   [ "$with" = "$(build ci apps)" ]
@@ -115,48 +115,44 @@ patch_release() {
   [ "$(yq -N 'select(.kind == "HelmRelease" and .metadata.name == "trust-manager") | .spec.values.crds.enabled' <<<"$built")" = false ]
 }
 
-mimir_pods="ingester store_gateway compactor querier ruler alertmanager"
-
-@test "with the callers, Mimir's object store reads the bundle in every block, and each pod that reaches it mounts it" {
+@test "with the callers, Mimir's object store reads the bundle in every block, and every Mimir pod mounts it" {
   built=$(build observability apps)
   [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
-  for c in $mimir_pods; do
-    [ "$(mimir ".spec.values.$c.extraVolumes[] | select(.name == \"trust-roots\") | .configMap.name" <<<"$built")" = autark8s-trust-roots ]
-    [ "$(mimir ".spec.values.$c.extraVolumeMounts[] | select(.name == \"trust-roots\") | .mountPath" <<<"$built")" = /etc/trust-roots ]
-  done
+  [ "$(mimir '.spec.values.global.extraVolumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
 }
 
 @test "with the callers, a volume, a mount and an http key the cluster gives Mimir stay" {
-  patch_release mimir '[{"op": "add", "path": "/spec/values/ingester/extraVolumes/-", "value": {"name": "own", "emptyDir": {}}},
-    {"op": "add", "path": "/spec/values/ingester/extraVolumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
+  patch_release mimir '[{"op": "add", "path": "/spec/values/global/extraVolumes/-", "value": {"name": "own", "emptyDir": {}}},
+    {"op": "add", "path": "/spec/values/global/extraVolumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
     {"op": "add", "path": "/spec/values/mimir/structuredConfig/common/storage/s3/http", "value": {"idle_conn_timeout": "5m"}}]'
   built=$(build observability apps)
-  [ "$(mimir '.spec.values.ingester.extraVolumes[].name' <<<"$built")" = $'own\ntrust-roots' ]
-  [ "$(mimir '.spec.values.ingester.extraVolumeMounts[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(mimir '.spec.values.global.extraVolumes[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts[].name' <<<"$built")" = $'own\ntrust-roots' ]
   [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.idle_conn_timeout' <<<"$built")" = 5m ]
   [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
 }
 
-@test "with the callers, Alertmanager keeps the volumes the fixture's own patch gives it" {
-  built=$(build observability apps)
-  [ "$(mimir '.spec.values.alertmanager.extraVolumes[].name' <<<"$built")" = $'alertmanager-configs\nalertmanager-rendered\nalertmanager-slack\nalertmanager-dead-mans-switch\ntrust-roots' ]
+@test "with the callers, a component's own volumes in Mimir are as without them" {
+  with=$(build observability apps)
+  without_callers observability
+  without=$(build observability apps)
+  [ "$(mimir '.spec.values.alertmanager.extraVolumes' <<<"$with")" = "$(mimir '.spec.values.alertmanager.extraVolumes' <<<"$without")" ]
+  [ "$(mimir '.spec.values.alertmanager.extraVolumes | length' <<<"$with")" != 0 ]
 }
 
-@test "without the callers, Mimir has no bundle and no CA, and the cluster's own settings stay" {
+@test "without the callers, Mimir has no bundle and no CA" {
   without_callers observability
   built=$(build observability apps)
   [ "$(mimir '.spec.values | to_yaml | contains("trust-roots")' <<<"$built")" = false ]
   [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3 | has("http")' <<<"$built")" = false ]
-  [ "$(mimir '.spec.values.alertmanager.extraVolumes | length' <<<"$built")" = 4 ]
 }
 
 @test "the base gives Mimir no CA and only empty lists to add to" {
   built=$(kustomize build "$repo/kubernetes/apps/lgtm")
   [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3 | has("http")' <<<"$built")" = false ]
-  for c in $mimir_pods; do
-    [ "$(mimir ".spec.values.$c.extraVolumes | length" <<<"$built")" = 0 ]
-    [ "$(mimir ".spec.values.$c.extraVolumeMounts | length" <<<"$built")" = 0 ]
-  done
+  [ "$(mimir '.spec.values.global.extraVolumes | length' <<<"$built")" = 0 ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts | length' <<<"$built")" = 0 ]
 }
 
 @test "with the callers, Tempo mounts the bundle and its object store reads it" {
