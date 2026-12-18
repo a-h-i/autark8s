@@ -91,7 +91,7 @@ ls -l /dev/disk/by-id/ | grep -v -- -part
 - The new drive is the id with the new serial in it, linked to a name that is not the good drive's (`$GK`). Its size is the good drive's or more: `lsblk -d -o NAME,SIZE,MODEL,SERIAL`.
 - When the new drive is the failed drive, wiped, it has the failed drive's id.
 
-Name it, and define the two checks the next steps use. `<new id>` is that id:
+Name it, and define the two checks and the clearing the next steps use. `<new id>` is that id:
 
 ```
 NEW=/dev/disk/by-id/<new id>
@@ -107,13 +107,36 @@ new_ok() {
     [ "$(blockdev --getsize64 "/dev/$NK")" -ge "$(blockdev --getsize64 "/dev/$GK")" ] ||
     { echo "STOP: $NEW holds partitions, or is smaller than the good drive"; return 1; }
 }
+new_clear() {
+  [ -n "$GOOD" ] && [ -n "$GK" ] && [ -n "$NEW" ] || { echo "STOP: a name is empty: run the naming lines of step 2 and step 4"; return 1; }
+  NK=$(basename "$(readlink -f "$NEW")")
+  { [ -b "/dev/$NK" ] && [ -e "/sys/block/$NK" ] && [ "$NK" != "$GK" ]; } ||
+    { echo "STOP: $NEW is missing, isn't a whole drive, or is the good drive"; return 1; }
+  local old="" m s p
+  for m in /sys/block/md*; do
+    compgen -G "$m/slaves/$NK*" >/dev/null || continue
+    for s in "$m"/slaves/*; do
+      [ "$(basename "$(dirname "$(readlink -f "/sys/class/block/${s##*/}")")")" = "$NK" ] ||
+        { echo "STOP: ${m##*/} has a member that isn't on $NEW"; return 1; }
+    done
+    old="$old ${m##*/}"
+  done
+  for m in $old; do mdadm --stop "/dev/$m" || { echo "STOP: $m is in use"; return 1; }; done
+  udevadm settle
+  new_safe || return 1
+  for p in "/sys/block/$NK/$NK"*; do
+    [ -e "$p/partition" ] && { wipefs -a "/dev/${p##*/}" || return 1; }
+  done
+  udevadm settle
+  echo "cleared $NEW"
+}
 new_ok && echo ok
 ```
 
 - It prints `ok`: `$NEW` is a whole drive other than the good one, holds no member of an array and no partition, and is as big as the good drive.
 - A `STOP:` line says which part failed. Never go on with `$NEW` set to the good drive: the next step overwrites `$NEW`.
 - If `$NEW` holds partitions from before, such as a drive Hetzner has used, and the only `STOP:` is "holds partitions", `new_safe && wipefs -a "$NEW"` removes its partition table, and `new_ok && echo ok` should then print `ok`. `new_safe` refuses when `$NEW` is missing, is the good drive, or holds a member of a running array, and then `wipefs` doesn't run. It also refuses a partition: `/sys/block/` lists only whole drives, and the good drive's BIOS boot partition is a member of no array.
-- If a used drive's old superblocks were assembled by the kernel into an array of their own, `new_safe` stops with "holds a member of an array". `cat /proc/mdstat` shows it: an array with no member on the good drive (`$GK`), only on the new one. Stop that array, `mdadm --stop /dev/<that array>`, then wipe as above. Never stop an array that has a member on the good drive: that is the host's own.
+- If a used drive's old superblocks were assembled by the kernel into an array of their own, `new_safe` stops with "holds a member of an array". `cat /proc/mdstat` shows it: an array with no member on the good drive (`$GK`), only on the new one. `new_clear` stops that array and wipes the drive's partitions; then wipe as above. It stops no array that has a member on another drive: step 5 says what each of its lines means.
 - Run again after step 5, the check stops with "holds partitions": those are the partitions step 5 copied. It isn't a reason to wipe.
 
 ## 5. Copy the partition table from the good drive
@@ -138,24 +161,19 @@ sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 
 - Both list the same partition numbers, start sectors and names: 1 the BIOS boot partition (on a UEFI host, the EFI partition), 2 `/boot`, 3 the root, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
 
-Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays:
+Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays. Run it once the copy above has printed its two successes:
 
 ```
-[ -n "$GK" ] && [ -n "$NK" ] && [ "$NK" != "$GK" ] && for m in /sys/block/md*; do
-  compgen -G "$m/slaves/$NK*" >/dev/null || continue
-  compgen -G "$m/slaves/$GK*" >/dev/null && { echo "STOP: ${m##*/} has a member on the good drive"; break; }
-  mdadm --stop "/dev/${m##*/}"
-done
-udevadm settle
-new_safe && for p in $(lsblk -rno NAME "/dev/$NK" | tail -n +2); do wipefs -a "/dev/$p"; done
-udevadm settle
+new_clear
 ```
 
-- On a blank drive it prints nothing.
-- On a used drive it prints `mdadm: stopped /dev/<array>` for each array made only of the new drive's partitions, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
-- It stops no array that has a member on the good drive (`$GK`), and wipes only partitions of the new drive: `new_safe` sets the drive, and refuses while an array still holds one of them.
-- Left in place, an old array makes step 6 fail with `Device or resource busy`, and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
-- If `mdadm --stop` fails, something on that array is in use. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Then run the block again. This case is untested.
+- It ends with `cleared <new drive>`. On a blank drive that is all it prints.
+- On a used drive it first prints `mdadm: stopped /dev/<array>` for each array whose every member is a partition of the new drive, then a line for each signature `wipefs` erased, such as `/dev/sdb3: 4 bytes were erased at offset 0x00001000 (linux_raid_member)`.
+- Skipped, an old array makes step 6 stop with "holds a member of an array", and an old file system's signature stays next to the new member's, where the storage plan refuses it as "carries several signatures".
+- A `STOP:` line means nothing was wiped:
+  - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped.
+  - **"has a member that isn't on":** an array holds a partition of `$NEW` and a partition of another drive. Nothing was stopped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `$NEW` names a drive the host uses: check it against step 4.
+  - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. Then run `new_clear` again. This case is untested.
 - This step was run on loop devices with mdadm 4.6, not on a host.
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
@@ -183,7 +201,7 @@ done
 - `new_safe` is true until the first member is added, so run the loop once. If one `mdadm` fails, run that array's `mdadm /dev/<array> --add "$NEW-part<n>"` by hand.
 - The partition number comes from the good drive's partition, so it is right for `sdb3` and for `nvme0n1p3`. It adds the partition with that number on the new drive to each array: `mdadm: added /dev/disk/by-id/<new id>-part<n>`, once for each array.
 - `cat /proc/mdstat` shows one array with `recovery = <n>%` and a finish time. The others wait with `resync=DELAYED` and start one after another.
-- If `mdadm` says `Cannot open …: Device or resource busy`, an array assembled from the drive's old contents holds the partition, and `new_safe` stops too: run step 5's clearing block again, then the loop.
+- If the loop prints `STOP: … holds a member of an array` and adds nothing, an array of the drive's old contents holds a partition: run step 5's `new_clear`, then the loop again.
 
 ## 7. Record the new drive
 
