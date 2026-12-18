@@ -1,6 +1,6 @@
 ---
 name: docs-board
-description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, or check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, fixes what the code backs in one pull request, and files the rest as issues.
+description: Use when asked to run the docs board, review autark8s's documentation as an editorial board, check which pages in docs/, design/ or web-docs/ recent merges made wrong, missing or unclear, or sweep the docs one page at a time for bloat. Reviews the commits merged since its last run (or a given PR, commit range or path, or in a sweep the next page) through named experts, fixes what the code backs in one pull request, and files the rest as issues.
 ---
 
 # The docs board
@@ -23,6 +23,7 @@ It is biased to action: what the code backs it fixes in one pull request; the re
 
 ## 1. Settle the range
 
+- **Asked to sweep:** follow [Sweep mode](#sweep-mode) instead of steps 1 to 4 and 8.
 - **Given a PR, a commit range or a path:** review that. A path means every page under it, with no truth pass. Skip step 8.
 - **Otherwise:** find the open issue labelled `agent/docs-board` titled `Docs board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
 
@@ -103,6 +104,23 @@ Board: <experts seated>
 Pull request: #<n> (<k> pages) | none
 Issues: #<n>, #<n> | none
 Dropped as already open: #<n> | none
+```
+
+## Sweep mode
+
+A sweep reviews one page no merge touched: the one no sweep has read for longest. It finds pages the ranges never reach.
+
+- **Pick the page** from `docs/`, `design/`, `web-docs/` and `README.md`. Leave out `docs/releases/`, `design/research/`, `design/plans/`, the generated pages (`docs/cli/`, `docs/reference/playbooks/`), and pages an open pull request touches. The open issue labelled `agent/docs-board` titled `Docs board: sweep log` has one `Swept: <path> at <sha>` comment per run. Take the largest page it never names; once it names every page, the one swept longest ago.
+- **Seat** the fixed seats and every expert whose paths match the page.
+- **Review** the page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
+- **Fix** as steps 5 to 7 say, with `Swept: <path> at <head sha>, <lines before> to <lines after> lines` in place of the `Reviewed:` line. A page already lean is a fine outcome.
+- **Log** on the sweep log (create it, labelled `agent/docs-board`, when there is none):
+
+```text
+Swept: <path> at <head sha>
+Board: <experts seated>
+Pull request: #<n> | none
+Issues: #<n>, #<n> | none
 ```
 
 ## 9. Report
