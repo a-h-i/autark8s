@@ -8,20 +8,14 @@ import (
 	"bytes"
 	"embed"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 	"text/template"
 )
 
 //go:embed starter
 var starter embed.FS
 
-// ErrNotStarter says a path is not one of the starter files.
-var ErrNotStarter = errors.New("not a starter file")
-
-// starterFile is a file Generate writes: its name in starter/, its path in the project, and whether it is a template.
+// starterFile is a file Init writes: its name in starter/, its path in the project, and whether it is a template.
 type starterFile struct {
 	source   string
 	path     string
@@ -44,45 +38,17 @@ var starterFiles = []starterFile{
 	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", false},
 }
 
-// StarterFiles lists the paths, in the project, of the files Generate writes.
-func StarterFiles() []string {
-	paths := make([]string, len(starterFiles))
-	for i, f := range starterFiles {
-		paths[i] = f.path
-	}
-	return paths
-}
-
-// Generate writes the starter file at path, relative to root, for tools. A file already there is
-// replaced only when replace returns true. It returns whether it wrote the file.
-func Generate(root, path string, tools Tools, replace func() (bool, error)) (bool, error) {
-	f, err := findStarter(path)
-	if err != nil {
-		return false, err
-	}
+// write writes the starter file in root, for tools, and keeps a file already there. It returns whether it wrote it.
+func (f starterFile) write(root string, tools Tools) (bool, error) {
 	content, err := f.render(tools)
 	if err != nil {
 		return false, err
 	}
-	target := filepath.Join(root, f.path)
-	err = writeNew(target, content)
-	if !errors.Is(err, ErrExists) {
-		return err == nil, err
+	err = writeNew(filepath.Join(root, f.path), content)
+	if errors.Is(err, ErrExists) {
+		return false, nil
 	}
-	if ok, err := replace(); !ok || err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(target, content, 0o644)
-}
-
-func findStarter(path string) (starterFile, error) {
-	clean := filepath.ToSlash(filepath.Clean(path))
-	for _, f := range starterFiles {
-		if f.path == clean {
-			return f, nil
-		}
-	}
-	return starterFile{}, fmt.Errorf("%s: %w; the starter files are %s", path, ErrNotStarter, strings.Join(StarterFiles(), ", "))
+	return err == nil, err
 }
 
 func (f starterFile) render(tools Tools) ([]byte, error) {

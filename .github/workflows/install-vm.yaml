@@ -36,7 +36,8 @@ on:
       - cli/internal/topology/**
       - cli/internal/unlock/**
       - cli/internal/yamledit/**
-      - autark8s-tools/bin/autark8s-prove-mirror
+      - cli/internal/prove/**
+      - cli/internal/tool/**
       - cli/internal/check/home/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/base-image"

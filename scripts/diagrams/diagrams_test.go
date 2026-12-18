@@ -74,7 +74,7 @@ func topologyDir(t *testing.T, clusters map[string]string) string {
 }
 
 func overviewConfig(captions ...string) OverviewConfig {
-	cfg := OverviewConfig{Title: "T", Description: "D", HostCaption: "libvirt", Captions: map[string]string{}}
+	cfg := OverviewConfig{Title: "T", Description: "D", Captions: map[string]string{}}
 	for _, c := range captions {
 		cfg.Captions[c] = "caption of " + c
 	}
@@ -778,6 +778,112 @@ func TestATokensFileWithoutATokenFailsAndNamesIt(t *testing.T) {
 	write(t, tokensPath(root), tokens("cluster-b"))
 	err := runDiagrams(root, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "no token cluster-b") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAComponentWhoseLayerIsNotInTheCatalogueFailsAndNamesBoth(t *testing.T) {
+	for name, layer := range map[string]string{"an unknown layer": "nowhere", "no layer": ""} {
+		t.Run(name, func(t *testing.T) {
+			cat := testCatalogue()
+			cat.Components = append(cat.Components, entry[CatComponent]{Key: "stray", Val: CatComponent{Label: "S", Layer: layer}})
+			_, err := layersView(cat, LayersConfig{}, map[string][]string{"ci": {"stray"}})
+			if err == nil || !strings.Contains(err.Error(), "stray") || !strings.Contains(err.Error(), `"`+layer+`"`) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestAFixedPartOnAnUnknownLayerFailsAndNamesIt(t *testing.T) {
+	cat := testCatalogue()
+	cat.Fixed["nowhere"] = []Part{{Label: "X"}}
+	if _, err := layersView(cat, LayersConfig{}, nil); err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestADuplicateComponentIDFailsAndNamesItsLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "components.yaml")
+	write(t, path, "components:\n  a: {label: A, layer: apps}\n  b: {label: B, layer: apps}\n  a: {label: A2, layer: apps}\n")
+	if _, err := loadCatalogue(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "a (line 4)") || !strings.Contains(err.Error(), "line 2") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestEveryColourRoleHasADarkRuleForItsFillAndItsStroke(t *testing.T) {
+	style := styleBlock(testPalette(t))
+	for _, r := range roles {
+		if r.token == "" {
+			continue
+		}
+		for _, prefix := range []string{".f-", ".s-"} {
+			if !strings.Contains(style, prefix+r.name+" {") {
+				t.Errorf("role %s has no %s rule", r.name, prefix)
+			}
+		}
+	}
+}
+
+func overviewFailure(t *testing.T, hosts []string, mutate func(*OverviewConfig)) error {
+	t.Helper()
+	dir := topologyDir(t, map[string]string{"x": cluster("x", 1, "host-1")})
+	for _, h := range hosts {
+		write(t, filepath.Join(dir, "hosts", h+".yaml"), "name: "+h+"\n")
+	}
+	topo, err := loadTopology(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := overviewConfig("x")
+	mutate(&cfg)
+	_, err = renderOverview(cfg, topo, testPalette(t))
+	return err
+}
+
+func TestATextThatDoesNotFitFailsAndNamesTheKeyToShorten(t *testing.T) {
+	long := strings.Repeat("w", 200)
+	cases := map[string]struct {
+		hosts  []string
+		mutate func(*OverviewConfig)
+		want   string
+	}{
+		"the footer":           {nil, func(c *OverviewConfig) { c.Footer = long }, "overview.footer"},
+		"the repository title": {nil, func(c *OverviewConfig) { c.Repository.Title = long }, "overview.repository.title"},
+		"the repository text":  {nil, func(c *OverviewConfig) { c.Repository.Text = long }, "overview.repository.text"},
+		"a host name":          {[]string{strings.Repeat("h", 60)}, func(*OverviewConfig) {}, strings.Repeat("h", 60)},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := overviewFailure(t, tc.hosts, tc.mutate)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "shorten") {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestALayerTitleOrAppliedByThatDoesNotFitFailsAndNamesIt(t *testing.T) {
+	long := strings.Repeat("w", 40)
+	assets := t.TempDir()
+	write(t, filepath.Join(assets, "l.svg"), "<svg/>")
+	cfg := layersConfig("")
+	cfg.Layers[0].Title = long
+	if _, err := renderLayers(cfg, testLogos(t, assets, nil), testPalette(t)); err == nil || !strings.Contains(err.Error(), long) {
+		t.Fatalf("title: got %v", err)
+	}
+	cfg = layersConfig("")
+	cfg.AppliedBy = long
+	if _, err := renderLayers(cfg, testLogos(t, assets, nil), testPalette(t)); err == nil || !strings.Contains(err.Error(), "applied_by") {
+		t.Fatalf("applied_by: got %v", err)
+	}
+}
+
+func TestALayersErrorNamesTheCatalogueAndTheConfig(t *testing.T) {
+	root := runTree(t)
+	write(t, filepath.Join(root, "scripts", "diagrams", "diagrams.yaml"), "overview: {title: T, captions: {x: c}}\nlayers: {title: T, slot: {layer: apps, label: "+strings.Repeat("s", 60)+"}}\n")
+	err := runDiagrams(root, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "components.yaml") || !strings.Contains(err.Error(), "diagrams.yaml") {
 		t.Fatalf("got %v", err)
 	}
 }

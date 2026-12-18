@@ -11,7 +11,7 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 - **Test behaviour.** No test asserts who imports what, and none greps or parses the source to check how it is written. A test runs the code and judges what it does.
 - **No test has a metric as its subject,** neither a definition nor a value. The code around a recording call keeps its normal tests, and the `alert-rules` check holds the alert rules.
 - **No test only proves that a cascade or a key works** in a store we don't implement. A test of our behaviour around one is fine.
-- **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `autark8s-prove-mirror` reads each drive's own core image.
+- **A check that proves a property tests each thing on its own,** not two things expected to be equal. `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin: `autark8s host prove mirror` reads each drive's own core image.
 - **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for a mirrored system, changed what a host with one system drive plans.
 - **A test covers the platform's own machinery,** in the general case. None asserts what one cluster or app was configured to do, such as a cluster's default StorageClass. A test may copy real topology files into its fixture to test generic behaviour.
 

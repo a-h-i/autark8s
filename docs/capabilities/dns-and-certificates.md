@@ -29,9 +29,9 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 ## 1. Add the parts to the cluster
 
 ```sh
-autark8s add component <cluster> infra:envoy-gateway
-autark8s add component <cluster> infra:external-dns:<provider>
-autark8s add component <cluster> infra:cert-manager:<provider>
+autark8s cluster component add <cluster> infra:envoy-gateway
+autark8s cluster component add <cluster> infra:external-dns:<provider>
+autark8s cluster component add <cluster> infra:cert-manager:<provider>
 ```
 
 `<provider>` is `route53` or `azure-dns`, the same in both lines. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no external-dns. The `dns-provider` check fails a cluster that lists external-dns or the issuer without a provider.
@@ -52,7 +52,7 @@ In `kubernetes/settings/dns-vars.yaml`, once for every cluster:
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each controller signs in with a credential of its own, in a Secret encrypted to the admins and the cluster's key. `autark8s add component` prints each file and its keys. Make the file with empty values, then fill them in:
+Bare metal has no cloud identity for a pod to assume, so each controller signs in with a credential of its own, in a Secret encrypted to the admins and the cluster's key. `autark8s cluster component add` prints each file and its keys. Make the file with empty values, then fill them in:
 
 ```sh
 autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...

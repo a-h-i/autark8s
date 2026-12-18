@@ -5,35 +5,44 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
-	hostGap        = 18.0
-	hostsTop       = 102.0
-	hostHead       = 38.0
-	bandHeight     = 78.0
-	bandGap        = 8.0
-	nodeHeight     = 36.0
-	bandGapText    = 16.0
-	bandInset      = 8.0
-	bandTextPad    = 12.0
-	nodeLabelSize  = 13.0
-	nodeLabelPad   = 8.0
-	legendTextSize = 12.0
-	nodeInset      = 20.0
-	nodeGap        = 8.0
-	nodeTop        = 32.0
+	hostGap         = 18.0
+	hostsTop        = 102.0
+	hostHead        = 38.0
+	bandHeight      = 78.0
+	bandGap         = 8.0
+	nodeHeight      = 36.0
+	bandGapText     = 16.0
+	bandInset       = 8.0
+	bandTextPad     = 12.0
+	nodeLabelPad    = 8.0
+	legendLead      = 36.0
+	legendStep      = 20.0
+	legendGap       = 30.0
+	nodeInset       = 20.0
+	nodeGap         = 8.0
+	hostInset       = 14.0
+	repositoryInset = 40.0
+	nodeTop         = 32.0
 )
 
-// textWidth estimates the width of s at the font size.
-func textWidth(s string, size float64) float64 {
-	return float64(utf8.RuneCountInString(s)) * size * 0.55
-}
+// The texts of the overview, each measured and drawn with the same value.
+var (
+	repositoryTitleText = textOpts{size: 17, weight: 600, fill: roleText}
+	repositoryTextText  = textOpts{size: 13.5, fill: roleText2}
+	hostNameText        = textOpts{size: 15, weight: 600, fill: roleText}
+	clusterNameText     = textOpts{size: 14.5, weight: 600, fill: roleText}
+	clusterCaptionText  = textOpts{size: 13, anchor: "end", fill: roleText2}
+	nodeLabelText       = textOpts{size: 13, anchor: "middle", fill: roleText}
+	legendText          = textOpts{size: 12, fill: roleText}
+	footerText          = textOpts{size: 14, anchor: "middle", fill: roleText3}
+)
 
 // fits reports whether a node label fits a node box of the given width.
 func fits(label string, box float64) bool {
-	return textWidth(label, nodeLabelSize)+nodeLabelPad <= box
+	return nodeLabelText.width(label)+nodeLabelPad <= box
 }
 
 var numberWords = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
@@ -60,13 +69,12 @@ func describe(desc string, hosts, clusters int) string {
 
 // band is a cluster's run of adjacent hosts: the first and last column, and its nodes per column.
 type band struct {
-	cluster     int
 	first, last int
 	nodes       map[int][]string
 }
 
 // bandsOf splits a cluster into one band per run of adjacent hosts it has nodes on.
-func bandsOf(index int, c Cluster, hosts []string) []band {
+func bandsOf(c Cluster, hosts []string) []band {
 	column := map[string]int{}
 	for i, h := range hosts {
 		column[h] = i
@@ -87,7 +95,7 @@ func bandsOf(index int, c Cluster, hosts []string) []band {
 			bands[last].nodes[col] = nodes[col]
 			continue
 		}
-		bands = append(bands, band{cluster: index, first: col, last: col, nodes: map[int][]string{col: nodes[col]}})
+		bands = append(bands, band{first: col, last: col, nodes: map[int][]string{col: nodes[col]}})
 	}
 	return bands
 }
@@ -137,6 +145,11 @@ func shortLabel(label string) string {
 	return label[:1] + label[i+1:]
 }
 
+// hostGrid is the host columns of the overview.
+type hostGrid struct{ width float64 }
+
+func (g hostGrid) x(i int) float64 { return margin + float64(i)*(g.width+hostGap) }
+
 // renderOverview draws the hosts, and each cluster as bands across the hosts it runs on.
 func renderOverview(cfg OverviewConfig, t Topology, pal palette) ([]byte, error) {
 	if len(t.Hosts) == 0 || len(t.Clusters) == 0 {
@@ -151,97 +164,114 @@ func renderOverview(cfg OverviewConfig, t Topology, pal palette) ([]byte, error)
 		}
 	}
 	nHosts := float64(len(t.Hosts))
-	hostWidth := (contentWidth - hostGap*(nHosts-1)) / nHosts
-	hostX := func(i int) float64 { return margin + float64(i)*(hostWidth+hostGap) }
+	grid := hostGrid{width: (contentWidth - hostGap*(nHosts-1)) / nHosts}
 
 	bottom := hostsTop + hostHead + float64(len(t.Clusters))*(bandHeight+bandGap) + 2
 	c := newCanvas(pal, bottom+100, cfg.Title, describe(cfg.Description, len(t.Hosts), len(t.Clusters)))
 
+	repositoryAvail := contentWidth - 2*(repositoryInset-margin)
+	if err := checkFit("overview.repository.title", cfg.Repository.Title, repositoryTitleText, repositoryAvail); err != nil {
+		return nil, err
+	}
+	if err := checkFit("overview.repository.text", cfg.Repository.Text, repositoryTextText, repositoryAvail); err != nil {
+		return nil, err
+	}
 	c.rect(margin, margin, contentWidth, 66, 8, 1, "", paint{fill: roleElevated, stroke: roleAccent})
-	c.text(40, 48, cfg.Repository.Title, textOpts{size: 17, weight: 600, fill: roleText})
-	c.text(40, 70, cfg.Repository.Text, textOpts{size: 13.5, fill: roleText2})
+	c.text(repositoryInset, 48, cfg.Repository.Title, repositoryTitleText)
+	c.text(repositoryInset, 70, cfg.Repository.Text, repositoryTextText)
 
 	for i, h := range t.Hosts {
-		x := hostX(i)
-		c.rect(x, hostsTop, hostWidth, bottom-hostsTop, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
-		c.text(x+14, hostsTop+25, h, textOpts{size: 15, weight: 600, fill: roleText})
-		c.text(x+hostWidth-14, hostsTop+25, cfg.HostCaption, textOpts{size: 13, anchor: "end", fill: roleText3})
+		if err := checkFit("a host name from hosts/*.yaml", h, hostNameText, grid.width-2*hostInset); err != nil {
+			return nil, err
+		}
+		x := grid.x(i)
+		c.rect(x, hostsTop, grid.width, bottom-hostsTop, 8, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
+		c.text(x+hostInset, hostsTop+25, h, hostNameText)
 	}
 
 	y := hostsTop + hostHead
 	for i, cl := range t.Clusters {
-		hue := clusterVars[i%len(clusterVars)]
-		for n, b := range bandsOf(i, cl, t.Hosts) {
-			bx := hostX(b.first) + bandInset
-			bw := hostX(b.last) + hostWidth - hostX(b.first) - 2*bandInset
-			nameWidth := textWidth(cl.Name, 14.5)
-			if need := 2*bandTextPad + nameWidth; need > bw {
-				return nil, fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
+		hue := clusterRoles[i%len(clusterRoles)]
+		for n, b := range bandsOf(cl, t.Hosts) {
+			caption := ""
+			if n == 0 {
+				caption = cfg.Captions[cl.Name]
 			}
-			captioned := n == 0
-			if need := 2*bandTextPad + bandGapText + nameWidth + textWidth(cfg.Captions[cl.Name], 13); captioned && need > bw {
-				return nil, fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
-			}
-			c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
-			c.text(bx+bandTextPad, y+21, cl.Name, textOpts{size: 14.5, weight: 600, fill: roleText})
-			if captioned {
-				c.text(bx+bw-bandTextPad, y+21, cfg.Captions[cl.Name], textOpts{size: 13, anchor: "end", fill: roleText2})
-			}
-			short := b.needsShortLabels(hostWidth)
-			if short {
-				if full, ok := b.shortLabelClash(); ok {
-					return nil, fmt.Errorf("cluster %s: the labels %q and %q both shorten to %q; rename a node", cl.Name, full[0], full[1], shortLabel(full[0]))
-				}
-			}
-			for col := b.first; col <= b.last; col++ {
-				nodeWidth := nodeBoxWidth(hostWidth, len(b.nodes[col]))
-				for k, nodeLabel := range b.nodes[col] {
-					if short {
-						nodeLabel = shortLabel(nodeLabel)
-					}
-					if !fits(nodeLabel, nodeWidth) {
-						return nil, fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, nodeLabel, textWidth(nodeLabel, nodeLabelSize)+nodeLabelPad, nodeWidth)
-					}
-					nx := hostX(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
-					c.rect(nx, y+nodeTop, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
-					c.text(nx+nodeWidth/2, y+nodeTop+nodeHeight/2+4.5, nodeLabel, textOpts{size: nodeLabelSize, anchor: "middle", fill: roleText})
-				}
+			if err := drawBand(c, caption, cl, b, hue, grid, y); err != nil {
+				return nil, err
 			}
 		}
 		y += bandHeight + bandGap
 	}
 
-	if err := legend(c, cfg.Legend, min(len(t.Clusters), len(clusterVars)), bottom+22); err != nil {
+	if err := legend(c, cfg.Legend, min(len(t.Clusters), len(clusterRoles)), bottom+22); err != nil {
 		return nil, err
 	}
-	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, textOpts{size: 14, anchor: "middle", fill: roleText3})
+	if err := checkFit("overview.footer", cfg.Footer, footerText, contentWidth); err != nil {
+		return nil, err
+	}
+	c.text(canvasWidth/2, bottom+22+56, cfg.Footer, footerText)
 	return c.bytes(), nil
+}
+
+// drawBand draws one band of a cluster at y with its name, its caption when it has one, and its nodes; it fails when a text does not fit.
+func drawBand(c *canvas, caption string, cl Cluster, b band, hue colour, grid hostGrid, y float64) error {
+	bx := grid.x(b.first) + bandInset
+	bw := grid.x(b.last) + grid.width - grid.x(b.first) - 2*bandInset
+	nameWidth := clusterNameText.width(cl.Name)
+	if need := 2*bandTextPad + nameWidth; need > bw {
+		return fmt.Errorf("cluster %s: its name needs %.0fpx, its band is %.0fpx; the name does not fit its host span, shorten the cluster name", cl.Name, need, bw)
+	}
+	if need := 2*bandTextPad + bandGapText + nameWidth + clusterCaptionText.width(caption); caption != "" && need > bw {
+		return fmt.Errorf("cluster %s: name and caption need %.0fpx, its band is %.0fpx; shorten its caption", cl.Name, need, bw)
+	}
+	c.rect(bx, y, bw, bandHeight, 8, 1.5, "", tint(hue))
+	c.text(bx+bandTextPad, y+21, cl.Name, clusterNameText)
+	if caption != "" {
+		c.text(bx+bw-bandTextPad, y+21, caption, clusterCaptionText)
+	}
+	short := b.needsShortLabels(grid.width)
+	if short {
+		if full, ok := b.shortLabelClash(); ok {
+			return fmt.Errorf("cluster %s: the labels %q and %q both shorten to %q; rename a node", cl.Name, full[0], full[1], shortLabel(full[0]))
+		}
+	}
+	for col := b.first; col <= b.last; col++ {
+		nodeWidth := nodeBoxWidth(grid.width, len(b.nodes[col]))
+		for k, nodeLabel := range b.nodes[col] {
+			if short {
+				nodeLabel = shortLabel(nodeLabel)
+			}
+			if !fits(nodeLabel, nodeWidth) {
+				return fmt.Errorf("cluster %s: node label %q needs %.0fpx, a node box is %.0fpx", cl.Name, nodeLabel, nodeLabelText.width(nodeLabel)+nodeLabelPad, nodeWidth)
+			}
+			nx := grid.x(col) + nodeInset + float64(k)*(nodeWidth+nodeGap)
+			c.rect(nx, y+nodeTop, nodeWidth, nodeHeight, 5, 1, "", paint{fill: roleSurface, stroke: hue})
+			c.text(nx+nodeWidth/2, y+nodeTop+nodeHeight/2+4.5, nodeLabel, nodeLabelText)
+		}
+	}
+	return nil
 }
 
 // legend draws the three swatches and their labels, centred, with the top of the swatches at y.
 func legend(c *canvas, l Legend, clusters int, y float64) error {
-	const textSize, gap = legendTextSize, 30.0
-	width := func(label string, lead float64) float64 {
-		return lead + textWidth(label, textSize)
-	}
-	clusterLead := 20*float64(clusters-1) + 26
-	widths := []float64{width(l.Host, 36), width(l.Node, 36), width(l.Cluster, clusterLead)}
-	total := widths[0] + widths[1] + widths[2] + 2*gap
+	clusterLead := legendStep*float64(clusters-1) + 26
+	widths := []float64{legendLead + legendText.width(l.Host), legendLead + legendText.width(l.Node), clusterLead + legendText.width(l.Cluster)}
+	total := widths[0] + widths[1] + widths[2] + 2*legendGap
 	if total > contentWidth {
 		return fmt.Errorf("the legend needs %.0fpx, the diagram is %.0fpx wide; shorten its texts", total, float64(contentWidth))
 	}
 	x := (canvasWidth - total) / 2
 
 	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderStrong})
-	c.text(x+36, y+14, l.Host, textOpts{size: textSize, fill: roleText})
-	x += widths[0] + gap
+	c.text(x+legendLead, y+14, l.Host, legendText)
+	x += widths[0] + legendGap
 	c.rect(x, y, 26, 18, 4, 1, "", paint{fill: roleSurface, stroke: roleBorderControl})
-	c.text(x+36, y+14, l.Node, textOpts{size: textSize, fill: roleText})
-	x += widths[1] + gap
+	c.text(x+legendLead, y+14, l.Node, legendText)
+	x += widths[1] + legendGap
 	for i := 0; i < clusters; i++ {
-		hue := clusterVars[i]
-		c.rect(x+float64(i)*20, y, 16, 18, 4, 1.5, "", tint(hue))
+		c.rect(x+float64(i)*legendStep, y, 16, 18, 4, 1.5, "", tint(clusterRoles[i]))
 	}
-	c.text(x+clusterLead, y+14, l.Cluster, textOpts{size: textSize, fill: roleText})
+	c.text(x+clusterLead, y+14, l.Cluster, legendText)
 	return nil
 }

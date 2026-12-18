@@ -27,7 +27,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			"- `AGENTS.md`, the rules for coding agents working in the project;\n" +
 			"- `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.\n\n" +
-			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it. `autark8s generate` writes a starter file again.",
+			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it.",
 		Example: "  autark8s init infra\n  autark8s init --tools " + build.String(),
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

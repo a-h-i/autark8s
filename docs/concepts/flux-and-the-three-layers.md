@@ -16,7 +16,7 @@ A layer's resources need the ones before it: a resource of a CRD can't be applie
 
 ## Components
 
-A component is a part of the platform that a cluster takes, such as `infra:envoy-gateway` or `app:lgtm`. `autark8s add component <cluster> <component>` adds its lines to the layers. The platform's manifests arrive as a release; your own files and patches sit beside them ([Kubernetes](../project/kubernetes.md#how-the-platform-and-your-files-meet)).
+A component is a part of the platform that a cluster takes, such as `infra:envoy-gateway` or `app:lgtm`. `autark8s cluster component add <cluster> <component>` adds its lines to the layers. The platform's manifests arrive as a release; your own files and patches sit beside them ([Kubernetes](../project/kubernetes.md#how-the-platform-and-your-files-meet)).
 
 ## The deploy key
 

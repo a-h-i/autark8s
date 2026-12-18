@@ -33,10 +33,7 @@ groups='## This machine
 autark8s-ramdisk
 ## Hosts
 autark8s-robot
-autark8s-prove-mirror
-autark8s-hetzner-auction-watch
-## Creating a cluster
-autark8s-prove-public-reply'
+autark8s-hetzner-auction-watch'
 
 listed=$(grep -v '^## ' <<<"$groups" | sort)
 present=$(for f in "$bin"/autark8s-*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done | sort)

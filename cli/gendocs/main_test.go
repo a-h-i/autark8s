@@ -35,7 +35,7 @@ func headings(p string) map[string]bool {
 
 func TestThePageHasEveryCommandButHelpAndCompletion(t *testing.T) {
 	h := headings(page(t))
-	for _, want := range []string{"autark8s", "autark8s add component", "autark8s admin add", "autark8s cluster add"} {
+	for _, want := range []string{"autark8s", "autark8s cluster component add", "autark8s admin add", "autark8s cluster add"} {
 		if !h[want] {
 			t.Errorf("no heading %q", want)
 		}

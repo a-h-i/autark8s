@@ -31,7 +31,7 @@ func v004Project(t *testing.T) string {
 	beforeTheSignatureCheck(t, root, "a")
 	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), releaseAgeLines, "", 1))
 	write(t, root, hostFile, "name: host-1\nlock_memory: true\nstorage:\n  volume_groups:\n    vms: { on: a }\n")
-	autark8s(t, "--project", root, "add", "component", "a", "app:lgtm")
+	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
 	patch, rules := lgtmMerges(t, "")
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): rules.Bases["v0.0.4"]})
 	return root
