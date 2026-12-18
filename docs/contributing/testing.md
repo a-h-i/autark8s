@@ -31,19 +31,9 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
-## 3. What a person proves live
+## 3. What the tests can't show
 
-A change to what a host or a cluster runs is trusted only after it has run on a real one. Nothing in CI reaches a real host or cluster, so nothing above replaces that run.
-
-- `ansible/`: the playbook against a host, twice. The second run reports `changed=0`.
-- `topology/`, `tofu/`, `talos/`: `autark8s cluster tofu <cluster> -- plan`.
-- Anything Flux applies: the sync on the cluster that runs it.
-- A network policy: its verdicts in Hubble ([network-policies.md](../../design/networking/network-policies.md)).
-- A mirrored host's system: `autark8s-prove-mirror <host>`, which prints `PASS` or the first fault.
-- The public-address path: `autark8s-prove-public-reply` on a running cluster ([public-address-not-answering.md](../troubleshooting/public-address-not-answering.md)).
-- The SSH unlock at early boot: by hand on a real host ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md)).
-
-## 4. What the tests can't show
+Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them. Only the ADI bridge's live test applies platform manifests, in kind, and only its own.
@@ -67,7 +57,7 @@ A change to what a host or a cluster runs is trusted only after it has run on a 
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
 - **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
-## 5. Traps across files
+## 4. Traps across files
 
 - **`gitleaks` and `sops-encrypted` depend on each other.** `gitleaks` skips `*.sops.yaml` (`cli/internal/project/starter/gitleaks.toml`, which this repo's `.gitleaks.toml` extends). That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted. Don't loosen one without the other.
 - **A change that narrows the core network policies,** or turns on enforcement, must reach a cluster after every allow it needs. Every check passes either way ([bootstrap.md](../../design/bootstrap.md)).
