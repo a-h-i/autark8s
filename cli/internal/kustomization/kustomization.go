@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -68,23 +69,47 @@ func Remove(file string, e Entry) error {
 			return false, nil
 		}
 		kept := list.Content[:0]
+		var left []string
 		for _, n := range list.Content {
-			if !matches(n, e) {
+			switch {
+			case !matches(n, e):
 				kept = append(kept, n)
+			case len(kept) > 0:
+				kept[len(kept)-1].FootComment = joinComments(kept[len(kept)-1].FootComment, n.FootComment)
+			default:
+				left = append(left, n.FootComment)
 			}
 		}
 		changed := len(kept) < len(list.Content)
 		list.Content = kept
-		if len(kept) == 0 {
-			for i := 0; i+1 < len(root.Content); i += 2 {
-				if root.Content[i+1] == list {
-					root.Content = append(root.Content[:i], root.Content[i+2:]...)
-					break
-				}
+		if len(kept) > 0 {
+			if len(left) > 0 {
+				kept[0].HeadComment = joinComments(append(left, kept[0].HeadComment)...)
 			}
+			return changed, nil
+		}
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if root.Content[i+1] != list {
+				continue
+			}
+			comment := joinComments(append([]string{root.Content[i].HeadComment}, left...)...)
+			root.Content = append(root.Content[:i], root.Content[i+2:]...)
+			switch {
+			case comment == "":
+			case i < len(root.Content):
+				root.Content[i].HeadComment = joinComments(comment, root.Content[i].HeadComment)
+			case i > 0:
+				root.Content[i-1].FootComment = joinComments(root.Content[i-1].FootComment, comment)
+			}
+			break
 		}
 		return changed, nil
 	})
+}
+
+// joinComments joins the comments that are not empty, one per line.
+func joinComments(comments ...string) string {
+	return strings.Join(slices.DeleteFunc(comments, func(c string) bool { return c == "" }), "\n")
 }
 
 // newEntry is the node of e, with its comment above it.
