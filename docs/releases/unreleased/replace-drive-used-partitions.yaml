@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  In "Replacing a drive of a mirrored host", a used drive whose old partitions sat at the same places kept their contents under the copied table: old arrays came up and step 6 stopped, or an old file system's signature stayed on the new member and the storage plan refused it. Step 5 now stops those arrays and wipes each partition of the new drive. It covers replacements from now on.
+custom:
+  Title: |-
+    Replacing a mirrored drive now clears the old contents of a used drive's partitions.
