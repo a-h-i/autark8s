@@ -10,8 +10,9 @@
 | --- | ------------------------------------------------- | ------- | -------------------------------------------------- | ----------- |
 | 1   | Nodes and the API server trust the roots          |         | [#691](https://github.com/a-h-i/autark8s/pull/691) | merged      |
 | 2   | Hosts trust the roots                             |         | [#692](https://github.com/a-h-i/autark8s/pull/692) | merged      |
-| 3   | Pods get a bundle, and logs reach a private store |         | [#731](https://github.com/a-h-i/autark8s/pull/731) | in review   |
-| 3b  | Metrics, traces and backups reach a private store |         |                                                    | not started |
+| 3   | Pods get a bundle, and logs reach a private store |         | [#731](https://github.com/a-h-i/autark8s/pull/731) | merged      |
+| 3b  | Metrics and traces reach a private store          |         |                                                    | planned     |
+| 3c  | Backups and snapshots reach a private store       |         |                                                    | not started |
 | 4   | Sign-in and routes behind a private root          |         |                                                    | not started |
 | 5   | Flux and the registry behind a private root       |         |                                                    | not started |
 

@@ -69,15 +69,24 @@ The order they are built in, and the rules each one follows.
 - **Outcome:** A cluster's logs reach object storage behind a private root.
 - **Built:** the `trust-roots` part, `cluster sync` writing the roots and listing the part and the callers' Component, and Loki's patch. How each works is on the pages named in [the iteration's plan](iterations/3-pods-get-a-bundle.md), "Where it will be described".
 
-### 3b. Metrics, traces and backups reach a private store
+### 3b. Metrics and traces reach a private store
 
-- **Outcome:** A cluster's metrics, traces, Postgres backups and OpenBao snapshots reach object storage behind a private root.
-- **Holds:** The patches of Mimir, Tempo, the Postgres backups, which take the bundle as a Secret, and the OpenBao snapshot job.
-- **Done when:** Checks: the fixture's clusters render with each caller reading the bundle, and unchanged without the component. Live: each of those callers writes to a store behind the root.
+- **Outcome:** A cluster's metrics and traces reach object storage behind a private root.
+- **Holds:** The patches of Mimir and Tempo.
+- **Done when:** Checks: the fixture's clusters render with each reading the bundle, and unchanged without the component. Live: each writes to a store behind the root, on a cluster under Cilium's default deny.
 - **Watch:**
   - Mimir's and Tempo's CA settings are not confirmed at the pinned versions.
+  - Mimir has more than one storage block.
+
+### 3c. Backups and snapshots reach a private store
+
+- **Outcome:** A cluster's Postgres backups and OpenBao snapshots reach object storage behind a private root.
+- **Holds:** The patch of the Postgres backups, which take the bundle as a Secret, and of the OpenBao snapshot job; `cluster sync` listing the callers in the controllers layer too.
+- **Done when:** Checks: the fixture's clusters render with each reading the bundle, and unchanged without the component. Live: each writes to a store behind the root.
+- **Watch:**
   - The Postgres backups read a Secret, not a ConfigMap.
   - The snapshot job's image reads a CA from its environment.
+  - The snapshot job is the first caller in the controllers layer.
 
 ### 4. Sign-in and routes behind a private root
 
