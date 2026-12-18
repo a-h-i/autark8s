@@ -247,7 +247,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 		"a drive without a type": {
 			[]string{"w1: { host: h4, storage_pool: ghost, " + data},
-			"w1: data disk data in pool ghost: the drive nvme-z has no type in the hardware.drives of host h4; run autark8s-robot host probe h4 --write --force",
+			"w1: data disk data in pool ghost: the drive nvme-z has no type in the hardware.drives of host h4; run autark8s host pull h4",
 		},
 		"an array of two drive types": {
 			[]string{"w1: { host: h2, storage_pool: bulk, " + data},

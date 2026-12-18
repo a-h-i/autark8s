@@ -30,7 +30,7 @@ yaml_list() {
 
 package_format() {
   case $1 in
-    debian) echo deb ;;
+    debian | ubuntu) echo deb ;;
     *) echo rpm ;;
   esac
 }

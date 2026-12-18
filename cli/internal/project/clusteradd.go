@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
@@ -38,7 +39,7 @@ type NewCluster struct {
 
 // ClusterAdded is what AddCluster wrote.
 type ClusterAdded struct {
-	// Created lists every file written, in order.
+	// Created lists every file of the cluster written, in order.
 	Created []string
 	// DeployKey is the public half of Flux's deploy key, for the Git host.
 	DeployKey string
@@ -48,11 +49,24 @@ type ClusterAdded struct {
 	StateDefault bool
 }
 
+// ModuleVerifier gives the digest of a release's artifact once its signature verifies.
+type ModuleVerifier interface {
+	Artifact(artifact, version string) (string, error)
+}
+
+// Entailed is the files that follow from a cluster's topology, planned and not yet written.
+type Entailed interface {
+	// Paths are the files Write creates, changes or removes, relative to the project's root.
+	Paths() []string
+	Write() error
+}
+
 // AddCluster writes every part of a new cluster into the project: its topology file, Talos patch folders,
 // OpenTofu root and Kubernetes folder; its age key, Talos secrets, state passphrase and Flux deploy key, encrypted;
-// and the skeletons of the credentials a person fills in. It sets the cluster's age key, and the default state
-// backend when the project has none, in the project file, and rewrites .sops.yaml. It writes all of it or nothing.
-func AddCluster(ctx context.Context, env tool.Env, c NewCluster) (ClusterAdded, error) {
+// the skeletons of the credentials a person fills in; and what entail plans from the topology. It sets the cluster's
+// age key, and the default state backend when the project has none, in the project file, and rewrites .sops.yaml.
+// Modules on ghcr.io by ?tag= are pinned to the digest verify gives. It writes all of it or nothing.
+func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
 	root := env.Root()
 	name := c.Topology.Name
 	settings, err := ReadSettings(root)
@@ -62,44 +76,41 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster) (ClusterAdded, 
 	if err := checkNewCluster(root, name, settings); err != nil {
 		return ClusterAdded{}, err
 	}
-	added := ClusterAdded{StateDefault: settings.State.Default == nil}
+	stateDefault := settings.State.Default == nil
 	if c.Tofu.State.Empty() {
-		if settings.State.Default == nil {
+		if stateDefault {
 			return ClusterAdded{}, fmt.Errorf("no state backend: give the cluster's, or set state.default in %s", File)
 		}
 		c.Tofu.State = *settings.State.Default
 	}
-	plain, err := clusterFiles(root, &c)
+	if c.Tofu.Modules, err = byDigest(c.Tofu.Modules, verify); err != nil {
+		return ClusterAdded{}, err
+	}
+	plain, err := clusterFiles(root, c)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	encrypted, recipient, err := clusterSecrets(ctx, env, c, &added)
+	made, err := clusterSecrets(ctx, env, c)
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	return added, writeCluster(root, name, append(plain, encrypted...), &added, func(file *yaml.Node) error {
-		if err := setIn(file, []string{"clusters", name, "age_key"}, recipient); err != nil {
+	created, err := writeCluster(root, name, append(plain, made.files...), func(file *yaml.Node) error {
+		if err := setIn(file, []string{"clusters", name, "age_key"}, made.recipient); err != nil {
 			return err
 		}
-		if added.StateDefault {
+		if stateDefault {
 			return setStateDefault(file, *c.Tofu.State.S3)
 		}
 		return nil
-	})
-}
-
-// CheckNewCluster refuses a cluster named name that the project at root has any part of already, and a project
-// whose .sops.yaml is not what its autark8s.yaml says.
-func CheckNewCluster(root, name string) error {
-	settings, err := ReadSettings(root)
+	}, entail)
 	if err != nil {
-		return err
+		return ClusterAdded{}, err
 	}
-	return checkNewCluster(root, name, settings)
+	return ClusterAdded{Created: created, DeployKey: made.deployKey, Skeletons: made.skeletons, StateDefault: stateDefault}, nil
 }
 
-// checkNewCluster refuses a cluster that has any part already, and a project whose .sops.yaml is not what its
-// project file says: the cluster's secrets are encrypted by its rules.
+// checkNewCluster refuses a cluster that has any part already, a project that lacks what the cluster's files are
+// rendered from, and one whose .sops.yaml is not what its project file says: the cluster's secrets are encrypted by its rules.
 func checkNewCluster(root, name string, settings Settings) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -112,6 +123,12 @@ func checkNewCluster(root, name string, settings Settings) error {
 			return fmt.Errorf("%s: %w", path, ErrExists)
 		}
 	}
+	if _, err := IngestURL(root); err != nil {
+		return err
+	}
+	if _, err := ReadRepo(root); err != nil {
+		return err
+	}
 	current, err := SOPSIsCurrent(root)
 	if err != nil {
 		return err
@@ -120,6 +137,19 @@ func checkNewCluster(root, name string, settings Settings) error {
 		return fmt.Errorf("%s is not what %s says: run `autark8s sops render` first", SOPSFile, File)
 	}
 	return nil
+}
+
+// byDigest returns modules by the verified digest of its release when it is release.ModuleArtifact by ?tag=, else as given.
+func byDigest(modules string, verify ModuleVerifier) (string, error) {
+	tag, ok := release.ModuleTag(modules)
+	if !ok {
+		return modules, nil
+	}
+	digest, err := verify.Artifact(release.ModuleArtifact, tag)
+	if err != nil {
+		return "", fmt.Errorf("the modules of %s are not verified: %w", tag, err)
+	}
+	return release.ModuleByDigest(digest), nil
 }
 
 // clusterRoots are the file and folders a cluster's parts live in.
@@ -132,8 +162,8 @@ func clusterRoots(root, name string) []string {
 	}
 }
 
-// clusterFiles stages the plain files of every part, and takes the cluster's ID.
-func clusterFiles(root string, c *NewCluster) ([]file, error) {
+// clusterFiles stages the plain files of every part, with the cluster's ID taken.
+func clusterFiles(root string, c NewCluster) ([]file, error) {
 	topo, err := c.Topology.topologyFile(root)
 	if err != nil {
 		return nil, err
@@ -161,33 +191,39 @@ type clusterSecret struct {
 	plain any
 }
 
+// madeSecrets are a new cluster's encrypted files and CA certificate, and what of them a person is told.
+type madeSecrets struct {
+	files                []file
+	recipient, deployKey string
+	skeletons            []string
+}
+
 // clusterSecrets makes the cluster's secrets and encrypts them, every one under talos/ or tofu/, where the admins'
-// rule applies already. It returns them and the cluster's age recipient. Nothing decrypted leaves memory.
-func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster, added *ClusterAdded) ([]file, string, error) {
+// rule applies already. Nothing decrypted leaves memory.
+func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster) (madeSecrets, error) {
 	root := env.Root()
 	name := c.Topology.Name
 	identity, recipient, err := secrets.AgeKey()
 	if err != nil {
-		return nil, "", err
+		return madeSecrets{}, err
 	}
 	deployKey, deployKeyPub, err := secrets.DeployKey("flux-" + name)
 	if err != nil {
-		return nil, "", err
+		return madeSecrets{}, err
 	}
 	passphrase, err := secrets.Passphrase()
 	if err != nil {
-		return nil, "", err
+		return madeSecrets{}, err
 	}
 	contract := talosContract.FindString(c.Topology.TalosVersion)
 	talos, err := secrets.TalosSecrets(ctx, env, contract)
 	if err != nil {
-		return nil, "", err
+		return madeSecrets{}, err
 	}
 	ca, err := kubernetesCA(talos)
 	if err != nil {
-		return nil, "", err
+		return madeSecrets{}, err
 	}
-	added.DeployKey = deployKeyPub
 	tofu := filepath.Join("tofu", "clusters", name)
 	all := []clusterSecret{
 		{filepath.Join("talos", name, "bootstrap.sops.yaml"), mapping(
@@ -200,24 +236,25 @@ func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster, added *Clus
 	if c.Tofu.DNS != "" {
 		skeletons = append(skeletons, clusterSecret{filepath.Join(tofu, "dns.sops.yaml"), skeleton(dnsCredentials[c.Tofu.DNS])})
 	}
-	var files []file
+	made := madeSecrets{recipient: recipient, deployKey: deployKeyPub}
 	for _, s := range append(all, skeletons...) {
 		plain, ok := s.plain.([]byte)
 		if !ok {
 			if plain, err = yaml.Marshal(s.plain); err != nil {
-				return nil, "", err
+				return madeSecrets{}, err
 			}
 		}
 		out, err := secrets.Encrypt(ctx, env, s.rel, plain)
 		if err != nil {
-			return nil, "", err
+			return madeSecrets{}, err
 		}
-		files = append(files, file{filepath.Join(root, s.rel), out})
+		made.files = append(made.files, file{filepath.Join(root, s.rel), out})
 	}
 	for _, s := range skeletons {
-		added.Skeletons = append(added.Skeletons, filepath.Join(root, s.rel))
+		made.skeletons = append(made.skeletons, filepath.Join(root, s.rel))
 	}
-	return append(files, file{filepath.Join(root, "talos", name, "kubernetes-ca.crt"), ca}), recipient, nil
+	made.files = append(made.files, file{filepath.Join(root, "talos", name, "kubernetes-ca.crt"), ca})
+	return made, nil
 }
 
 // mapping is a YAML mapping of the keys and values in pairs, in order.
@@ -248,67 +285,57 @@ func kubernetesCA(bundle []byte) ([]byte, error) {
 		} `yaml:"certs"`
 	}
 	if err := yaml.Unmarshal(bundle, &b); err != nil {
-		return nil, errors.New("the Talos secrets bundle is not YAML")
+		return nil, fmt.Errorf("the Talos secrets bundle is not YAML: %w", err)
+	}
+	if b.Certs.K8s.Crt == "" {
+		return nil, errors.New("the Talos secrets bundle has no Kubernetes CA certificate: certs.k8s.crt is empty")
 	}
 	ca, err := base64.StdEncoding.DecodeString(b.Certs.K8s.Crt)
-	if err != nil || len(ca) == 0 {
-		return nil, errors.New("the Talos secrets bundle has no Kubernetes CA certificate")
+	if err != nil {
+		return nil, fmt.Errorf("the Talos secrets bundle's Kubernetes CA certificate is not base64: %w", err)
 	}
 	return ca, nil
 }
 
-// writeCluster writes files, then changes the project file with edit and rewrites .sops.yaml. On a failure it
-// removes what it wrote and puts both files back as they were.
-func writeCluster(root, name string, files []file, added *ClusterAdded, edit func(file *yaml.Node) error) (err error) {
-	kept := map[string][]byte{}
-	for _, f := range []string{File, SOPSFile} {
-		if kept[f], err = os.ReadFile(filepath.Join(root, f)); err != nil {
-			return err
-		}
+// writeCluster writes files, changes the project file with edit, rewrites .sops.yaml, then writes what entail plans,
+// and returns the files it wrote of its own. On a failure it puts the project back as it was.
+func writeCluster(root, name string, files []file, edit func(file *yaml.Node) error, entail func() (Entailed, error)) (created []string, err error) {
+	before, err := keep(root, append(clusterRoots(root, name), filepath.Join(root, File), filepath.Join(root, SOPSFile)))
+	if err != nil {
+		return nil, err
 	}
-	existed := existingFolders(root, files)
+	var beforeEntailed kept
 	defer func() {
 		if err == nil {
 			return
 		}
-		for _, path := range clusterRoots(root, name) {
-			_ = os.RemoveAll(path)
-			removeNewParents(root, filepath.Dir(path), existed)
+		created = nil
+		if undo := errors.Join(beforeEntailed.restore(), before.restore()); undo != nil {
+			err = errors.Join(err, fmt.Errorf("undo: %w", undo))
 		}
-		for f, content := range kept {
-			_ = os.WriteFile(filepath.Join(root, f), content, 0o644)
-		}
-		added.Created = nil
 	}()
 	for _, f := range files {
 		if err = writeNew(f.path, f.content); err != nil {
-			return err
+			return nil, err
 		}
-		added.Created = append(added.Created, f.path)
+		created = append(created, f.path)
 	}
 	if err = editProject(root, edit); err != nil {
-		return err
+		return nil, err
 	}
-	_, err = RenderSOPS(root)
-	return err
-}
-
-// existingFolders returns the folders between root and each file that exist.
-func existingFolders(root string, files []file) map[string]bool {
-	existed := map[string]bool{root: true}
-	for _, f := range files {
-		for dir := filepath.Dir(f.path); !existed[dir] && len(dir) > len(root); dir = filepath.Dir(dir) {
-			if info, err := os.Stat(dir); err == nil && info.IsDir() {
-				existed[dir] = true
-			}
-		}
+	if _, err = RenderSOPS(root); err != nil {
+		return nil, err
 	}
-	return existed
-}
-
-// removeNewParents removes dir and each folder above it while it is empty and was not in existed.
-func removeNewParents(root, dir string, existed map[string]bool) {
-	for len(dir) > len(root) && !existed[dir] && os.Remove(dir) == nil {
-		dir = filepath.Dir(dir)
+	entailed, err := entail()
+	if err != nil {
+		return nil, err
 	}
+	var paths []string
+	for _, p := range entailed.Paths() {
+		paths = append(paths, filepath.Join(root, p))
+	}
+	if beforeEntailed, err = keep(root, paths); err != nil {
+		return nil, err
+	}
+	return created, entailed.Write()
 }

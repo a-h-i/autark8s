@@ -41,7 +41,7 @@ sudo systemd-tmpfiles --create --prefix /var/log/journal
 sudo journalctl --flush
 ```
 
-On Debian 13, trixie:
+On Debian 13, trixie, and Ubuntu 26.04, resolute:
 
 ```sh
 sudo apt install curl gpg
@@ -52,7 +52,8 @@ gpg --show-keys /etc/apt/keyrings/autark8s.asc
 Check the fingerprint it prints against the one [the host design](../design/hosts.md) names: nothing asks you again. Then:
 
 ```sh
-echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/debian trixie main" | sudo tee /etc/apt/sources.list.d/autark8s.list
+. /etc/os-release # debian and trixie, or ubuntu and resolute
+echo "deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://deb.autark8s.org/$ID $VERSION_CODENAME main" | sudo tee /etc/apt/sources.list.d/autark8s.list
 sudo apt update
 sudo apt install autark8s-dev
 sudo gpasswd -a "$USER" autark8s-dev
@@ -76,10 +77,11 @@ autark8s-dev namespace ls
 
 - **The package turns on two sockets:** the network daemon's, and the engine's for every user. A user's first command starts their engine.
 - **The group `autark8s-dev` is the package's, its members are yours.** A member can make links to network namespaces of their own, have a root CA of their own trusted by the workstation, and remove both. Without the group, a request that needs the network daemon answers that you may not open its socket.
-- **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian it is open to the group `kvm`.
+- **Servers need KVM open to you** (`/dev/kvm`): on Fedora and AlmaLinux it is, and on Debian and Ubuntu it is open to the group `kvm`.
 - **AlmaLinux's QEMU has no NVMe drives,** so a server there is ordered with `ssd` and `hdd` drives (under [Servers](#servers)).
-- **AlmaLinux 10's pasta garbles what comes back on a connection whose round trip takes a second or more:** with a second added to each round trip of a namespace's way out, HTTPS replies came back garbled and TLS failed. At 0.9 seconds they did not, and Fedora's newer pasta did not either.
-- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that.
+- **On Debian the package brings systemd-resolved,** which then answers the workstation's DNS. Installing it removes `resolvconf`, if you have that. Ubuntu has it already.
+- **AlmaLinux 10's pasta garbles what comes back on a connection whose round trip takes a second or more:** with a second added to each round trip of a namespace's way out, HTTPS replies came back garbled and TLS failed. At 0.9 seconds they did not, and Fedora's newer pasta did not either. `registry-live` slows its way out by 1.5 seconds, and fails three checks there.
+- **On Ubuntu 26.04, a connection out of a namespace breaks when its round trip takes over about a second:** its pasta, 0.0~git20260120, corrupts the stream, and TLS reports `bad record type`. Fedora's pasta of 2026-12-04 does not. A connection that fast or faster works. `registry-live` slows its way out that much, and fails three checks there.
 
 `journalctl --user -u autark8s-dev-engined.service` shows each request to your engine and how it ended, and `journalctl -u autark8s-dev-netd.service` each one to the network daemon, and who sent it.
 
@@ -104,12 +106,12 @@ Remove each namespace first, with `autark8s-dev namespace rm <name>`, which remo
 
 ```sh
 autark8s-dev ca rm
-sudo dnf remove autark8s-dev # on Debian: sudo apt purge autark8s-dev
+sudo dnf remove autark8s-dev # on Debian and Ubuntu: sudo apt purge autark8s-dev
 ```
 
 - **The package takes every user's root CA out of the system trust store,** and leaves nothing of the network daemon.
 - **What is yours stays:** your record, the group and its members, and a namespace you did not remove, which runs until your systemd session ends. Installed again, the dev platform finds them as they were; `autark8s-dev ca show` puts your root back in the store.
-- **On Debian, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
+- **On Debian and Ubuntu, `apt remove` does the same and keeps whether each socket is on,** so one you disabled stays off when the package is installed again. `apt purge` forgets it.
 
 To remove your record and the services' images too:
 
@@ -272,7 +274,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
 | `refused`     | 403  | The request is outside a limit: a public range, a gateway wider than `/20`, a resolver that is not one of the gateways, a descriptor that is not of a network namespace of the caller's, a key the rule does not take |
 | `not_found`   | 404  | The store holds no root of the caller, or the request is none of the five                                                                                                                                             |
 | `conflict`    | 409  | The workstation's state forbids it: an overlapping route, no free link or address, a request on the caller's root under way                                                                                           |
-| `unsupported` | 501  | systemd-resolved does not answer, the workstation's reverse-path filter is loose for every interface, or the system trust store is not Fedora's, Debian's or Ubuntu's                                                 |
+| `unsupported` | 501  | systemd-resolved does not answer, or the system trust store is not Fedora's, Debian's or Ubuntu's                                                                                                                     |
 | `internal`    | 500  | A step on the workstation failed; the message names the tool and what it printed                                                                                                                                      |
 
 ### What it changes on the workstation
@@ -288,7 +290,7 @@ A request that succeeds answers 200 with what it made, or 204 with nothing. Any 
   - **A container on a bridge of Docker's, or a libvirt guest,** reaches a namespace and gets answers, through the NAT its bridge has by default, unless the workstation's firewall stops it.
   - **Another computer on the workstation's network, or a guest without NAT,** can send packets to a namespace when it routes them to the workstation, and gets no answer: the namespace answers by its own way to the internet, not by the link.
 - **The link's own settings:** the daemon sets strict reverse-path filtering (`rp_filter=1`), which drops what comes from an address that is not routed there, and turns off redirects and IPv6. It checks each setting after it. Applying the workstation's sysctl files again, as some package updates do, can make the filter loose until the next request for that link, such as `autark8s-dev namespace up <name>`.
-- **It refuses a link while the reverse-path filter is loose for every interface** (`net.ipv4.conf.all.rp_filter=2`), which would win over the link's own, and says what to run.
+- **The workstation's filter for every interface stays as you set it** (`net.ipv4.conf.all.rp_filter`). The kernel applies the higher number of the two, where `2` is loose. Where it is loose (`2`), as Ubuntu ships it, the link's strict filter has no effect: a member of the group can send the workstation packets from a namespace with a source address that is not the namespace's, as long as it is routed somewhere. Where it is off (`0`) or strict (`1`), as on Fedora and Debian, the link drops them.
 - **It talks to the workstation through its own tools,** each with a fixed list of arguments and no shell: `ip`, `udevadm`, `resolvectl`, `update-ca-trust` and `update-ca-certificates`. They are found in `/usr/sbin`, `/usr/bin`, `/sbin` and `/bin` only.
 - **It tells the trust store by its tool and folder:** Fedora's when `update-ca-trust` and `/etc/pki/ca-trust/source/anchors` exist, Debian's and Ubuntu's when `update-ca-certificates` and `/usr/local/share/ca-certificates` do. With neither, or both, a root request is refused as `unsupported`, and nothing is changed.
 - **It writes no file but the system trust store's and its links' settings.** Its unit lets it write only `/proc/sys/net/ipv4/conf`, `/proc/sys/net/ipv6/conf` and the trust store's folders: `/etc/pki/ca-trust` and `/etc/pki/tls/certs`, or `/usr/local/share/ca-certificates` and `/etc/ssl/certs`.
@@ -882,42 +884,15 @@ packaging/build-unit --local alma 10 autark8s-dev
 sudo dnf install ./packaging/autark8s-dev/build/local/alma10/rpm/RPMS/x86_64/autark8s-dev-*.rpm
 ```
 
-On Debian:
+On Debian or Ubuntu:
 
 ```sh
-packaging/build-unit --local debian trixie autark8s-dev
-sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/debiantrixie/deb/autark8s-dev_*.deb
+. /etc/os-release
+packaging/build-unit --local "$ID" "$VERSION_CODENAME" autark8s-dev
+sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/"$ID$VERSION_CODENAME"/deb/autark8s-dev_*.deb
 ```
 
 `dnf upgrade` or `apt upgrade` replaces it once a version or release higher than the checkout's is published. `sudo dnf install autark8s-dev-<version>`, or `sudo apt install --allow-downgrades autark8s-dev=<version>`, puts a published one back.
-
-**On Ubuntu,** put the files where the package does. It needs Go at the version in `mise.toml`, systemd-resolved, and `iproute2 podman passt nftables util-linux qemu-system-x86 qemu-utils ovmf`:
-
-```sh
-cd dev-platform
-build=$(mktemp -d)
-go build -o "$build/" ./cmd/...
-sudo groupadd --system autark8s-dev
-sudo gpasswd -a "$USER" autark8s-dev
-sudo install -m 0755 "$build"/autark8s-dev* /usr/bin/
-sudo install -m 0644 systemd/autark8s-dev-netd.* /etc/systemd/system/
-sudo install -m 0644 systemd/autark8s-dev-engined.* /etc/systemd/user/
-sudo systemctl daemon-reload
-sudo systemctl enable --now autark8s-dev-netd.socket
-sudo systemctl --global enable autark8s-dev-engined.socket
-```
-
-Then log out of every session, or reboot. To remove it, remove each namespace and the CA first, as above, then:
-
-```sh
-sudo systemctl --global disable autark8s-dev-engined.socket
-systemctl --user stop autark8s-dev-engined.socket autark8s-dev-engined.service
-sudo systemctl disable --now autark8s-dev-netd.socket
-sudo systemctl stop autark8s-dev-netd.service
-sudo autark8s-dev-netd --remove-roots
-sudo rm /etc/systemd/system/autark8s-dev-netd.* /etc/systemd/user/autark8s-dev-engined.* /usr/bin/autark8s-dev /usr/bin/autark8s-dev-netd /usr/bin/autark8s-dev-engined
-sudo systemctl daemon-reload
-```
 
 ## Prove it on a workstation
 
@@ -927,9 +902,7 @@ Each part has a live proof, below. They run on the installed dev platform, as yo
 dev-platform/tests/with-lock bash -c 'sudo dnf install ./packaging/autark8s-dev/build/local/fedora45/rpm/RPMS/x86_64/autark8s-dev-*.rpm && dev-platform/tests/net-live/run'
 ```
 
-They run on Fedora, AlmaLinux and Debian, with the package of each. Where QEMU has no NVMe drives, as on AlmaLinux, their servers have an SSD in its place.
-
-On AlmaLinux 10, `registry-live` fails its three checks of a slow upstream, which add 1.5 seconds to each round trip, by the limit of its pasta above.
+They run on Fedora, AlmaLinux, Debian and Ubuntu, with the package of each. Where QEMU has no NVMe drives, as on AlmaLinux, their servers have an SSD in its place.
 
 - **Each says first which package it runs on,** and refuses when none is installed, when you are not in the group, when what it would make exists already, or while another proof holds the lock, which it names.
 - **At its end it removes the namespaces it made, and its root from the trust store,** and nothing else.

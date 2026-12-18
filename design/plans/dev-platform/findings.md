@@ -581,3 +581,17 @@ What a default AlmaLinux 10 workstation resolves with, looked at on the VM:
 - **NetworkManager's dnsmasq plugin can:** with `dnsmasq` (AppStream, 2.90) installed, `dns=dnsmasq` in a NetworkManager `conf.d` file, and `server=/probe.u1000.autark8s.internal/198.51.100.1@a8s0` in `/etc/NetworkManager/dnsmasq.d/`, the namespace's names resolved through its link and the rest as before. It takes root to write that file for each namespace and to restart NetworkManager, which reloads dnsmasq; the network daemon would do that in place of the per-link domain it now gives systemd-resolved over D-Bus.
 - **NetworkManager also offers `dns=dnsconfd`:** dnsconfd 1.7.5 (BaseOS) is a local unbound cache with a D-Bus API, set by NetworkManager's connections. Not tried.
 - **What the platform does instead:** the README turns systemd-resolved on, which a Fedora workstation runs by default.
+
+## The dev platform on Ubuntu resolute, from its deb (2026-12-17)
+
+Ubuntu 26.04 from its server cloud image, in a QEMU VM with nested KVM, AppArmor 5.0.2 as Ubuntu ships it, with `kernel.apparmor_restrict_unprivileged_userns=1`: kernel 7.0, systemd 259.9, Podman 5.7.0, passt 0.0~git20260120, QEMU 10.2.1, nftables 1.1.6, OVMF 2025.11. The proofs ran on the installed deb.
+
+- **Ubuntu sets the reverse-path filter loose for every interface:** procps's `55-network-security.conf` sets `net.ipv4.conf.all.rp_filter=2`, which wins over each link's strict filter. The daemon makes the link there and leaves the setting as it is (decisions.md, "The workstation's filter for every interface is its owner's").
+- **AppArmor's limit on unprivileged user namespaces does not reach the dev platform:** Ubuntu ships profiles that allow them for `podman`, `crun` and `pasta`, and the engine makes its namespaces through `podman unshare`. A plain `unshare --user` of a user is denied `CAP_SYS_ADMIN` in the new namespace; only net-live's second user did that, and now gets the capability from root.
+- **No AppArmor denial of the dev platform's.** Ubuntu's own profile for `who` is denied `/etc/passwd`, apart from the dev platform.
+- **Ubuntu's lintian refuses a changelog that names a Debian release,** so the build names the release it builds for in the changelog's newest entry, from one `debian/`.
+- **Ubuntu's container image has dpkg leave documentation out** (`/etc/dpkg/dpkg.cfg.d/excludes`), which `dpkg --verify` then reports as missing files. The build-tools image takes the file out.
+- **Canonical's image carries `/usr/bin/pebble`, its service manager, outside dpkg,** built with an older Go and `golang.org/x/net` that the image scan fails on. Nothing here uses it; the build-tools image deletes it.
+- **Ubuntu's pasta corrupts a TCP stream when the round trip takes over about a second:** passt 0.0~git20260120 there, through curl alone in `pasta --config-net` with `tc netem` delaying what the namespace sends: fine at 0.9 s more, `bad record type` from OpenSSL at 1.2 s and 1.5 s, for Docker Hub, ghcr.io and registry.k8s.io. Fedora's pasta of 2026-12-04, run in the same VM, works at 1.5 s, and so did trixie's of 2025-05-03. registry-live fails its three checks over a slowed way out there (134 passed, 3 failed, twice); the README says so.
+- **systemd-resolved is installed and running,** and `/dev/kvm` is open to the group `kvm`, as on Debian.
+- **The engine's socket, the remove and the purge behave as on Debian:** the same maintainer scripts.

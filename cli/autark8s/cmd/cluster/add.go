@@ -91,30 +91,24 @@ func addCommand(build buildinfo.Build, verify func(root string) update.Verifier)
 			if stateGiven(cmd) {
 				c.Tofu.State.S3 = &s3
 			}
-			if err := project.CheckNewCluster(root, c.Topology.Name); err != nil {
-				return err
-			}
 			if c.Tofu.Modules == "" {
 				return errors.New("this build of autark8s is not a release: pass --modules <oci:// address | folder>")
 			}
-			if c.Tofu.Modules, err = byDigest(homepath.Expand(c.Tofu.Modules), verify(root)); err != nil {
-				return err
-			}
+			c.Tofu.Modules = homepath.Expand(c.Tofu.Modules)
 			if err := defaultRelease(build, &c.Kubernetes); err != nil {
 				return err
 			}
-			added, err := project.AddCluster(cmd.Context(), env, c)
-			if err != nil {
-				return err
-			}
-			files, err := entail.For(root, c.Topology.Name)
+			var files entail.Plan
+			added, err := project.AddCluster(cmd.Context(), env, c, verify(root), func() (project.Entailed, error) {
+				var err error
+				files, err = entail.For(root, c.Topology.Name)
+				return files, err
+			})
 			if err != nil {
 				return err
 			}
 			report.Created(cmd.OutOrStdout(), root, added.Created...)
-			if err := write(cmd, files); err != nil {
-				return err
-			}
+			report.Plan(cmd.OutOrStdout(), files)
 			return printAdded(cmd, root, c, added)
 		},
 	}
@@ -170,19 +164,6 @@ func printAdded(cmd *cobra.Command, root string, c project.NewCluster, added pro
 	fmt.Fprintf(out, "  add this public key to the project's Git repository as a read-only deploy key named flux-%s:\n    %s\n", name, added.DeployKey)
 	fmt.Fprintf(out, "  set up each of its hosts again, which makes the cluster's bridge: autark8s host configure %s --apply\n", strings.Join(c.Topology.Hosts, " "))
 	return nil
-}
-
-// byDigest returns modules by the verified digest of its release when it is release.ModuleArtifact by ?tag=, else as given.
-func byDigest(modules string, verify update.Verifier) (string, error) {
-	tag, ok := release.ModuleTag(modules)
-	if !ok {
-		return modules, nil
-	}
-	digest, err := verify.Artifact(release.ModuleArtifact, tag)
-	if err != nil {
-		return "", fmt.Errorf("the modules of %s are not verified: %w", tag, err)
-	}
-	return release.ModuleByDigest(digest), nil
 }
 
 // defaultRelease fills the artifact and the tag the flags left out from the build's release.

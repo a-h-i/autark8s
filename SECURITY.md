@@ -10,7 +10,7 @@ A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v
 
 ## Reporting a vulnerability
 
-Report it privately, never in a public issue, pull request or discussion:
+Prefer a private report to a public issue, pull request or discussion, so that adopters get a fix before attackers learn of the flaw:
 
 - **GitHub:** [report a vulnerability](https://github.com/a-h-i/autark8s/security/advisories/new) on the repository's Security tab.
 - **Email:** security@autark8s.org. To encrypt it, use the OpenPGP key in [.github/security-key.asc](.github/security-key.asc), fingerprint `6274 6855 4F71 71FB 7C1F B16B C9DF 19FD 8B08 6E29`.

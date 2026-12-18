@@ -1,0 +1,5 @@
+# The image needs only Go's pin and its installer.
+*
+!mise.toml
+!mise.lock
+!images/install-go

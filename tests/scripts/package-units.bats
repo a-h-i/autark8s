@@ -12,11 +12,11 @@ setup() {
   cd "$BATS_TEST_TMPDIR/repo" || return
   mkdir -p packaging/{one,two,three}
   cp "$repo"/packaging/{lib.sh,releases,build-unit,require-checks} packaging/
-  printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\n' >packaging/distributions.yaml
+  printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\nubuntu: [resolute]\n' >packaging/distributions.yaml
   echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
   printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
   echo 'distributions: [fedora, arch]' >packaging/three/unit.yaml
-  for dist in alma fedora debian; do
+  for dist in alma fedora debian ubuntu; do
     mkdir -p "images/$dist-build-tools"
     printf '#!/usr/bin/env bash\necho "%s: $*"\n' "$dist" >"images/$dist-build-tools/run"
     chmod +x "images/$dist-build-tools/run"
@@ -32,16 +32,16 @@ setup() {
 
 @test "with no unit, the releases are all those the file lists, or those with one format of package" {
   run packaging/releases
-  [[ $output == $'alma 10\nalma 11\ndebian trixie\nfedora 45' ]]
+  [[ $output == $'alma 10\nalma 11\ndebian trixie\nfedora 45\nubuntu resolute' ]]
   run packaging/releases --json --format rpm
   [[ $output == '[{"dist":"alma","release":"10"},{"dist":"alma","release":"11"},{"dist":"fedora","release":"45"}]' ]]
   run packaging/releases --json --format deb
-  [[ $output == '[{"dist":"debian","release":"trixie"}]' ]]
+  [[ $output == '[{"dist":"debian","release":"trixie"},{"dist":"ubuntu","release":"resolute"}]' ]]
   run packaging/releases --format tar
   [ "$status" -eq 2 ]
 }
 
-@test "a unit built for Debian has a deb, and one that is not has nothing to build there" {
+@test "a unit built for Debian or Ubuntu has a deb, and one that is not has nothing to build there" {
   run packaging/build-unit debian trixie
   [ "$status" -eq 0 ]
   [[ -z $output ]]
@@ -49,6 +49,10 @@ setup() {
   run packaging/build-unit debian trixie
   [ "$status" -eq 0 ]
   [[ $(grep '^debian:' <<<"$output") == 'debian: --release trixie packaging/build-deb three packaging/three/build/debiantrixie/deb' ]]
+  echo 'distributions: [fedora, ubuntu]' >packaging/three/unit.yaml
+  run packaging/build-unit ubuntu resolute
+  [ "$status" -eq 0 ]
+  [[ $(grep '^ubuntu:' <<<"$output") == 'ubuntu: --release resolute packaging/build-deb three packaging/three/build/ubunturesolute/deb' ]]
   run packaging/build-unit debian trixie one
   [ "$status" -eq 1 ]
   [[ $output == *"lists no release trixie of debian that one is built for"* ]]

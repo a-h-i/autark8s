@@ -371,6 +371,13 @@ A changed decision is edited in place. Its old form goes under "Rejected" only w
   - The cap on connections is one for all users, so one member can lock out the others. (2026-12-10)
   - A caller who disconnects keeps a connection slot until the request ends, up to a minute. (2026-12-11)
 
+### The workstation's filter for every interface is its owner's
+
+- **Decided (Ahmed):** the network daemon sets each link's own reverse-path filter strict, and leaves the workstation's filter for every interface, `net.ipv4.conf.all.rp_filter`, as its owner set it, on every distribution. A loose one, as Ubuntu ships it, is the owner's choice: the daemon makes the link, and the package ships no sysctl setting. (2026-12-17)
+  - **Cost:** where that filter is loose, the kernel applies it to the link too, and a member of the group can send the workstation packets from a namespace with a source address that is not the namespace's, as long as it is routed somewhere.
+  - **Rejected:** refusing a link while that filter is loose, and shipping a sysctl file that turns it off: either overrides a setting that is the owner's.
+  - **Lead's objection, recorded:** this drops the source check on such workstations; a root-side packet filter on the link would keep it without touching the setting, not built.
+
 ### Security findings known and left
 
 From the nightly security audit of 2026-12-11. Each was recorded as known and left; where no reason was recorded, none is given.
@@ -438,7 +445,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
   - The daemon makes a veth, checks that the network namespace the engine names is its caller's, and moves one end into it.
   - On its own end it sets an address, the route to the namespace's subnets, and the rule that sends the namespace's names to its DNS service.
   - The gateway's address is inside the namespace, on the engine's bridge.
-- **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The daemon adds no NAT and no rule, and turns no forwarding on; the link has strict reverse-path filtering. (2026-12-16)
+- **Decided (Ahmed, on the lead's proposal):** servers reach the internet through pasta, as a rootless container does. The daemon adds no NAT and no rule, and turns no forwarding on; the link has strict reverse-path filtering, which a loose filter for every interface overrides ("The workstation's filter for every interface is its owner's"). (2026-12-16)
 - **Decided (Ahmed):** each service has its own address in the namespace and its natural port. (2026-12-16) Not built: every service is on the namespace's first gateway, on the ports in "Services and DNS".
 - **What goes from the daemon:** a tap for each server, the vSwitch's interfaces and attachments, the DNS redirect, the rules for Docker's forward chain, and the checks of whose an interface is. The trusted root, the socket and the group stay.
 - **Tried (lead, from a spike):** the namespace held by a unit of the user's, root's link and the route over it, the rule for names on the link, a server with KVM inside, pasta as the way out, and two services on their own addresses (findings.md, "A namespace's network in a network namespace of its user, tried"). Podman joins only a network namespace made through its own user namespace.
@@ -723,7 +730,7 @@ From the nightly security audit of 2026-12-11. Each was recorded as known and le
 
 ### One package, `autark8s-dev`, as an RPM and a deb, published by the packages' own flow
 
-Built for Fedora, AlmaLinux and Debian: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/). The package for Ubuntu (#577) is designed, not built.
+Built for Fedora, AlmaLinux, Debian and Ubuntu: [packaging/autark8s-dev/](../../../packaging/autark8s-dev/).
 
 - **Decided (Ahmed, on the lead's recommendation):** the dev platform is one package, `autark8s-dev`: the three programs, the root daemon's units, the engine's user units and the group. (2026-12-16)
   - **Rejected:** a second package for the root daemon. No one installs one without the other.

@@ -70,7 +70,7 @@ The engine plays the provider.
 - **The bridge is VLAN-aware.** A host's tap carries a vSwitch's VLAN only once the host is attached to that vSwitch.
 - **The workstation's firewall is left alone.** The link needs no zone and no rule: the workstation opens the connections over it. Where the workstation forwards for other reasons, as for Docker and libvirt, a container or a guest behind NAT reaches a namespace over the link.
 - **Each link belongs to the user who asked for it,** and leads only into a network namespace they own. The root daemon asks the kernel whose it is.
-- **A host cannot forge its source address on traffic that leaves its network:** the namespace's rules drop what it sends out with a source outside the namespace's subnets, and the link drops, by strict reverse-path filtering, what the workstation does not route there.
+- **A host cannot forge its source address on traffic that leaves its network:** the namespace's rules drop what it sends out with a source outside the namespace's subnets, and the link drops, by strict reverse-path filtering, what the workstation does not route there, unless the workstation's filter for every interface is loose.
 - **No IPv6 leaves a network:** it has no IPv6 range, its way out carries IPv4 alone, and the link has IPv6 off. This is a limit of scope, not a security rule: IPv6 is not supported yet.
 - **Between the VMs of one network nothing is judged:** every source and both IP families pass, as on a provider's switch, whether or not `br_netfilter` is loaded.
 - **Only allow-listed ranges.** The root daemon refuses a project whose addresses are outside the documentation and private ranges, or that overlap a route the workstation already has.

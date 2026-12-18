@@ -23,7 +23,8 @@
 # - a gateway added to a link and taken from it, and its route with it
 # - the second user makes a link of the same name under a suffix of their own, cannot take the first one's subnet, and
 #   removing theirs leaves the first one's
-# - a packet from a link with a source address that is not routed there is dropped by the reverse-path filter
+# - a packet from a link with a source address that is not routed there is dropped by the reverse-path filter, while the
+#   workstation's filter for every interface is off; set loose, as Ubuntu has it, it stays loose and the link still works
 # - nothing changes when the daemon is restarted; a link asked for again after the workstation's sysctl files were applied
 #   again holds its settings
 # - a link goes with its network namespace, its routes and names with it; asked for again it is made again; asked for
@@ -53,6 +54,8 @@ state=$root/.cache/net-live
 # tools holds the programs the second user runs, who cannot read this user's home.
 tools=''
 mine='' theirs='' spare='' stub=''
+# The workstation's own net.ipv4.conf.all.rp_filter, while the run changes it.
+all_filter=''
 passed=0 failed=0
 
 say() { echo "net-live: $*"; }
@@ -133,11 +136,12 @@ hold_mine() {
   pid_in "$file"
 }
 
-# hold_theirs: the same in a user namespace of the second user's.
+# hold_theirs: the same in a user namespace of the second user's, made with CAP_SYS_ADMIN, which Ubuntu's AppArmor asks for.
 hold_theirs() {
   local file=$tools/theirs
-  # shellcheck disable=SC2016 # the shell inside expands it
-  as_other unshare --user --map-root-user --net sh -c 'echo $$; exec sleep 1800' >"$file" 2>/dev/null &
+  # shellcheck disable=SC2016,SC2024 # the shell inside expands it; the file is the caller's
+  sudo setpriv --reuid="$other" --regid="$(getent group "$group" | cut -d: -f3)" --clear-groups \
+    --inh-caps=+sys_admin --ambient-caps=+sys_admin -- unshare --user --map-root-user --net sh -c 'echo $$; exec sleep 1800' >"$file" 2>/dev/null &
   pid_in "$file"
 }
 
@@ -300,6 +304,7 @@ cleanup() {
   for pid in $mine $spare; do kill "$pid" 2>/dev/null; done
   if [[ -n $theirs ]]; then sudo kill "$theirs" 2>/dev/null; fi
   sudo ip netns delete "$name-root" 2>/dev/null
+  [[ -z $all_filter ]] || sudo sysctl -q -w "net.ipv4.conf.all.rp_filter=$all_filter"
   sleep 1
   [[ -z $tools ]] || rm -rf "$tools"
   rm -f "$state"/pid.*
@@ -397,8 +402,17 @@ check "the first user's name still resolves" resolves "h1.$domain" "$gateway"
 
 say "a source the link does not lead back to"
 in_mine ip address add 192.0.2.77/32 dev lo
+all_filter=$(</proc/sys/net/ipv4/conf/all/rp_filter)
+check "the workstation's filter for every interface is turned off" sudo sysctl -q -w net.ipv4.conf.all.rp_filter=0
 of_its_own=$(filtered "$gateway") foreign=$(filtered 192.0.2.77)
 check "the reverse-path filter drops what has a source not routed there: $foreign of 5, and $of_its_own of 5 from $gateway" test "$foreign" -ge 5 -a "$of_its_own" -lt 5
+check "the workstation's filter for every interface is set loose" sudo sysctl -q -w net.ipv4.conf.all.rp_filter=2
+check "the link is asked for again" link "$gateway/24"
+check "the daemon leaves the filter for every interface loose" test "$(</proc/sys/net/ipv4/conf/all/rp_filter)" = 2
+check "the link holds its own settings" secured "$mine_link"
+check "the workstation reaches $gateway" pings -- "$gateway"
+check "the workstation's own filter is put back" sudo sysctl -q -w "net.ipv4.conf.all.rp_filter=$all_filter"
+all_filter=''
 gate "the second user"
 
 say "the daemon restarted, and the sysctl files applied again"

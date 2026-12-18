@@ -1,6 +1,6 @@
-autark8s-dev (0.2.1-1) trixie; urgency=medium
+autark8s-dev (0.2.2-1) trixie; urgency=medium
 
-  * The package installs on AlmaLinux 10.
+  * Built for AlmaLinux 10 too.
   * server create refuses a drive the workstation's QEMU cannot make, saying
     which it makes; server start refuses a server with one.
   * The engine runs QEMU from /usr/libexec/qemu-kvm where qemu-system-x86_64
@@ -8,7 +8,15 @@ autark8s-dev (0.2.1-1) trixie; urgency=medium
   * A namespace filters by reverse path loosely, whatever the workstation's
     default, so the workstation reaches a server on a vSwitch.
 
- -- autark8s maintainers <maintainers@autark8s.org>  Fri, 18 Dec 2026 00:00:00 +0000
+ -- autark8s maintainers <maintainers@autark8s.org>  Fri, 18 Dec 2026 12:00:00 +0000
+
+autark8s-dev (0.2.1-1) trixie; urgency=medium
+
+  * The network daemon makes a namespace's link where the machine-wide
+    reverse-path filter is loose, and leaves it so.
+  * Built for Ubuntu 26.04, resolute, too.
+
+ -- autark8s maintainers <maintainers@autark8s.org>  Fri, 18 Dec 2026 09:00:00 +0000
 
 autark8s-dev (0.2.0-1) trixie; urgency=medium
 

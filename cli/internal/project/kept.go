@@ -1,0 +1,82 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package project
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+)
+
+// kept is what paths of a project held before a write, for putting them back. Its zero value holds nothing.
+type kept struct {
+	root  string
+	paths []string
+	// content has no entry for a path that did not exist.
+	content map[string][]byte
+	// folders are those above the paths that existed.
+	folders map[string]bool
+}
+
+// keep reads what each path holds now; each is a file, or does not exist.
+func keep(root string, paths []string) (kept, error) {
+	k := kept{root: root, paths: paths, content: map[string][]byte{}, folders: existingFolders(root, paths)}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return kept{}, err
+		}
+		k.content[path] = content
+	}
+	return k, nil
+}
+
+// restore puts every path back, going on past a failure, and returns what it could not undo.
+func (k kept) restore() error {
+	var failed []error
+	for _, path := range k.paths {
+		content, existed := k.content[path]
+		if !existed {
+			failed = append(failed, os.RemoveAll(path), removeNewParents(k.root, filepath.Dir(path), k.folders))
+			continue
+		}
+		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, content) {
+			failed = append(failed, os.WriteFile(path, content, 0o644))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// existingFolders returns the folders between root and each path that exist.
+func existingFolders(root string, paths []string) map[string]bool {
+	existed := map[string]bool{root: true}
+	for _, path := range paths {
+		for dir := filepath.Dir(path); !existed[dir] && len(dir) > len(root); dir = filepath.Dir(dir) {
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				existed[dir] = true
+			}
+		}
+	}
+	return existed
+}
+
+// removeNewParents removes dir and each folder above it while it is empty and was not in existed.
+func removeNewParents(root, dir string, existed map[string]bool) error {
+	for ; len(dir) > len(root) && !existed[dir]; dir = filepath.Dir(dir) {
+		switch err := os.Remove(dir); {
+		case errors.Is(err, syscall.ENOTEMPTY):
+			return nil
+		case err != nil && !errors.Is(err, fs.ErrNotExist):
+			return err
+		}
+	}
+	return nil
+}
