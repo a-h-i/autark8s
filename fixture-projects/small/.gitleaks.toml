@@ -1,0 +1,21 @@
+# gitleaks config for the project's gitleaks check: the default rules, plus what is safe to skip.
+title = "autark8s project"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Ansible collections installed by `mise run ansible-deps`, which git ignores."
+paths = ['''(^|/)ansible/collections/''']
+
+[[allowlists]]
+description = "SOPS files. The sops-encrypted check guarantees their values are encrypted."
+paths = ['''\.sops\.ya?ml$''']
+
+[[allowlists]]
+description = "age recipients, as in autark8s.yaml. They are public keys; a private key starts with AGE-SECRET-KEY-."
+regexes = ['''^age1[0-9a-z]{58,}$''']
+
+[[allowlists]]
+description = "The fixture's own test key, age.key: its private half is committed on purpose, and protects nothing real. Any other SSH key or classic age key still fails."
+regexes = ['''AGE-SECRET-KEY-1RHR4FFZDG83A4Y87ZKNRK8NT4V82TPXTZCWW3GG8Z3DHHG2ERDVQJHYS2Z''']

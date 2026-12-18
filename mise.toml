@@ -57,8 +57,8 @@ depends = ["setup"]
 run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
 
 [tasks.check-fixture]
-description = "Run autark8s check on the fixture project"
-run = "scripts/check-fixture"
+description = "Run autark8s check on the fixture projects"
+run = ["scripts/check-fixture", "scripts/check-fixture --fixture small"]
 
 # `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
 [tasks.schema-lint]
@@ -297,6 +297,12 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64
 [tasks.host-vm]
 description = "Run the host playbook against a throwaway VM, twice"
 run = "tests/host-vm/run fresh"
+
+# `mise run e2e`: an adopter's commands on a small project against the dev platform's services (tests/e2e/run services).
+# Needs the dev platform installed and your session in its group (docs/contributing/dev-platform-tests.md).
+[tasks.e2e]
+description = "Run the end-to-end test against the dev platform's services"
+run = "tests/e2e/run services"
 
 # `mise run install-vm`: the install playbook against throwaway VMs, on UEFI and BIOS, one drive and a mirror (tests/host-vm/install).
 # Needs what host-vm needs; CI's install-vm workflow runs the same.

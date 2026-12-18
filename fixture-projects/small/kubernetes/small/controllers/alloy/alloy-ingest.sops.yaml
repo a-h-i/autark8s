@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: alloy-ingest
+    namespace: alloy
+type: Opaque
+stringData:
+    username: ENC[AES256_GCM,data:xfLk/30=,iv:29yJJGsH/mKA/Spl7uLLMdWabEQjq0AePwf7EqVxAgw=,tag:2nWmq1T+DFfuTNJDPJdGBw==,type:str]
+    password: ENC[AES256_GCM,data:OEcB0qEsl0uqs9LBjQ==,iv:yrSZ6QbDqiqIUhnmNHEjQwgnQqu+sLLNx+3pkjP9oGM=,tag:b6r5MH4AARRZcyt24NygLQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBWY1orQldmaHVyWXpwWDNH
+            SktXdHRFdjRVV0E0MUtiZkw0Z0taR1Fhb1NZCldoVDF2L3VEdTZ1REsrNEt4SEFC
+            ajEzNmYwWlZwaXBBbGQrU3pHOEZiQlkKLS0tIEwxUklOcG5DVUtqMXpCU1A0M3Zv
+            QVZGT0ZlaUdlT2JCcG1UK1h4M2E4ekEKGg2R2eU7POu0tcFTXP1BgWTU5jnW/KVE
+            Wz7taMNSXFCiLvc0xmDec+XGFpD8WEsSAf2g6qtYCqsgu0OH7iF8jw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1qpq26fku9jef9q2yy344mvpxlfnu2r2a883v53rzm8z0cev9sc9q4t4fnn
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSAyN3JiMjN5d28xYWVJQXI3
+            d0t0SzhGMmlYY3E2aEpRS2ZFejl0VGVMY0FFClcwMnJsWmtJZDJYUC9Eb3pIaUVQ
+            NFBpbHhKZWZkM2ZsK2hQVHJpcERrbm8KLS0tIHBhZ3lRM3U3MEl0WDY0M21kc1M1
+            QSsrK0I0TjNoN2lBT0I1Q1kvak1DOHcKjd7IStiCW47WT8U4Tk3gOZ/iPlon2fIw
+            1gXLUPpKGjOvkycy3Jw6pG+r6rgQGt1xbfBoQfAdWv2ojMpzuDTkmQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1u0yey0cuclxmvx7ktrs4juj6jk4uat4u0k6u9va7r03yff4k3c8s24fmjt
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-18T17:17:49Z"
+    mac: ENC[AES256_GCM,data:9OR1qX3vMn/vVWHGtk8MYdN53P6cdlFo2QAIq+boRYgeogMQZvv/F8M89E8ByaYnfaAaqk7p9WvQkI/fJQoWBZ+Kjr91jMx1XJzeCaFtKMkCxHSy3oE5S/2ur+0MiKJwbi+EpV89VEqi+46jbY5v8ILGfR+ukPS5fhadIkIwymY=,iv:xEtdr6nGPWNRXa7gNaJWmzYU4bknmg+Dz0K00DLftP8=,tag:08TIIANPaJTguJzo7no0xg==,type:str]
+    version: 3.13.3

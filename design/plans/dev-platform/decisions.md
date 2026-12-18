@@ -754,3 +754,11 @@ Built for the RPMs and for the deb repository: [packaging/README.md](../../../pa
 - **Decided (Ahmed):** the deb's repository has one suite for each major version, named by its codename, as the RPMs' has a folder for each. (2026-12-16)
   - **Rejected:** one suite for every Debian and Ubuntu release (the lead's proposal: the programs are static, so one build runs on all). A release that needs a build of its own would then need a second repository.
 - **An adopter's machine sees no change:** the packages' names, the repository's layout and the key stay.
+
+## The end-to-end test is run by hand, not in CI (2026-12-18)
+
+Source: Ahmed, 2026-12-18, after two spikes on a hosted runner ([findings.md](findings.md), "The dev platform on a hosted runner").
+
+- Decision: step 10 is one script with stages, `tests/e2e/run`, on a second, small fixture project, `fixture-projects/small/`. An agent or a person runs it, on a workstation with the published package or on the test rig, and posts the result under `Proven live:` in the pull request. The first stage uses the services only and starts no VM.
+- Why: a host with a one-node cluster takes 16 to 48 minutes on a hosted runner, with a wide spread between runners; the test rig and the workstation already run it.
+- Rejected: a hosted-runner job for the services stage alone, for now. Rejected: the test rig as a self-hosted runner, for now. Rejected: the `forgejo` fixture for it, with four hosts and three clusters, which no runner holds.
