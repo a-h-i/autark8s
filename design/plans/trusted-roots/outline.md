@@ -1,0 +1,40 @@
+# Trusted roots: outline
+
+Agreed with the maintainer on 2026-12-17 and 2026-12-18.
+
+## The problem
+
+A project whose identity provider, object storage, ACME server or registry serves a certificate from a private root CA cannot run a cluster's default path. The platform has no setting for a private root, and about fifteen callers each check certificates against their own bundle ([#456](https://github.com/a-h-i/autark8s/issues/456)).
+
+- **Who needs it now:** the dev platform. It stands in for every outside party behind one private root, so no cluster there has sign-in, certificates or object storage without this.
+- **Who it serves later:** a company with its own CA, and a setup with no public names. No adopter has asked.
+
+## The outcome
+
+A project names its roots once, and every caller the platform runs trusts them.
+
+- **The signal:** a fixture project comes up on the dev platform with sign-in, certificates, logs and backups, and nothing in it is patched by hand for trust.
+- **The demo:** on a workstation with the dev platform, add one line to `autark8s.yaml`, bring up a host and a cluster, sign in to Grafana through the local identity provider, and see the host's logs there.
+- **A project that names no root** behaves as it does today.
+
+## The first version
+
+Every caller a project meets except those [out of scope](#out-of-scope), not only the three that stand before a first cluster: a host's Alloy sends to the cluster's ingest route, whose certificate comes from the cluster's issuer, so any project on the dev platform needs them all.
+
+## The names
+
+An adopter's files carry these, so they are costly to change:
+
+- **`trust.roots`** in `autark8s.yaml`: a list of PEM files in the project. A file can sit anywhere in the project; `trust.roots: [trust/company-root.pem]` is one example.
+- **`trust-roots`:** the component. A cluster's files name it; `cluster sync` writes them, and no command takes the name.
+- **No `trust` command** in the CLI.
+
+## Out of scope
+
+- **OpenBao's sign-in on a cluster that already runs.** Its settings are written only when a cluster is new.
+- **Forgejo's sign-in and object storage.** They read the system store of Forgejo's image; that trust stays the project's to set.
+- **The workstation's tools.** They read the workstation's store, which is the adopter's to set; on the dev platform the root daemon does it.
+- **The issuer's ACME server and CA bundle as settings,** which is [#147](https://github.com/a-h-i/autark8s/issues/147). The demo needs it, so it is built before iteration 4, as its own piece.
+- **A Git repository reached over HTTPS behind a private root.** Nothing on the dev platform needs it or can prove it: its Git service speaks SSH only. An adopter in that case uses the `ssh://` URL.
+- **BuildKit in the Actions runners,** whose pulls and pushes are the project's to set.
+- **The Actions runners' CA,** which serves GitHub Enterprise Server only; nothing stands in for it.

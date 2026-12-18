@@ -58,6 +58,7 @@ setup() {
 
 verify() { # TREE KEY, as paths under the checkout
   run "$repo/images/alma-build-tools/run" packaging/verify-repo "${1#"$repo"/}" "${2#"$repo"/}"
+  echo "$output"
 }
 
 @test "a tree signed with the key is accepted, and the check leaves nothing in the tree" {
