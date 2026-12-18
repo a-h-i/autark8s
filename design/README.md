@@ -44,6 +44,7 @@ Every page sorts what it says into three kinds, so you know what you may change:
 | [research/](research/README.md)                                              | The vendor facts behind the design, one file per tool, each fact with its source                                                      |
 | [sign-in-and-roles.md](sign-in-and-roles.md)                                 | How people sign in to the clusters, Grafana, Radar and OpenBao, and what each role may do                                             |
 | [labelling-convention.md](labelling-convention.md)                           | The labels the repo sets, and what selects on each                                                                                    |
+| [not-doing.md](not-doing.md)                                                 | What was proposed and left out, why, and what would reopen it                                                                         |
 
 ## Words
 

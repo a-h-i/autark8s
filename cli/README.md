@@ -38,7 +38,8 @@ cli/
 └── internal/                    what the commands do: a package per subject, described in its package comment
     ├── project/                 creates a project, its hosts and its clusters, and finds the one a path is in
     ├── component/               the components a cluster can add, one file each
-    ├── topology/                reads a project's topology
+    ├── topology/                reads a project's topology, and says where its folders are
+    ├── release/                 names a release's artifacts, reads GitHub and the registry, and verifies them
     ├── update/                  moves a project to a newer release
     └── …
 ```
@@ -66,4 +67,10 @@ The help is the command's reference: `--help` prints it, and `mise run cli-docs`
 
 - **It never replaces a file that exists.** A command that would write a new file where one exists stops and says so. The project's shared files it edits in place: `autark8s.yaml` gains or loses the entries the command is about, a cluster's `kustomization.yaml` files gain a component's entries and keep the rest, and `.sops.yaml` is rewritten from `autark8s.yaml`.
 - **What it writes is valid.** A starter file passes its schema as written, and names only hosts, volume groups and IDs the project has. A command asks for the facts it cannot write a valid file without.
+- **It decides from the files, not from what a run just changed.** A command that was interrupted finishes when it runs again.
+- **It writes all or nothing.** A command that fails leaves nothing behind, or what it needs to go on.
+- **Each format has one owner in `internal/`:** the project's folders and the host files in `topology`, the module sources and the releases in `release`.
+- **It asks through `interact`,** which owns `--apply`, the terminal check and the answer.
+- **It runs the project's pinned tools, or stops with an error,** never whatever is on `PATH` in their place. A project whose `mise.toml` mise refuses, such as an untrusted one, stops the command with mise's error.
+  - Cancelling a command sends SIGTERM to a tool whose output the command reads. Streaming runs (`tofu` plan, apply and init, `ansible-playbook`) end by themselves: a second interrupt would make `tofu` quit without saving its state.
 - **It finds the project by itself:** the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project <folder>` starts the search elsewhere.

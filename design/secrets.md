@@ -30,6 +30,10 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   - **`talos/`, `tofu/`, `ansible/` and `accounts/`** are encrypted to the admins only, and whole.
   - **Anywhere else, encrypting fails:** there is no catch-all rule. The first rule that matches a path wins.
 - **A new admin** is added as [the procedure](../docs/procedures/add-an-admin.md) says.
+- **A removed admin** goes from `autark8s.yaml` first, then from the secrets.
+  - `autark8s admin remove <name>` for an admin who is gone from `autark8s.yaml` already finishes the re-encryption, and fails with "has no admin" only when nothing is left to do. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
+  - What is left to do is read from each file's own recipients, never from a record of rotations owed, which the files make unnecessary. `sops rotate --rm-age` drops the key and renews the data key in one write.
+  - A secret whose path no rule matches fails `autark8s sops render` and its `--check`: nobody controls who can read it.
 
 ## 3. Where a secret lives
 
