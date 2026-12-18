@@ -1313,3 +1313,31 @@ func TestTheUpdateToV020NamesTheSecretCommandsInTheFilesAV010ProjectHolds(t *tes
 		}
 	}
 }
+
+func TestTheUpdateToV020NamesTheCheckCommandsInTheFilesAV010ProjectHolds(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	toV010 := strings.NewReplacer("(autark8s check)", "(autark8s-check)", `run = "autark8s check"`, `run = "autark8s-check"`,
+		"`autark8s host capacity`", "`autark8s-host-capacity`", "`autark8s doctor`", "`autark8s-doctor`", "autark8s check caches", "autark8s-check caches")
+	starters := map[string]string{}
+	for _, file := range []string{"mise.toml", "AGENTS.md", ".gitignore"} {
+		starters[file] = read(t, root, file)
+		if old := toV010.Replace(starters[file]); old == starters[file] {
+			t.Fatalf("the starter %s names no check command", file)
+		} else {
+			write(t, root, file, old)
+		}
+	}
+	git(t, root, "commit", "-q", "-am", "a v0.1.0 project")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": update.Registered()["v0.2.0"]}, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"AGENTS.md", ".gitignore"} {
+		if got := read(t, root, file); got != starters[file] {
+			t.Errorf("%s is not the starter's:\n%s", file, got)
+		}
+	}
+	mise := read(t, root, "mise.toml")
+	if !strings.Contains(mise, "description = \"Run the static checks (autark8s check)\"\nrun = \"autark8s check\"\n") || strings.Contains(mise, "autark8s-check\"\n") {
+		t.Errorf("mise.toml:\n%s", mise)
+	}
+}

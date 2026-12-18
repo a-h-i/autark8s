@@ -196,7 +196,7 @@ patches:
 
    ```
    kubectl kustomize kubernetes/<cluster>/apps > /dev/null
-   autark8s-check --only kustomize
+   autark8s check --only kustomize
    ```
 
    `mise run check` runs every check. Run it before you push.

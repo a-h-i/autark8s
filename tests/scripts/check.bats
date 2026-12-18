@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for autark8s-check and the checks in autark8s-tools/lib/check.d/ and scripts/check.d/.
+# Tests for `autark8s check` and the checks it embeds, and those in scripts/check.d/.
 # Each test builds a fixture tree and runs one check against it with --root.
 
 setup() {
@@ -66,9 +66,9 @@ project() {
   cluster_folder "${1:-ci}"
 }
 
-# autark8s_check <args>: autark8s-check with the repo's own checks added, as `mise run check` runs it.
+# autark8s_check <args>: autark8s check with the repo's own checks added, as `mise run check` runs it.
 autark8s_check() {
-  "$repo/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" "$@"
+  autark8s check --checks "$repo/scripts/check.d" "$@"
 }
 
 @test "gitleaks fails on a private key" {
@@ -579,7 +579,7 @@ topology_reset() {
   # outside the repo. Leave only mise, bash and the base system on PATH: a
   # Mac's /bin/bash is 3.2, which the scripts refuse.
   ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
-  AUTARK8S_PROJECT=$repo/fixture-projects/forgejo PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run autark8s_check --root "$fx" --only gitleaks
+  PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run "$BATS_SUITE_TMPDIR/cli/autark8s" check --project "$repo/fixture-projects/forgejo" --root "$fx" --only gitleaks
   [ "$status" -eq 1 ]
   [[ "$output" == *"private-key"* ]]
 }
@@ -590,59 +590,80 @@ topology_reset() {
   [[ "$output" == *"no-such-check"* ]]
 }
 
-# check_home: a copy of autark8s-check and lib.sh with two checks of its own,
-# alpha and beta, which always pass, so a test sees which ones ran.
-check_home() {
-  home=$BATS_TEST_TMPDIR/home
-  mkdir -p "$home/autark8s-tools/bin" "$home/autark8s-tools/lib/check.d"
-  cp "$repo/autark8s-tools/bin/autark8s-check" "$home/autark8s-tools/bin/"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$home/autark8s-tools/lib/"
+# two_checks: a folder of two checks of its own, alpha and beta, which always pass, so a test sees which ones ran.
+two_checks() {
+  checks=$BATS_TEST_TMPDIR/checks
+  mkdir -p "$checks"
   for n in alpha beta; do
-    printf 'check_%s() { return 0; }\n' "$n" >"$home/autark8s-tools/lib/check.d/$n.sh"
+    printf 'check_%s() { return 0; }\n' "$n" >"$checks/$n.sh"
   done
 }
 
 @test "--skip leaves out the named check and runs the others" {
-  check_home
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx" --skip alpha
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --only beta --skip alpha
   [ "$status" -eq 0 ]
   [ "$output" = "PASS beta" ]
 }
 
-@test "--skip applies after --only" {
-  check_home
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx" --only alpha --only beta --skip beta
-  [ "$status" -eq 0 ]
-  [ "$output" = "PASS alpha" ]
-}
-
 @test "--skip names any check, not only one --only chose" {
-  check_home
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx" --only alpha --skip beta
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --skip beta
   [ "$status" -eq 0 ]
   [ "$output" = "PASS alpha" ]
 }
 
 @test "--skip of every check fails rather than run nothing" {
-  check_home
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx" --skip alpha --skip beta
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --skip alpha
   [ "$status" -eq 1 ]
   [[ "$output" == *"--skip leaves no check to run"* ]]
 }
 
 @test "--skip with an unknown check fails, and names the checks" {
-  check_home
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx" --skip no-such-check
+  two_checks
+  run autark8s check --root "$fx" --checks "$checks" --skip no-such-check
   [ "$status" -eq 1 ]
-  [[ "$output" == *"unknown check: no-such-check (checks: alpha beta)"* ]]
+  [[ "$output" == *"unknown check: no-such-check (checks: "*" alpha beta "* ]]
 }
 
 @test "a failing check prints FAIL with its output, and the run exits 1" {
-  check_home
-  printf 'check_beta() { echo bad/file; return 1; }\n' >"$home/autark8s-tools/lib/check.d/beta.sh"
-  run "$home/autark8s-tools/bin/autark8s-check" --root "$fx"
+  two_checks
+  printf 'check_beta() { echo bad/file; return 1; }\n' >"$checks/beta.sh"
+  run autark8s check --root "$fx" --checks "$checks" --only alpha --only beta
   [ "$status" -eq 1 ]
-  [ "$output" = $'PASS alpha\nFAIL beta\n  bad/file' ]
+  [ "${lines[0]}" = "PASS alpha" ]
+  [ "${lines[1]}" = "FAIL beta" ]
+  [ "${lines[2]}" = "  bad/file" ]
+  [[ "${lines[3]}" == *"1 of 2 checks failed: beta" ]]
+}
+
+@test "--checks adds the checks of a folder" {
+  mkdir "$BATS_TEST_TMPDIR/extra"
+  printf 'check_extra() {\n  echo "extra found a fault"\n  return 1\n}\n' >"$BATS_TEST_TMPDIR/extra/extra.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/extra" --only extra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL extra"* ]]
+  [[ "$output" == *"extra found a fault"* ]]
+}
+
+@test "a check in two folders fails, naming both files" {
+  mkdir "$BATS_TEST_TMPDIR/one" "$BATS_TEST_TMPDIR/two"
+  printf 'check_extra() { :; }\n' >"$BATS_TEST_TMPDIR/one/extra.sh"
+  printf 'check_extra() { :; }\n' >"$BATS_TEST_TMPDIR/two/extra.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/one" --checks "$BATS_TEST_TMPDIR/two" --only extra
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/one/extra.sh"* ]]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/two/extra.sh"* ]]
+}
+
+@test "a --checks check with the name of an embedded one fails, naming both" {
+  mkdir "$BATS_TEST_TMPDIR/one"
+  printf 'check_conflict_markers() { :; }\n' >"$BATS_TEST_TMPDIR/one/conflict-markers.sh"
+  run autark8s check --root "$fx" --checks "$BATS_TEST_TMPDIR/one" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"home/check.d/conflict-markers.sh"* ]]
+  [[ "$output" == *"$BATS_TEST_TMPDIR/one/conflict-markers.sh"* ]]
 }
 
 # sed_file <expression> <file>: edit the file in place, as `sed -i` does, which
@@ -693,9 +714,9 @@ HOST
   printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
 }
 
-# network_check: the checks of the tree's own copy of the tools, so a break in its lib.sh or inventory is what runs.
+# network_check: network-agreement on the tree, which runs the tree's own copy of lib.sh and the inventory, so a break in them is what runs.
 network_check() {
-  "$fx/autark8s-tools/bin/autark8s-check" --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
+  autark8s check --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
 }
 
 # autark8s_vars <cluster>: the ConfigMap the CLI renders for the cluster, from its topology's id.
@@ -1324,13 +1345,6 @@ YAML
   yq '.name = "off"' "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/off.yaml"
   run autark8s_check --root "$fx" --only cluster-files
   [ "$status" -eq 0 ]
-}
-
-@test "cluster-files fails without the autark8s CLI" {
-  project
-  PATH=${PATH//"$BATS_SUITE_TMPDIR/cli:"/} run autark8s_check --root "$fx" --only cluster-files
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"the autark8s CLI is not on PATH"* ]]
 }
 
 # lb_pools_tree: a cluster x with two address blocks on a vSwitch, and y with none.
@@ -2234,15 +2248,7 @@ diagrams_tree() {
   [[ "$output" == *"web-docs/components.yaml: does not match web-docs/components.schema.json"* ]]
 }
 
-@test "autark8s-check --help prints its whole header" {
-  run "$repo/autark8s-tools/bin/autark8s-check" --help
-  [ "$status" -eq 0 ]
-  [[ "${lines[0]}" == "Usage: autark8s-check"* ]]
-  last=$(sed -n '5,/^[^#]/p' "$repo/autark8s-tools/bin/autark8s-check" | grep '^#' | tail -1 | sed 's/^# \{0,1\}//')
-  [ "${lines[${#lines[@]} - 1]}" = "$last" ]
-}
-
-@test "autark8s-check stopped by a signal stops its checks and leaves nothing in TMPDIR" {
+@test "autark8s check stopped by a signal stops its checks and leaves nothing in TMPDIR" {
   local checks=$BATS_TEST_TMPDIR/checks tmp=$BATS_TEST_TMPDIR/tmp started=$BATS_TEST_TMPDIR/started pid i rc=0
   mkdir -p "$checks" "$tmp"
   cat >"$checks/slow.sh" <<'CHECK'
@@ -2253,7 +2259,7 @@ check_slow() {
   : >"$STARTED.after-sleep"
 }
 CHECK
-  STARTED=$started TMPDIR=$tmp "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --checks "$checks" --only slow >/dev/null 2>&1 3>&- &
+  STARTED=$started TMPDIR=$tmp autark8s check --root "$fx" --checks "$checks" --only slow >/dev/null 2>&1 3>&- &
   pid=$!
   for i in $(seq 100); do
     [ -e "$started" ] && break

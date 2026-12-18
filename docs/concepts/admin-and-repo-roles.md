@@ -1,20 +1,20 @@
 # Admin and repo roles
 
-A person works on a project in one of two roles. A role is what their machine and keys let them do, and `autark8s-doctor <role>` checks that a machine is ready for it. Each role includes the ones before it.
+A person works on a project in one of two roles. A role is what their machine and keys let them do, and `autark8s doctor <role>` checks that a machine is ready for it. Each role includes the ones before it.
 
 ## `repo`
 
-- **Edits the project and runs `autark8s-check`:** changes `topology/`, the settings and the clusters' folders, writes the files that follow from the topology with `autark8s cluster sync <cluster> --files-only`, and pushes.
+- **Edits the project and runs `autark8s check`:** changes `topology/`, the settings and the clusters' folders, writes the files that follow from the topology with `autark8s cluster sync <cluster> --files-only`, and pushes.
 - **Needs** bash 5 or later, the project's mise tools installed as locked, and a git `origin` that Flux pulls from.
 - **Needs no age key,** and can't decrypt a secret, run OpenTofu or install a host without one. It can read a cluster by signing in through your identity provider ([sign-in and roles](../../design/sign-in-and-roles.md#3-signing-in-to-a-cluster)).
-- **Checked by** `autark8s-doctor` or `autark8s-doctor repo`: the group `repo`.
+- **Checked by** `autark8s doctor` or `autark8s doctor repo`: the group `repo`.
 
 ## `admin`
 
 - **Everything `repo` does, and** decrypts secrets, runs OpenTofu and the credential scripts, and reaches a cluster with its own key, with no provider.
 - **Is someone whose age key and SSH key are in `autark8s.yaml`,** added by `autark8s admin add --age` and `--ssh` ([adding an admin](../procedures/add-an-admin.md)). The age key decrypts every secret ([secrets](secrets.md)); the SSH key is the one that logs in to the hosts.
 - **Needs** the age key at `~/.config/sops/age/keys.txt`, `XDG_RUNTIME_DIR` on tmpfs on Linux (on macOS, `autark8s` makes a RAM disk), `xorriso` and `ssh-keygen`.
-- **Checked by** `autark8s-doctor admin`: the groups `repo` and `admin`.
+- **Checked by** `autark8s doctor admin`: the groups `repo` and `admin`.
 
 ## Not the same as a sign-in role
 

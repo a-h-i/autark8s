@@ -5,11 +5,11 @@
 
 The project is already your team's own, made as [the quickstart](../quickstart.md) says. The first admin made their age key there, and takes steps 2, 3 and 5 from here; the whole page is for everyone after.
 
-What you set up depends on your role. `autark8s-doctor <role>` checks a machine for one, and each role includes the ones before it:
+What you set up depends on your role. `autark8s doctor <role>` checks a machine for one, and each role includes the ones before it:
 
 | Role                | For                                                                                        | Steps                                                                                                                                                                                                   |
 | ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repo`, the default | Editing the project, and running `autark8s-check`                                          | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                                |
+| `repo`, the default | Editing the project, and running `autark8s check`                                          | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                                |
 | `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs no action: credentials stay in memory, and on macOS `autark8s` makes the RAM disk for them itself |
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
@@ -115,11 +115,11 @@ Nothing to do. macOS has no tmpfs, so the first `autark8s` command that decrypts
 ## 6. The check
 
 ```sh
-autark8s-doctor
-autark8s-doctor admin
+autark8s doctor
+autark8s doctor admin
 ```
 
-Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check; every line should say `OK`. It exits 1 if a check failed, and 2 for a role it doesn't know.
+Run the one for your role. It prints a header per group, then one `OK` or `FAIL` line per check, with how to fix each failure; every line should say `OK`. It exits 1 if a check failed. It changes nothing; `--fix` installs what it can without root: a newer mise, `mise.lock` and the project's tools.
 
 ## 7. Access to clusters and hosts
 
@@ -143,5 +143,5 @@ Run the one for your role. It prints a header per group, then one `OK` or `FAIL`
 
 ## Day to day
 
-- **The checks:** `mise run check` runs `autark8s-check` on the project and checks the admins' keys, in parallel. Run it before you push.
+- **The checks:** `mise run check` runs `autark8s check` on the project and checks the admins' keys, in parallel. Run it before you push.
 - **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

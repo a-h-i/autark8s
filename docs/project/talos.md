@@ -19,7 +19,7 @@ With `issuer_url` empty, as shipped, the API servers trust no OIDC tokens. Fill 
 | `prefix`          | Put before every user name and group, so RBAC names them as `oidc:<name>`. Default `oidc:`.             |
 | `required_claims` | Claims a token must carry, each with an exact value: text, or `true` or `false`. Default none.          |
 
-The `oidc-schema` check in `autark8s-check` holds the file to `autark8s-tools/share/schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
+The `oidc-schema` check in `autark8s check` holds the file to `cli/internal/check/home/share/schemas/oidc.schema.json`: no unknown key, so a typo fails; claim names of letters, digits and underscores; no single quote or backslash in a value.
 
 [design/sign-in-and-roles.md](../../design/sign-in-and-roles.md) says how sign-in is designed, and has examples of the file for two kinds of provider.
 
