@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
@@ -97,16 +96,12 @@ func refused(err error, host string) error {
 
 // hostAddress is the address in the host's file.
 func hostAddress(root, host string) (string, error) {
-	raw, err := os.ReadFile(topology.HostFile(root, host))
+	h, err := topology.ReadHost(root, host)
 	if err != nil {
 		return "", err
 	}
-	var file struct{ Address string }
-	if err := yaml.Unmarshal(raw, &file); err != nil {
+	if err := project.CheckHostAddress(h.Address); err != nil {
 		return "", fmt.Errorf("topology/hosts/%s.yaml: %w", host, err)
 	}
-	if file.Address == "" {
-		return "", fmt.Errorf("topology/hosts/%s.yaml has no address", host)
-	}
-	return file.Address, nil
+	return h.Address, nil
 }

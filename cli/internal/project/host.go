@@ -92,6 +92,9 @@ func (hw Hardware) validate() error {
 	return nil
 }
 
+// CheckHostAddress refuses an address that is not an IPv4 address.
+func CheckHostAddress(address string) error { return checkIPv4(address) }
+
 func checkIPv4(address string) error {
 	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
 		return fmt.Errorf("address %q is not an IPv4 address", address)

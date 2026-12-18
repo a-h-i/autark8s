@@ -193,9 +193,17 @@ func ClusterIDs(root string) (map[int]string, error) {
 
 // Host is what the commands read from a host's topology file.
 type Host struct {
+	Address      string
+	CPUs         CPUs
 	VolumeGroups []string          // sorted
 	Storage      *Storage          // nil when the file has no storage block
 	DriveTypes   map[string]string // nvme, ssd or hdd, by drive id
+}
+
+// CPUs are the CPU numbers of a host's exclusive and shared pools.
+type CPUs struct {
+	Exclusive []int `yaml:"exclusive"`
+	Shared    []int `yaml:"shared"`
 }
 
 // Storage is a host's storage block.
@@ -221,6 +229,8 @@ type Volume struct {
 func ReadHost(root, host string) (Host, error) {
 	path := HostFile(root, host)
 	var file struct {
+		Address  string   `yaml:"address"`
+		CPUs     CPUs     `yaml:"cpus"`
 		Storage  *Storage `yaml:"storage"`
 		Hardware struct {
 			Drives []struct {
@@ -234,7 +244,7 @@ func ReadHost(root, host string) (Host, error) {
 	} else if err != nil {
 		return Host{}, err
 	}
-	h := Host{Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
+	h := Host{Address: file.Address, CPUs: file.CPUs, Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
 	if h.Storage != nil {
 		h.VolumeGroups = slices.Sorted(maps.Keys(h.Storage.VolumeGroups))
 	}

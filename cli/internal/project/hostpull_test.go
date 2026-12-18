@@ -14,6 +14,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // A host file as a person keeps it: comments, a storage block after the hardware, and one drive less than the server has.
@@ -143,7 +145,7 @@ func TestPullHardwareRefusesAHostWithoutAFile(t *testing.T) {
 	path := writeHostFile(t, keptHostFile)
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	_, _, err := PullHardware(context.Background(), root, "host-2", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "no host file named host-2") {
+	if err == nil || !strings.Contains(err.Error(), "the project has no host host-2") {
 		t.Errorf("err = %v, want no host file", err)
 	}
 }
@@ -220,7 +222,7 @@ func TestCheckCPUsComparesTheServersCPUsWithThePools(t *testing.T) {
 		"more on the server":  {CPUsUpTo(11), []string{"the server's 8-10 are in no pool"}},
 		"both":                {[]int{0, 1, 2, 3, 4, 5, 6, 9}, []string{"the pools name 7, which", "the server's 9 are in no pool"}},
 	} {
-		err := checkCPUs(path, c.cpus)
+		err := checkCPUs(path, topology.CPUs{Exclusive: []int{6, 7}, Shared: []int{0, 1, 2, 3, 4, 5}}, c.cpus)
 		if c.want == nil {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)

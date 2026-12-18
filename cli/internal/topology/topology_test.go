@@ -81,6 +81,15 @@ func TestReadHostGivesSortedVolumeGroups(t *testing.T) {
 	}
 }
 
+func TestReadHostGivesTheAddressAndTheCPUPools(t *testing.T) {
+	root := t.TempDir()
+	write(t, HostFile(root, "h"), "address: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n")
+	h, err := ReadHost(root, "h")
+	if err != nil || h.Address != "192.0.2.1" || !slices.Equal(h.CPUs.Exclusive, []int{6, 7}) || !slices.Equal(h.CPUs.Shared, []int{0, 1}) {
+		t.Errorf("%+v, %v", h, err)
+	}
+}
+
 func TestVSwitchesGiveVLANAndClusters(t *testing.T) {
 	root := t.TempDir()
 	write(t, VSwitchFile(root, "ingress"), "name: ingress\nvlan: 4000\nclusters:\n  a: {}\n  b: {}\n")
