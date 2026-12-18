@@ -26,6 +26,17 @@
 - **Why:** the words and the commands they run change with the code, are reviewed with it, and are tagged with the release.
 - **Rejected:** the scenarios in autark8s.org: a scenario and its output could drift apart across releases, and a feature's pull request wouldn't show what the page says about it.
 
+### The site builds its own UI from the scenarios
+
+- **Decided (Ahmed, 2026-12-18):** option B of the mockups: features as tabs, a rail of steps, and the selected step's sentence and output. The Given, When and Then keywords are not shown.
+- **Why:** the scenario format suits the story, but its keywords read as a test report to anyone who doesn't know BDD.
+- **Rejected:** option A, the scenario's text shown as written.
+
+### No figures or production details from one adopter
+
+- **Decided (Ahmed, 2026-12-18):** the cost section explains the cost model, not numbers, and no adopter's setup is used as the page's evidence. An adopter is named only once they agree to be featured.
+- **Why:** the landing page shouldn't be tied to one case.
+
 ## Release
 
 ### Nothing before its release

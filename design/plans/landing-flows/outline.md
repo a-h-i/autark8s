@@ -19,13 +19,16 @@ On the landing page, pick "Add an app". The page shows the command, the few file
 - **autark8s runs each scenario's commands with the real CLI** on a copy of the reference project, and commits the output each step shows, with a check in CI that fails when it is stale.
 - **The site renders the flows** from the release's tag, or from an autark8s checkout's `main` for a local demo.
 - **The topology widget becomes the "lose a host" flow.** The repository tree and the cluster file become a flow's diff step.
-- **Short sections the hero promises:** cost, what you get, proof, getting started.
+- **The flows' UI is built from the scenarios,** not a display of their text: features as tabs, a rail of steps (your project, one command, your repo, push, the cluster), and the selected step's sentence and output.
+- **Short sections the hero promises:** what you get, what it costs as a model (servers you pay for, no per-cluster or control-plane fee), getting started. No figures from any one adopter.
+- **Adopters only with their consent:** a section that lists adopters appears once one agrees to be named, and is empty and hidden until then.
 
 ## Not doing
 
 - No flow for a feature before the release that ships it.
 - No full topology view on the landing page; it moves to the docs if it is kept.
 - No analytics.
+- No cost figures or production details from a specific adopter's setup.
 - A failure: a page longer or denser than today's, or a flow that shows output the release's CLI doesn't print.
 
 ## Costly choices
@@ -37,5 +40,5 @@ On the landing page, pick "Add an app". The page shows the command, the few file
 ## Assuming
 
 - The reader is a team leaving managed Kubernetes; the action is the quickstart.
-- The proof section names real production use only with Ahmed's agreement.
+- Apadua may be asked to be featured; until an adopter agrees, no adopter is named.
 - The local demo runs with `AUTARK8S_REPO=<autark8s checkout> AUTARK8S_REFS=main`.
