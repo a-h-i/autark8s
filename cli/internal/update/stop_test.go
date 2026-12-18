@@ -308,7 +308,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 		yes  bool
 		args string
 	}{
-		{"continue", true, "update --continue --apply"},
+		{"continue", true, "update --continue --yes"},
 		{"continue", false, "update --continue"},
 		{"abort", true, "update --abort"},
 	} {

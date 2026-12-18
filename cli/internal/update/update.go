@@ -120,6 +120,9 @@ func Run(o Options) error {
 	st := &state{Start: start, Detached: detached, Branch: branch, StartedBy: o.startedBy(), Target: target.tag, From: current.tag, Todo: steps,
 		Digests: digests.Platform, ModuleDigests: digests.Modules, Mirrors: mirrorRefs(mirrors)}
 	fmt.Fprintf(o.Out, "updating %s to %s on branch %s\n", current.tag, target.tag, branch)
+	if err := st.save(o.Root); err != nil {
+		return err
+	}
 	return o.proceed(st)
 }
 
@@ -148,11 +151,11 @@ func preflight(pins *pinSet, changes []string) (version, error) {
 }
 
 // targetArgs is the command line that has the target's CLI do what this run was asked: the command's flags, and
-// --apply for every command that installs, which is all but --abort.
+// --yes, which every release accepts, for every command that installs, which is all but --abort.
 func (o Options) targetArgs(flags ...string) []string {
 	args := append([]string{"update"}, flags...)
 	if o.Apply && flags[0] != "--abort" {
-		args = append(args, "--apply")
+		args = append(args, "--yes")
 	}
 	return args
 }
@@ -170,23 +173,20 @@ func (o Options) proceed(st *state) error {
 		}
 		changed, stopped, err := o.apply(st, v)
 		changed = unionOf(st.Pending.Changed, changed)
-		if err != nil {
-			st.Pending.Changed = changed
-			if serr := st.saveIfStored(o.Root); serr != nil {
-				return errors.Join(fmt.Errorf("%s: %w", v, err), serr)
-			}
-			return fmt.Errorf("%s: %w", v, err)
-		}
-		if len(stopped) > 0 {
+		if err == nil && len(stopped) > 0 {
 			st.Todo = st.Todo[1:]
 			return o.stop(st, v, changed, stopped)
 		}
-		if err := commit(o.Root, commitMessage(v), changed); err != nil {
-			return fmt.Errorf("%s: %w", v, err)
+		if err == nil {
+			err = commit(o.Root, commitMessage(v), changed)
+		}
+		if err != nil {
+			st.Pending.Changed = changed
+			return o.failed(st, v, err)
 		}
 		st.Todo = st.Todo[1:]
 		end := o.committed(st, v)
-		if err := st.saveIfStored(o.Root); err != nil {
+		if err := st.save(o.Root); err != nil {
 			return err
 		}
 		if end {
@@ -194,6 +194,17 @@ func (o Options) proceed(st *state) error {
 		}
 	}
 	return o.finish(st)
+}
+
+// failed saves the state of an update that failed at version v, prints the commands that follow and returns why.
+func (o Options) failed(st *state, v string, cause error) error {
+	err := fmt.Errorf("%s: %w", v, cause)
+	if serr := st.save(o.Root); serr != nil {
+		return errors.Join(err, serr)
+	}
+	fmt.Fprintf(o.Out, "failed at %s on branch %s; go on or give up:\n", v, st.Branch)
+	o.printCommands(st)
+	return err
 }
 
 // committed records a version as taken and says whether it ends the update.

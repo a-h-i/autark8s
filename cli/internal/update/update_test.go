@@ -250,7 +250,10 @@ func runAs(t *testing.T, root string, o update.Options, entry func(update.Option
 	t.Helper()
 	var out bytes.Buffer
 	c, d := &calls{}, &fakeDigests{}
-	o.Root, o.Out, o.Run = root, &out, c.run
+	o.Root, o.Out = root, &out
+	if o.Run == nil {
+		o.Run = c.run
+	}
 	if o.Digests == nil {
 		o.Digests = d
 	}
@@ -752,7 +755,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 	if err != h.exit {
 		t.Errorf("error %v, want the target's exit %v", err, h.exit)
 	}
-	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --apply" {
+	if h.cmd != cliOf("v0.1.0") || strings.Join(h.args, " ") != "update --to v0.1.0 --yes" {
 		t.Errorf("ran %s %v", h.cmd, h.args)
 	}
 	if h.dir != root {

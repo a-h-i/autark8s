@@ -213,20 +213,6 @@ func readTarget(root string) (string, error) {
 	return strings.TrimSpace(string(raw)), err
 }
 
-// saveIfStored rewrites the state of an update that has one, after a version is committed.
-func (st *state) saveIfStored(root string) error {
-	path, err := stateFile(root)
-	if err != nil {
-		return err
-	}
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return st.save(root)
-}
-
 // removeState deletes the state; an update with none in progress is not an error.
 func removeState(root string) error {
 	path, err := stateFile(root)

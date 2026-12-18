@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when a step or the commit of an update's first release failed, both commands answered `no update is stopped`, and the branch and the changed files were left to you. After an earlier stop, a failed commit could make `--abort` refuse, taking the changes of the update for yours.
+custom:
+  Title: |-
+    `autark8s update --continue` and `--abort` now work after any step of an update fails, a refused commit included.

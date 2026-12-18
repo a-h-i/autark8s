@@ -29,7 +29,7 @@ type Env struct {
 	Out io.Writer
 }
 
-// Step is one change a snapshot makes to the project's files. It returns the files it changed, relative to Root.
+// Step is one change a snapshot makes to the project's files. It returns the files it changed or began to write, relative to Root, with an error too.
 type Step interface {
 	Apply(env Env) ([]string, error)
 }
@@ -181,7 +181,7 @@ func Pseudo() Snapshot { return Snapshot{} }
 // pinStep moves every pin of the project to the version.
 type pinStep struct{}
 
-// Apply edits each pin through the keys of its file, then locks the tools when mise.toml changed.
+// Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
 func (pinStep) Apply(env Env) ([]string, error) {
 	pins, err := readPins(env.Root)
 	if err != nil {
@@ -189,17 +189,10 @@ func (pinStep) Apply(env Env) ([]string, error) {
 	}
 	changed, err := pins.apply(env.Version, env.Digests)
 	if err != nil {
-		return nil, err
+		return changed, err
 	}
-	for _, f := range changed {
-		if f == miseFile {
-			if err := env.Run(env.Root, "mise", "lock"); err != nil {
-				return changed, err
-			}
-			return append(changed, lockFile), nil
-		}
-	}
-	return changed, nil
+	err = env.Run(env.Root, "mise", "lock")
+	return append(changed, lockFile), err
 }
 
 // lockFile is the file mise lock writes.
