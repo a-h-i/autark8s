@@ -14,9 +14,10 @@
 #   manifests name. Each provider's driver runs as a sidecar of each bridge.
 # - The TSIG keys are made for the run. The cluster, the containers, their network and the keys go when it ends.
 # - --keep leaves them, and prints how to reach and remove them.
-# - Prints what the driver's calls took. Takes about ten minutes.
+# - Breaks one provider's driver sidecar, and checks the other provider still serves and the probe restarts it.
+# - Prints what the driver's calls took. Takes about twelve minutes.
 #
-# Needs docker, and the tools of mise.toml.
+# Needs docker, curl, and the tools of mise.toml.
 set -euo pipefail
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
@@ -338,6 +339,32 @@ costs deployment/external-dns -c webhook
 echo "the RFC 2136 server:"
 costs deployment/adi-bridge
 kubectl -n external-dns get pods
+
+step "A broken driver stops only its provider, and its probe restarts it"
+# driver-second serves a socket the bridge doesn't dial, so it never answers for second.
+kubectl -n external-dns patch deployment adi-bridge --type=strategic -p '{"spec": {"template": {"spec": {"initContainers": [
+  {"name": "driver-second", "args": ["serve", "--socket", "/run/adi/elsewhere.sock"]}]}}}}' >/dev/null
+eventually 180 "the bridge serves with second's driver down" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
+kubectl -n external-dns port-forward deployment/adi-bridge 18080:8080 >/dev/null 2>&1 &
+forward=$!
+health() { [[ $(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18080/healthz/$1") == "$2" ]]; }
+eventually 60 "/healthz/second fails" health second 503
+eventually 10 "/healthz/main succeeds" health main 200
+curl -s http://127.0.0.1:18080/healthz
+driver_restarts() {
+  kubectl -n external-dns get pods -l app.kubernetes.io/name=adi-bridge -o json \
+    | jq -e '[.items[].status.initContainerStatuses[] | select(.name == "driver-second") | .restartCount] | add > 0'
+}
+eventually 180 "the probe restarts the broken driver" driver_restarts
+certificate during-break ClusterIssuer letsencrypt-dns01 during-break.adi-main.test
+eventually 300 "cert-manager gets a certificate through main meanwhile" issued during-break
+kill "$forward"
+applied controllers >/dev/null
+eventually 180 "the bridge's pod is whole again" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
+kubectl -n external-dns port-forward deployment/adi-bridge 18080:8080 >/dev/null 2>&1 &
+forward=$!
+eventually 60 "/healthz/second succeeds again" health second 200
+kill "$forward"
 
 step "A change of bridge.yaml takes effect with no restart by hand"
 pod() { kubectl -n external-dns get pods -l "app.kubernetes.io/name=$1" -o jsonpath='{.items[*].metadata.uid}'; }
