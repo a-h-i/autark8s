@@ -1056,6 +1056,17 @@ required_claims: { email_verified: true, tid: abc }'
   [[ "$output" == *"issuer_ur"* ]]
 }
 
+# Lesson: `check_files | grep -q` under pipefail took SIGPIPE and skipped the check; git sorts the list so files follow oidc.yaml.
+@test "oidc-schema fails for a misspelled key in a tree with many files" {
+  oidc 'issuer_ur: https://issuer.example.com'
+  mkdir -p "$fx/zz"
+  for i in $(seq 1 4000); do : >"$fx/zz/file-$i"; done
+  git -C "$fx" init -q
+  run autark8s_check --root "$fx" --only oidc-schema
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"issuer_ur"* ]]
+}
+
 @test "oidc-schema fails for an issuer that isn't https, and for one without a client ID" {
   oidc 'issuer_url: http://issuer.example.com
 client_id: clusters'
