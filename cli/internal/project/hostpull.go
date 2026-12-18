@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,41 +31,25 @@ var ErrCPUPools = errors.New("the CPU pools don't match the server")
 // pools. It returns the file's path and the lines that changed, as replaceHardware does; with an error
 // that wraps ErrCPUPools, the block has still been written.
 func PullHardware(ctx context.Context, root, name string, stderr io.Writer) (path string, changes []string, err error) {
-	path, address, err := hostFile(root, name)
+	if err := checkName(name); err != nil {
+		return "", nil, err
+	}
+	path = topology.HostFile(root, name)
+	host, err := topology.ReadHost(root, name)
 	if err != nil {
 		return "", nil, err
 	}
-	hw, cpus, err := ReadHardware(ctx, address, stderr)
+	if err := topology.CheckIPv4(host.Address); err != nil {
+		return "", nil, fmt.Errorf("%s: %w", path, err)
+	}
+	hw, cpus, err := ReadHardware(ctx, host.Address, stderr)
 	if err != nil {
 		return "", nil, err
 	}
 	if changes, err = replaceHardware(path, hw); err != nil {
 		return "", nil, err
 	}
-	return path, changes, checkCPUs(path, cpus)
-}
-
-// hostFile is the path of the host file of host name in the project at root, and the address it gives.
-func hostFile(root, name string) (path, address string, err error) {
-	if err := checkName(name); err != nil {
-		return "", "", err
-	}
-	path = topology.HostFile(root, name)
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", "", fmt.Errorf("no host file named %s: %s", name, path)
-	}
-	if err != nil {
-		return "", "", err
-	}
-	var host struct{ Address string }
-	if err := yaml.Unmarshal(raw, &host); err != nil {
-		return "", "", fmt.Errorf("%s: %w", path, err)
-	}
-	if err := checkIPv4(host.Address); err != nil {
-		return "", "", fmt.Errorf("%s: %w", path, err)
-	}
-	return path, host.Address, nil
+	return path, changes, checkCPUs(path, host.CPUs, cpus)
 }
 
 // replaceHardware replaces the hardware block of the host file at path with hw and keeps every other line.
@@ -100,15 +85,11 @@ func replaceHardware(path string, hw Hardware) ([]string, error) {
 	if err := sameOutsideHardware(raw, out); err != nil {
 		return nil, fmt.Errorf("%s: %w; nothing was written", path, err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	return changes, os.WriteFile(path, out, info.Mode().Perm())
+	return changes, os.WriteFile(path, out, 0o644)
 }
 
 // hardwareSpan is the byte range of the top-level hardware key in raw, from its line's start to the end
-// of the line of its last value, line end included.
+// of the line of its last value, line end included, and of the indented comment lines right after it.
 func hardwareSpan(raw []byte) (start, end int, err error) {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
@@ -125,7 +106,26 @@ func hardwareSpan(raw []byte) (start, end int, err error) {
 	if end < len(raw) {
 		end++
 	}
+	end = past(raw, end, func(line []byte) bool {
+		trimmed := bytes.TrimLeft(line, " \t")
+		return len(trimmed) < len(line) && bytes.HasPrefix(trimmed, []byte("#"))
+	})
 	return offsetOfLine(raw, yamledit.Key(top, "hardware").Line), end, nil
+}
+
+// past returns the offset after the lines of raw from end on, as long as match accepts them.
+func past(raw []byte, end int, match func(line []byte) bool) int {
+	for end < len(raw) {
+		next := len(raw)
+		if i := bytes.IndexByte(raw[end:], '\n'); i >= 0 {
+			next = end + i + 1
+		}
+		if !match(raw[end:next]) {
+			break
+		}
+		end = next
+	}
+	return end
 }
 
 // sameOutsideHardware fails when a top-level key other than hardware decodes differently in before and after.
@@ -232,21 +232,11 @@ func nonEmpty(lines []string) []string {
 	return kept
 }
 
-// checkCPUs compares cpus, a server's CPU numbers, with the cpus.exclusive and cpus.shared pools of the
-// host file at path, and fails naming the CPUs a pool holds that the server lacks and those no pool holds.
-func checkCPUs(path string, cpus []int) error {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var file struct {
-		CPUs struct{ Exclusive, Shared []int }
-	}
-	if err := yaml.Unmarshal(raw, &file); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
+// checkCPUs compares cpus, a server's CPU numbers, with the pools of the host file at path, and fails naming
+// the CPUs a pool holds that the server lacks and those no pool holds.
+func checkCPUs(path string, pools topology.CPUs, cpus []int) error {
 	pooled := map[int]bool{}
-	for _, cpu := range append(file.CPUs.Exclusive, file.CPUs.Shared...) {
+	for _, cpu := range append(slices.Clone(pools.Exclusive), pools.Shared...) {
 		pooled[cpu] = true
 	}
 	onServer := map[int]bool{}

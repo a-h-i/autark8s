@@ -35,7 +35,7 @@ type Certificate struct {
 
 // Mint signs a client certificate with the cluster's OS CA. The CA's key is on disk only in a private folder, for the run.
 func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (Certificate, error) {
-	bundle := "talos/" + cluster + "/secrets.sops.yaml"
+	bundle := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); errors.Is(err, os.ErrNotExist) {
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
 	}

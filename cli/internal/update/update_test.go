@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -33,9 +33,9 @@ const (
 	pinned   = "v0.0.2"
 )
 
-type fakeReleases []update.Release
+type fakeReleases []release.Release
 
-func (f fakeReleases) List() ([]update.Release, error) { return f, nil }
+func (f fakeReleases) List() ([]release.Release, error) { return f, nil }
 
 // Branch puts every release on main.
 func (f fakeReleases) Branch(string) (string, string, error) { return "main", tagCommit, nil }
@@ -60,10 +60,12 @@ func (b branched) Branch(tag string) (string, string, error) {
 func releases(tags ...string) fakeReleases {
 	var out fakeReleases
 	for _, tag := range tags {
-		out = append(out, update.Release{Tag: tag, Prerelease: strings.Contains(tag, "-")})
+		out = append(out, release.Release{Tag: tag, Prerelease: strings.Contains(tag, "-")})
 	}
 	return out
 }
+
+const tagCommit = "8e15c9257a233ac455883114ff6787857a4b5873"
 
 // fakeDigests answers a digest made from the artifact and tag, and records what it was asked.
 type fakeDigests struct{ asked []string }
@@ -140,7 +142,7 @@ func (c *calls) run(_ string, name string, args ...string) error {
 func autark8s(t *testing.T, args ...string) {
 	t.Helper()
 	var out bytes.Buffer
-	c := cmd.NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	c := cmd.NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	c.SetOut(&out)
 	c.SetErr(&out)
 	c.SetArgs(args)
@@ -627,7 +629,7 @@ func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
 		t.Fatalf("the fixture is not insecure:\n%s", before)
 	}
 
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: update.Registry{}, Apply: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Digests: release.Registry{}, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, f), bump(before, "v0.0.3"); got != want {

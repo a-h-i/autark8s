@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  It failed with "the mapping ends in a value that is not one line" when the hardware block had `drives: []`, and a comment indented after the block's last value stayed below the new block.
+custom:
+  Title: |-
+    `autark8s host pull` now replaces a hardware block with `drives: []`, and the comments that end it.

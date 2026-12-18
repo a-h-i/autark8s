@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,7 @@ func ClusterFile(root, cluster string) string {
 
 // HostFile is the path of the host's topology file in the project at root.
 func HostFile(root, host string) string {
-	return filepath.Join(root, "topology", "hosts", host+".yaml")
+	return filepath.Join(HostsDir(root), host+".yaml")
 }
 
 // VSwitchFile is the path of the vSwitch's topology file in the project at root.
@@ -34,9 +35,33 @@ func VSwitchFile(root, vswitch string) string {
 	return filepath.Join(root, "topology", "vswitches", vswitch+".yaml")
 }
 
+// HostsDir is the folder of the host topology files in the project at root; an empty root gives the path relative to the project.
+func HostsDir(root string) string { return filepath.Join(root, "topology", "hosts") }
+
+// TofuDir is the cluster's OpenTofu root in the project at root; an empty root gives the path relative to the project.
+func TofuDir(root, cluster string) string { return filepath.Join(root, "tofu", "clusters", cluster) }
+
+// KubernetesDir is the cluster's folder under kubernetes/ in the project at root; an empty root gives the path relative to the project.
+func KubernetesDir(root, cluster string) string { return filepath.Join(root, "kubernetes", cluster) }
+
+// TalosDir is the cluster's folder under talos/ in the project at root; an empty root gives the path relative to the project.
+func TalosDir(root, cluster string) string { return filepath.Join(root, "talos", cluster) }
+
+// TofuCluster returns the cluster whose OpenTofu root is the folder at rel, relative to the project's root.
+func TofuCluster(rel string) (string, bool) { return clusterIn(rel, TofuDir("", "")) }
+
+// KubernetesCluster returns the cluster whose folder under kubernetes/ is the folder at rel, relative to the project's root.
+func KubernetesCluster(rel string) (string, bool) { return clusterIn(rel, KubernetesDir("", "")) }
+
+// clusterIn returns the name of the folder rel when it is directly in the folder parent.
+func clusterIn(rel, parent string) (string, bool) {
+	cluster, ok := strings.CutPrefix(filepath.ToSlash(rel), filepath.ToSlash(parent)+"/")
+	return cluster, ok && cluster != "" && !strings.Contains(cluster, "/")
+}
+
 // EntryFile is the path of the cluster's Flux entry file under kubernetes/ in the project at root.
 func EntryFile(root, cluster string) string {
-	return filepath.Join(root, "kubernetes", cluster, cluster+".autark8s.yaml")
+	return filepath.Join(KubernetesDir(root, cluster), cluster+".autark8s.yaml")
 }
 
 // Entry is a cluster's Flux entry file.
@@ -193,9 +218,17 @@ func ClusterIDs(root string) (map[int]string, error) {
 
 // Host is what the commands read from a host's topology file.
 type Host struct {
+	Address      string
+	CPUs         CPUs
 	VolumeGroups []string          // sorted
 	Storage      *Storage          // nil when the file has no storage block
 	DriveTypes   map[string]string // nvme, ssd or hdd, by drive id
+}
+
+// CPUs are the CPU numbers of a host's exclusive and shared pools.
+type CPUs struct {
+	Exclusive []int `yaml:"exclusive"`
+	Shared    []int `yaml:"shared"`
 }
 
 // Storage is a host's storage block.
@@ -217,10 +250,32 @@ type Volume struct {
 	Encrypted bool   `yaml:"encrypted"`
 }
 
+// CheckIPv4 refuses an address that is not an IPv4 address.
+func CheckIPv4(address string) error {
+	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
+		return fmt.Errorf("address %q is not an IPv4 address", address)
+	}
+	return nil
+}
+
+// ReadHostAddress reads the address of the host in the project at root, and refuses one that is not an IPv4 address.
+func ReadHostAddress(root, host string) (string, error) {
+	h, err := ReadHost(root, host)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckIPv4(h.Address); err != nil {
+		return "", fmt.Errorf("%s: %w", HostFile(root, host), err)
+	}
+	return h.Address, nil
+}
+
 // ReadHost reads the topology file of the host in the project at root.
 func ReadHost(root, host string) (Host, error) {
 	path := HostFile(root, host)
 	var file struct {
+		Address  string   `yaml:"address"`
+		CPUs     CPUs     `yaml:"cpus"`
 		Storage  *Storage `yaml:"storage"`
 		Hardware struct {
 			Drives []struct {
@@ -234,7 +289,7 @@ func ReadHost(root, host string) (Host, error) {
 	} else if err != nil {
 		return Host{}, err
 	}
-	h := Host{Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
+	h := Host{Address: file.Address, CPUs: file.CPUs, Storage: file.Storage, DriveTypes: make(map[string]string, len(file.Hardware.Drives))}
 	if h.Storage != nil {
 		h.VolumeGroups = slices.Sorted(maps.Keys(h.Storage.VolumeGroups))
 	}

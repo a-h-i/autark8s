@@ -42,7 +42,7 @@ func AddComponent(root, cluster, name string) (Added, error) {
 	if !ok {
 		return Added{}, fmt.Errorf("no component %q; there are:\n  %s", name, strings.Join(Components(), "\n  "))
 	}
-	dir := filepath.Join(root, "kubernetes", cluster)
+	dir := topology.KubernetesDir(root, cluster)
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return Added{}, fmt.Errorf("the project has no kubernetes folder for cluster %s (%s)", cluster, dir)
 	} else if err != nil {
@@ -117,7 +117,7 @@ func checkFits(root, cluster string, c component.Component) error {
 			return err
 		}
 	}
-	dir := filepath.Join(root, "kubernetes", cluster)
+	dir := topology.KubernetesDir(root, cluster)
 	if err := checkHas(dir, c.Name, c.ConflictsWith, false, func(other string) error {
 		return fmt.Errorf("%s has %s, and a cluster has one of the two: remove its entries first", cluster, other)
 	}); err != nil {

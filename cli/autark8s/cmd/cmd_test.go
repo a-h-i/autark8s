@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -48,16 +49,16 @@ func run(t *testing.T, args ...string) (string, error) {
 }
 
 // runVerified executes the autark8s command with args and verify, and returns what it printed.
-func runVerified(t *testing.T, verify update.Verifier, args ...string) (string, error) {
+func runVerified(t *testing.T, verify release.Verifier, args ...string) (string, error) {
 	t.Helper()
 	return runBuild(t, "test", verify, args...)
 }
 
 // runBuild executes the autark8s command stamped as version, with verify, and returns what it printed.
-func runBuild(t *testing.T, version string, verify update.Verifier, args ...string) (string, error) {
+func runBuild(t *testing.T, version string, verify release.Verifier, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	cmd := NewWith(version, func(string) update.Verifier { return verify })
+	cmd := NewWith(version, func(string) release.Verifier { return verify })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs(args)
@@ -434,7 +435,7 @@ func TestClusterAddOutsideATerminalNamesEveryMissingValueAndTheStateOnlyWithoutA
 
 func TestClusterAddAsksForTheSameValuesInATerminal(t *testing.T) {
 	root := clusterProject(t)
-	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -938,7 +939,7 @@ func TestAdminAddAsksForWhatIsMissingInATerminal(t *testing.T) {
 	}
 	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 	var out bytes.Buffer
-	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(interact.AsTerminal(strings.NewReader("ada\n\n" + age + "\n")))
@@ -1004,7 +1005,7 @@ func TestEveryCommandTheV020SnapshotWritesIntoAProjectExists(t *testing.T) {
 	}
 	for _, c := range commands {
 		args := strings.Fields(c)
-		cmd, rest, err := NewWith("test", func(string) update.Verifier { return fakeVerifier{} }).Find(args)
+		cmd, rest, err := NewWith("test", func(string) release.Verifier { return fakeVerifier{} }).Find(args)
 		if err != nil || !cmd.Runnable() || len(rest) > 1 || (len(rest) == 1 && cmd.Flags().Lookup(strings.TrimPrefix(rest[0], "--")) == nil) {
 			t.Errorf("%q is not a command: %v", c, err)
 		}
@@ -1018,7 +1019,7 @@ func TestAdminAddAsksAgainForAKeyItRefusesAndOutsideATerminalTheFlagFailsTheSame
 	}
 	age := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 	var out bytes.Buffer
-	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(interact.AsTerminal(strings.NewReader("ada\n\nnot-a-key\n" + age + "\n")))
@@ -1067,7 +1068,7 @@ func TestAPathWithATildeNamesTheHomeFolderWhetherPromptedOrGivenOnAFlag(t *testi
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	cmd := NewWith("test", func(string) update.Verifier { return fakeVerifier{} })
+	cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetIn(interact.AsTerminal(strings.NewReader("bob\n~/.ssh/id.pub\n\n")))

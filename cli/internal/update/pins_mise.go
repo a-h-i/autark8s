@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 const miseFile = "mise.toml"
@@ -93,19 +95,19 @@ func (s *pinSet) scanMise() error {
 	for _, v := range strs {
 		switch {
 		case slices.Equal(v.path, []string{"include"}) && strings.Contains(v.value, platformInclude):
-			ref := queryValue(v.value, "ref")
+			ref := release.QueryValue(v.value, "ref")
 			if ref == "" {
 				return fmt.Errorf("%s: the include %q has no ?ref=", miseFile, v.value)
 			}
 			s.add(pin{file: miseFile, name: "include", release: ref, start: v.start, end: v.end,
-				render: func(release string, _ Digests) (string, error) { return setQuery(v.value, "ref", release) }})
+				render: func(tag string, _ release.Digests) (string, error) { return release.SetQuery(v.value, "ref", tag) }})
 		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && strings.HasSuffix(v.value, toolsFolderTail):
 			s.add(pin{file: miseFile, name: "include " + v.value, folder: true})
 		case len(v.path) == 3 && v.path[0] == "tools" && v.path[2] == "version" && isPlatformTool(v.path[1]),
 			len(v.path) == 2 && v.path[0] == "tools" && isPlatformTool(v.path[1]):
 			versions[v.path[1]] = true
 			s.add(pin{file: miseFile, name: "tools." + v.path[1], release: v.value, start: v.start, end: v.end,
-				render: func(release string, _ Digests) (string, error) { return release, nil }})
+				render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 		}
 	}
 	for _, tool := range []string{"autark8s", "autark8s-tools"} {
@@ -141,5 +143,5 @@ func (s *pinSet) scanMiseComment(doc []byte) {
 		return
 	}
 	s.add(pin{file: miseFile, name: "header comment", start: m[2], end: m[3],
-		render: func(release string, _ Digests) (string, error) { return release, nil }})
+		render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 }

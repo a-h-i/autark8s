@@ -81,6 +81,15 @@ func TestReadHostGivesSortedVolumeGroups(t *testing.T) {
 	}
 }
 
+func TestReadHostGivesTheAddressAndTheCPUPools(t *testing.T) {
+	root := t.TempDir()
+	write(t, HostFile(root, "h"), "address: 192.0.2.1\ncpus: { exclusive: [6, 7], shared: [0, 1] }\n")
+	h, err := ReadHost(root, "h")
+	if err != nil || h.Address != "192.0.2.1" || !slices.Equal(h.CPUs.Exclusive, []int{6, 7}) || !slices.Equal(h.CPUs.Shared, []int{0, 1}) {
+		t.Errorf("%+v, %v", h, err)
+	}
+}
+
 func TestVSwitchesGiveVLANAndClusters(t *testing.T) {
 	root := t.TempDir()
 	write(t, VSwitchFile(root, "ingress"), "name: ingress\nvlan: 4000\nclusters:\n  a: {}\n  b: {}\n")
@@ -156,5 +165,31 @@ func TestAddressBlocksAreInFileOrderAndFromOneVSwitch(t *testing.T) {
 	write(t, VSwitchFile(root, "two"), "name: two\nclusters:\n  a: {}\n")
 	if _, err := AddressBlocks(root, "a"); err == nil || !strings.Contains(err.Error(), "more than one vSwitch file: one, two") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestProjectFoldersAreBuiltFromTheRootAndTakenApartAgain(t *testing.T) {
+	if got := TofuDir("/p", "ci"); got != "/p/tofu/clusters/ci" {
+		t.Errorf("TofuDir = %q", got)
+	}
+	if got := KubernetesDir("", "ci"); got != "kubernetes/ci" {
+		t.Errorf("KubernetesDir without a root = %q", got)
+	}
+	if got := TalosDir("/p", "ci"); got != "/p/talos/ci" {
+		t.Errorf("TalosDir = %q", got)
+	}
+	if got := HostsDir("/p"); got != "/p/topology/hosts" {
+		t.Errorf("HostsDir = %q", got)
+	}
+	if c, ok := TofuCluster("tofu/clusters/ci"); !ok || c != "ci" {
+		t.Errorf("TofuCluster = %q, %v", c, ok)
+	}
+	if c, ok := KubernetesCluster("kubernetes/ci"); !ok || c != "ci" {
+		t.Errorf("KubernetesCluster = %q, %v", c, ok)
+	}
+	for _, rel := range []string{"tofu/clusters", "tofu/clusters/", "tofu/clusters/ci/sub", "tofu/dns", "kubernetes/ci", "x"} {
+		if c, ok := TofuCluster(rel); ok {
+			t.Errorf("TofuCluster(%q) = %q", rel, c)
+		}
 	}
 }

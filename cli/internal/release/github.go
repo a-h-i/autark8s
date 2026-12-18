@@ -2,10 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// releases.go reads the platform's repository on GitHub: the releases Run finds the target and the versions
+// github.go reads the platform's repository on GitHub: the releases update finds the target and the versions
 // between in, the commit a release's tag names, a release's assets and their attestations, and GitHub's own SSH host keys.
 
-package update
+package release
 
 import (
 	"crypto/sha256"
@@ -17,8 +17,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-
-	"github.com/a-h-i/autark8s/cli/internal/release"
+	"strconv"
 )
 
 // Release is one release GitHub lists.
@@ -48,8 +47,8 @@ func (g GitHub) List() ([]Release, error) {
 	var all []Release
 	for page := 1; ; page++ {
 		var batch []Release
-		if _, err := g.get(fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", release.Repository, page), &batch); err != nil {
-			return nil, fmt.Errorf("list the releases of %s: %w", release.Repository, err)
+		if _, err := g.get(fmt.Sprintf("repos/%s/releases?per_page=100&page=%d", Repository, page), &batch); err != nil {
+			return nil, fmt.Errorf("list the releases of %s: %w", Repository, err)
 		}
 		if len(batch) == 0 {
 			return all, nil
@@ -63,16 +62,15 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // Branch returns the branch the tag's commit is on, and the commit: main, or else the release branch of the
 // tag's own minor line, release/vX.Y. A tag on neither, or a question GitHub does not answer, is an error.
 func (g GitHub) Branch(tag string) (string, string, error) {
-	return g.BranchIn(release.Repository, tag)
+	return g.BranchIn(Repository, tag)
 }
 
 // BranchIn is Branch for a tag of another repository, as <owner>/<repo>.
 func (g GitHub) BranchIn(repository, tag string) (string, string, error) {
-	v, err := parseVersion(tag)
+	line, err := LineBranch(tag)
 	if err != nil {
 		return "", "", err
 	}
-	line := releaseBranch(v)
 	for _, branch := range []string{"main", line} {
 		commit, on, err := g.commitOn(repository, branch, tag)
 		if err != nil {
@@ -85,8 +83,31 @@ func (g GitHub) BranchIn(repository, tag string) (string, string, error) {
 	return "", "", fmt.Errorf("%s is on neither the main branch nor %s of %s", tag, line, repository)
 }
 
-// releaseBranch is the branch of the version's minor line.
-func releaseBranch(v version) string { return fmt.Sprintf("release/v%d.%d", v.nums[0], v.nums[1]) }
+var tagPattern = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+
+// ParseTag reads a release tag, vX.Y.Z with an optional pre-release suffix, into its numbers and the suffix.
+func ParseTag(tag string) (nums [3]int, extra string, err error) {
+	m := tagPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return nums, "", fmt.Errorf("%q is not a release tag (vX.Y.Z)", tag)
+	}
+	for i := range nums {
+		nums[i], _ = strconv.Atoi(m[i+1])
+	}
+	return nums, m[4], nil
+}
+
+// MinorBranch is the release branch of a minor line, release/vX.Y.
+func MinorBranch(major, minor int) string { return fmt.Sprintf("release/v%d.%d", major, minor) }
+
+// LineBranch is the release branch of the minor line a release tag is in.
+func LineBranch(tag string) (string, error) {
+	nums, _, err := ParseTag(tag)
+	if err != nil {
+		return "", err
+	}
+	return MinorBranch(nums[0], nums[1]), nil
+}
 
 // commitOn returns the commit tag names in repository and whether it is on branch.
 func (g GitHub) commitOn(repository, branch, tag string) (string, bool, error) {
@@ -109,9 +130,9 @@ func (g GitHub) commitOn(repository, branch, tag string) (string, bool, error) {
 func (g GitHub) Download(tag, asset, path string) (string, error) {
 	base := g.Web
 	if base == "" {
-		base = release.WebBase
+		base = WebBase
 	}
-	address := release.AssetURL(base, tag, asset)
+	address := AssetURL(base, tag, asset)
 	resp, err := http.Get(address)
 	if err != nil {
 		return "", err
@@ -139,7 +160,7 @@ func (g GitHub) Attestations(sum string) ([]json.RawMessage, error) {
 			Bundle json.RawMessage `json:"bundle"`
 		} `json:"attestations"`
 	}
-	status, err := g.get(fmt.Sprintf("repos/%s/attestations/sha256:%s", release.Repository, sum), &body)
+	status, err := g.get(fmt.Sprintf("repos/%s/attestations/sha256:%s", Repository, sum), &body)
 	if status == http.StatusNotFound {
 		return nil, nil
 	}

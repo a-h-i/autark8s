@@ -116,7 +116,7 @@ func For(root, cluster string) (Plan, error) {
 	if err != nil {
 		return p, err
 	}
-	folder := path.Join("kubernetes", cluster)
+	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
 	if err := p.compareList(own); err != nil {

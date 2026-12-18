@@ -186,3 +186,24 @@ func TestEnsureRefusesANodeThatIsNotAMappingAndLeavesItAlone(t *testing.T) {
 		t.Error("a refused call changed the node")
 	}
 }
+
+func TestEndOfMappingTakesAnEmptyFlowValueOnlyWhenItClosesOnItsLine(t *testing.T) {
+	end := func(src string) error {
+		var doc yaml.Node
+		if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := EndOfMapping([]byte(src), doc.Content[0])
+		return err
+	}
+	for _, src := range []string{"a: 1\nb: {}\n", "a: 1\nb: []\n", "a: 1\nb: [ ]\n"} {
+		if err := end(src); err != nil {
+			t.Errorf("%q: %v", src, err)
+		}
+	}
+	for _, src := range []string{"a: 1\nb: {\n}\n", "a: 1\nb: [\n]\n", "a: 1\nb: [\n\n  ]\n"} {
+		if err := end(src); err == nil {
+			t.Errorf("%q: accepted", src)
+		}
+	}
+}

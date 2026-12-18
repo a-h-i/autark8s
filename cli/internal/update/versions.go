@@ -9,12 +9,14 @@ package update
 import (
 	"fmt"
 	"sort"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // versionsBetween returns the versions an update from current to target takes, in order: the full
 // releases listed between them, then target. A snapshot's version that is in that range and not listed
 // is an error naming it and the two listed releases it falls between.
-func versionsBetween(current, target version, listed []Release, snapshots []string) ([]string, error) {
+func versionsBetween(current, target version, listed []release.Release, snapshots []string) ([]string, error) {
 	var full []version
 	byTag := map[string]bool{}
 	for _, r := range listed {
@@ -46,7 +48,7 @@ func versionsBetween(current, target version, listed []Release, snapshots []stri
 
 // withoutOlderLinesPatches drops from steps each release of a minor line older than target's whose commit is
 // on its line's release branch and not on main: a fix lands on main first, so target's line already holds it.
-func withoutOlderLinesPatches(steps []string, target version, releases Releases) ([]string, error) {
+func withoutOlderLinesPatches(steps []string, target version, releases release.Releases) ([]string, error) {
 	var out []string
 	for _, tag := range steps {
 		v, err := parseVersion(tag)
@@ -82,7 +84,7 @@ func missingRelease(missing version, full []version) error {
 }
 
 // newestFull returns the newest full release listed.
-func newestFull(listed []Release) (version, bool) {
+func newestFull(listed []release.Release) (version, bool) {
 	var best version
 	found := false
 	for _, r := range listed {
@@ -98,7 +100,7 @@ func newestFull(listed []Release) (version, bool) {
 }
 
 // listed says whether the release is among the listed ones.
-func listed(releases []Release, tag string) bool {
+func listed(releases []release.Release, tag string) bool {
 	for _, r := range releases {
 		if r.Tag == tag && !r.Draft {
 			return true
@@ -106,3 +108,6 @@ func listed(releases []Release, tag string) bool {
 	}
 	return false
 }
+
+// releaseBranch is the branch of the version's minor line.
+func releaseBranch(v version) string { return release.MinorBranch(v.nums[0], v.nums[1]) }

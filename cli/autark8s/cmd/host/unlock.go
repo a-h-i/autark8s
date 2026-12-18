@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
@@ -55,7 +54,7 @@ func unlockCommand() *cobra.Command {
 			}
 			addresses := map[string]string{}
 			for _, h := range hosts {
-				if addresses[h], err = hostAddress(root, h); err != nil {
+				if addresses[h], err = topology.ReadHostAddress(root, h); err != nil {
 					return err
 				}
 				vars := project.HostVarsSecrets(h)
@@ -93,20 +92,4 @@ func refused(err error, host string) error {
 	return fmt.Errorf("%w\nan install may have replaced the passphrase: the one before it is in an earlier commit of %s. To read it, from the project's root:\n"+
 		"  git log --oneline -- %s\n"+
 		"  git show <commit>:./%s | sops decrypt --input-type yaml --output-type yaml --extract '[\"luks_passphrase\"]' /dev/stdin", err, rel, rel, rel)
-}
-
-// hostAddress is the address in the host's file.
-func hostAddress(root, host string) (string, error) {
-	raw, err := os.ReadFile(topology.HostFile(root, host))
-	if err != nil {
-		return "", err
-	}
-	var file struct{ Address string }
-	if err := yaml.Unmarshal(raw, &file); err != nil {
-		return "", fmt.Errorf("topology/hosts/%s.yaml: %w", host, err)
-	}
-	if file.Address == "" {
-		return "", fmt.Errorf("topology/hosts/%s.yaml has no address", host)
-	}
-	return file.Address, nil
 }

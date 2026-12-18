@@ -21,8 +21,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/platform"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 const (
@@ -130,7 +130,7 @@ func (c testCluster) answer(t *testing.T, name, text string) {
 func (c testCluster) run(t *testing.T, phases ...Phase) (string, error) {
 	t.Helper()
 	ctx, env := context.Background(), envOf(t, c.root)
-	b, err := Build(ctx, env, update.GitHub{}, "ci", phases, t.TempDir())
+	b, err := Build(ctx, env, release.GitHub{}, "ci", phases, t.TempDir())
 	if err != nil {
 		return "", err
 	}

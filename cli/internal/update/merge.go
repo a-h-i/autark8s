@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // clusterToken stands for a cluster's name in a Merge's Path.
@@ -21,7 +23,7 @@ const clusterToken = "<cluster>"
 
 // Merge merges Path, relative to the project, with Theirs, the file as the version ships it. Bases holds the
 // file as each release that shipped it differently shipped it, by release. A Path with clusterToken is merged
-// once for each folder of kubernetes/ that has the file.
+// once for each cluster with a Flux entry file under kubernetes/ that has the file.
 type Merge struct {
 	Path   string
 	Theirs string
@@ -55,22 +57,18 @@ func (m Merge) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
-// paths returns Path, or Path for each cluster folder of the project.
+// paths returns Path, or Path for each cluster with a Flux entry file in the project.
 func (m Merge) paths(root string) ([]string, error) {
 	if !strings.Contains(m.Path, clusterToken) {
 		return []string{m.Path}, nil
 	}
-	dirs, err := os.ReadDir(filepath.Join(root, "kubernetes"))
-	if os.IsNotExist(err) {
-		return nil, nil
-	} else if err != nil {
+	entries, err := topology.EntryFiles(root)
+	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, d := range dirs {
-		if info, err := os.Stat(filepath.Join(root, "kubernetes", d.Name())); err == nil && info.IsDir() {
-			out = append(out, strings.ReplaceAll(m.Path, clusterToken, d.Name()))
-		}
+	for _, e := range entries {
+		out = append(out, strings.ReplaceAll(m.Path, clusterToken, e.Cluster))
 	}
 	return out, nil
 }

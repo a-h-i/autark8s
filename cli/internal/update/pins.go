@@ -20,11 +20,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// Digests reads the digest an OCI artifact's tag points at; insecure reads it over plain HTTP.
-type Digests interface {
-	Digest(artifact, tag string, insecure bool) (string, error)
-}
-
 // pin is one place a file names the platform's release. The release the pin names is in release, or the
 // pin is on a folder; a pin with neither (an artifact's digest) follows the pin beside it, or the project's release.
 type pin struct {
@@ -37,9 +32,9 @@ type pin struct {
 	insecure, digest   bool
 	// start and end are the byte range in the file that render's result replaces.
 	start, end int
-	render     func(release string, digests Digests) (string, error)
+	render     func(tag string, digests release.Digests) (string, error)
 	// toDigest, on a module source on ghcr.io by tag, returns the source by the release's verified digest instead.
-	toDigest func(release string, digests Digests) (string, error)
+	toDigest func(tag string, digests release.Digests) (string, error)
 }
 
 func (p pin) String() string { return p.file + ": " + p.name }
@@ -123,8 +118,8 @@ func (s *pinSet) release() (string, error) {
 	return "", nil
 }
 
-// apply moves every pin to release and writes the files; it returns them, relative to the project.
-func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
+// apply moves every pin to the release tag and writes the files; it returns them, relative to the project.
+func (s *pinSet) apply(tag string, digests release.Digests) ([]string, error) {
 	byFile := map[string][]pin{}
 	for _, p := range s.pins {
 		byFile[p.file] = append(byFile[p.file], p)
@@ -136,7 +131,7 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 		doc := s.files[file]
 		out := append([]byte(nil), doc...)
 		for _, p := range pins {
-			text, err := p.render(release, digests)
+			text, err := p.render(tag, digests)
 			if err != nil {
 				return changed, fmt.Errorf("%s: %w", p, err)
 			}
@@ -154,40 +149,8 @@ func (s *pinSet) apply(release string, digests Digests) ([]string, error) {
 	return changed, nil
 }
 
-// setQuery returns address with the query key set to value; address must carry the key.
-func setQuery(address, key, value string) (string, error) {
-	return replaceQuery(address, key, key, value)
-}
-
-// replaceQuery returns address with the query key replaced by to=value, in its place; address must carry the key.
-func replaceQuery(address, key, to, value string) (string, error) {
-	base, query, ok := strings.Cut(address, "?")
-	if !ok {
-		return "", fmt.Errorf("%q has no ?%s=", address, key)
-	}
-	parts := strings.Split(query, "&")
-	for i, part := range parts {
-		if strings.HasPrefix(part, key+"=") {
-			parts[i] = to + "=" + value
-			return base + "?" + strings.Join(parts, "&"), nil
-		}
-	}
-	return "", fmt.Errorf("%q has no ?%s=", address, key)
-}
-
-// queryValue returns the query key's value in address, or "".
-func queryValue(address, key string) string {
-	_, query, _ := strings.Cut(address, "?")
-	for _, part := range strings.Split(query, "&") {
-		if v, ok := strings.CutPrefix(part, key+"="); ok {
-			return v
-		}
-	}
-	return ""
-}
-
 // checkModuleDigests refuses a module source by digest that is not the project's release's digest at ModuleArtifact, as verify gives it.
-func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
+func (s *pinSet) checkModuleDigests(tag string, verify release.Verifier) error {
 	var wrong []string
 	want := ""
 	for _, p := range s.pins {
@@ -202,7 +165,7 @@ func (s *pinSet) checkModuleDigests(tag string, verify Verifier) error {
 			want = d
 		}
 		text := string(s.files[p.file][p.start:p.end])
-		if got := queryValue(text, release.ModuleDigestKey); got != want {
+		if got := release.QueryValue(text, release.ModuleDigestKey); got != want {
 			wrong = append(wrong, fmt.Sprintf("  %s: %s", p, got))
 		}
 	}

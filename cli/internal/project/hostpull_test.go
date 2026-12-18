@@ -14,6 +14,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // A host file as a person keeps it: comments, a storage block after the hardware, and one drive less than the server has.
@@ -143,7 +145,7 @@ func TestPullHardwareRefusesAHostWithoutAFile(t *testing.T) {
 	path := writeHostFile(t, keptHostFile)
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	_, _, err := PullHardware(context.Background(), root, "host-2", io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "no host file named host-2") {
+	if err == nil || !strings.Contains(err.Error(), "the project has no host host-2") {
 		t.Errorf("err = %v, want no host file", err)
 	}
 }
@@ -220,7 +222,7 @@ func TestCheckCPUsComparesTheServersCPUsWithThePools(t *testing.T) {
 		"more on the server":  {CPUsUpTo(11), []string{"the server's 8-10 are in no pool"}},
 		"both":                {[]int{0, 1, 2, 3, 4, 5, 6, 9}, []string{"the pools name 7, which", "the server's 9 are in no pool"}},
 	} {
-		err := checkCPUs(path, c.cpus)
+		err := checkCPUs(path, topology.CPUs{Exclusive: []int{6, 7}, Shared: []int{0, 1, 2, 3, 4, 5}}, c.cpus)
 		if c.want == nil {
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
@@ -272,5 +274,49 @@ func TestSameOutsideHardwareRefusesAKeyTheBlockSwallowed(t *testing.T) {
 	}
 	if err := sameOutsideHardware([]byte(before), []byte("name: host-1\n# a comment\nhardware:\n  memory_mib: 2\nstorage:\n  system: {on: a}\n")); err != nil {
 		t.Errorf("refused a change only to the hardware block and layout: %v", err)
+	}
+}
+
+func TestReplaceHardwareAcceptsAnEmptyDrivesList(t *testing.T) {
+	content := "name: host-1\nhardware:\n  memory_mib: 1\n  uplink:\n    mac: \"00:00:5e:00:53:54\"\n  drives: []\nstorage:\n  system: { on: a }\n"
+	path := writeHostFile(t, content)
+	hw, _, _ := parseHardware(dedicatedServer)
+	if _, err := replaceHardware(path, hw); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if strings.Contains(string(got), "[]") || !strings.Contains(string(got), "      model: \"EXAMPLE HDD 2TB B\"\n") {
+		t.Errorf("the empty list was not replaced:\n%s", got)
+	}
+	if !strings.HasSuffix(string(got), "storage:\n  system: { on: a }\n") {
+		t.Errorf("the lines after the hardware block changed:\n%s", got)
+	}
+}
+
+func TestReplaceHardwareReplacesTheCommentsTheBlockEndsWith(t *testing.T) {
+	content := strings.Replace(keptHostFile, "\nstorage:", "\n  # Add the other drives here.\nstorage:", 1)
+	path := writeHostFile(t, content)
+	hw, _, _ := parseHardware(dedicatedServer)
+	if _, err := replaceHardware(path, hw); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if strings.Contains(string(got), "Add the other drives here") {
+		t.Errorf("a comment inside the block survived below the new block:\n%s", got)
+	}
+	if !strings.HasSuffix(string(got), keptHostFile[strings.Index(keptHostFile, "storage:"):]) {
+		t.Errorf("the lines after the hardware block changed:\n%s", got)
+	}
+}
+
+func TestReplaceHardwareKeepsACommentThatIsNotIndented(t *testing.T) {
+	content := strings.Replace(keptHostFile, "\nstorage:", "\n# How the drives are used.\nstorage:", 1)
+	path := writeHostFile(t, content)
+	hw, _, _ := parseHardware(dedicatedServer)
+	if _, err := replaceHardware(path, hw); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); !strings.Contains(string(got), "\n# How the drives are used.\nstorage:") {
+		t.Errorf("the comment of the next key is gone:\n%s", got)
 	}
 }

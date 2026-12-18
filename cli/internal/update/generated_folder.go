@@ -61,7 +61,7 @@ func (GeneratedFolder) Apply(env Env) ([]string, error) {
 }
 
 func generateFolder(env Env, cluster string) ([]string, error) {
-	controllers := path.Join("kubernetes", cluster, "controllers")
+	controllers := path.Join(filepath.ToSlash(topology.KubernetesDir("", cluster)), "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
 	if _, err := os.Stat(filepath.Join(env.Root, own)); os.IsNotExist(err) {
 		return nil, nil
@@ -148,7 +148,7 @@ func generateFolder(env Env, cluster string) ([]string, error) {
 
 // writeFolder writes the cluster's generated folder, with TopoLVM's files in it when it has TopoLVM, and returns the files it wrote.
 func writeFolder(root, cluster string, withTopoLVM bool, storage map[string]string) ([]string, error) {
-	folder := path.Join("kubernetes", cluster, "controllers", "generated")
+	folder := path.Join(filepath.ToSlash(topology.KubernetesDir("", cluster)), "controllers", "generated")
 	if err := os.MkdirAll(filepath.Join(root, folder), 0o755); err != nil {
 		return nil, err
 	}

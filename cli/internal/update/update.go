@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // Options is what Run works with.
@@ -32,10 +34,10 @@ type Options struct {
 	StartedBy string
 	// Handoff runs a command in dir with extra environment variables, passing its exit status on in its error.
 	Handoff  Handoff
-	Releases Releases
+	Releases release.Releases
 	// Digests reads a mirror's digests; Verify gives the platform's, verified.
-	Digests   Digests
-	Verify    Verifier
+	Digests   release.Digests
+	Verify    release.Verifier
 	Snapshots Snapshots
 	Run       Runner
 	// Confirm asks the person the question; an update without Apply needs it.
@@ -51,7 +53,7 @@ const TargetRunEnv = "AUTARK8S_UPDATE_TARGET_RUN"
 func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 	return Options{
 		Root: root, Build: build, StartedBy: os.Getenv(TargetRunEnv), Handoff: ExecEnv,
-		Releases: GitHub{}, Digests: Registry{},
+		Releases: release.GitHub{}, Digests: release.Registry{},
 		Snapshots: Registered(), Run: Exec, Out: out,
 	}
 }
@@ -328,18 +330,18 @@ func (v verified) Digest(artifact, tag string, _ bool) (string, error) {
 // fetches its modules, without a check.
 func warnUnverified(out io.Writer, mirrors []mirrorRef) {
 	for _, m := range mirrors {
-		parts := strings.Split(m.File, "/")
-		if parts[0] == "tofu" {
-			fmt.Fprintf(out, "warning: cluster %s takes the platform's OpenTofu modules from %s, a mirror, by tag; OpenTofu fetches each release unverified\n", parts[2], m.Artifact)
-			continue
+		dir := path.Dir(m.File)
+		if cluster, ok := topology.TofuCluster(dir); ok {
+			fmt.Fprintf(out, "warning: cluster %s takes the platform's OpenTofu modules from %s, a mirror, by tag; OpenTofu fetches each release unverified\n", cluster, m.Artifact)
+		} else if cluster, ok := topology.KubernetesCluster(dir); ok {
+			fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", cluster, m.Artifact)
 		}
-		fmt.Fprintf(out, "warning: cluster %s takes the platform from %s, a mirror; its Flux deploys each release unverified\n", parts[1], m.Artifact)
 	}
 }
 
 // chooseTarget returns the release to reach: --to when it is listed and not older than the pin, else the
 // newest full release, which is the pin itself when the pin is newer.
-func chooseTarget(to string, current version, releases []Release) (version, error) {
+func chooseTarget(to string, current version, releases []release.Release) (version, error) {
 	if to == "" {
 		newest, ok := newestFull(releases)
 		if !ok {

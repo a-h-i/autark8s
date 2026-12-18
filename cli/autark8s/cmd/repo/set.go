@@ -14,8 +14,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 func setCommand() *cobra.Command {
@@ -76,7 +76,7 @@ func set(cmd *cobra.Command, session *interact.Session, env tool.Env, u gitrepo.
 	out := cmd.OutOrStdout()
 	var change gitrepo.Change
 	if u.SSH {
-		keys, err := gitrepo.FetchKeys(cmd.Context(), env, update.GitHub{}, u)
+		keys, err := gitrepo.FetchKeys(cmd.Context(), env, release.GitHub{}, u)
 		if err != nil {
 			return fmt.Errorf("%w; nothing changed", err)
 		}

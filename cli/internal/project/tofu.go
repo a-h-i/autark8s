@@ -13,6 +13,9 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 //go:embed tofu/*.tmpl
@@ -60,12 +63,7 @@ func (t TofuRoot) files() [][2]string {
 // Module returns the source of one module of the package.
 func (t TofuRoot) Module(name string) string {
 	if strings.Contains(t.Modules, "://") {
-		address, query, pinned := strings.Cut(t.Modules, "?")
-		source := strings.TrimRight(address, "/") + "//" + name
-		if pinned {
-			source += "?" + query
-		}
-		return source
+		return release.ModuleSource(t.Modules, name)
 	}
 	return strings.TrimRight(filepath.ToSlash(t.Modules), "/") + "/" + name
 }
@@ -104,7 +102,7 @@ func (t TofuRoot) rootFiles(root string) ([]file, error) {
 	if err := t.validate(); err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(root, "tofu", "clusters", t.Cluster)
+	dir := topology.TofuDir(root, t.Cluster)
 	var files []file
 	for _, f := range t.files() {
 		var out bytes.Buffer

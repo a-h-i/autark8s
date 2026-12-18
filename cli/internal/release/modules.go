@@ -4,7 +4,11 @@
 
 package release
 
-import "strings"
+import (
+	"fmt"
+	"path"
+	"strings"
+)
 
 // ModuleArtifact is where the release workflow publishes and signs the platform's OpenTofu modules.
 const ModuleArtifact = "oci://ghcr.io/" + Repository + "/tofu"
@@ -33,4 +37,58 @@ func ModuleTag(modules string) (string, bool) {
 		}
 	}
 	return tag, tag != ""
+}
+
+// ModuleSource is the source of one module of the package modules, `<package>//<module>?query`, with the
+// package's own query kept; modules must be an address with a scheme.
+func ModuleSource(modules, module string) string {
+	address, query, hasQuery := strings.Cut(modules, "?")
+	source := strings.TrimRight(address, "/") + "//" + module
+	if hasQuery {
+		source += "?" + query
+	}
+	return source
+}
+
+// SplitModuleSource returns the package and the module of a module source, without its query; a source with
+// no `//` after its scheme, or no scheme, is all package, with the last element of its path as the module.
+func SplitModuleSource(source string) (pkg, module string) {
+	address, _, _ := strings.Cut(source, "?")
+	if i := strings.LastIndex(address, "//"); strings.Contains(source, "://") && i > strings.Index(address, "://")+2 {
+		return address[:i], address[i+2:]
+	}
+	return address, path.Base(address)
+}
+
+// QueryValue returns the query key's value in source, or "".
+func QueryValue(source, key string) string {
+	_, query, _ := strings.Cut(source, "?")
+	for _, part := range strings.Split(query, "&") {
+		if v, ok := strings.CutPrefix(part, key+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// SetQuery returns source with the query key set to value, in its place; source must carry the key.
+func SetQuery(source, key, value string) (string, error) {
+	return ReplaceQuery(source, key, key, value)
+}
+
+// ReplaceQuery returns source with the query key replaced by to=value, in its place, and every other key
+// kept; source must carry the key.
+func ReplaceQuery(source, key, to, value string) (string, error) {
+	base, query, ok := strings.Cut(source, "?")
+	if !ok {
+		return "", fmt.Errorf("%q has no ?%s=", source, key)
+	}
+	parts := strings.Split(query, "&")
+	for i, part := range parts {
+		if strings.HasPrefix(part, key+"=") {
+			parts[i] = to + "=" + value
+			return base + "?" + strings.Join(parts, "&"), nil
+		}
+	}
+	return "", fmt.Errorf("%q has no ?%s=", source, key)
 }

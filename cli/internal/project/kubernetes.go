@@ -86,7 +86,7 @@ func (k KubernetesFolder) folderFiles(root string) ([]file, error) {
 	if err := k.validate(); err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(root, "kubernetes", k.Cluster)
+	dir := topology.KubernetesDir(root, k.Cluster)
 	var files []file
 	for _, f := range k.files(root) {
 		var out bytes.Buffer

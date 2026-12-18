@@ -10,7 +10,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -64,7 +63,7 @@ func (h Host) validate() error {
 	if err := h.Hardware.validate(); err != nil {
 		return err
 	}
-	return checkIPv4(h.Address)
+	return topology.CheckIPv4(h.Address)
 }
 
 // CheckHostName refuses a name no host can have.
@@ -88,13 +87,6 @@ func (hw Hardware) validate() error {
 		if !driveIDPattern.MatchString(d.ID) {
 			return fmt.Errorf("drive id %q: letters, digits and . _ : + -, starting with a letter or digit", d.ID)
 		}
-	}
-	return nil
-}
-
-func checkIPv4(address string) error {
-	if addr, err := netip.ParseAddr(address); err != nil || !addr.Is4() {
-		return fmt.Errorf("address %q is not an IPv4 address", address)
 	}
 	return nil
 }

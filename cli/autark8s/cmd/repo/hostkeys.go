@@ -14,8 +14,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 func hostKeysCommand() *cobra.Command {
@@ -65,7 +65,7 @@ func hostKeys(cmd *cobra.Command, root string, check bool) error {
 	if err != nil {
 		return err
 	}
-	keys, err := gitrepo.FetchKeys(cmd.Context(), env, update.GitHub{}, r.URL)
+	keys, err := gitrepo.FetchKeys(cmd.Context(), env, release.GitHub{}, r.URL)
 	if err != nil {
 		return err
 	}

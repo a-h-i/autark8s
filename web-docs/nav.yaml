@@ -114,6 +114,7 @@ sections:
       - design/mise.md
       - design/sign-in-and-roles.md
       - design/labelling-convention.md
+      - design/not-doing.md
       - glob: design/*.md
       - group: Security
         route: security

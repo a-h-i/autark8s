@@ -20,7 +20,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // stateFlags are the flags of the S3 state backend, with their prompts.
@@ -30,7 +29,7 @@ var stateFlags = []struct{ name, prompt string }{
 	{"state-s3-region", "the bucket's region"},
 }
 
-func addCommand(build buildinfo.Build, verify func(root string) update.Verifier) *cobra.Command {
+func addCommand(build buildinfo.Build, verify func(root string) release.Verifier) *cobra.Command {
 	var c project.NewCluster
 	var s3 project.S3State
 	var defaultModules string

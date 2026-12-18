@@ -9,24 +9,25 @@ package update
 
 import (
 	"fmt"
-	"github.com/a-h-i/autark8s/cli/internal/release"
-	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // scanTofu reads each cluster's modules: the source of the platform's cluster and cluster-host.
 func (s *pinSet) scanTofu() error {
-	files, err := filepath.Glob(filepath.Join(s.root, "tofu", "clusters", "*", "main.tf"))
+	files, err := filepath.Glob(filepath.Join(topology.TofuDir(s.root, "*"), "main.tf"))
 	if err != nil {
 		return err
 	}
 	for _, f := range files {
-		rel := "tofu/clusters/" + filepath.Base(filepath.Dir(f)) + "/main.tf"
+		rel := filepath.ToSlash(filepath.Join(topology.TofuDir("", filepath.Base(filepath.Dir(f))), "main.tf"))
 		doc, err := s.read(rel)
 		if err != nil {
 			return err
@@ -59,12 +60,7 @@ func (s *pinSet) scanTofu() error {
 // addModule adds the pin of a module's source when it is one of the platform's modules: by tag, which names
 // the release, or by digest, which follows the project's release.
 func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
-	address, _, _ := strings.Cut(source, "?")
-	module := path.Base(address)
-	if i := strings.LastIndex(address, "//"); strings.Contains(source, "://") && i > strings.Index(address, "://")+2 {
-		module = address[i+2:]
-		address = address[:i]
-	}
+	address, module := release.SplitModuleSource(source)
 	if module != "cluster" && module != "cluster-host" {
 		return nil
 	}
@@ -74,21 +70,23 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 	}
 	// The range includes the quotes.
 	p := pin{file: rel, name: name, artifact: address, upstream: release.ModuleArtifact, start: r.Start.Byte + 1, end: r.End.Byte - 1}
-	switch tag, digest := queryValue(source, release.ModuleTagKey), queryValue(source, release.ModuleDigestKey); {
+	switch tag, digest := release.QueryValue(source, release.ModuleTagKey), release.QueryValue(source, release.ModuleDigestKey); {
 	case tag != "":
 		p.release = tag
-		p.render = func(tag string, _ Digests) (string, error) { return setQuery(source, release.ModuleTagKey, tag) }
+		p.render = func(tag string, _ release.Digests) (string, error) {
+			return release.SetQuery(source, release.ModuleTagKey, tag)
+		}
 		if address == release.ModuleArtifact {
-			p.toDigest = func(tag string, digests Digests) (string, error) { return moduleByDigest(source, tag, digests) }
+			p.toDigest = func(tag string, digests release.Digests) (string, error) { return moduleByDigest(source, tag, digests) }
 		}
 	case digest != "":
 		p.digest = true
-		p.render = func(tag string, digests Digests) (string, error) {
+		p.render = func(tag string, digests release.Digests) (string, error) {
 			d, err := digests.Digest(release.ModuleArtifact, tag, false)
 			if err != nil {
 				return "", err
 			}
-			return setQuery(source, release.ModuleDigestKey, d)
+			return release.SetQuery(source, release.ModuleDigestKey, d)
 		}
 	default:
 		return fmt.Errorf("%s: %s %q has no ?tag= or ?digest=", rel, name, source)
@@ -98,10 +96,10 @@ func (s *pinSet) addModule(rel, name, source string, r hcl.Range) error {
 }
 
 // moduleByDigest returns source with its ?tag= replaced by ?digest= and the release's digest: OpenTofu takes one or the other.
-func moduleByDigest(source, tag string, digests Digests) (string, error) {
+func moduleByDigest(source, tag string, digests release.Digests) (string, error) {
 	d, err := digests.Digest(release.ModuleArtifact, tag, false)
 	if err != nil {
 		return "", err
 	}
-	return replaceQuery(source, release.ModuleTagKey, release.ModuleDigestKey, d)
+	return release.ReplaceQuery(source, release.ModuleTagKey, release.ModuleDigestKey, d)
 }

@@ -22,7 +22,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 // FolderVar is the variable that names a folder to take the platform's files from, instead of the pinned release.
@@ -59,7 +58,7 @@ type source struct {
 
 // Compose lays out in the new folder dir the tree Flux builds the cluster from: the project's kubernetes/ folder, with the
 // platform's files as kubernetes/autark8s/.
-func Compose(ctx context.Context, env tool.Env, github update.GitHub, cluster, dir string) error {
+func Compose(ctx context.Context, env tool.Env, github release.GitHub, cluster, dir string) error {
 	files, err := Dir(ctx, env, github, cluster)
 	if err != nil {
 		return err
@@ -72,7 +71,7 @@ func Compose(ctx context.Context, env tool.Env, github update.GitHub, cluster, d
 
 // Dir is the folder that holds the platform's Kubernetes files for the cluster: the one FolderVar names, or the release the
 // cluster's entry file pins by digest, verified when the file has a verify block and pulled once into the user's cache.
-func Dir(ctx context.Context, env tool.Env, github update.GitHub, cluster string) (string, error) {
+func Dir(ctx context.Context, env tool.Env, github release.GitHub, cluster string) (string, error) {
 	if folder := env.Get(FolderVar); folder != "" {
 		if info, err := os.Stat(filepath.Join(folder, "cluster")); err != nil || !info.IsDir() {
 			return "", fmt.Errorf("%s (%s) is not the platform's kubernetes folder: it has no cluster/", FolderVar, folder)
@@ -147,7 +146,7 @@ func (s source) ref() string {
 
 // verify checks the release with cosign against the identities of the verify block; without a block it checks nothing. A
 // release on ghcr.io must also be signed by the workflow run on its tag, at that tag's commit on main or its line's release branch.
-func (s source) verify(ctx context.Context, env tool.Env, github update.GitHub) error {
+func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub) error {
 	v := s.Spec.Verify
 	if v == nil {
 		return nil

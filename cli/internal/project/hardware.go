@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // hardwareScript prints what parseHardware reads, in sections that each start with a line `== <name>`.
@@ -44,7 +45,7 @@ type Drive struct {
 // ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh,
 // and its CPU numbers as lscpu lists them, counting threads.
 func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, []int, error) {
-	if err := checkIPv4(address); err != nil {
+	if err := topology.CheckIPv4(address); err != nil {
 		return Hardware{}, nil, err
 	}
 	var out bytes.Buffer

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
 const (
@@ -50,7 +50,7 @@ func lines(t *testing.T, path string) []string {
 // accepts the subject ^good$ alone.
 type fixture struct {
 	root, cache, log string
-	github           update.GitHub
+	github           release.GitHub
 	asked            []string
 }
 
@@ -84,7 +84,7 @@ func newFixture(t *testing.T, artifact, tag string, subjects []string, compare m
 		fmt.Fprintf(w, `{"status":%q,"merge_base_commit":{"sha":%q}}`, status, commit)
 	}))
 	t.Cleanup(server.Close)
-	f.github = update.GitHub{API: server.URL}
+	f.github = release.GitHub{API: server.URL}
 	return f
 }
 
