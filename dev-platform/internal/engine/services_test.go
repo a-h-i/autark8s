@@ -114,7 +114,7 @@ func TestANamespaceIsCreatedWithItsDNSService(t *testing.T) {
 		"allow-recursion { 198.51.100.0/24; 192.0.2.0/28; 198.18.0.0/15; };",
 		"forwarders { " + internetResolver + "; };",
 		`zone "internal" { type primary;`,
-		`zone "` + devSuffix + `" { type primary; file "/var/lib/bind/` + devSuffix + `.db"; update-policy { grant "dev" zonesub ANY; }; };`,
+		`zone "` + devSuffix + `" { type primary; file "/var/lib/bind/` + devSuffix + `.db"; update-policy { grant "dev" zonesub ANY; }; allow-transfer { key "dev"; }; };`,
 	} {
 		if !strings.Contains(conf, part) {
 			t.Errorf("named.conf lacks %q:\n%s", part, conf)
@@ -229,7 +229,7 @@ func TestZonesAreAddedAndRemovedOneAtATime(t *testing.T) {
 		t.Errorf("the service read its configuration again %d times, want 2", reloads)
 	}
 	conf := w.containers.lastChecked()
-	if !strings.Contains(conf, `zone "`+labZone+`" { type primary; file "/var/lib/bind/`+labZone+`.db"; update-policy { grant "dev" zonesub ANY; }; };`) {
+	if !strings.Contains(conf, `zone "`+labZone+`" { type primary; file "/var/lib/bind/`+labZone+`.db"; update-policy { grant "dev" zonesub ANY; }; allow-transfer { key "dev"; }; };`) {
 		t.Errorf("named.conf:\n%s", conf)
 	}
 	zoneFile := filepath.Join(w.dnsFolder("dev"), "zones", labZone+".db")

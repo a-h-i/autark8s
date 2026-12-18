@@ -86,6 +86,8 @@
 #   change to what the workstation routes; a zone outside the suffix, another namespace's included, is refused
 # - an update signed with the key `service show` prints adds a record; an unsigned one, and one signed with the other
 #   namespace's key, are refused; `service ls` prints no secret
+# - a zone transfer signed with the namespace's key lists its records; an unsigned one, and one signed with the other
+#   namespace's key, are refused
 # - removing a namespace removes its DNS service's unit, container and files, and leaves the other's answering
 # - its network ended behind the engine and made again, the service is started again and its names resolve
 # - a server's resolver is its namespace's gateway: through it, it resolves a record of its namespace's zone and a public
@@ -927,6 +929,14 @@ update() {
   printf 'server %s %s\nzone %s\nupdate add %s\nsend\n' "${at%:*}" "${at##*:}" "$zone" "$record" | nsupdate "${args[@]}"
 }
 
+# transfers <address:port> <zone> <record name> [key file]: whether a zone transfer, signed with the key file when one is
+# given, lists the record.
+transfers() {
+  local at=$1 args=()
+  [[ -z ${4:-} ]] || args=(-k "$4")
+  dig +noall +answer +time=2 +tries=1 -p "${at##*:}" "@${at%:*}" "${args[@]}" AXFR "$2" | awk '{print $1}' | grep -qx "$3."
+}
+
 # answers_again <address:port>: whether a DNS service answers a query for its own zone's SOA within 20 seconds.
 answers_again() {
   local deadline=$((SECONDS + 20))
@@ -1356,6 +1366,9 @@ check_not "an update to $zb signed with $a's key is refused" update "$dns_b" "$z
 check "an update signed with $a's key adds web.$za" update "$dns_a" "$za" "web.$za 300 A 198.51.100.10" "$key_a"
 check "the workstation resolves web.$zb" resolves "web.$zb" 203.0.113.10
 check "the workstation resolves web.$za" resolves "web.$za" 198.51.100.10
+check "a transfer of $za signed with $a's key lists web.$za" transfers "$dns_a" "$za" "web.$za" "$key_a"
+check_not "an unsigned transfer of $za is refused" transfers "$dns_a" "$za" "web.$za"
+check_not "a transfer of $za signed with $b's key is refused" transfers "$dns_a" "$za" "web.$za" "$key_b"
 check "an update signed with $a's key adds web.lab.$za" update "$dns_a" "lab.$za" "web.lab.$za 300 A 198.51.100.11" "$key_a"
 check "the workstation resolves web.lab.$za" resolves "web.lab.$za" 198.51.100.11
 check "remove zone lab" cli zone rm lab --namespace "$a"
