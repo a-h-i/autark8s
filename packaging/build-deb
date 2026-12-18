@@ -34,6 +34,7 @@ find "packaging/$unit" -maxdepth 1 -type f -exec cp {} "$out/source/" \;
 cp -R "packaging/$unit/debian" "$out/source/"
 cp LICENSE "$out/source/"
 [[ ! -x packaging/$unit/sources ]] || "packaging/$unit/sources" "$out/source"
+# shellcheck source=/dev/null
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 # The last number of the version the changelog's first line names, and the release after it.
 awk -v codename="$codename" "NR == 1 {
