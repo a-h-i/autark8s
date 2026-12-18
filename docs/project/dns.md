@@ -82,6 +82,21 @@ autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 
 Sync decrypts it into memory and gives it to the driver on stdin. The credentials need the rights the driver's section of the [ADI README](../../adi/README.md) names.
 
+## The cluster's records and certificates
+
+Sync also writes what lets the cluster's apps get names and certificates in its zones, through each provider's driver. It writes them for a provider once the cluster has that writer's credentials, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`; until then the dry run names the file it lacks.
+
+```sh
+autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml access_key_id secret_access_key
+```
+
+The keys are those of the driver's credentials, as in `dns/<provider>.sops.yaml`, for the identity in `dns.writers.<provider>`.
+
+- **`controllers/generated/`** gets the ADI bridge, with the provider's driver beside it, and an external-dns for each provider, `external-dns-<provider>`, limited to the zones the cluster writes there. Each external-dns marks its records with `<cluster>-<provider>`.
+- **`configs/generated/`** gets the issuer `letsencrypt-dns01`, with a DNS-01 solver for each provider's zones, through the bridge.
+- **`adi-bridge-tsig.sops.yaml`**, in `controllers/` and in `configs/`, holds the key external-dns and cert-manager sign their updates to the bridge with. Sync makes it encrypted the first time; adding a provider later adds its key, which needs your age key.
+- Sync lists these files in the cluster's own `kustomization.yaml` of each folder. It refuses a cluster whose own files still list external-dns, the bridge or the issuer with a provider of their own: [DNS and certificates](../capabilities/dns-and-certificates.md) adds those as components, which a cluster with `dns.providers` doesn't take.
+
 ## When a driver lacks a capability
 
 A driver declares what it can do beyond writing records in a zone that exists. Sync asks it first, and the dry run says what it does in place of what is missing:
