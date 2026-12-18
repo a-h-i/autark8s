@@ -58,11 +58,11 @@ STUB
   tar -xzOf "$out/autark8s-1.2.3-darwin-arm64.tar.gz" bin/autark8s | grep -qx 'binary darwin arm64'
 }
 
-@test "the tools archive has bin, lib, share and mise.toml at its root, dotfiles included" {
+@test "the tools archive has bin, lib, share with the schemas, and mise.toml at its root" {
   "$repo/scripts/build-release" v1.2.3 "$out"
   list=$(tar -tzf "$out/autark8s-tools-1.2.3.tar.gz" | sed 's|^\./||')
-  grep -qx share/.editorconfig <<<"$list"
-  grep -qx bin/autark8s-check <<<"$list"
+  grep -qx share/schemas/host.schema.json <<<"$list"
+  grep -qx bin/autark8s-robot <<<"$list"
   grep -qx mise.toml <<<"$list"
   if grep -q '^autark8s-tools' <<<"$list"; then
     echo "archive is not rooted at the folder's contents"; return 1

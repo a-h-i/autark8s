@@ -10,7 +10,7 @@ Run every command from the repo root. `<cluster>` is the cluster and `<host>` th
 [describe-a-host.md](../procedures/describe-a-host.md), every step: the first connection, the host file with its `storage` block, and the passphrase **(person)**. At Hetzner, its section for Robot too.
 
 - The `storage` block holds the volume groups the new VMs' disks go on. A data disk's `storage_pool` names one of them in step 3.
-- Expected: `autark8s-check --only topology-schema --only host-capacity` passes.
+- Expected: `autark8s check --only topology-schema --only host-capacity` passes.
 
 ## 2. The vSwitch
 

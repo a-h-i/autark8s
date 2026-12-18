@@ -111,7 +111,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm>-<internal|adopter>
 - Internal and adopter pages never share a pull request, so the internal one can merge.
 
 - One commit per page, `docs(<scope>): <what the page now says>`, the expert and the backing `file:line` in the body.
-- Run the checks that cover documents before pushing: `autark8s-check --root . --checks scripts/check.d --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
+- Run the checks that cover documents before pushing: `mise run check-platform -- --only format --only web-docs`, plus `cli-docs`, `tools-docs` or `playbook-docs` when their pages changed.
 - The pull request follows `CONTRIBUTING.md` ("Commits and pull requests"):
   - Title `docs: <the main thing the pages now say>`.
   - First lines: what changed and why; `Adopter impact: none` unless a runbook's steps changed; `Proven live: no. Only the checks ran.`; `Reviewed: <base>..<head>`; `Follows up #<n>` for the pull requests whose changes the pages now describe.

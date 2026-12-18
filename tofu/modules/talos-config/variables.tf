@@ -36,7 +36,7 @@ variable "trust_roots" {
 }
 
 variable "oidc" {
-  description = "The OpenID Connect provider every API server trusts (talos/oidc.yaml, whose shape autark8s-tools/share/schemas/oidc.schema.json checks). Without issuer_url, no JWT authenticator is rendered."
+  description = "The OpenID Connect provider every API server trusts (talos/oidc.yaml, whose shape cli/internal/check/home/share/schemas/oidc.schema.json checks). Without issuer_url, no JWT authenticator is rendered."
   type = object({
     issuer_url      = optional(string, "")
     client_id       = optional(string, "")

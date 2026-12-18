@@ -1,0 +1,17 @@
+component: Breaking
+kind: cli
+body: |-
+  The names, before and now:
+
+  | Before                                          | Now                                             |
+  | ----------------------------------------------- | ----------------------------------------------- |
+  | `autark8s-check [--only …] [--skip …]`          | `autark8s check [--only …] [--skip …]`          |
+  | `autark8s-doctor [repo\|admin]`                 | `autark8s doctor [repo\|admin]`                 |
+  | `autark8s-host-capacity`                        | `autark8s host capacity`                        |
+
+  `autark8s doctor` prints how to fix each failure, and changes nothing. `autark8s doctor --fix` installs what it can without root: a newer mise when the project needs one, `mise.lock` when it is missing, and the project's tools.
+custom:
+  Title: |-
+    The checks, the workstation check and the host capacity report are `autark8s check`, `autark8s doctor` and `autark8s host capacity`; `autark8s-check`, `autark8s-doctor` and `autark8s-host-capacity` are gone.
+  Action: |-
+    rename them in scripts, CI and runbooks. `autark8s update` changes the old names in your project's `mise.toml`, `AGENTS.md` and `.gitignore`, but only on a line that is still as the release shipped it: rename the old names yourself on any line you changed, and anywhere else you use them. `mise run check` keeps its name.

@@ -38,7 +38,7 @@ on:
       - cli/internal/yamledit/**
       - cli/internal/prove/**
       - cli/internal/tool/**
-      - autark8s-tools/share/schemas/**
+      - cli/internal/check/home/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/base-image"
       - "!tests/host-vm/run"

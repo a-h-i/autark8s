@@ -4,7 +4,7 @@
 
 `nav.schema.json` in this folder is its JSON Schema. It rejects unknown keys, so a typo fails.
 
-The `web-docs` check keeps it true. It runs with `autark8s-check`, and it fails when `nav.yaml` and the docs disagree.
+The `web-docs` check keeps it true. It runs with `autark8s check`, and it fails when `nav.yaml` and the docs disagree.
 
 ## Where pages come from
 
@@ -73,7 +73,7 @@ exclude:
 
 ## The check
 
-`autark8s-check --root . --checks scripts/check.d --only web-docs` fails, and prints each path, when:
+`mise run check-platform -- --only web-docs` fails, and prints each path, when:
 
 - `nav.yaml` is missing, does not parse, or does not match the schema;
 - a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;
@@ -126,7 +126,7 @@ A cluster's components are the ids found in `examples/reference/kubernetes/<clus
 
 ### The check
 
-`autark8s-check --root . --checks scripts/check.d --only diagrams` fails when:
+`mise run check-platform -- --only diagrams` fails when:
 
 - `components.yaml` does not match the schema;
 - a cluster deploys an id with no entry, and the message names the id and the cluster;

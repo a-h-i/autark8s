@@ -7,7 +7,6 @@
 # encrypted, and a cluster c that lists it.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters"
   cat >"$fx/topology/hosts/a.yaml" <<'YAML'
@@ -28,7 +27,7 @@ YAML
 }
 
 check() {
-  run "$repo/autark8s-tools/bin/autark8s-check" --root "$fx" --only requirement-data
+  run autark8s check --root "$fx" --only requirement-data
 }
 
 @test "a data: customer cluster passes on a host whose volume groups are all encrypted" {
