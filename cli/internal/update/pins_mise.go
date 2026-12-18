@@ -121,16 +121,6 @@ func (s *pinSet) scanMise() error {
 // isPlatformTool says whether the tool is one the platform's release provides.
 func isPlatformTool(name string) bool { return name == "autark8s" || name == "autark8s-tools" }
 
-// miseRelease reads the release mise.toml's autark8s version pins.
-func (s *pinSet) miseRelease() string {
-	for _, p := range s.pins {
-		if p.file == miseFile && p.name == "tools.autark8s" {
-			return p.release
-		}
-	}
-	return ""
-}
-
 // headerComment is the start of the header comment above the include; the release follows it.
 const headerComment = "# The tools the autark8s scripts run, as release "
 
