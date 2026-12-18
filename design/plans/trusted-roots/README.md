@@ -4,7 +4,7 @@
 
 **Tracked by:** [#456](https://github.com/a-h-i/autark8s/issues/456).
 
-**State:** the outline is agreed; the design and its iterations are a draft. Nothing is built.
+**State:** the plan is approved (2026-12-18). Nothing is built.
 
 | #   | Iteration                                            | Tracker | Pull request | State       |
 | --- | ---------------------------------------------------- | ------- | ------------ | ----------- |
