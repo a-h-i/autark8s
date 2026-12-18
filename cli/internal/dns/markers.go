@@ -9,15 +9,17 @@ import (
 	"strings"
 )
 
-// A marker is a TXT set beside a record autark8s writes, in the same zone: `_autark8s-<type>-<first label>.<rest>`. Beside,
-// not below: below a delegation's name is the child zone's, which a parent may not hold. A zone autark8s made holds
-// `_autark8s-zone.<zone>`.
+// A marker is a TXT set beside a record autark8s writes, in the same zone: `_autark8s-<type>-<first label>.<rest>`. A zone
+// autark8s made holds `_autark8s-zone.<zone>`. A marker's value is heritage, a comma and its owner.
 const (
 	markerPrefix = "_autark8s-"
 	heritage     = "heritage=autark8s"
-	// ProjectOwner owns what the project's zones need, such as an app zone's delegation, which no cluster deletes.
-	ProjectOwner = "project"
+	// projectOwner owns what the project's zones need, such as an app zone's delegation, which no cluster deletes.
+	projectOwner = "project"
 )
+
+// clusterOwner is the owner of what one cluster writes.
+func clusterOwner(cluster string) string { return "cluster=" + cluster }
 
 // maxLabel is the longest first label a marked name can have: a label is 63 bytes, and the marker adds its prefix and type.
 const maxLabel = 63 - len(markerPrefix) - len("aaaa-")
@@ -48,25 +50,29 @@ func markedSet(marker string) (name, kind string, ok bool) {
 	return first + "." + rest, strings.ToUpper(kind), true
 }
 
-// markerValue is the marker's value for an owner: a cluster's name, or ProjectOwner.
-func markerValue(owner string) string {
-	if owner == ProjectOwner {
-		return heritage + "," + ProjectOwner
-	}
-	return heritage + ",cluster=" + owner
-}
+// markerValue is the marker's value for an owner.
+func markerValue(owner string) string { return heritage + "," + owner }
 
 // markerOwner is the owner a marker's values name, or "" when none is autark8s's.
 func markerOwner(values []string) string {
 	for _, v := range values {
-		if rest, ok := strings.CutPrefix(v, heritage+","); ok {
-			if rest == ProjectOwner {
-				return ProjectOwner
-			}
-			if cluster, ok := strings.CutPrefix(rest, "cluster="); ok {
-				return cluster
-			}
+		if owner, ok := strings.CutPrefix(v, heritage+","); ok {
+			return owner
 		}
 	}
 	return ""
+}
+
+// ownerName is an owner in words.
+func ownerName(owner string) string {
+	if cluster, ok := strings.CutPrefix(owner, "cluster="); ok {
+		return "the cluster " + cluster
+	}
+	switch owner {
+	case "":
+		return "someone else"
+	case projectOwner:
+		return "the project"
+	}
+	return owner
 }

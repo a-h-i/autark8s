@@ -32,15 +32,36 @@ type Plan struct {
 type step struct {
 	zone   Zone
 	driver *Driver
-	create bool
-	// changes and lines are the zone's own.
-	changes  []*adiv1.Change
+	target
+	// changes and lines are those of the zone the records go to.
+	changes  batch
 	lines    []string
 	delegate *delegation
-	// keptIn is the parent whose delegation of the zone sync keeps but no longer writes, when the driver can't make zones.
-	keptIn string
-	grant  string
+	grant    string
 }
+
+// target is where a zone's records go, as the providers hold it.
+type target struct {
+	// in is the zone the records go to: the wanted zone, or its fallback when the driver can't make it.
+	in string
+	// create says the zone is still to make.
+	create bool
+	// keptIn is the parent whose delegation of the zone sync keeps but no longer writes, when the driver can't make zones.
+	keptIn   string
+	delegate *delegation
+	listed   []*adiv1.RecordSet
+}
+
+// fellBack says the records go to another zone than the wanted one.
+func (t target) fellBack(z Zone) bool { return t.in != z.Name }
+
+// batch is the changes to one zone: markers are made before the sets they mark, and deleted after them, each in its own
+// call, so a set a driver wrote is never left without its marker.
+type batch struct {
+	markers, sets []*adiv1.Change
+}
+
+func (b batch) empty() bool { return len(b.markers) == 0 && len(b.sets) == 0 }
 
 // delegation is the NS set of a zone in its parent; its values are the zone's name servers, known once the zone exists.
 type delegation struct {
@@ -50,19 +71,19 @@ type delegation struct {
 	listed      []*adiv1.RecordSet
 	nameServers []string
 	// planned and lines are the changes newPlan found for a zone that exists.
-	planned []*adiv1.Change
+	planned batch
 	lines   []string
 }
 
 // diff is the change that sets the zone's NS in the parent to its name servers.
-func (d *delegation) diff(zone string, nameServers []string) ([]*adiv1.Change, []string, error) {
+func (d *delegation) diff(zone string, nameServers []string) (batch, []string, error) {
 	return diff(d.parent, []owned{{Record{Name: zone, Type: "NS", Values: sorted(nameServers)}, d.owner}}, d.listed)
 }
 
 type zoneChanges struct {
 	zone    string
 	driver  *Driver
-	changes []*adiv1.Change
+	changes batch
 	lines   []string
 }
 
@@ -77,19 +98,19 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 			return p, err
 		}
 		for _, r := range s.zone.Records {
-			wanted[s.zone.Name] = append(wanted[s.zone.Name], owned{r, w.Cluster})
+			wanted[s.in] = append(wanted[s.in], owned{r, clusterOwner(w.Cluster)})
 		}
 		if s.delegate != nil {
 			wanted[s.delegate.parent] = append(wanted[s.delegate.parent], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
 		}
 		if s.keptIn != "" {
-			wanted[s.keptIn] = append(wanted[s.keptIn], owned{Record{Name: s.zone.Name, Type: "NS"}, w.Cluster})
+			wanted[s.keptIn] = append(wanted[s.keptIn], owned{Record{Name: s.zone.Name, Type: "NS"}, clusterOwner(w.Cluster)})
 		}
 		p.steps = append(p.steps, s)
 	}
 	for _, zone := range lists.order {
 		c := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
-		if len(c.changes) > 0 {
+		if !c.changes.empty() {
 			c.driver = lists.drivers[zone]
 			p.cleanups = append(p.cleanups, c)
 		}
@@ -97,7 +118,7 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 	return p, nil
 }
 
-// owned is a set and who owns it: a cluster, or ProjectOwner.
+// owned is a set and its owner, as markerOwner reads it.
 type owned struct {
 	Record
 	owner string
@@ -132,47 +153,43 @@ func (l *listings) add(d *Driver, zone string, sets []*adiv1.RecordSet) {
 
 func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, lists *listings, principal string) (step, error) {
 	s := step{zone: z, driver: drivers[z.Provider]}
-	listed, err := p.read(ctx, &s, drivers, lists)
-	if err != nil {
+	var err error
+	if s.target, err = p.read(ctx, z, drivers, lists); err != nil {
 		return s, err
 	}
+	s.delegate = s.target.delegate
 	var want []owned
 	for _, r := range z.Records {
-		want = append(want, owned{r, p.cluster})
+		want = append(want, owned{r, clusterOwner(p.cluster)})
 	}
-	if s.changes, s.lines, err = diff(s.zone.Name, want, listed); err != nil {
+	if s.changes, s.lines, err = diff(s.in, want, s.listed); err != nil {
 		return s, err
 	}
-	if z.Make {
-		marker := &adiv1.RecordSet{Name: zoneMarkerName(z.Name), Type: "TXT", Ttl: ttl, Values: []string{heritage}}
-		switch {
-		case s.create:
-			s.changes = append(s.changes, &adiv1.Change{Change: &adiv1.Change_Create{Create: marker}})
-		case find(listed, marker.Name, "TXT") == nil:
-			p.notes = append(p.notes, fmt.Sprintf("the zone %s exists and autark8s didn't make it: it writes its records there, and never deletes the zone", z.Name))
-		}
+	if z.Make && !s.create && find(s.listed, zoneMarkerName(z.Name), "TXT") == nil {
+		p.notes = append(p.notes, fmt.Sprintf("the zone %s exists and autark8s didn't make it: it writes its records there, and never deletes the zone", z.Name))
 	}
-	if s.delegate != nil {
-		planned, lines, err := s.delegate.diff(z.Name, s.delegate.nameServers)
-		if err != nil {
+	if s.delegate != nil && !s.create {
+		if s.delegate.planned, s.delegate.lines, err = s.delegate.diff(z.Name, s.delegate.nameServers); err != nil {
 			return s, err
 		}
-		if !s.create { // a zone still to make has no name servers yet: Apply works out its delegation
-			s.delegate.planned, s.delegate.lines = planned, lines
+	} else if s.delegate != nil {
+		// A zone still to make has no name servers yet: this checks only that its delegation is sync's to write.
+		if _, _, err := s.delegate.diff(z.Name, nil); err != nil {
+			return s, err
 		}
 	}
-	if principal != "" && s.zone.Name != z.Name {
-		p.notes = append(p.notes, fmt.Sprintf("%s is not granted %s, which holds other clusters' records: grant it %s once that zone exists", principal, s.zone.Name, z.Name))
+	if principal != "" && s.fellBack(z) {
+		p.notes = append(p.notes, fmt.Sprintf("%s is not granted %s, which holds other clusters' records: grant it %s once that zone exists", principal, s.in, z.Name))
 		principal = ""
 	}
 	if principal != "" {
 		granted := false
 		if !s.create {
-			principals, err := s.driver.Grants(ctx, s.zone.Name)
+			principals, err := s.driver.Grants(ctx, z.Name)
 			if err != nil {
 				return s, err
 			}
-			granted = slices.Contains(principals, principal)
+			granted = slices.ContainsFunc(principals, func(have string) bool { return strings.EqualFold(have, principal) })
 		}
 		if !granted {
 			s.grant = principal
@@ -181,41 +198,53 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 	return s, nil
 }
 
-// read finds whether the step's zone exists, and lists it and its parent. A zone the driver can't make that doesn't
-// exist gives way to the zone the records go to in its place.
-func (p *Plan) read(ctx context.Context, s *step, drivers map[string]*Driver, lists *listings) ([]*adiv1.RecordSet, error) {
-	z, d := s.zone, s.driver
+// read finds where the zone's records go, and lists that zone and the parent. A zone the driver can't make gives way to
+// its fallback until it exists and its parent delegates it.
+func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lists *listings) (target, error) {
+	t, d := target{in: z.Name}, drivers[z.Provider]
 	if z.Make {
 		zone, err := d.Zone(ctx, z.Name)
 		if err != nil {
-			return nil, err
+			return t, err
 		}
-		s.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
-		if s.delegate.listed, err = lists.list(ctx, s.delegate.driver, z.Parent); err != nil {
-			return nil, err
+		t.delegate = &delegation{parent: z.Parent, driver: drivers[z.ParentProvider], owner: z.DelegationOwner, nameServers: zone.GetNameServers()}
+		if t.delegate.listed, err = lists.list(ctx, t.delegate.driver, z.Parent); err != nil {
+			return t, err
 		}
-		if s.create = zone == nil; s.create {
+		if t.create = zone == nil; t.create {
 			lists.add(d, z.Name, nil)
-			return nil, nil
+			return t, nil
 		}
-		return lists.list(ctx, d, z.Name)
+		t.listed, err = lists.list(ctx, d, z.Name)
+		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
-	switch {
-	case notFound(err) && z.Else != "":
-		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones, and there is no zone %s: its records go into %s, with no delegation", z.Provider, z.Name, z.Else))
-		s.zone.Name = z.Else
-		return lists.list(ctx, d, z.Else)
-	case notFound(err):
-		return nil, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
-	case err == nil && z.Else != "":
-		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, which must be delegated already", z.Provider, z.Name))
-		s.keptIn = z.Else
-		if _, err := lists.list(ctx, d, z.Else); err != nil {
-			return nil, err
+	if z.Else == "" {
+		if notFound(err) {
+			return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 		}
+		t.listed = listed
+		return t, err
 	}
-	return listed, err
+	if err != nil && !notFound(err) {
+		return t, err
+	}
+	parent, perr := lists.list(ctx, d, z.Else)
+	if perr != nil {
+		return t, perr
+	}
+	switch {
+	case notFound(err):
+		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones, and there is no zone %s: its records go into %s, with no delegation", z.Provider, z.Name, z.Else))
+	case find(parent, z.Name, "NS") == nil:
+		p.notes = append(p.notes, fmt.Sprintf("the zone %s exists, and %s doesn't delegate it: its records stay in %s until it does", z.Name, z.Else, z.Else))
+	default:
+		p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, and keeps the one %s holds", z.Provider, z.Name, z.Else))
+		t.keptIn, t.listed = z.Else, listed
+		return t, nil
+	}
+	t.in, t.listed = z.Else, parent
+	return t, nil
 }
 
 // planLines is what the step would do, in order.
@@ -238,32 +267,35 @@ func (s step) planLines() []string {
 
 // diff is the changes that give a zone the wanted sets, each with its owner's marker. It refuses to touch a set that has
 // no marker of that owner.
-func diff(zone string, want []owned, listed []*adiv1.RecordSet) ([]*adiv1.Change, []string, error) {
-	var changes []*adiv1.Change
+func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string, error) {
+	var changes batch
 	var lines []string
 	for _, w := range want {
 		set := &adiv1.RecordSet{Name: w.Name, Type: w.Type, Ttl: ttl, Values: w.Values}
 		markerSet, err := marker(w)
 		if err != nil {
-			return nil, nil, err
+			return changes, nil, err
 		}
 		have, haveMarker := find(listed, set.Name, set.Type), find(listed, markerSet.Name, "TXT")
 		if haveMarker != nil && markerOwner(haveMarker.Values) != w.owner {
-			return nil, nil, fmt.Errorf("%s %s in %s is marked as %s's, not %s's", set.Name, set.Type, zone, ownerName(markerOwner(haveMarker.Values)), ownerName(w.owner))
+			return changes, nil, fmt.Errorf("%s %s in %s is marked as %s's, not %s's", set.Name, set.Type, zone, ownerName(markerOwner(haveMarker.Values)), ownerName(w.owner))
+		}
+		if cname := find(listed, set.Name, "CNAME"); cname != nil && set.Type != "CNAME" {
+			return changes, nil, fmt.Errorf("%s in %s is a CNAME: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, zone)
 		}
 		if have != nil && haveMarker == nil {
-			return nil, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, set.Type, zone)
+			return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, set.Type, zone)
 		}
 		switch {
 		case have == nil:
-			changes = append(changes, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
+			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
 			lines = append(lines, fmt.Sprintf("write %s in %s", w.Record, zone))
 		case !slices.Equal(sorted(have.Values), sorted(set.Values)):
-			changes = append(changes, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: set}}})
+			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: set}}})
 			lines = append(lines, fmt.Sprintf("change %s in %s, from %s", w.Record, zone, strings.Join(have.Values, ", ")))
 		}
 		if haveMarker == nil {
-			changes = append(changes, &adiv1.Change{Change: &adiv1.Change_Create{Create: markerSet}})
+			changes.markers = append(changes.markers, &adiv1.Change{Change: &adiv1.Change_Create{Create: markerSet}})
 		}
 	}
 	return changes, lines, nil
@@ -274,17 +306,17 @@ func cleanup(zone, cluster string, listed []*adiv1.RecordSet, want []owned) zone
 	c := zoneChanges{zone: zone}
 	for _, m := range listed {
 		name, kind, ok := markedSet(m.Name)
-		if !ok || m.Type != "TXT" || markerOwner(m.Values) != cluster {
+		if !ok || m.Type != "TXT" || markerOwner(m.Values) != clusterOwner(cluster) {
 			continue
 		}
 		if slices.ContainsFunc(want, func(w owned) bool { return w.Name == name && w.Type == kind }) {
 			continue
 		}
 		if have := find(listed, name, kind); have != nil {
-			c.changes = append(c.changes, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
+			c.changes.sets = append(c.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: have}})
 			c.lines = append(c.lines, fmt.Sprintf("delete %s %s %s from %s", name, kind, strings.Join(have.Values, ", "), zone))
 		}
-		c.changes = append(c.changes, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
+		c.changes.markers = append(c.changes.markers, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: m}})
 	}
 	return c
 }
@@ -295,16 +327,6 @@ func marker(w owned) (*adiv1.RecordSet, error) {
 		return nil, err
 	}
 	return &adiv1.RecordSet{Name: name, Type: "TXT", Ttl: ttl, Values: []string{markerValue(w.owner)}}, nil
-}
-
-func ownerName(owner string) string {
-	switch owner {
-	case "":
-		return "someone else"
-	case ProjectOwner:
-		return "the project"
-	}
-	return "the cluster " + owner
 }
 
 func find(sets []*adiv1.RecordSet, name, kind string) *adiv1.RecordSet {
@@ -325,7 +347,7 @@ func sorted(values []string) []string {
 // Empty says the plan changes nothing at the providers.
 func (p Plan) Empty() bool {
 	for _, s := range p.steps {
-		if s.create || len(s.changes) > 0 || s.grant != "" || s.delegate != nil && len(s.delegate.planned) > 0 {
+		if s.create || !s.changes.empty() || s.grant != "" || s.delegate != nil && !s.delegate.planned.empty() {
 			return false
 		}
 	}
@@ -356,23 +378,29 @@ func (p Plan) Print(w io.Writer) {
 // names each as it is done.
 func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 	for _, s := range p.steps {
-		zone, nameServers := s.zone.Name, []string(nil)
+		var nameServers []string
 		if s.delegate != nil {
 			nameServers = s.delegate.nameServers
 		}
 		if s.create {
-			made, _, err := s.driver.EnsureZone(ctx, zone)
+			made, created, err := s.driver.EnsureZone(ctx, s.in)
 			if err != nil {
 				return err
 			}
 			nameServers = made.GetNameServers()
-			fmt.Fprintf(w, "dns: made the zone %s at %s\n", zone, s.zone.Provider)
+			if created {
+				marker := &adiv1.RecordSet{Name: zoneMarkerName(s.in), Type: "TXT", Ttl: ttl, Values: []string{heritage}}
+				if err := s.driver.Apply(ctx, s.in, []*adiv1.Change{{Change: &adiv1.Change_Create{Create: marker}}}); err != nil {
+					return err
+				}
+			}
+			fmt.Fprintf(w, "dns: made the zone %s at %s\n", s.in, s.zone.Provider)
 		}
-		if err := applyChanges(ctx, w, s.driver, zone, s.changes, s.lines); err != nil {
+		if err := applyChanges(ctx, w, s.driver, s.in, s.changes, s.lines); err != nil {
 			return err
 		}
 		if s.delegate != nil {
-			changes, lines, err := s.delegate.diff(zone, nameServers)
+			changes, lines, err := s.delegate.diff(s.in, nameServers)
 			if err != nil {
 				return err
 			}
@@ -381,27 +409,38 @@ func (p Plan) Apply(ctx context.Context, w io.Writer) error {
 			}
 		}
 		if s.grant != "" {
-			if err := s.driver.Grant(ctx, zone, s.grant); err != nil {
+			if err := s.driver.Grant(ctx, s.in, s.grant); err != nil {
 				return err
 			}
-			fmt.Fprintf(w, "dns: granted %s the right to write %s\n", s.grant, zone)
+			fmt.Fprintf(w, "dns: granted %s the right to write %s\n", s.grant, s.in)
 		}
 	}
 	for _, c := range p.cleanups {
-		if err := applyChanges(ctx, w, c.driver, c.zone, c.changes, c.lines); err != nil {
+		if err := applyDeletes(ctx, w, c.driver, c.zone, c.changes, c.lines); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// applyChanges makes changes in a zone and names what they did.
-func applyChanges(ctx context.Context, w io.Writer, d *Driver, zone string, changes []*adiv1.Change, lines []string) error {
-	if len(changes) == 0 {
-		return nil
-	}
-	if err := d.Apply(ctx, zone, changes); err != nil {
-		return err
+// applyChanges makes the markers in a zone, then the sets they mark, and names what they did.
+func applyChanges(ctx context.Context, w io.Writer, d *Driver, zone string, b batch, lines []string) error {
+	return applyInOrder(ctx, w, d, zone, lines, b.markers, b.sets)
+}
+
+// applyDeletes deletes sets in a zone, then their markers, and names what they did.
+func applyDeletes(ctx context.Context, w io.Writer, d *Driver, zone string, b batch, lines []string) error {
+	return applyInOrder(ctx, w, d, zone, lines, b.sets, b.markers)
+}
+
+func applyInOrder(ctx context.Context, w io.Writer, d *Driver, zone string, lines []string, calls ...[]*adiv1.Change) error {
+	for _, changes := range calls {
+		if len(changes) == 0 {
+			continue
+		}
+		if err := d.Apply(ctx, zone, changes); err != nil {
+			return err
+		}
 	}
 	for _, l := range lines {
 		fmt.Fprintf(w, "dns: done: %s\n", l)

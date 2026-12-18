@@ -10,7 +10,7 @@ For a cluster `ci`, with `dns.infra.zone: infra.example.com`:
 - **Each app zone** in the cluster's `dns.app_zones`. A zone with a `parent` is made by the first sync that needs it, delegated from its parent, and kept when the cluster goes. A zone without one must exist already: sync writes only its own records there, never its apex.
 - **A grant** of each zone to the cluster's writer at that provider, when the cluster names one in `dns.writers`.
 
-The dry run shows each change by zone. `--apply` makes them before it writes the files and applies the OpenTofu plan, zone by zone: the zone, its records, then its delegation in the parent, so a name resolves once it is delegated.
+The dry run shows each change by zone. `--apply` makes them before it writes the files and applies the OpenTofu plan, zone by zone: the zone, its records, then its delegation in the parent, so a name resolves once it is delegated. Each marker is written before its record and deleted after it, so a run that stops halfway leaves nothing sync can't finish on the next run.
 
 **Sync touches only what it marked.** Beside each record it writes a TXT set in the same zone, `_autark8s-<type>-<first label>.<rest>`, such as `_autark8s-a-k8s.ci.infra.example.com`, which names the cluster (`heritage=autark8s,cluster=ci`), or the project for an app zone's delegation. A zone sync made holds `_autark8s-zone.<zone>`.
 
@@ -85,9 +85,9 @@ Sync decrypts it into memory and gives it to the driver on stdin. The credential
 
 A driver declares what it can do beyond writing records in a zone that exists. Sync asks it first, and the dry run says what it does in place of what is missing:
 
-| Missing         | What sync does                                                                                                                                                                                                                                     |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zones`         | The infra zone is used when you made it, with no delegation from sync. Without it, the records go into `dns.infra.zone`, and no writer is granted that shared zone. An app zone with a `parent` is refused: make the zone and remove its `parent`. |
-| `writer-grants` | A cluster's `dns.writers` entry for that provider is refused: grant its identity the zones by hand.                                                                                                                                                |
+| Missing         | What sync does                                                                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zones`         | The infra zone is used once you made it and delegated it, with no delegation from sync. Until then, the records go into `dns.infra.zone`, and no writer is granted that shared zone. An app zone with a `parent` is refused: make the zone and remove its `parent`. |
+| `writer-grants` | A cluster's `dns.writers` entry for that provider is refused: grant its identity the zones by hand.                                                                                                                                                                 |
 
 `autark8s cluster sync <cluster> --check`, which the `cluster-files` check runs, refuses what has no fallback. It asks the drivers without their credentials, so the drivers must be installed where the check runs.

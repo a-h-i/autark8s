@@ -23,7 +23,8 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 ## 2. The cluster's secrets
 
 1. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
-2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` and `dns.sops.yaml` with the `sops edit` commands `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
+2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` with the `sops edit` command `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says. A project without `dns.infra` also fills in `dns.sops.yaml` there.
+   - **With `dns.infra`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, as [DNS](../project/dns.md) says.
 3. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 4. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
@@ -38,9 +39,10 @@ autark8s cluster sync <cluster>
 ```
 
 - It sets up the S3 backend, with no lock, shows the plan, and asks before it applies it.
+- **With `dns.infra`,** it shows the cluster's DNS with the plan, lines starting `dns:`, and makes it first: the infra zone, the API's A record with one address per host that runs a control plane, the app zones and the delegations ([DNS](../project/dns.md)).
 - The plan only adds:
   - the cluster's network, and its VMs as the topology sizes them;
-  - the API's A records, one per host that runs a control plane: in the cluster's infra zone, which it makes first, when the project states `dns.infra` ([DNS](../project/dns.md)); otherwise in the hosted zone of `dns.tf`.
+  - without `dns.infra`, the API's A records, in the hosted zone of `dns.tf`.
 - **Answer no** if the plan changes or destroys anything.
 
 Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane.

@@ -77,10 +77,13 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		zone := Zone{Name: name, Provider: z.Provider}
 		if z.Parent != "" {
+			if _, err := markerName(name, "NS"); err != nil {
+				return w, err
+			}
 			if !has(z.Provider, sdk.Zones) {
 				return w, fmt.Errorf("dns.zones.%s has a parent, so autark8s makes it, and the driver of %s can't make zones: make the zone and remove its parent", name, z.Provider)
 			}
-			zone.Make, zone.Parent, zone.ParentProvider, zone.DelegationOwner = true, z.Parent, d.Zones[z.Parent].Provider, ProjectOwner
+			zone.Make, zone.Parent, zone.ParentProvider, zone.DelegationOwner = true, z.Parent, d.Zones[z.Parent].Provider, projectOwner
 		}
 		w.Zones = append(w.Zones, zone)
 	}
@@ -117,7 +120,10 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 	}
 	z := Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}}
 	if has(d.Infra.Provider, sdk.Zones) {
-		z.Make, z.Parent, z.ParentProvider, z.DelegationOwner = true, d.Infra.Zone, d.Infra.Provider, c.Name
+		if _, err := markerName(zone, "NS"); err != nil {
+			return err
+		}
+		z.Make, z.Parent, z.ParentProvider, z.DelegationOwner = true, d.Infra.Zone, d.Infra.Provider, clusterOwner(c.Name)
 	} else {
 		z.Else = d.Infra.Zone
 	}
