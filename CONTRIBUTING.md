@@ -65,7 +65,6 @@ The first lines hold:
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
-- **A pull request merges with the maintainer's approval.** The `main` ruleset requires a code owner's review ([`.github/CODEOWNERS`](.github/CODEOWNERS)).
 - **A pull request that must not merge yet** carries the `DO NOT MERGE` label, whatever its checks and reviews say, not a line in the description. Whoever put it there removes it. No check enforces it: do not turn on auto-merge for a pull request that carries it.
 
 ### Release notes
