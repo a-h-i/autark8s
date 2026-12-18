@@ -14,10 +14,11 @@
 - **Why:** a change that breaks a flow fails in the pull request that made it. The diagrams (`scripts/diagrams`) and the playbook pages (`scripts/playbook-docs`) work this way.
 - **Rejected:** the site's build running the CLI: Go, mise and the project's tools in the site's CI on every build of every version, and a broken flow found only after the autark8s change merged.
 
-### Flows are scenarios, in the spirit of Gherkin
+### The site presents flows as feature scenarios, in the spirit of Gherkin
 
-- **Decided (Ahmed, 2026-12-18):** a flow is written as Given, When, Then, and a new feature adds a scenario.
-- **Why:** a scenario reads as the story the page tells, and the same file says what to run.
+- **Decided (Ahmed, 2026-12-18):** the website shows each flow as a scenario, Given, When, Then, played one step at a time; a new feature adds a scenario.
+- **Why:** a scenario reads as the story of a feature, and stepping through it shows one thing at a time instead of everything at once.
+- **Not:** a test format. The scenarios describe what the page shows; the staleness check of the generated output is what CI runs.
 
 ## Release
 
