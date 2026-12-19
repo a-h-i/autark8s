@@ -58,12 +58,6 @@ func newWorld(t *testing.T) *world {
 
 // delegate makes the zone of the cluster ci by hand, delegated from infra.example.com, as an operator would for a driver
 // that can't make zones.
-func (w *world) delegate(t *testing.T) {
-	t.Helper()
-	w.fake.AddZone(t, "ci.infra.example.com")
-	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 60, Values: []string{"ns1.fake.test"}})
-}
-
 var addresses = map[string]string{"h1": "203.0.113.1", "h2": "203.0.113.2", "h3": "203.0.113.3"}
 
 func address(host string) (string, error) { return addresses[host], nil }
@@ -163,7 +157,6 @@ func TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing(t *te
 
 func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	w.mustSync(t, true)
 	for _, l := range w.fake.Read(t).Log {
 		if strings.Contains(l, dnstest.Credential) {
@@ -172,52 +165,51 @@ func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
 	}
 }
 
-func TestSyncWithoutZonesWritesIntoTheInfraZoneThatExistsWithNoDelegation(t *testing.T) {
+func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZoneForGood(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	out := w.mustSync(t, true)
-	wantIn(t, out, "autark8s writes no delegation for ci.infra.example.com")
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+	wantIn(t, out, "the cluster's records go into infra.example.com, under ci.infra.example.com, and its writer can write all of infra.example.com")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
-	wantLines(t, w.fake.Sets(t, "infra.example.com"), "ci.infra.example.com NS ns1.fake.test")
-}
-
-func TestSyncWithoutZonesRefusesAnInfraZoneThatIsNotThere(t *testing.T) {
-	w := newWorld(t)
-	_, err := w.sync(t, false)
-	if err == nil || !strings.Contains(err.Error(), "there is no zone ci.infra.example.com at main, whose driver can't make zones: make it, and delegate it from infra.example.com") {
-		t.Fatalf("got %v", err)
+	if w.fake.Read(t).Zones["ci.infra.example.com"] != nil {
+		t.Error("a zone of the cluster's own was made")
 	}
-}
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 
-func TestSyncWithoutZonesRefusesAnInfraZoneItsParentDoesNotDelegate(t *testing.T) {
-	w := newWorld(t)
+	// A zone the operator made later changes nothing: the records stay in the infra zone.
 	w.fake.AddZone(t, "ci.infra.example.com")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"))
+}
+
+func TestSyncWithoutZonesRefusesADelegationThatWouldHideTheRecords(t *testing.T) {
+	w := newWorld(t)
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 60, Values: []string{"ns1.fake.test"}})
 	_, err := w.sync(t, false)
-	if err == nil || !strings.Contains(err.Error(), "infra.example.com doesn't delegate the zone ci.infra.example.com: add its NS records to infra.example.com") {
+	if err == nil || !strings.Contains(err.Error(), "infra.example.com delegates ci.infra.example.com, which would hide the cluster's records") {
 		t.Fatalf("got %v", err)
 	}
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"))
 }
 
 func TestSyncChangesTheAPIRecordWhenAControlPlaneHostGoes(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	w.mustSync(t, true)
 	w.cluster.Nodes = w.cluster.Nodes[1:]
-	wantIn(t, w.mustSync(t, true), "dns: done: change k8s.ci.infra.example.com A 203.0.113.2 in ci.infra.example.com, from 203.0.113.1, 203.0.113.2")
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+	wantIn(t, w.mustSync(t, true), "dns: done: change k8s.ci.infra.example.com A 203.0.113.2 in infra.example.com, from 203.0.113.1, 203.0.113.2")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"k8s.ci.infra.example.com A 203.0.113.2")
 }
 
-func TestSyncKeepsTheDelegationItWroteWhenTheDriverStopsMakingZones(t *testing.T) {
+func TestSyncRefusesTheDelegationItWroteWhenTheDriverStopsMakingZones(t *testing.T) {
 	w := newWorld(t)
 	dnstest.Capabilities(t, "fake", "zones")
 	w.mustSync(t, true)
 	dnstest.Capabilities(t, "fake")
-	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+	if _, err := w.sync(t, false); err == nil || !strings.Contains(err.Error(), "remove the delegation") {
+		t.Fatalf("got %v", err)
+	}
 	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test")
@@ -225,13 +217,12 @@ func TestSyncKeepsTheDelegationItWroteWhenTheDriverStopsMakingZones(t *testing.T
 
 func TestSyncRefusesARecordItHasNotMarked(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
-	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
 	_, err := w.sync(t, true)
-	if err == nil || !strings.Contains(err.Error(), "k8s.ci.infra.example.com A in ci.infra.example.com exists and has no autark8s marker") {
+	if err == nil || !strings.Contains(err.Error(), "k8s.ci.infra.example.com A in infra.example.com exists and has no autark8s marker") {
 		t.Fatalf("got %v", err)
 	}
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"), "k8s.ci.infra.example.com A 198.51.100.7")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"), "k8s.ci.infra.example.com A 198.51.100.7")
 }
 
 func TestSyncRefusesADelegationItHasNotMarkedBeforeMakingTheZone(t *testing.T) {
@@ -252,10 +243,9 @@ func TestSyncRefusesADelegationItHasNotMarkedBeforeMakingTheZone(t *testing.T) {
 
 func TestSyncLowerCasesTheAPIName(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	w.cluster.APIHostname = "K8s.CI.infra.example.com"
 	w.mustSync(t, true)
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
@@ -263,9 +253,8 @@ func TestSyncLowerCasesTheAPIName(t *testing.T) {
 
 func TestSyncRefusesARecordAnotherClusterMarked(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
-	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
-	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-k8s.ci.infra.example.com", Type: "TXT", Ttl: 60, Values: []string{"heritage=autark8s,cluster=old"}})
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 60, Values: []string{"198.51.100.7"}})
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "_autark8s-a-k8s.ci.infra.example.com", Type: "TXT", Ttl: 60, Values: []string{"heritage=autark8s,cluster=old"}})
 	_, err := w.sync(t, true)
 	if err == nil || !strings.Contains(err.Error(), "is marked as the cluster old's, not the cluster ci's") {
 		t.Fatalf("got %v", err)
@@ -292,7 +281,6 @@ func TestSyncMakesAnAppZoneDelegatedForTheProjectAndKeepsItWhenTheClusterDropsIt
 
 func TestSyncRefusesAnAppZoneThatDoesNotExistWithNoParent(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	w.dns.Zones["gone.example.org"] = project.DNSZone{Provider: "aws"}
 	w.cluster.DNS.AppZones = []string{"gone.example.org"}
 	_, err := w.sync(t, false)
@@ -398,27 +386,25 @@ func TestAClusterNamedProjectLeavesTheProjectsDelegationsAlone(t *testing.T) {
 
 func TestARecordWhoseWriteFailedKeepsItsMarker(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	s := w.fake.Read(t)
 	s.Refuse = []string{"k8s.ci.infra.example.com A"}
 	w.fake.Write(t, s)
 	if _, err := w.sync(t, true); err == nil {
 		t.Fatal("the refused write succeeded")
 	}
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"), "_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci")
+	wantLines(t, w.fake.Sets(t, "infra.example.com"), "_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci")
 
 	s = w.fake.Read(t)
 	s.Refuse = nil
 	w.fake.Write(t, s)
 	wantIn(t, w.mustSync(t, true), "dns: done: write k8s.ci.infra.example.com A")
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
 }
 
 func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	w.mustSync(t, true)
 	w.cluster.APIHostname = "api.ci.infra.example.com"
 	s := w.fake.Read(t)
@@ -427,7 +413,7 @@ func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 	if _, err := w.sync(t, true); err == nil {
 		t.Fatal("the refused delete succeeded")
 	}
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
 		"_autark8s-a-api.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"api.ci.infra.example.com A 203.0.113.1,203.0.113.2",
@@ -436,10 +422,9 @@ func TestARecordWhoseDeleteFailedKeepsItsMarker(t *testing.T) {
 
 func TestSyncRefusesACNAMEAtTheAPIName(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
-	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "CNAME", Ttl: 60, Values: []string{"elsewhere.example.net"}})
+	w.fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "CNAME", Ttl: 60, Values: []string{"elsewhere.example.net"}})
 	_, err := w.sync(t, false)
-	if err == nil || !strings.Contains(err.Error(), "k8s.ci.infra.example.com in ci.infra.example.com is a CNAME") {
+	if err == nil || !strings.Contains(err.Error(), "k8s.ci.infra.example.com in infra.example.com is a CNAME") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -457,12 +442,11 @@ func TestSyncSeesAGrantWhateverItsCase(t *testing.T) {
 
 func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 	w := newWorld(t)
-	w.delegate(t)
 	s := w.fake.Read(t)
 	s.Refuse = []string{"_autark8s-a-k8s.ci.infra.example.com TXT"}
 	w.fake.Write(t, s)
 	if _, err := w.sync(t, true); err == nil {
 		t.Fatal("the refused marker succeeded")
 	}
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"))
+	wantLines(t, w.fake.Sets(t, "infra.example.com"))
 }

@@ -43,9 +43,7 @@ type step struct {
 // target is a zone as the providers hold it.
 type target struct {
 	// create says the zone is still to make.
-	create bool
-	// keptIn is the parent whose delegation of the zone sync keeps but no longer writes, when the driver can't make zones.
-	keptIn   string
+	create   bool
 	delegate *delegation
 	listed   []*adiv1.RecordSet
 }
@@ -97,9 +95,6 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		}
 		if s.delegate != nil {
 			wanted[s.delegate.parent] = append(wanted[s.delegate.parent], owned{Record{Name: s.zone.Name, Type: "NS"}, s.delegate.owner})
-		}
-		if s.keptIn != "" {
-			wanted[s.keptIn] = append(wanted[s.keptIn], owned{Record{Name: s.zone.Name, Type: "NS"}, clusterOwner(w.Cluster)})
 		}
 		p.steps = append(p.steps, s)
 	}
@@ -209,25 +204,18 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 		return t, err
 	}
 	listed, err := lists.list(ctx, d, z.Name)
-	if notFound(err) && z.Delegator == "" {
+	if notFound(err) {
 		return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 	}
-	if notFound(err) {
-		return t, fmt.Errorf("there is no zone %s at %s, whose driver can't make zones: make it, and delegate it from %s", z.Name, z.Provider, z.Delegator)
-	}
-	if err != nil || z.Delegator == "" {
+	if err != nil || z.Below == "" {
 		t.listed = listed
 		return t, err
 	}
-	parent, err := lists.list(ctx, d, z.Delegator)
-	if err != nil {
-		return t, err
+	if find(listed, z.Below, "NS") != nil {
+		return t, fmt.Errorf("%s delegates %s, which would hide the cluster's records: the driver of %s can't make zones, so they go into %s; remove the delegation", z.Name, z.Below, z.Provider, z.Name)
 	}
-	if find(parent, z.Name, "NS") == nil {
-		return t, fmt.Errorf("%s doesn't delegate the zone %s: add its NS records to %s", z.Delegator, z.Name, z.Delegator)
-	}
-	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: autark8s writes no delegation for %s, and keeps the one %s holds", z.Provider, z.Name, z.Delegator))
-	t.keptIn, t.listed = z.Delegator, listed
+	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: the cluster's records go into %s, under %s, and its writer can write all of %s", z.Provider, z.Name, z.Below, z.Name))
+	t.listed = listed
 	return t, nil
 }
 

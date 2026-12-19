@@ -33,9 +33,9 @@ type Zone struct {
 	Make                   bool
 	Parent, ParentProvider string
 	DelegationOwner        string
-	// Delegator is the parent that must already hold this zone's delegation, for a zone its driver can't make; "" for none.
-	Delegator string
-	Records   []Record
+	// Below is the name the cluster's records stay under in a zone it shares with other clusters; "" for a zone of its own.
+	Below   string
+	Records []Record
 }
 
 // Wanted is a cluster's DNS.
@@ -118,14 +118,13 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 		w.Manual = append(w.Manual, api)
 		return nil
 	}
-	z := Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}}
+	// A driver that can't make zones gives the cluster no zone of its own: its records go into the infra zone.
+	z := Zone{Name: d.Infra.Zone, Provider: d.Infra.Provider, Below: zone, Records: []Record{api}}
 	if has(d.Infra.Provider, sdk.Zones) {
 		if _, err := markerName(zone, "NS"); err != nil {
 			return err
 		}
-		z.Make, z.Parent, z.ParentProvider, z.DelegationOwner = true, d.Infra.Zone, d.Infra.Provider, clusterOwner(c.Name)
-	} else {
-		z.Delegator = d.Infra.Zone
+		z = Zone{Name: zone, Provider: d.Infra.Provider, Records: []Record{api}, Make: true, Parent: d.Infra.Zone, ParentProvider: d.Infra.Provider, DelegationOwner: clusterOwner(c.Name)}
 	}
 	w.Zones = append(w.Zones, z)
 	return nil
