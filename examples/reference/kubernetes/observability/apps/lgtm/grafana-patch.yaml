@@ -7,6 +7,9 @@ metadata:
   namespace: lgtm
 spec:
   values:
+    grafana.ini:
+      provisioning:
+        repository_types: git|github
     env:
       OBSERVABILITY_CLUSTER_TENANTS: ci|production|observability
     datasources:

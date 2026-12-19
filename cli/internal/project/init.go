@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,27 @@ func Init(dir string, tools Tools) ([]string, error) {
 		if wrote {
 			created = append(created, f.path)
 		}
+	}
+	err := fs.WalkDir(starter, "starter/dashboards", func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		path := strings.TrimPrefix(name, "starter/")
+		content, err := starter.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		wrote, err := writeIfAbsent(filepath.Join(dir, path), content)
+		if err != nil {
+			return err
+		}
+		if wrote {
+			created = append(created, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return created, err
 	}
 	made, err := gitInit(dir)
 	if made {

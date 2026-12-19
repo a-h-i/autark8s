@@ -7,6 +7,7 @@ sections:
         route: quickstart
   - label: Project
     route: project
+    index: docs/project/README.md
     pages:
       - docs/project/topology.md
       - docs/project/dns.md
@@ -15,6 +16,8 @@ sections:
       - docs/project/your-own-opentofu-roots.md
       - docs/project/talos.md
       - docs/project/kubernetes.md
+      - page: docs/project/dashboards.md
+        was: [runbooks/connect-grafana-to-the-dashboards]
   - label: CLI
     route: cli
     pages:
@@ -48,7 +51,6 @@ sections:
       - docs/runbooks/add-a-host-to-a-cluster.md
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
-      - docs/runbooks/connect-grafana-to-the-dashboards.md
       - docs/runbooks/update-a-project.md
       - glob: docs/runbooks/*.md
   - label: Procedures

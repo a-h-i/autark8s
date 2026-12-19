@@ -88,3 +88,36 @@ func TestInitKeepsAStarterFileThatIsThere(t *testing.T) {
 		t.Errorf("the file is %q", got)
 	}
 }
+
+func TestInitWritesEveryDashboardAndKeepsAdopterFiles(t *testing.T) {
+	dir := t.TempDir()
+	capacity := filepath.Join(dir, "dashboards/hosts/capacity.json")
+	if err := os.MkdirAll(filepath.Dir(capacity), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(capacity, []byte("edited platform dashboard\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	projectDashboard := filepath.Join(dir, "dashboards/project/custom.json")
+	if err := os.MkdirAll(filepath.Dir(projectDashboard), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projectDashboard, []byte("custom\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	created, err := Init(dir, Tools{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"dashboards/hosts/_folder.json", "dashboards/hosts/capacity.json", "dashboards/hosts/disk-io.json", "dashboards/project/custom.json"} {
+		if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
+			t.Errorf("Init did not preserve/write %s: %v", path, err)
+		}
+	}
+	if got, err := os.ReadFile(capacity); err != nil || string(got) != "edited platform dashboard\n" {
+		t.Errorf("Init overwrote the edited platform dashboard: %q, %v", got, err)
+	}
+	if slices.Contains(created, "dashboards/project/custom.json") || slices.Contains(created, "dashboards/hosts/capacity.json") {
+		t.Errorf("created files %v do not report only created dashboards", created)
+	}
+}
