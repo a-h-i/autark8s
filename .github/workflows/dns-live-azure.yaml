@@ -59,7 +59,7 @@ jobs:
         with:
           version: 2026.12.8
           cache: false
-          install_args: --locked go
+          install_args: --locked go opentofu
       - name: Build the driver and the test
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
