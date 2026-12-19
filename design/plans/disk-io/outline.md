@@ -1,66 +1,38 @@
 # Disk IO: outline
 
-Agreed with Ahmed on 2026-12-18. The reasons for each choice are in [decisions.md](decisions.md).
+Agreed with Ahmed on 2026-12-18, and narrowed on 2026-12-19 after the spike in [findings.md](findings.md). The reasons for each choice are in [decisions.md](decisions.md).
 
 ## Why
 
 - A CI VM on an HDD mirror saturated the drives and starved the other VMs on them, a control plane's system disk included, which carries etcd ([#753](https://github.com/a-h-i/autark8s/issues/753)).
-- The adopter found it with `iostat` by hand. The platform showed nothing, and had no setting to offer but tmpfs for the runners.
+- The adopter found it with `iostat` by hand. The platform showed nothing, and had no advice to give but tmpfs for the runners.
 
 ## What changes
 
-1. **Seeing:** an adopter sees, per host, which VM loads the drives and how saturated they are.
-2. **Sharing:** a busy VM no longer starves its neighbours on the same drives.
-3. **Scratch disks:** a data disk that holds nothing worth keeping can trade safety for speed.
+- **Seeing:** an adopter sees, per host, which VM loads the drives and how saturated they are, and is alerted when the drives stay saturated.
+- **Guidance:** the docs say what to do about it with what the platform has: where to place VMs, and tmpfs for runners.
 
-We'd know by:
-
-- the dashboard names the busy VM;
-- a control plane's write latency holds while a runner on the same drives writes flat out;
-- a CI job on a scratch disk finishes sooner.
+We'd know by: the alert fires on a host whose drives stay saturated, and the dashboard names the VM that writes.
 
 ## Demo moment
 
-A runner VM writes flat out beside a control plane on the same drives.
-
-- The dashboard shows the runner as the source.
-- With weights set, the control plane's write latency stays flat.
-- With the runner's data disk marked `scratch`, the job is faster.
+A VM writes flat out beside another on the same drives of a dev platform host. The alert fires, the dashboard shows the writer and the drives' queue, and the troubleshooting page leads from the alert to the way out.
 
 ## First version
 
-Three slices, in this order:
-
-1. **Seeing:** per-VM disk load and drive saturation on a hosts dashboard, and an alert on sustained saturation. On for every host, with no setting.
-2. **Sharing:** a weight on the node, which shares the host's drives under contention as `cpu_shares` shares the cores.
-3. **Scratch disks:** `scratch: true` on a data disk. Its storage class carries `-scratch` in its name and its labels, and `any-disk` never picks it.
-
-Each procedure the work adds, such as moving a disk to or from `scratch`, is written from a live run on the dev platform.
+One iteration: the dashboard, the alert and the guidance.
 
 ## Not doing
 
+- **Sharing a host's drives between VMs by weight:** weights do not hold on the hosts' storage stack.
 - **Caps** on a VM's disk IO: they hold a VM back while the drives are idle.
+- **Scratch disks** that skip flushes: they starve the VMs beside them.
 - **Libvirt's disk options in general.**
-- **Scratch system disks:** a node whose system disk was damaged by a host crash can look healthy.
 - **Telling SMR drives from CMR ones:** its own issue, [#757](https://github.com/a-h-i/autark8s/issues/757).
+- **Other storage stacks under TopoLVM:** a study of its own, after this.
 
-It would be a failure if a volume sat on a scratch disk whose class didn't say so, or if weights didn't hold on LUKS over mdadm.
-
-## Choices that are costly to reverse
-
-- **The cache is set by intent, the share by a number.**
-- **The weight is set on the node only,** with no pool default.
-- **`scratch: true` sits on the data disk,** and `-scratch` in the class name.
-- **A changed `scratch` replaces the disk:** the dry run shows the deleted volume.
+It would be a failure if the alert fired through every mirror rebuild, or if the dashboard could not tell which VM writes.
 
 ## Assuming
 
-- The weight's name is settled once the first spike below says weights work.
-- The dev platform can show contention between two VMs without real HDDs.
-
-## Open questions, each for a spike
-
-- Do weights hold through LUKS and mdadm, and do they need the BFQ scheduler on the host's drives? If they don't hold, sharing comes back to Ahmed: caps are not the fallback.
-- Does a scratch disk (`cache=unsafe`) remove the cost of flushes on this stack?
-- Can the provider replace a volume on a changed `scratch` without recreating the VM?
-- Which metrics the libvirt exporter and the node exporter already give, per VM disk and per drive?
+- The dev platform can show two VMs contending for a host's drives without real HDDs.
