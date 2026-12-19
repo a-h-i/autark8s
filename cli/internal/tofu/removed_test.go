@@ -66,6 +66,27 @@ func TestParseRemovedApadua(t *testing.T) {
 	}
 }
 
+func TestParseRemovedRejectsUnmappableDeclarations(t *testing.T) {
+	for name, src := range map[string]string{
+		"a module":              "module \"dns\" {\n  source = \"./dns\"\n}\n",
+		"an indexed moved from": "moved {\n  from = module.cluster.azurerm_dns_a_record.api[0]\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseRemoved([]byte(src), "dns.tf"); err == nil {
+				t.Fatal("the declaration was accepted")
+			}
+		})
+	}
+}
+
+func TestParseRemovedRefusesAProviderThatNamesALocal(t *testing.T) {
+	src := "locals {\n  subscription_id = \"x\"\n}\n\nprovider \"azurerm\" {\n  subscription_id = local.subscription_id\n  features {}\n}\n"
+	_, err := ParseRemoved([]byte(src), "dns.tf")
+	if err == nil || !strings.Contains(err.Error(), "local.subscription_id") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestRemovedAddresses(t *testing.T) {
 	got, err := RemovedAddresses(testdataFile(t, "route53-dns-removed.tf"), "dns-removed.tf")
 	if err != nil {

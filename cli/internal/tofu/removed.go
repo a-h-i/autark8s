@@ -42,6 +42,8 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 		Resources: map[string]bool{}, Data: map[string]bool{}, Locals: map[string]bool{}, Variables: map[string]bool{},
 	}}
 	body, _ := file.Body.(*hclsyntax.Body)
+	var keptBlocks []*hclsyntax.Block
+	keptData := map[string]bool{}
 	for _, block := range body.Blocks {
 		switch block.Type {
 		case "resource":
@@ -59,6 +61,7 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 			r.Addresses = append(r.Addresses, from)
 		case "provider":
 			r.Kept = appendKept(r.Kept, src, block.Range())
+			keptBlocks = append(keptBlocks, block)
 		case "data":
 			if len(block.Labels) != 2 {
 				return Removed{}, fmt.Errorf("%s: a data block has %d labels, want type and name", filename, len(block.Labels))
@@ -66,6 +69,8 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 			r.Declared.Data[block.Labels[0]+"."+block.Labels[1]] = true
 			if block.Labels[0] == "sops_file" {
 				r.Kept = appendKept(r.Kept, src, block.Range())
+				keptBlocks = append(keptBlocks, block)
+				keptData[block.Labels[0]+"."+block.Labels[1]] = true
 			}
 		case "variable":
 			if len(block.Labels) == 1 {
@@ -75,6 +80,19 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 			for name := range block.Body.Attributes {
 				r.Declared.Locals[name] = true
 			}
+		default:
+			return Removed{}, fmt.Errorf("%s: a %s block is not something dns-removed.tf can forget: remove it, or move it to another file, by hand", filename, block.Type)
+		}
+	}
+	// The kept blocks must not name what dns.tf declared and the removed blocks drop, or the forget can't plan.
+	for _, block := range keptBlocks {
+		var refs []Reference
+		r.Declared.walk(block.Body, filename, &refs)
+		for _, ref := range refs {
+			if keptData[strings.TrimPrefix(ref.Name, "data.")] {
+				continue
+			}
+			return Removed{}, fmt.Errorf("%s: the %s block names %s, which dns.tf declared and dns-removed.tf drops: keep it in dns-removed.tf, or drop the reference", filename, block.Type, ref.Name)
 		}
 	}
 	return r, nil
@@ -104,6 +122,8 @@ func movedFrom(block *hclsyntax.Block, filename string) (string, error) {
 		case hcl.TraverseAttr:
 			b.WriteString(".")
 			b.WriteString(step.Name)
+		case hcl.TraverseIndex:
+			return "", fmt.Errorf("%s: a moved block's from names an instance, which dns-removed.tf can't forget: move it by hand", filename)
 		}
 	}
 	return b.String(), nil
