@@ -4,7 +4,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 ## 1. The approach
 
-- **Most tests need no cluster, host or real secret.** The checks and the unit, script and module tests run on fixtures, so anyone can run them, and CI does on every change. Two fixture projects stand in for an adopter's: [forgejo](../../fixture-projects/forgejo/), with three clusters on four hosts, is what most checks and the rendering tests run on; [small](../../fixture-projects/small/), with one host and one cluster, is what the end-to-end test runs against the dev platform, and every check runs on it too (`mise run check-fixture`). Configs render from throwaway secrets.
+- **Most tests need no cluster, host or real secret.** The checks and the unit, script and module tests run on fixtures, so anyone can run them, and CI does on every change. Two fixture projects stand in for an adopter's: [forgejo](../../fixture-projects/forgejo/), with three clusters on four hosts, is what most checks and the rendering tests run on; [small](../../fixture-projects/small/), with two hosts and one cluster, is what the end-to-end test runs against the dev platform, and every check runs on it too (`mise run check-fixture`). Configs render from throwaway secrets.
 - **The rest run against something real, made for the test or set aside for it:**
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;

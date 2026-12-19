@@ -326,7 +326,13 @@ made_namespace() {
   run e2e_host_kept
   [[ "$output" == *"ssh -F $E2E_HOME/.ssh/config root@192.0.2.5"* ]]
   [[ "$output" == *"$E2E_WORK/adopter autark8s host unlock small-host"* ]]
-  [[ "$output" == *"autark8s-dev namespace rm $E2E_NS"* ]]
+  touch "$E2E_RUNS/$E2E_NS.kept"
+  run bash -ec "${output##*to remove everything: }"
+  [ "$status" -eq 0 ]
+  rg -qx "namespace rm $E2E_NS" "$STUB_LOG"
+  [ ! -e "$E2E_WORK" ]
+  [ ! -e "$E2E_RUNS/cp-$E2E_NS" ]
+  [ ! -e "$E2E_RUNS/$E2E_NS.kept" ]
 }
 
 @test "an interrupt stops the step and the children it started" {
@@ -412,14 +418,76 @@ require_cluster_tools() {
   [ "$status" -eq 1 ]
 }
 
-@test "a failed cluster run removes its namespace and project" {
+cluster_after_setup() {
   require_cluster_tools
-  run env STUB_FAIL_START=s3 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" cluster
+  cp "$repo/tests/e2e/"{run,lib.sh} "$BATS_TEST_TMPDIR/"
+  cat >>"$BATS_TEST_TMPDIR/lib.sh" <<'STUB'
+e2e_make_project() { mkdir "$E2E_PROJECT"; }
+e2e_judge_trust() { :; }
+e2e_judge_state() { :; }
+e2e_judge_repository() { :; }
+e2e_judge_issuer() { :; }
+e2e_host_project() {
+  test -d "$E2E_PROJECT"
+  test -d "$E2E_RUNS/cp-$E2E_NS"
+  echo ready >>"$STUB_LOG"
+  if [[ ${HANG:-} ]]; then
+    sleep 60 &
+    echo $! >"$STUB_LOG.child"
+    wait
+  fi
+  exit 3
+}
+STUB
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$BATS_TEST_TMPDIR/run" cluster
   [ "$status" -eq 1 ]
+  rg -qx ready "$STUB_LOG"
   name=$(made_namespace)
   [[ -n $name ]]
   rg -qx "namespace rm $name" "$STUB_LOG"
   [ -z "$(ls -A "$TMPDIR")" ]
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]
+}
+
+@test "a failed cluster run removes its namespace, project and private runtime" {
+  cluster_after_setup
+  [[ "$output" == *"FAIL host-project"* ]]
+}
+
+@test "a deadline ends the hanging child and cleans up the cluster run" {
+  export HANG=1 E2E_STEP_SECONDS=2
+  cluster_after_setup
+  [[ "$output" == *"FAIL host-project: timed out"* ]]
+  ! kill -0 "$(cat "$STUB_LOG.child")" 2>/dev/null
+}
+
+@test "a log directory failure preserves the exit status and cleanup" {
+  cat >"$stub/mkdir" <<'STUB'
+#!/usr/bin/env bash
+[[ $* != *'/logs-e2e-'* ]] || exit 73
+exec /bin/mkdir "$@"
+STUB
+  chmod +x "$stub/mkdir"
+  cluster_after_setup
+  [[ "$output" == *"could not keep logs"* ]]
+}
+
+@test "Git transport uses only the run key and known hosts without user configuration or agent" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR
+  export SSH_AUTH_SOCK=$stub/agent GIT_SSH_VARIANT=ssh
+  cat >"$stub/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "${SSH_AUTH_SOCK-unset} $*" >>"$STUB_LOG"
+exit 1
+STUB
+  chmod +x "$stub/ssh"
+  run e2e_git clone ssh://git@example.invalid/project "$E2E_WORK/clone"
+  [ "$status" -ne 0 ]
+  args=$(cat "$STUB_LOG")
+  [[ $args == "unset "* && $args == *"-F /dev/null"* && $args == *"-o IdentityAgent=none"* ]]
+  [[ $args == *"-i $E2E_WORK/git-key"* && $args == *"-o IdentitiesOnly=yes"* ]]
+  [[ $args == *"-o UserKnownHostsFile=$E2E_WORK/known_hosts"* ]]
 }
 
 @test "cluster commands use a private runtime directory for the cluster's files" {

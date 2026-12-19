@@ -25,7 +25,7 @@ e2e_cluster_artifact() {
   registry=$(e2e_service registry | jq -er '.endpoint | sub("^https://"; "")')
   e2e_service registry | jq --arg registry "$registry" '{auths:{($registry):{auth:(.credential|(.user+":"+.password)|@base64)}}}' >"$DOCKER_CONFIG/config.json"
   sha=$(git -C "$E2E_ROOT" rev-parse HEAD)
-  digest=$(flux push artifact "oci://$registry/kubernetes:e2e" --path "$E2E_ROOT/kubernetes" \
+  digest=$(flux --timeout=5m push artifact "oci://$registry/kubernetes:e2e" --path "$E2E_ROOT/kubernetes" \
     --source https://github.com/a-h-i/autark8s --revision "e2e@sha1:$sha" --output json | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')
   URL="oci://$registry/kubernetes" DIGEST=$digest yq -i '
     (select(.kind == "OCIRepository") | .spec) |=
@@ -37,11 +37,11 @@ e2e_cluster_artifact() {
 e2e_push() {
   git -C "$E2E_PROJECT" add -A
   git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm "$1"
-  git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
+  e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
 }
 
 e2e_nodes_ready() {
-  kubectl get nodes -o json | jq -e '
+  kubectl --request-timeout=30s get nodes -o json | jq -e '
     ([.items[].metadata.name] | sort) == ["small-cp-1","small-worker-1"] and
     all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))'
 }
@@ -50,14 +50,14 @@ e2e_judge_nodes() {
   if e2e_broken cluster:nodes; then
     e2e_select_host small-host-2
     e2e_host_ssh virsh suspend small-worker-1
-    kubectl wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
+    kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
-  kubectl get nodes
+  kubectl --request-timeout=30s get nodes
   e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready"
 }
 
 e2e_layers_ready() {
-  kubectl -n flux-system get kustomizations -o json | jq -e '
+  kubectl --request-timeout=30s -n flux-system get kustomizations -o json | jq -e '
     (["flux-system","autark8s","infra-controllers","infra-configs","apps"] - [.items[].metadata.name] == []) and
     all(.items[]; .spec.suspend != true and .status.observedGeneration == .metadata.generation and
       any(.status.conditions[]; .type == "Ready" and .status == "True"))'
@@ -68,33 +68,33 @@ e2e_judge_flux() {
   url=$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")
   revision=$(git -C "$E2E_PROJECT" rev-parse HEAD)
   if ! e2e_wait 1200 e2e_layers_ready; then
-    kubectl get pods -A --field-selector=status.phase=Pending
-    kubectl get helmreleases,kustomizations -A
+    kubectl --request-timeout=30s get pods -A --field-selector=status.phase=Pending
+    kubectl --request-timeout=30s get helmreleases,kustomizations -A
     e2e_fail flux "the Flux layers did not become Ready"
   fi
   if e2e_broken cluster:flux; then
-    flux suspend kustomization apps
+    flux --timeout=5m suspend kustomization apps
   fi
-  kubectl -n flux-system get kustomizations
+  kubectl --request-timeout=30s -n flux-system get kustomizations
   e2e_layers_ready || e2e_fail flux "a layer is suspended or not Ready"
-  kubectl -n flux-system get gitrepository flux-system -o json | jq -e --arg url "$url" --arg revision "$revision" '
+  kubectl --request-timeout=30s -n flux-system get gitrepository flux-system -o json | jq -e --arg url "$url" --arg revision "$revision" '
     .spec.url == $url and (.status.artifact.revision | endswith($revision)) and
     any(.status.conditions[]; .type == "Ready" and .status == "True")' || e2e_fail flux "the source is not the namespace repository at $revision"
 }
 
 e2e_marker_applied() {
-  [[ $(kubectl -n default get configmap e2e-commit -o jsonpath='{.data.run}') == "$1" ]]
+  [[ $(kubectl --request-timeout=30s -n default get configmap e2e-commit -o jsonpath='{.data.run}') == "$1" ]]
 }
 
 e2e_judge_commit() {
   local apps=$E2E_PROJECT/kubernetes/small/apps marker
   marker=$(git -C "$E2E_PROJECT" rev-parse HEAD)
-  kubectl -n default create configmap e2e-commit --from-literal=run="$marker" --dry-run=client -o yaml >"$apps/e2e.yaml"
+  kubectl --request-timeout=30s -n default create configmap e2e-commit --from-literal=run="$marker" --dry-run=client -o yaml >"$apps/e2e.yaml"
   if ! e2e_broken cluster:commit; then
     yq -i '.resources += ["e2e.yaml"]' "$apps/kustomization.yaml"
   fi
   e2e_push "Apply the run's marker"
-  flux reconcile source git flux-system
+  flux --timeout=5m reconcile source git flux-system
   e2e_wait 180 e2e_marker_applied "$marker" || e2e_fail commit "the pushed marker did not reach the cluster"
 }
 
@@ -106,7 +106,7 @@ e2e_judge_oidc() {
   fi
   oidchelper signin "$issuer" e2e \
     | jq --argjson audiences "$audiences" '{apiVersion:"authentication.k8s.io/v1",kind:"TokenReview",spec:{token:.token,audiences:$audiences}}' \
-    | kubectl create --raw /apis/authentication.k8s.io/v1/tokenreviews -f - \
+    | kubectl --request-timeout=30s create --raw /apis/authentication.k8s.io/v1/tokenreviews -f - \
     | jq -e '.status.authenticated == true and .status.user.username == "oidc:e2e" and (.status.user.groups | index("oidc:reader") != null)' \
     || e2e_fail oidc "the API server did not authenticate the namespace user and role"
 }
@@ -118,7 +118,7 @@ e2e_judge_bundle() {
   if e2e_broken cluster:bundle; then
     bundle=/etc/ssl/certs/ca-certificates.crt
   fi
-  kubectl -n default apply -f - <<YAML
+  kubectl --request-timeout=30s -n default apply -f - <<YAML
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -157,18 +157,22 @@ spec:
     - name: roots
       configMap: {name: autark8s-trust-roots}
 YAML
-  kubectl -n default wait --for=condition=Ready pod/e2e-bundle --timeout=180s
+  kubectl --request-timeout=210s -n default wait --for=condition=Ready pod/e2e-bundle --timeout=180s
   local rc=0
-  kubectl -n default exec e2e-bundle -- curl -sS -o /dev/null --max-time 20 "$endpoint/" || rc=$?
+  kubectl --request-timeout=30s -n default exec e2e-bundle -- curl -sS -o /dev/null --max-time 20 "$endpoint/" || rc=$?
   [[ $rc == 60 ]] || e2e_fail bundle "expected an untrusted certificate without the bundle, got curl exit $rc"
-  kubectl -n default exec e2e-bundle -- curl -sS -o /dev/null --max-time 20 --cacert "$bundle" "$endpoint/" \
+  kubectl --request-timeout=30s -n default exec e2e-bundle -- curl -sS -o /dev/null --max-time 20 --cacert "$bundle" "$endpoint/" \
     || e2e_fail bundle "the pod could not reach S3 with the bundle"
-  kubectl -n default delete pod,networkpolicy e2e-bundle --wait=false
+  kubectl --request-timeout=30s -n default delete pod,networkpolicy e2e-bundle --wait=false
 }
 
 e2e_cluster_kept() {
   e2e_host_kept
   e2e_say "the cluster: eval \"\$($E2E_WORK/adopter autark8s cluster kubeconfig small)\""
+}
+
+e2e_access() {
+  e2e_adopter autark8s cluster kubeconfig small >"$E2E_WORK/access"
 }
 
 e2e_cluster_stage() {
@@ -180,14 +184,15 @@ e2e_cluster_stage() {
   e2e_step files "$E2E_WORK/files.log" e2e_adopter autark8s cluster sync small --files-only
   e2e_step apply "$E2E_WORK/apply.log" e2e_adopter autark8s cluster sync small --apply
   api=$(yq -er .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")
-  e2e_wait 60 e2e_api_resolves "$api" || e2e_fail dns "$api does not resolve to $E2E_HOST_ADDRESS"
+  e2e_step resolve "$E2E_WORK/resolve.log" e2e_wait 60 e2e_api_resolves "$api"
   e2e_step push "$E2E_WORK/push.log" e2e_push "Bring up the cluster"
   e2e_step bootstrap "$E2E_WORK/bootstrap.log" e2e_adopter autark8s cluster bootstrap small --apply
-  access=$(e2e_adopter autark8s cluster kubeconfig small) || e2e_fail access "could not get the cluster kubeconfig"
+  e2e_step access "$E2E_WORK/access.log" e2e_access
+  access=$(cat "$E2E_WORK/access")
   unset KUBECONFIG
   eval "$access"
   [[ -s ${KUBECONFIG:-} ]] || e2e_fail access "the cluster kubeconfig is missing"
-  kubectl -n flux-system create secret generic registry-root --from-file=ca.crt="$E2E_PROJECT/$E2E_ROOT_FILE"
+  e2e_step registry-root "$E2E_WORK/registry-root.log" kubectl --request-timeout=30s -n flux-system create secret generic registry-root --from-file=ca.crt="$E2E_PROJECT/$E2E_ROOT_FILE"
   for step in nodes flux commit oidc bundle; do
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
   done

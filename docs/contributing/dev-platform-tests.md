@@ -19,6 +19,7 @@ autark8s-dev namespace rm <name>
 
 `mise run e2e`, or `tests/e2e/run services`, does section 1 for you and judges a small project against the services: the project trusts the user's root, keeps its OpenTofu state in the namespace's bucket, pushes to its Git service and reads its OIDC issuer. The header of [tests/e2e/run](../../tests/e2e/run) says each step and how to call it.
 
+- The runner uses `timeout` and Python 3. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
 - The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process.
 - It starts no VM, needs no root and prints no credential.

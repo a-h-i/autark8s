@@ -79,10 +79,11 @@ made=false
 cleanup() {
   local status=$?
   trap - EXIT
+  set +e
   e2e_stop_step
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
-    e2e_keep_logs
+    e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
   fi
   if [[ $keep == true ]]; then
     touch "$E2E_RUNS/$E2E_NS.kept"
@@ -95,7 +96,7 @@ cleanup() {
   else
     rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS"
     if [[ $made == true ]]; then
-      autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
+      timeout -k 5 180 autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
     fi
     [[ -z $E2E_WORK ]] || rm -rf -- "$E2E_WORK"
   fi
@@ -113,7 +114,7 @@ echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
 for _ in 1 2 3 4 5 6; do
   e2e_gateway "$range"
-  if autark8s-dev namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
+  if timeout -k 5 120 autark8s-dev namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
     made=true
     break
   fi
@@ -126,17 +127,18 @@ fi
 e2e_say "namespace $E2E_NS, gateway $E2E_GATEWAY"
 
 for service in s3 git oidc; do
-  autark8s-dev service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
+  timeout -k 5 120 autark8s-dev service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
 done
 
 export PATH=$E2E_WORK/bin:$PATH
-(cd "$E2E_ROOT/cli" && go build -o "$E2E_WORK/bin/autark8s" ./autark8s)
-e2e_make_project
+export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
+export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
+export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
+e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
 
-e2e_judge_trust
-e2e_judge_state
-e2e_judge_repository
-e2e_judge_issuer
+for step in trust state repository issuer; do
+  e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
+done
 e2e_say "services: every step passed"
 if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
