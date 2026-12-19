@@ -48,6 +48,26 @@ snapshot() {
   yq -N "select(.kind == \"CronJob\" and .metadata.name == \"openbao-snapshot\") | .spec.jobTemplate.spec.template.spec | $1"
 }
 
+# stores <yq expression>: the expression on each Postgres object store in the build on stdin.
+stores() {
+  yq -N "select(.kind == \"ObjectStore\") | $1"
+}
+
+# add_store <name>: an object store of the production cluster's own, beside the platform's, in its forgejo app.
+add_store() {
+  cat >"$project/kubernetes/production/apps/forgejo/own-store.yaml" <<EOF
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: $1
+  namespace: forgejo
+spec:
+  configuration:
+    destinationPath: s3://own/
+EOF
+  yq -i '.resources += ["own-store.yaml"]' "$project/kubernetes/production/apps/forgejo/kustomization.yaml"
+}
+
 # patch_snapshot <json patch>: a patch of the production cluster's own on the snapshot job.
 patch_snapshot() {
   P=$1 yq -i '.patches += [{"target": {"kind": "CronJob", "name": "openbao-snapshot"}, "patch": strenv(P)}]' \
@@ -234,4 +254,24 @@ patch_release() {
 @test "without the callers, the snapshot job builds as the platform's base has it" {
   without_callers production controllers
   diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
+}
+
+@test "with the callers, the platform's Postgres object store names the bundle's Secret as its endpoint CA" {
+  built=$(build production apps)
+  [ "$(stores '.metadata.name + " " + .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
+    "db-postgres autark8s-trust-roots/bundle.pem" ]
+  [ "$(stores '.spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
+}
+
+@test "with the callers, an object store the cluster adds names the bundle's Secret too" {
+  add_store own
+  [ "$(build production apps | stores 'select(.metadata.name == "own") | .spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
+}
+
+@test "without the callers, the Postgres object store has no endpoint CA, and only that differs" {
+  with=$(build production apps | stores 'del(.spec.configuration.endpointCA)')
+  without_callers production
+  built=$(build production apps)
+  [ "$(stores '.spec.configuration | has("endpointCA")' <<<"$built")" = false ]
+  [ "$with" = "$(stores '.' <<<"$built")" ]
 }

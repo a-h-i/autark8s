@@ -1,0 +1,10 @@
+# A merge patch, so the store's other settings stay; the target picks the stores, so this name is unused.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: any
+spec:
+  configuration:
+    endpointCA:
+      name: autark8s-trust-roots
+      key: bundle.pem

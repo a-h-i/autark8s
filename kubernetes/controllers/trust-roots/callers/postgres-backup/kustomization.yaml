@@ -1,0 +1,8 @@
+# Every Postgres object store in the build names the bundle's Secret as its endpoint CA; the backup sidecar trusts that file alone.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: endpoint-ca.yaml
+    target:
+      group: barmancloud.cnpg.io
+      kind: ObjectStore

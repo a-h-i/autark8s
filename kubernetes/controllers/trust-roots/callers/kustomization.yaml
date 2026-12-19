@@ -6,3 +6,4 @@ components:
   - mimir
   - tempo
   - openbao-snapshot
+  - postgres-backup
