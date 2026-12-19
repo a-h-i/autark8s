@@ -6,6 +6,41 @@ metadata:
 spec:
   template:
     spec:
+      initContainers:
+        - name: driver-main
+          image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
+          restartPolicy: Always
+          args: [serve, --socket, /run/adi/main.sock]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
+          volumeMounts:
+            - name: adi-sockets
+              mountPath: /run/adi
+        - name: driver-second
+          image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
+          restartPolicy: Always
+          args: [serve, --socket, /run/adi/second.sock]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 5m
+              memory: 64Mi
+          volumeMounts:
+            - name: adi-sockets
+              mountPath: /run/adi
       containers:
         - name: adi-bridge
           args:

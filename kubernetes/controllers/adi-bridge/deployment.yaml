@@ -18,8 +18,11 @@ spec:
       labels: *labels
     spec:
       automountServiceAccountToken: false
+      # One user for every container: a driver's socket is its user's alone.
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -63,9 +66,8 @@ spec:
             - name: tsig
               mountPath: /etc/adi-bridge/tsig
               readOnly: true
-            # The drivers' sockets.
-            - name: tmp
-              mountPath: /tmp
+            - name: adi-sockets
+              mountPath: /run/adi
       volumes:
         - name: config
           configMap:
@@ -73,7 +75,8 @@ spec:
         - name: tsig
           secret:
             secretName: adi-bridge-tsig
-        - name: tmp
+        # Each provider's driver serves its socket here, from a sidecar the cluster adds.
+        - name: adi-sockets
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi

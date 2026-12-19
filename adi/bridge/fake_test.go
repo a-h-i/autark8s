@@ -132,7 +132,7 @@ func (a *account) provider(name string, zones ...string) *provider {
 	return &provider{
 		name: name, zones: zones,
 		account: func() (*adiv1.Provider, error) { return &adiv1.Provider{}, nil },
-		client:  func(context.Context) (adiv1.DriverClient, error) { return driver, nil },
+		driver:  driver,
 	}
 }
 
