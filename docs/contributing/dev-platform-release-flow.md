@@ -42,3 +42,5 @@ A build with `--local` ([Build and check a unit](../../packaging/README.md#build
 sudo dnf remove autark8s-dev
 sudo dnf install autark8s-dev
 ```
+
+The removal takes every user's root out of the system trust store ([Remove it](../../dev-platform/README.md#remove-it)), so remove your namespaces first.
