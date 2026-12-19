@@ -114,6 +114,21 @@ autark8s_check() {
   [ "$output" = "PASS gitleaks" ]
 }
 
+@test "gitleaks fails on a classic and a post-quantum age private key in .sops.yaml under the starter config" {
+  cp "$repo/cli/internal/project/starter/gitleaks.toml" "$fx/.gitleaks.toml"
+  printf 'creation_rules:\n  - age: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd\n' >"$fx/.sops.yaml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  for generator in "age-keygen -pq=false" "age-keygen"; do
+    key=$($generator 2>/dev/null | grep '^AGE-SECRET-KEY-')
+    printf 'creation_rules:\n  - age: %s\n' "$key" >"$fx/.sops.yaml"
+    run autark8s_check --root "$fx" --only gitleaks
+    [ "$status" -eq 1 ]
+    [[ "$output" == *".sops.yaml"*"age-secret-key"* ]]
+  done
+}
+
 @test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
   printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' >"$fx/values.yaml"
   run autark8s_check --root "$fx" --only conflict-markers
@@ -126,6 +141,17 @@ autark8s_check() {
   run autark8s_check --root "$fx" --only conflict-markers
   [ "$status" -eq 0 ]
   [ "$output" = "PASS conflict-markers" ]
+}
+
+@test "conflict-markers reports multiple files and filenames containing colons" {
+  printf '<<<<<<< a\nok\n>>>>>>> b\n' >"$fx/first.txt"
+  printf 'ok\n<<<<<<< c\n' >"$fx/has:colon.txt"
+  printf 'clean\n' >"$fx/clean.txt"
+  run autark8s_check --root "$fx" --only conflict-markers
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"first.txt: conflict marker on line 1,3"* ]]
+  [[ "$output" == *"has:colon.txt: conflict marker on line 2"* ]]
+  [[ "$output" != *"clean.txt"* ]]
 }
 
 @test "editorconfig uses the project's .editorconfig when it has one" {
@@ -248,6 +274,31 @@ STUB
   [ "$status" -eq 1 ]
   [[ "$output" == *"the formatters failed"* ]]
   [[ "$output" == *"formatter broke"* ]]
+}
+
+@test "format runs only AUTARK8S_FORMAT_TASKS and skips requiring Ansible collections without format-ansible" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+echo "\$*" >>"$BATS_TEST_TMPDIR/args"
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  echo 'collections: []' >"$fx/ansible/requirements.yml" 2>/dev/null || {
+    mkdir -p "$fx/ansible"
+    echo 'collections: []' >"$fx/ansible/requirements.yml"
+  }
+  echo ok >"$fx/page.md"
+  ANSIBLE_COLLECTIONS_PATH='' AUTARK8S_FORMAT_TASKS="format-markdown format-yaml" \
+    run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  grep -q 'run --force --skip-deps format-markdown ::: format-yaml$' "$BATS_TEST_TMPDIR/args"
+  rm -f "$BATS_TEST_TMPDIR/args"
+  ANSIBLE_COLLECTIONS_PATH='' AUTARK8S_FORMAT_TASKS="format-ansible" \
+    run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the Ansible collections are not installed"* ]]
 }
 
 # tofu_module <assert value> [dir]: a module in tofu/<dir> (default modules/x)

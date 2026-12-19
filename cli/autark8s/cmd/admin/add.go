@@ -24,6 +24,7 @@ func addCommand() *cobra.Command {
 		Long: "Sets `admins.<name>.ssh_key` and `admins.<name>.age_key` in `autark8s.yaml`, as many as are given, and rewrites `.sops.yaml` when an age key is given. " +
 			"Give at least one of `--ssh` and `--age`; both keys are checked before either is written.\n\n" +
 			"`--ssh` takes the key itself, as a `.pub` file holds it, or the path of that file: a path that does not end in `.pub` gets it, so the private key is never read. " +
+			"An SSH key may be Ed25519, ECDSA or `ssh-rsa` of at least 2048 bits. " +
 			"The key's comment is dropped; the name says whose it is. An admin has one key of each kind: a second key of the same person gets a name of its own.\n\n" +
 			"`--age` takes the admin's age recipient, the public key `age-keygen -y` prints. The secrets that exist are re-encrypted to it, with the age key of the admin who runs the command; a file that admin cannot decrypt is named, and `autark8s secret sync`, run by an admin who can, re-encrypts it.\n\n" +
 			"In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.",

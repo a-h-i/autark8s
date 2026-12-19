@@ -53,11 +53,7 @@ func sshKey(t *testing.T, kind string) string {
 		}
 		pub = &k.PublicKey
 	case "ssh-rsa":
-		k, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pub = &k.PublicKey
+		pub = rsaPublicKey(t, 2048)
 	}
 	key, err := ssh.NewPublicKey(pub)
 	if err != nil {
@@ -66,12 +62,33 @@ func sshKey(t *testing.T, kind string) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 }
 
+// rsaPublicKey is a generated RSA public key of the given size in bits.
+func rsaPublicKey(t *testing.T, bits int) *rsa.PublicKey {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &k.PublicKey
+}
+
 func TestPublicKeyTakesEachKindAndDropsTheComment(t *testing.T) {
 	for _, kind := range []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"} {
 		key := sshKey(t, kind)
 		if got, err := publicKey(key + " someone@laptop"); err != nil || got != key {
 			t.Errorf("%s: %q, %v", kind, got, err)
 		}
+	}
+}
+
+func TestPublicKeyRefusesAnRSAShorterThan2048Bits(t *testing.T) {
+	key, err := ssh.NewPublicKey(rsaPublicKey(t, 1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+	short := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	if _, err := publicKey(short); err == nil || !strings.Contains(err.Error(), "at least 2048 bits") || !strings.Contains(err.Error(), "1024") {
+		t.Errorf("a 1024-bit ssh-rsa key: %v, want an error saying it is under 2048 bits", err)
 	}
 }
 

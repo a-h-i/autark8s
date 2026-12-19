@@ -1385,3 +1385,28 @@ func TestTheUpdateToV020NamesTheCheckCommandsInTheFilesAV010ProjectHolds(t *test
 		t.Errorf("mise.toml:\n%s", mise)
 	}
 }
+
+func TestTheUpdateToV020MakesGitleaksScanTheSopsCreationRulesFile(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	config := read(t, root, ".gitleaks.toml")
+	old := strings.NewReplacer(
+		"SOPS-encrypted files.", "SOPS files.",
+		`paths = ['''[^/]\.sops\.ya?ml$''']`, `paths = ['''\.sops\.ya?ml$''']`,
+		"AGE-SECRET-KEY- or AGE-SECRET-KEY-PQ-.", "AGE-SECRET-KEY-.",
+		"\n\n# gitleaks' age-secret-key rule matches only classic keys; age also writes post-quantum ones.\n[[rules]]\nid = \"age-secret-key-pq\"\ndescription = \"A post-quantum age private key, which starts with AGE-SECRET-KEY-PQ-.\"\nregex = '''AGE-SECRET-KEY-PQ-1[0-9A-Z]{58}'''\n", "\n",
+	).Replace(config)
+	if old == config || !strings.Contains(old, `paths = ['''\.sops\.ya?ml$''']`) {
+		t.Fatalf("the starter's SOPS allowlist changed:\n%s", config)
+	}
+	write(t, root, ".gitleaks.toml", old)
+	git(t, root, "commit", "-q", "-am", "a v0.1.0 project")
+	toV020(t, root)
+	if got := read(t, root, ".gitleaks.toml"); got != config {
+		t.Errorf(".gitleaks.toml is not the starter's:\n%s", got)
+	}
+	for _, s := range update.Registered()["v0.2.0"].Steps {
+		if files, err := s.Apply(update.Env{Root: root, From: "v0.1.1", Version: "v0.2.0"}); err != nil || len(files) > 0 {
+			t.Errorf("a second run changed %v, %v", files, err)
+		}
+	}
+}
