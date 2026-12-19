@@ -5,11 +5,16 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -65,6 +70,31 @@ func refuseTofuDNS(root, cluster string) error {
 	default:
 		return err
 	}
+}
+
+// Bridge are the providers the cluster writes to, each with the zones it writes there, for its ADI bridge and external-dns.
+func (c Cluster) Bridge() []entail.DNSProvider {
+	byName := map[string]*entail.DNSProvider{}
+	for _, z := range c.Zones {
+		d := c.drivers[z.Provider]
+		p := byName[z.Provider]
+		if p == nil {
+			settings := c.dns.Providers[z.Provider]
+			p = &entail.DNSProvider{Name: z.Provider, Driver: d.Name, Version: d.Version, Image: settings.Image, Settings: settings.Settings}
+			byName[z.Provider] = p
+		}
+		if !slices.Contains(p.Zones, z.Name) {
+			p.Zones = append(p.Zones, z.Name)
+		}
+		if name := cmp.Or(z.Below, z.Name); !slices.Contains(p.Names, name) {
+			p.Names = append(p.Names, name)
+		}
+	}
+	var providers []entail.DNSProvider
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		providers = append(providers, *byName[name])
+	}
+	return providers
 }
 
 // Stated says the cluster has DNS to make.

@@ -51,7 +51,7 @@ func (p *Plan) compareCallers(folder, layer string, roots bool) error {
 	case err != nil:
 		return err
 	case roots && !listed:
-		p.edit(file, addEntry(e))
+		p.edit(file, addEntries(e))
 	case !roots && listed:
 		p.edit(file, func(file string) error { return kustomization.Remove(file, e) })
 	}

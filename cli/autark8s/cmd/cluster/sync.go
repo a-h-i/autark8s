@@ -44,8 +44,9 @@ func syncCommand() *cobra.Command {
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
-			"`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
-			"`--check` also refuses DNS that needs a capability the provider's driver lacks, which it asks the driver without its credentials.",
+			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
+			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
+			"`--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist, or to copy one TSIG file's key into the other.",
 		Example: "  autark8s cluster sync ci\n  autark8s cluster sync ci --apply\n  autark8s cluster sync ci --check",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,20 +59,21 @@ func syncCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			files, err := entail.For(env.Root(), cluster)
+			c, err := dns.Read(cmd.Context(), env, cluster)
+			if err != nil {
+				return err
+			}
+			files, err := entail.For(env.Root(), cluster, c.Bridge())
 			if err != nil {
 				return err
 			}
 			switch {
 			case check:
-				if _, err := dns.Read(cmd.Context(), env, cluster); err != nil {
-					return err
-				}
 				return checkFiles(cluster, files)
 			case filesOnly:
-				return writeFiles(cmd, cluster, files)
+				return writeFiles(cmd, env, cluster, files)
 			}
-			s := sync{cmd: cmd, env: env, cluster: cluster, files: files}
+			s := sync{cmd: cmd, env: env, cluster: cluster, files: files, dns: c}
 			return s.run()
 		},
 	}
@@ -93,7 +95,8 @@ func checkFiles(cluster string, files entail.Plan) error {
 	return fmt.Errorf("%s's files don't match its topology: run `autark8s cluster sync %s`%s", cluster, cluster, stale.String())
 }
 
-func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
+func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.Plan) error {
+	nameUnwritten(cmd, cluster, files)
 	if len(files.Changes) == 0 {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s's files match its topology\n", cluster)
 		return nil
@@ -103,7 +106,14 @@ func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
 	nameTrustRoots(cmd, cluster, files.TrustRoots)
-	return write(cmd, files)
+	return write(cmd, env, files)
+}
+
+// nameUnwritten names each DNS provider that no external-dns or DNS-01 solver serves, for want of its writer file.
+func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
+	for _, p := range files.Unwritten {
+		fmt.Fprintf(cmd.OutOrStdout(), "dns: no external-dns or DNS-01 solver for %s: it has no kubernetes/%s/controllers/"+entail.WriterFile+" with its writer's credentials\n", p, cluster, p)
+	}
 }
 
 // bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
@@ -130,8 +140,8 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 }
 
 // write makes the changes to the files and names each.
-func write(cmd *cobra.Command, files entail.Plan) error {
-	if err := files.Write(); err != nil {
+func write(cmd *cobra.Command, env tool.Env, files entail.Plan) error {
+	if err := files.Write(cmd.Context(), env); err != nil {
 		return err
 	}
 	report.Plan(cmd.OutOrStdout(), files)
@@ -144,6 +154,7 @@ type sync struct {
 	env     tool.Env
 	cluster string
 	files   entail.Plan
+	dns     dns.Cluster
 }
 
 func (s sync) run() error {
@@ -151,6 +162,7 @@ func (s sync) run() error {
 	for _, c := range s.files.Changes {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
+	nameUnwritten(s.cmd, s.cluster, s.files)
 	dnsPlan, err := s.planDNS()
 	if err != nil {
 		return s.withoutPlan(err)
@@ -225,7 +237,7 @@ func (s sync) run() error {
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
-	if err := write(s.cmd, s.files); err != nil {
+	if err := write(s.cmd, s.env, s.files); err != nil {
 		return err
 	}
 	if len(s.files.Changes) > 0 {
@@ -242,11 +254,10 @@ func (s sync) run() error {
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
 func (s sync) planDNS() (dns.Plan, error) {
-	c, err := dns.Read(s.cmd.Context(), s.env, s.cluster)
-	if err != nil || !c.Stated() {
-		return dns.Plan{}, err
+	if !s.dns.Stated() {
+		return dns.Plan{}, nil
 	}
-	return c.Plan(s.cmd.Context(), s.env)
+	return s.dns.Plan(s.cmd.Context(), s.env)
 }
 
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.
@@ -285,7 +296,7 @@ func (s sync) nameDeleted(deleted []tofu.DeletedVolume) {
 // withoutPlan is the error of a run that ends before it has a plan; it says how to write the files all the same.
 func (s sync) withoutPlan(err error) error {
 	if len(s.files.Changes) > 0 && s.cmd.Context().Err() == nil {
-		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu or an age key\n", s.cluster)
+		fmt.Fprintf(s.cmd.ErrOrStderr(), "the files are not written: `autark8s cluster sync %s --files-only` writes them without OpenTofu\n", s.cluster)
 	}
 	return err
 }

@@ -154,6 +154,7 @@ initContainers:
   - name: driver-main
     image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.1.0
     restartPolicy: Always
+    command: [/usr/local/bin/autark8s-dns-azure] # a driver's image holds it there
     args: [serve, --socket, /run/adi/main.sock]
     livenessProbe: # the image has no shell
       exec:

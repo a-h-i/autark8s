@@ -15,6 +15,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // Command returns the repo command.
@@ -63,7 +64,11 @@ func write(cmd *cobra.Command, session *interact.Session, root string, r project
 	if err != nil {
 		return err
 	}
-	if err := files.Write(); err != nil {
+	env, err := tool.For(root)
+	if err != nil {
+		return err
+	}
+	if err := files.Write(cmd.Context(), env); err != nil {
 		return err
 	}
 	report.Plan(cmd.OutOrStdout(), files)
