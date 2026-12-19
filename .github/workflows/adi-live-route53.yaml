@@ -17,6 +17,11 @@ on:
       - images/adi-driver-route53/**
       - adi/go.mod
       - adi/go.sum
+      - cli/internal/dns/**
+      - cli/internal/project/**
+      - cli/internal/topology/**
+      - cli/go.mod
+      - cli/go.sum
       - .github/workflows/adi-live-route53.yaml
   workflow_call:
   workflow_dispatch:
@@ -59,16 +64,21 @@ jobs:
           version: 2026.12.9
           cache: false
           install_args: --locked go
-      - name: Build the test
-        run: go -C adi/drivers/route53 test -c -o "$RUNNER_TEMP/adi-live" .
-      # GitHub's token lasts minutes, so it is asked for once the test is built. The test logs in at its start.
+      - name: Build the driver, the test and the takeover test
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          go -C adi/drivers/route53 test -c -o "$RUNNER_TEMP/adi-live" .
+          go -C adi/drivers/route53 build -o "$RUNNER_TEMP/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+          go -C cli test -c -o "$RUNNER_TEMP/dns-live" ./internal/dns
+      # GitHub's token lasts minutes, so it is asked for once the tests are built. Each test logs in at its start.
       - name: Test
         env:
           ADI_ROUTE53_LIVE: "1"
+          AUTARK8S_DNS_LIVE_ROUTE53: "1"
         run: |
           set -o pipefail
           umask 077
-          export AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token
+          export AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token PATH=$RUNNER_TEMP/bin:$PATH
           trap 'rm -f "$RUNNER_TEMP/oidc-request" "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
           # In a file, the request's token is not in curl's arguments, which every process can read.
           printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$RUNNER_TEMP/oidc-request"
@@ -76,3 +86,4 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
             | jq -er .value >"$AWS_WEB_IDENTITY_TOKEN_FILE"
           "$RUNNER_TEMP/adi-live" -test.run '^TestLive$' -test.v -test.timeout 40m
+          "$RUNNER_TEMP/dns-live" -test.run '^TestLiveRoute53$' -test.v -test.timeout 40m

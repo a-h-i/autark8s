@@ -49,7 +49,7 @@ func TestLiveAzure(t *testing.T) {
 	c.DNS.AppZones = []string{app}
 	c.DNS.Writers = map[string]string{"azure": principal}
 
-	raw := rawDriver(t, env, settings, credentials)
+	raw := rawDriver(t, env, "azure", settings, credentials)
 	ctx := context.Background()
 	if _, err := raw.client.ZoneEnsure(ctx, &adiv1.ZoneEnsureRequest{Provider: raw.account, Zone: parent}); err != nil {
 		t.Fatal(err)
@@ -114,11 +114,11 @@ type raw struct {
 	account *adiv1.Provider
 }
 
-func rawDriver(t *testing.T, env tool.Env, settings map[string]any, credentials map[string]string) raw {
+func rawDriver(t *testing.T, env tool.Env, name string, settings map[string]any, credentials map[string]string) raw {
 	t.Helper()
-	path := env.Path(dns.Executable("azure"))
-	if path == dns.Executable("azure") {
-		t.Fatal("autark8s-dns-azure is not on PATH")
+	path := env.Path(dns.Executable(name))
+	if path == dns.Executable(name) {
+		t.Fatalf("%s is not on PATH", dns.Executable(name))
 	}
 	s, err := structpb.NewStruct(settings)
 	if err != nil {

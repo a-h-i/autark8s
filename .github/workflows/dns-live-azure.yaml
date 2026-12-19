@@ -96,4 +96,4 @@ jobs:
           export ADI_AZURE_PRINCIPAL_ID
           # A cancelled run never cleans up: this deletes the zones and grants such runs left over an hour ago.
           ADI_AZURE_SWEEP=1 "$RUNNER_TEMP/adi-sweep" -test.run '^TestSweep$' -test.v
-          "$RUNNER_TEMP/dns-live" -test.run '^TestLiveAzure$' -test.v -test.timeout 25m
+          "$RUNNER_TEMP/dns-live" -test.run '^TestLiveAzure' -test.v -test.timeout 25m
