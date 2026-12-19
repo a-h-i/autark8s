@@ -4,7 +4,7 @@ region: fsn1.hetzner
 address: 198.51.100.21
 libvirt_uri: qemu+ssh://root@198.51.100.21/system
 # Memory the host keeps for itself, in MiB.
-reserve_mib: 2048
+reserve_mib: 1792
 preallocate_memory: true
 # exclusive: CPUs a VM can have to itself. shared: the CPUs every other VM runs on.
 cpus:

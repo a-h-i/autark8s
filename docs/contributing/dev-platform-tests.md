@@ -23,6 +23,28 @@ autark8s-dev namespace rm <name>
 - The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process.
 - It starts no VM, needs no root and prints no credential.
 
+### The `host` stage
+
+`tests/e2e/run host` runs `services`, then installs the small project's host on a dev platform server, with the adopter's commands: `host pull`, `host install`, `host unlock` and `host configure`. Every step prints the time it took.
+
+- **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 20 minutes, the install 9 of them; for a change elsewhere, `services` is enough. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
+- **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches the host by the host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
+- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 10 GiB of free memory and 16 GiB of disk for the server. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
+- **Its namespace sits in a documentation range,** a /28 of one of the three, the range the fixture's host address is in and a cluster's namespace needs ([dev-platform/README.md](../../dev-platform/README.md)); a run beside a kept one takes another.
+- **It stands in for** what a real host and an adopter's machine differ in, in the copy and never in the fixture: the server's own hardware replaces the host file's stand-in drive and CPUs, the project's admin key is the run's throwaway key, the host's resolver is the namespace's, and the adopter's `HOME` is a folder of the run's, so the install's `known_hosts` line stays out of your `~/.ssh`. Two faults of the platform are stood in for in `vms`: the libvirt provider reads `known_hosts` from the password-file home, so the copy's `libvirt_uri` names the run's file and key (`?knownhosts=`, `&keyfile=`); and the install records only the host's ED25519 key while the provider negotiates others, so the run adds the host's other keys.
+- **It uses only its own key:** the adopter's commands run without your SSH agent, askpass or ssh override.
+- **It does not prove** the cluster (no VM is made; `plan` only), a reboot followed by an unlock, or real hardware.
+- **A failed run** prints `FAIL <step>: <why>`, exits 1 and keeps its logs and the servers' consoles in `$XDG_RUNTIME_DIR/autark8s-e2e/logs-<namespace>/`, saying where.
+- **To keep the host** for a proof of your own, run it with `--keep`. It ends with lines like these, `<folder>` being the first path:
+
+  ```text
+  e2e: kept: namespace e2e-head-0907bf (autark8s-dev namespace rm e2e-head-0907bf), copy /tmp/e2e.YXecRw/project
+  e2e: the host: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.197
+  e2e: its commands, as the run ran them: /tmp/e2e.YXecRw/adopter autark8s host unlock small-host (after a reboot)
+  ```
+
+  `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.
@@ -34,5 +56,5 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 ## 5. What it proves, and what not
 
 - **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** is the one installed, which may be the published package: a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build.
-- **Not run by this script:** servers, a host install and a cluster. The dev platform can do all three: [the cluster spike](../../design/plans/dev-platform/findings.md#a-cluster-on-two-dev-platform-hosts-2026-12-13) installed two hosts on its servers and ran a cluster on them, by hand. The script's `host` and `cluster` stages are not built.
+- **Not run by this script:** a cluster. The dev platform can run one: [the cluster spike](../../design/plans/dev-platform/findings.md#a-cluster-on-two-dev-platform-hosts-2026-12-13) installed two hosts on its servers and ran a cluster on them, by hand. The script's `cluster` stage is not built.
 - **A sign that the machine failed, not the change:** `No route to host` once, from a service that had just started. The steps wait for a service to answer, with a limit.
