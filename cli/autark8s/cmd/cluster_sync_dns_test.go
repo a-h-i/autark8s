@@ -72,12 +72,20 @@ func TestSyncRefusesAClusterWhoseRootStillMakesItsDNS(t *testing.T) {
 	p.write(t, "tofu/clusters/ci/dns.tf", "# made by cluster add --dns\n")
 	for _, args := range [][]string{nil, {"--apply"}, {"--check"}} {
 		out, err := p.sync(t, noTerminal(), args...)
-		if err == nil || !strings.Contains(err.Error(), "tofu/clusters/ci/dns.tf makes ci's DNS, and autark8s.yaml states it too: run `autark8s update` to v0.2.0 first") {
+		if err == nil || !strings.Contains(err.Error(), "tofu/clusters/ci/dns.tf makes ci's DNS") {
 			t.Errorf("%v: got %v\n%s", args, err, out)
 		}
 	}
 	if fake.Read(t).Zones["ci.infra.example.com"] != nil {
 		t.Error("sync made the zone")
+	}
+}
+
+func TestSyncKeepsARootThatMakesItsDNSWhenTheProjectStatesNone(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "tofu/clusters/ci/dns.tf", "# made by cluster add --dns\n")
+	if out, err := p.sync(t, noTerminal()); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 

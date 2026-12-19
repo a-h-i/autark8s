@@ -215,11 +215,11 @@ The dry run shows each fallback; `check` refuses only what has none.
 
 ## Iterations
 
-| #   | Iteration                                                                                                                                  | Tracker                                              | Pull request                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------------------- |
-| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                          | [#564](https://github.com/a-h-i/autark8s/issues/564) | [#759](https://github.com/a-h-i/autark8s/pull/759) |
-| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability |                                                      |                                                    |
-| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing                              |                                                      |                                                    |
+| #   | Iteration                                                                                                                                                                                                             | Tracker                                              | Pull request                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------- |
+| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                                                                                                     | [#564](https://github.com/a-h-i/autark8s/issues/564) | [#759](https://github.com/a-h-i/autark8s/pull/759) |
+| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability                                                                            |                                                      |                                                    |
+| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing. Lands before v0.2.0 is released: sync's refusal of a root with `dns.tf` sends the adopter to this step |                                                      |                                                    |
 
 ## Open questions
 

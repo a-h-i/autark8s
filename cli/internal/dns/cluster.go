@@ -24,7 +24,7 @@ type Cluster struct {
 }
 
 // Read reads the project's DNS and the cluster's topology, opens the drivers they name and works out what the cluster
-// wants. It reads no credentials, and refuses what no driver's capability or fallback can make.
+// wants. It reads no credentials, and refuses what no driver's capability or fallback can make, or a root that still makes the DNS.
 func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	root := env.Root()
 	d, err := project.ReadDNS(root)
@@ -45,8 +45,11 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 		return Cluster{}, err
 	}
 	cl := Cluster{Wanted: w, dns: d, drivers: drivers}
-	if cl.Stated() {
-		return cl, refuseTofuDNS(root, cluster)
+	if !cl.Stated() {
+		return cl, nil
+	}
+	if err := refuseTofuDNS(root, cluster); err != nil {
+		return Cluster{}, err
 	}
 	return cl, nil
 }
