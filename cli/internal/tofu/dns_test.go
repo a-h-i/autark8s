@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+func TestForgets(t *testing.T) {
+	plan := Plan{Changes: []Change{
+		{Address: "azurerm_dns_zone.cluster", Type: "azurerm_dns_zone", Actions: []string{"forget"}},
+		{Address: `azurerm_dns_a_record.cluster["api"]`, Type: "azurerm_dns_a_record", Actions: []string{"forget"}},
+		{Address: "azurerm_dns_a_record.kept", Type: "azurerm_dns_a_record", Actions: []string{"update"}},
+	}}
+	got := plan.Forgets()
+	if want := []string{"azurerm_dns_zone.cluster", `azurerm_dns_a_record.cluster["api"]`}; !slices.Equal(got, want) {
+		t.Errorf("forgets %v, want %v", got, want)
+	}
+}
+
 func TestDeletedDNS(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

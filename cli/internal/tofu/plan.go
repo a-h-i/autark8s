@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Plan is a saved plan, read once into its resource changes.
@@ -49,4 +50,15 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, c.Change.Before})
 	}
 	return p, nil
+}
+
+// Forgets returns the addresses a plan forgets.
+func (p Plan) Forgets() []string {
+	var forgets []string
+	for _, c := range p.Changes {
+		if slices.Contains(c.Actions, "forget") {
+			forgets = append(forgets, c.Address)
+		}
+	}
+	return forgets
 }

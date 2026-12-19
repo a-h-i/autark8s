@@ -46,4 +46,4 @@
 
 3. **Sync once more** after the merge that removes v0.1's external-dns from the platform, so what it wrote in between gets its ownership record too.
 
-4. **Delete the leftovers** once every cluster is over: `dns-removed.tf`, and `dns.sops.yaml` when no cluster's forget remains. v0.1's TXT records and the parent zone's copies of the records stay.
+4. **The leftovers go by themselves.** `cluster sync` deletes `dns-removed.tf` once a plan holds no forget for it, and says to delete `dns.sops.yaml` if nothing else uses it. v0.1's TXT records and the parent zone's copies of the records stay.

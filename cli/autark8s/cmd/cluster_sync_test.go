@@ -453,6 +453,46 @@ func TestSyncRefusesAPlanThatDeletesDNSBeforeItConfirms(t *testing.T) {
 	}
 }
 
+// dnsRemoved is a dns-removed.tf that forgets one resource.
+const dnsRemoved = "removed {\n  from = azurerm_dns_zone.cluster\n\n  lifecycle {\n    destroy = false\n  }\n}\n"
+
+func TestSyncKeepsDNSRemovedWhileThePlanForgetsIt(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "tofu/clusters/ci/dns-removed.tf", dnsRemoved)
+	p.answer(t, "plan", "2")
+	p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[{"address":"azurerm_dns_zone.cluster","type":"azurerm_dns_zone","name":"cluster","change":{"actions":["forget"]}}]}`)
+	out, err := p.sync(t, noTerminal())
+	if err != nil || strings.Contains(out, "would delete tofu/clusters/ci/dns-removed.tf") {
+		t.Errorf("the dry run with a forget left: %v:\n%s", err, out)
+	}
+	if _, err := p.sync(t, noTerminal(), "--apply"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns-removed.tf")); err != nil {
+		t.Errorf("dns-removed.tf went before its forget applied: %v", err)
+	}
+}
+
+func TestSyncDeletesDNSRemovedOnceItsForgetIsDone(t *testing.T) {
+	p := newSyncProject(t, noDisk)
+	p.write(t, "tofu/clusters/ci/dns-removed.tf", dnsRemoved)
+	p.answer(t, "plan", "0")
+	out, err := p.sync(t, noTerminal())
+	if err != nil || !strings.Contains(out, "would delete tofu/clusters/ci/dns-removed.tf") || !strings.Contains(out, "dns.sops.yaml is no longer used") {
+		t.Errorf("the dry run: %v:\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns-removed.tf")); err != nil {
+		t.Errorf("the dry run deleted dns-removed.tf: %v", err)
+	}
+	out, err = p.sync(t, noTerminal(), "--apply")
+	if err != nil || !strings.Contains(out, "deleted tofu/clusters/ci/dns-removed.tf") {
+		t.Errorf("the apply: %v:\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns-removed.tf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dns-removed.tf stayed: %v", err)
+	}
+}
+
 func TestSyncAppliesNothingWhenItCantReadThePlan(t *testing.T) {
 	for name, c := range map[string]struct{ show, json, says string }{
 		"tofu show fails":        {"1", "", "reading the plan: tofu"},

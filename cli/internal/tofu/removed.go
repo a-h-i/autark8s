@@ -109,6 +109,27 @@ func movedFrom(block *hclsyntax.Block, filename string) (string, error) {
 	return b.String(), nil
 }
 
+// RemovedAddresses reads a dns-removed.tf file and returns the addresses its removed blocks forget.
+func RemovedAddresses(src []byte, filename string) ([]string, error) {
+	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, fmt.Errorf("%s: %s", filename, diags.Error())
+	}
+	body, _ := file.Body.(*hclsyntax.Body)
+	var addresses []string
+	for _, block := range body.Blocks {
+		if block.Type != "removed" {
+			continue
+		}
+		from, err := movedFrom(block, filename)
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, from)
+	}
+	return addresses, nil
+}
+
 // Render is dns-removed.tf: the blocks the forget needs, then a removed block for each address.
 func (r Removed) Render() []byte {
 	var b bytes.Buffer

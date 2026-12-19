@@ -66,6 +66,16 @@ func TestParseRemovedApadua(t *testing.T) {
 	}
 }
 
+func TestRemovedAddresses(t *testing.T) {
+	got, err := RemovedAddresses(testdataFile(t, "route53-dns-removed.tf"), "dns-removed.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"aws_route53_record.cluster"}; !slices.Equal(got, want) {
+		t.Errorf("addresses %v, want %v", got, want)
+	}
+}
+
 func TestDeclaredReferences(t *testing.T) {
 	removed, err := ParseRemoved(testdataFile(t, "route53-dns.tf"), "dns.tf")
 	if err != nil {
