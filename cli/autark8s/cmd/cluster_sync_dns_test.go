@@ -127,3 +127,17 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "path: /spec/values/domainFilters\n  value:\n    - ci.infra.example.com\n")
 	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuer-patch.yaml"), "dnsZones:\n        - ci.infra.example.com\n")
 }
+
+func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testing.T) {
+	p, _ := newDNSProject(t)
+	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "zones: { example.com:", "zones: { infra.example.com: { provider: main }, example.com:", 1))
+	p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "app_zones: [dev.example.com]", "app_zones: [infra.example.com]", 1))
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if bridge := p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml"); strings.Count(bridge, "- infra.example.com\n") != 1 {
+		t.Errorf("the bridge doesn't serve infra.example.com once:\n%s", bridge)
+	}
+}

@@ -131,7 +131,7 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 		}
 	}
 	bridge := fmt.Sprint(find(t, controllers, "Deployment", "adi-bridge").Spec)
-	for _, want := range []string{"name:driver-aws", "name:driver-main", "args:[serve --socket /run/adi/main.sock]", "command:[/usr/local/bin/autark8s-dns-rfc2136 probe --socket /run/adi/main.sock]", "mountPath:/etc/adi-bridge/writers/aws", "secretName:dns-main", "name:" + configMap} {
+	for _, want := range []string{"name:driver-aws", "name:driver-main", "command:[/usr/local/bin/autark8s-dns-rfc2136]", "args:[serve --socket /run/adi/main.sock]", "command:[/usr/local/bin/autark8s-dns-rfc2136 probe --socket /run/adi/main.sock]", "mountPath:/etc/adi-bridge/writers/aws", "secretName:dns-main", "name:" + configMap} {
 		if !strings.Contains(bridge, want) {
 			t.Errorf("the bridge lacks %s: %s", want, bridge)
 		}

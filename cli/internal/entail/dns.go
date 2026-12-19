@@ -129,13 +129,15 @@ func driverSidecar(p DNSProvider) any {
 		} `yaml:"exec"`
 		TimeoutSeconds int `yaml:"timeoutSeconds"`
 	}
+	binary := "/usr/local/bin/autark8s-dns-" + p.Driver
 	var liveness probe
-	liveness.Exec.Command = []string{"/usr/local/bin/autark8s-dns-" + p.Driver, "probe", "--socket", socket(p.Name)}
+	liveness.Exec.Command = []string{binary, "probe", "--socket", socket(p.Name)}
 	liveness.TimeoutSeconds = 5
 	return struct {
 		Name            string          `yaml:"name"`
 		Image           string          `yaml:"image"`
 		RestartPolicy   string          `yaml:"restartPolicy"`
+		Command         []string        `yaml:"command"`
 		Args            []string        `yaml:"args"`
 		SecurityContext securityContext `yaml:"securityContext"`
 		LivenessProbe   probe           `yaml:"livenessProbe"`
@@ -147,6 +149,7 @@ func driverSidecar(p DNSProvider) any {
 		Name:            "driver-" + p.Name,
 		Image:           cmp.Or(p.Image, platformImage+p.Driver) + ":" + p.Version,
 		RestartPolicy:   "Always",
+		Command:         []string{binary},
 		Args:            []string{"serve", "--socket", socket(p.Name)},
 		SecurityContext: securityContext{false, true, capabilities{[]string{"ALL"}}},
 		LivenessProbe:   liveness,
@@ -346,7 +349,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 			return b, fmt.Errorf("the %s driver reports the version %q, whose image no cluster can pull: install a released driver", d.Driver, d.Version)
 		}
 		if d.Image == "" && !slices.Contains(platformDrivers, d.Driver) {
-			return b, fmt.Errorf("dns.providers.%s.image is missing: the platform publishes no image of the %s driver, so name the repository of yours", d.Name, d.Driver)
+			return b, fmt.Errorf("dns.providers.%s.image is missing: the platform publishes no image of the %s driver, so name the repository of yours, without a tag", d.Name, d.Driver)
 		}
 	}
 	var err error

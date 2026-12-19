@@ -127,7 +127,7 @@ func (t tsig) held(ctx context.Context, env tool.Env, provider string) (string, 
 		if slices.Contains(f.keys, provider) {
 			value, err := secrets.Value(ctx, env, f.rel, "stringData", provider)
 			if err != nil {
-				return "", fmt.Errorf("copy %s's TSIG key from %s into %s: run again with your age key, or delete both files for new keys: %w", provider, f.rel, t.other(f.rel), err)
+				return "", fmt.Errorf("copy %s's TSIG key from %s into %s: %w; if your age key is missing, run again with it, or delete both files for new keys", provider, f.rel, t.other(f.rel), err)
 			}
 			return strings.TrimSpace(string(value)), nil
 		}

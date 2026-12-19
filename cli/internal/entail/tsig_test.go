@@ -159,7 +159,7 @@ func TestCopyingAKeyWithoutTheAgeKeySaysWhatToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = keys.write(context.Background(), env)
-	if err == nil || !strings.Contains(err.Error(), "copy main's TSIG key from "+controllersTSIG+" into "+configsTSIG+": run again with your age key, or delete both files for new keys") {
+	if err == nil || !strings.Contains(err.Error(), "copy main's TSIG key from "+controllersTSIG+" into "+configsTSIG+": ") || !strings.Contains(err.Error(), "if your age key is missing, run again with it, or delete both files for new keys") {
 		t.Fatalf("got %v", err)
 	}
 }
