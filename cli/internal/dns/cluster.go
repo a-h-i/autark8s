@@ -6,6 +6,10 @@ package dns
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -37,7 +41,27 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	}
 	addresses := func(host string) (string, error) { return topology.ReadHostAddress(root, host) }
 	w, err := wantDNS(d, c, addresses, func(p, capability string) bool { return drivers[p] != nil && drivers[p].Has(capability) })
-	return Cluster{Wanted: w, dns: d, drivers: drivers}, err
+	if err != nil {
+		return Cluster{}, err
+	}
+	cl := Cluster{Wanted: w, dns: d, drivers: drivers}
+	if cl.Stated() {
+		return cl, refuseTofuDNS(root, cluster)
+	}
+	return cl, nil
+}
+
+// refuseTofuDNS refuses a cluster whose OpenTofu root still makes its DNS, which would give its records two owners.
+func refuseTofuDNS(root, cluster string) error {
+	rel := filepath.Join(topology.TofuDir("", cluster), "dns.tf")
+	switch _, err := os.Stat(filepath.Join(root, rel)); {
+	case err == nil:
+		return fmt.Errorf("%s makes %s's DNS, and autark8s.yaml states it too: run `autark8s update` to v0.2.0 first, which moves it to sync, or don't state dns yet", rel, cluster)
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	default:
+		return err
+	}
 }
 
 // Stated says the cluster has DNS to make.

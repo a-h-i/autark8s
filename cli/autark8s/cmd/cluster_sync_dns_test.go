@@ -66,6 +66,21 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 	}
 }
 
+func TestSyncRefusesAClusterWhoseRootStillMakesItsDNS(t *testing.T) {
+	p, fake := newDNSProject(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	p.write(t, "tofu/clusters/ci/dns.tf", "# made by cluster add --dns\n")
+	for _, args := range [][]string{nil, {"--apply"}, {"--check"}} {
+		out, err := p.sync(t, noTerminal(), args...)
+		if err == nil || !strings.Contains(err.Error(), "tofu/clusters/ci/dns.tf makes ci's DNS, and autark8s.yaml states it too: run `autark8s update` to v0.2.0 first") {
+			t.Errorf("%v: got %v\n%s", args, err, out)
+		}
+	}
+	if fake.Read(t).Zones["ci.infra.example.com"] != nil {
+		t.Error("sync made the zone")
+	}
+}
+
 func TestSyncCheckRefusesWhatTheDriverCantMakeWithoutDecrypting(t *testing.T) {
 	p, _ := newDNSProject(t)
 	out, err := p.sync(t, noTerminal(), "--check")
