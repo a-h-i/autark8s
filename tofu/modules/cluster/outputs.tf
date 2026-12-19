@@ -49,7 +49,7 @@ output "installer_image" {
 }
 
 output "dns_records" {
-  description = "The DNS records a root creates, as a list of {name, type, value, ttl}: name is a fully qualified name without a trailing dot, type the record type, value one value and ttl seconds. Several entries can share a name and type: a root puts their values in one record set. One A record on the API hostname (api_hostname in the topology) per host that runs a control plane, by host name, whose value is the host's public address, where its API proxy listens."
+  description = "The DNS records the cluster needs, as a list of {name, type, value, ttl}: name is a fully qualified name without a trailing dot, type the record type, value one value and ttl seconds. Several entries can share a name and type: their values make one record set. One A record on the API hostname (api_hostname in the topology) per host that runs a control plane, by host name, whose value is the host's public address, where its API proxy listens."
   value = [
     for h in local.controlplane_hosts : {
       name  = module.topology.cluster.api_host

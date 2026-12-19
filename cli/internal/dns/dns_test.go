@@ -179,7 +179,7 @@ func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZone(t *testing.T) 
 func TestSyncWithoutZonesNotesAServerThatWontSayWhetherItHoldsTheClustersZone(t *testing.T) {
 	w := newWorld(t)
 	s := w.fake.Read(t)
-	s.Refuse = append(s.Refuse, "ci.infra.example.com AXFR")
+	s.Refuse = append(s.Refuse, "records-list ci.infra.example.com")
 	w.fake.Write(t, s)
 	wantIn(t, w.mustSync(t, true), "main wouldn't say whether it holds a zone ci.infra.example.com, which would hide the cluster's records: make sure it doesn't")
 }

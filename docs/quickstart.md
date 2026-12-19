@@ -121,16 +121,16 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
 ## 4. Describe a cluster
 
-1. State the clusters' DNS in `autark8s.yaml`, once for the project: `dns.infra.zone`, the zone your DNS provider holds that each cluster's zone goes under, its provider, and the provider's credentials in `dns/<provider>.sops.yaml`. Pin the provider's driver in `mise.toml`. [DNS](project/dns.md) says how. `autark8s cluster sync` then makes each cluster's zone and its API's record.
+1. State the clusters' DNS in `autark8s.yaml`, once for the project: `dns.infra.zone`, your `<DNS_DOMAIN>`, which each cluster's zone goes under, its provider, and the provider's credentials in `dns/<provider>.sops.yaml`. Pin the provider's driver in `mise.toml`. [DNS](project/dns.md) says how. `autark8s cluster sync` then makes each cluster's zone and its API's record.
 
 2. Add the cluster: its topology, Talos, OpenTofu and Kubernetes folders, its keys and its secrets, in one command. Name the S3-compatible bucket that keeps the cluster's OpenTofu state:
 
    ```sh
-   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<dns.infra.zone> \
+   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
      --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
-   `<dns.infra.zone>` is the zone you stated in the step before. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
+   `<DNS_DOMAIN>` is the domain you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
 
    The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
 

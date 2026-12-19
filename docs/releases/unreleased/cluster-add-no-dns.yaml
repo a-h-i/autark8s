@@ -1,7 +1,7 @@
 component: Breaking
 kind: cluster
 body: |-
-  `autark8s cluster sync` makes a cluster's DNS from `dns` in `autark8s.yaml` and the cluster's topology, so a new cluster's OpenTofu root has no DNS of its own and no `dns.sops.yaml`. The root still outputs the records the cluster needs as `dns_records`. A root that an earlier `cluster add --dns` wrote keeps its `dns.tf`, which goes on making the API's record.
+  `autark8s cluster sync` makes a cluster's DNS from `dns` in `autark8s.yaml` and the cluster's topology, so a new cluster's OpenTofu root has no DNS of its own and no `dns.sops.yaml`. The root still outputs the records the cluster needs as `dns_records`. A root that an earlier `cluster add --dns` wrote keeps its `dns.tf`, which goes on making the API's record. `dns` hands every cluster's API record to sync, so a project whose roots hold `dns.tf` doesn't state it.
 custom:
   Title: |-
     `autark8s cluster add` takes no `--dns`, `--dns-zone-id`, `--dns-zone` or `--dns-resource-group`, and writes no `dns.tf`.
