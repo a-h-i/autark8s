@@ -186,6 +186,7 @@ autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.
 
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
+- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and set the store's `endpointCA` to the Secret `autark8s-trust-roots`, key `bundle.pem` ([Trusted roots](trusted-roots.md#your-own-apps)).
 - **`retentionPolicy`** is how far back a restore can reach.
 - **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
 

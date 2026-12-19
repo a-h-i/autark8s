@@ -433,10 +433,10 @@ func rootsProject(t *testing.T) string {
 
 func TestARootAddsTrustManagerAndItsGoingRemovesIt(t *testing.T) {
 	root := rootsProject(t)
-	before := read(t, root, appsFile)
+	before, ownBefore := read(t, root, appsFile), read(t, root, ownFile)
 
 	withRoots(t, root, "trust/root.pem")
-	want := []string{"change t/controllers/generated/kustomization.yaml", "create t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}
+	want := []string{"change t/controllers/generated/kustomization.yaml", "create t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml", "change t/controllers/kustomization.yaml"}
 	if p := sync(t, root); !slices.Equal(changes(p), want) || p.TrustRoots != Create {
 		t.Errorf("a root named: %v, %q", changes(p), p.TrustRoots)
 	}
@@ -445,6 +445,9 @@ func TestARootAddsTrustManagerAndItsGoingRemovesIt(t *testing.T) {
 	}
 	if got := read(t, root, appsFile); !strings.Contains(got, "components:\n  # Points the apps") || !strings.Contains(got, "  - ../../autark8s/controllers/trust-roots/callers\n") {
 		t.Errorf("apps:\n%s", got)
+	}
+	if got := read(t, root, ownFile); !strings.Contains(got, "components:\n  # Points the controllers") || !strings.Contains(got, "  - ../../autark8s/controllers/trust-roots/callers\n") {
+		t.Errorf("controllers:\n%s", got)
 	}
 	cm := documents[struct {
 		Kind     string
@@ -461,12 +464,15 @@ func TestARootAddsTrustManagerAndItsGoingRemovesIt(t *testing.T) {
 	}
 
 	withRoots(t, root)
-	want = []string{"change t/controllers/generated/kustomization.yaml", "remove t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}
+	want = []string{"change t/controllers/generated/kustomization.yaml", "remove t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml", "change t/controllers/kustomization.yaml"}
 	if p := sync(t, root); !slices.Equal(changes(p), want) || p.TrustRoots != Remove {
 		t.Errorf("the root gone: %v, %q", changes(p), p.TrustRoots)
 	}
 	if got := read(t, root, appsFile); got != before {
 		t.Errorf("apps after the root went:\n%s", got)
+	}
+	if got := read(t, root, ownFile); got != ownBefore {
+		t.Errorf("controllers after the root went:\n%s", got)
 	}
 	if p := sync(t, root); len(p.Changes) != 0 || p.TrustRoots != "" {
 		t.Errorf("after the removal: %v", changes(p))
@@ -489,9 +495,10 @@ func TestTheRootsFileAndTheCallersLineAreCheckedAgainstTheRoots(t *testing.T) {
 	sync(t, root)
 
 	write(t, root, appsFile, "kind: Kustomization\nresources:\n  - lgtm\n")
+	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ours\n  - generated\n")
 	write(t, root, "trust/root.pem", read(t, root, "trust/root.pem")+read(t, root, "trust/root.pem"))
 	p, err := For(root, "t")
-	if want := []string{"change t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}; err != nil || !slices.Equal(changes(p), want) || p.TrustRoots != "" {
+	if want := []string{"change t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml", "change t/controllers/kustomization.yaml"}; err != nil || !slices.Equal(changes(p), want) || p.TrustRoots != "" {
 		t.Errorf("%v, %v", changes(p), err)
 	}
 }
@@ -528,5 +535,37 @@ func TestABadRootIsRefusedAndNothingIsPlanned(t *testing.T) {
 	p, err := For(root, "t")
 	if err == nil || err.Error() != "trust/gone.pem: trust.roots names it, but there is no such file" || len(p.Changes) != 0 {
 		t.Errorf("%v, %v", err, changes(p))
+	}
+}
+
+func TestTheControllersLayerKeepsItsCommentsAndOrderAroundTheCallersLine(t *testing.T) {
+	root := rootsProject(t)
+	own := "# Ours.\nkind: Kustomization\nresources:\n  # The first.\n  - ours\n  - generated\ncomponents:\n  # Our own component.\n  - mine\npatches:\n  - path: p.yaml\n"
+	write(t, root, ownFile, own)
+	withRoots(t, root, "trust/root.pem")
+	sync(t, root)
+	want := "# Ours.\nkind: Kustomization\nresources:\n  # The first.\n  - ours\n  - generated\ncomponents:\n  # Our own component.\n  - mine\n" +
+		"  # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.\n" +
+		"  - ../../autark8s/controllers/trust-roots/callers\npatches:\n  - path: p.yaml\n"
+	if got := read(t, root, ownFile); got != want {
+		t.Errorf("controllers:\n%s", got)
+	}
+	withRoots(t, root)
+	sync(t, root)
+	if got := read(t, root, ownFile); got != own {
+		t.Errorf("controllers after the root went:\n%s", got)
+	}
+}
+
+func TestANewClusterWithARootChangesItsControllersFileOnce(t *testing.T) {
+	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
+	withRoots(t, root, "trust/root.pem")
+	p := sync(t, root)
+	if n := slices.Index(changes(p), "change t/controllers/kustomization.yaml"); n != len(p.Changes)-1 {
+		t.Errorf("%v", changes(p))
+	}
+	got := read(t, root, ownFile)
+	if !strings.Contains(got, "  - generated\n") || !strings.Contains(got, "  - ../../autark8s/controllers/trust-roots/callers\n") {
+		t.Errorf("controllers:\n%s", got)
 	}
 }

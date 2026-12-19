@@ -45,10 +45,13 @@ The decisions in force. A changed decision is edited in place.
 - **Why:** naming a root is then the only step, as the outcome asks. `cluster sync` already adds and removes TopoLVM by a cluster's data disks.
 - **Rejected:** `autark8s add component trust-roots`, with a check that the two agree. It leaves a state the adopter must notice: roots named, component missing, and pods that trust nothing new.
 
-### The backups' namespace gets the bundle as a Secret too
+### The bundle is also a Secret, in every namespace
 
-- **Decided (Ahmed, 2026-12-18):** where a caller takes its CA from a Secret, as the Postgres backups do, the bundle is also written as a Secret in that namespace.
-- **Why:** that caller's setting is a Secret reference; a ConfigMap cannot serve it.
+- **Decided (Ahmed, 2026-12-19):** one Bundle, `autark8s-trust-roots`, with a ConfigMap target and a Secret target of that name, key `bundle.pem`, in every namespace. trust-manager may create, patch and delete that one Secret and no other.
+- **Why:** adopters run more than Postgres: other apps, plugins, databases such as MySQL. The platform can then tell any adopter one thing to do: mount the ConfigMap, or name the Secret.
+- **Cost accepted:** on a cluster whose project names a root, trust-manager's service account can read every Secret. RBAC cannot narrow that: the informer lists Secrets cluster-wide. It may create, patch and delete only Secrets named `autark8s-trust-roots`: a create of another name is refused (tried on an API server, 2026-12-19, on round 1 of the review of #777).
+- **The platform patches only its own apps (the lead, for Ahmed, 2026-12-19):** the Postgres backups' patch names the platform's stores; an adopter names the Secret on their own. Rejected, a patch by kind: it would replace an `endpointCA` an adopter set, and narrow can be widened later where the reverse cannot.
+- **Rejected:** a second Bundle that writes the Secret only into namespaces with a label: the same authority, and two more names an adopter types. No Secret from trust-manager, with the Secret made another way: unproven. Leaving the Postgres backups out of 3c.
 
 ## What the first version leaves out
 

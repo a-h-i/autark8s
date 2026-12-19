@@ -1,0 +1,9 @@
+# The snapshot job's upload reads the bundle: the AWS CLI trusts the file alone, which holds the public roots too.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: bundle.yaml
+    target:
+      kind: CronJob
+      name: openbao-snapshot
+      namespace: openbao
