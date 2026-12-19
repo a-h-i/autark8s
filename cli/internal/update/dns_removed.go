@@ -28,6 +28,7 @@ func (DNSRemoved) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	var stopped []Unsettled
+	declared := tofu.Declared{Resources: map[string]bool{}, Data: map[string]bool{}, Locals: map[string]bool{}, Variables: map[string]bool{}}
 	for _, f := range files {
 		cluster := filepath.Base(filepath.Dir(f))
 		rel := filepath.ToSlash(filepath.Join(topology.TofuDir("", cluster), "dns.tf"))
@@ -39,6 +40,7 @@ func (DNSRemoved) Apply(env Env) ([]string, error) {
 		if err != nil {
 			return changed, err
 		}
+		mergeDeclared(&declared, removed.Declared)
 		refs, err := dnsReferences(env.Root, cluster, removed.Declared)
 		if err != nil {
 			return changed, err
@@ -55,9 +57,25 @@ func (DNSRemoved) Apply(env Env) ([]string, error) {
 		changed = append(changed, rel, filepath.ToSlash(filepath.Join(topology.TofuDir("", cluster), "dns-removed.tf")))
 	}
 	if len(stopped) > 0 {
-		return changed, &Stop{Files: stopped}
+		return changed, &Stop{Files: stopped, Declared: &declared}
 	}
 	return changed, nil
+}
+
+// mergeDeclared adds what other declares to d.
+func mergeDeclared(d *tofu.Declared, other tofu.Declared) {
+	for k := range other.Resources {
+		d.Resources[k] = true
+	}
+	for k := range other.Data {
+		d.Data[k] = true
+	}
+	for k := range other.Locals {
+		d.Locals[k] = true
+	}
+	for k := range other.Variables {
+		d.Variables[k] = true
+	}
 }
 
 // dnsReferences lists what the root's other files name that dns.tf declared.

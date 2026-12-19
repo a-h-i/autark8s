@@ -419,6 +419,9 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
+			if stop.Declared != nil {
+				st.Pending.DNSDeclared = stop.Declared
+			}
 		} else if err != nil {
 			return changed, stopped, err
 		}

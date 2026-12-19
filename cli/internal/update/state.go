@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
 // Kind is why a step could not settle a file.
@@ -49,7 +51,11 @@ func (u Unsettled) reason() string {
 }
 
 // Stop is what a step returns, with the files it changed, when the operator must act.
-type Stop struct{ Files []Unsettled }
+type Stop struct {
+	Files []Unsettled
+	// Declared is what dns.tf declared, for the DNSRemoved step to recheck the references on --continue.
+	Declared *tofu.Declared
+}
 
 func (s *Stop) Error() string {
 	parts := make([]string, len(s.Files))
@@ -97,6 +103,8 @@ type pending struct {
 	// Named are the files a step stopped on, which --continue waits to see fixed; Changed those the version's steps changed.
 	Named   []string
 	Changed []string
+	// DNSDeclared is what dns.tf declared, which --continue rechecks the named files against.
+	DNSDeclared *tofu.Declared `json:",omitempty"`
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
 }
@@ -240,6 +248,30 @@ func unfixed(root string, files []string) []Unsettled {
 			if err := checkYAML(raw); err != nil {
 				out = append(out, Unsettled{File: f, Why: "is not valid YAML: " + err.Error()})
 			}
+		}
+	}
+	return out
+}
+
+// dnsReferencesUnfixed lists the named files that still name what dns.tf declared, each with why. declared is nil when
+// no DNSRemoved stop happened.
+func dnsReferencesUnfixed(root string, files []string, declared *tofu.Declared) []Unsettled {
+	if declared == nil {
+		return nil
+	}
+	var out []Unsettled
+	for _, f := range files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+		if err != nil {
+			continue
+		}
+		refs, err := declared.References(raw, f)
+		if err != nil {
+			out = append(out, Unsettled{File: f, Why: err.Error()})
+			continue
+		}
+		if len(refs) > 0 {
+			out = append(out, Unsettled{File: f, Why: fmt.Sprintf("still names %s, which dns.tf declared: remove the use", refs[0].Name)})
 		}
 	}
 	return out

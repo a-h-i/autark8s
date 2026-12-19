@@ -120,6 +120,25 @@ func TestDNSRemovedStopsOnATfvarsThatSetsAVariable(t *testing.T) {
 	}
 }
 
+func TestContinueRefusesADNSReferenceNotRemoved(t *testing.T) {
+	root := newProject(t, pinned, "ci")
+	write(t, root, "tofu/clusters/ci/dns.tf", route53DNS(t))
+	write(t, root, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = aws_route53_record.cluster.name\n}\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "dns")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.DNSRemoved{}}}}, Apply: true}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("error %v, want the stop", err)
+	}
+	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "still names aws_route53_record.cluster") {
+		t.Fatalf("a --continue that did not fix the reference: %v", err)
+	}
+	write(t, root, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = \"x\"\n}\n")
+	if _, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
 func TestDNSRemovedLeavesARootWithoutDNS(t *testing.T) {
 	root := t.TempDir()
 	writeCluster(t, root, "ci", "main.tf", "# no dns\n")

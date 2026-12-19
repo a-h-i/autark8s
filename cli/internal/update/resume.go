@@ -143,7 +143,9 @@ func (o Options) continueState(st *state) error {
 		return err
 	}
 	p := st.pending()
-	if bad := unfixed(o.Root, p.Named); len(bad) > 0 {
+	bad := unfixed(o.Root, p.Named)
+	bad = append(bad, dnsReferencesUnfixed(o.Root, p.Named, p.DNSDeclared)...)
+	if len(bad) > 0 {
 		lines := make([]string, len(bad))
 		for i, u := range bad {
 			lines[i] = fmt.Sprintf("  %s: %s", u.File, u.Why)
