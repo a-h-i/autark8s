@@ -10,6 +10,7 @@ sections:
     index: docs/project/README.md
     pages:
       - docs/project/topology.md
+      - docs/project/dns.md
       - docs/project/hosts.md
       - docs/project/opentofu.md
       - docs/project/your-own-opentofu-roots.md

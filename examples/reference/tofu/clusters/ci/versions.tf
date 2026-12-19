@@ -28,9 +28,5 @@ terraform {
       source  = "carlpett/sops"
       version = "1.4.1"
     }
-    aws = {
-      source  = "hashicorp/aws"
-      version = "6.75.0"
-    }
   }
 }

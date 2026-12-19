@@ -14,7 +14,7 @@ locals {
   project_file = coalesce(var.project_file, "${var.topology_dir}/../autark8s.yaml")
   project      = fileexists(local.project_file) ? yamldecode(file(local.project_file)) : null
 
-  # The resolvers of every node: the cluster file's `dns`, else the project file's
+  # The resolvers of every node: the cluster file's `dns.resolvers`, else the project file's
   # `dns.default.cluster`, else Quad9's. A tier gives both addresses or none.
   builtin_dns = { primary = "9.9.9.9", secondary = "149.112.112.112" }
   project_dns = try({
@@ -22,12 +22,13 @@ locals {
     secondary = tostring(local.project.dns.default.cluster.secondary)
   }, null)
   cluster_dns = try({
-    primary   = tostring(local.raw.dns.primary)
-    secondary = tostring(local.raw.dns.secondary)
+    primary   = tostring(local.raw.dns.resolvers.primary)
+    secondary = tostring(local.raw.dns.resolvers.secondary)
   }, null)
   dns = local.cluster_dns != null ? local.cluster_dns : (local.project_dns != null ? local.project_dns : local.builtin_dns)
   dns_problems = concat(
-    try(local.raw.dns, null) != null && local.cluster_dns == null ? ["the cluster file's dns needs a primary and a secondary"] : [],
+    try(local.raw.dns.resolvers, null) != null && local.cluster_dns == null ? ["the cluster file's dns.resolvers needs a primary and a secondary"] : [],
+    try(local.raw.dns.primary, local.raw.dns.secondary, null) != null ? ["the cluster file's dns.primary and dns.secondary are now dns.resolvers.primary and dns.resolvers.secondary: run autark8s update"] : [],
     try(local.project.dns.default.cluster, null) != null && local.project_dns == null ? ["${local.project_file}: dns.default.cluster needs a primary and a secondary"] : [],
   )
 

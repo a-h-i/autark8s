@@ -15,3 +15,7 @@ paths:
     ignore:
       # GitHub's syntax has `queue`; actionlint does not know it.
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/dns-live-azure.yaml:
+    ignore:
+      # GitHub's syntax has `queue`; actionlint does not know it.
+      - 'unexpected key "queue" for "concurrency" section'

@@ -46,12 +46,31 @@
   },
   "$defs": {
     "dns": {
+      "description": "The nodes' resolvers, and the cluster's app zones and writers",
       "type": "object",
       "additionalProperties": false,
-      "required": ["primary", "secondary"],
       "properties": {
-        "primary": { "$ref": "#/$defs/ip" },
-        "secondary": { "$ref": "#/$defs/ip" }
+        "resolvers": {
+          "description": "The resolvers every node asks, over the project's dns.default.cluster",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["primary", "secondary"],
+          "properties": {
+            "primary": { "$ref": "#/$defs/ip" },
+            "secondary": { "$ref": "#/$defs/ip" }
+          }
+        },
+        "app_zones": {
+          "description": "Names of the project's dns.zones that the cluster writes to",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "writers": {
+          "description": "By provider: the principal the operator made, which the provider's driver grants the cluster's zones to",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
       }
     },
     "ip": {

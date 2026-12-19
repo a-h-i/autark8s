@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  A cluster file's `dns` now also holds the cluster's app zones and writers, so the nodes' resolvers sit under `dns.resolvers`. `autark8s update` moves `dns.primary` and `dns.secondary` there in every cluster file; it stops on a `dns` that holds other keys. Host files keep `dns.primary` and `dns.secondary`.
+custom:
+  Title: |-
+    A cluster file's resolvers move to `dns.resolvers`.
+  Action: |-
+    run `autark8s update`, or move `dns.primary` and `dns.secondary` under `dns.resolvers` in each `topology/clusters/<cluster>.yaml` yourself.

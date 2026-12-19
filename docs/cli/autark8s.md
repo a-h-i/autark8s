@@ -260,9 +260,11 @@ Every secret is made in memory and encrypted to the admins; none is printed. A c
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
-The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`, and with `--dns` the DNS provider's in `dns.sops.yaml`. The command prints how to fill them in.
+The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.
 
-Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. With `--dns` the root's `dns.tf` creates the cluster's records at that provider; without it the root only outputs them.
+Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.
+
+The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -274,7 +276,7 @@ autark8s cluster add <name> [flags]
 
 ```text
   autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com
-  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ \
+  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \
     --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1
 ```
 
@@ -285,10 +287,6 @@ autark8s cluster add <name> [flags]
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...), to pin it
-      --dns string                  the DNS provider that holds the cluster's records: route53 or azure-dns; without it the root only outputs the records
-      --dns-resource-group string   with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group
-      --dns-zone string             with --dns azure-dns: the zone's name, written as the default of dns_zone_name
-      --dns-zone-id string          with --dns route53: the hosted zone's ID, written as the default of dns_zone_id
   -h, --help                        help for add
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
@@ -605,7 +603,9 @@ Bring a cluster in line with its topology
 
 **Synopsis**
 
-Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.
+Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.
+
+The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
@@ -613,7 +613,7 @@ When the last data disk goes, TopoLVM goes with it. The dry run names that, and 
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
-`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is.
+`--check` and `--files-only` run no OpenTofu and need no age key and no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. `--check` also refuses DNS that needs a capability the provider's driver lacks, which it asks the driver without its credentials.
 
 ```text
 autark8s cluster sync <cluster> [flags]
@@ -1390,7 +1390,7 @@ autark8s secret new <path> <key>... [flags]
 
 ```text
   autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3
-  autark8s secret new tofu/clusters/production/dns.sops.yaml access_key secret_key
+  autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 ```
 
 **Options**
