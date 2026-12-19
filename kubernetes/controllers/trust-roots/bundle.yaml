@@ -1,4 +1,4 @@
-# The public roots and the project's, as the ConfigMap autark8s-trust-roots in every namespace; a caller trusts this file alone.
+# The public roots and the project's, as the ConfigMap and the Secret autark8s-trust-roots in every namespace; a caller trusts this file alone.
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
 metadata:
@@ -11,4 +11,6 @@ spec:
         key: roots.pem
   target:
     configMap:
+      key: bundle.pem
+    secret:
       key: bundle.pem

@@ -27,10 +27,10 @@ build() {
   kustomize build "$w/kubernetes/$1/$2"
 }
 
-# without_callers <cluster>: takes the callers' Component out of the cluster's apps layer.
+# without_callers <cluster> [layer]: takes the callers' Component out of the cluster's layer, apps by default.
 without_callers() {
   C=$callers yq -i '.components |= map(select(. != strenv(C))) | del(select(.components == []).components)' \
-    "$project/kubernetes/$1/apps/kustomization.yaml"
+    "$project/kubernetes/$1/${2:-apps}/kustomization.yaml"
 }
 
 # release <name> <yq expression>: the expression on that HelmRelease in the build on stdin.
@@ -43,15 +43,48 @@ loki() { release loki "$1"; }
 mimir() { release mimir "$1"; }
 tempo() { release tempo "$1"; }
 
+# snapshot <yq expression>: the expression on the pod spec of the OpenBao snapshot job in the build on stdin.
+snapshot() {
+  yq -N "select(.kind == \"CronJob\" and .metadata.name == \"openbao-snapshot\") | .spec.jobTemplate.spec.template.spec | $1"
+}
+
+# stores <yq expression>: the expression on each Postgres object store in the build on stdin.
+stores() {
+  yq -N "select(.kind == \"ObjectStore\") | $1"
+}
+
+# add_store <name>: an object store of the production cluster's own, beside the platform's, in its forgejo app.
+add_store() {
+  cat >"$project/kubernetes/production/apps/forgejo/own-store.yaml" <<EOF
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: $1
+  namespace: forgejo
+spec:
+  configuration:
+    destinationPath: s3://own/
+EOF
+  yq -i '.resources += ["own-store.yaml"]' "$project/kubernetes/production/apps/forgejo/kustomization.yaml"
+}
+
+# patch_snapshot <json patch>: a patch of the production cluster's own on the snapshot job.
+patch_snapshot() {
+  P=$1 yq -i '.patches += [{"target": {"kind": "CronJob", "name": "openbao-snapshot"}, "patch": strenv(P)}]' \
+    "$project/kubernetes/production/controllers/openbao/kustomization.yaml"
+}
+
 # patch_release <name> <json patch>: a patch of the cluster's own on the release, in the observability cluster's lgtm.
 patch_release() {
   P=$2 N=$1 yq -i '.patches += [{"target": {"kind": "HelmRelease", "name": strenv(N)}, "patch": strenv(P)}]' \
     "$project/kubernetes/observability/apps/lgtm/kustomization.yaml"
 }
 
-@test "every fixture cluster lists the callers in its apps layer" {
+@test "every fixture cluster lists the callers in its controllers and apps layers" {
   for c in ci observability production; do
-    C=$callers yq -e '.components[] | select(. == strenv(C))' "$project/kubernetes/$c/apps/kustomization.yaml"
+    for layer in controllers apps; do
+      C=$callers yq -e '.components[] | select(. == strenv(C))' "$project/kubernetes/$c/$layer/kustomization.yaml"
+    done
   done
 }
 
@@ -107,6 +140,14 @@ patch_release() {
   [ "$(yq -N 'select(.kind == "Bundle") | .spec.target | has("namespaceSelector")' <<<"$built")" = false ]
   [ "$(yq -N 'select(.kind == "ConfigMap" and .metadata.name == "project-roots" and .metadata.namespace == "trust-manager") | .data["roots.pem"]' <<<"$built")" = \
     "$(cat "$repo/fixture-projects/forgejo/trust/fixture-root.pem")" ]
+}
+
+@test "the Bundle also writes the Secret autark8s-trust-roots, and the HelmRelease authorizes that Secret alone" {
+  built=$(build observability controllers)
+  [ "$(yq -N 'select(.kind == "Bundle") | .metadata.name + "/" + .spec.target.secret.key' <<<"$built")" = autark8s-trust-roots/bundle.pem ]
+  [ "$(release trust-manager '.spec.values.secretTargets.enabled' <<<"$built")" = true ]
+  [ "$(release trust-manager '.spec.values.secretTargets.authorizedSecrets[]' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(release trust-manager '.spec.values.secretTargets | has("authorizedSecretsAll")' <<<"$built")" = false ]
 }
 
 @test "trust-manager's CRD comes with the part, and its chart installs none" {
@@ -185,4 +226,61 @@ patch_release() {
   [ "$(tempo '.spec.values.tempo.storage.trace.s3 | has("tls_ca_path")' <<<"$built")" = false ]
   [ "$(tempo '.spec.values.extraVolumes | length' <<<"$built")" = 0 ]
   [ "$(tempo '.spec.values.tempo.extraVolumeMounts | length' <<<"$built")" = 0 ]
+}
+
+@test "with the callers, the snapshot job's upload mounts the bundle and the AWS CLI reads it" {
+  built=$(build production controllers)
+  [ "$(snapshot '.volumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(snapshot '.containers[] | select(.name == "upload") | .volumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
+  [ "$(snapshot '.containers[] | select(.name == "upload") | .env[] | select(.name == "AWS_CA_BUNDLE") | .value' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+}
+
+@test "with the callers, the container that talks to OpenBao is as without them" {
+  with=$(build production controllers | snapshot '.initContainers')
+  without_callers production controllers
+  [ "$with" = "$(build production controllers | snapshot '.initContainers')" ]
+}
+
+@test "with the callers, a volume, a mount and a variable the cluster gives the snapshot job stay" {
+  patch_snapshot '[{"op": "add", "path": "/spec/jobTemplate/spec/template/spec/volumes/-", "value": {"name": "own", "emptyDir": {}}},
+    {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
+    {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/env/-", "value": {"name": "OWN", "value": "1"}}]'
+  built=$(build production controllers)
+  [ "$(snapshot '.volumes[].name' <<<"$built")" = $'snapshots\ntmp\nown\ntrust-roots' ]
+  [ "$(snapshot '.containers[0].volumeMounts[].name' <<<"$built")" = $'snapshots\ntmp\nown\ntrust-roots' ]
+  [ "$(snapshot '.containers[0].env[].name' <<<"$built" | tail -2)" = $'OWN\nAWS_CA_BUNDLE' ]
+}
+
+@test "without the callers, the snapshot job builds as the platform's base has it" {
+  without_callers production controllers
+  diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
+}
+
+@test "with the callers, every Postgres object store the platform ships names the bundle's Secret as its endpoint CA" {
+  built=$(build production apps)
+  ids=$(grep -rl '^kind: ObjectStore' "$repo/kubernetes/apps" | xargs yq -N 'select(.kind == "ObjectStore") | .metadata.namespace + "/" + .metadata.name')
+  [ -n "$ids" ]
+  for id in $ids; do
+    [ "$(I=$id stores 'select(.metadata.namespace + "/" + .metadata.name == strenv(I)) | .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
+      autark8s-trust-roots/bundle.pem ]
+  done
+  [ "$(stores 'select(.metadata.name == "db-postgres") | .spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
+}
+
+@test "with the callers, an object store of the cluster's own is as without them" {
+  add_store own
+  [ "$(build production apps | stores 'select(.metadata.name == "own") | .spec.configuration | has("endpointCA")')" = false ]
+}
+
+@test "without the callers, the Postgres object store has no endpoint CA, and only that differs" {
+  with=$(build production apps | stores 'del(.spec.configuration.endpointCA)')
+  without_callers production
+  built=$(build production apps)
+  [ "$(stores '.spec.configuration | has("endpointCA")' <<<"$built")" = false ]
+  [ "$with" = "$(stores '.' <<<"$built")" ]
+}
+
+@test "with the callers, an endpoint CA the cluster sets on the platform's store gives way to the bundle's Secret" {
+  yq -i '.spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' "$project/kubernetes/production/apps/forgejo/db-postgres-backup-patch.yaml"
+  [ "$(build production apps | stores '.spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
 }

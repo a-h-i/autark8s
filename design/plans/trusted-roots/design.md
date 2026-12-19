@@ -39,7 +39,7 @@ autark8s.yaml                trust/company-root.pem
 - **Three readers, no shared code.** OpenTofu, the inventory script and the CLI each read the same files in their own language, as they already each read `autark8s.yaml`. The alternative is the CLI reading them once and passing the text on. That would leave the OpenTofu validation, the test-only render root and a bare `ansible-playbook` run without the setting, since none of them goes through the CLI. Cost accepted: the rule "a path is relative to the project's root" lives in three places, held together by the check.
 - **Nodes and the API server.** Built in iteration 1: how it works in [docs/project/talos.md](../../../docs/project/talos.md#trusted-roots), why in [decisions.md](decisions.md), "What a root file is, and how the nodes get it".
 - **Hosts.** Built in iteration 2: [design/hosts.md](../../hosts.md#3-what-runs-on-a-host) and [docs/project/hosts.md](../../../docs/project/hosts.md#host-configure).
-- **Pods.** Built in iteration 3: how it works and why in [design/trusted-roots.md](../../trusted-roots.md). trust-manager, the roots and the Bundle sit in the controllers layer; the callers' Component is listed by each layer of the cluster that has a caller. Where a caller takes its CA from a Secret, the bundle is written as a Secret in that namespace too.
+- **Pods.** Built in iteration 3: how it works and why in [design/trusted-roots.md](../../trusted-roots.md). trust-manager, the roots and the Bundle sit in the controllers layer; the callers' Component is listed by each layer of the cluster that has a caller. The bundle is also a Secret, for a caller whose CA setting is a Secret reference.
 - **What crosses a trust boundary.** A root is a public certificate, not a secret, and it travels in clear in the project's repository. Whoever can change the project can already change what its clusters run, so naming a root grants nothing new. What counts as a root is enforced by the check and again by each reader.
 - **Reused:** the schema and its check, the topology module's reading of `autark8s.yaml`, the inventory script's group vars, `cluster sync`'s derived files and its adding of TopoLVM, cert-manager (always present), and the way a provider variant patches another part's HelmRelease.
 
@@ -47,7 +47,7 @@ autark8s.yaml                trust/company-root.pem
 
 The order they are built in, and the rules each one follows.
 
-- **Iterations 1 to 3b are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
+- **Iterations 1 to 3c are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
 - **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
@@ -77,12 +77,7 @@ The order they are built in, and the rules each one follows.
 ### 3c. Backups and snapshots reach a private store
 
 - **Outcome:** A cluster's Postgres backups and OpenBao snapshots reach object storage behind a private root.
-- **Holds:** The patch of the Postgres backups, which take the bundle as a Secret, and of the OpenBao snapshot job; `cluster sync` listing the callers in the controllers layer too.
-- **Done when:** Checks: the fixture's clusters render with each reading the bundle, and unchanged without the component. Live: each writes to a store behind the root.
-- **Watch:**
-  - The Postgres backups read a Secret, not a ConfigMap.
-  - The snapshot job's image reads a CA from its environment.
-  - The snapshot job is the first caller in the controllers layer.
+- **Built:** the bundle as a Secret too, the patches of the Postgres backups and the OpenBao snapshot job, and `cluster sync` listing the callers in the controllers layer. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 4. Sign-in and routes behind a private root
 

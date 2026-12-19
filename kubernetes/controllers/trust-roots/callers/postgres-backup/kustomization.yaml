@@ -1,0 +1,11 @@
+# The platform's Postgres object stores name the bundle's Secret as their endpoint CA; the backup sidecar trusts that file alone.
+# A database the platform adds gets its target here; an adopter's own store names the Secret itself.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: endpoint-ca.yaml
+    target:
+      group: barmancloud.cnpg.io
+      kind: ObjectStore
+      name: db-postgres
+      namespace: forgejo

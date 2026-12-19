@@ -31,7 +31,7 @@ func syncCommand() *cobra.Command {
 		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
 			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, " +
 			"and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. " +
-			"While it does, the cluster's `apps/kustomization.yaml` lists the Component that points the apps at the bundle. " +
+			"While it does, the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml` list the Component that points the platform's callers at the bundle. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
@@ -98,7 +98,7 @@ func writeFiles(cmd *cobra.Command, cluster string, files entail.Plan) error {
 }
 
 // bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
-const bundleWarning = "the ConfigMap autark8s-trust-roots leaves every namespace: a pod of yours that mounts it without optional: true won't start again"
+const bundleWarning = "the ConfigMap and the Secret autark8s-trust-roots leave every namespace: a pod of yours that mounts either without optional: true won't start again, and a Postgres object store of yours that names the Secret as its endpointCA needs it taken out first"
 
 // volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
 const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
@@ -115,7 +115,7 @@ func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
 	case entail.Create:
 		fmt.Fprintf(cmd.OutOrStdout(), "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
 	case entail.Remove:
-		fmt.Fprintf(cmd.OutOrStdout(), "this removes trust-manager and its bundle from %s, and the apps' patches that read the bundle\n", cluster)
+		fmt.Fprintf(cmd.OutOrStdout(), "this removes trust-manager and its bundle from %s, and the platform's patches that read it from the controllers and apps layers\n", cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+bundleWarning)
 	}
 }

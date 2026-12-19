@@ -1,0 +1,11 @@
+# A merge patch, so the store's other settings stay.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: db-postgres
+  namespace: forgejo
+spec:
+  configuration:
+    endpointCA:
+      name: autark8s-trust-roots
+      key: bundle.pem

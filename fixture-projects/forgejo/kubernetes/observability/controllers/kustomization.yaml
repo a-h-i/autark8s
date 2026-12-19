@@ -28,5 +28,7 @@ components:
   - ../../autark8s/controllers/alloy/signals/audit
   - ../../autark8s/controllers/alloy/write/local
   - ../../autark8s/controllers/external-dns/provider/route53
+  # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.
+  - ../../autark8s/controllers/trust-roots/callers
 patches:
   - path: topolvm/default-storage-class-patch.yaml

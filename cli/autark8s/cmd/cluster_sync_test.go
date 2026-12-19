@@ -479,8 +479,9 @@ func TestSyncSaysWhatLeavesWithTheLastRootBeforeItApplies(t *testing.T) {
 	p.write(t, "autark8s.yaml", settings)
 	p.answer(t, "plan", "2")
 	out, _ = p.sync(t, noTerminal())
-	bundleWarning := "a pod of yours that mounts it without optional: true won't start again"
-	contains(t, out, "this removes trust-manager and its bundle from ci", bundleWarning, "THE PLAN", dryRunMessage)
+	bundleWarning := "the ConfigMap and the Secret autark8s-trust-roots leave every namespace"
+	contains(t, out, "this removes trust-manager and its bundle from ci, and the platform's patches that read it from the controllers and apps layers",
+		bundleWarning, "won't start again", "endpointCA", "THE PLAN", dryRunMessage)
 	if strings.Index(out, bundleWarning) > strings.Index(out, "THE PLAN") {
 		t.Errorf("the warning comes after the plan:\n%s", out)
 	}

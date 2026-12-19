@@ -5,3 +5,5 @@ components:
   - loki
   - mimir
   - tempo
+  - openbao-snapshot
+  - postgres-backup
