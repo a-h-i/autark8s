@@ -168,6 +168,7 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 			return s, err
 		}
 	}
+	p.ownership(&s)
 	if principal != "" {
 		granted := false
 		if !s.create {
@@ -182,6 +183,40 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 		}
 	}
 	return s, nil
+}
+
+// ownership carries a cluster's v0.1 records over to the bridge: it writes the v0.2 ownership record for each v0.1
+// record the cluster's external-dns owns, and, when the record moves into a zone this run makes, copies the record in
+// before its delegation.
+func (p *Plan) ownership(s *step) {
+	listed := s.listed
+	if s.create {
+		listed = s.delegate.listed
+	}
+	for _, twin := range Twins(listed, p.cluster, s.zone.Provider) {
+		if s.create && !under(twin.Name, s.zone.Name) {
+			continue
+		}
+		if wanted(s.zone.Records, twin.Name, twin.Kind) {
+			continue
+		}
+		if s.create {
+			if record := find(listed, twin.Name, twin.Kind); record != nil {
+				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
+				s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
+			}
+		}
+		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
+		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
+	}
+}
+
+// under says name is a record of zone: the zone itself, or below it.
+func under(name, zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
+
+// wanted says the zone already wants the record, which diff handles with its own marker.
+func wanted(records []Record, name, kind string) bool {
+	return slices.ContainsFunc(records, func(r Record) bool { return r.Name == name && r.Type == kind })
 }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.
