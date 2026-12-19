@@ -458,7 +458,8 @@ STUB
   export HANG=1 E2E_STEP_SECONDS=2
   cluster_after_setup
   [[ "$output" == *"FAIL host-project: timed out"* ]]
-  ! kill -0 "$(cat "$STUB_LOG.child")" 2>/dev/null
+  run kill -0 "$(cat "$STUB_LOG.child")"
+  [ "$status" -ne 0 ]
 }
 
 @test "a log directory failure preserves the exit status and cleanup" {
