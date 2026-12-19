@@ -2579,3 +2579,31 @@ raw_note() {
   [ "$status" -eq 1 ]
   [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
 }
+
+# adi_note <path under docs/releases/adi/> <yaml>: an ADI part's note file with exactly this text.
+adi_note() {
+  mkdir -p "$(dirname "$fx/docs/releases/adi/$1")"
+  cp "$repo/docs/releases/adi/changie.yaml" "$fx/docs/releases/adi/changie.yaml"
+  printf '%s\n' "$2" >"$fx/docs/releases/adi/$1"
+}
+
+@test "release-notes passes ADI notes with a listed component, a title and no kind" {
+  adi_note bridge/unreleased/ok.yaml $'component: Breaking\ncustom:\n  Title: x\n  Action: do this'
+  adi_note drivers/rfc2136/v0.2.0/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes holds each ADI part's notes to the platform's rules, with no kind" {
+  adi_note bridge/unreleased/kind.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  adi_note drivers/rfc2136/unreleased/odd.yaml $'component: Security\ncustom:\n  Title: x'
+  adi_note drivers/azure/v0.2.0/odd.yaml $'component: Breaking\ncustom:\n  Title: x'
+  adi_note drivers/azure/unreleased/notes.md 'x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/adi/bridge/unreleased/kind.yaml: kind "cli": a note here has no kind'* ]]
+  [[ $output == *'docs/releases/adi/drivers/rfc2136/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/unreleased/notes.md: only note files, *.yaml, belong in docs/releases/adi/drivers/azure/unreleased/"* ]]
+}

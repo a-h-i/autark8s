@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/adi-release-gate, in a git repo whose origin/main holds the bridge's and a driver's modules. A stub
+# Tests for scripts/adi-release-gate, in a git repo whose origin/main holds the bridge's and a driver's modules, and
+# notes for the bridge's v0.1.0 and v0.1.2 and the driver's v0.1.0. A stub
 # `gh` answers `gh run list` from the runs the test records with `run_of`, newest last, filtered and shaped as gh does.
 
 setup() {
@@ -42,7 +43,9 @@ STUB
   git config user.name test
   mkdir -p adi/bridge adi/drivers/rfc2136
   touch adi/bridge/go.mod adi/drivers/rfc2136/go.mod
-  git add adi
+  mkdir -p docs/releases/adi/bridge docs/releases/adi/drivers/rfc2136
+  touch docs/releases/adi/bridge/v0.1.0.md docs/releases/adi/bridge/v0.1.2.md docs/releases/adi/drivers/rfc2136/v0.1.0.md
+  git add adi docs
   git commit --quiet -m base
   base=$(git rev-parse HEAD)
   git commit --quiet --allow-empty -m "main after the base"
@@ -140,4 +143,21 @@ image=adi-bridge" ]
   GITHUB_SHA=$base run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"this run is on $base, not on adi/bridge/v0.1.0"* ]]
+}
+
+@test "a tag whose part has no notes for its version is refused" {
+  git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
+  run_of adi-live-rfc2136 main "$main_tip" push success
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md; write it with scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0"* ]]
+}
+
+@test "a run that publishes nothing takes a tag with no notes" {
+  bats_require_minimum_version 1.5.0
+  git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
+  run_of adi-live-rfc2136 main "$main_tip" push success
+  run --separate-stderr "$repo/scripts/adi-release-gate" --scan-only adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 0 ]
+  [[ $output == *"version=0.2.0"* ]]
 }

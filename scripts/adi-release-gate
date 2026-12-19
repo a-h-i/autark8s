@@ -3,16 +3,17 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/adi-release-gate <tag>
+# Usage: scripts/adi-release-gate [--scan-only] <tag>
 #
 # Succeeds when ADI's <tag> may be released, printing what it releases as lines for $GITHUB_OUTPUT:
 #   part=bridge or part=drivers/<driver>, version=X.Y.Z, image=adi-bridge or image=adi-driver-<driver>
-# The tag's commit holds the part's Go module and is on
+# The tag's commit holds the part's Go module and its notes, docs/releases/adi/<part>/vX.Y.Z.md, and is on
 # origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
 # commit succeeded: adi-live-bridge for the bridge, adi-live-<driver> for a driver.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed in or with GH_TOKEN set, and
 # the history from the repo it runs in, whose tag and origin/main must be fetched. Each refusal ends it with
-# status 1 and a line that says why, an error annotation when GITHUB_ACTIONS is set.
+# status 1 and a line that says why, an error annotation when GITHUB_ACTIONS is set. --scan-only, for a run that
+# publishes nothing, needs no notes.
 set -euo pipefail
 
 fail() {
@@ -20,8 +21,10 @@ fail() {
   exit 1
 }
 
+scan_only=
+[[ ${1:-} == --scan-only ]] && scan_only=1 && shift
 [[ $# -eq 1 ]] || {
-  echo "usage: scripts/adi-release-gate <tag>" >&2
+  echo "usage: scripts/adi-release-gate [--scan-only] <tag>" >&2
   exit 2
 }
 tag=$1
@@ -40,6 +43,9 @@ if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
   fail "this run is on $GITHUB_SHA, not on $tag ($sha); start it on the tag: gh workflow run adi-release.yaml --ref $tag -f tag=$tag"
 fi
 git cat-file -e "$sha:adi/$part/go.mod" 2>/dev/null || fail "$tag's commit ($sha) has no adi/$part/go.mod"
+notes=docs/releases/adi/$part/v${tag##*/v}.md
+[[ -n $scan_only ]] || git cat-file -e "$sha:$notes" 2>/dev/null \
+  || fail "$tag's commit ($sha) has no $notes; write it with scripts/prepare-adi-release $tag"
 git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || fail "origin/main is not fetched"
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main || fail "$tag ($sha) is not on main"
 

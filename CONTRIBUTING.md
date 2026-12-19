@@ -74,6 +74,7 @@ Release notes are for adopters only: people who run hosts and clusters with the 
 
 - **A note is one YAML file** in `docs/releases/unreleased/`, added in the change that needs it. Its name is free text ending in `.yaml`, with no pull request number.
 - **It has a heading, an area and a title,** and an action line for a breaking change. The area is `cli`, `host` or `cluster`, never `ci`, `docs`, `dev-platform` or `adi`; a sponsor's thanks under `Notes` uses `general`.
+- **A change to one of ADI's parts** puts its note in that part's own folder, `docs/releases/adi/bridge/unreleased/` or `docs/releases/adi/drivers/<driver>/unreleased/`, with no area ([ADI's releases](docs/contributing/release-flow.md#9-adis-releases)).
 - **The release flow** has the file's fields, an example and how a release collects the files: [the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release). The `release-notes` check refuses a file that would not render.
 - **Adopters read the notes** on the GitHub release.
 
