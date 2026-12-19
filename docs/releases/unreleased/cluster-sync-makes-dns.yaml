@@ -1,7 +1,7 @@
 component: Added
 kind: cluster
 body: |-
-  With `dns.infra`, `dns.providers` and `dns.zones` in `autark8s.yaml`, `autark8s cluster sync` makes each cluster's infra zone `<cluster>.<dns.infra.zone>`, its delegation and the API's record, the app zones a cluster names in `dns.app_zones`, and grants to the writer each cluster names in `dns.writers`, through the ADI driver of each provider. It marks what it writes and changes nothing it didn't mark. Pin each provider's driver, `autark8s-dns-<driver>`, in `mise.toml`: `cluster sync --check`, which the `cluster-files` check runs, asks the drivers what they can do, so they must be installed wherever the checks run. A cluster whose root holds `dns.tf` keeps working as before. `.sops.yaml` gains `dns/` in the admins-only rule, and `autark8s update` adds it.
+  With `dns.infra`, `dns.providers` and `dns.zones` in `autark8s.yaml`, `autark8s cluster sync` makes each cluster's infra zone `<cluster>.<dns.infra.zone>`, its delegation and the API's record, the app zones a cluster names in `dns.app_zones`, and grants to the writer each cluster names in `dns.writers`, through the ADI driver of each provider. It marks what it writes and changes nothing it didn't mark. Pin each provider's driver, `autark8s-dns-<driver>`, in `mise.toml`: `cluster sync --check`, which the `cluster-files` check runs, asks the drivers what they can do, so they must be installed wherever the checks run. A cluster whose root holds `dns.tf` moves off it with `autark8s update` to v0.2.0, which writes `dns-removed.tf` in its place. `.sops.yaml` gains `dns/` in the admins-only rule, and `autark8s update` adds it.
 custom:
   Title: |-
     `autark8s cluster sync` can make a cluster's DNS zones and records itself, with no `dns.tf`.

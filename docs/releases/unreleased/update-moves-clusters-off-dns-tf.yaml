@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  `autark8s update` to v0.2.0 writes each cluster's `tofu/clusters/<cluster>/dns-removed.tf` in place of its `dns.tf`, and keeps `dns.sops.yaml`. `autark8s cluster sync` then takes over the cluster's zones and records: it marks the records it wants, writes the ownership records that hand v0.1's external-dns records to the bridge, and forgets the `dns.tf` resources without destroying them, so the zones keep their IDs and name servers. It refuses an OpenTofu plan that deletes a DNS resource; apply that by hand with `autark8s cluster tofu <cluster> -- apply`.
+custom:
+  Title: |-
+    A cluster's DNS moves from `dns.tf` to `cluster sync`.
+  Action: |-
+    run `autark8s update`, then take each cluster over with `autark8s cluster sync <cluster> --apply`, before you change its control planes. The runbook `move-a-cluster-off-dns-tf` has the steps.
