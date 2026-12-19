@@ -132,4 +132,4 @@ autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_pa
 
 ## 7. Dashboards
 
-Grafana shows the dashboards of a repository's `dashboards/` folder. [Connecting Grafana to the dashboards](../runbooks/connect-grafana-to-the-dashboards.md) connects it with a GitHub App.
+Grafana shows the dashboards of a repository's `dashboards/` folder. [The Project dashboards page](../project/dashboards.md) explains how dashboards follow the project's release and how Grafana syncs them from this repository.
