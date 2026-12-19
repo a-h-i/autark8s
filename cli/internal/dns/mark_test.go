@@ -32,6 +32,19 @@ func TestSyncRefusesAnUnmarkedRecordWithOtherValuesNamingBoth(t *testing.T) {
 	}
 }
 
+func TestSyncNotesAZoneItDidNotMake(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.AddZone(t, "ci.infra.example.com")
+	wantIn(t, w.mustSync(t, false), "the zone ci.infra.example.com exists and autark8s didn't make it: it writes its records there, and never deletes the zone")
+	w.mustSync(t, true)
+	for _, set := range w.fake.Sets(t, "ci.infra.example.com") {
+		if strings.Contains(set, "_autark8s-zone.") {
+			t.Errorf("a taken-over zone got a zone marker: %s", set)
+		}
+	}
+}
+
 func TestSyncMarksAnUnmarkedDelegationWithTheZonesNameServers(t *testing.T) {
 	w := newWorld(t)
 	dnstest.Capabilities(t, "fake", "zones")
