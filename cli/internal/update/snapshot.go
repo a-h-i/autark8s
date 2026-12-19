@@ -55,7 +55,7 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}}, clusterCommands, repository, secretCommands, checkCommands, []Step{hostAlerts})},
+	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}}, clusterCommands, repository, secretCommands, checkCommands, []Step{DashboardFiles{Adds: []AddFile{{Path: "dashboards/hosts/disk-io.json", Content: dashboardDiskIO}}, Capacity: dashboardCapacity}, hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -240,3 +240,21 @@ const lockFile = "mise.lock"
 
 // Registered returns the CLI's own snapshots.
 func Registered() Snapshots { return registered }
+
+var dashboardCapacity = Merge{
+	Path:   "dashboards/hosts/capacity.json",
+	Theirs: dashboardCapacityV020,
+	Bases:  map[string]string{"v0.0.1": dashboardCapacityV001, "v0.1.1": dashboardCapacityV011},
+}
+
+//go:embed snapshots/v0.2.0/dashboards/hosts/capacity.json
+var dashboardCapacityV020 string
+
+//go:embed snapshots/v0.2.0/dashboards/v0.1.1/hosts/capacity.json
+var dashboardCapacityV011 string
+
+//go:embed snapshots/v0.2.0/dashboards/v0.0.1/hosts/capacity.json
+var dashboardCapacityV001 string
+
+//go:embed snapshots/v0.2.0/dashboards/hosts/disk-io.json
+var dashboardDiskIO string
