@@ -185,8 +185,8 @@ func (s suite) version(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response.GetDriver() == "" || !slices.Contains(response.GetProtocols(), sdk.Protocol) || !slices.Contains(response.GetTransports(), "exec") {
-		t.Errorf("got %v, want a driver's name, the protocol %s and the transport exec", response, sdk.Protocol)
+	if response.GetDriver() == "" || !slices.Contains(response.GetProtocols(), sdk.LatestProtocol) || !slices.Contains(response.GetTransports(), "exec") {
+		t.Errorf("got %v, want a driver's name, the protocol %s and the transport exec", response, sdk.LatestProtocol)
 	}
 }
 
@@ -448,6 +448,9 @@ func (s suite) granted(t *testing.T, principal string) int {
 	held := 0
 	for _, grant := range response.GetGrants() {
 		if grant.GetPrincipal() == principal {
+			if grant.GetForeign() != (principal == s.ForeignPrincipal) {
+				t.Errorf("wrong ownership for %s: foreign=%t", principal, grant.GetForeign())
+			}
 			held++
 		}
 	}
@@ -486,13 +489,13 @@ func (s suite) grants(t *testing.T) {
 		if err := s.grant(s.ForeignPrincipal)(t.Context()); err != nil {
 			t.Errorf("writer-grant: %v", err)
 		}
-		if got := s.granted(t, s.ForeignPrincipal); got != 0 {
-			t.Error("writer-grant-list gives it")
+		if got := s.granted(t, s.ForeignPrincipal); got != 1 {
+			t.Error("writer-grant-list must include the foreign grant once")
 		}
 		if err := s.revoke(s.ForeignPrincipal)(t.Context()); err != nil {
 			t.Errorf("writer-revoke: %v", err)
 		}
-		if !s.ForeignHeld() {
+		if !s.ForeignHeld() || s.granted(t, s.ForeignPrincipal) != 1 {
 			t.Error("the principal lost its right")
 		}
 	})

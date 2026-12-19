@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,8 +17,11 @@ import (
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 )
 
-// Protocol is the version of ADI the SDK speaks.
+// Protocol is the baseline ADI version clients require.
 const Protocol = "1.0"
+
+// LatestProtocol is the newest version SDK drivers speak.
+const LatestProtocol = "1.1"
 
 // TimeLimit is how long an operation of the exec transport's name may take.
 func TimeLimit(operation string) time.Duration {
@@ -107,7 +111,7 @@ func (s *server) Version(context.Context, *adiv1.VersionRequest) (*adiv1.Version
 	return &adiv1.VersionResponse{
 		Driver:        s.driver.Name,
 		DriverVersion: s.driver.Version,
-		Protocols:     []string{Protocol},
+		Protocols:     []string{Protocol, LatestProtocol},
 		Transports:    []string{"exec", "grpc"},
 	}, nil
 }
@@ -178,11 +182,9 @@ func (s *server) WriterDelete(context.Context, *adiv1.WriterDeleteRequest) (*adi
 func (s *server) WriterGrantList(ctx context.Context, r *adiv1.WriterGrantListRequest) (*adiv1.WriterGrantListResponse, error) {
 	response := &adiv1.WriterGrantListResponse{}
 	return response, s.on(ctx, "writer-grant-list", r.GetProvider(), WriterGrants, r.GetZone(), func(ctx context.Context, p Provider, zone string) error {
-		principals, err := p.Grants(ctx, zone)
-		slices.Sort(principals)
-		for _, principal := range principals {
-			response.Grants = append(response.Grants, &adiv1.Grant{Principal: principal})
-		}
+		grants, err := p.Grants(ctx, zone)
+		slices.SortFunc(grants, func(a, b *adiv1.Grant) int { return strings.Compare(a.GetPrincipal(), b.GetPrincipal()) })
+		response.Grants = grants
 		return err
 	})
 }

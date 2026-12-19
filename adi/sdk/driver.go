@@ -49,8 +49,8 @@ type Provider interface {
 	EnsureZone(ctx context.Context, zone string) (made *adiv1.Zone, created bool, err error)
 	DeleteZone(ctx context.Context, zone string) error
 
-	// Grants gives the principals the driver itself gave the right to write a zone.
-	Grants(ctx context.Context, zone string) (principals []string, err error)
+	// List each principal once if it holds a zone grant at least equal to the one WriterGrant makes, so WriterGrant would succeed without making another. Set Foreign only if the driver made none of its grants.
+	Grants(ctx context.Context, zone string) ([]*adiv1.Grant, error)
 	Grant(ctx context.Context, zone, principal string) error
 	Revoke(ctx context.Context, zone, principal string) error
 }
@@ -68,7 +68,7 @@ func (Unimplemented) EnsureZone(context.Context, string) (*adiv1.Zone, bool, err
 
 func (Unimplemented) DeleteZone(context.Context, string) error { return undeclared(Zones) }
 
-func (Unimplemented) Grants(context.Context, string) ([]string, error) {
+func (Unimplemented) Grants(context.Context, string) ([]*adiv1.Grant, error) {
 	return nil, undeclared(WriterGrants)
 }
 

@@ -24,6 +24,7 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 1. Describe it as an `sdk.Driver`: its name, its capabilities for given settings, and `Open`, which makes an `sdk.Provider` from settings and credentials.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
    - `Apply` gets each change checked and in the schema's form, deletes first. Read the set that exists and let `sdk.Decide` say what to write, on the condition that the set is still as it was read.
+   - List each principal once if it holds a zone grant at least equal to the one `WriterGrant` makes, so `WriterGrant` would succeed without making another. Set `foreign` only if the driver made none of that principal’s grants. Revoke only grants the driver made.
    - Return an `*sdk.Error` with the code that fits.
 3. Call `sdk.Main` from `main`.
 4. Run the conformance test on it.
@@ -53,7 +54,7 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 
 - **It declares** `zones` and `writer-grants`.
 - **Its service principal needs** the role DNS Zone Contributor on the resource group. For writer grants it also needs a role that can assign roles there, such as Role Based Access Control Administrator.
-- **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver knows its own by a name it derives from the zone and the principal, and by the description `autark8s-dns-azure: writer grant`, and lists and revokes no other. Where someone else made the same assignment, the grant succeeds and that assignment stays theirs.
+- **A writer grant** is a DNS Zone Contributor role assignment on the zone, for a service principal's object id. The driver knows its own by a name it derives from the zone and the principal, and by the description `autark8s-dns-azure: writer grant`, and revokes no other. Where someone else made the same assignment, the driver lists it and leaves it alone.
 - **A writer can delete its zone,** by choice: DNS Zone Contributor allows it, and a built-in role needs no custom role definition in the subscription.
 - **A batch is not atomic.** A conflict the driver can see beforehand changes nothing. A failure during the writes leaves the earlier ones in place.
 - **Azure's limits are per zone:** [60 lists, 200 creates, 200 updates and 200 deletes a minute](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits#azure-dns-limits). Over one, the driver waits as long as Azure asks when the operation's time limit allows it, and fails with unavailable otherwise.
@@ -68,7 +69,7 @@ It writes and deletes records in the zone it is given. Use a zone nothing else d
 - **It declares** `zones`, `writer-grants` and `atomic-batch`: a batch is one change of Cloud DNS.
 - **Its account needs** `roles/dns.admin` on the project.
 - **It finds a zone by its DNS name** among the project's public zones, and refuses two with the same one. The zone it makes for a name always has the same resource name, such as `autark8s-ci-infra-example-com-1a2b3c4d`, so two calls at once can't make two. When Google's answer to the making of a zone is lost, the driver finds the zone on its next try and says it did not make it.
-- **A writer grant** is for a service account's email, and is two bindings in the zone's own IAM policy: `roles/dns.admin`, with a condition that leaves it only the records, and `roles/dns.reader`. The writer can neither delete the zone nor change its policy. The driver knows its own bindings by their role, their condition and its title, `autark8s-dns-google: writer grant`, and lists and revokes no other. Where the account already holds `roles/dns.admin` on the zone with no condition, the grant succeeds and adds nothing.
+- **A writer grant** is for a service account's email, and is two bindings in the zone's own IAM policy: `roles/dns.admin`, with a condition that leaves it only the records, and `roles/dns.reader`. The writer can neither delete the zone nor change its policy. The driver knows its own bindings by their role, their condition and its title, `autark8s-dns-google: writer grant`, and revokes no other. Where the account already holds `roles/dns.admin` on the zone with no condition, the driver lists the account and leaves that binding alone.
 - **A writer finds only the zones the driver made,** by their resource name: the right to list zones exists only on the project. For another zone, give it `roles/dns.reader` on the project too, with which it reads every zone there.
 - **It writes every record type of Cloud DNS** but DNSKEY, which is only for a zone that moves between providers, and SPF, which TXT replaces. It lists a value in one spelling, whichever one Cloud DNS holds: host names and digests in lower case, and a service's parameters in the order of their keys.
 - **A set with a routing policy** is listed with no values, and no change touches it.
@@ -124,7 +125,8 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 - **A batch is one Route 53 request,** made as a whole or not at all. Route 53 takes 1,000 records and 32,000 characters of values at once, with the sets a batch replaces counted too: a larger batch fails with invalid-argument, and the caller sends fewer changes at a time.
 - **A change is done when Route 53 has accepted it.** Its name servers have it within about a minute; the driver does not wait for that.
 - **A writer is an IAM user,** and its principal the user's whole ARN. A role's is refused.
-- **A writer grant** is an inline policy on the user, `autark8s-dns-route53-<zone id>`, which lets it list and change the records of that zone. The driver lists and revokes no other policy. Where the user has the very same policy under another name, the grant succeeds and that policy stays theirs.
+- **A writer grant** is an inline policy on the user, `autark8s-dns-route53-<zone id>`, which lets it list and change the records of that zone. The driver revokes no other policy. Where the user has the very same policy under another name, the driver lists the user and leaves that policy alone.
+- **Listing grants** uses `iam:GetAccountAuthorizationDetails` filtered to users when allowed. If IAM denies it, the driver lists each user’s inline policies separately and reads their documents.
 - **A writer sees the names of every zone in the account:** AWS can't limit `ListHostedZonesByName`.
 - **A writer has room for 7 zones,** less what its other inline policies take: IAM allows a user 2,048 characters of them.
 - **Revoke a zone's grants before you delete the zone.** Without the zone the driver can't name its policies, and they go on taking room.

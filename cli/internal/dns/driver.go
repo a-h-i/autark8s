@@ -141,7 +141,7 @@ func (d *Driver) EnsureZone(ctx context.Context, zone string) (*adiv1.Zone, bool
 	return r.GetZone(), r.GetCreated(), err
 }
 
-// Grants gives the principals the driver granted a zone to.
+// Grants gives all principals holding a writer grant on the zone.
 func (d *Driver) Grants(ctx context.Context, zone string) ([]string, error) {
 	r, err := call(ctx, d, "writer-grant-list", zone, func() (*adiv1.WriterGrantListResponse, error) {
 		return d.client.WriterGrantList(ctx, &adiv1.WriterGrantListRequest{Provider: d.account, Zone: zone})

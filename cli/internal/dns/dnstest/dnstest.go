@@ -47,9 +47,10 @@ type State struct {
 
 // Zone is one zone at the fake.
 type Zone struct {
-	NameServers []string          `json:"name_servers"`
-	Records     []json.RawMessage `json:"records"`
-	Grants      []string          `json:"grants,omitempty"`
+	NameServers   []string          `json:"name_servers"`
+	Records       []json.RawMessage `json:"records"`
+	ForeignGrants []string          `json:"foreign_grants,omitempty"`
+	Grants        []string          `json:"grants,omitempty"`
 }
 
 // Fake is the fake drivers of one test.
@@ -309,11 +310,16 @@ func (p *provider) EnsureZone(_ context.Context, zone string) (made *adiv1.Zone,
 	return made, created, err
 }
 
-func (p *provider) Grants(_ context.Context, zone string) (grants []string, err error) {
+func (p *provider) Grants(_ context.Context, zone string) (grants []*adiv1.Grant, err error) {
 	err = p.change("writer-grant-list "+zone, func(s *State) error {
 		z, err := p.zone(s, zone)
 		if err == nil {
-			grants = z.Grants
+			for _, principal := range z.Grants {
+				grants = append(grants, &adiv1.Grant{Principal: principal, Foreign: false})
+			}
+			for _, principal := range z.ForeignGrants {
+				grants = append(grants, &adiv1.Grant{Principal: principal, Foreign: true})
+			}
 		}
 		return err
 	})

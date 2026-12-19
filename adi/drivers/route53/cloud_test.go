@@ -47,7 +47,8 @@ type cloud struct {
 	// beforeDelete runs before a zone's deletion.
 	beforeDelete func()
 	// beforeQuery runs before each call of IAM.
-	beforeQuery func(action string)
+	beforeQuery        func(action string)
+	denyAccountDetails bool
 	// loseAnswers is how many batches are made and then answered with an HTTP 500.
 	loseAnswers int
 	// calls counts the calls by operation.
@@ -518,6 +519,21 @@ func (c *cloud) query(form url.Values) (any, error) {
 		return inner("AssumeRoleWithWebIdentityResponse", "AssumeRoleWithWebIdentityResult",
 			`<Credentials><AccessKeyId>ASIATAKEN</AccessKeyId><SecretAccessKey>taken</SecretAccessKey><SessionToken>session</SessionToken><Expiration>`+
 				time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`</Expiration></Credentials>`), nil
+	}
+	if action == "GetAccountAuthorizationDetails" {
+		if c.denyAccountDetails {
+			return nil, &awsError{http.StatusForbidden, "AccessDenied", "account details denied"}
+		}
+		if form.Get("Filter.member.1") != "User" {
+			return nil, &awsError{http.StatusBadRequest, "InvalidInput", "expected a user filter"}
+		}
+		return c.pageOf(form, action, "UserDetailList", slices.Sorted(maps.Keys(c.users)), func(arn string) string {
+			var policies strings.Builder
+			for name, document := range c.users[arn] {
+				policies.WriteString("<member><PolicyName>" + name + "</PolicyName><PolicyDocument>" + url.PathEscape(document) + "</PolicyDocument></member>")
+			}
+			return describeUser(arn) + "<UserPolicyList>" + policies.String() + "</UserPolicyList>"
+		}), nil
 	}
 	if action == "ListUsers" {
 		arns := slices.Sorted(maps.Keys(c.users))

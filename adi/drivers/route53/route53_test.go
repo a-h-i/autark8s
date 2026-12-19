@@ -750,3 +750,53 @@ func TestARefusedLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestListingWriterGrantsAcrossUserPages(t *testing.T) {
+	for _, denied := range []bool{false, true} {
+		c := newCloud(zone)
+		c.page = 1
+		c.denyAccountDetails = denied
+		c.addUser(principal)
+		c.addUser(foreign)
+		c.users[foreign]["by-hand"] = policyDocument("aws", hostedZone{id: c.zone(zone).id})
+		var details, individual int
+		c.beforeQuery = func(action string) {
+			switch action {
+			case "GetAccountAuthorizationDetails":
+				details++
+			case "GetUserPolicy":
+				individual++
+			}
+		}
+		listed, err := connect(c).WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: account(), Zone: zone})
+		grants := listed.GetGrants()
+		if err != nil || len(grants) != 1 || grants[0].GetPrincipal() != foreign || !grants[0].GetForeign() {
+			t.Fatalf("account details denied=%t: got %v, %v, want %s", denied, grants, err, foreign)
+		}
+		if !denied && (details != 2 || individual != 0) {
+			t.Errorf("got %d account pages and %d individual reads, want two pages alone", details, individual)
+		}
+	}
+}
+
+func TestOneWriterWithBothGrants(t *testing.T) {
+	c := newCloud(zone)
+	c.addUser(principal)
+	if err := grant(t, c, zone, principal); err != nil {
+		t.Fatal(err)
+	}
+	c.users[principal]["by-hand"] = policyDocument("aws", hostedZone{id: c.zone(zone).id})
+	check := func(wantForeign bool) {
+		t.Helper()
+		listed, err := connect(c).WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: account(), Zone: zone})
+		grants := listed.GetGrants()
+		if err != nil || len(grants) != 1 || grants[0].GetPrincipal() != principal || grants[0].GetForeign() != wantForeign {
+			t.Fatalf("got %v, %v, want one grant for %s with foreign=%t", grants, err, principal, wantForeign)
+		}
+	}
+	check(false)
+	if err := revoke(t, c, principal); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

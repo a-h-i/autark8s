@@ -455,15 +455,21 @@ func TestSyncRefusesACNAMEAtTheAPIName(t *testing.T) {
 	}
 }
 
-func TestSyncSeesAGrantWhateverItsCase(t *testing.T) {
+func TestSyncSeesAForeignGrantWhateverItsCase(t *testing.T) {
 	w := newWorld(t)
 	dnstest.Capabilities(t, "fake", "zones", "writer-grants")
 	w.cluster.DNS.Writers = map[string]string{"main": "Writer-CI"}
 	w.mustSync(t, true)
 	s := w.fake.Read(t)
-	s.Zones["ci.infra.example.com"].Grants = []string{"writer-ci"}
+	z := s.Zones["ci.infra.example.com"]
+	z.Grants = nil
+	z.ForeignGrants = []string{"writer-ci"}
 	w.fake.Write(t, s)
-	wantIn(t, w.mustSync(t, false), "(the plan is empty)")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+	after := w.fake.Read(t).Zones["ci.infra.example.com"]
+	if len(after.Grants) != 0 || !slices.Equal(after.ForeignGrants, z.ForeignGrants) {
+		t.Errorf("sync changed the writer grants to %v and foreign grants to %v", after.Grants, after.ForeignGrants)
+	}
 }
 
 func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
