@@ -2629,3 +2629,17 @@ adi_module() {
   [ "$status" -eq 1 ]
   [[ $output == *"docs/releases/adi/drivers/rfc2316/: there is no adi/drivers/rfc2316/go.mod, so no tag releases these notes"* ]]
 }
+
+@test "dashboard assets check passes when generated files match" {
+  cp -R "$repo/dashboards" "$fx/assets"
+  run env DASHBOARD_ASSETS_DIR="$fx/assets" "$repo/scripts/dashboard-assets" --check
+  [ "$status" -eq 0 ]
+}
+
+@test "dashboard assets check reports drift from canonical files" {
+  cp -R "$repo/dashboards" "$fx/assets"
+  printf 'changed\n' >>"$fx/assets/hosts/capacity.json"
+  run env DASHBOARD_ASSETS_DIR="$fx/assets" "$repo/scripts/dashboard-assets" --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"capacity.json"* ]]
+}

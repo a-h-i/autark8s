@@ -1038,3 +1038,14 @@ func envOf(t *testing.T, root string) tool.Env {
 	}
 	return env
 }
+
+func TestInitRefusesAToolsReleaseDifferentFromTheCLI(t *testing.T) {
+	root := t.TempDir()
+	_, err := runBuild(t, "v0.2.0", fakeVerifier{}, "--tools", "v0.1.1", "init", root)
+	if err == nil || !strings.Contains(err.Error(), "run the v0.2.0 CLI") {
+		t.Fatalf("init error %v, want mismatch guidance", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "autark8s.yaml")); !os.IsNotExist(statErr) {
+		t.Errorf("init wrote project files before refusing: %v", statErr)
+	}
+}

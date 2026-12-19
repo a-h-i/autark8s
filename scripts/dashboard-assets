@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Generate the init dashboard assets from the canonical tree, or check them for drift.
+# Usage: scripts/dashboard-assets [--check]
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+target=${DASHBOARD_ASSETS_DIR:-cli/internal/project/starter/dashboards}
+if [[ ${1:-} == --check ]]; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cp -R dashboards/. "$tmp/"
+  diff -ru "$tmp" "$target"
+else
+  rm -rf "$target"
+  mkdir -p "$target"
+  cp -R dashboards/. "$target/"
+fi
