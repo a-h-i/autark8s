@@ -92,8 +92,8 @@ autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers
 
 The keys are those of the driver's credentials, as in `dns/<provider>.sops.yaml`, for the identity in `dns.writers.<provider>`.
 
-- **`controllers/generated/`** gets the ADI bridge, with the provider's driver beside it, and an external-dns for each provider, `external-dns-<provider>`, limited to the zones the cluster writes there. Each external-dns marks its records with `<cluster>-<provider>`.
-- **`configs/generated/`** gets the issuer `letsencrypt-dns01`, with a DNS-01 solver for each provider's zones, through the bridge.
+- **`controllers/generated/`** gets the ADI bridge, with the provider's driver beside it, and an external-dns for each provider, `external-dns-<provider>`, limited to the zones the cluster writes there, or to `<cluster>.<dns.infra.zone>` in an infra zone it shares. Each external-dns marks its records with `<cluster>-<provider>`.
+- **`configs/generated/`** gets the issuer `letsencrypt-dns01`, with a DNS-01 solver for each provider's zones, limited the same way, through the bridge.
 - **`adi-bridge-tsig.sops.yaml`**, in `controllers/` and in `configs/`, holds the key external-dns and cert-manager sign their updates to the bridge with. Sync makes it encrypted the first time; adding a provider later adds its key, which needs your age key.
 - Sync lists these files in the cluster's own `kustomization.yaml` of each folder. It refuses a cluster whose own files still list external-dns, the bridge or the issuer with a provider of their own: [DNS and certificates](../capabilities/dns-and-certificates.md) adds those as components, which a cluster with `dns.providers` doesn't take.
 

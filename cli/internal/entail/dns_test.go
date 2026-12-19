@@ -17,8 +17,8 @@ import (
 const node = `cp: { host: h3, role: controlplane }`
 
 var twoProviders = []DNSProvider{
-	{Name: "main", Driver: "rfc2136", Version: "0.1.0", Settings: map[string]any{"server": "192.0.2.53"}, Zones: []string{"t.infra.example.com", "apps.example.com"}},
-	{Name: "aws", Driver: "route53", Version: "0.1.2", Zones: []string{"shop.example.org"}},
+	{Name: "main", Driver: "rfc2136", Version: "0.1.0", Settings: map[string]any{"server": "192.0.2.53"}, Zones: []string{"infra.example.com", "apps.example.com"}, Names: []string{"t.infra.example.com", "apps.example.com"}},
+	{Name: "aws", Driver: "route53", Version: "0.1.2", Zones: []string{"shop.example.org"}, Names: []string{"shop.example.org"}},
 }
 
 // dnsProject is a project whose cluster t has its own kustomizations, the platform's manifests and a writer file for
@@ -99,6 +99,10 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 		}
 	}
 
+	// main's cluster shares infra.example.com: the bridge serves the zone, and external-dns and the solver only t's names.
+	if config := read(t, root, "kubernetes/t/controllers/generated/bridge.yaml"); !strings.Contains(config, "zones:\n      - infra.example.com\n      - apps.example.com\n") {
+		t.Errorf("bridge.yaml doesn't serve main's zones:\n%s", config)
+	}
 	controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
 	var configMap string
 	for _, d := range controllers {

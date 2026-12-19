@@ -26,6 +26,9 @@ type DNSProvider struct {
 	Settings map[string]any
 	// Zones are the zones the cluster writes at the provider.
 	Zones []string
+	// Names are the names the cluster's records stay under, one per zone: the zone, or the cluster's part of a zone it
+	// shares with other clusters. external-dns and the DNS-01 solver are limited to them.
+	Names []string
 }
 
 const (
@@ -194,7 +197,7 @@ func instancePatches(p DNSProvider) []jsonPatch {
 		{"add", "/spec/values/provider/webhook/args/-", "--provider=" + p.Name},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
-		{"replace", "/spec/values/domainFilters", p.Zones},
+		{"replace", "/spec/values/domainFilters", p.Names},
 		{"replace", "/spec/values/txtOwnerId", "${CLUSTER_NAME}-" + p.Name},
 	}
 }
@@ -248,7 +251,7 @@ func solverPatches(providers []DNSProvider) []jsonPatch {
 	var patches []jsonPatch
 	for _, p := range providers {
 		var s solver
-		s.Selector.DNSZones = p.Zones
+		s.Selector.DNSZones = p.Names
 		s.DNS01.RFC2136 = rfc2136{bridgeNameserver, p.Name, tsigAlgorithm, secretRef{tsigSecret, p.Name}}
 		patches = append(patches, jsonPatch{"add", "/spec/acme/solvers/-", s})
 	}

@@ -5,6 +5,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -55,6 +56,7 @@ func (c Cluster) Bridge() []entail.DNSProvider {
 			byName[z.Provider] = p
 		}
 		p.Zones = append(p.Zones, z.Name)
+		p.Names = append(p.Names, cmp.Or(z.Below, z.Name))
 	}
 	var providers []entail.DNSProvider
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
