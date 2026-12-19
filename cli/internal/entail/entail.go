@@ -181,16 +181,18 @@ func For(root, cluster string) (Plan, error) {
 			return p, err
 		}
 	}
-	if err := p.compareCallers(path.Join(folder, "apps", "kustomization.yaml"), "apps", roots != nil); err != nil {
-		return p, err
-	}
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
 	if listOwn != nil {
 		p.edit(own, listOwn)
 	}
-	return p, p.compareCallers(own, "controllers", roots != nil)
+	for _, layer := range []string{"apps", "controllers"} {
+		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
 }
 
 // edit adds an edit of the file at rel to the plan, after any edit of it the plan already has.

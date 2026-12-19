@@ -7,6 +7,7 @@ package entail
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
@@ -40,8 +41,9 @@ func rootsConfigMap(roots []byte) any {
 	}, map[string]string{rootsKey: string(roots)}}
 }
 
-// compareCallers lists the callers in the layer's kustomization at file, if it exists, while there are roots, and takes them out when not.
-func (p *Plan) compareCallers(file, layer string, roots bool) error {
+// compareCallers lists the callers in the kustomization of the cluster folder's layer, if it exists, while there are roots, and takes them out when not.
+func (p *Plan) compareCallers(folder, layer string, roots bool) error {
+	file := path.Join(folder, layer, "kustomization.yaml")
 	e := callers(layer)
 	listed, err := kustomization.Has(filepath.Join(p.root, file), []kustomization.Entry{e})
 	switch {
