@@ -27,10 +27,10 @@ build() {
   kustomize build "$w/kubernetes/$1/$2"
 }
 
-# without_callers <cluster>: takes the callers' Component out of the cluster's apps layer.
+# without_callers <cluster> [layer]: takes the callers' Component out of the cluster's layer, apps by default.
 without_callers() {
   C=$callers yq -i '.components |= map(select(. != strenv(C))) | del(select(.components == []).components)' \
-    "$project/kubernetes/$1/apps/kustomization.yaml"
+    "$project/kubernetes/$1/${2:-apps}/kustomization.yaml"
 }
 
 # release <name> <yq expression>: the expression on that HelmRelease in the build on stdin.
@@ -49,9 +49,11 @@ patch_release() {
     "$project/kubernetes/observability/apps/lgtm/kustomization.yaml"
 }
 
-@test "every fixture cluster lists the callers in its apps layer" {
+@test "every fixture cluster lists the callers in its controllers and apps layers" {
   for c in ci observability production; do
-    C=$callers yq -e '.components[] | select(. == strenv(C))' "$project/kubernetes/$c/apps/kustomization.yaml"
+    for layer in controllers apps; do
+      C=$callers yq -e '.components[] | select(. == strenv(C))' "$project/kubernetes/$c/$layer/kustomization.yaml"
+    done
   done
 }
 

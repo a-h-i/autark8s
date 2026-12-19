@@ -22,11 +22,13 @@ const (
 	rootsName, rootsKey = "project-roots", "roots.pem"
 )
 
-// callers is the Component of the patches that point callers at the bundle, as a layer of the cluster lists it.
-var callers = kustomization.Entry{
-	List:    "components",
-	Value:   "../../autark8s/controllers/trust-roots/callers",
-	Comment: "Points the apps at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.",
+// callers is the Component of the patches that point callers at the bundle, as the layer's kustomization lists it.
+func callers(layer string) kustomization.Entry {
+	return kustomization.Entry{
+		List:    "components",
+		Value:   "../../autark8s/controllers/trust-roots/callers",
+		Comment: "Points the " + layer + " at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.",
+	}
 }
 
 // rootsConfigMap holds the project's roots for the bundle; Flux substitutes nothing in it.
@@ -38,22 +40,18 @@ func rootsConfigMap(roots []byte) any {
 	}, map[string]string{rootsKey: string(roots)}}
 }
 
-// compareCallers lists the callers in the apps layer at file, if it exists, while there are roots, and takes them out when not.
-func (p *Plan) compareCallers(apps string, roots bool) error {
-	file := filepath.Join(p.root, apps)
-	if _, err := os.Stat(file); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	listed, err := kustomization.Has(file, []kustomization.Entry{callers})
+// compareCallers lists the callers in the layer's kustomization at file, if it exists, while there are roots, and takes them out when not.
+func (p *Plan) compareCallers(file, layer string, roots bool) error {
+	e := callers(layer)
+	listed, err := kustomization.Has(filepath.Join(p.root, file), []kustomization.Entry{e})
 	switch {
+	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		return err
 	case roots && !listed:
-		p.Changes = append(p.Changes, Change{Path: apps, Action: Update, edit: addEntry(callers)})
+		p.edit(file, addEntry(e))
 	case !roots && listed:
-		p.Changes = append(p.Changes, Change{Path: apps, Action: Update, edit: func(file string) error {
-			return kustomization.Remove(file, callers)
-		}})
+		p.edit(file, func(file string) error { return kustomization.Remove(file, e) })
 	}
 	return nil
 }

@@ -36,6 +36,8 @@ components:
   # The OpenTelemetry intake: any pod may send its traces to the node's Alloy.
   - ../../autark8s/controllers/alloy/signals/traces
   - ../../autark8s/controllers/external-dns/provider/azure-dns
+  # Points the controllers at the trusted roots' bundle while autark8s.yaml names a root, written by `autark8s cluster sync`.
+  - ../../autark8s/controllers/trust-roots/callers
 patches:
   - path: topolvm/default-storage-class-patch.yaml
   # Forgejo's name, git.example.com, is outside the cluster's own domain, so external-dns may write it too.

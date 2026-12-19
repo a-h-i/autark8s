@@ -181,20 +181,36 @@ func For(root, cluster string) (Plan, error) {
 			return p, err
 		}
 	}
-	if err := p.compareCallers(path.Join(folder, "apps", "kustomization.yaml"), roots != nil); err != nil {
+	if err := p.compareCallers(path.Join(folder, "apps", "kustomization.yaml"), "apps", roots != nil); err != nil {
 		return p, err
 	}
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
 	if listOwn != nil {
-		p.Changes = append(p.Changes, *listOwn)
+		p.edit(own, listOwn)
 	}
-	return p, nil
+	return p, p.compareCallers(own, "controllers", roots != nil)
 }
 
-// compareList gives the change to own when it doesn't list the generated kustomization, and refuses what both would list.
-func (p *Plan) compareList(own string) (*Change, error) {
+// edit adds an edit of the file at rel to the plan, after any edit of it the plan already has.
+func (p *Plan) edit(rel string, edit func(file string) error) {
+	i := slices.IndexFunc(p.Changes, func(c Change) bool { return c.Path == rel && c.edit != nil })
+	if i < 0 {
+		p.Changes = append(p.Changes, Change{Path: rel, Action: Update, edit: edit})
+		return
+	}
+	first := p.Changes[i].edit
+	p.Changes[i].edit = func(file string) error {
+		if err := first(file); err != nil {
+			return err
+		}
+		return edit(file)
+	}
+}
+
+// compareList gives the edit of own when it doesn't list the generated kustomization, and refuses what both would list.
+func (p *Plan) compareList(own string) (func(string) error, error) {
 	path := filepath.Join(p.root, own)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
@@ -212,9 +228,9 @@ func (p *Plan) compareList(own string) (*Change, error) {
 	if err != nil || listed {
 		return nil, err
 	}
-	return &Change{Path: own, Action: Update, edit: addEntry(kustomization.Entry{
+	return addEntry(kustomization.Entry{
 		List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`.",
-	})}, nil
+	}), nil
 }
 
 // lists says whether the kustomization at path has the entry under list; a missing file lists nothing.
