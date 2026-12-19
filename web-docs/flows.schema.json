@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "web-docs/flows/*.yaml",
+  "description": "One day-two workflow scenario rendered on the website from the real autark8s CLI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["order", "id", "label", "summary", "cluster", "args", "sentences", "push_cmd"],
+  "properties": {
+    "order": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "label": { "$ref": "#/$defs/text" },
+    "badge": { "type": "string" },
+    "summary": { "$ref": "#/$defs/text" },
+    "cluster": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "args": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/text" }
+    },
+    "sentences": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "diff", "push", "cluster"],
+      "properties": {
+        "command": { "$ref": "#/$defs/text" },
+        "diff": { "$ref": "#/$defs/text" },
+        "push": { "$ref": "#/$defs/text" },
+        "cluster": { "$ref": "#/$defs/text" }
+      }
+    },
+    "push_cmd": { "$ref": "#/$defs/text" }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 }
+  },
+  "examples": [
+    {
+      "order": 1,
+      "id": "add-an-app",
+      "label": "Add an app",
+      "summary": "Deploy Zot, a pull-through container registry cache, on the production cluster.",
+      "cluster": "production",
+      "args": ["cluster", "component", "add", "production", "app:zot"],
+      "sentences": {
+        "command": "Add Zot to production with one command.",
+        "diff": "The CLI updates the apps kustomization and writes starter manifests into your repo.",
+        "push": "Commit the change and push to main.",
+        "cluster": "Flux reconciles these resources into the production cluster."
+      },
+      "push_cmd": "git add -A && git commit -m \"Add Zot to production\" && git push"
+    }
+  ]
+}
