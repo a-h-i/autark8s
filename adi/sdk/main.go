@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -36,7 +37,11 @@ const MaxMessage = 64 << 20
 // stopTimeout bounds how long `serve` waits for running calls once it is told to stop.
 const stopTimeout = 10 * time.Second
 
-// Main runs a driver's command and exits: one operation over the exec transport, or `serve` for gRPC.
+// probeTimeout bounds how long `probe` waits for the driver's answer.
+const probeTimeout = 3 * time.Second
+
+// Main runs a driver's command and exits: one operation over the exec transport, `serve` for gRPC, or `probe`, which
+// asks the driver serving a socket for its version.
 func Main(driver Driver) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, driver, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
@@ -46,10 +51,10 @@ func Main(driver Driver) {
 
 func run(ctx context.Context, driver Driver, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	name := "autark8s-dns-" + driver.Name
-	if len(args) > 0 && args[0] == "serve" {
-		flags := flag.NewFlagSet(name+" serve", flag.ContinueOnError)
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "probe") {
+		flags := flag.NewFlagSet(name+" "+args[0], flag.ContinueOnError)
 		flags.SetOutput(stderr)
-		socket := flags.String("socket", "", "the Unix socket to serve gRPC on")
+		socket := flags.String("socket", "", "the Unix socket the driver serves gRPC on")
 		if err := flags.Parse(args[1:]); err != nil {
 			return 2
 		}
@@ -57,14 +62,20 @@ func run(ctx context.Context, driver Driver, args []string, stdin io.Reader, std
 			flags.Usage()
 			return 2
 		}
-		if err := serve(ctx, driver, *socket); err != nil {
+		var err error
+		if args[0] == "serve" {
+			err = serve(ctx, driver, *socket)
+		} else {
+			err = probe(ctx, *socket)
+		}
+		if err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", name, err)
 			return 1
 		}
 		return 0
 	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		fmt.Fprintf(stderr, "usage: %s <operation>, its request as JSON on stdin\n       %s serve --socket <path>\n\noperations:\n", name, name)
+		fmt.Fprintf(stderr, "usage: %s <operation>, its request as JSON on stdin\n       %s serve --socket <path>\n       %s probe --socket <path>\n\noperations:\n", name, name, name)
 		for _, method := range adiv1.Driver_ServiceDesc.Methods {
 			fmt.Fprintf(stderr, "  %s\n", Operation(method.MethodName))
 		}
@@ -125,6 +136,21 @@ func Operation(method string) string {
 		name.WriteRune(unicode.ToLower(r))
 	}
 	return name.String()
+}
+
+// probe asks the driver serving a socket for its version, as a container's liveness probe does.
+func probe(ctx context.Context, socket string) error {
+	conn, err := grpc.NewClient("unix:"+socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	if _, err := adiv1.NewDriverClient(conn).Version(ctx, &adiv1.VersionRequest{}); err != nil {
+		return fmt.Errorf("no answer on %s: %w", socket, err)
+	}
+	return nil
 }
 
 // serve answers gRPC on a Unix socket until ctx ends.

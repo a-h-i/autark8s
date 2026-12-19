@@ -4,6 +4,14 @@ For the people who release autark8s: what a release is made of, the script that 
 
 A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a candidate for a version: it uses that version's notes, goes everywhere a release does, and its GitHub release is marked as a pre-release.
 
+### Version targets
+
+Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
+
+- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix or CVE bump is ready. No features and nothing breaking.
+- **`v0.X.0` (minor):** change-boxed. Cut on `main` when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
+- **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
+
 ## 1. What a release publishes
 
 | Part                    | Where it goes                                                                                                                       | Built by                  |
@@ -243,7 +251,8 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
 - **The newest minor line gets every fix a patch may carry.**
-- **An older line gets security fixes and fixes for data loss** until 90 days after the next minor shipped. After that it gets none.
+- **While on `v0.x`, the previous minor line** gets security fixes and fixes for data loss until the minor after it ships or 90 days after the newest minor's first release, whichever comes first. Older `v0.x` lines get none.
+- **From `v1.0`, an older line** gets security fixes and fixes for data loss until 90 days after the next minor shipped. After that it gets none.
 - **Upstream sets a ceiling.** A line gets an upstream fix only while upstream still patches the version the line uses. A fix that needs a version the line cannot take, a new minor of a component for one, ships in a newer line.
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.

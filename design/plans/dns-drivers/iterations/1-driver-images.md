@@ -38,6 +38,10 @@ Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and exter
       image: ghcr.io/a-h-i/autark8s/adi-driver-<driver>:X.Y.Z
       restartPolicy: Always
       args: [serve, --socket, /run/adi/<provider>.sock]
+      livenessProbe:
+        exec:
+          command: [/usr/local/bin/autark8s-dns-<driver>, probe, --socket, /run/adi/<provider>.sock]
+        timeoutSeconds: 5
       securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
       resources: { requests: { cpu: 5m, memory: 64Mi } }
       volumeMounts:
@@ -46,6 +50,7 @@ Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and exter
 
   In the Deployment, a patch adds one for each provider. In external-dns, the HelmRelease's `values.initContainers` holds the one for the provider that instance serves.
 
+- **A driver that doesn't answer stops only its provider:** the bridge serves the others, `/drivers/<provider>` fails with 503 for it, and the sidecar's probe restarts it.
 - **The bridge finds the driver by the provider's name:** `/run/adi/<provider>.sock` (`--sockets` changes the folder). bridge.yaml's `driver` must match the name the driver gives in `version`, or the bridge doesn't start.
 - **Credentials stay with the bridge:** `writers/<provider>` is mounted in the bridge's container and sent with each call. A credential that names a file (`federated_token_file`, `web_identity_token_file`) is read by the driver, so that file is mounted in the driver's container.
 
@@ -91,7 +96,6 @@ Both pods that run the bridge, the Deployment `adi-bridge` (`rfc2136`) and exter
 - **A commit that didn't touch a part has no adi-live run on it.** The gate says to run `gh workflow run adi-live-<part>.yaml --ref main` with main at that commit.
 - **Driver Dockerfiles copy all of `adi/`;** each `.dockerignore` keeps the other drivers out so a change to one doesn't rebuild the rest.
 - **The Azure live test's OIDC environment** may restrict to branches: the gate reads existing runs, it starts none.
-- **For iteration 2:** a driver sidecar has no probe, and the bridge's `/healthz` says nothing of its drivers, so a driver that hangs with its process alive is never restarted. One broken driver also keeps the Deployment's bridge from starting for every provider. The images have no shell and gRPC probes need TCP: a readiness that calls each driver's `Version`, or an SDK `probe --socket` command for an exec probe.
 
 ## Pull requests
 
