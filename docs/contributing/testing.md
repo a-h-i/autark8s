@@ -26,7 +26,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 ## 2. Where they run
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
-- **Before each push:** the git pre-push hook runs the checks, the script tests and the Go and Python unit tests on the tip of each pushed branch ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
+- **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
 - **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests and the image scans. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
 - **On a schedule:** the host upgrade from the last release, nightly, and the scans of images and Go modules, daily. No pull request waits for them.
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
