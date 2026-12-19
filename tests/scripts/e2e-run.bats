@@ -473,22 +473,48 @@ STUB
   [[ "$output" == *"could not keep logs"* ]]
 }
 
-@test "Git transport uses only the run key and known hosts without user configuration or agent" {
+@test "repository push, clone and cluster pushes trust only the run key and known hosts" {
   source "$repo/tests/e2e/lib.sh"
-  E2E_WORK=$BATS_TEST_TMPDIR
+  source "$repo/tests/e2e/cluster.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_PROJECT=$BATS_TEST_TMPDIR/project E2E_NS=test E2E_BREAK=
   export SSH_AUTH_SOCK=$stub/agent GIT_SSH_VARIANT=ssh
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  export TEST_REMOTE=$BATS_TEST_TMPDIR/remote
+  TEST_SSH=$(command -v ssh)
+  export TEST_SSH
+  git init -q --bare -b main "$TEST_REMOTE"
+  git init -q "$E2E_PROJECT"
+  echo 'repo: {url: "ssh://git@example.invalid:2222/small.git", known_hosts: [test-key]}' >"$E2E_PROJECT/autark8s.yaml"
+  e2e_service() { echo '{"address":"example.invalid:2222","known_hosts":"test-key"}'; }
+  ssh-keyscan() { :; }
+  autark8s() { :; }
+  echo 'HostKeyAlias user-config' >"$STUB_LOG.config"
   cat >"$stub/ssh" <<'STUB'
 #!/usr/bin/env bash
-echo "${SSH_AUTH_SOCK-unset} $*" >>"$STUB_LOG"
-exit 1
+set -eu
+[[ ! -v SSH_AUTH_SOCK ]]
+"$TEST_SSH" -G -F "$STUB_LOG.config" "$@" >>"$STUB_LOG.settings"
+case ${!#} in
+  git-receive-pack*) exec git receive-pack "$TEST_REMOTE" ;;
+  git-upload-pack*) exec git upload-pack "$TEST_REMOTE" ;;
+  *) exit 1 ;;
+esac
 STUB
   chmod +x "$stub/ssh"
-  run e2e_git clone ssh://git@example.invalid/project "$E2E_WORK/clone"
-  [ "$status" -ne 0 ]
-  args=$(cat "$STUB_LOG")
-  [[ $args == "unset "* && $args == *"-F /dev/null"* && $args == *"-o IdentityAgent=none"* ]]
-  [[ $args == *"-i $E2E_WORK/git-key"* && $args == *"-o IdentitiesOnly=yes"* ]]
-  [[ $args == *"-o UserKnownHostsFile=$E2E_WORK/known_hosts"* ]]
+  e2e_judge_repository
+  for change in bootstrap marker; do
+    touch "$E2E_PROJECT/$change"
+    e2e_push "$change"
+  done
+  settings=$STUB_LOG.settings
+  for option in 'identitiesonly yes' 'identityagent none' "identityfile $E2E_WORK/git-key" \
+    "userknownhostsfile $E2E_WORK/known_hosts" 'globalknownhostsfile /dev/null'; do
+    [ "$(rg --include-zero -Fxc "$option" "$settings")" -eq 4 ]
+  done
+  [ "$(rg -c '^identityfile ' "$settings")" -eq 4 ]
+  [ "$(rg -c '^stricthostkeychecking (true|yes)$' "$settings")" -eq 4 ]
+  run rg -q '^hostkeyalias user-config$' "$settings"
+  [ "$status" -eq 1 ]
 }
 
 @test "cluster commands use a private runtime directory for the cluster's files" {

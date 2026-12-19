@@ -245,7 +245,7 @@ e2e_judge_state() {
 
 e2e_git() {
   local ssh
-  printf -v ssh 'ssh -F /dev/null -i %q -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=%q -o StrictHostKeyChecking=yes -o BatchMode=yes' "$E2E_WORK/git-key" "$E2E_WORK/known_hosts"
+  printf -v ssh 'ssh -F /dev/null -i %q -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile=%q -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes' "$E2E_WORK/git-key" "$E2E_WORK/known_hosts"
   env -u SSH_AUTH_SOCK GIT_SSH_COMMAND="$ssh" git "$@"
 }
 
