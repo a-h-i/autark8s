@@ -11,3 +11,5 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [add-an-observability-tenant.md](add-an-observability-tenant.md)             | A writer sends its metrics and logs to its own tenant in the observability cluster                 |
 | [connect-grafana-to-the-dashboards.md](connect-grafana-to-the-dashboards.md) | Grafana shows the repo's dashboards, and a dashboard saved in Grafana comes back as a pull request |
 | [update-a-project.md](update-a-project.md)                                   | The project, its clusters and its hosts run a newer release of autark8s                            |
+
+> **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
