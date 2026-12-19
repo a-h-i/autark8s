@@ -122,6 +122,14 @@ patch_release() {
     "$(cat "$repo/fixture-projects/forgejo/trust/fixture-root.pem")" ]
 }
 
+@test "the Bundle also writes the Secret autark8s-trust-roots, and trust-manager may write that Secret alone" {
+  built=$(build observability controllers)
+  [ "$(yq -N 'select(.kind == "Bundle") | .metadata.name + "/" + .spec.target.secret.key' <<<"$built")" = autark8s-trust-roots/bundle.pem ]
+  [ "$(release trust-manager '.spec.values.secretTargets.enabled' <<<"$built")" = true ]
+  [ "$(release trust-manager '.spec.values.secretTargets.authorizedSecrets[]' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(release trust-manager '.spec.values.secretTargets | has("authorizedSecretsAll")' <<<"$built")" = false ]
+}
+
 @test "trust-manager's CRD comes with the part, and its chart installs none" {
   built=$(build observability controllers)
   [ "$(yq -N 'select(.kind == "CustomResourceDefinition") | .metadata.name' <<<"$built" | grep -c '^bundles.trust.cert-manager.io$')" = 1 ]

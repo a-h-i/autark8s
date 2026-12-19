@@ -20,6 +20,11 @@ spec:
     app:
       trust:
         namespace: trust-manager
+    # Writing the Secret target lets trust-manager read every Secret and create any; it may patch and delete only this one.
+    secretTargets:
+      enabled: true
+      authorizedSecrets:
+        - autark8s-trust-roots
     resources:
       requests:
         cpu: 5m
