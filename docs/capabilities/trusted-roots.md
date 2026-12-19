@@ -53,7 +53,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
 ## Steps
 
-1. Put the root in the project, such as `trust/company-root.pem`, and name it in `autark8s.yaml`, as [the setting](../project/topology.md#autark8syaml-the-projects-settings) says:
+1. Put the root in the project, such as `trust/company-root.pem`, and name it in `autark8s.yaml`, as [Project settings](../project/settings.md#trustroots) says:
 
    ```yaml
    trust:
