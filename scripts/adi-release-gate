@@ -8,8 +8,8 @@
 # Succeeds when ADI's <tag> may be released, printing what it releases as lines for $GITHUB_OUTPUT:
 #   part=bridge or part=drivers/<driver>, version=X.Y.Z, image=adi-bridge or image=adi-driver-<driver>,
 #   title=adi-bridge vX.Y.Z or title=autark8s-dns-<driver> vX.Y.Z, notes=docs/releases/adi/<part>/vX.Y.Z.md
-# The tag's commit holds the part's Go module and its notes, docs/releases/adi/<part>/vX.Y.Z.md, and is on
-# origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
+# The tag's commit holds the part's Go module and its notes, docs/releases/adi/<part>/vX.Y.Z.md as a plain file, and
+# is on origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
 # commit succeeded: adi-live-bridge for the bridge, adi-live-<driver> for a driver.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed in or with GH_TOKEN set, and
 # the history from the repo it runs in, whose tag and origin/main must be fetched. Each refusal ends it with
@@ -43,8 +43,9 @@ if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
   fail "this run is on $GITHUB_SHA, not on $tag ($sha); start it on the tag: gh workflow run adi-release.yaml --ref $tag -f tag=$tag"
 fi
 git cat-file -e "$sha:adi/$part/go.mod" 2>/dev/null || fail "$tag's commit ($sha) has no adi/$part/go.mod"
-git cat-file -e "$sha:$notes" 2>/dev/null \
-  || fail "$tag's commit ($sha) has no $notes; write it with scripts/prepare-adi-release $tag"
+mode=$(git ls-tree --format='%(objectmode)' "$sha" -- "$notes")
+[[ -n $mode ]] || fail "$tag's commit ($sha) has no $notes; write it with scripts/prepare-adi-release $tag"
+[[ $mode == 100644 ]] || fail "$tag's commit ($sha) has $notes as mode $mode, not a plain file"
 git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || fail "origin/main is not fetched"
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main || fail "$tag ($sha) is not on main"
 

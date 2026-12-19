@@ -10,7 +10,7 @@ name: adi-release
 #   later, the run signs, attests and releases that digest instead, and never moves the tag.
 # - The tag's commit holds the part's notes, docs/releases/adi/<part>/vX.Y.Z.md. They are the description of the tag's
 #   GitHub release, never marked Latest, with the image's reference and digest; a driver's also has the archives of
-#   scripts/build-adi-archives, attested. A tag whose release exists stops it.
+#   scripts/build-adi-archives, attested. A tag whose release is published stops it; a draft one is deleted.
 # Started by hand with a tag and `publish` off, it builds and scans, and publishes nothing:
 # gh workflow run adi-release.yaml --ref <tag> -f tag=<tag>
 on:
@@ -101,9 +101,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::$TAG already has a release"
+          state=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.tagName == env.TAG) | .isDraft')
+          if [[ $state == false ]]; then
+            echo "::error::$TAG already has a published release"
             exit 1
+          fi
+          if [[ $state == true ]]; then
+            gh release delete "$TAG" --yes
           fi
           echo "$GH_TOKEN" | mise exec -- oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if found=$(mise exec -- oras manifest fetch --descriptor "$REF:$VERSION" 2>"$RUNNER_TEMP/fetch.err"); then
@@ -173,7 +177,9 @@ jobs:
           DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
         run: |
           notes=$RUNNER_TEMP/notes.md
-          { cat "$NOTES"; printf "\nIts image, for a cluster: \`%s:%s\` (\`%s\`).\n" "$REF" "$VERSION" "$DIGEST"; } >"$notes"
+          { cat "$NOTES"; printf "\nThe image, for a cluster: \`%s:%s\` (\`%s\`).\n" "$REF" "$VERSION" "$DIGEST"; } >"$notes"
           archives=()
-          [[ $PART != drivers/* ]] || archives=("$RUNNER_TEMP"/archives/*)
+          if [[ $PART == drivers/* ]]; then
+            archives=("$RUNNER_TEMP"/archives/*)
+          fi
           gh release create "$TAG" --verify-tag --latest=false --title "$TITLE" --notes-file "$notes" "${archives[@]}"

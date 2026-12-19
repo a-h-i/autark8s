@@ -8,10 +8,10 @@
 # there and in the vX.Y.Z/ folder beside it has only the keys component, kind, body, time and custom (Title, Action);
 # a component its configuration lists; a kind it lists, the kind general only under Notes, or no kind when it lists
 # none; a custom.Title of one line; an Action exactly when the component is Breaking; and a body whose first line
-# opens no table, code fence, heading, list or quote; docs/releases/adi/ holds only its configuration and its parts'
-# folders. A configuration the tree lacks checks nothing.
+# opens no table, code fence, heading, list or quote; docs/releases/adi/ holds only its configuration and the folders
+# of parts that have a module in adi/. A configuration the tree lacks checks nothing.
 check_release_notes() {
-  local adi='docs/releases/adi/(bridge|drivers/[a-z0-9]+)' file bad=0
+  local adi='docs/releases/adi/(bridge|drivers/[a-z0-9]+)' file part bad=0
   check_notes_under .changie.yaml 'docs/releases' || bad=1
   check_notes_under docs/releases/adi/changie.yaml "$adi" || bad=1
   while IFS= read -r file; do
@@ -19,6 +19,12 @@ check_release_notes() {
     bad=1
   done < <(check_files | grep -E '^docs/releases/adi/' \
     | grep -vE "^docs/releases/adi/changie\.yaml\$|^$adi/(unreleased/|v[0-9]+\.[0-9]+\.[0-9]+(/|\.md\$))" || true)
+  while IFS= read -r part; do
+    [[ -f $REPO_ROOT/adi/$part/go.mod ]] || {
+      echo "docs/releases/adi/$part/: there is no adi/$part/go.mod, so no tag releases these notes"
+      bad=1
+    }
+  done < <(check_files | sed -n -E "s#^$adi/.*#\1#p" | sort -u)
   return "$bad"
 }
 

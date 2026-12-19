@@ -157,12 +157,27 @@ notes=docs/releases/adi/bridge/v0.1.2.md" ]
   [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md; write it with scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0"* ]]
 }
 
-@test "notes that are only in the working tree, not in the tag's commit, are refused" {
+@test "notes committed after the tag, not in the tag's commit, are refused" {
   git switch --quiet main
-  touch docs/releases/adi/drivers/rfc2136/v0.2.0.md
   git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
+  touch docs/releases/adi/drivers/rfc2136/v0.2.0.md
+  git add docs
+  git commit --quiet -m "notes after the tag"
   run_of adi-live-rfc2136 main "$main_tip" push success
   run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
   [ "$status" -eq 1 ]
   [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md"* ]]
+}
+
+@test "notes that are a link, not a plain file, are refused" {
+  git switch --quiet main
+  ln -s /proc/self/environ docs/releases/adi/drivers/rfc2136/v0.2.0.md
+  git add docs
+  git commit --quiet -m "a link for notes"
+  git tag adi/drivers/rfc2136/v0.2.0
+  run_of adi-live-rfc2136 main "$(git rev-parse HEAD)" push success
+  git update-ref refs/remotes/origin/main HEAD
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has docs/releases/adi/drivers/rfc2136/v0.2.0.md as mode 120000, not a plain file"* ]]
 }

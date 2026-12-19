@@ -79,20 +79,48 @@ MD
   [ "$(cat "$co/docs/releases/adi/bridge/v0.1.1.md")" = "# v0.1.1" ]
 }
 
-@test "refuses a tag of no part, a part with no module, a tag that exists and uncommitted changes elsewhere" {
-  run prepare adi/sdk/v0.2.0
+# refused <tag> <message>: the run fails with the message, and writes no version file.
+refused() {
+  run prepare "$1"
   [ "$status" -eq 1 ]
-  [[ $output == *"adi/sdk/v0.2.0 is not adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z"* ]]
-  run prepare adi/drivers/nope/v0.2.0
-  [ "$status" -eq 1 ]
-  [[ $output == *"there is no adi/drivers/nope/go.mod"* ]]
+  [[ $output == *"$2"* ]] || {
+    echo "$output"
+    return 1
+  }
+  [ -z "$(cd "$co" && find docs/releases/adi -name 'v*.md')" ]
+}
+
+@test "refuses a tag that names no part" {
+  refused adi/sdk/v0.2.0 "adi/sdk/v0.2.0 is not adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z"
+}
+
+@test "refuses a part with no module" {
+  refused adi/drivers/nope/v0.2.0 "there is no adi/drivers/nope/go.mod"
+}
+
+@test "refuses a tag that exists" {
   git -C "$co" tag adi/bridge/v0.2.0
-  run prepare adi/bridge/v0.2.0
-  [ "$status" -eq 1 ]
-  [[ $output == *"adi/bridge/v0.2.0 is already tagged"* ]]
+  refused adi/bridge/v0.2.0 "adi/bridge/v0.2.0 is already tagged"
+}
+
+@test "refuses an uncommitted change to the platform's notes" {
   echo x >"$co/docs/releases/unreleased/platform.yaml"
+  refused adi/drivers/rfc2136/v0.2.0 "uncommitted changes"
+}
+
+@test "refuses an uncommitted change to the part's code" {
+  echo x >"$co/adi/drivers/rfc2136/go.mod"
+  refused adi/drivers/rfc2136/v0.2.0 "uncommitted changes"
+}
+
+@test "refuses an uncommitted change to another part's notes" {
+  note bridge fresh Added "A fresh bridge note."
+  refused adi/drivers/rfc2136/v0.2.0 "uncommitted changes"
+}
+
+@test "takes an uncommitted note in the part's own folder" {
+  note drivers/rfc2136 fresh Added "A fresh note."
   run prepare adi/drivers/rfc2136/v0.2.0
-  [ "$status" -eq 1 ]
-  [[ $output == *"uncommitted changes"* ]]
-  [ ! -e "$co/docs/releases/adi/drivers/rfc2136/v0.2.0.md" ]
+  [ "$status" -eq 0 ]
+  grep -qxF -- '- **A fresh note.**' "$co/docs/releases/adi/drivers/rfc2136/v0.2.0.md"
 }

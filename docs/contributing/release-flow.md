@@ -331,7 +331,7 @@ Each part keeps its notes in its own folder, as the platform does, under the rul
 - **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main` and holds the part's notes for the version, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
 - **It builds the image once, into a registry of the job's own,** scans it there for each platform with trivy, and stops on a finding with a fixed version; a driver's image must also answer `version` with the tag's version. Then it copies that same image to ghcr.io, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
 - **An ADI GitHub release is never marked Latest,** which stays on autark8s's highest release.
-- **A run that failed after the copy to ghcr.io is finished by re-running it.** The re-run finds the version there and signs, attests and releases that digest, never moving the tag. A tag that already has a release stops it.
+- **A run that failed after the copy to ghcr.io is finished by re-running it.** The re-run finds the version there and signs, attests and releases that digest, never moving the tag. A tag whose release is published stops it; a draft release, left by a run that failed while uploading, is deleted first.
 
 To release one:
 
