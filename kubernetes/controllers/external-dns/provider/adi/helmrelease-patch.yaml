@@ -13,6 +13,9 @@ spec:
           tag: 0.1.0
         args:
           - webhook
+        # 30 seconds before a restart, past the 20 the bridge waits for its driver when it starts.
+        livenessProbe:
+          failureThreshold: 3
         resources:
           requests:
             cpu: 5m
@@ -22,17 +25,21 @@ spec:
             mountPath: /etc/adi-bridge/bridge.yaml
             subPath: bridge.yaml
             readOnly: true
-          # The driver's socket.
-          - name: adi-bridge-tmp
-            mountPath: /tmp
+          - name: adi-sockets
+            mountPath: /run/adi
     extraVolumes:
       - name: adi-bridge
         configMap:
           name: adi-bridge
-      - name: adi-bridge-tmp
+      # The provider's driver serves its socket here, from a sidecar the cluster adds.
+      - name: adi-sockets
         emptyDir:
           medium: Memory
           sizeLimit: 16Mi
+    # One user for every container: a driver's socket is its user's alone.
+    podSecurityContext:
+      runAsUser: 65532
+      runAsGroup: 65532
     # The names of the ownership records. The dot keeps an apex's inside its zone, and the underscores keep them apart
     # from every app's host. A change of either name leaves every existing record without an owner.
     txtPrefix: _%{record_type}-owner.

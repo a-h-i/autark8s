@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  At its next `autark8s cluster sync`, a cluster whose `autark8s.yaml` names a root in `trust.roots` gets trust-manager, which writes one bundle, the public roots and yours, as the ConfigMap `autark8s-trust-roots` (key `bundle.pem`) into every namespace. Loki, Mimir and Tempo read it to reach their object stores, and your own apps can mount it. If one of them was already crash-looping with `x509: certificate signed by unknown authority`, delete its pods once Flux has applied the change, so the new ones start with the bundle: `kubectl -n lgtm get pods --no-headers | awk '$3 == "CrashLoopBackOff" || $3 == "Error" {print $1}' | xargs -r kubectl -n lgtm delete pod`. `cluster sync` changes `controllers/generated/` and adds a line under `components:` in the cluster's `apps/kustomization.yaml`; commit both. A project that names no root sees no change. See the Trusted roots capability.
+custom:
+  Title: |-
+    Pods trust your private CA roots too: Loki, Mimir and Tempo can write to an object store behind one.

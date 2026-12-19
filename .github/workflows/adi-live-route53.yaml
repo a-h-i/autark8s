@@ -14,6 +14,7 @@ on:
       - adi/proto/**
       - adi/sdk/**
       - adi/drivers/route53/**
+      - images/adi-driver-route53/**
       - adi/go.mod
       - adi/go.sum
       - .github/workflows/adi-live-route53.yaml

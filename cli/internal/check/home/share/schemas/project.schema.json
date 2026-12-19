@@ -17,7 +17,7 @@
       }
     },
     "trust": {
-      "description": "The project's private CA roots, which every cluster's nodes and every host trust",
+      "description": "The project's private CA roots, which every cluster's nodes and pods and every host trust",
       "type": "object",
       "additionalProperties": false,
       "required": ["roots"],

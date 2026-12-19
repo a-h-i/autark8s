@@ -63,7 +63,7 @@ project() {
   local ref=$repo/fixture-projects/forgejo
   mkdir -p "$fx/kubernetes"
   cp -R "$ref/topology" "$fx/"
-  cp "$ref/autark8s.yaml" "$fx/"
+  cp -R "$ref/autark8s.yaml" "$ref/trust" "$fx/"
   cp -R "$ref/kubernetes/settings" "$fx/kubernetes/"
   cluster_folder "${1:-ci}"
 }
@@ -91,6 +91,22 @@ autark8s_check() {
   run autark8s_check --root "$fx" --only gitleaks
   [ "$status" -eq 1 ]
   [[ "$output" == *"leak"*"private-key"* ]]
+}
+
+@test "gitleaks accepts the small fixture's own test key, and fails on another SSH key or classic age key placed beside it" {
+  cp "$repo/fixture-projects/small/.gitleaks.toml" "$repo/fixture-projects/small/age.key" "$fx/"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"leak"*"private-key"* ]]
+  rm "$fx/leak" "$fx/leak.pub"
+  printf '%s\n' "$(age-keygen -pq=false 2>/dev/null | grep '^AGE-SECRET-KEY-')" >"$fx/other-age-key"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"other-age-key"* ]]
 }
 
 @test "gitleaks passes on a tree with no secret" {

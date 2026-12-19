@@ -1,6 +1,6 @@
 # DNS drivers: plan
 
-A plan, not a description of the repo. Built so far: the schema, the Go SDK, the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, and the bridge that runs them in a cluster, in [adi/](../../../adi/README.md).
+A plan, not a description of the repo. Built so far: the schema, the Go SDK, the drivers for Azure DNS, Google Cloud DNS, RFC 2136 and Route 53, each with its image, and the bridge that runs them in a cluster as its sidecars, in [adi/](../../../adi/README.md), released on their own tags ([the release flow](../../../docs/contributing/release-flow.md#9-adis-releases)).
 
 **Goal:** a cluster's DNS is stated, and `cluster sync` makes it. That covers its zone, the delegation to it, its API record, its app zones and the credential external-dns and cert-manager write with. An adopter's repo holds no DNS code.
 
@@ -61,8 +61,8 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 
 - The ADI spec, and a conformance test any driver can run against itself.
 - Drivers for RFC 2136, Azure DNS, Route 53 and Google Cloud DNS. The cloud drivers are Go on each cloud's own SDK; RFC 2136 uses a Go DNS library.
-- **One schema, two transports.** ADI's operations and messages are a `.proto` schema; the exec form's JSON is its proto3 JSON mapping. Exec and JSON is required of every driver, so any language can write one. gRPC, long-running over a Unix socket, is optional and declared in `version`: the bridge uses it when a driver offers it, reusing the driver's cloud login across calls.
-- **A driver is released on its own tag,** `adi/<driver>/vX.Y.Z`, apart from the platform's releases: as an image for the cluster, where it runs as a sidecar of the bridge serving gRPC on a Unix socket, and as an archive for each platform, which a project's `mise.toml` installs so the CLI can run it. A project takes only the drivers it names.
+- **One schema, two transports.** ADI's operations and messages are a `.proto` schema; the exec form's JSON is its proto3 JSON mapping. Exec and JSON is required of every driver, so any language can write one, and is enough for the CLI. A driver that runs in a cluster also serves gRPC, long-running over a Unix socket, declared in `version`: the bridge reaches it only that way, reusing the driver's cloud login across calls.
+- **A driver is released on its own tag,** `adi/drivers/<driver>/vX.Y.Z`, apart from the platform's releases: as an image for the cluster, where it runs as a sidecar of the bridge serving gRPC on a Unix socket, and as an archive for each platform, which a project's `mise.toml` installs so the CLI can run it. A project takes only the drivers it names.
 - **A Go SDK carries both.** A driver implements one Go interface and gets `autark8s-dns-<driver> <operation>` and `autark8s-dns-<driver> serve`. The SDK's own tests cover both transports once; a driver's conformance test covers its operations once.
 
 ## A cluster's names
@@ -215,11 +215,11 @@ The dry run shows each fallback; `check` refuses only what has none.
 
 ## Iterations
 
-| #   | Iteration                                                                                                                                  | Tracker | Pull request |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------ |
-| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                          |         |              |
-| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability |         |              |
-| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing                              |         |              |
+| #   | Iteration                                                                                                                                  | Tracker                                              | Pull request                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------------------- |
+| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                          | [#564](https://github.com/a-h-i/autark8s/issues/564) | [#759](https://github.com/a-h-i/autark8s/pull/759) |
+| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability |                                                      |                                                    |
+| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing                              |                                                      |                                                    |
 
 ## Open questions
 

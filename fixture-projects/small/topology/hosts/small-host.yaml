@@ -1,0 +1,20 @@
+# A host: what the server is, and what it offers the VMs.
+name: small-host
+region: fsn1.hetzner
+address: 198.51.100.21
+libvirt_uri: qemu+ssh://root@198.51.100.21/system
+# Memory the host keeps for itself, in MiB.
+reserve_mib: 2048
+preallocate_memory: true
+# exclusive: CPUs a VM can have to itself. shared: the CPUs every other VM runs on.
+cpus:
+  exclusive: []
+  shared: [0, 1, 2, 3]
+hardware:
+  memory_mib: 8192
+# The drive named here is a stand-in: no server was read. The host stage probes the host and
+# `autark8s host pull` replaces `hardware` with what it has.
+storage:
+  system: { on: nvme-EXAMPLE_NVME_256GB_S0000001, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+  volume_groups:
+    vms: { on: nvme-EXAMPLE_NVME_256GB_S0000001, encrypted: true }

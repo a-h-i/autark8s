@@ -60,6 +60,9 @@ spec:
             name: observability-s3
         - configMapRef:
             name: object-storage
+      # Empty, for the trusted roots' patch to add to.
+      extraVolumes: []
+      extraVolumeMounts: []
     read:
       replicas: 0
     write:

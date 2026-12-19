@@ -39,7 +39,7 @@ autark8s.yaml                trust/company-root.pem
 - **Three readers, no shared code.** OpenTofu, the inventory script and the CLI each read the same files in their own language, as they already each read `autark8s.yaml`. The alternative is the CLI reading them once and passing the text on. That would leave the OpenTofu validation, the test-only render root and a bare `ansible-playbook` run without the setting, since none of them goes through the CLI. Cost accepted: the rule "a path is relative to the project's root" lives in three places, held together by the check.
 - **Nodes and the API server.** Built in iteration 1: how it works in [docs/project/talos.md](../../../docs/project/talos.md#trusted-roots), why in [decisions.md](decisions.md), "What a root file is, and how the nodes get it".
 - **Hosts.** Built in iteration 2: [design/hosts.md](../../hosts.md#3-what-runs-on-a-host) and [docs/project/hosts.md](../../../docs/project/hosts.md#host-configure).
-- **Pods.** Flux sees only what is under `kubernetes/`, so `cluster sync` writes the roots there, as it writes the other files it derives from `autark8s.yaml`. The `trust-roots` component sits in the controllers layer whole: trust-manager, its CRDs as plain manifests with the chart's own turned off, the bundle, and one platform folder that lists every caller's patch, so a cluster that takes the component gets the patches a later iteration adds. It cannot sit in the configs layer: Alloy and the OpenBao snapshot job are in controllers, and configs starts only once controllers is ready. The CRDs are plain manifests because Flux refuses a bundle whose CRD the same layer has yet to install, as the Gateway API's and the Prometheus operator's are. The bundle reaches every namespace, so no namespace needs a label and a project's own apps can read it. A cluster takes it by itself: `cluster sync` adds it to the cluster's files when the project names a root and removes it when it names none, as it does TopoLVM by the cluster's data disks. Like TopoLVM it is not in the registry `autark8s add component` offers: no command takes its name. Where a caller takes its CA from a Secret, the bundle is written as a Secret in that namespace too.
+- **Pods.** Built in iteration 3: how it works and why in [design/trusted-roots.md](../../trusted-roots.md). trust-manager, the roots and the Bundle sit in the controllers layer; the callers' Component is listed by each layer of the cluster that has a caller. Where a caller takes its CA from a Secret, the bundle is written as a Secret in that namespace too.
 - **What crosses a trust boundary.** A root is a public certificate, not a secret, and it travels in clear in the project's repository. Whoever can change the project can already change what its clusters run, so naming a root grants nothing new. What counts as a root is enforced by the check and again by each reader.
 - **Reused:** the schema and its check, the topology module's reading of `autark8s.yaml`, the inventory script's group vars, `cluster sync`'s derived files and its adding of TopoLVM, cert-manager (always present), and the way a provider variant patches another part's HelmRelease.
 
@@ -47,7 +47,7 @@ autark8s.yaml                trust/company-root.pem
 
 The order they are built in, and the rules each one follows.
 
-- **Iterations 1 and 2 are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
+- **Iterations 1 to 3b are built:** 1 settled the setting. 2, 3 and 5 can be built side by side; 4 follows 3.
 - **[#147](https://github.com/a-h-i/autark8s/issues/147) comes before iteration 4,** as its own piece: the demo needs a cluster issuer that takes certificates from the dev platform's ACME service.
 - **Each iteration is one pull request** that changes the docs it affects and adds its release note.
 - **Each "Done when" has two parts:** what the checks and tests show, and a named run on a live machine, by hand, with its evidence in the pull request. The dev platform's end-to-end run is not built, so nothing runs the live part by itself.
@@ -57,25 +57,32 @@ The order they are built in, and the rules each one follows.
 
 - **Outcome:** A new cluster whose project names a root discovers its sign-in issuer behind that root, with no other setting.
 - **Done when:** Checks: the module's tests show the document for a project with roots and none without, and the Talos validation accepts it. Live: a Talos cluster started with a root reaches an issuer behind it, and one started without does not.
-- **Built:** the setting, its check, the topology module's reading and the Talos document. How each works is on the pages named in [the iteration's plan](iterations/1-nodes-trust-the-roots.md), "Where it will be described".
+- **Built:** the setting, its check, the topology module's reading and the Talos document. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
 ### 2. Hosts trust the roots
 
 - **Outcome:** A host trusts a private root, so its Alloy can send to an ingest route behind one.
-- **Built:** the inventory's `trust_roots_pem` and the `trust_roots` role, first in the host playbook. How each works is on the pages named in [the iteration's plan](iterations/2-hosts-trust-the-roots.md), "Where it will be described".
+- **Built:** the inventory's `trust_roots_pem` and the `trust_roots` role, first in the host playbook. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
 
-### 3. Pods get a bundle, and state reaches a private store
+### 3. Pods get a bundle, and logs reach a private store
 
-- **Outcome:** A cluster's logs, metrics, traces and backups reach object storage behind a private root.
-- **Holds:** The `trust-roots` component, all of it in the controllers layer; `cluster sync` writing the roots and adding or removing the component by the setting; trust-manager and the bundle; the patches of Loki, Mimir, Tempo, the Postgres backups, which take the bundle as a Secret, and the OpenBao snapshot job; every fixture cluster taking the component, as the fixture names a root; the component's page.
-- **Done when:** Checks: the fixture's clusters render with each caller reading the bundle, and the CLI's tests cover a project with no root. Live: on the dev platform each of those callers writes to a store behind the root, and one still reaches a public endpoint.
+- **Outcome:** A cluster's logs reach object storage behind a private root.
+- **Built:** the `trust-roots` part, `cluster sync` writing the roots and listing the part and the callers' Component, and Loki's patch. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
+
+### 3b. Metrics and traces reach a private store
+
+- **Outcome:** A cluster's metrics and traces reach object storage behind a private root.
+- **Built:** the patches of Mimir and Tempo, in the callers' Component. How each works is on [the trusted roots page](../../trusted-roots.md) and in [the capability](../../../docs/capabilities/trusted-roots.md).
+
+### 3c. Backups and snapshots reach a private store
+
+- **Outcome:** A cluster's Postgres backups and OpenBao snapshots reach object storage behind a private root.
+- **Holds:** The patch of the Postgres backups, which take the bundle as a Secret, and of the OpenBao snapshot job; `cluster sync` listing the callers in the controllers layer too.
+- **Done when:** Checks: the fixture's clusters render with each reading the bundle, and unchanged without the component. Live: each writes to a store behind the root.
 - **Watch:**
-  - Twelve callers replace their roots when given a CA, so the bundle always holds the public roots too.
-  - Callers in the controllers layer need the bundle, and the configs layer starts only once controllers is ready: the bundle cannot sit in configs.
-  - A strategic-merge patch replaces whole lists, such as Alloy's extra mounts.
-  - A cluster that took the component early must get the patches a later iteration adds.
-  - Taking a root away removes the component and the file `cluster sync` wrote.
-  - Mimir's and Tempo's CA settings are not confirmed at the pinned versions.
+  - The Postgres backups read a Secret, not a ConfigMap.
+  - The snapshot job's image reads a CA from its environment.
+  - The snapshot job is the first caller in the controllers layer.
 
 ### 4. Sign-in and routes behind a private root
 
@@ -98,13 +105,12 @@ The order they are built in, and the rules each one follows.
 
 1. Three readers of the files, with OpenTofu's in the topology module.
 2. A root file holds only certificates, and every reader refuses one that holds more.
-3. The whole component sits in the controllers layer.
+3. trust-manager, the roots and the Bundle sit in the controllers layer; each layer with a caller lists the callers' Component.
 4. The callers are split over iterations 3 to 5 by what they let a cluster do, not built in one pull request.
 5. The facts stay in the dev platform's findings; only the decisions moved here.
 
 ## Left to the builder
 
-- The file `cluster sync` writes, where under `kubernetes/` it goes, and how the bundle reads it.
 - The trusted roots document's name.
 - How each caller's chart takes a CA file, and the patch's shape.
 - The name of the check.

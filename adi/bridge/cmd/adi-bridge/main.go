@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Command adi-bridge runs the ADI drivers of a cluster's DNS providers for external-dns and cert-manager.
+// Command adi-bridge writes DNS for external-dns and cert-manager through the ADI drivers of a cluster's providers.
 package main
 
 import (
@@ -23,14 +23,15 @@ import (
 // version is the release's, set by the linker.
 var version = "dev"
 
-const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [--debug]\n" +
-	"       adi-bridge rfc2136 [--config <folder>] [--debug]\n" +
+const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [--sockets <folder>] [--debug]\n" +
+	"       adi-bridge rfc2136 [--config <folder>] [--sockets <folder>] [--debug]\n" +
 	"\n" +
 	"  webhook   external-dns's webhook provider, for one provider, on 127.0.0.1:8888\n" +
 	"  rfc2136   the RFC 2136 server for cert-manager's rfc2136 solver, for every provider, on port 5353, UDP and TCP\n" +
 	"\n" +
 	"Both answer /healthz on port 8080. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
-	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>.\n"
+	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>. Each provider's driver serves gRPC on\n" +
+	"<provider>.sock in the sockets folder, /run/adi by default.\n"
 
 // stopTimeout bounds how long the servers wait for running requests once they are told to stop.
 const stopTimeout = 10 * time.Second
@@ -57,6 +58,7 @@ func run(args []string) error {
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	folder := flags.String("config", "/etc/adi-bridge", "")
 	name := flags.String("provider", "", "")
+	sockets := flags.String("sockets", "/run/adi", "")
 	debug := flags.Bool("debug", false, "")
 	_ = flags.Parse(args[1:])
 	if flags.NArg() > 0 || (args[0] == "webhook") != (*name != "") {
@@ -69,9 +71,9 @@ func run(args []string) error {
 
 	told, cancelTold := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancelTold()
-	// Ends after the servers, so a request in progress keeps its driver.
-	drivers, stopDrivers := context.WithCancel(context.Background())
-	defer stopDrivers()
+	// Ends after the servers, so an update in progress goes on.
+	updating, stopUpdating := context.WithCancel(context.Background())
+	defer stopUpdating()
 
 	files := bridge.Files(*folder)
 	configs, err := files.Providers()
@@ -85,12 +87,7 @@ func run(args []string) error {
 		}
 		configs = map[string]*bridge.ProviderConfig{*name: config}
 	}
-	sockets, err := os.MkdirTemp("", "adi-bridge-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(sockets) }()
-	providers, err := bridge.Open(drivers, files, configs, sockets)
+	providers, err := bridge.Open(told, files, configs, *sockets)
 	if err != nil {
 		return err
 	}
@@ -101,7 +98,7 @@ func run(args []string) error {
 	if args[0] == "webhook" {
 		servers = append(servers, httpServer("127.0.0.1:8888", bridge.Webhook(providers[*name])))
 	} else {
-		updates, err := bridge.UpdateServers(drivers, ":5353", files, providers)
+		updates, err := bridge.UpdateServers(updating, ":5353", files, providers)
 		if err != nil {
 			return err
 		}

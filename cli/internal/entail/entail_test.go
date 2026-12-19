@@ -403,3 +403,130 @@ func TestAClusterWithoutAKubernetesFolderIsNamed(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+const appsFile = "kubernetes/t/apps/kustomization.yaml"
+
+// withRoots names root.pem, the fixture project's root, in trust.roots, or no root without paths.
+func withRoots(t *testing.T, root string, paths ...string) {
+	t.Helper()
+	settings := "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n"
+	if len(paths) > 0 {
+		settings += "trust:\n  roots: [" + strings.Join(paths, ", ") + "]\n"
+	}
+	write(t, root, "autark8s.yaml", settings)
+	pem, err := os.ReadFile("../../../fixture-projects/forgejo/trust/fixture-root.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "trust/root.pem", string(pem))
+}
+
+// rootsProject is a synced project with no root, whose cluster t has an apps layer.
+func rootsProject(t *testing.T) string {
+	t.Helper()
+	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
+	write(t, root, appsFile, "kind: Kustomization\nresources:\n  - lgtm\n")
+	withRoots(t, root)
+	sync(t, root)
+	return root
+}
+
+func TestARootAddsTrustManagerAndItsGoingRemovesIt(t *testing.T) {
+	root := rootsProject(t)
+	before := read(t, root, appsFile)
+
+	withRoots(t, root, "trust/root.pem")
+	want := []string{"change t/controllers/generated/kustomization.yaml", "create t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}
+	if p := sync(t, root); !slices.Equal(changes(p), want) || p.TrustRoots != Create {
+		t.Errorf("a root named: %v, %q", changes(p), p.TrustRoots)
+	}
+	if got := read(t, root, "kubernetes/t/controllers/generated/kustomization.yaml"); !strings.Contains(got, "resources:\n  - ../../../autark8s/controllers/trust-roots\n  - trust-roots.yaml\n") {
+		t.Errorf("generated:\n%s", got)
+	}
+	if got := read(t, root, appsFile); !strings.Contains(got, "components:\n  # Points the apps") || !strings.Contains(got, "  - ../../autark8s/controllers/trust-roots/callers\n") {
+		t.Errorf("apps:\n%s", got)
+	}
+	cm := documents[struct {
+		Kind     string
+		Metadata metadata
+		Data     map[string]string
+	}](t, read(t, root, "kubernetes/t/controllers/generated/trust-roots.yaml"))[0]
+	pem := read(t, root, "trust/root.pem")
+	if cm.Kind != "ConfigMap" || cm.Metadata.Name != "project-roots" || cm.Metadata.Namespace != "trust-manager" ||
+		cm.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled" || len(cm.Data) != 1 || cm.Data["roots.pem"] != pem {
+		t.Errorf("roots %+v", cm)
+	}
+	if p := sync(t, root); len(p.Changes) != 0 || p.TrustRoots != "" {
+		t.Errorf("unchanged: %v, %q", changes(p), p.TrustRoots)
+	}
+
+	withRoots(t, root)
+	want = []string{"change t/controllers/generated/kustomization.yaml", "remove t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}
+	if p := sync(t, root); !slices.Equal(changes(p), want) || p.TrustRoots != Remove {
+		t.Errorf("the root gone: %v, %q", changes(p), p.TrustRoots)
+	}
+	if got := read(t, root, appsFile); got != before {
+		t.Errorf("apps after the root went:\n%s", got)
+	}
+	if p := sync(t, root); len(p.Changes) != 0 || p.TrustRoots != "" {
+		t.Errorf("after the removal: %v", changes(p))
+	}
+}
+
+func TestAProjectWithoutARootLeavesTheAppsLayerAlone(t *testing.T) {
+	root := rootsProject(t)
+	if got := read(t, root, appsFile); got != "kind: Kustomization\nresources:\n  - lgtm\n" {
+		t.Errorf("apps:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/controllers/generated/trust-roots.yaml")); err == nil {
+		t.Error("a roots file without a root")
+	}
+}
+
+func TestTheRootsFileAndTheCallersLineAreCheckedAgainstTheRoots(t *testing.T) {
+	root := rootsProject(t)
+	withRoots(t, root, "trust/root.pem")
+	sync(t, root)
+
+	write(t, root, appsFile, "kind: Kustomization\nresources:\n  - lgtm\n")
+	write(t, root, "trust/root.pem", read(t, root, "trust/root.pem")+read(t, root, "trust/root.pem"))
+	p, err := For(root, "t")
+	if want := []string{"change t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml"}; err != nil || !slices.Equal(changes(p), want) || p.TrustRoots != "" {
+		t.Errorf("%v, %v", changes(p), err)
+	}
+}
+
+func TestACallersLineAlreadyThereIsKeptAndRemovedWithTheRoot(t *testing.T) {
+	root := rootsProject(t)
+	own := "kind: Kustomization\nresources:\n  - lgtm\ncomponents:\n  - ../../autark8s/controllers/trust-roots/callers/\n"
+	write(t, root, appsFile, own)
+	withRoots(t, root, "trust/root.pem")
+	if p := sync(t, root); slices.Contains(changes(p), "change t/apps/kustomization.yaml") {
+		t.Errorf("%v", changes(p))
+	}
+	if read(t, root, appsFile) != own {
+		t.Errorf("apps:\n%s", read(t, root, appsFile))
+	}
+	withRoots(t, root)
+	sync(t, root)
+	if got := read(t, root, appsFile); got != "kind: Kustomization\nresources:\n  - lgtm\n" {
+		t.Errorf("apps after the root went:\n%s", got)
+	}
+}
+
+func TestAClusterWithoutAnAppsLayerGetsTheRootsAlone(t *testing.T) {
+	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
+	withRoots(t, root, "trust/root.pem")
+	if p := sync(t, root); !slices.Contains(changes(p), "create t/controllers/generated/trust-roots.yaml") || slices.Contains(changes(p), "change t/apps/kustomization.yaml") {
+		t.Errorf("%v", changes(p))
+	}
+}
+
+func TestABadRootIsRefusedAndNothingIsPlanned(t *testing.T) {
+	root := rootsProject(t)
+	withRoots(t, root, "trust/gone.pem")
+	p, err := For(root, "t")
+	if err == nil || err.Error() != "trust/gone.pem: trust.roots names it, but there is no such file" || len(p.Changes) != 0 {
+		t.Errorf("%v, %v", err, changes(p))
+	}
+}

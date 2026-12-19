@@ -7,6 +7,7 @@ Projects used for testing the autark8s platform. The checks and tests of this re
 - **They are not examples, and are not kept in step with [examples/](../examples/).** An example shows a project on a published release; a fixture holds whatever a test needs.
 - **Every value in them is made up, and their keys are test keys.** A fixture may keep its own key in its folder, private half included, in plain text, for that fixture alone; nothing outside the fixture trusts it. `forgejo` uses the keys `scripts/example-keys` derives, which have no private half, so its secrets are mocks nobody can decrypt.
 
-| Fixture              | What it holds                                                     |
-| -------------------- | ----------------------------------------------------------------- |
-| [forgejo/](forgejo/) | The `ci`, `observability` and `production` clusters on four hosts |
+| Fixture              | What it holds                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [forgejo/](forgejo/) | The `ci`, `observability` and `production` clusters on four hosts                                                              |
+| [small/](small/)     | One host of 8 GiB and one cluster with one control plane, taking few parts: what `tests/e2e/run` runs against the dev platform |

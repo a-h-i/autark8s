@@ -40,10 +40,13 @@ spec:
   values:
     podLabels:
       autark8s.org/gateway-backend: "true"
+    # Empty, for the trusted roots' patch to add to.
+    extraVolumes: []
     # The WAL on a TopoLVM volume.
     persistence:
       enabled: true
     tempo:
+      extraVolumeMounts: []
       resources:
         requests:
           memory: 1280Mi
