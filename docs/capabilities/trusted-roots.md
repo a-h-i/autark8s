@@ -20,16 +20,17 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Every host: Alloy's sending included                      | its trust store, from the next `autark8s host configure` ([hosts](../project/hosts.md#host-configure)) |
 | Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
 | Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
+| OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
 | Your own apps, if you mount the bundle                    | The ConfigMap `autark8s-trust-roots`, key `bundle.pem`, in every namespace                             |
 
-Not yet: the Postgres backups, the OpenBao snapshots, Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
+Not yet: the Postgres backups, Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
 
 ## How it works
 
-When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the apps at the bundle in the cluster's `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
+When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
-- **Loki, Mimir and Tempo wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
+- **Loki, Mimir, Tempo and the snapshot job wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating`, and starts once it is there.
 - **A pod that already fails against your store needs one delete.** If Loki, Mimir or Tempo was crash-looping with `x509: certificate signed by unknown authority`, its rollout waits on the broken pod. Once Flux has applied the change, delete those pods, and the new ones start with the bundle:
 
   ```sh
@@ -54,7 +55,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
    autark8s cluster sync <cluster> --files-only
    ```
 
-   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/` and `apps/kustomization.yaml`.
+   It says `this adds trust-manager to <cluster>`, and changes `controllers/generated/`, `controllers/kustomization.yaml` and `apps/kustomization.yaml`.
 
 3. Once Flux has applied them, check that the bundle is there, with your root in it:
 
