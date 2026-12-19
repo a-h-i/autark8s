@@ -14,25 +14,15 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-const route53DNS = `variable "dns_zone_id" {
-  type    = string
-  default = "Z1234567890"
+// route53DNS is dns.tf as v0.1's cluster add wrote it.
+func route53DNS(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "route53-dns.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
-
-data "sops_file" "dns" {
-  source_file = "${path.module}/dns.sops.yaml"
-}
-
-provider "aws" {
-  region = "us-east-1"
-}
-
-resource "aws_route53_record" "cluster" {
-  zone_id = var.dns_zone_id
-  name    = "api.ci.example.com"
-  type    = "A"
-}
-`
 
 // writeCluster writes a file in a cluster's OpenTofu root and returns its path.
 func writeCluster(t *testing.T, root, cluster, name, content string) {
@@ -48,7 +38,7 @@ func writeCluster(t *testing.T, root, cluster, name, content string) {
 
 func TestDNSRemovedWritesDNSRemovedAndDeletesDNS(t *testing.T) {
 	root := t.TempDir()
-	writeCluster(t, root, "ci", "dns.tf", route53DNS)
+	writeCluster(t, root, "ci", "dns.tf", route53DNS(t))
 	changed, err := update.DNSRemoved{}.Apply(update.Env{Root: root})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +64,7 @@ func TestDNSRemovedWritesDNSRemovedAndDeletesDNS(t *testing.T) {
 func TestDNSRemovedMovesEveryCluster(t *testing.T) {
 	root := t.TempDir()
 	for _, cluster := range []string{"ci", "obs"} {
-		writeCluster(t, root, cluster, "dns.tf", route53DNS)
+		writeCluster(t, root, cluster, "dns.tf", route53DNS(t))
 	}
 	changed, err := update.DNSRemoved{}.Apply(update.Env{Root: root})
 	if err != nil {
@@ -95,7 +85,7 @@ func TestDNSRemovedMovesEveryCluster(t *testing.T) {
 
 func TestDNSRemovedStopsOnAFileThatNamesWhatDNSTFDeclared(t *testing.T) {
 	root := t.TempDir()
-	writeCluster(t, root, "ci", "dns.tf", route53DNS)
+	writeCluster(t, root, "ci", "dns.tf", route53DNS(t))
 	writeCluster(t, root, "ci", "outputs.tf", "output \"api\" {\n  value = aws_route53_record.cluster.name\n}\n")
 	changed, err := update.DNSRemoved{}.Apply(update.Env{Root: root})
 	var stop *update.Stop
@@ -118,7 +108,7 @@ func TestDNSRemovedStopsOnAFileThatNamesWhatDNSTFDeclared(t *testing.T) {
 
 func TestDNSRemovedStopsOnATfvarsThatSetsAVariable(t *testing.T) {
 	root := t.TempDir()
-	writeCluster(t, root, "ci", "dns.tf", route53DNS)
+	writeCluster(t, root, "ci", "dns.tf", route53DNS(t))
 	writeCluster(t, root, "ci", "terraform.tfvars", "dns_zone_id = \"Z1\"\n")
 	_, err := update.DNSRemoved{}.Apply(update.Env{Root: root})
 	var stop *update.Stop

@@ -5,6 +5,8 @@
 package tofu
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,37 +15,18 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
-const route53DNS = `# This file is the root's DNS: replace it to use another DNS provider.
-
-variable "dns_zone_id" {
-  description = "The ID of the Route 53 hosted zone that holds the cluster's API name; it must exist."
-  type        = string
-  default     = "Z1234567890"
+// testdataFile reads a file of the testdata folder.
+func testdataFile(t *testing.T, name string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
-
-data "sops_file" "dns" {
-  source_file = "${path.module}/dns.sops.yaml"
-}
-
-provider "aws" {
-  region     = "us-east-1"
-  access_key = data.sops_file.dns.data["access_key_id"]
-  secret_key = data.sops_file.dns.data["secret_access_key"]
-}
-
-resource "aws_route53_record" "cluster" {
-  for_each = { for r in module.cluster.dns_records : "${r.name} ${r.type}" => r... }
-
-  zone_id = var.dns_zone_id
-  name    = each.value[0].name
-  type    = each.value[0].type
-  ttl     = each.value[0].ttl
-  records = sort([for r in each.value : r.value])
-}
-`
 
 func TestParseRemovedRoute53(t *testing.T) {
-	got, err := ParseRemoved([]byte(route53DNS), "dns.tf")
+	got, err := ParseRemoved(testdataFile(t, "route53-dns.tf"), "dns.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,100 +36,13 @@ func TestParseRemovedRoute53(t *testing.T) {
 	if !got.Declared.Variables["dns_zone_id"] || !got.Declared.Resources["aws_route53_record.cluster"] || !got.Declared.Data["sops_file.dns"] {
 		t.Errorf("declared %+v", got.Declared)
 	}
-	want := `# dns.tf's provider and its sops_file stay, so OpenTofu can read what the removed blocks forget.
-data "sops_file" "dns" {
-  source_file = "${path.module}/dns.sops.yaml"
-}
-provider "aws" {
-  region     = "us-east-1"
-  access_key = data.sops_file.dns.data["access_key_id"]
-  secret_key = data.sops_file.dns.data["secret_access_key"]
-}
-
-removed {
-  from = aws_route53_record.cluster
-
-  lifecycle {
-    destroy = false
-  }
-}
-`
-	if string(got.Render()) != want {
+	if want := string(testdataFile(t, "route53-dns-removed.tf")); string(got.Render()) != want {
 		t.Errorf("render:\n%s\nwant:\n%s", got.Render(), want)
 	}
 }
 
 func TestParseRemovedApadua(t *testing.T) {
-	src := `locals {
-  api = "api"
-}
-
-data "azurerm_dns_zone" "parent" {
-  name = "infra.example.com"
-}
-
-provider "azurerm" {
-  features {}
-}
-
-resource "azurerm_dns_zone" "ci" {
-  name = "ci.infra.example.com"
-}
-
-resource "azurerm_dns_ns_record" "ci" {
-  name = "ci"
-}
-
-resource "azurerm_dns_a_record" "api" {
-  name = "api"
-}
-
-resource "azurerm_dns_zone" "app" {
-  name = "dev.example.com"
-}
-
-resource "azurerm_dns_ns_record" "app" {
-  name = "dev"
-}
-
-resource "azurerm_role_assignment" "ci" {
-  scope = azurerm_dns_zone.ci.id
-}
-
-resource "azurerm_role_assignment" "app" {
-  scope = azurerm_dns_zone.app.id
-}
-
-moved {
-  from = module.cluster.azurerm_dns_zone.ci
-  to   = azurerm_dns_zone.ci
-}
-moved {
-  from = module.cluster.azurerm_dns_ns_record.ci
-  to   = azurerm_dns_ns_record.ci
-}
-moved {
-  from = module.cluster.azurerm_dns_a_record.api
-  to   = azurerm_dns_a_record.api
-}
-moved {
-  from = module.cluster.azurerm_dns_zone.app
-  to   = azurerm_dns_zone.app
-}
-moved {
-  from = module.cluster.azurerm_dns_ns_record.app
-  to   = azurerm_dns_ns_record.app
-}
-moved {
-  from = module.cluster.azurerm_role_assignment.ci
-  to   = azurerm_role_assignment.ci
-}
-moved {
-  from = module.cluster.azurerm_role_assignment.app
-  to   = azurerm_role_assignment.app
-}
-`
-	got, err := ParseRemoved([]byte(src), "dns.tf")
+	got, err := ParseRemoved(testdataFile(t, "apadua-dns.tf"), "dns.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +67,7 @@ moved {
 }
 
 func TestDeclaredReferences(t *testing.T) {
-	removed, err := ParseRemoved([]byte(route53DNS), "dns.tf")
+	removed, err := ParseRemoved(testdataFile(t, "route53-dns.tf"), "dns.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +98,7 @@ func TestDeclaredReferences(t *testing.T) {
 }
 
 func TestDeclaredReferencesFindsTfvarsAndExpressions(t *testing.T) {
-	removed, err := ParseRemoved([]byte(route53DNS), "dns.tf")
+	removed, err := ParseRemoved(testdataFile(t, "route53-dns.tf"), "dns.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
