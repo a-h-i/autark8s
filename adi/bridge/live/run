@@ -365,17 +365,15 @@ eventually 10 "/drivers/main succeeds" answers main 200
 curl -s "$drivers"
 eventually 180 "the probe restarts the broken driver" bridge_pod \
   'any(.status.initContainerStatuses[]; .name == "driver-second" and .restartCount > 0)'
-service_ready() {
-  kubectl -n external-dns get endpointslices -l kubernetes.io/service-name=adi-bridge -o json \
-    | jq -e 'any(.items[].endpoints[]?; .conditions.ready)'
+# Restarts after the first wait a back-off, in which driver-second doesn't run and the pod is not ready.
+not_ready_but_served() {
+  bridge_pod 'any(.status.conditions[]; .type == "Ready" and .status == "False")' >/dev/null \
+    && kubectl -n external-dns get endpointslices -l kubernetes.io/service-name=adi-bridge -o json \
+    | jq -e 'any(.items[].endpoints[]?; .conditions.ready)' >/dev/null
 }
-for _ in 1 2 3 4 5 6; do
-  echo "pod ready: $(bridge_pod '.status.conditions[] | select(.type == "Ready") | .status')"
-  service_ready >/dev/null || fail "the Service dropped the bridge while one driver restarts"
-  sleep 10
-done
+eventually 300 "the Service keeps the bridge while the pod is not ready" not_ready_but_served
 certificate during-break ClusterIssuer letsencrypt-dns01 during-break.adi-main.test
-eventually 300 "cert-manager gets a certificate through main meanwhile" issued during-break
+eventually 300 "cert-manager gets a certificate through main while driver-second restarts" issued during-break
 kill "$forward"
 # The patch keeps driver-second broken, so it comes back only with the manifests applied again.
 applied controllers >/dev/null

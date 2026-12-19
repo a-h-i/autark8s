@@ -141,11 +141,11 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 
 Both answer on port 8080. With `--debug` they log what each driver call took.
 
-- `/healthz` succeeds while the bridge serves, whatever its drivers do: its liveness and readiness probes.
+- `/healthz` succeeds from the bridge's start, while it waits for its drivers too: its liveness and readiness probes.
 - `/drivers` has a line per provider: `ok`, or why its driver doesn't answer.
 - `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
 
-A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers.
+A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers. Readiness then no longer gates the Service: a new pod's address is published before the bridge listens, and cert-manager retries until it does.
 
 **Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
 

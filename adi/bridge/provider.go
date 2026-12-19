@@ -7,6 +7,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -33,9 +34,7 @@ type provider struct {
 	checked atomic.Bool
 }
 
-// Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets. It waits for
-// them all at once, and fails on a driver that answers but is not its provider's. A driver that doesn't answer is
-// logged, and its provider's calls first check it is the provider's driver.
+// Open dials each provider's driver, waits for them at once, and refuses one that answers as the wrong driver.
 func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (_ map[string]*provider, err error) {
 	providers := map[string]*provider{}
 	var conns []io.Closer
@@ -60,26 +59,14 @@ func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, 
 		p.driver = adiv1.NewDriverClient(conn)
 		providers[name] = p
 	}
-	waiting, cancel := context.WithTimeout(ctx, startWait)
-	defer cancel()
-	errs := make(chan error, len(providers))
-	for _, p := range providers {
-		go func() {
-			version, err := p.check(waiting)
-			if err == nil {
-				p.checked.Store(true)
-				slog.Info("driver found", "provider", p.name, "driver", p.wantDriver, "version", version.GetDriverVersion())
-			}
-			errs <- err
-		}()
-	}
 	var wrong []error
-	for range providers {
-		err := <-errs
-		if errors.As(err, new(wrongDriver)) {
-			wrong = append(wrong, err)
-		} else if err != nil {
-			slog.Error("driver not answering: its provider's calls fail until it does", "error", err)
+	for name, err := range checkAll(ctx, providers, startWait, (*provider).ensureChecked) {
+		switch {
+		case err == nil:
+		case sdk.AsError(err).Code == sdk.Unavailable:
+			slog.Error("driver not answering: its provider's calls fail until it does", "provider", name, "error", err)
+		default:
+			wrong = append(wrong, fmt.Errorf("provider %s: %w", name, err))
 		}
 	}
 	if len(wrong) > 0 {
@@ -115,11 +102,8 @@ func (p *provider) call(ctx context.Context, operation, zone string, changes int
 	ctx, cancel := context.WithTimeout(ctx, sdk.TimeLimit(operation)+transportTime)
 	defer cancel()
 	err := func() error {
-		if !p.checked.Load() {
-			if _, err := p.check(ctx); err != nil {
-				return err
-			}
-			p.checked.Store(true)
+		if err := p.ensureChecked(ctx); err != nil {
+			return err
 		}
 		account, err := p.account()
 		if err != nil {
@@ -143,6 +127,15 @@ type group []*adiv1.Change
 // the others.
 func (p *provider) apply(ctx context.Context, zone string, groups []group) []error {
 	a := applying{p: p, zone: zone, errs: make([]error, len(groups))}
+	checking, cancel := context.WithTimeout(ctx, sdk.TimeLimit("version")+transportTime)
+	defer cancel()
+	if err := p.ensureChecked(checking); err != nil {
+		slog.Error("driver call failed", "provider", p.name, "operation", "records-apply", "zone", zone, "error", err)
+		for i := range a.errs {
+			a.errs[i] = err
+		}
+		return a.errs
+	}
 	for start := 0; start < len(groups); {
 		end, changes := start, 0
 		for end < len(groups) && (end == start || changes+len(groups[end]) <= sdk.MaxChanges) {

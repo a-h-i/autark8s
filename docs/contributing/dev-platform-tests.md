@@ -34,5 +34,5 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 ## 5. What it proves, and what not
 
 - **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** is the one installed, which may be the published package: a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build.
-- **Not covered:** servers, a host install and a cluster. Those are later stages.
+- **Not run by this script:** servers, a host install and a cluster. The dev platform can do all three: [the cluster spike](../../design/plans/dev-platform/findings.md#a-cluster-on-two-dev-platform-hosts-2026-12-13) installed two hosts on its servers and ran a cluster on them, by hand. The script's `host` and `cluster` stages are not built.
 - **A sign that the machine failed, not the change:** `No route to host` once, from a service that had just started. The steps wait for a service to answer, with a limit.
