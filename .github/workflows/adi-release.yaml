@@ -44,6 +44,8 @@ jobs:
       part: ${{ steps.gate.outputs.part }}
       version: ${{ steps.gate.outputs.version }}
       image: ${{ steps.gate.outputs.image }}
+      title: ${{ steps.gate.outputs.title }}
+      notes: ${{ steps.gate.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,15 +57,12 @@ jobs:
           trusted=$(mktemp -d)
           git archive origin/main .github/release-signing-keys scripts/verify-release-tag | tar -x -C "$trusted"
           "$trusted/scripts/verify-release-tag" "$TAG" "$trusted/.github/release-signing-keys"
-      - name: The part's live test passed on the tag's commit
+      - name: The tag may be released, by scripts/adi-release-gate
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          scan_only=()
-          [[ $PUBLISH == true ]] || scan_only=(--scan-only)
-          scripts/adi-release-gate "${scan_only[@]}" "$TAG" >> "$GITHUB_OUTPUT"
+        run: scripts/adi-release-gate "$TAG" >> "$GITHUB_OUTPUT"
   publish:
     needs: gate
     runs-on: ubuntu-latest
@@ -76,6 +75,8 @@ jobs:
       PART: ${{ needs.gate.outputs.part }}
       VERSION: ${{ needs.gate.outputs.version }}
       IMAGE: ${{ needs.gate.outputs.image }}
+      TITLE: ${{ needs.gate.outputs.title }}
+      NOTES: ${{ needs.gate.outputs.notes }}
       REF: ghcr.io/${{ github.repository }}/${{ needs.gate.outputs.image }}
     services:
       registry:
@@ -172,10 +173,7 @@ jobs:
           DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
         run: |
           notes=$RUNNER_TEMP/notes.md
-          { cat "docs/releases/adi/$PART/v$VERSION.md"; printf "\nIts image, for a cluster: \`%s:%s\` (\`%s\`).\n" "$REF" "$VERSION" "$DIGEST"; } >"$notes"
-          if [[ $PART == drivers/* ]]; then
-            gh release create "$TAG" --verify-tag --latest=false --title "autark8s-dns-${PART#drivers/} v$VERSION" \
-              --notes-file "$notes" "$RUNNER_TEMP"/archives/*
-          else
-            gh release create "$TAG" --verify-tag --latest=false --title "$IMAGE v$VERSION" --notes-file "$notes"
-          fi
+          { cat "$NOTES"; printf "\nIts image, for a cluster: \`%s:%s\` (\`%s\`).\n" "$REF" "$VERSION" "$DIGEST"; } >"$notes"
+          archives=()
+          [[ $PART != drivers/* ]] || archives=("$RUNNER_TEMP"/archives/*)
+          gh release create "$TAG" --verify-tag --latest=false --title "$TITLE" --notes-file "$notes" "${archives[@]}"

@@ -8,16 +8,22 @@
 # there and in the vX.Y.Z/ folder beside it has only the keys component, kind, body, time and custom (Title, Action);
 # a component its configuration lists; a kind it lists, the kind general only under Notes, or no kind when it lists
 # none; a custom.Title of one line; an Action exactly when the component is Breaking; and a body whose first line
-# opens no table, code fence, heading, list or quote. A configuration the tree lacks checks nothing.
+# opens no table, code fence, heading, list or quote; docs/releases/adi/ holds only its configuration and its parts'
+# folders. A configuration the tree lacks checks nothing.
 check_release_notes() {
-  local bad=0
-  release_notes_in .changie.yaml 'docs/releases' || bad=1
-  release_notes_in docs/releases/adi/changie.yaml 'docs/releases/adi/(bridge|drivers/[^/]+)' || bad=1
+  local adi='docs/releases/adi/(bridge|drivers/[a-z0-9]+)' file bad=0
+  check_notes_under .changie.yaml 'docs/releases' || bad=1
+  check_notes_under docs/releases/adi/changie.yaml "$adi" || bad=1
+  while IFS= read -r file; do
+    echo "$file: docs/releases/adi/ holds only changie.yaml and the folders bridge/ and drivers/<driver>/"
+    bad=1
+  done < <(check_files | grep -E '^docs/releases/adi/' \
+    | grep -vE "^docs/releases/adi/changie\.yaml\$|^$adi/(unreleased/|v[0-9]+\.[0-9]+\.[0-9]+(/|\.md\$))" || true)
   return "$bad"
 }
 
-# release_notes_in <configuration> <regex of the notes' folders>: checks the notes of those folders against it.
-release_notes_in() {
+# check_notes_under <configuration> <folder regex>: checks the notes of the folders the regex matches against it.
+check_notes_under() {
   local config=$REPO_ROOT/$1 folder=$2 file path component kind title_lines action first extra bad=0
   [[ -f $config ]] || return 0
   local components kinds

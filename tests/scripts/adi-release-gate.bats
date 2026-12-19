@@ -73,7 +73,9 @@ run_of() {
   [ "$status" -eq 0 ]
   [ "$output" = "part=drivers/rfc2136
 version=0.1.0
-image=adi-driver-rfc2136" ]
+image=adi-driver-rfc2136
+title=autark8s-dns-rfc2136 v0.1.0
+notes=docs/releases/adi/drivers/rfc2136/v0.1.0.md" ]
 }
 
 @test "the bridge's tag counts a run of adi-live-bridge started by hand" {
@@ -84,7 +86,9 @@ image=adi-driver-rfc2136" ]
   [ "$status" -eq 0 ]
   [ "$output" = "part=bridge
 version=0.1.2
-image=adi-bridge" ]
+image=adi-bridge
+title=adi-bridge v0.1.2
+notes=docs/releases/adi/bridge/v0.1.2.md" ]
 }
 
 @test "the newest run on the commit decides" {
@@ -153,11 +157,12 @@ image=adi-bridge" ]
   [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md; write it with scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0"* ]]
 }
 
-@test "a run that publishes nothing takes a tag with no notes" {
-  bats_require_minimum_version 1.5.0
+@test "notes that are only in the working tree, not in the tag's commit, are refused" {
+  git switch --quiet main
+  touch docs/releases/adi/drivers/rfc2136/v0.2.0.md
   git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
   run_of adi-live-rfc2136 main "$main_tip" push success
-  run --separate-stderr "$repo/scripts/adi-release-gate" --scan-only adi/drivers/rfc2136/v0.2.0
-  [ "$status" -eq 0 ]
-  [[ $output == *"version=0.2.0"* ]]
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md"* ]]
 }

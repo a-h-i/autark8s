@@ -2580,7 +2580,7 @@ raw_note() {
   [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
 }
 
-# adi_note <path under docs/releases/adi/> <yaml>: an ADI part's note file with exactly this text.
+# adi_note <path under docs/releases/adi/> <yaml>: a file with exactly this text, beside ADI's changie configuration.
 adi_note() {
   mkdir -p "$(dirname "$fx/docs/releases/adi/$1")"
   cp "$repo/docs/releases/adi/changie.yaml" "$fx/docs/releases/adi/changie.yaml"
@@ -2600,10 +2600,12 @@ adi_note() {
   adi_note drivers/rfc2136/unreleased/odd.yaml $'component: Security\ncustom:\n  Title: x'
   adi_note drivers/azure/v0.2.0/odd.yaml $'component: Breaking\ncustom:\n  Title: x'
   adi_note drivers/azure/unreleased/notes.md 'x'
+  adi_note driver/azure/unreleased/misplaced.yaml $'component: Fixed\ncustom:\n  Title: x'
   run autark8s_check --root "$fx" --only release-notes
   [ "$status" -eq 1 ]
   [[ $output == *'docs/releases/adi/bridge/unreleased/kind.yaml: kind "cli": a note here has no kind'* ]]
   [[ $output == *'docs/releases/adi/drivers/rfc2136/unreleased/odd.yaml: component "Security" is not one of'* ]]
   [[ $output == *"docs/releases/adi/drivers/azure/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
   [[ $output == *"docs/releases/adi/drivers/azure/unreleased/notes.md: only note files, *.yaml, belong in docs/releases/adi/drivers/azure/unreleased/"* ]]
+  [[ $output == *"docs/releases/adi/driver/azure/unreleased/misplaced.yaml: docs/releases/adi/ holds only changie.yaml and the folders"* ]]
 }

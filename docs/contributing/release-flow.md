@@ -324,7 +324,7 @@ Each part keeps its notes in its own folder, as the platform does, under the rul
 | A driver | `docs/releases/adi/drivers/<driver>/unreleased/` | `docs/releases/adi/drivers/<driver>/vX.Y.Z.md`, and its notes in `vX.Y.Z/` |
 
 - **A note has no `kind`:** a part is one thing an adopter runs. [docs/releases/adi/changie.yaml](../releases/adi/changie.yaml) is the configuration all the parts share, and the `release-notes` check holds the folders to it.
-- **The bridge's and the drivers' 0.1.0 releases have no notes file;** the gate needs one for any other tag.
+- **The bridge's and the drivers' 0.1.0 releases have no notes file.** Their tags run the gate they were made with, which needs none; any later tag needs one.
 - **The notes are the GitHub release's description,** followed by the image's reference and digest. A platform release never reads them.
 
 - **The tags are the Go module tags** of `adi/bridge` and `adi/drivers/<driver>`. An image is for linux/amd64 and linux/arm64.
@@ -354,7 +354,7 @@ To release one:
    git push origin adi/drivers/rfc2136/v0.2.0
    ```
 
-**To build and scan a published tag again,** for a new advisory, start the workflow on it with `publish` off. It publishes nothing, and needs no notes, so a 0.1.0 tag is scanned too.
+**To build and scan a published tag again,** for a new advisory, start the workflow on it with `publish` off. It publishes nothing.
 
 ```sh
 gh workflow run adi-release.yaml --ref adi/drivers/rfc2136/v0.1.0 -f tag=adi/drivers/rfc2136/v0.1.0
