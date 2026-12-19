@@ -8,12 +8,12 @@ A project is your own repository ([a project and the platform](concepts/project-
 
 - **One or more bare-metal servers** you can reinstall, meeting [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from):
 
-  | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                     |
-  | -------- | -------------------------------------------------------------------------------------------- |
-  | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                 |
-  | Memory   | 16 GiB RAM (32+ GiB recommended once you add apps or observability)                          |
-  | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)        |
-  | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts |
+  | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                        |
+  | -------- | ----------------------------------------------------------------------------------------------- |
+  | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                    |
+  | Memory   | 32 GiB RAM with default VM sizes (16 GiB works if you lower `reserve_mib` and size VMs tightly) |
+  | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)           |
+  | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts    |
 
   A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
 

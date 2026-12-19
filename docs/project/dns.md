@@ -44,7 +44,7 @@ dns:
 | `dns.infra.provider`               | The provider of the infra zones. Without it, the dry run prints the API's record for you to make.                                                                                                                                                                                                                                                                                                                      |
 | `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                                                                                                                                                                                         |
 | `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136` or `route53`, or one of your own.                                                                                                                                                                                                                                                                                  |
-| `dns.providers.<name>.settings`    | The driver's settings, such as the Azure subscription. The [ADI README](../../adi/README.md) lists each driver's.                                                                                                                                                                                                                                                                                                      |
+| `dns.providers.<name>.settings`    | The driver's settings, such as the Azure subscription. See [Built-in driver reference](#built-in-driver-reference) below.                                                                                                                                                                                                                                                                                              |
 | `dns.providers.<name>.credentials` | The encrypted file of the driver's credentials, in `dns/`, which only the admins can decrypt.                                                                                                                                                                                                                                                                                                                          |
 | `dns.providers.<name>.image`       | The repository of the driver's image that runs beside the cluster's bridge, such as `registry.example.com/acme/adi-driver-acme`, without a tag: sync tags it with the installed driver's version, without a `v`. Sync runs the driver in it as `/usr/local/bin/autark8s-dns-<driver>`, so the image holds it there. Left out for the platform's four drivers, whose images it publishes; required for one of your own. |
 | `dns.zones.<zone>`                 | An app zone, which clusters name in their `dns.app_zones`, with its `provider`, and its `parent` when sync makes it. A parent is a zone of `dns.zones` above it.                                                                                                                                                                                                                                                       |
@@ -90,9 +90,9 @@ Each built-in driver ships as `autark8s-dns-<driver>` (for `mise.toml`) and as `
 
 <!-- tabs -->
 
-**Route 53 (`route53`)**
+**Route 53**
 
-Declares `zones`, `writer-grants`, and `atomic-batch`.
+Driver: `route53`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 
 | Key                       | In          | Meaning                                                                                  |
 | ------------------------- | ----------- | ---------------------------------------------------------------------------------------- |
@@ -105,9 +105,9 @@ Declares `zones`, `writer-grants`, and `atomic-batch`.
 - **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users.
 - **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
 
-**Azure DNS (`azure`)**
+**Azure DNS**
 
-Declares `zones` and `writer-grants`.
+Driver: `azure`. Declares `zones` and `writer-grants`.
 
 | Key                    | In          | Meaning                                                    |
 | ---------------------- | ----------- | ---------------------------------------------------------- |
@@ -121,9 +121,9 @@ Declares `zones` and `writer-grants`.
 - **Permissions:** `DNS Zone Contributor` on the resource group; for `writer-grants`, also a role able to assign roles there (such as `Role Based Access Control Administrator`).
 - **Writer identity:** a service principal's object ID.
 
-**Google Cloud DNS (`google`)**
+**Google Cloud DNS**
 
-Declares `zones`, `writer-grants`, and `atomic-batch`.
+Driver: `google`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 
 | Key                | In          | Meaning                                                                          |
 | ------------------ | ----------- | -------------------------------------------------------------------------------- |
@@ -133,9 +133,9 @@ Declares `zones`, `writer-grants`, and `atomic-batch`.
 - **Permissions:** `roles/dns.admin` on the project.
 - **Writer identity:** a service account email. Sync grants conditional `roles/dns.admin` (records only) plus `roles/dns.reader` on each zone. For pre-existing zones not created by the driver, also grant `roles/dns.reader` on the project.
 
-**RFC 2136 (`rfc2136`)**
+**RFC 2136**
 
-Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
+Driver: `rfc2136`. Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
 
 | Key              | In          | Meaning                                                                     |
 | ---------------- | ----------- | --------------------------------------------------------------------------- |

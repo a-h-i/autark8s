@@ -11,7 +11,7 @@ my-infra/
 ├── .sops.yaml            # Generated encryption rules (never edit by hand)
 ├── topology/             # Hosts, clusters, node pools, disks, and vSwitches
 ├── dns/                  # Encrypted DNS provider credentials
-├── ansible/              # Host inventory and encrypted host passphrases
+├── ansible/              # Ansible requirements and encrypted host secrets
 ├── talos/                # OIDC config and per-cluster Talos patches & secrets
 ├── tofu/                 # Thin OpenTofu roots (one per cluster, plus your own)
 ├── dashboards/           # Platform and project Grafana dashboards (synced by Grafana)
@@ -21,7 +21,7 @@ my-infra/
 ## What you edit vs. what autark8s derives
 
 - **You write** `autark8s.yaml`, `topology/`, `talos/oidc.yaml`, Talos patches, your app manifests, `dashboards/project/`, and secrets (via `autark8s secret new` and `sops edit`).
-- **`autark8s` derives** `.sops.yaml`, `kubernetes/settings/` generated vars, and `kubernetes/<cluster>/{controllers,configs}/generated/` from those facts. Never edit generated files by hand; run `autark8s cluster sync <cluster> --files-only` or `autark8s secret sync` after changing the inputs, and `autark8s check` verifies nothing drifted.
+- **`autark8s` derives** `.sops.yaml`, `kubernetes/settings/` generated vars, `kubernetes/<cluster>/{cluster-vars,lb-pools}.yaml`, and `kubernetes/<cluster>/{controllers,configs}/generated/` from those facts. Never edit generated files by hand; run `autark8s cluster sync <cluster> --files-only` or `autark8s secret sync` after changing the inputs, and `autark8s check` verifies nothing drifted.
 - **The platform artifact** (`kubernetes/autark8s/` inside Flux) is read-only and fetched at the release tag pinned in your project.
 
 ## Reference pages

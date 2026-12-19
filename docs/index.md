@@ -10,7 +10,7 @@ You keep a single Git repository—your **project**—that declares your hosts, 
 
 - **Hosts** run minimal AlmaLinux 10 with LUKS-encrypted drives, nftables, libvirt/KVM, and Grafana Alloy, applied by Ansible.
 - **Nodes** are [Talos Linux](concepts/talos-linux.md) VMs provisioned by OpenTofu—multiple isolated clusters can share one physical server, or one cluster can span servers over a private VLAN.
-- **Clusters** reconcile from Git via [Flux](concepts/flux-and-the-three-layers.md), starting with Cilium (WireGuard encryption, default-deny network policies, BGP/DSR), cert-manager, and metrics, with optional capabilities switched on per cluster.
+- **Clusters** reconcile from Git via [Flux](concepts/flux-and-the-three-layers.md), starting with Cilium (WireGuard encryption, default-deny network policies, L2 announcements and DSR), cert-manager, metrics, and Alloy, with optional capabilities switched on per cluster.
 - **No lock-in:** every file in your project is plain input for standard tools (Ansible, OpenTofu, Talos, Flux, Kubernetes). Nothing needs a service of ours to keep running.
 
 ## Where to start
