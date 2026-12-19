@@ -14,7 +14,7 @@
 }
 
 Name:           autark8s-dev
-Version:        0.2.2
+Version:        0.2.3
 Release:        1%{?dist}
 Summary:        Runs an autark8s project on a workstation, with local VMs as its hosts
 # The package's own code is MPL-2.0; the rest is what its modules, vendored, and Go's library are under.
@@ -128,6 +128,10 @@ fi
 %ghost %dir /run/%{name}
 
 %changelog
+* Sat Dec 19 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.3-1
+- A namespace's key may transfer its zones, so a DNS client lists a zone's records with it.
+- A namespace made by an older version takes transfers after autark8s-dev namespace up.
+
 * Fri Dec 18 2026 autark8s maintainers <maintainers@autark8s.org> - 0.2.2-1
 - Built for AlmaLinux 10 too.
 - server create refuses a drive the workstation's QEMU cannot make, saying which it makes; server start refuses a server with one.
