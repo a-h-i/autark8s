@@ -44,7 +44,11 @@ func (f starterFile) write(root string, tools Tools) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	err = writeNew(filepath.Join(root, f.path), content)
+	return writeIfAbsent(filepath.Join(root, f.path), content)
+}
+
+func writeIfAbsent(path string, content []byte) (bool, error) {
+	err := writeNew(path, content)
 	if errors.Is(err, ErrExists) {
 		return false, nil
 	}

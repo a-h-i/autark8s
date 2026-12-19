@@ -79,13 +79,13 @@ func Init(dir string, tools Tools) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if err := writeNew(filepath.Join(dir, path), content); err != nil {
-			if errors.Is(err, ErrExists) {
-				return nil
-			}
+		wrote, err := writeIfAbsent(filepath.Join(dir, path), content)
+		if err != nil {
 			return err
 		}
-		created = append(created, path)
+		if wrote {
+			created = append(created, path)
+		}
 		return nil
 	})
 	if err != nil {
