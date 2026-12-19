@@ -88,12 +88,21 @@ func run(args []string) error {
 		}
 		configs = map[string]*bridge.ProviderConfig{*name: config}
 	}
+	// /healthz answers while the bridge waits for its drivers, so its liveness probe leaves it waiting.
+	health := http.NewServeMux()
+	health.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	servers := []server{httpServer(":8080", health)}
+	// Health, then webhook's server or rfc2136's two.
+	failed := make(chan error, 3)
+	go func() { failed <- servers[0].serve() }()
 	providers, err := bridge.Open(told, files, configs, *sockets)
 	if err != nil {
 		return err
 	}
+	drivers := bridge.Drivers(providers)
+	health.Handle("GET /drivers", drivers)
+	health.Handle("GET /drivers/{provider}", drivers)
 
-	servers := []server{httpServer(":8080", bridge.Health(providers))}
 	if args[0] == "webhook" {
 		servers = append(servers, httpServer("127.0.0.1:8888", bridge.Webhook(providers[*name])))
 	} else {
@@ -106,8 +115,7 @@ func run(args []string) error {
 		}
 	}
 
-	failed := make(chan error, len(servers))
-	for _, s := range servers {
+	for _, s := range servers[1:] {
 		go func() { failed <- s.serve() }()
 	}
 	slog.Info("adi-bridge serves", "version", version, "as", args[0], "providers", len(providers))

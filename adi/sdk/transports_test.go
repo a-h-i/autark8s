@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -369,6 +370,33 @@ func TestProbe(t *testing.T) {
 			t.Errorf("exit %d, stderr %q; want exit 1", code, stderr)
 		}
 	})
+}
+
+func TestProbeOfADriverThatHangs(t *testing.T) {
+	socket := socketPath(t)
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	var held sync.Map
+	t.Cleanup(func() {
+		held.Range(func(conn, _ any) bool { _ = conn.(net.Conn).Close(); return true })
+	})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			held.Store(conn, nil)
+		}
+	}()
+	started := time.Now()
+	_, stderr, code := exchange(t, "", "probe", "--socket", socket)
+	if took := time.Since(started); code != 1 || took > 5*time.Second || !strings.Contains(stderr, "no answer on "+socket) {
+		t.Errorf("exit %d after %s, stderr %q; want exit 1 naming the socket within the probe's 3 seconds", code, took, stderr)
+	}
 }
 
 func TestAPanicIsAnInternalErrorOfItsCallAlone(t *testing.T) {

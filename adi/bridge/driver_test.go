@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -247,7 +248,7 @@ func TestADriverThatIsDownStopsOnlyItsProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the bridge did not start with one driver down: %v", err)
 	}
-	health := httptest.NewServer(Health(providers))
+	health := httptest.NewServer(Drivers(providers))
 	t.Cleanup(health.Close)
 
 	if got := said(t, providers["main"]); !strings.HasPrefix(got, "main's ") {
@@ -255,13 +256,12 @@ func TestADriverThatIsDownStopsOnlyItsProvider(t *testing.T) {
 	}
 	short, cancelShort := context.WithTimeout(t.Context(), time.Second)
 	defer cancelShort()
-	if _, err := providers["second"].list(short, zone); err == nil {
-		t.Error("a call to the provider whose driver is down succeeded")
+	if _, err := providers["second"].list(short, zone); err == nil || !strings.Contains(err.Error(), "no driver answered on ") {
+		t.Errorf("a call to the provider whose driver is down: got %v, want no driver answered", err)
 	}
-	wantHealth(t, health.URL+"/healthz", http.StatusOK, "")
-	wantHealth(t, health.URL+"/drivers", http.StatusOK, "main: ok\nsecond: provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/drivers", http.StatusOK, "main: ok\nsecond: unavailable: no driver answered on ")
 	wantHealth(t, health.URL+"/drivers/main", http.StatusOK, "ok")
-	wantHealth(t, health.URL+"/drivers/second", http.StatusServiceUnavailable, "provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/drivers/second", http.StatusServiceUnavailable, "unavailable: no driver answered on ")
 	wantHealth(t, health.URL+"/drivers/third", http.StatusNotFound, "")
 
 	serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
@@ -284,6 +284,39 @@ func TestADriverThatComesUpWrongAfterTheStartIsRefused(t *testing.T) {
 	serve(t, sdk.NewServer(echo("other", "other's")), sockets, "second")
 	if _, err := providers["second"].list(t.Context(), zone); err == nil || !strings.Contains(err.Error(), "is served by the driver other, not echo") {
 		t.Errorf("got %v, want the call refused for the wrong driver", err)
+	}
+}
+
+// countingServer counts the version calls a driver answers.
+type countingServer struct {
+	adiv1.DriverServer
+	versions *atomic.Int32
+}
+
+func (s countingServer) Version(ctx context.Context, r *adiv1.VersionRequest) (*adiv1.VersionResponse, error) {
+	s.versions.Add(1)
+	return s.DriverServer.Version(ctx, r)
+}
+
+func TestAWrongDriverRefusesAWholeApplyAtOnce(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	serve(t, sdk.NewServer(echo("echo", "main's")), sockets, "main")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	providers, err := open(t, ctx, files, sockets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := new(atomic.Int32)
+	serve(t, countingServer{sdk.NewServer(echo("other", "other's")), versions}, sockets, "second")
+	groups := []group{{&adiv1.Change{}}, {&adiv1.Change{}}, {&adiv1.Change{}}, {&adiv1.Change{}}}
+	for i, err := range providers["second"].apply(t.Context(), zone, groups) {
+		if err == nil || sdk.AsError(err).Code != sdk.Unsupported {
+			t.Errorf("group %d: got %v, want the wrong driver refused", i, err)
+		}
+	}
+	if n := versions.Load(); n != 1 {
+		t.Errorf("the driver was asked its version %d times, want once", n)
 	}
 }
 
