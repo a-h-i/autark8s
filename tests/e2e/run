@@ -4,6 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
+#        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -12,6 +13,13 @@
 #     state       OpenTofu keeps the cluster's state in the namespace's S3 store, and an object lands there
 #     repository  the copy is pushed to the namespace's Git service with `repo set` and `git`, and read back
 #     issuer      the namespace's OIDC discovery document answers over the system's trust, with no flag that turns checking off
+#   host      runs `services`, then makes a server that matches the copy's host, in a namespace in a documentation range, and installs it:
+#             `host pull`, `host install`, `host unlock`, `host configure`, with a home of its own so nothing lands in ~/.ssh, then judges:
+#     install     the host answers on SSH as AlmaLinux with the host key the install recorded, and its volume groups are on LUKS
+#     configure   a second `host configure` changes nothing
+#     trust       the host reaches the namespace's S3 service over HTTPS, its certificate checked against the root trust.roots gave it
+#     vms         libvirt answers the host file's libvirt_uri, and the volume groups of its storage block exist
+# It takes about 20 minutes, and needs 10 GiB of free memory. Every step prints the time it took.
 # The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
 # "FAIL <step>: <why>" and exits 1. --break makes one step fail (its root cut short, or its service stopped), to show it
 # can. Several runs at once are fine: each makes a namespace of its own, named after the branch and the run.
@@ -23,10 +31,16 @@ E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 # shellcheck source=tests/e2e/lib.sh
 source "$here/lib.sh"
 
-usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]"
-[[ ${1:-} == services ]] || e2e_die "$usage"
+usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
+       tests/e2e/run host [--keep] [--break install|configure|trust|vms]"
+stage=${1:-}
+case $stage in
+  services) breaks='trust|state|repository|issuer' ;;
+  host) breaks='install|configure|trust|vms' ;;
+  *) e2e_die "$usage" ;;
+esac
 shift
-keep=false E2E_BREAK=
+keep=false E2E_BREAK='' E2E_HOST_BREAK=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -34,8 +48,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --break)
-      [[ ${2:-} =~ ^(trust|state|repository|issuer)$ ]] || e2e_die "$usage"
-      E2E_BREAK=$2
+      [[ ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
+      if [[ $stage == host ]]; then E2E_HOST_BREAK=$2; else E2E_BREAK=$2; fi
       shift 2
       ;;
     *) e2e_die "$usage" ;;
@@ -43,19 +57,25 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
+[[ $stage != host ]] || e2e_host_preflight
 e2e_leftovers
 
 E2E_NS=$(e2e_namespace_name)
-E2E_WORK=
+E2E_WORK='' E2E_HOME=''
 made=false
 
 cleanup() {
   local status=$?
   trap - EXIT
   rm -f "$E2E_RUNS/$E2E_NS.pid"
+  [[ $keep == true ]] || rm -rf -- "$E2E_RUNS/cp-$E2E_NS"
   if [[ $keep == true ]]; then
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
+      if [[ $stage == host && -n $E2E_HOME ]]; then
+        e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS; its commands: cd $E2E_PROJECT && HOME=$E2E_HOME autark8s host unlock $E2E_HOST (after a reboot)"
+        e2e_say "to remove everything: autark8s-dev namespace rm $E2E_NS && rm -rf $E2E_WORK $E2E_RUNS/cp-$E2E_NS"
+      fi
     else
       e2e_say "kept: copy $E2E_PROJECT (no namespace was made)"
     fi
@@ -78,8 +98,8 @@ echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
 for _ in 1 2 3 4 5 6; do
-  gateway="10.$((RANDOM % 100 + 130)).$((RANDOM % 250 + 1)).1/24"
-  if autark8s-dev namespace create "$E2E_NS" --gateway "$gateway" >/dev/null 2>"$E2E_WORK/create.log"; then
+  e2e_gateway "$stage"
+  if autark8s-dev namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
     made=true
     break
   fi
@@ -89,7 +109,7 @@ if [[ $made != true ]]; then
   cat "$E2E_WORK/create.log" >&2
   e2e_die "could not make the namespace $E2E_NS (if it exists: autark8s-dev namespace rm $E2E_NS)"
 fi
-e2e_say "namespace $E2E_NS, gateway $gateway"
+e2e_say "namespace $E2E_NS, gateway $E2E_GATEWAY"
 
 for service in s3 git oidc; do
   autark8s-dev service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
@@ -104,3 +124,7 @@ e2e_judge_state
 e2e_judge_repository
 e2e_judge_issuer
 e2e_say "services: every step passed"
+if [[ $stage == host ]]; then
+  e2e_host_stage
+  e2e_say "host: every step passed"
+fi

@@ -11,6 +11,10 @@ setup() {
   for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu; do
     command -v "$tool" >/dev/null || skip "$tool is not installed"
   done
+  host_tools=true
+  for tool in ansible-galaxy autark8s-ansible virsh openssl ssh-keyscan; do
+    command -v "$tool" >/dev/null || host_tools=false
+  done
   stub=$BATS_TEST_TMPDIR/bin
   mkdir -p "$stub" "$BATS_TEST_TMPDIR/tmp" "$BATS_TEST_TMPDIR/runtime"
   export STUB_LOG=$BATS_TEST_TMPDIR/calls
@@ -20,6 +24,9 @@ setup() {
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
 case "$1 $2" in
+  "" | " ")
+    [[ -n ${STUB_OLD:-} ]] || echo "  server create --namespace <name> [--name <name>] --description <file> --image <path> --address <address> --ssh-key <public key file>"
+    ;;
   "ca show")
     if [[ -n ${STUB_NO_GROUP:-} ]]; then
       echo "autark8s-dev: you may not open /run/autark8s-dev/net.sock: join the group autark8s-dev" >&2
@@ -205,4 +212,75 @@ made_namespace() {
   echo $$ >"$XDG_RUNTIME_DIR/autark8s-e2e/e2e-live-abc123.pid"
   run "$repo/tests/e2e/run" services
   [[ "$output" != *"left over"* ]]
+}
+
+@test "it knows the host stage, and the breaks of each stage only" {
+  run "$repo/tests/e2e/run" host --break nothing
+  [ "$status" -eq 1 ]
+  [[ "$output" == "e2e: usage: tests/e2e/run services"* && "$output" == *"tests/e2e/run host [--keep] [--break install|configure|trust|vms]"* ]]
+  run "$repo/tests/e2e/run" host --break issuer
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+  run "$repo/tests/e2e/run" services --break vms
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+}
+
+@test "the host stage's namespace is a /28 of a documentation range, and its host's address is inside it" {
+  source "$repo/tests/e2e/lib.sh"
+  for _ in 1 2 3 4 5 6 7 8; do
+    e2e_gateway host
+    [[ $E2E_GATEWAY =~ ^(192\.0\.2|198\.51\.100|203\.0\.113)\.([0-9]+)/28$ ]]
+    prefix=${BASH_REMATCH[1]} first=$((BASH_REMATCH[2] - 1))
+    [ $((first % 16)) -eq 0 ]
+    [ "$E2E_HOST_ADDRESS" = "$prefix.$((first + 5))" ]
+  done
+}
+
+@test "the services stage's namespace stays in a private range" {
+  source "$repo/tests/e2e/lib.sh"
+  e2e_gateway services
+  [[ $E2E_GATEWAY =~ ^10\.[0-9]+\.[0-9]+\.1/24$ ]]
+}
+
+@test "the host stage refuses a dev platform that cannot make a server, before anything is made" {
+  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  export STUB_OLD=1
+  run "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot make a server"* && "$output" == *"dev-platform/README.md"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "the host stage refuses a machine without the memory for its server, and says how much" {
+  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  export E2E_HOST_MEMORY_MIB=999999999
+  run "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"needs 999999999 MiB of free memory"* && "$output" == *"stop other VMs"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "the host stage refuses a machine without the disk for its server, and says where" {
+  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  export E2E_HOST_DISK_GIB=999999999
+  run "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"needs 999999999 GiB of free disk under"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "a host run that fails removes the namespace and the copy, and leaves no SSH control folder" {
+  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  export STUB_FAIL_START=s3
+  run "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  name=$(made_namespace)
+  grep -qx "namespace rm $name" "$STUB_LOG"
+  grep -qE "^namespace create $name --gateway (192\.0\.2|198\.51\.100|203\.0\.113)\." "$STUB_LOG"
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [ -z "$(ls -A "$XDG_RUNTIME_DIR/autark8s-e2e")" ]
 }
