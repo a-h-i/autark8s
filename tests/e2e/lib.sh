@@ -332,6 +332,19 @@ CONFIG
   done
 }
 
+# E2E_WORK/adopter <command...>: a command in the copy with the run's home, as the run runs its own; --keep prints it.
+e2e_host_adopter_script() {
+  {
+    echo '#!/bin/sh'
+    printf 'cd %q || exit 1\n' "$E2E_PROJECT"
+    printf 'exec env HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
+      "$E2E_HOME" "$E2E_WORK/ssh-bin:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
+    printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
+      "${MISE_DATA_DIR:-$HOME/.local/share/mise}" "${MISE_CACHE_DIR:-$HOME/.cache/mise}" "${MISE_CONFIG_DIR:-$HOME/.config/mise}" "${MISE_STATE_DIR:-$HOME/.local/state/mise}"
+  } >"$E2E_WORK/adopter"
+  chmod +x "$E2E_WORK/adopter"
+}
+
 # The copy made ready for a host: the collection from this tree, an admin whose key the run holds, the namespace's resolver and
 # the root the project trusts (--break trust names another root, one the namespace's services were not signed by).
 e2e_host_project() {
@@ -459,6 +472,7 @@ e2e_judge_vms() {
 # The host stage, after the services: server, host file, install, unlock, configure, and what each judges.
 e2e_host_stage() {
   e2e_host_home
+  e2e_host_adopter_script
   e2e_host_project
   e2e_host_server
   e2e_host_describe

@@ -73,7 +73,8 @@ cleanup() {
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
       if [[ $stage == host && -n $E2E_HOME ]]; then
-        e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS; its commands: cd $E2E_PROJECT && HOME=$E2E_HOME autark8s host unlock $E2E_HOST (after a reboot)"
+        e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
+        e2e_say "its commands, as the run ran them: $E2E_WORK/adopter autark8s host unlock $E2E_HOST (after a reboot)"
         e2e_say "to remove everything: autark8s-dev namespace rm $E2E_NS && rm -rf $E2E_WORK $E2E_RUNS/cp-$E2E_NS"
       fi
     else
