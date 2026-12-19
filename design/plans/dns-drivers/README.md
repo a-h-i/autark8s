@@ -53,7 +53,7 @@ As in CSI, where a driver without snapshots or volume expansion still serves vol
 
 - **The CLI reads `capabilities` first** and never calls an operation the driver did not declare.
 - **The platform runs on the required core alone:** records in a zone that already exists.
-- **No zone capability:** the cluster gets no zone of its own. Its records go into the nearest parent zone that exists, with no delegation. The dry run says so, and that a writer then covers the whole parent zone.
+- **No zone capability:** the cluster never gets a zone of its own. Its records, the bridge's external-dns and DNS-01 use `dns.infra.zone`, with external-dns's domain filter limited to names under `<cluster>.<infra>`. The dry run says that the cluster's writer covers the whole parent zone. The driver's capabilities decide it, so `--check` and `--files-only` render the bridge without listing zones.
 - **No writer capability:** the operator states a credential in the cluster's secrets. Without one, external-dns and cert-manager's DNS-01 are not set up, and the cluster runs without them.
 - **Refused early:** `check` and the `sync` dry run refuse a topology that needs a capability the chosen driver lacks and that has no fallback, before anything is applied.
 
@@ -197,11 +197,11 @@ cert-manager:
 
 ### When a driver lacks a capability
 
-| Missing                       | What happens                                                                                                           |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `zones`                       | No infra zone of its own: the records go into `infra.example.com`, with no delegation. An app zone must exist already. |
-| `writers` and `writer-grants` | The operator fills `dns-<provider>.sops.yaml` and grants its rights by hand.                                           |
-| No infra provider stated      | `sync` prints the infra records for the operator to create.                                                            |
+| Missing                       | What happens                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zones`                       | No infra zone of its own, for good: the records go into `infra.example.com`, under `<cluster>.infra.example.com`, with no delegation. An app zone must exist already. |
+| `writers` and `writer-grants` | The operator fills `dns-<provider>.sops.yaml` and grants its rights by hand.                                                                                          |
+| No infra provider stated      | `sync` prints the infra records for the operator to create.                                                                                                           |
 
 The dry run shows each fallback; `check` refuses only what has none.
 
@@ -215,11 +215,11 @@ The dry run shows each fallback; `check` refuses only what has none.
 
 ## Iterations
 
-| #   | Iteration                                                                                                                                  | Tracker                                              | Pull request                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------------------- |
-| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                          | [#564](https://github.com/a-h-i/autark8s/issues/564) | [#759](https://github.com/a-h-i/autark8s/pull/759) |
-| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability |                                                      |                                                    |
-| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing                              |                                                      |                                                    |
+| #   | Iteration                                                                                                                                                                                                             | Tracker                                              | Pull request                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------- |
+| 1   | Driver images and archives, the bridge running them as sidecars, and ADI's first release: signed, amd64 and arm64                                                                                                     | [#564](https://github.com/a-h-i/autark8s/issues/564) | [#759](https://github.com/a-h-i/autark8s/pull/759) |
+| 2   | `cluster sync` makes a cluster's DNS: infra and app zones, delegations, writers, the rendered bridge; `check` refuses a missing capability                                                                            |                                                      |                                                    |
+| 3   | `autark8s update` moves a project off `dns.tf`: takes over its zones (spike 3), adds markers, deletes nothing. Lands before v0.2.0 is released: sync's refusal of a root with `dns.tf` sends the adopter to this step |                                                      |                                                    |
 
 ## Open questions
 

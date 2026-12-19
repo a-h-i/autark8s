@@ -28,6 +28,6 @@ creation_rules:
 {{- end }}
       - *cluster-{{ $c.Name }}
 {{- end }}
-  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts: admins only.
-  - path_regex: (talos|tofu|ansible|accounts)/.*\.sops\.ya?ml$
+  # Talos, OpenTofu and Ansible secrets, and the credentials of outside accounts and DNS providers: admins only.
+  - path_regex: (talos|tofu|ansible|accounts|dns)/.*\.sops\.ya?ml$
     age: *admins

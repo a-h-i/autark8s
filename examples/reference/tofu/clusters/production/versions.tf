@@ -28,9 +28,5 @@ terraform {
       source  = "carlpett/sops"
       version = "1.4.1"
     }
-    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "5.16.0"
-    }
   }
 }
