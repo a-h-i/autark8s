@@ -142,7 +142,7 @@ patch_release() {
     "$(cat "$repo/fixture-projects/forgejo/trust/fixture-root.pem")" ]
 }
 
-@test "the Bundle also writes the Secret autark8s-trust-roots, and trust-manager may write that Secret alone" {
+@test "the Bundle also writes the Secret autark8s-trust-roots, and the HelmRelease authorizes that Secret alone" {
   built=$(build observability controllers)
   [ "$(yq -N 'select(.kind == "Bundle") | .metadata.name + "/" + .spec.target.secret.key' <<<"$built")" = autark8s-trust-roots/bundle.pem ]
   [ "$(release trust-manager '.spec.values.secretTargets.enabled' <<<"$built")" = true ]
@@ -256,11 +256,15 @@ patch_release() {
   diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
 }
 
-@test "with the callers, the platform's Postgres object store names the bundle's Secret as its endpoint CA" {
+@test "with the callers, every Postgres object store the platform ships names the bundle's Secret as its endpoint CA" {
   built=$(build production apps)
-  [ "$(stores '.metadata.name + " " + .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
-    "db-postgres autark8s-trust-roots/bundle.pem" ]
-  [ "$(stores '.spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
+  ids=$(grep -rl '^kind: ObjectStore' "$repo/kubernetes/apps" | xargs yq -N 'select(.kind == "ObjectStore") | .metadata.namespace + "/" + .metadata.name')
+  [ -n "$ids" ]
+  for id in $ids; do
+    [ "$(I=$id stores 'select(.metadata.namespace + "/" + .metadata.name == strenv(I)) | .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
+      autark8s-trust-roots/bundle.pem ]
+  done
+  [ "$(stores 'select(.metadata.name == "db-postgres") | .spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
 }
 
 @test "with the callers, an object store of the cluster's own is as without them" {
@@ -274,4 +278,9 @@ patch_release() {
   built=$(build production apps)
   [ "$(stores '.spec.configuration | has("endpointCA")' <<<"$built")" = false ]
   [ "$with" = "$(stores '.' <<<"$built")" ]
+}
+
+@test "with the callers, an endpoint CA the cluster sets on the platform's store gives way to the bundle's Secret" {
+  yq -i '.spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' "$project/kubernetes/production/apps/forgejo/db-postgres-backup-patch.yaml"
+  [ "$(build production apps | stores '.spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
 }

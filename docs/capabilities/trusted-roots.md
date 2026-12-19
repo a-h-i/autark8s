@@ -46,7 +46,9 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. A database of your own whose store you point at the Secret takes the same restart, with its namespace and name.
 
-- **trust-manager can read every Secret.** Writing the bundle as a Secret needs it: on a cluster whose project names a root, trust-manager reads every Secret and may create Secrets, and may change or delete only `autark8s-trust-roots`. A cluster that names no root runs no trust-manager.
+- **Forgejo's database trusts the bundle alone.** Its object store `db-postgres` names the bundle's Secret as its `endpointCA`, in place of one your cluster set there. Name that CA in `trust.roots` instead.
+
+- **trust-manager can read every Secret.** Writing the bundle as a Secret needs it: on a cluster whose project names a root, trust-manager reads every Secret, and may create, change or delete only Secrets named `autark8s-trust-roots`. A cluster that names no root runs no trust-manager.
 - **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle autark8s-trust-roots`.
 
 ## Steps
@@ -101,7 +103,15 @@ The bundle is in every namespace under one name, `autark8s-trust-roots`, key `bu
         key: bundle.pem
   ```
 
-  A Secret your own pod mounts is marked `optional: true` too.
+  A pod that mounts the Secret as a file marks it optional too:
+
+  ```yaml
+  volumes:
+    - name: trust-roots
+      secret:
+        secretName: autark8s-trust-roots
+        optional: true
+  ```
 
 Mark a mount optional, so the pod starts when the bundle is not there. The file appears in a running pod once trust-manager writes it. The app trusts this file alone, and it holds the public roots too.
 
@@ -109,8 +119,10 @@ The name is the platform's: trust-manager takes over a ConfigMap or a Secret of 
 
 ## Taking a root away
 
-Remove it from `trust.roots` and run `autark8s cluster sync <cluster> --files-only`. With the last root gone it says `this removes trust-manager and its bundle from <cluster>`: the ConfigMap and the Secret `autark8s-trust-roots` then leave every namespace. A pod of yours that mounts either without `optional: true` keeps running, and won't start again until the mount is made optional or removed.
+If a Postgres object store of your own names the Secret as its `endpointCA`, take that out first, push it, and once Flux has applied it restart that database as [How it works](#how-it-works) shows. Its pods otherwise wait for the Secret the next time they start, and its backups stop.
 
-A Postgres pod made while Flux applies the change, between the Secret going and its object store dropping it, waits in `Init` with `secret "autark8s-trust-roots" not found`. Delete that pod, and the operator makes it again without the bundle.
+Then remove the root from `trust.roots` and run `autark8s cluster sync <cluster> --files-only`. With the last root gone it says `this removes trust-manager and its bundle from <cluster>`: the ConfigMap and the Secret `autark8s-trust-roots` then leave every namespace. A pod of yours that mounts either without `optional: true` keeps running, and won't start again until the mount is made optional or removed.
+
+A Postgres pod made while Flux applies the change, between the Secret going and its object store dropping it, waits in `Init` with `secret "autark8s-trust-roots" not found`. Once Flux has applied the apps layer, delete any Postgres pod still in `Init`, and the operator makes it again without the bundle.
 
 These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo, OpenBao's snapshot job and a Postgres cluster's backups, writing to the dev platform's S3 store behind its CA; not yet on a VM.

@@ -20,7 +20,7 @@ spec:
     app:
       trust:
         namespace: trust-manager
-    # Writing the Secret target lets trust-manager read every Secret and create any; it may patch and delete only this one.
+    # Writing the Secret target lets trust-manager read every Secret; it may create, patch and delete only this one.
     secretTargets:
       enabled: true
       authorizedSecrets:
