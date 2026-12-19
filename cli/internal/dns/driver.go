@@ -166,6 +166,12 @@ func notFound(err error) bool {
 	return errors.As(err, &e) && e.Code == sdk.NotFound
 }
 
+// denied says the error is a driver's permission-denied.
+func denied(err error) bool {
+	var e *sdk.Error
+	return errors.As(err, &e) && e.Code == sdk.PermissionDenied
+}
+
 // openAll opens the driver of each provider the cluster names, by provider. It reads no credentials.
 func openAll(ctx context.Context, env tool.Env, d project.DNS, c topology.Cluster) (map[string]*Driver, error) {
 	names := map[string]bool{}
