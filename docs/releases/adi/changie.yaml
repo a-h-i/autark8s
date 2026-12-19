@@ -1,0 +1,22 @@
+# The notes of ADI's parts, one folder each: bridge/ and drivers/<driver>/, each with unreleased/ and vX.Y.Z.md.
+# scripts/prepare-adi-release runs changie with this file from the part's folder.
+changesDir: .
+unreleasedDir: unreleased
+versionExt: md
+versionFormat: "# {{.Version}}"
+componentFormat: "## {{.Component}}"
+changeFormat: |-
+  - **{{.Custom.Title}}**{{ if .Body }} {{ .Body | indent 2 | trim }}{{ end }}{{ if .Custom.Action }}
+
+    **What to do:** {{ .Custom.Action }}{{ end }}
+components: [Breaking, Added, Changed, Fixed, Notes]
+custom:
+  - key: Title
+    type: string
+  - key: Action
+    type: string
+    optional: true
+newlines:
+  beforeComponent: 1
+  afterComponent: 1
+  endOfVersion: 1

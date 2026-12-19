@@ -69,7 +69,7 @@ custom:
 | `Fixed`    | A fault of a published release that they could have hit, and what happens now   |
 | `Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks |
 
-- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host` and `cluster`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them; never `adi`: ADI is released on its own tags, apart from autark8s. A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
+- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host` and `cluster`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them; never `adi`: ADI's parts are released on their own tags, with notes of their own ([section 9](#9-adis-releases)). A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
 - **The `release-notes` check** refuses a file that is not `*.yaml` in `unreleased/`, a key outside the table above, another heading or area, the kind `general` outside `Notes`, no title or a title of more than one line, a `Breaking` note with no action or an action on another note, and a body that opens with a table, code fence, heading, list or quote. It reads the folders `docs/releases/vX.Y.Z/` too.
 
 ### Preparing a release
@@ -238,6 +238,7 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
   - **A patch marked `DeployAlone` gives the next minor the same mark.**
 - **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
 - **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s cluster component add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails. Once the version is released, remove the comparison: the templates on `main` move on, and the snapshot does not.
+- **A step can't run live before its release exists:** `update` refuses a target that GitHub does not list (`chooseTarget` in `cli/internal/update/update.go`). Its tests prove it until then, and the pull request that adds it puts the live run on the release's checklist issue ([Cutting a release](cut-a-release.md#1-while-you-work)): `autark8s update` on a throwaway project made at the last release, on the first candidate. The `reference-update` job does not stand in for it when `examples/reference` already has the change.
 - **The notes and the snapshot agree.** A change a snapshot makes for the adopter is a note that says `autark8s update` makes it, and for whom.
 
 ## 7. Release branches
@@ -307,32 +308,51 @@ The three runs started by hand give the gate a run of each VM workflow on the br
 
 ## 9. ADI's releases
 
-ADI's bridge and each of its drivers have versions of their own, apart from autark8s's: a fix to a driver doesn't wait for a platform release, and a project takes only the drivers it names. Their releases have no notes; the GitHub release says what it holds.
+ADI's bridge and each of its drivers have versions of their own, apart from autark8s's: a fix to a driver doesn't wait for a platform release, and a project takes only the drivers it names.
 
 | Tag                           | Publishes                                                                                                                                                                        |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `adi/bridge/vX.Y.Z`           | `ghcr.io/a-h-i/autark8s/adi-bridge:X.Y.Z`                                                                                                                                        |
+| `adi/bridge/vX.Y.Z`           | `ghcr.io/a-h-i/autark8s/adi-bridge:X.Y.Z`, and a GitHub release of the tag                                                                                                       |
 | `adi/drivers/<driver>/vX.Y.Z` | `ghcr.io/a-h-i/autark8s/adi-driver-<driver>:X.Y.Z`, and a GitHub release of the tag with `autark8s-dns-<driver>-X.Y.Z-<os>-<arch>.tar.gz` for linux and darwin, and `SHA256SUMS` |
 
+### ADI's notes
+
+Each part keeps its notes in its own folder, as the platform does, under the rules of [section 2](#2-the-notes-and-scriptsprepare-release): for adopters only, one YAML file per note, the same headings and fields.
+
+| Part     | Notes to come                                    | A release's notes                                                          |
+| -------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Bridge   | `docs/releases/adi/bridge/unreleased/`           | `docs/releases/adi/bridge/vX.Y.Z.md`, and its notes in `vX.Y.Z/`           |
+| A driver | `docs/releases/adi/drivers/<driver>/unreleased/` | `docs/releases/adi/drivers/<driver>/vX.Y.Z.md`, and its notes in `vX.Y.Z/` |
+
+- **A note has no `kind`:** a part is one thing an adopter runs. [docs/releases/adi/changie.yaml](../releases/adi/changie.yaml) is the configuration all the parts share, and the `release-notes` check holds the folders to it.
+- **The bridge's and the drivers' 0.1.0 releases have no notes file.** Their tags run the gate they were made with, which needs none; any later tag needs one.
+- **The notes are the GitHub release's description,** followed by the image's reference and digest. A platform release never reads them.
+
 - **The tags are the Go module tags** of `adi/bridge` and `adi/drivers/<driver>`. An image is for linux/amd64 and linux/arm64.
-- **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main`, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
+- **The workflow,** [adi-release.yaml](../../.github/workflows/adi-release.yaml), checks the tag's signature as section 3 does, then runs [scripts/adi-release-gate](../../scripts/adi-release-gate): the tag's commit is on `main` and holds the part's notes for the version, and the newest push run, or run started by hand, of the part's live test on exactly that commit succeeded. That is `adi-live-bridge` for the bridge and `adi-live-<driver>` for a driver.
 - **It builds the image once, into a registry of the job's own,** scans it there for each platform with trivy, and stops on a finding with a fixed version; a driver's image must also answer `version` with the tag's version. Then it copies that same image to ghcr.io, signs it with cosign as the workflow, and attests its provenance; a driver's archives are attested too.
-- **A driver's GitHub release is never marked Latest,** which stays on autark8s's highest release.
-- **A run that failed after the copy to ghcr.io is finished by re-running it.** The re-run finds the version there and signs, attests and releases that digest, never moving the tag. A driver whose tag already has a release stops it.
+- **An ADI GitHub release is never marked Latest,** which stays on autark8s's highest release.
+- **A run that failed after the copy to ghcr.io is finished by re-running it.** The re-run finds the version there and signs, attests and releases that digest, never moving the tag. A tag whose release is published stops it; a draft release, left by a run that failed while uploading, is deleted first.
 
 To release one:
 
-1. **Find the part's live test on `main`'s tip.** A commit that didn't change the part has no run; start one there:
+1. **Prepare its notes,** and merge the commit to `main` like any other. The script batches the part's `unreleased/` into its version file, and prints the commit; with no notes, the file holds the title only.
+
+   ```sh
+   scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0
+   ```
+
+2. **Find the part's live test on `main`'s tip.** A commit that didn't change the part has no run; start one there:
 
    ```sh
    gh workflow run adi-live-rfc2136.yaml --ref main
    ```
 
-2. **Tag that commit once the run is green,** signed, and push the tag:
+3. **Tag that commit once the run is green,** signed, and push the tag:
 
    ```sh
-   git tag -s adi/drivers/rfc2136/v0.1.0 -m "autark8s-dns-rfc2136 v0.1.0" <commit>
-   git push origin adi/drivers/rfc2136/v0.1.0
+   git tag -s adi/drivers/rfc2136/v0.2.0 -m "autark8s-dns-rfc2136 v0.2.0" <commit>
+   git push origin adi/drivers/rfc2136/v0.2.0
    ```
 
 **To build and scan a published tag again,** for a new advisory, start the workflow on it with `publish` off. It publishes nothing.

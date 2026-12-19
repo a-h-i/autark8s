@@ -5,7 +5,7 @@
 
 # No secret in the tree, by the tree's .gitleaks.toml, else gitleaks' default rules. It scans the whole working
 # tree, git-ignored folders included, so rendered charts and scratch output belong outside it. The starter's
-# .gitleaks.toml skips *.sops.yaml, which is safe only while sops-encrypted holds those files.
+# .gitleaks.toml skips *.sops.yaml but not .sops.yaml, which is safe only while sops-encrypted holds those files.
 check_gitleaks() {
   local report rc config=()
   [[ ! -f $REPO_ROOT/.gitleaks.toml ]] || config=(--config "$REPO_ROOT/.gitleaks.toml")

@@ -26,19 +26,39 @@ setup() {
   git -C "$co" add -A
   git -C "$co" commit -q -m first
   head=$(git -C "$co" rev-parse HEAD)
-  # The stub is called as: mise -C <tree> run pre-push.
+  # The stub is called as: mise -C <tree> run --affected ... --affected-json ...,
+  # or mise -C <tree> run <task> [::: <task>...].
   # With STUB_BLOCK, a FIFO, the check waits until the test writes to it.
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
-echo "tree \$2" >> "$seen"
-(cd "\$2" && find . -type f | sort) >> "$seen"
-cat "\$2/a.txt" >> "$seen"
+case " \$* " in
+  *" --affected-json "*)
+    if [ -n "\${STUB_AFFECTED_LOG:-}" ]; then
+      echo "affected \$*" >> "\$STUB_AFFECTED_LOG"
+    fi
+    if [ "\${STUB_AFFECTED_STATUS:-0}" -ne 0 ]; then
+      exit "\$STUB_AFFECTED_STATUS"
+    fi
+    if [ -n "\${STUB_AFFECTED_JSON:-}" ]; then
+      printf '%s\n' "\$STUB_AFFECTED_JSON"
+    else
+      printf '%s\n' '{"tasks":[{"name":"check-platform"},{"name":"check-fixture"},{"name":"schema-lint"},{"name":"lint-go"},{"name":"lint-shell"},{"name":"lint-workflows"},{"name":"test"},{"name":"test-go"},{"name":"test-python"}]}'
+    fi
+    exit 0
+    ;;
+esac
+tree=\$2
+echo "tree \$tree" >> "$seen"
+(cd "\$tree" && find . -type f | sort) >> "$seen"
+cat "\$tree/a.txt" >> "$seen"
 [ -z "\${STUB_BLOCK:-}" ] || cat "\$STUB_BLOCK" >/dev/null
 echo "providers \$TF_PLUGIN_CACHE_DIR" >> "$seen"
 echo "collections \${ANSIBLE_COLLECTIONS_PATH:-its own}, skips \${MISE_TASK_SKIP:-nothing}" >> "$seen"
-mkdir -p "\$2/ansible/collections" && : > "\$2/ansible/collections/installed-by-a-task"
-git -C "\$2" ls-files --others --exclude-standard | sed 's/^/lists /' >> "$seen"
+mkdir -p "\$tree/ansible/collections" && : > "\$tree/ansible/collections/installed-by-a-task"
+git -C "\$tree" ls-files --others --exclude-standard | sed 's/^/lists /' >> "$seen"
 : > "\$TMPDIR/left-by-a-task"
+shift 3
+echo "run \$*" >> "$seen"
 exit \${STUB_STATUS:-0}
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/mise"
@@ -246,4 +266,137 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   run push "$head" "$zero"
   [ "$status" -eq 0 ]
   [ "$(grep -c '^tree ' "$seen")" -eq 2 ]
+}
+
+@test "runs only the affected tasks joined with :::, and names each skipped task" {
+  echo changed >"$co/doc.md"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m doc
+  tip=$(git -C "$co" rev-parse HEAD)
+  STUB_AFFECTED_LOG="$BATS_TEST_TMPDIR/affected" \
+    STUB_AFFECTED_JSON='{"tasks":[{"name":"check-platform"},{"name":"test"}]}' \
+    run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run check-platform ::: test" "$seen"
+  grep -q -- "--affected-committed --affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
+  for task in check-fixture schema-lint lint-go lint-shell lint-workflows test-go test-python; do
+    [[ $output == *"pre-push: skipping $task (no source changed since ${head:0:12})"* ]]
+  done
+}
+
+@test "runs all tasks as pre-push when a global trigger file changed" {
+  for file in mise.toml mise.lock autark8s-tools/mise.toml scripts/pre-push autark8s-tools/lib/lib.sh; do
+    git -C "$co" checkout -q "$head"
+    git -C "$co" branch -f main "$head"
+    mkdir -p "$co/$(dirname "$file")"
+    echo '# x' >>"$co/$file"
+    git -C "$co" add -A
+    git -C "$co" commit -q -m "touch $file"
+    tip=$(git -C "$co" rev-parse HEAD)
+    rm -f "$seen" "$BATS_TEST_TMPDIR/affected"
+    STUB_AFFECTED_LOG="$BATS_TEST_TMPDIR/affected" \
+      STUB_AFFECTED_JSON='{"tasks":[]}' \
+      run push "$tip" "$head"
+    [ "$status" -eq 0 ]
+    grep -qx "run pre-push" "$seen"
+    [ ! -e "$BATS_TEST_TMPDIR/affected" ]
+    [[ $output == *"pre-push: running all checks ("* ]]
+  done
+}
+
+@test "a new branch diffs from the merge base with main" {
+  git -C "$co" checkout -q -b topic
+  echo first >"$co/first.md"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m first
+  echo second >"$co/second.md"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m second
+  tip=$(git -C "$co" rev-parse HEAD)
+  STUB_AFFECTED_LOG="$BATS_TEST_TMPDIR/affected" \
+    STUB_AFFECTED_JSON='{"tasks":[{"name":"check-platform"}]}' \
+    run bash -c 'printf "refs/heads/topic %s refs/heads/topic %s\n" "$1" "$2" | (cd "$3" && "$3/scripts/pre-push")' _ "$tip" "$zero" "$co"
+  [ "$status" -eq 0 ]
+  grep -q -- "--affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
+  grep -qx "run check-platform" "$seen"
+}
+
+@test "falls back to all tasks when remote commit is not an ancestor, or when mise --affected fails" {
+  git -C "$co" commit -q --allow-empty -m other
+  other=$(git -C "$co" rev-parse HEAD)
+  git -C "$co" checkout -q "$head"
+  git -C "$co" commit -q --allow-empty -m tip
+  tip=$(git -C "$co" rev-parse HEAD)
+  STUB_AFFECTED_JSON='{"tasks":[]}' run push "$tip" "$other"
+  [ "$status" -eq 0 ]
+  grep -qx "run pre-push" "$seen"
+  [[ $output == *"pre-push: running all checks (remote commit ${other:0:12} is not an ancestor"* ]]
+
+  rm -f "$seen"
+  STUB_AFFECTED_STATUS=1 run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run pre-push" "$seen"
+  [[ $output == *"pre-push: running all checks (mise --affected failed"* ]]
+
+  rm -f "$seen"
+  STUB_AFFECTED_JSON='not json' run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run pre-push" "$seen"
+  [[ $output == *"pre-push: running all checks (can't parse mise --affected output)"* ]]
+}
+
+@test "uncommitted edit to mise.toml in checkout forces all tasks" {
+  git -C "$co" commit -q --allow-empty -m second
+  tip=$(git -C "$co" rev-parse HEAD)
+  echo '[tasks.x]' >"$co/mise.toml"
+  STUB_AFFECTED_JSON='{"tasks":[]}' run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run pre-push" "$seen"
+  [[ $output == *"pre-push: running all checks (mise.toml in checkout differs from ${tip:0:12})"* ]]
+}
+
+@test "multiple refs with the same tip run the union of their affected tasks" {
+  git -C "$co" commit -q --allow-empty -m second
+  second=$(git -C "$co" rev-parse HEAD)
+  git -C "$co" commit -q --allow-empty -m third
+  third=$(git -C "$co" rev-parse HEAD)
+  printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$third" "$head" "$third" "$second" >"$BATS_TEST_TMPDIR/union"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --affected-json "*)
+    case " \$* " in
+      *" $head "*) printf '%s\n' '{"tasks":[{"name":"test-go"}]}' ;;
+      *" $second "*) printf '%s\n' '{"tasks":[{"name":"test-python"}]}' ;;
+    esac
+    exit 0
+    ;;
+esac
+echo "tree \$2" >> "$seen"
+shift 3
+echo "run \$*" >> "$seen"
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  run bash -c 'cd "$1" && scripts/pre-push <"$2"' _ "$co" "$BATS_TEST_TMPDIR/union"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^tree ' "$seen")" -eq 1 ]
+  grep -qx "run test-go ::: test-python" "$seen"
+}
+
+@test "skips archiving and running mise when no task is affected" {
+  STUB_AFFECTED_JSON='{"tasks":[]}' run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ ! -e "$seen" ]
+  [[ $output == *"pre-push: nothing to check for commit ${head:0:12}"* ]]
+}
+
+@test "new branch with no origin/main or main runs all tasks" {
+  git -C "$co" checkout -q -b orphan-base
+  git -C "$co" branch -D main
+  tip=$(git -C "$co" rev-parse HEAD)
+  STUB_AFFECTED_JSON='{"tasks":[]}' run bash -c 'printf "refs/heads/orphan-base %s refs/heads/orphan-base %s\n" "$1" "$2" | (cd "$3" && "$3/scripts/pre-push")' _ "$tip" "$zero" "$co"
+  [ "$status" -eq 0 ]
+  grep -qx "run pre-push" "$seen"
+  [[ $output == *"pre-push: running all checks (no base branch"* ]]
 }

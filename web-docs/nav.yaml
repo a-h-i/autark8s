@@ -72,6 +72,7 @@ sections:
       - docs/troubleshooting/host-install.md
       - docs/troubleshooting/host-boot-and-unlock.md
       - docs/troubleshooting/host-storage.md
+      - docs/troubleshooting/host-drives-slow.md
       - docs/troubleshooting/host-network.md
       - docs/troubleshooting/host-selinux.md
       - docs/troubleshooting/api-unreachable.md

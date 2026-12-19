@@ -9,6 +9,8 @@ Run every command from the repo root, on `main`, or on `release/vX.Y` for a patc
 
 **Release notes are for adopters only:** people who run hosts and clusters with the platform. A change an adopter must know about or act on adds a note file to `docs/releases/unreleased/` in the same change. A change an adopter would never meet gets none: tests, CI, refactors, contributor docs, the dev platform. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
 
+**The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. A patch release has no checklist.
+
 ## 2. Prepare the release
 
 ```sh
@@ -20,7 +22,7 @@ It writes `docs/releases/vX.Y.Z.md`: changie builds it from the note files, by h
 Read `vX.Y.Z.md`. If a note is unclear, edit its file in `docs/releases/vX.Y.Z/` (or in `unreleased/`, for one not yet moved) and run the script again, with no commit between: it rebuilds the whole file, so an edit to `vX.Y.Z.md` itself is lost. Then run the commands it prints:
 
 ```sh
-git add -A docs/releases
+git add -A docs/releases ':!docs/releases/adi'
 git commit -m "docs: prepare vX.Y.Z release notes"
 git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1
 ```
@@ -38,6 +40,8 @@ git push origin vX.Y.Z-rc.1
 ```
 
 A tag pushed too early is fixed by re-running its `release` run once CI is green (`gh run rerun <id>`).
+
+For a major or minor release, work through the issue `vX.Y checklist` on the first candidate: run each line, tick it, and write the result under it. A line that fails gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
 
 Commits keep landing on `main` as usual, and their notes are files in `docs/releases/unreleased/`. There is one notes file per version, none per candidate.
 
@@ -59,6 +63,7 @@ The tag is the only version.
 ## 5. Watch the release
 
 - Watch the `release` workflow of the tag. On success there is a GitHub release for it, marked prerelease for a `-rc.N` tag.
+- Once the release itself is out, close its `vX.Y checklist` issue as completed.
 - A failure before publishing: fix the cause and re-run the workflow. A published release never changes: a mistake in it ships as a patch.
 - The `website` job sends the release event to the website, only for a published release. If it fails, run the website's own workflow by hand.
 - For `vX.Y.0`, the `release-branch` job cuts `release/vX.Y` at the tag and starts the VM workflows on it, so the line's patches have a branch. If it fails: [Cutting a branch](release-flow.md#cutting-a-branch).

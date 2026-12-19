@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, the `.gitleaks.toml` allowlist skipped every path ending in `.sops.yaml`, including the `.sops.yaml` creation rules file that `sops-encrypted` does not check, so a private key pasted there was not found. `autark8s update` rewrites that allowlist when it still reads as the release shipped it, and `autark8s init` writes the fixed config. If you changed that allowlist yourself, set its `paths` regex to `[^/]\.sops\.ya?ml$` and add the starter's `age-secret-key-pq` rule, so `.sops.yaml` is scanned for classic and post-quantum keys.
+custom:
+  Title: |-
+    `autark8s check` scans `.sops.yaml` for age private keys.

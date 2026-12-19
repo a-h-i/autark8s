@@ -116,6 +116,21 @@ autark8s_check() {
   [ "$output" = "PASS gitleaks" ]
 }
 
+@test "gitleaks fails on a classic and a post-quantum age private key in .sops.yaml under the starter config" {
+  cp "$repo/cli/internal/project/starter/gitleaks.toml" "$fx/.gitleaks.toml"
+  printf 'creation_rules:\n  - age: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd\n' >"$fx/.sops.yaml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  for generator in "age-keygen -pq=false" "age-keygen"; do
+    key=$($generator 2>/dev/null | grep '^AGE-SECRET-KEY-')
+    printf 'creation_rules:\n  - age: %s\n' "$key" >"$fx/.sops.yaml"
+    run autark8s_check --root "$fx" --only gitleaks
+    [ "$status" -eq 1 ]
+    [[ "$output" == *".sops.yaml"*"age-secret-key"* ]]
+  done
+}
+
 @test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
   printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' >"$fx/values.yaml"
   run autark8s_check --root "$fx" --only conflict-markers
@@ -2581,4 +2596,54 @@ raw_note() {
   run autark8s_check --root "$fx" --only release-notes
   [ "$status" -eq 1 ]
   [[ $output == *"docs/releases/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+}
+
+# adi_note <path under docs/releases/adi/> <yaml>: a file with exactly this text, beside ADI's changie configuration.
+adi_note() {
+  mkdir -p "$(dirname "$fx/docs/releases/adi/$1")"
+  cp "$repo/docs/releases/adi/changie.yaml" "$fx/docs/releases/adi/changie.yaml"
+  printf '%s\n' "$2" >"$fx/docs/releases/adi/$1"
+}
+
+# adi_module <part>...: each part's Go module, which a part's notes folder needs.
+adi_module() {
+  local part
+  for part; do
+    mkdir -p "$fx/adi/$part"
+    touch "$fx/adi/$part/go.mod"
+  done
+}
+
+@test "release-notes passes ADI notes with a listed component, a title and no kind, beside the platform's" {
+  adi_module bridge drivers/rfc2136
+  note_file platform Fixed cli "A platform fix."
+  adi_note bridge/unreleased/ok.yaml $'component: Breaking\ncustom:\n  Title: x\n  Action: do this'
+  adi_note drivers/rfc2136/v0.2.0/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS release-notes" ]
+}
+
+@test "release-notes holds each ADI part's notes to the platform's rules, with no kind" {
+  adi_module bridge drivers/rfc2136 drivers/azure
+  adi_note bridge/unreleased/kind.yaml $'component: Fixed\nkind: cli\ncustom:\n  Title: x'
+  adi_note drivers/rfc2136/unreleased/odd.yaml $'component: Security\ncustom:\n  Title: x'
+  adi_note drivers/azure/v0.2.0/odd.yaml $'component: Breaking\ncustom:\n  Title: x'
+  adi_note drivers/azure/unreleased/notes.md 'x'
+  adi_note driver/azure/unreleased/misplaced.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *'docs/releases/adi/bridge/unreleased/kind.yaml: kind "cli": a note here has no kind'* ]]
+  [[ $output == *'docs/releases/adi/drivers/rfc2136/unreleased/odd.yaml: component "Security" is not one of'* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/v0.2.0/odd.yaml: a Breaking note needs custom.Action"* ]]
+  [[ $output == *"docs/releases/adi/drivers/azure/unreleased/notes.md: only note files, *.yaml, belong in docs/releases/adi/drivers/azure/unreleased/"* ]]
+  [[ $output == *"docs/releases/adi/driver/azure/unreleased/misplaced.yaml: docs/releases/adi/ holds only changie.yaml and the folders"* ]]
+}
+
+@test "release-notes names an ADI notes folder whose part has no module" {
+  adi_module drivers/rfc2136
+  adi_note drivers/rfc2316/unreleased/fix.yaml $'component: Fixed\ncustom:\n  Title: x'
+  run autark8s_check --root "$fx" --only release-notes
+  [ "$status" -eq 1 ]
+  [[ $output == *"docs/releases/adi/drivers/rfc2316/: there is no adi/drivers/rfc2316/go.mod, so no tag releases these notes"* ]]
 }

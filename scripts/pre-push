@@ -5,9 +5,15 @@
 
 # The git pre-push hook. Usage: scripts/pre-push [--install]
 #
-# Runs `mise run pre-push` once on the tip of each pushed ref, not on every
-# commit the push adds, in a copy of that commit's files, so nothing else in
-# the checkout counts: not an uncommitted change, not an untracked file.
+# Runs the affected tasks of `mise run pre-push` once on the tip of each pushed
+# ref, not on every commit the push adds, in a copy of that commit's files, so
+# nothing else in the checkout counts: not an uncommitted change, not an
+# untracked file. What changed is measured against the remote commit git gives,
+# or the merge base with origin/main (then main) for a new ref, using
+# `mise run --affected` in the checkout. When no safe base exists, when a shared
+# file (mise.toml, mise.lock, autark8s-tools/mise.toml, scripts/pre-push,
+# autark8s-tools/lib/) changed, or when checkout mise.toml differs from the
+# pushed commit, every task runs. Each skipped task is named with why.
 #
 # Git gives one line per pushed ref on stdin: <local ref> <local commit>
 # <remote ref> <remote commit>. Refs with the same tip are checked once. A
@@ -84,13 +90,118 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
+leaf_tasks=(check-platform check-fixture schema-lint lint-go lint-shell lint-workflows test test-go test-python)
+
+# join_tasks <task>...: writes the tasks separated by `:::` to joined.
+join_tasks() {
+  local task
+  joined=()
+  for task in "$@"; do
+    ((${#joined[@]} == 0)) || joined+=(:::)
+    joined+=("$task")
+  done
+}
+
+# run_all <reason>: selects every task and says why.
+run_all() {
+  echo "pre-push: running all checks ($1)" >&2
+  selected_tasks=("${leaf_tasks[@]}")
+}
+
+# select_tasks <commit> <remote>...: sets selected_tasks for commit from the union of its refs' bases.
+select_tasks() {
+  local commit=$1 remote ref base file files affected matched_out task
+  shift
+  local bases=() labels=() joined=()
+  declare -A seen_base=() wanted=()
+
+  if ! git -C "$root" diff --quiet "$commit" -- mise.toml 2>/dev/null \
+    || [[ -n $(git -C "$root" status --porcelain -- mise.toml 2>/dev/null) ]]; then
+    run_all "mise.toml in checkout differs from ${commit:0:12}"
+    return 0
+  fi
+
+  for remote in "$@"; do
+    if [[ $remote =~ ^0+$ ]]; then
+      base=""
+      for ref in origin/main main; do
+        if git -C "$root" rev-parse --verify --quiet "$ref" >/dev/null \
+          && base=$(git -C "$root" merge-base "$ref" "$commit" 2>/dev/null); then
+          break
+        fi
+      done
+      if [[ -z $base ]]; then
+        run_all "no base branch (origin/main or main) for new ref"
+        return 0
+      fi
+    elif ! git -C "$root" merge-base --is-ancestor "$remote" "$commit" 2>/dev/null; then
+      run_all "remote commit ${remote:0:12} is not an ancestor of ${commit:0:12}"
+      return 0
+    else
+      base=$remote
+    fi
+    if [[ -z ${seen_base[$base]:-} ]]; then
+      seen_base[$base]=1
+      bases+=("$base")
+      labels+=("${base:0:12}")
+    fi
+  done
+
+  join_tasks "${leaf_tasks[@]}"
+  for base in "${bases[@]}"; do
+    if ! files=$(git -C "$root" diff --no-renames --name-only "$base" "$commit" 2>/dev/null); then
+      run_all "can't compare ${base:0:12} with ${commit:0:12}"
+      return 0
+    fi
+    while IFS= read -r file; do
+      [[ -n $file ]] || continue
+      case $file in
+        mise.toml | mise.lock | autark8s-tools/mise.toml | scripts/pre-push | autark8s-tools/lib/*)
+          run_all "$file changed since ${base:0:12}"
+          return 0
+          ;;
+      esac
+    done <<<"$files"
+    if ! affected=$(mise -C "$root" run --affected --affected-committed --affected-base "$base" --affected-head "$commit" --affected-json "${joined[@]}" </dev/null); then
+      run_all "mise --affected failed for ${base:0:12}..${commit:0:12}"
+      return 0
+    fi
+    if ! matched_out=$(jq -r '.tasks[].name' <<<"$affected" 2>/dev/null); then
+      run_all "can't parse mise --affected output"
+      return 0
+    fi
+    mapfile -t matched <<<"$matched_out"
+    for task in "${matched[@]}"; do
+      [[ -n $task ]] || continue
+      wanted[$task]=1
+    done
+  done
+
+  selected_tasks=()
+  for task in "${leaf_tasks[@]}"; do
+    if [[ -n ${wanted[$task]:-} ]]; then
+      selected_tasks+=("$task")
+    else
+      echo "pre-push: skipping $task (no source changed since ${labels[*]})" >&2
+    fi
+  done
+}
+
 # Git may export these for the checkout; tools in the copy would then read the checkout.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-tips=" "
-while read -r _ commit _ _; do
-  [[ $commit =~ ^0+$ || $tips == *" $commit "* ]] || tips+="$commit "
+tips=()
+declare -A seen_tip=() tip_remotes=()
+while read -r _ commit _ remote; do
+  [[ $commit =~ ^0+$ ]] && continue
+  if [[ -z ${seen_tip[$commit]:-} ]]; then
+    seen_tip[$commit]=1
+    tips+=("$commit")
+    tip_remotes[$commit]=$remote
+  else
+    tip_remotes[$commit]+=" $remote"
+  fi
 done
-[[ $tips != " " ]] || exit 0
+((${#tips[@]} > 0)) || exit 0
 take_lock
 tmp=$(mktemp -d) || die "mktemp failed"
 # Stopped tests may still be writing their results when mise returns: try again until none is left.
@@ -105,7 +216,18 @@ skip=${MISE_TASK_SKIP:-}
 [[ -z ${ANSIBLE_COLLECTIONS_PATH:-} ]] || skip+=${skip:+,}ansible-deps
 
 status=0
-for commit in $tips; do
+for commit in "${tips[@]}"; do
+  read -r -a remotes <<<"${tip_remotes[$commit]}"
+  select_tasks "$commit" "${remotes[@]}"
+  if ((${#selected_tasks[@]} == 0)); then
+    echo "pre-push: nothing to check for commit ${commit:0:12}" >&2
+    continue
+  fi
+  if ((${#selected_tasks[@]} == ${#leaf_tasks[@]})); then
+    joined=(pre-push)
+  else
+    join_tasks "${selected_tasks[@]}"
+  fi
   tree=$tmp/$commit
   mkdir -- "$tree" || die "mkdir failed"
   git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
@@ -114,6 +236,6 @@ for commit in $tips; do
   echo "pre-push: checking commit ${commit:0:12}" >&2
   KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree MISE_TASK_SKIP=$skip \
     TF_PLUGIN_CACHE_DIR=$providers TMPDIR=$tmp/tmp \
-    mise -C "$tree" run pre-push </dev/null {lock_fd}<&- || status=1
+    mise -C "$tree" run "${joined[@]}" </dev/null {lock_fd}<&- || status=1
 done
 exit "$status"

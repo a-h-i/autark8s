@@ -23,6 +23,13 @@
       "url": "/d/cluster-capacity/cluster-capacity",
       "keepTime": true,
       "icon": "dashboard"
+    },
+    {
+      "title": "Host disk IO",
+      "type": "link",
+      "url": "/d/host-disk-io/host-disk-io",
+      "keepTime": true,
+      "icon": "dashboard"
     }
   ],
   "templating": {

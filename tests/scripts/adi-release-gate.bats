@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/adi-release-gate, in a git repo whose origin/main holds the bridge's and a driver's modules. A stub
+# Tests for scripts/adi-release-gate, in a git repo whose origin/main holds the bridge's and a driver's modules, and
+# notes for the bridge's v0.1.0 and v0.1.2 and the driver's v0.1.0. A stub
 # `gh` answers `gh run list` from the runs the test records with `run_of`, newest last, filtered and shaped as gh does.
 
 setup() {
@@ -42,7 +43,9 @@ STUB
   git config user.name test
   mkdir -p adi/bridge adi/drivers/rfc2136
   touch adi/bridge/go.mod adi/drivers/rfc2136/go.mod
-  git add adi
+  mkdir -p docs/releases/adi/bridge docs/releases/adi/drivers/rfc2136
+  touch docs/releases/adi/bridge/v0.1.0.md docs/releases/adi/bridge/v0.1.2.md docs/releases/adi/drivers/rfc2136/v0.1.0.md
+  git add adi docs
   git commit --quiet -m base
   base=$(git rev-parse HEAD)
   git commit --quiet --allow-empty -m "main after the base"
@@ -70,7 +73,9 @@ run_of() {
   [ "$status" -eq 0 ]
   [ "$output" = "part=drivers/rfc2136
 version=0.1.0
-image=adi-driver-rfc2136" ]
+image=adi-driver-rfc2136
+title=autark8s-dns-rfc2136 v0.1.0
+notes=docs/releases/adi/drivers/rfc2136/v0.1.0.md" ]
 }
 
 @test "the bridge's tag counts a run of adi-live-bridge started by hand" {
@@ -81,7 +86,9 @@ image=adi-driver-rfc2136" ]
   [ "$status" -eq 0 ]
   [ "$output" = "part=bridge
 version=0.1.2
-image=adi-bridge" ]
+image=adi-bridge
+title=adi-bridge v0.1.2
+notes=docs/releases/adi/bridge/v0.1.2.md" ]
 }
 
 @test "the newest run on the commit decides" {
@@ -140,4 +147,37 @@ image=adi-bridge" ]
   GITHUB_SHA=$base run "$repo/scripts/adi-release-gate" adi/bridge/v0.1.0
   [ "$status" -eq 1 ]
   [[ $output == *"this run is on $base, not on adi/bridge/v0.1.0"* ]]
+}
+
+@test "a tag whose part has no notes for its version is refused" {
+  git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
+  run_of adi-live-rfc2136 main "$main_tip" push success
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md; write it with scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0"* ]]
+}
+
+@test "notes committed after the tag, not in the tag's commit, are refused" {
+  git switch --quiet main
+  git tag adi/drivers/rfc2136/v0.2.0 "$main_tip"
+  touch docs/releases/adi/drivers/rfc2136/v0.2.0.md
+  git add docs
+  git commit --quiet -m "notes after the tag"
+  run_of adi-live-rfc2136 main "$main_tip" push success
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has no docs/releases/adi/drivers/rfc2136/v0.2.0.md"* ]]
+}
+
+@test "notes that are a link, not a plain file, are refused" {
+  git switch --quiet main
+  ln -s /proc/self/environ docs/releases/adi/drivers/rfc2136/v0.2.0.md
+  git add docs
+  git commit --quiet -m "a link for notes"
+  git tag adi/drivers/rfc2136/v0.2.0
+  run_of adi-live-rfc2136 main "$(git rev-parse HEAD)" push success
+  git update-ref refs/remotes/origin/main HEAD
+  run "$repo/scripts/adi-release-gate" adi/drivers/rfc2136/v0.2.0
+  [ "$status" -eq 1 ]
+  [[ $output == *"has docs/releases/adi/drivers/rfc2136/v0.2.0.md as mode 120000, not a plain file"* ]]
 }
