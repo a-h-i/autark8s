@@ -12,7 +12,7 @@ autark8s.yaml: trust.roots ──► trust/company-root.pem
         ├── the inventory (autark8s host) ───► the trust store of every host
         ├── the topology module (OpenTofu) ──► a TrustedRootsConfig on every node
         └── autark8s cluster sync (CLI) ─────► kubernetes/<cluster>/controllers/generated/trust-roots.yaml
-                                                └► trust-manager ──► the ConfigMap autark8s-trust-roots in every namespace
+                                                └► trust-manager ──► the ConfigMap and Secret autark8s-trust-roots in every namespace
 ```
 
 - **No shared reader.** The inventory, OpenTofu and the CLI each read the files in their own language, as each already reads `autark8s.yaml`. The OpenTofu validation, the test-only render root and a bare `ansible-playbook` run go through no CLI, so a CLI that read the files once and passed the text on would leave them without the setting. Cost accepted: the rule "a path is relative to the project's root" lives in each reader.
@@ -31,23 +31,27 @@ Flux applies only what is under `kubernetes/`, so `cluster sync` writes the root
 | Where                                                   | What                                                                                                                            | Written by     |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | `kubernetes/<cluster>/controllers/generated/`           | `trust-roots.yaml`, the ConfigMap `project-roots` in `trust-manager`, and the line that lists the platform's `trust-roots` part | `cluster sync` |
-| the platform's `controllers/trust-roots/`               | trust-manager, its `Bundle` CRD, its namespace and policy, and the Bundle `trust-roots`                                         | the platform   |
+| the platform's `controllers/trust-roots/`               | trust-manager, its `Bundle` CRD, its namespace and policy, and the Bundle `autark8s-trust-roots`                                | the platform   |
 | `kubernetes/<cluster>/<layer>/kustomization.yaml`       | under `components:`, `../../autark8s/controllers/trust-roots/callers`, in the `controllers` and `apps` layers                   | `cluster sync` |
 | the platform's `controllers/trust-roots/callers/<app>/` | one caller's patch: the bundle mounted, and the app's CA setting pointed at it                                                  | the platform   |
 
 - **A cluster takes it by itself.** `cluster sync` adds all of it while the project names a root and takes it out when it names none, as it adds and removes TopoLVM by a cluster's data disks. No command adds it by name: an adopter would otherwise have to notice roots named and the part missing. The plan output names the change both ways, and `cluster sync --check`, which the `cluster-files` check runs, fails while the files and the setting disagree.
 - **The bundle holds the public roots too.** Most callers trust only the file they are given, Loki among them, so a bundle of the private roots alone would cut a caller off from every public endpoint. The Bundle's sources are trust-manager's default package and `project-roots`.
 - **It reaches every namespace.** No namespace needs a label, and a project's own apps can mount it. trust-manager writes it into a namespace made later, within seconds.
+- **It is a ConfigMap and a Secret,** both `autark8s-trust-roots`, key `bundle.pem`. An app that reads a CA file mounts either; an app or operator whose CA setting is a Secret reference, such as the Barman Cloud plugin's `endpointCA`, names the Secret. One Bundle writes both, so the platform tells every adopter the same two names.
+- **Writing the Secret is new authority for trust-manager.** On a cluster whose project names a root, its service account reads every Secret and may create a Secret of any name; it may patch and delete only `autark8s-trust-roots` (the HelmRelease's `secretTargets.authorizedSecrets`). RBAC cannot narrow the rest: trust-manager lists Secrets cluster-wide to find its targets, and `create` ignores `resourceNames`. Flux, cert-manager and CloudNativePG already read every Secret. A cluster that names no root runs no trust-manager.
+  - **Rejected:** a second Bundle that writes the Secret only into labelled namespaces, which needs the same authority and adds a label and a second Secret name an adopter must know.
 - **trust-manager, the CRD and the Bundle sit in the controllers layer.** The callers in that layer need the bundle, and the configs layer starts only once controllers is ready. The CRD is a plain manifest beside the chart, with the chart's own turned off: Flux applies a layer's CRDs before the rest of it, but a CRD a HelmRelease installs comes too late for a Bundle in the same layer.
 - **The roots ConfigMap has a fixed name and no generated hash,** because the Bundle names its source and would not follow a hash. Flux substitutes nothing in it, since a certificate file's text could hold `${`.
-- **Removing it** deletes trust-manager, its CRD and the Bundle; the Bundle owns its ConfigMaps, so they go too.
+- **Removing it** deletes trust-manager, its CRD and the Bundle; the Bundle owns its ConfigMaps and Secrets, so they go too.
 
 ### Callers in other layers
 
 A Kustomize Component patches only what the build that lists it holds, and each layer is a build of its own: the generated folder's build holds neither Loki, in the apps layer, nor Alloy, in its parent. So each layer that has a caller lists the callers' Component in the cluster's own kustomization of that layer.
 
 - **One Component for every caller,** with a subfolder per caller. Each patch names its target, so in a layer or a cluster without that caller it changes nothing. A release that adds a caller reaches every cluster that took the part, with no new line.
-- **The controllers and apps layers list it,** each while the cluster has that layer's file: the OpenBao snapshot job is the controllers layer's caller, and Loki, Mimir and Tempo are the apps layer's. A layer gains the line with its first caller.
+- **The controllers and apps layers list it,** each while the cluster has that layer's file: the OpenBao snapshot job is the controllers layer's caller, and Loki, Mimir, Tempo and the Postgres backups are the apps layer's.
+- **The Postgres backups are patched by kind:** every Barman Cloud `ObjectStore` in the layer names the Secret as its `endpointCA`, so a database added later, the platform's or the cluster's own, needs no line. It replaces an `endpointCA` the cluster set on a store, which the bundle covers when that CA is a named root. A layer gains the line with its first caller.
 - **trust-manager's webhook fails open** (`failurePolicy: Ignore`, by a post-renderer of the HelmRelease). The Bundle sits in the webhook's own layer, and the API server calls the webhook in Flux's dry run even for an unchanged Bundle, so with `Fail` a webhook it cannot reach stops the layer, the change that would fix it included. The one Bundle is the platform's, built by the checks before a release.
 - **A caller's patch is in the part, not in the subfolder of the app it changes,** unlike every other patch ([settings and configuration](settings-and-configuration.md)): it must come and go with the roots, not with the app.
 - **It adds to the app's settings, never replaces them.** The base sets an empty list where the patch adds an entry, such as Loki's `extraVolumes`, and a JSON patch appends to it, so a volume of the cluster's own stays; the chart renders an empty list as it renders none. A setting in a map, such as Loki's `http_config.ca_file`, comes by a merge patch, so the keys the cluster sets beside it stay. A bats case holds each.
@@ -57,4 +61,5 @@ A Kustomize Component patches only what the build that lists it holds, and each 
 
 - **A pod can start before its namespace has the bundle.** It waits in `ContainerCreating` until trust-manager writes it, then starts.
 - **The public roots come from trust-manager's default package,** an image its chart pins. A public CA removed upstream leaves a cluster only with a chart update.
+- **A Postgres pod takes the CA only when it is made.** The Barman Cloud plugin mounts the Secret into its sidecar when it creates an instance's pod, so a cluster that already runs needs a rolling restart of its Postgres clusters. A change to the bundle's content needs none: each backup command reads the file anew.
 - **Each caller has two shapes,** with and without the patch, and most adopters run the one without.
