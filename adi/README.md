@@ -139,7 +139,13 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 | `adi-bridge webhook --provider <p>` | external-dns's webhook provider, for one provider, on `127.0.0.1:8888`: the protocol has no login        | as a sidecar of external-dns, `kubernetes/controllers/external-dns/provider/adi` |
 | `adi-bridge rfc2136`                | RFC 2136 updates from cert-manager's own `rfc2136` solver, for every provider, on port 5353, UDP and TCP | as one Deployment, `kubernetes/controllers/adi-bridge`                           |
 
-Both answer `/healthz` on port 8080. With `--debug` they log what each driver call took.
+Both answer on port 8080. With `--debug` they log what each driver call took.
+
+- `/healthz` succeeds from the bridge's start, while it waits for its drivers too: its liveness and readiness probes.
+- `/drivers` has a line per provider: `ok`, or why its driver doesn't answer.
+- `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
+
+A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers. Readiness then no longer gates the Service: a new pod's address is published before the bridge listens, and cert-manager retries until it does.
 
 **Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
 
@@ -149,6 +155,10 @@ initContainers:
     image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.1.0
     restartPolicy: Always
     args: [serve, --socket, /run/adi/main.sock]
+    livenessProbe: # the image has no shell
+      exec:
+        command: [/usr/local/bin/autark8s-dns-azure, probe, --socket, /run/adi/main.sock]
+      timeoutSeconds: 5
     securityContext:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
@@ -160,7 +170,8 @@ initContainers:
 ```
 
 - **The bridge dials `<provider>.sock`** in `/run/adi`, or the folder `--sockets` names, an `emptyDir` the platform's manifests share between the containers. A driver in a cluster serves gRPC; exec is for the CLI.
-- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. A driver that restarts later is waited for within each call's time limit.
+- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit.
+- **`autark8s-dns-<driver> probe --socket <path>`** exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds: the sidecar's liveness probe, since a driver's image has no shell.
 - **The pod runs every container as user 65532:** a driver's socket is its user's alone.
 - **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
 

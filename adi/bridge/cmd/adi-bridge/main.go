@@ -29,7 +29,8 @@ const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [
 	"  webhook   external-dns's webhook provider, for one provider, on 127.0.0.1:8888\n" +
 	"  rfc2136   the RFC 2136 server for cert-manager's rfc2136 solver, for every provider, on port 5353, UDP and TCP\n" +
 	"\n" +
-	"Both answer /healthz on port 8080. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
+	"Both answer /healthz on port 8080, and /drivers, with a line per provider, and /drivers/<provider>, which fails\n" +
+	"while that provider's driver doesn't answer. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
 	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>. Each provider's driver serves gRPC on\n" +
 	"<provider>.sock in the sockets folder, /run/adi by default.\n"
 
@@ -87,14 +88,21 @@ func run(args []string) error {
 		}
 		configs = map[string]*bridge.ProviderConfig{*name: config}
 	}
+	// /healthz answers while the bridge waits for its drivers, so its liveness probe leaves it waiting.
+	health := http.NewServeMux()
+	health.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
+	servers := []server{httpServer(":8080", health)}
+	// Health, then webhook's server or rfc2136's two.
+	failed := make(chan error, 3)
+	go func() { failed <- servers[0].serve() }()
 	providers, err := bridge.Open(told, files, configs, *sockets)
 	if err != nil {
 		return err
 	}
+	drivers := bridge.Drivers(providers)
+	health.Handle("GET /drivers", drivers)
+	health.Handle("GET /drivers/{provider}", drivers)
 
-	health := http.NewServeMux()
-	health.HandleFunc("GET /healthz", func(http.ResponseWriter, *http.Request) {})
-	servers := []server{httpServer(":8080", health)}
 	if args[0] == "webhook" {
 		servers = append(servers, httpServer("127.0.0.1:8888", bridge.Webhook(providers[*name])))
 	} else {
@@ -107,8 +115,7 @@ func run(args []string) error {
 		}
 	}
 
-	failed := make(chan error, len(servers))
-	for _, s := range servers {
+	for _, s := range servers[1:] {
 		go func() { failed <- s.serve() }()
 	}
 	slog.Info("adi-bridge serves", "version", version, "as", args[0], "providers", len(providers))
