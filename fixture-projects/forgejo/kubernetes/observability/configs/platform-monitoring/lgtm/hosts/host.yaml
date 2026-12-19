@@ -32,6 +32,20 @@ spec:
             summary: A mirror has lost a drive; a second failure loses its data.
             description: "Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
+        - alert: DriveSaturated
+          # The average number of requests a drive has queued over 5 minutes, drives only: not arrays, volumes or partitions.
+          # Silent while any array of the host is in a check, a resync or a rebuild, which keep the drives busy on purpose.
+          expr: |
+            rate(node_disk_io_time_weighted_seconds_total{device=~"sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+"}[5m]) > 8
+            unless on (host)
+            node_md_state{state=~"check|resync|recovering"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: A host's drive has stayed saturated, so the VMs on it wait for their reads and writes.
+            description: "Drive {{ $labels.device }} on host {{ $labels.host }} has had {{ $value | humanize }} requests queued on average for 10 minutes."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-drives-slow/
         - alert: HostOutOfMemory
           expr: increase(node_vmstat_oom_kill[10m]) > 0
           labels:
