@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-19
 
 # Iteration 1: Sovereignty landing page and CLI-generated non-ADI flows
 
