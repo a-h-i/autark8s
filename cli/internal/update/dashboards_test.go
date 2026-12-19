@@ -5,7 +5,9 @@
 package update_test
 
 import (
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,20 +75,55 @@ func TestDashboardFilesAddsFullTreeToProjectWithoutDashboards(t *testing.T) {
 }
 
 func TestUnreleasedDashboardSnapshotMatchesCanonicalTree(t *testing.T) {
-	released := filepath.Join("..", "..", "..", "docs", "releases", "v0.2.0")
-	if _, err := os.Stat(released); err == nil {
-		return
-	} else if !os.IsNotExist(err) {
+	repo := filepath.Join("..", "..", "..")
+	if exec.Command("git", "-C", repo, "rev-parse", "-q", "--verify", "refs/tags/v0.2.0").Run() == nil {
+		t.Skip("v0.2.0 is tagged: its snapshot is frozen")
+	}
+	canonical := map[string]string{}
+	err := filepath.WalkDir(filepath.Join(repo, "dashboards"), func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		content, err := os.ReadFile(name)
+		rel, _ := filepath.Rel(repo, name)
+		canonical[filepath.ToSlash(rel)] = string(content)
+		return err
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	adds, _ := dashboardSteps(t)
 	for _, add := range adds {
-		canonical, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(add.Path)))
-		if err != nil {
-			t.Fatal(err)
+		content, ok := canonical[add.Path]
+		switch {
+		case !ok:
+			t.Errorf("%s is in the v0.2.0 snapshot but not in the root tree", add.Path)
+		case content != add.Content:
+			t.Errorf("%s differs between the v0.2.0 snapshot and the root tree", add.Path)
 		}
-		if string(canonical) != add.Content {
-			t.Errorf("unreleased snapshot %s differs from canonical source", add.Path)
+		delete(canonical, add.Path)
+	}
+	for path := range canonical {
+		t.Errorf("%s is in the root tree but not in the v0.2.0 snapshot", path)
+	}
+	if t.Failed() {
+		t.Log("until v0.2.0 is tagged, copy dashboards/ to cli/internal/update/snapshots/v0.2.0/dashboard-tree/")
+	}
+}
+
+func TestDashboardFilesGiveAnUneditedCapacityTheTreeBytes(t *testing.T) {
+	root := t.TempDir()
+	adds, capacity := dashboardSteps(t)
+	if err := os.MkdirAll(filepath.Join(root, "dashboards", "hosts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "dashboards/hosts/capacity.json", capacity.Bases["v0.0.1"])
+	if _, err := applyDashboards(t, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, add := range adds {
+		if add.Path == capacity.Path && read(t, root, capacity.Path) != add.Content {
+			t.Errorf("%s after the merge differs from the file a project without it gets", capacity.Path)
 		}
 	}
 }
