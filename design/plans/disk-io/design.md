@@ -33,12 +33,12 @@ host                                   observability cluster
 - **The alert** is `DriveSaturated`, severity `warning`, a rule in the hosts' rule files. It fires when a drive's queue stays long, with the host and the drive.
   - **The signal is the queue,** from `node_disk_io_time_weighted_seconds_total`, not the busy share: a busy share near 100% is normal on NVMe, and a long queue means waiting on any drive.
   - **It stays silent while the host's mirror resyncs, rebuilds or runs its scheduled check,** which the node exporter's md series show. Those load the drives for hours and are expected.
-  - **Its `runbook_url` is the host storage troubleshooting page,** which links to the dashboard, as [alerting.md](../../observability/alerting.md) and the dashboard guide say.
+  - **Its `runbook_url` is a troubleshooting page of its own,** for a host's slow or saturated drives, which links to the dashboard, as [alerting.md](../../observability/alerting.md) and the dashboard guide say.
 - **How the rule reaches a project:**
   - The rule files are a starter: `cli/internal/component/starters/lgtm-monitoring/hosts/`, copied into a cluster once, which then owns them (`cli/internal/component/component.go:36`).
   - A new project gets the rule from the starter. An existing one gets it only through a step in the unreleased snapshot of `autark8s update` ([release flow, section 6](../../../docs/contributing/release-flow.md#6-a-snapshot-for-autark8s-update)), with its frozen-content test.
   - The reference project and the fixture hold copies of the starter. No check compares them: they are kept the same by hand.
-- **The guidance** goes where an adopter already looks: the host storage and slow CI troubleshooting pages, and the topology reference where a VM's placement is chosen. It says what the platform has today: put a control plane on drives it does not share with heavy writers, and give runners tmpfs.
+- **The guidance** is a new troubleshooting page: what healthy looks like on the dashboard and on the host, the causes seen, and the ways out. The slow CI page and the host storage page point to it, and so does the topology reference where a VM's placement is chosen. It says what the platform has today: put a control plane on drives it does not share with heavy writers, and give runners tmpfs.
 - **Why the alert is on the drive, not on a VM's write time:** a saturated drive is the cause, and one alert per drive is one thing to act on. A VM's slow writes are a symptom that every VM on the drive shows at once. The clusters' `EtcdWalFsyncSlow` already catches the symptom for a control plane.
 - **Out of scope: how a project's Grafana gets the platform's dashboards.** A project has no `dashboards/` folder, and the Git Sync runbook connects Grafana to a repository. That is the same for the capacity dashboard today.
 
@@ -59,7 +59,7 @@ It proves the series, the queries, the rule and the dashboard. It does not prove
 - **Holds:**
   - the dashboard, and a link to it from the capacity dashboard;
   - the alert rule in the starter and its two copies, its threshold drawn on the dashboard, and the step in the unreleased snapshot that brings it to an existing project;
-  - the guidance in the troubleshooting pages and the topology reference, and a `runbook_url` on `EtcdWalFsyncSlow` to the same page;
+  - the new troubleshooting page, the pointers to it, and a `runbook_url` on `EtcdWalFsyncSlow` to the same page;
   - a release note that says `autark8s update` adds the rule;
   - the plan's close: the spike's facts move to `design/research/host-storage.md`, how the dashboard and the alert read the series to `design/observability/`, the ideas decided against to `design/not-doing.md`, the storage stack study is filed as a roadmap item, and this folder is removed.
 - **Done when:**

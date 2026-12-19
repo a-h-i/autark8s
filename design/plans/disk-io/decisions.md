@@ -29,6 +29,14 @@
 - **Decided (Ahmed, 2026-12-19):** the alert is named `DriveSaturated` and has the severity `warning`.
 - **Why:** the name lands in adopters' rule files, where they silence and route by it. A saturated drive slows the VMs on it and breaks nothing by itself.
 
+## The guidance
+
+### A troubleshooting page of its own
+
+- **Decided (Ahmed, 2026-12-19):** slow or saturated drives get their own troubleshooting page, and `DriveSaturated` and `EtcdWalFsyncSlow` both link to it.
+- **Why:** each troubleshooting page covers one symptom. The host storage page is about storage that is missing or refused, not about load.
+- **Rejected:** adding the guidance to the host storage page. A general page on a slow etcd: the only cause seen and understood is a slow drive.
+
 ## The live proof
 
 ### A stand-in for the observability cluster
