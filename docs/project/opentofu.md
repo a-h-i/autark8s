@@ -31,7 +31,7 @@ The first cluster's bucket becomes the project's default, `state.default.s3` in 
 
 - **Commit `state.sops.yaml`.** State and plans are encrypted before they leave your machine, and `cluster add` never replaces the file: a lost passphrase loses the state. [design/secrets.md](../../design/secrets.md) says how state is encrypted.
 - **The modules on `ghcr.io` are pinned by digest.** Given `oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@`, the command reads the digest the tag names, verifies its cosign signature from the platform's release workflow, and writes each `source` as `oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:…`. OpenTofu then fetches only what was verified, even if the tag is moved later. OpenTofu takes a `?tag=` or a `?digest=`, not both, so the `source` doesn't name the release: the project's other pins do, and `autark8s update` checks that the digest is that release's before it moves it. A mirror or a folder is written as given, and a mirror's modules are fetched by tag, unverified.
-- **`cluster add` refuses a cluster that has any part already.** After the cluster gains a host, add that host's libvirt provider to `providers.tf` and its `cluster-host` module to `main.tf`, beside the ones there.
+- **`cluster add` refuses a cluster that has any part already.** After the cluster gains a host in `topology/clusters/<cluster>.yaml`, `providers.tf` and `main.tf` pick it up automatically through `for_each`: `providers.tf` builds a `libvirt` provider for each entry in `hosts`, and `main.tf` creates a `cluster-host` module for each listed host that runs VMs.
 
 ## The credentials
 
@@ -50,7 +50,7 @@ sops edit tofu/clusters/<cluster>/backend.sops.yaml
 autark8s cluster sync <cluster>
 ```
 
-It shows what would change in the files that follow from the topology, and OpenTofu's plan. On your yes, or with `--apply`, it writes the files and applies the plan.
+It plans the files that follow from the topology, the cluster's DNS, its Kubernetes CA certificate (`talos/<cluster>/kubernetes-ca.crt`), and OpenTofu's plan for the cluster's VMs. On your yes, or with `--apply`, it applies the DNS, writes the files, and then applies the OpenTofu plan; the files stay written if the OpenTofu apply fails.
 
 - **Removing a data disk or a node from the topology deletes its volumes.** So does renaming one or moving a node to another host. A disk moved to another storage pool gets a new volume in place of the old one. Before it asks, the command lists each volume the plan deletes, and each it replaces: the data on a replaced volume doesn't move to the new one.
 - **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.

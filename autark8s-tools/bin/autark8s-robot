@@ -38,7 +38,7 @@
 #   file with what the probe owns replaced: `provider_id`, `region`,
 #   `address` and the `hardware` block. `--write` writes a
 #   new `topology/hosts/<name>.yaml`, and refuses an existing one
-#   without `--force`. It is the only command that writes host files.
+#   without `--force`. It is the only `autark8s-robot` command that writes host files.
 # - `host verify`: reads the host's hardware again and compares it with the
 #   `hardware` block in its file, memory excepted: exits 1 and shows
 #   the difference when they differ. It writes nothing.

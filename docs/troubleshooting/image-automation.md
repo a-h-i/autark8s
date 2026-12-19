@@ -20,7 +20,7 @@ flux get kustomizations
 
 None of these has been confirmed yet; move one up to "Causes seen" when it is.
 
-- **`apps` says its dependency isn't ready:** `infra-configs` is not Ready, often because the image automation in it is not. A wrong GitHub App key, a missing `flux-image-automation` Secret or a GitHub outage stops every `apps` reconcile, other manifest changes included. `flux get sources git repo-write` shows the error.
+- **`apps` says its dependency isn't ready:** `infra-configs` is not Ready, often because the image automation in it is not. A wrong GitHub App key, a missing `flux-image-automation` Secret or a GitHub outage stops every `apps` reconcile, other manifest changes included. `flux get sources git autark8s-img-update-automation` shows the error.
 - **The ImageRepository can't list tags:** a 401, 403 or 429 in `kubectl describe imagerepository -n <namespace> <name>`. A private registry needs a pull Secret named in the ImageRepository, with read access to each repository it lists. A public one may be limiting requests: lengthen the `interval`.
 - **The policy picks an old tag or none:** the tag it should pick is missing from the registry, or the policy's filter doesn't match it. `kubectl get imagepolicy -A -o wide` shows the tag it chose; compare it with the tags the registry lists.
 - **The tag is chosen but no commit appears:** the line has no marker, the marker names another policy, or the file is outside the automation's path, `kubernetes/<cluster>/apps/`. The marker reads `# {"$imagepolicy": "<namespace>:<policy>:tag"}`, with the policy's own namespace.
