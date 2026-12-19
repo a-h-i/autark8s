@@ -49,7 +49,7 @@ type Provider interface {
 	EnsureZone(ctx context.Context, zone string) (made *adiv1.Zone, created bool, err error)
 	DeleteZone(ctx context.Context, zone string) error
 
-	// Grants gives each principal holding the zone grant once, with DriverMade set if the driver made one.
+	// List each principal once if it holds a zone grant at least equal to the one WriterGrant makes, so WriterGrant would succeed without making another. Set Foreign only if the driver made none of its grants.
 	Grants(ctx context.Context, zone string) ([]*adiv1.Grant, error)
 	Grant(ctx context.Context, zone, principal string) error
 	Revoke(ctx context.Context, zone, principal string) error

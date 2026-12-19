@@ -256,7 +256,7 @@ func TestACopiedDescriptionDoesNotMakeAGrantOurs(t *testing.T) {
 	c.assignments[0].Properties.Description = to.Ptr(grantMark)
 	driver := connect(t, c)
 	listed, err := driver.WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: account(t), Zone: zone})
-	if err != nil || len(listed.GetGrants()) != 1 || listed.GetGrants()[0].GetPrincipal() != principal || listed.GetGrants()[0].GetDriverMade() {
+	if err != nil || len(listed.GetGrants()) != 1 || listed.GetGrants()[0].GetPrincipal() != principal || !listed.GetGrants()[0].GetForeign() {
 		t.Errorf("writer-grant-list: got %v, %v, want one foreign grant", listed.GetGrants(), err)
 	}
 	if _, err := driver.WriterRevoke(t.Context(), &adiv1.WriterRevokeRequest{Provider: account(t), Zone: zone, Principal: principal}); err != nil || len(c.assignments) != 1 {

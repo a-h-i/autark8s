@@ -315,10 +315,10 @@ func (p *provider) Grants(_ context.Context, zone string) (grants []*adiv1.Grant
 		z, err := p.zone(s, zone)
 		if err == nil {
 			for _, principal := range z.Grants {
-				grants = append(grants, &adiv1.Grant{Principal: principal, DriverMade: true})
+				grants = append(grants, &adiv1.Grant{Principal: principal, Foreign: false})
 			}
 			for _, principal := range z.ForeignGrants {
-				grants = append(grants, &adiv1.Grant{Principal: principal})
+				grants = append(grants, &adiv1.Grant{Principal: principal, Foreign: true})
 			}
 		}
 		return err

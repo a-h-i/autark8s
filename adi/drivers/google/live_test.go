@@ -507,7 +507,7 @@ func foreignGrant(t *testing.T, p *provider, conn grpc.ClientConnInterface, s sa
 		t.Errorf("writer-grant: %v", err)
 	}
 	listed, err := d.WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: s.admin, Zone: zone})
-	if err != nil || len(listed.GetGrants()) != 1 || listed.GetGrants()[0].GetPrincipal() != s.principal || listed.GetGrants()[0].GetDriverMade() {
+	if err != nil || len(listed.GetGrants()) != 1 || listed.GetGrants()[0].GetPrincipal() != s.principal || !listed.GetGrants()[0].GetForeign() {
 		t.Errorf("writer-grant-list: got %v, %v, want one foreign grant", listed.GetGrants(), err)
 	}
 	if _, err := d.WriterRevoke(t.Context(), &adiv1.WriterRevokeRequest{Provider: s.admin, Zone: zone, Principal: s.principal}); err != nil {

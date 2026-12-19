@@ -68,7 +68,7 @@ func (p *provider) Grants(ctx context.Context, zone string) ([]*adiv1.Grant, err
 	}
 	var grants []*adiv1.Grant
 	for _, assignment := range assignments {
-		grants = append(grants, &adiv1.Grant{Principal: value(assignment.Properties.PrincipalID), DriverMade: isOurs(value(found.ID), assignment)})
+		grants = append(grants, &adiv1.Grant{Principal: value(assignment.Properties.PrincipalID), Foreign: !isOurs(value(found.ID), assignment)})
 	}
 	return grants, nil
 }

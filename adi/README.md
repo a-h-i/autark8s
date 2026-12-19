@@ -24,7 +24,7 @@ With no argument it lists the operations. Credentials go in the request, on stdi
 1. Describe it as an `sdk.Driver`: its name, its capabilities for given settings, and `Open`, which makes an `sdk.Provider` from settings and credentials.
 2. Implement `sdk.Provider`. Embed `sdk.Unimplemented` for the capabilities it lacks.
    - `Apply` gets each change checked and in the schema's form, deletes first. Read the set that exists and let `sdk.Decide` say what to write, on the condition that the set is still as it was read.
-   - With `writer-grants`, list each principal holding the grant once. Set `driver_made` if the driver made one of its grants. Revoke only that grant. ADI 1.0 drivers list only their own grants and omit the field.
+   - List each principal once if it holds a zone grant at least equal to the one `WriterGrant` makes, so `WriterGrant` would succeed without making another. Set `foreign` only if the driver made none of that principal’s grants. Revoke only grants the driver made.
    - Return an `*sdk.Error` with the code that fits.
 3. Call `sdk.Main` from `main`.
 4. Run the conformance test on it.
@@ -126,6 +126,7 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 - **A change is done when Route 53 has accepted it.** Its name servers have it within about a minute; the driver does not wait for that.
 - **A writer is an IAM user,** and its principal the user's whole ARN. A role's is refused.
 - **A writer grant** is an inline policy on the user, `autark8s-dns-route53-<zone id>`, which lets it list and change the records of that zone. The driver revokes no other policy. Where the user has the very same policy under another name, the driver lists the user and leaves that policy alone.
+- **Listing grants** uses `iam:GetAccountAuthorizationDetails` filtered to users when allowed. If IAM denies it, the driver lists each user’s inline policies separately and reads their documents.
 - **A writer sees the names of every zone in the account:** AWS can't limit `ListHostedZonesByName`.
 - **A writer has room for 7 zones,** less what its other inline policies take: IAM allows a user 2,048 characters of them.
 - **Revoke a zone's grants before you delete the zone.** Without the zone the driver can't name its policies, and they go on taking room.

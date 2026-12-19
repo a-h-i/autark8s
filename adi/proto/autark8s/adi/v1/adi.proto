@@ -64,7 +64,7 @@ service Driver {
 
   // Capability `writer-grants`: a principal's right to write one zone's records. A driver revokes only its own grants.
 
-  // Every principal holding the zone grant WriterGrant would make, once per principal.
+  // List each principal once if it holds a zone grant at least equal to the one WriterGrant makes, so WriterGrant would succeed without making another.
   rpc WriterGrantList(WriterGrantListRequest) returns (WriterGrantListResponse);
   // Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
   // someone else. The driver never revokes that grant.
@@ -150,8 +150,8 @@ message Writer {
 message Grant {
   // The provider's identifier of who holds the right, such as an object id on Azure.
   string principal = 1;
-  // True if the driver made a grant for this principal, even if another grant also exists.
-  bool driver_made = 2;
+  // True only if the driver made none of this principal’s grants. ADI 1.0 lists only its own and omits this field.
+  bool foreign = 2;
 }
 
 message VersionRequest {}

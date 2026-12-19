@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"golang.org/x/sync/errgroup"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
@@ -97,6 +98,44 @@ func (p *provider) Grants(ctx context.Context, name string) ([]*adiv1.Grant, err
 	if err != nil {
 		return nil, err
 	}
+	var grants []*adiv1.Grant
+	pager := iam.NewGetAccountAuthorizationDetailsPaginator(p.iam, &iam.GetAccountAuthorizationDetailsInput{
+		Filter: []types.EntityType{types.EntityTypeUser},
+	})
+	for pager.HasMorePages() {
+		page, err := pager.NextPage(ctx)
+		if answered(err, "AccessDenied") {
+			return p.grantsByUser(ctx, zone)
+		}
+		if err != nil {
+			return nil, failed(err, "listing IAM users and their policies")
+		}
+		for _, user := range page.UserDetailList {
+			principal := aws.ToString(user.Arn)
+			identity, _, err := userOf(principal)
+			if err != nil {
+				return nil, err
+			}
+			wanted := policyDocument(identity.Partition, zone)
+			var grant *adiv1.Grant
+			for _, policy := range user.UserPolicyList {
+				if !sameDocument(policy.PolicyDocument, wanted) {
+					continue
+				}
+				grant = &adiv1.Grant{Principal: principal, Foreign: aws.ToString(policy.PolicyName) != policyName(zone)}
+				if !grant.Foreign {
+					break
+				}
+			}
+			if grant != nil {
+				grants = append(grants, grant)
+			}
+		}
+	}
+	return grants, nil
+}
+
+func (p *provider) grantsByUser(ctx context.Context, zone hostedZone) ([]*adiv1.Grant, error) {
 	var users []string
 	for pager := iam.NewListUsersPaginator(p.iam, &iam.ListUsersInput{MaxItems: aws.Int32(1000)}); pager.HasMorePages(); {
 		page, err := pager.NextPage(ctx)
@@ -118,7 +157,7 @@ func (p *provider) Grants(ctx context.Context, name string) ([]*adiv1.Grant, err
 			}
 			policy, err := p.matchingPolicy(readCtx, name, policyDocument(user.Partition, zone), policyName(zone))
 			if policy != "" {
-				grants[i] = &adiv1.Grant{Principal: principal, DriverMade: policy == policyName(zone)}
+				grants[i] = &adiv1.Grant{Principal: principal, Foreign: policy != policyName(zone)}
 			}
 			return err
 		})
@@ -155,7 +194,7 @@ func (p *provider) Grant(ctx context.Context, name, principal string) error {
 	return failed(err, "letting %s write %s", principal, name)
 }
 
-// matchingPolicy prefers the driver’s policy when listing and accepts the first match when granting.
+// matchingPolicy returns the preferred name if it matches, otherwise any matching inline policy name.
 func (p *provider) matchingPolicy(ctx context.Context, user, document, preferred string) (string, error) {
 	var match string
 	for pager := iam.NewListUserPoliciesPaginator(p.iam, &iam.ListUserPoliciesInput{UserName: &user}); pager.HasMorePages(); {

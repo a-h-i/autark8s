@@ -808,17 +808,17 @@ func TestOneWriterWithBothGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.zone(zone).bind(adminRole, nil, memberPrefix+principal, "user:someone@example.com")
-	check := func(ours bool) {
+	check := func(wantForeign bool) {
 		t.Helper()
 		listed, err := connect(c).WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: accountOf(t, admin), Zone: zone})
 		grants := listed.GetGrants()
-		if err != nil || len(grants) != 1 || grants[0].GetPrincipal() != principal || grants[0].GetDriverMade() != ours {
-			t.Fatalf("got %v, %v, want one grant for %s with driver_made=%t", grants, err, principal, ours)
+		if err != nil || len(grants) != 1 || grants[0].GetPrincipal() != principal || grants[0].GetForeign() != wantForeign {
+			t.Fatalf("got %v, %v, want one grant for %s with foreign=%t", grants, err, principal, wantForeign)
 		}
 	}
-	check(true)
+	check(false)
 	if err := revoke(t, c, principal); err != nil {
 		t.Fatal(err)
 	}
-	check(false)
+	check(true)
 }

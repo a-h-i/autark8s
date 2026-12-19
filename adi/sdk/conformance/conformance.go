@@ -448,8 +448,8 @@ func (s suite) granted(t *testing.T, principal string) int {
 	held := 0
 	for _, grant := range response.GetGrants() {
 		if grant.GetPrincipal() == principal {
-			if grant.GetDriverMade() != (principal == s.Principal) {
-				t.Errorf("wrong ownership for %s: driver_made=%t", principal, grant.GetDriverMade())
+			if grant.GetForeign() != (principal == s.ForeignPrincipal) {
+				t.Errorf("wrong ownership for %s: foreign=%t", principal, grant.GetForeign())
 			}
 			held++
 		}

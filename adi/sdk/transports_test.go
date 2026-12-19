@@ -248,7 +248,7 @@ func exchange(t *testing.T, stdin string, args ...string) (stdout, stderr string
 
 func TestExecOnTheWire(t *testing.T) {
 	_, state := account(t)
-	p := `"provider": {"settings": {"state": "` + state + `"}, "credentials": {"token": "` + fake.Token + `"}}`
+	p := `"provider": {"settings": {"state": "` + state + `", "declares": ["writer-grants"]}, "credentials": {"token": "` + fake.Token + `"}}`
 	for _, tc := range []struct {
 		name, operation, stdin string
 		code                   int
@@ -256,6 +256,9 @@ func TestExecOnTheWire(t *testing.T) {
 	}{
 		{"an empty stdin is an empty request", "version", "", 0,
 			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1"], "transports": ["exec", "grpc"]}`},
+		{"grant a writer", "writer-grant", `{` + p + `, "zone":"example.com", "principal":"principal-1"}`, 0, `{}`},
+		{"writer grant ownership", "writer-grant-list", `{` + p + `, "zone":"example.com"}`, 0,
+			`{"grants":[{"principal":"principal-1","foreign":false},{"principal":"principal-2","foreign":true}]}`},
 		{"a request", "records-apply", `{` + p + `, "zone": "example.com", "changes": [{"create": {"name": "a.example.com", "type": "A", "values": ["192.0.2.1"]}}]}`, 0, `{}`},
 		{"an unknown field is ignored", "records-list", `{` + p + `, "zone": "example.com", "later": 1}`, 0,
 			`{"records": [{"name": "a.example.com", "type": "A", "ttl": 300, "values": ["192.0.2.1"]}]}`},

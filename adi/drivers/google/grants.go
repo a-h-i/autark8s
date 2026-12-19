@@ -112,7 +112,7 @@ func (p *provider) Grants(ctx context.Context, name string) ([]*adiv1.Grant, err
 	}
 	var grants []*adiv1.Grant
 	for principal, ours := range writers {
-		grants = append(grants, &adiv1.Grant{Principal: principal, DriverMade: ours})
+		grants = append(grants, &adiv1.Grant{Principal: principal, Foreign: !ours})
 	}
 	return grants, nil
 }

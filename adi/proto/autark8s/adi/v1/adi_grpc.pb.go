@@ -85,7 +85,7 @@ type DriverClient interface {
 	WriterEnsure(ctx context.Context, in *WriterEnsureRequest, opts ...grpc.CallOption) (*WriterEnsureResponse, error)
 	// Deletes a writer and its credentials. Succeeds when there is none.
 	WriterDelete(ctx context.Context, in *WriterDeleteRequest, opts ...grpc.CallOption) (*WriterDeleteResponse, error)
-	// Every principal holding the zone grant WriterGrant would make, once per principal.
+	// List each principal once if it holds a zone grant at least equal to the one WriterGrant makes, so WriterGrant would succeed without making another.
 	WriterGrantList(ctx context.Context, in *WriterGrantListRequest, opts ...grpc.CallOption) (*WriterGrantListResponse, error)
 	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
 	// someone else. The driver never revokes that grant.
@@ -257,7 +257,7 @@ type DriverServer interface {
 	WriterEnsure(context.Context, *WriterEnsureRequest) (*WriterEnsureResponse, error)
 	// Deletes a writer and its credentials. Succeeds when there is none.
 	WriterDelete(context.Context, *WriterDeleteRequest) (*WriterDeleteResponse, error)
-	// Every principal holding the zone grant WriterGrant would make, once per principal.
+	// List each principal once if it holds a zone grant at least equal to the one WriterGrant makes, so WriterGrant would succeed without making another.
 	WriterGrantList(context.Context, *WriterGrantListRequest) (*WriterGrantListResponse, error)
 	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
 	// someone else. The driver never revokes that grant.
