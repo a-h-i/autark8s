@@ -33,9 +33,20 @@ without_callers() {
     "$project/kubernetes/$1/apps/kustomization.yaml"
 }
 
-# loki <yq expression>: the expression on Loki's HelmRelease in the build on stdin.
-loki() {
-  yq -N "select(.kind == \"HelmRelease\" and .metadata.name == \"loki\") | $1"
+# release <name> <yq expression>: the expression on that HelmRelease in the build on stdin.
+release() {
+  yq -N "select(.kind == \"HelmRelease\" and .metadata.name == \"$1\") | $2"
+}
+
+# loki, mimir, tempo <yq expression>: the expression on that app's HelmRelease in the build on stdin.
+loki() { release loki "$1"; }
+mimir() { release mimir "$1"; }
+tempo() { release tempo "$1"; }
+
+# patch_release <name> <json patch>: a patch of the cluster's own on the release, in the observability cluster's lgtm.
+patch_release() {
+  P=$2 N=$1 yq -i '.patches += [{"target": {"kind": "HelmRelease", "name": strenv(N)}, "patch": strenv(P)}]' \
+    "$project/kubernetes/observability/apps/lgtm/kustomization.yaml"
 }
 
 @test "every fixture cluster lists the callers in its apps layer" {
@@ -82,7 +93,7 @@ loki() {
   [ "$(loki '.spec.values.singleBinary.extraVolumeMounts | length' <<<"$built")" = 0 ]
 }
 
-@test "a cluster without Loki builds the same with the callers as without" {
+@test "a cluster without Loki, Mimir and Tempo builds the same with the callers as without" {
   with=$(build ci apps)
   without_callers ci
   [ "$with" = "$(build ci apps)" ]
@@ -102,4 +113,76 @@ loki() {
   built=$(build observability controllers)
   [ "$(yq -N 'select(.kind == "CustomResourceDefinition") | .metadata.name' <<<"$built" | grep -c '^bundles.trust.cert-manager.io$')" = 1 ]
   [ "$(yq -N 'select(.kind == "HelmRelease" and .metadata.name == "trust-manager") | .spec.values.crds.enabled' <<<"$built")" = false ]
+}
+
+@test "with the callers, Mimir's object store reads the bundle in every block, and every Mimir pod mounts it" {
+  built=$(build observability apps)
+  [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+  [ "$(mimir '.spec.values.global.extraVolumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
+}
+
+@test "with the callers, a volume, a mount and an http key the cluster gives Mimir stay" {
+  patch_release mimir '[{"op": "add", "path": "/spec/values/global/extraVolumes/-", "value": {"name": "own", "emptyDir": {}}},
+    {"op": "add", "path": "/spec/values/global/extraVolumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
+    {"op": "add", "path": "/spec/values/mimir/structuredConfig/common/storage/s3/http", "value": {"idle_conn_timeout": "5m"}}]'
+  built=$(build observability apps)
+  [ "$(mimir '.spec.values.global.extraVolumes[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.idle_conn_timeout' <<<"$built")" = 5m ]
+  [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3.http.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+}
+
+@test "with the callers, a component's own volumes in Mimir are as without them" {
+  with=$(build observability apps)
+  without_callers observability
+  without=$(build observability apps)
+  [ "$(mimir '.spec.values.alertmanager.extraVolumes' <<<"$with")" = "$(mimir '.spec.values.alertmanager.extraVolumes' <<<"$without")" ]
+  [ "$(mimir '.spec.values.alertmanager.extraVolumes | length' <<<"$with")" != 0 ]
+}
+
+@test "without the callers, Mimir has no bundle and no CA" {
+  without_callers observability
+  built=$(build observability apps)
+  [ "$(mimir '.spec.values | to_yaml | contains("trust-roots")' <<<"$built")" = false ]
+  [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3 | has("http")' <<<"$built")" = false ]
+}
+
+@test "the base gives Mimir no CA and only empty lists to add to" {
+  built=$(kustomize build "$repo/kubernetes/apps/lgtm")
+  [ "$(mimir '.spec.values.mimir.structuredConfig.common.storage.s3 | has("http")' <<<"$built")" = false ]
+  [ "$(mimir '.spec.values.global.extraVolumes | length' <<<"$built")" = 0 ]
+  [ "$(mimir '.spec.values.global.extraVolumeMounts | length' <<<"$built")" = 0 ]
+}
+
+@test "with the callers, Tempo mounts the bundle and its object store reads it" {
+  built=$(build observability apps)
+  [ "$(tempo '.spec.values.tempo.storage.trace.s3.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+  [ "$(tempo '.spec.values.extraVolumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(tempo '.spec.values.tempo.extraVolumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
+}
+
+@test "with the callers, a volume, a mount and an s3 key the cluster gives Tempo stay" {
+  patch_release tempo '[{"op": "add", "path": "/spec/values/extraVolumes/-", "value": {"name": "own", "emptyDir": {}}},
+    {"op": "add", "path": "/spec/values/tempo/extraVolumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
+    {"op": "add", "path": "/spec/values/tempo/storage/trace/s3/insecure", "value": true}]'
+  built=$(build observability apps)
+  [ "$(tempo '.spec.values.extraVolumes[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(tempo '.spec.values.tempo.extraVolumeMounts[].name' <<<"$built")" = $'own\ntrust-roots' ]
+  [ "$(tempo '.spec.values.tempo.storage.trace.s3.insecure' <<<"$built")" = true ]
+  [ "$(tempo '.spec.values.tempo.storage.trace.s3.tls_ca_path' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+}
+
+@test "without the callers, Tempo has no bundle and no CA" {
+  without_callers observability
+  built=$(build observability apps)
+  [ "$(tempo '.spec.values | to_yaml | contains("trust-roots")' <<<"$built")" = false ]
+  [ "$(tempo '.spec.values.tempo.storage.trace.s3 | has("tls_ca_path")' <<<"$built")" = false ]
+}
+
+@test "the base gives Tempo no CA and only empty lists to add to" {
+  built=$(kustomize build "$repo/kubernetes/apps/lgtm")
+  [ "$(tempo '.spec.values.tempo.storage.trace.s3 | has("tls_ca_path")' <<<"$built")" = false ]
+  [ "$(tempo '.spec.values.extraVolumes | length' <<<"$built")" = 0 ]
+  [ "$(tempo '.spec.values.tempo.extraVolumeMounts | length' <<<"$built")" = 0 ]
 }

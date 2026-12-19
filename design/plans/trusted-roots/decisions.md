@@ -100,3 +100,11 @@ Source: Ahmed, 2026-12-18, on round 2 of the review of #731.
 - Decision: the Bundle, and so the ConfigMap it writes into every namespace, is named `autark8s-trust-roots`; its key stays `bundle.pem`.
 - Why: trust-manager takes over an unlabelled ConfigMap of the target's name that a namespace already holds, and when the root goes the garbage collector deletes it with the adopter's keys; a name that is plainly the platform's keeps that from happening by accident. The other names stay: the Bundle is a trust-manager object only the platform makes, and `project-roots` lives in the platform's own `trust-manager` namespace.
 - Rejected: `trust-roots`, a generic name an adopter's app or another chart could already use.
+
+## Iteration 3b is cut by mechanism (2026-12-18)
+
+Source: Ahmed ("Split it, perhaps even further if it will improve code and review quality").
+
+- Decision: 3b brings Mimir and Tempo; 3c brings the Postgres backups and the OpenBao snapshot job.
+- Why: Mimir and Tempo copy Loki's patch. The other two differ: a Secret, a CA through the environment, and the first caller in the controllers layer.
+- Rejected: all four in one pull request.
