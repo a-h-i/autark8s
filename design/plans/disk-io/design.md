@@ -74,7 +74,7 @@ It proves the series, the queries, the rule and the dashboard. It does not prove
   - Whether the node exporter in the hosts' Alloy reports a resync and a check as md states is not verified. If it does not, the builder comes back before choosing another way.
   - The dashboard guide's rules: the question and occasion in the description, a description per panel, the answer first. The busy share's panel says how to read it on NVMe.
   - `design/not-doing.md` gets four lines: weights, caps, scratch disks and libvirt's disk options in general, each with what would reopen it.
-  - The existing host rules link to github.com, and `alerting.md` asks for autark8s.org. Use the form the `alert-rules` check accepts, and don't change the others here.
+  - The new alert's `runbook_url` is `https://autark8s.org/docs/latest/<route>/`, as `alerting.md` asks. The four existing host rules link to github.com, and nothing pins either form to a release in a starter: that is [#772](https://github.com/a-h-i/autark8s/issues/772), and they are not changed here.
 
 ## Calls made without the user
 
