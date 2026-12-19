@@ -750,3 +750,25 @@ func TestARefusedLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestOneWriterWithBothGrants(t *testing.T) {
+	c := newCloud(zone)
+	c.addUser(principal)
+	if err := grant(t, c, zone, principal); err != nil {
+		t.Fatal(err)
+	}
+	c.users[principal]["by-hand"] = policyDocument("aws", hostedZone{id: c.zone(zone).id})
+	check := func(ours bool) {
+		t.Helper()
+		listed, err := connect(c).WriterGrantList(t.Context(), &adiv1.WriterGrantListRequest{Provider: account(), Zone: zone})
+		grants := listed.GetGrants()
+		if err != nil || len(grants) != 1 || grants[0].GetPrincipal() != principal || grants[0].GetDriverMade() != ours {
+			t.Fatalf("got %v, %v, want one grant for %s with driver_made=%t", grants, err, principal, ours)
+		}
+	}
+	check(true)
+	if err := revoke(t, c, principal); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

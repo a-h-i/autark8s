@@ -1,0 +1,6 @@
+component: Changed
+body: |-
+  When the writer already has a DNS Zone Contributor assignment on the zone, `cluster sync` leaves the grant out of the plan. The driver still revokes only its own grants.
+custom:
+  Title: |-
+    The driver lists writer grants made outside the driver.

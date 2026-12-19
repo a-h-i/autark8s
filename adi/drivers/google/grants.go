@@ -13,6 +13,7 @@ import (
 
 	"google.golang.org/api/dns/v1"
 
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
@@ -85,7 +86,7 @@ func (p *provider) resource(zone *dns.ManagedZone) string {
 	return "projects/" + p.ProjectID + "/managedZones/" + zone.Name
 }
 
-func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
+func (p *provider) Grants(ctx context.Context, name string) ([]*adiv1.Grant, error) {
 	zone, err := p.findZone(ctx, name)
 	if err != nil {
 		return nil, err
@@ -94,17 +95,26 @@ func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	admins := writerBindings[0].in(policy)
-	if admins == nil {
-		return nil, nil
-	}
-	var principals []string
-	for _, member := range admins.Members {
-		if principal, live := strings.CutPrefix(member, memberPrefix); live && holdsAll(policy, member) {
-			principals = append(principals, principal)
+	writers := make(map[string]bool)
+	for _, binding := range policy.Bindings {
+		if binding.Role != adminRole || binding.Condition != nil && !writerBindings[0].is(binding) {
+			continue
+		}
+		for _, member := range binding.Members {
+			principal, live := strings.CutPrefix(member, memberPrefix)
+			if !live {
+				continue
+			}
+			if ours := holdsAll(policy, member); ours || binding.Condition == nil {
+				writers[principal] = ours
+			}
 		}
 	}
-	return principals, nil
+	var grants []*adiv1.Grant
+	for principal, ours := range writers {
+		grants = append(grants, &adiv1.Grant{Principal: principal, DriverMade: ours})
+	}
+	return grants, nil
 }
 
 func holdsAll(policy *dns.GoogleIamV1Policy, member string) bool {

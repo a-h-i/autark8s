@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,12 +18,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"golang.org/x/sync/errgroup"
 
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
 // A grant is an inline policy on an IAM user, one for each zone.
 
-// policyName is the name of the driver's policy for a zone. The driver reads, writes and deletes no other name.
+// policyName is the name of the driver's policy for a zone. The driver writes and deletes no other name.
 func policyName(zone hostedZone) string { return "autark8s-dns-route53-" + zone.id }
 
 type statement struct {
@@ -90,7 +92,7 @@ func (p *provider) document(ctx context.Context, user, name string) (*string, er
 	return found.PolicyDocument, nil
 }
 
-func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
+func (p *provider) Grants(ctx context.Context, name string) ([]*adiv1.Grant, error) {
 	zone, err := p.find(ctx, name)
 	if err != nil {
 		return nil, err
@@ -105,26 +107,26 @@ func (p *provider) Grants(ctx context.Context, name string) ([]string, error) {
 			users = append(users, aws.ToString(user.Arn))
 		}
 	}
-	granted := make([]bool, len(users))
+	grants := make([]*adiv1.Grant, len(users))
 	reads, readCtx := errgroup.WithContext(ctx)
 	reads.SetLimit(10)
-	for i, user := range users {
+	for i, principal := range users {
 		reads.Go(func() error {
-			held, err := p.document(readCtx, path.Base(user), policyName(zone))
-			granted[i] = held != nil
+			user, name, err := userOf(principal)
+			if err != nil {
+				return err
+			}
+			policy, err := p.matchingPolicy(readCtx, name, policyDocument(user.Partition, zone), policyName(zone))
+			if policy != "" {
+				grants[i] = &adiv1.Grant{Principal: principal, DriverMade: policy == policyName(zone)}
+			}
 			return err
 		})
 	}
 	if err := reads.Wait(); err != nil {
 		return nil, err
 	}
-	var principals []string
-	for i, user := range users {
-		if granted[i] {
-			principals = append(principals, user)
-		}
-	}
-	return principals, nil
+	return slices.DeleteFunc(grants, func(g *adiv1.Grant) bool { return g == nil }), nil
 }
 
 func (p *provider) Grant(ctx context.Context, name, principal string) error {
@@ -143,7 +145,7 @@ func (p *provider) Grant(ctx context.Context, name, principal string) error {
 		return sdk.Errorf(sdk.InvalidArgument, "the account has no IAM user %s", principal)
 	}
 	wanted := policyDocument(user.Partition, zone)
-	if held, err := p.hasDocument(ctx, userName, wanted); held || err != nil {
+	if held, err := p.matchingPolicy(ctx, userName, wanted, ""); held != "" || err != nil {
 		return err
 	}
 	_, err = p.iam.PutUserPolicy(ctx, &iam.PutUserPolicyInput{UserName: &userName, PolicyName: aws.String(policyName(zone)), PolicyDocument: &wanted})
@@ -153,24 +155,28 @@ func (p *provider) Grant(ctx context.Context, name, principal string) error {
 	return failed(err, "letting %s write %s", principal, name)
 }
 
-// hasDocument says whether one of a user's inline policies, whoever made it, is this document.
-func (p *provider) hasDocument(ctx context.Context, user, document string) (bool, error) {
+// matchingPolicy prefers the driver’s policy when listing and accepts the first match when granting.
+func (p *provider) matchingPolicy(ctx context.Context, user, document, preferred string) (string, error) {
+	var match string
 	for pager := iam.NewListUserPoliciesPaginator(p.iam, &iam.ListUserPoliciesInput{UserName: &user}); pager.HasMorePages(); {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return false, failed(err, "listing the policies of the IAM user %s", user)
+			return "", failed(err, "listing the policies of the IAM user %s", user)
 		}
 		for _, name := range page.PolicyNames {
 			held, err := p.document(ctx, user, name)
 			if err != nil {
-				return false, err
+				return "", err
 			}
 			if sameDocument(held, document) {
-				return true, nil
+				if preferred == "" || name == preferred {
+					return name, nil
+				}
+				match = name
 			}
 		}
 	}
-	return false, nil
+	return match, nil
 }
 
 func (p *provider) Revoke(ctx context.Context, name, principal string) error {

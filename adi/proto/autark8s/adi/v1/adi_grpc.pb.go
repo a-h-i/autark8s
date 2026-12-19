@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.0.
+// ADI, the Autark8s DNS Interface, protocol version 1.1.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -85,10 +85,10 @@ type DriverClient interface {
 	WriterEnsure(ctx context.Context, in *WriterEnsureRequest, opts ...grpc.CallOption) (*WriterEnsureResponse, error)
 	// Deletes a writer and its credentials. Succeeds when there is none.
 	WriterDelete(ctx context.Context, in *WriterDeleteRequest, opts ...grpc.CallOption) (*WriterDeleteResponse, error)
-	// The grants the driver made on a zone.
+	// Every principal holding the zone grant WriterGrant would make, once per principal.
 	WriterGrantList(ctx context.Context, in *WriterGrantListRequest, opts ...grpc.CallOption) (*WriterGrantListResponse, error)
 	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
-	// someone else; that one is not in the driver's list, and the driver never revokes it.
+	// someone else. The driver never revokes that grant.
 	WriterGrant(ctx context.Context, in *WriterGrantRequest, opts ...grpc.CallOption) (*WriterGrantResponse, error)
 	// Takes back a grant the driver made. Succeeds when there is none.
 	WriterRevoke(ctx context.Context, in *WriterRevokeRequest, opts ...grpc.CallOption) (*WriterRevokeResponse, error)
@@ -257,10 +257,10 @@ type DriverServer interface {
 	WriterEnsure(context.Context, *WriterEnsureRequest) (*WriterEnsureResponse, error)
 	// Deletes a writer and its credentials. Succeeds when there is none.
 	WriterDelete(context.Context, *WriterDeleteRequest) (*WriterDeleteResponse, error)
-	// The grants the driver made on a zone.
+	// Every principal holding the zone grant WriterGrant would make, once per principal.
 	WriterGrantList(context.Context, *WriterGrantListRequest) (*WriterGrantListResponse, error)
 	// Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
-	// someone else; that one is not in the driver's list, and the driver never revokes it.
+	// someone else. The driver never revokes that grant.
 	WriterGrant(context.Context, *WriterGrantRequest) (*WriterGrantResponse, error)
 	// Takes back a grant the driver made. Succeeds when there is none.
 	WriterRevoke(context.Context, *WriterRevokeRequest) (*WriterRevokeResponse, error)

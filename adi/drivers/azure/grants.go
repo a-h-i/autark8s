@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2"
 	"github.com/google/uuid"
 
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
 )
 
@@ -56,7 +57,7 @@ func (p *provider) assignments(ctx context.Context, zone, zoneID string) ([]*arm
 	return found, nil
 }
 
-func (p *provider) Grants(ctx context.Context, zone string) ([]string, error) {
+func (p *provider) Grants(ctx context.Context, zone string) ([]*adiv1.Grant, error) {
 	found, err := p.getZone(ctx, zone)
 	if err != nil {
 		return nil, err
@@ -65,13 +66,11 @@ func (p *provider) Grants(ctx context.Context, zone string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var principals []string
+	var grants []*adiv1.Grant
 	for _, assignment := range assignments {
-		if isOurs(value(found.ID), assignment) {
-			principals = append(principals, value(assignment.Properties.PrincipalID))
-		}
+		grants = append(grants, &adiv1.Grant{Principal: value(assignment.Properties.PrincipalID), DriverMade: isOurs(value(found.ID), assignment)})
 	}
-	return principals, nil
+	return grants, nil
 }
 
 func (p *provider) Grant(ctx context.Context, zone, principal string) error {

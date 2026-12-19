@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.0.
+// ADI, the Autark8s DNS Interface, protocol version 1.1.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -62,13 +62,12 @@ service Driver {
   // Deletes a writer and its credentials. Succeeds when there is none.
   rpc WriterDelete(WriterDeleteRequest) returns (WriterDeleteResponse);
 
-  // Capability `writer-grants`: a principal's right to write one zone's records. A driver lists and revokes only the
-  // grants it made itself.
+  // Capability `writer-grants`: a principal's right to write one zone's records. A driver revokes only its own grants.
 
-  // The grants the driver made on a zone.
+  // Every principal holding the zone grant WriterGrant would make, once per principal.
   rpc WriterGrantList(WriterGrantListRequest) returns (WriterGrantListResponse);
   // Lets a principal write a zone. Succeeds and makes none when the principal holds the same grant on the zone from
-  // someone else; that one is not in the driver's list, and the driver never revokes it.
+  // someone else. The driver never revokes that grant.
   rpc WriterGrant(WriterGrantRequest) returns (WriterGrantResponse);
   // Takes back a grant the driver made. Succeeds when there is none.
   rpc WriterRevoke(WriterRevokeRequest) returns (WriterRevokeResponse);
@@ -151,6 +150,8 @@ message Writer {
 message Grant {
   // The provider's identifier of who holds the right, such as an object id on Azure.
   string principal = 1;
+  // True if the driver made a grant for this principal, even if another grant also exists.
+  bool driver_made = 2;
 }
 
 message VersionRequest {}

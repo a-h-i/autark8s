@@ -255,7 +255,7 @@ func TestExecOnTheWire(t *testing.T) {
 		want                   string
 	}{
 		{"an empty stdin is an empty request", "version", "", 0,
-			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0"], "transports": ["exec", "grpc"]}`},
+			`{"driver": "fake", "driverVersion": "1.2.3", "protocols": ["1.0", "1.1"], "transports": ["exec", "grpc"]}`},
 		{"a request", "records-apply", `{` + p + `, "zone": "example.com", "changes": [{"create": {"name": "a.example.com", "type": "A", "values": ["192.0.2.1"]}}]}`, 0, `{}`},
 		{"an unknown field is ignored", "records-list", `{` + p + `, "zone": "example.com", "later": 1}`, 0,
 			`{"records": [{"name": "a.example.com", "type": "A", "ttl": 300, "values": ["192.0.2.1"]}]}`},

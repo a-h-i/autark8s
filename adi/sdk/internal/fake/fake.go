@@ -199,12 +199,10 @@ func (p *provider) DeleteZone(_ context.Context, name string) error {
 	})
 }
 
-func (p *provider) Grants(_ context.Context, name string) (principals []string, err error) {
+func (p *provider) Grants(_ context.Context, name string) (principals []*adiv1.Grant, err error) {
 	err = p.zone(name, func(zone *Zone) error {
 		for _, grant := range zone.Grants {
-			if !grant.Foreign {
-				principals = append(principals, grant.Principal)
-			}
+			principals = append(principals, &adiv1.Grant{Principal: grant.Principal, DriverMade: !grant.Foreign})
 		}
 		return nil
 	})

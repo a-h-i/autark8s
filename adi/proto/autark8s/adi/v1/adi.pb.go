@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// ADI, the Autark8s DNS Interface, protocol version 1.0.
+// ADI, the Autark8s DNS Interface, protocol version 1.1.
 //
 // A driver is an executable named autark8s-dns-<driver>. Every driver speaks the exec transport, which the CLI uses. A
 // driver that runs in a cluster also speaks gRPC, as a sidecar of the ADI bridge:
@@ -464,7 +464,9 @@ func (x *Writer) GetPrincipal() string {
 type Grant struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The provider's identifier of who holds the right, such as an object id on Azure.
-	Principal     string `protobuf:"bytes,1,opt,name=principal,proto3" json:"principal,omitempty"`
+	Principal string `protobuf:"bytes,1,opt,name=principal,proto3" json:"principal,omitempty"`
+	// True if the driver made a grant for this principal, even if another grant also exists.
+	DriverMade    bool `protobuf:"varint,2,opt,name=driver_made,json=driverMade,proto3" json:"driver_made,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -504,6 +506,13 @@ func (x *Grant) GetPrincipal() string {
 		return x.Principal
 	}
 	return ""
+}
+
+func (x *Grant) GetDriverMade() bool {
+	if x != nil {
+		return x.DriverMade
+	}
+	return false
 }
 
 type VersionRequest struct {
@@ -1850,9 +1859,11 @@ const file_autark8s_adi_v1_adi_proto_rawDesc = "" +
 	"\fname_servers\x18\x02 \x03(\tR\vnameServers\":\n" +
 	"\x06Writer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
-	"\tprincipal\x18\x02 \x01(\tR\tprincipal\"%\n" +
+	"\tprincipal\x18\x02 \x01(\tR\tprincipal\"F\n" +
 	"\x05Grant\x12\x1c\n" +
-	"\tprincipal\x18\x01 \x01(\tR\tprincipal\"\x10\n" +
+	"\tprincipal\x18\x01 \x01(\tR\tprincipal\x12\x1f\n" +
+	"\vdriver_made\x18\x02 \x01(\bR\n" +
+	"driverMade\"\x10\n" +
 	"\x0eVersionRequest\"\x8e\x01\n" +
 	"\x0fVersionResponse\x12\x16\n" +
 	"\x06driver\x18\x01 \x01(\tR\x06driver\x12%\n" +
