@@ -387,6 +387,18 @@ run "dns_cluster_primary_only" {
   expect_failures = [output.cluster]
 }
 
+run "dns_cluster_old_keys" {
+  command = plan
+
+  variables {
+    topology_dir = "tests/fixtures/dns_old_keys"
+    project_file = "tests/fixtures/projects/absent.yaml"
+    cluster      = "t"
+  }
+
+  expect_failures = [output.cluster]
+}
+
 run "dns_project_file_primary_only" {
   command = plan
 

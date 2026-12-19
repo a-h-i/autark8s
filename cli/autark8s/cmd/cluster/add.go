@@ -44,12 +44,12 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"It makes the cluster's age key and Flux deploy key into `talos/<name>/bootstrap.sops.yaml`, sets `clusters.<name>.age_key` in `autark8s.yaml` and rewrites `.sops.yaml`, so the cluster can decrypt its own secrets under `kubernetes/<name>/`.\n\n" +
 			"Every secret is made in memory and encrypted to the admins; none is printed. A cluster that has any part already is refused, and a run that fails leaves nothing behind.\n\n" +
 			"The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.\n\n" +
-			"The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`, and with `--dns` the DNS provider's in `dns.sops.yaml`. The command prints how to fill them in.\n\n" +
-			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. " +
-			"With `--dns` the root's `dns.tf` creates the cluster's records at that provider; without it the root only outputs them.\n\n" +
+			"The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.\n\n" +
+			"Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.\n\n" +
+			"The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.\n\n" +
 			"In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.",
 		Example: "  autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com\n" +
-			"  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ \\\n" +
+			"  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \\\n" +
 			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -123,10 +123,6 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 	f.StringVar(&s3.Endpoint, "state-s3-endpoint", "", "the https URL of the bucket's S3 endpoint")
 	f.StringVar(&s3.Region, "state-s3-region", "", "the bucket's region")
 	f.StringVar(&c.Tofu.Modules, "modules", defaultModules, "where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io")
-	f.StringVar(&c.Tofu.DNS, "dns", "", "the DNS provider that holds the cluster's records: "+strings.Join(project.DNSProviders, " or ")+"; without it the root only outputs the records")
-	f.StringVar(&c.Tofu.DNSZoneID, "dns-zone-id", "", "with --dns route53: the hosted zone's ID, written as the default of dns_zone_id")
-	f.StringVar(&c.Tofu.DNSZone, "dns-zone", "", "with --dns azure-dns: the zone's name, written as the default of dns_zone_name")
-	f.StringVar(&c.Tofu.DNSResourceGroup, "dns-resource-group", "", "with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group")
 	f.StringVar(&c.Kubernetes.Artifact, "artifact", "", "the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io")
 	f.StringVar(&c.Kubernetes.Tag, "tag", "", "the platform release's tag; by default this CLI's")
 	f.StringVar(&c.Kubernetes.Digest, "digest", "", "the platform release's digest (sha256:...), to pin it")

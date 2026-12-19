@@ -233,9 +233,6 @@ func clusterSecrets(ctx context.Context, env tool.Env, c NewCluster) (madeSecret
 		{filepath.Join(tofu, "state.sops.yaml"), mapping("passphrase", passphrase)},
 	}
 	skeletons := []clusterSecret{{filepath.Join(tofu, "backend.sops.yaml"), skeleton(backendCredentials["s3"])}}
-	if c.Tofu.DNS != "" {
-		skeletons = append(skeletons, clusterSecret{filepath.Join(tofu, "dns.sops.yaml"), skeleton(dnsCredentials[c.Tofu.DNS])})
-	}
 	made := madeSecrets{recipient: recipient, deployKey: deployKeyPub}
 	for _, s := range append(all, skeletons...) {
 		plain, ok := s.plain.([]byte)

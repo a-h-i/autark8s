@@ -21,7 +21,7 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   # The pre-push hook exports this to scope its formatters; a test sets it itself.
   unset AUTARK8S_FORMAT_TASKS
-  PATH=$repo/autark8s-tools/bin:$PATH
+  PATH=$BATS_FILE_TMPDIR/bin:$repo/autark8s-tools/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
   platform=$BATS_FILE_TMPDIR/platform
   export AUTARK8S_PLATFORM=$platform
@@ -34,6 +34,8 @@ setup_file() {
   DIAGRAMS_GOCACHE=$(go env GOCACHE)
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
   cp -R "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
+  # The fixture's DNS provider's driver, which cluster-files asks through `cluster sync --check`.
+  go build -C "$repo/adi/drivers/route53" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 }
 
 # own_platform: give the test its own copy of the platform's files, to edit.
@@ -500,7 +502,7 @@ topology_reset() {
   topology
   cp "$repo/fixture-projects/forgejo/autark8s.yaml" "$fx/autark8s.yaml"
   yq -i '.dns = {"primary": "1.1.1.1", "secondary": "2606:4700:4700::1111"}' "$fx/topology/hosts/xeon-w2145.yaml"
-  yq -i '.dns = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1", "secondary": "1.0.0.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 0 ]
 }
@@ -592,7 +594,7 @@ topology_reset() {
   [[ "$output" == *"topology/hosts/xeon-w2145.yaml"* ]]
   [[ "$output" == *"missing property 'secondary'"* ]]
   topology_reset
-  yq -i '.dns = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
+  yq -i '.dns.resolvers = {"primary": "1.1.1.1"}' "$fx/topology/clusters/ci.yaml"
   run autark8s_check --root "$fx" --only topology-schema
   [ "$status" -eq 1 ]
   [[ "$output" == *"topology/clusters/ci.yaml"* ]]
@@ -2248,6 +2250,7 @@ web_docs_alert() {
 cli_docs_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
   cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
   mkdir -p "$fx/docs/cli"
   (cd "$fx/cli" && go run ./gendocs >"$fx/docs/cli/autark8s.md")
 }

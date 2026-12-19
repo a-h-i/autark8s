@@ -43,18 +43,16 @@ fill() {
 
 @test "a cluster written with flags only passes the checks once its credentials are filled in" {
   run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.example.com \
-    --dns route53 --dns-zone-id Z0EXAMPLE \
     --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 \
     --modules "$repo/tofu/modules"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  [[ "$output" == *"    sops edit tofu/clusters/web/dns.sops.yaml"* ]]
+  [[ "$output" == *"    sops edit tofu/clusters/web/backend.sops.yaml"* ]]
   run autark8s check --only sops-encrypted
   [ "$status" -eq 1 ]
   [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]
   fill tofu/clusters/web/backend.sops.yaml "" access_key_id secret_access_key
-  fill tofu/clusters/web/dns.sops.yaml "" access_key_id secret_access_key
   autark8s cluster component add web infra:alloy:write-remote >/dev/null
   autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml username password >/dev/null
   fill kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml '["stringData"]' username password

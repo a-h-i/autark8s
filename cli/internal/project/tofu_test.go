@@ -79,18 +79,11 @@ func TestAModuleInAFolderIsAPathAndInAPackageASubfolder(t *testing.T) {
 
 func TestAClustersTofuRootRefusesWhatWouldNotWork(t *testing.T) {
 	for name, change := range map[string]func(*TofuRoot){
-		"no modules":                           func(r *TofuRoot) { r.Modules = "" },
-		"modules that break the string":        func(r *TofuRoot) { r.Modules = `x"y` },
-		"a bucket with a capital":              func(r *TofuRoot) { r.State.S3.Bucket = "Bucket" },
-		"a DNS provider it has no file for":    func(r *TofuRoot) { r.DNS = "cloudflare" },
-		"a zone ID without a DNS provider":     func(r *TofuRoot) { r.DNSZoneID = "Z0123456789EXAMPLE" },
-		"a zone ID for Azure DNS":              func(r *TofuRoot) { r.DNS, r.DNSZoneID = "azure-dns", "Z0123456789EXAMPLE" },
-		"a zone's name as a zone ID":           func(r *TofuRoot) { r.DNS, r.DNSZoneID = "route53", "infra.example.com" },
-		"a zone name for Route 53":             func(r *TofuRoot) { r.DNS, r.DNSZone, r.DNSResourceGroup = "route53", "infra.example.com", "g" },
-		"an Azure zone with no resource group": func(r *TofuRoot) { r.DNS, r.DNSZone = "azure-dns", "infra.example.com" },
-		"a zone that is no DNS name":           func(r *TofuRoot) { r.DNS, r.DNSZone, r.DNSResourceGroup = "azure-dns", "infra", "g" },
-		"an endpoint without https":            func(r *TofuRoot) { r.State.S3.Endpoint = "http://s3.example.com" },
-		"an endpoint that is no URL":           func(r *TofuRoot) { r.State.S3.Endpoint = "s3.example.com" },
+		"no modules":                    func(r *TofuRoot) { r.Modules = "" },
+		"modules that break the string": func(r *TofuRoot) { r.Modules = `x"y` },
+		"a bucket with a capital":       func(r *TofuRoot) { r.State.S3.Bucket = "Bucket" },
+		"an endpoint without https":     func(r *TofuRoot) { r.State.S3.Endpoint = "http://s3.example.com" },
+		"an endpoint that is no URL":    func(r *TofuRoot) { r.State.S3.Endpoint = "s3.example.com" },
 	} {
 		root := tofuProject(t)
 		r := goodTofuRoot()
@@ -113,57 +106,7 @@ func TestAClustersTofuRootNamesTheStateInAnErrorAboutItsLocation(t *testing.T) {
 	}
 }
 
-func TestAClustersTofuRootWritesTheDNSFileOfTheProviderNamed(t *testing.T) {
-	for dns, want := range map[string][2]string{
-		"route53":   {`resource "aws_route53_record" "cluster"`, `source  = "hashicorp/aws"`},
-		"azure-dns": {`resource "azurerm_dns_a_record" "cluster"`, `source  = "hashicorp/azurerm"`},
-	} {
-		root := tofuProject(t)
-		r := goodTofuRoot()
-		r.DNS = dns
-		paths, err := addTofu(root, r)
-		if err != nil || len(paths) != 5 {
-			t.Fatalf("%s: %v, %d files", dns, err, len(paths))
-		}
-		for file, line := range map[string]string{"dns.tf": want[0], "versions.tf": want[1]} {
-			raw, _ := os.ReadFile(filepath.Join(root, "tofu", "clusters", "a", file))
-			if !strings.Contains(string(raw), line) {
-				t.Errorf("%s: %s has no %s", dns, file, line)
-			}
-		}
-	}
-}
-
-func TestAClustersTofuRootWritesAZoneAsItsVariablesDefaultOnlyWhenGiven(t *testing.T) {
-	for name, c := range map[string]struct {
-		root  func(*TofuRoot)
-		lines []string
-	}{
-		"route53": {func(r *TofuRoot) { r.DNS, r.DNSZoneID = "route53", "Z0123456789EXAMPLE" }, []string{`  default     = "Z0123456789EXAMPLE"`}},
-		"azure-dns": {func(r *TofuRoot) {
-			r.DNS, r.DNSZone, r.DNSResourceGroup = "azure-dns", "infra.example.com", "example-dns"
-		}, []string{`  default     = "infra.example.com"`, `  default     = "example-dns"`}},
-		"no zone": {func(r *TofuRoot) { r.DNS = "route53" }, nil},
-	} {
-		root := tofuProject(t)
-		r := goodTofuRoot()
-		c.root(&r)
-		if _, err := addTofu(root, r); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		raw, _ := os.ReadFile(filepath.Join(root, "tofu", "clusters", "a", "dns.tf"))
-		if got := strings.Count(string(raw), "  default "); got != len(c.lines) {
-			t.Errorf("%s: %d defaults, want %d", name, got, len(c.lines))
-		}
-		for _, line := range c.lines {
-			if !strings.Contains(string(raw), line+"\n") {
-				t.Errorf("%s: dns.tf has no line %q", name, line)
-			}
-		}
-	}
-}
-
-func TestAClustersTofuRootWithoutDNSWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
+func TestAClustersTofuRootWritesNoDNSFileAndNoDNSProvider(t *testing.T) {
 	root := tofuProject(t)
 	if _, err := addTofu(root, goodTofuRoot()); err != nil {
 		t.Fatal(err)

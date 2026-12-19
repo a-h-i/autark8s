@@ -66,6 +66,20 @@ func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte
 	return out, nil
 }
 
+// Values decrypts the encrypted file at rel in the project, a mapping of strings, into memory.
+func Values(ctx context.Context, env tool.Env, rel string) (map[string]string, error) {
+	out, err := env.Output(ctx, nil, "sops", "decrypt", "--output-type", "json", filepath.ToSlash(rel))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt %s: %w", rel, err)
+	}
+	var values map[string]string
+	if err := json.Unmarshal(out, &values); err != nil {
+		// The parser's error quotes its input, which is the secret.
+		return nil, fmt.Errorf("decrypt %s: it is not a mapping of strings", rel)
+	}
+	return values, nil
+}
+
 // secretFiles lists the *.sops.yaml files git knows in the project, tracked or untracked but not ignored,
 // relative to its root and sorted.
 func secretFiles(ctx context.Context, env tool.Env) ([]string, error) {

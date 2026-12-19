@@ -1,0 +1,132 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package project
+
+import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// DNS is the project's DNS: its providers, its infra domain and its app zones.
+type DNS struct {
+	// Infra is the domain every cluster's infra zone is under, and the provider that serves it.
+	Infra struct {
+		Zone     string `yaml:"zone"`
+		Provider string `yaml:"provider"`
+	} `yaml:"infra"`
+	Providers map[string]DNSProvider `yaml:"providers"`
+	// Zones are the app zones, by name.
+	Zones map[string]DNSZone `yaml:"zones"`
+}
+
+// DNSProvider is one account at a DNS provider.
+type DNSProvider struct {
+	// Driver is the <driver> of autark8s-dns-<driver>.
+	Driver string `yaml:"driver"`
+	// Settings go to the driver as they are.
+	Settings map[string]any `yaml:"settings"`
+	// Credentials is the encrypted file of the driver's credentials, relative to the project's root.
+	Credentials string `yaml:"credentials"`
+}
+
+// DNSZone is an app zone. A zone with a parent is made by sync and delegated from it; one without exists already.
+type DNSZone struct {
+	Provider string `yaml:"provider"`
+	Parent   string `yaml:"parent"`
+}
+
+var (
+	dnsLabel           = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	dnsDriver          = regexp.MustCompile(`^[a-z0-9]+$`)
+	dnsCredentialsFile = regexp.MustCompile(`^dns/[^/]+\.sops\.ya?ml$`)
+)
+
+// ReadDNS reads dns of the project file and checks that every name it uses is stated. A project with no DNS gives an empty one.
+func ReadDNS(root string) (DNS, error) {
+	s, err := ReadSettings(root)
+	if err != nil {
+		return DNS{}, err
+	}
+	d := s.DNS
+	if err := d.check(); err != nil {
+		return DNS{}, fmt.Errorf("%s: %w", File, err)
+	}
+	return d, nil
+}
+
+// Stated says the project states a DNS provider or zone.
+func (d DNS) Stated() bool {
+	return d.Infra.Zone != "" || len(d.Providers) > 0 || len(d.Zones) > 0
+}
+
+func (d DNS) check() error {
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		p := d.Providers[name]
+		switch {
+		case !dnsLabel.MatchString(name):
+			return fmt.Errorf("dns.providers.%s: a provider's name is lower-case letters, digits and dashes", name)
+		case !dnsDriver.MatchString(p.Driver):
+			return fmt.Errorf("dns.providers.%s.driver: %q is not a driver's name, such as azure or rfc2136", name, p.Driver)
+		case !dnsCredentialsFile.MatchString(p.Credentials):
+			return fmt.Errorf("dns.providers.%s.credentials: %q is not a file in dns/ named *.sops.yaml", name, p.Credentials)
+		}
+	}
+	if d.Infra.Zone != "" {
+		if err := checkZoneName(d.Infra.Zone); err != nil {
+			return fmt.Errorf("dns.infra.zone: %w", err)
+		}
+	}
+	if d.Infra.Provider != "" {
+		if d.Infra.Zone == "" {
+			return fmt.Errorf("dns.infra.provider needs dns.infra.zone")
+		}
+		if err := d.checkProvider("dns.infra.provider", d.Infra.Provider); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Zones)) {
+		z := d.Zones[name]
+		if err := checkZoneName(name); err != nil {
+			return fmt.Errorf("dns.zones: %w", err)
+		}
+		if err := d.checkProvider("dns.zones."+name+".provider", z.Provider); err != nil {
+			return err
+		}
+		if z.Parent == "" {
+			continue
+		}
+		if _, ok := d.Zones[z.Parent]; !ok {
+			return fmt.Errorf("dns.zones.%s.parent: %s is not in dns.zones", name, z.Parent)
+		}
+		if !strings.HasSuffix(name, "."+z.Parent) {
+			return fmt.Errorf("dns.zones.%s.parent: %s is not below %s", name, name, z.Parent)
+		}
+	}
+	return nil
+}
+
+func (d DNS) checkProvider(key, name string) error {
+	if _, ok := d.Providers[name]; !ok {
+		return fmt.Errorf("%s: %q is not in dns.providers", key, name)
+	}
+	return nil
+}
+
+// checkZoneName refuses a name that is not lower-case labels with no trailing dot.
+func checkZoneName(name string) error {
+	labels := strings.Split(name, ".")
+	if len(name) > 253 || len(labels) < 2 {
+		return fmt.Errorf("%q is not a zone's name, such as infra.example.com", name)
+	}
+	for _, l := range labels {
+		if !dnsLabel.MatchString(l) {
+			return fmt.Errorf("%q is not a zone's name: lower-case labels, with no trailing dot", name)
+		}
+	}
+	return nil
+}

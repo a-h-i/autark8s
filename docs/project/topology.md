@@ -26,13 +26,15 @@ dns:
     cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
 ```
 
+`dns` also states the project's DNS providers and zones, which [DNS](dns.md) describes.
+
 The resolvers are a tiered setting, with one chain for hosts and one for clusters. A later tier wins, and a tier always gives both addresses, never one.
 
-| Tier | A host                                            | A cluster, for all its nodes                            |
-| ---- | ------------------------------------------------- | ------------------------------------------------------- |
-| 1    | Quad9: `9.9.9.9` and `149.112.112.112`            | The same                                                |
-| 2    | `dns.default.host` in `autark8s.yaml`             | `dns.default.cluster` in `autark8s.yaml`                |
-| 3    | `dns` in the host's own file, `hosts/<name>.yaml` | `dns` in the cluster's own file, `clusters/<name>.yaml` |
+| Tier | A host                                            | A cluster, for all its nodes                                      |
+| ---- | ------------------------------------------------- | ----------------------------------------------------------------- |
+| 1    | Quad9: `9.9.9.9` and `149.112.112.112`            | The same                                                          |
+| 2    | `dns.default.host` in `autark8s.yaml`             | `dns.default.cluster` in `autark8s.yaml`                          |
+| 3    | `dns` in the host's own file, `hosts/<name>.yaml` | `dns.resolvers` in the cluster's own file, `clusters/<name>.yaml` |
 
 A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
 
@@ -115,7 +117,9 @@ Optional. The host's storage pools derive from it.
 | `extensions`         | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
 | `api_hostname`       | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<DNS_DOMAIN>`, such as `k8s.ci.infra.example.com`.                                                                                                         |
 | `hosts`              | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off.                                                                                                                                         |
-| `dns`                | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                                |
+| `dns.resolvers`      | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                                |
+| `dns.app_zones`      | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
+| `dns.writers`        | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
 | `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |
 | `node_pools.<pool>`  | One entry per node pool, described below.                                                                                                                                                                                          |
 
@@ -127,7 +131,7 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node network    | `10.32.<id>.0/24`. Every VM's address is in it, from its `ip_last_octet`.                                                                                                                                                 |
 | Way-out network | `10.33.<id>.0/24`, on the bridge `br-out-<id>` on each host. The host is `.1` and a VM is `.<ip_last_octet>`. Each VM's second NIC is on it and carries the default route; its MAC is `52:54:00:21:<id hex>:<octet hex>`. |
-| Nameservers     | The cluster's `dns`, else `dns.default.cluster` of `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112`. Every node of the cluster has the same two.                                                             |
+| Nameservers     | The cluster's `dns.resolvers`, else `dns.default.cluster` of `autark8s.yaml`, else Quad9's `9.9.9.9` and `149.112.112.112`. Every node of the cluster has the same two.                                                   |
 | Node bridge     | `br-vlan<vlan>` for a cluster on a vSwitch, from the vSwitch file's `vlan`. Otherwise `br-local-<id>`, which doesn't reach across hosts, so such a cluster has its VMs on one host.                                       |
 | MTU             | 1400, in every cluster.                                                                                                                                                                                                   |
 

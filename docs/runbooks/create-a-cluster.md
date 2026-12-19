@@ -12,7 +12,7 @@ Run every command from the repo root. Steps marked **(person)** create or decryp
 The cluster's file says which hosts its VMs run on, and that decides what each host is given ([hosts, clusters and nodes](../concepts/hosts-clusters-and-nodes.md)).
 
 1. **A host the repo doesn't know:** [describe-a-host.md](../procedures/describe-a-host.md) writes its host file.
-2. **The cluster (person),** with `.sops.yaml` current (`autark8s secret sync --check`): `autark8s cluster add <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN> --dns <route53|azure-dns> …` writes every part of it in one run. `topology/clusters/<cluster>.yaml` gets the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first; edit it to add the nodes ([docs/project/topology.md](../project/topology.md)). The command also writes the Kubernetes folder ([docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder)), the OpenTofu root with its DNS zone and state bucket ([docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root)), and the cluster's [secrets](../../design/secrets.md): its age key and Flux deploy key in `talos/<cluster>/bootstrap.sops.yaml`, its [Talos](../concepts/talos-linux.md) secrets, and its state passphrase. It sets the cluster's age recipient in `autark8s.yaml` and gives the cluster its rule in `.sops.yaml`. The state bucket is the project's default unless the `--state-s3-*` flags name another.
+2. **The cluster (person),** with `.sops.yaml` current (`autark8s secret sync --check`): `autark8s cluster add <cluster> --host <host> --api-hostname k8s.<cluster>.<DNS_DOMAIN> …` writes every part of it in one run; `cluster sync` makes the cluster's DNS from `dns` in `autark8s.yaml` ([DNS](../project/dns.md)). `topology/clusters/<cluster>.yaml` gets the next free cluster ID, each `--host` under `hosts`, and one control plane node on the first; edit it to add the nodes ([docs/project/topology.md](../project/topology.md)). The command also writes the Kubernetes folder ([docs/project/kubernetes.md](../project/kubernetes.md#making-a-clusters-folder)), the OpenTofu root with its state bucket ([docs/project/opentofu.md](../project/opentofu.md#making-a-clusters-root)), and the cluster's [secrets](../../design/secrets.md): its age key and Flux deploy key in `talos/<cluster>/bootstrap.sops.yaml`, its [Talos](../concepts/talos-linux.md) secrets, and its state passphrase. It sets the cluster's age recipient in `autark8s.yaml` and gives the cluster its rule in `.sops.yaml`. The state bucket is the project's default unless the `--state-s3-*` flags name another.
 3. **A cluster on more than one host, or with a public address,** on a [vSwitch](../concepts/networks.md): [put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md).
 4. **The generated files:** after each edit of the topology, `autark8s cluster sync <cluster> --files-only` writes them. A refusal names the node and the disk.
    - `cluster-vars.yaml` and `lb-pools.yaml` in `kubernetes/<cluster>/`, and in `kubernetes/settings/`, `observability-vars.yaml`, the ingest every cluster sends to, and `repo-vars.yaml`, the repository Flux syncs from.
@@ -23,7 +23,8 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 ## 2. The cluster's secrets
 
 1. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
-2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` and `dns.sops.yaml` with the `sops edit` commands `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
+2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` with the `sops edit` command `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
+   - **With `dns.infra`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, as [DNS](../project/dns.md) says.
 3. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 4. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
@@ -38,9 +39,8 @@ autark8s cluster sync <cluster>
 ```
 
 - It sets up the S3 backend, with no lock, shows the plan, and asks before it applies it.
-- The plan only adds:
-  - the cluster's network, and its VMs as the topology sizes them;
-  - the API's A records, one per host that runs a control plane, in the hosted zone of `dns.tf`.
+- **With `dns.infra`,** it shows the cluster's DNS with the plan, lines starting `dns:`, and makes it first: the infra zone, the API's A record with one address per host that runs a control plane, the app zones and the delegations ([DNS](../project/dns.md)).
+- The plan only adds the cluster's network, and its VMs as the topology sizes them.
 - **Answer no** if the plan changes or destroys anything.
 
 Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane.

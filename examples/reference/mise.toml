@@ -8,6 +8,8 @@ include = [
 [tool_alias]
 autark8s = "github:a-h-i/autark8s"
 autark8s-tools = "github:a-h-i/autark8s"
+# The DNS driver of the provider in autark8s.yaml's dns.providers: an ADI release of its own.
+autark8s-dns-route53 = "github:a-h-i/autark8s"
 
 # Keep both on the release the include above names.
 [tools.autark8s]
@@ -17,6 +19,11 @@ matching_regex = "^autark8s-[0-9]"
 [tools.autark8s-tools]
 version = "v0.1.1"
 matching_regex = "^autark8s-tools-"
+
+[tools.autark8s-dns-route53]
+version = "0.1"
+version_prefix = "adi/drivers/route53/v"
+matching_regex = "^autark8s-dns-route53-"
 
 [tools]
 prettier = "3.10.3"

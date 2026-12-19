@@ -7,7 +7,11 @@ package cmd
 import (
 	"testing"
 
+	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-func TestMain(m *testing.M) { tooltest.Main(m) }
+func TestMain(m *testing.M) {
+	dnstest.Serve()
+	tooltest.Main(m)
+}

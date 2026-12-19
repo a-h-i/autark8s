@@ -19,7 +19,7 @@ A cluster has networks of its own, and its API and its public addresses reach th
 
 ## The API name and the API proxy
 
-- **`api_hostname`** is the DNS name of a cluster's Kubernetes and Talos APIs, by convention `k8s.<cluster>.<DNS_DOMAIN>`. It has one A record for each host that runs one of the cluster's control planes, which the cluster's OpenTofu root creates.
+- **`api_hostname`** is the DNS name of a cluster's Kubernetes and Talos APIs, by convention `k8s.<cluster>.<DNS_DOMAIN>`. It has one A record for each host that runs one of the cluster's control planes, which `autark8s cluster sync` makes from the project's `dns` ([DNS](../project/dns.md)).
 - **The API proxy** runs on each of those hosts, on ports 6443 (Kubernetes) and 50000 (Talos). It reads the name the client asked for and passes the connection to a control plane of that cluster, or to another host while its own are down. The API is therefore reached before the cluster has a pod network ([design/networking/api-proxy.md](../../design/networking/api-proxy.md)).
 - **A host gets its proxy** from `autark8s host configure <host> --apply`, once the cluster that lists it has a control plane there. A host that runs none has no proxy.
 
