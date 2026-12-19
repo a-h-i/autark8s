@@ -1,6 +1,6 @@
 # Iteration 1: see which VM loads a host's drives
 
-Status: draft
+Status: approved 2026-12-19
 
 The iteration's outcome, Holds, Done when and Watch are in [design.md](../design.md#1-see-which-vm-loads-a-hosts-drives). The decisions are in [decisions.md](../decisions.md), the facts in [findings.md](../findings.md). This page holds only what those don't.
 

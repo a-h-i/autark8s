@@ -6,9 +6,9 @@
 
 **State:** the outline is agreed (2026-12-19). The plan is approved (2026-12-19).
 
-| #   | Iteration                                                           | Tracker | Pull request | State                 |
-| --- | ------------------------------------------------------------------- | ------- | ------------ | --------------------- |
-| 1   | [See which VM loads a host's drives](iterations/1-see-disk-load.md) |         |              | planned, not approved |
+| #   | Iteration                                                           | Tracker | Pull request                                       | State    |
+| --- | ------------------------------------------------------------------- | ------- | -------------------------------------------------- | -------- |
+| 1   | [See which VM loads a host's drives](iterations/1-see-disk-load.md) |         | [#773](https://github.com/a-h-i/autark8s/pull/773) | building |
 
 | File                         | Holds                                                         |
 | ---------------------------- | ------------------------------------------------------------- |
