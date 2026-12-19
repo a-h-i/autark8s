@@ -20,9 +20,11 @@
    - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`:
 
    ```sh
-   autark8s secret new dns/main.sops.yaml subscription_id client_id client_secret tenant_id
-   autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml client_id client_secret
+   autark8s secret new dns/main.sops.yaml tenant_id client_id client_secret
+   autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml tenant_id client_id client_secret
    ```
+
+   For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`.
 
 3. **Remove v0.1's external-dns and DNS-01 entries** from the cluster's own `kustomization.yaml` files: the writer file is what sync needs, and it refuses the components a cluster with `dns.providers` doesn't take.
 
