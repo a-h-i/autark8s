@@ -20,15 +20,15 @@ Decide these first. Each is cheap now and costly once the app has data or users.
 
 An operator outlives every app that uses it, so it isn't part of an app.
 
-- **A platform operator** (such as CloudNativePG for PostgreSQL, or valkey-operator for a Valkey cluster) comes from the read-only platform artifact at `kubernetes/autark8s/controllers/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
-  Switch it on with `autark8s cluster component add <cluster> infra:<operator>`, which adds `../../autark8s/controllers/<operator>` to `kubernetes/<cluster>/controllers/kustomization.yaml`. Check that every cluster from step 1 lists each operator your app needs, and add it where it is missing.
+- **A platform operator** (such as CloudNativePG for PostgreSQL) comes from the read-only platform artifact at `kubernetes/autark8s/controllers/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
+  Run `autark8s cluster component add --help` to list available components. For each cluster from step 1 that needs the operator, run `autark8s cluster component add <cluster> infra:<operator>` if it is missing. The command adds the component's entries to each relevant layer's `kustomization.yaml`. For example, `infra:cloudnative-pg` adds entries to both `controllers` and `configs`.
 - **An operator you run yourself** lives in your project's own folder—`kubernetes/controllers/<operator>/` when several clusters share it, or `kubernetes/<cluster>/controllers/<operator>/` for one cluster—distinct from `kubernetes/autark8s/`, which is the read-only platform artifact Flux fetches.
 - Flux applies the infrastructure layers before the apps, so an operator's resource kinds exist before your app uses them.
 - **A service two apps share,** such as one database server for both, is an app of its own, with its own folder and namespace. It is not part of either.
 
 ## 3. The base
 
-The base is your app's manifests, the same for every cluster, in a project-local folder such as `kubernetes/apps/<app>/` (distinct from the read-only platform artifact at `kubernetes/autark8s/apps/`). For an app that runs on one cluster only, its manifests can sit directly in `kubernetes/<cluster>/apps/<app>/` instead (as `valkey` does in `examples/reference/kubernetes/production/apps/valkey/`).
+The base is your app's manifests, the same for every cluster, in a project-local folder such as `kubernetes/apps/<app>/` (distinct from the read-only platform artifact at `kubernetes/autark8s/apps/`). For an app that runs on one cluster only, its manifests can sit directly in `kubernetes/<cluster>/apps/<app>/` instead (as `valkey` does in `examples/reference/kubernetes/production/apps/valkey/` in the platform repository).
 
 ```text
 kubernetes/apps/<app>/
@@ -77,7 +77,7 @@ Everything else is yours to allow, beside the workload it concerns:
 
 - **Between two pods, both sides.** The caller needs an egress allow and the receiver an ingress allow, each selecting the other. This also holds inside one namespace: the backend's egress to the database, and the database's ingress from the backend.
 - **A pod an operator manages** also needs the operator, and often the API server. Those allows come with the operator (step 2), for every instance in any namespace. The app writes only who may reach its instance.
-- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` is an example.
+- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` in the platform repository is an example.
 - **Or open a whole namespace to itself,** when an app's pods all talk to each other and listing every pair adds nothing. One policy covers both sides of every connection inside it:
 
   ```yaml
@@ -159,7 +159,7 @@ patches:
 Use `../../../apps/<app>` for your project-local base from step 3; for a single-cluster app, list its own manifests directly in this folder instead. `../../../autark8s/apps/<app>` is only for an app shipped in the read-only platform artifact.
 
 1. **Patches** for what this cluster chooses: sizes, replicas, a storage class. [Which tool for which difference](../../design/settings-and-configuration.md#2-which-tool-for-which-difference) covers the other cases.
-   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `examples/reference/kubernetes/production/apps/forgejo/` shows all three.
+   - **The app's own hostname** is such a patch: on its `Certificate`, its `ListenerSet` and whatever setting tells the app its own address. `examples/reference/kubernetes/production/apps/forgejo/` in the platform repository shows all three.
    - **A list in a custom resource is replaced whole by a merge patch.** A patch file that sets only a listener's `hostname` drops its port and protocol. Name the one field instead:
 
      ```yaml
@@ -171,7 +171,7 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
 2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}`, which Flux fills in. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
-   ```
+   ```sh
    autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
    ```
 
