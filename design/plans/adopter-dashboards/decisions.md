@@ -35,3 +35,15 @@
 - **Decided (lead, 2026-12-19):** Keep `dashboards/` at the repository root as the canonical content and generate current init/update assets from it; retain historical release snapshots only as merge bases.
 - **Why:** The root tree is already what maintainers sync and review. A checked generation path prevents the adopter starter and platform dashboards from drifting.
 - **Rejected:** Moving the canonical dashboard tree into CLI internals; that would make maintainer Git Sync depend on generated copies.
+
+### Preserve platform dashboard paths and reserve a project folder
+
+- **Decided (Ahmed, 2026-12-19):** Keep the existing platform paths such as `dashboards/ci/` and reserve `dashboards/project/` for adopter-created dashboards.
+- **Why:** Grafana keeps the current visible platform folder hierarchy, and existing platform file paths do not need a project migration.
+- **Rejected:** Move platform dashboards under `dashboards/autark8s/` and adopter dashboards under `dashboards/project/`; it makes both ownership roots explicit but changes every visible platform folder and requires moving each shipped file in existing projects.
+
+### Follow the v0.2 initializer's release
+
+- **Decided (Ahmed and CLI lead, 2026-12-19):** Release builds embed dashboard assets for their release; development builds embed assets from the checkout they were built from. Until #791 removes the adopter-facing `--tools` override, `init` refuses a release pin that differs from the running CLI.
+- **Why:** The upcoming CLI change removes `--tools` from adopter-facing commands (#791), so dashboards follow the same release selection as the rest of the initialized project. Embedding the assets keeps init independent from runtime GitHub access.
+- **Rejected:** A dashboard-specific release flag, a runtime fetch from the platform repository, or embedding alternate dashboard sets for `--tools` overrides. The CLI lead recommends refusing mismatched pins until #791 makes them impossible.
