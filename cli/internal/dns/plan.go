@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 )
 
 // ttl is the TTL of every set autark8s writes.
@@ -186,29 +187,43 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 }
 
 // ownership carries a cluster's v0.1 records over to the bridge: it writes the v0.2 ownership record for each v0.1
-// record the cluster's external-dns owns, and, when the record moves into a zone this run makes, copies the record in
-// before its delegation.
+// record the cluster's external-dns owns, and, when the record lives only in the parent of a zone the cluster made,
+// copies it in before the delegation. It runs on every sync, so a retry after a half-applied zone and the resync after
+// v0.1's external-dns is removed both reconcile the parent.
 func (p *Plan) ownership(s *step) {
-	listed := s.listed
-	if s.create {
-		listed = s.delegate.listed
-	}
-	for _, twin := range Twins(listed, p.cluster, s.zone.Provider) {
-		if s.create && !under(twin.Name, s.zone.Name) {
-			continue
-		}
+	owner := entail.Owner(p.cluster, s.zone.Provider)
+	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
 		if wanted(s.zone.Records, twin.Name, twin.Kind) {
 			continue
 		}
-		if s.create {
-			if record := find(listed, twin.Name, twin.Kind); record != nil {
-				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
-				s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
-			}
-		}
-		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
-		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
+		p.place(s, twin, nil, owner)
 	}
+	if s.delegate == nil {
+		return
+	}
+	for _, twin := range Twins(s.delegate.listed, p.cluster, s.zone.Provider) {
+		if !under(twin.Name, s.zone.Name) || wanted(s.zone.Records, twin.Name, twin.Kind) {
+			continue
+		}
+		p.place(s, twin, s.delegate.listed, owner)
+	}
+}
+
+// place writes a twin to the zone, copying the record in first when it still lives only in from.
+func (p *Plan) place(s *step, twin Twin, from []*adiv1.RecordSet, owner string) {
+	if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
+		if _, held, ok := ownerValue(have.Values); ok && held == owner {
+			return
+		}
+	}
+	if from != nil {
+		if record := find(from, twin.Name, twin.Kind); record != nil && find(s.listed, twin.Name, twin.Kind) == nil {
+			s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
+			s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
+		}
+	}
+	s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
+	s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
 }
 
 // under says name is a record of zone: the zone itself, or below it.

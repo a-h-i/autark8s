@@ -28,8 +28,8 @@ type Twin struct {
 	Name, Kind string
 }
 
-// Twins returns the v0.2 ownership records sync must still write for the v0.1 records listed holds, each owned by
-// cluster at provider. It leaves v0.1's records as they are.
+// Twins returns the v0.2 ownership record for each v0.1 record listed holds, owned by cluster at provider. Whether one
+// is already written is the caller's to check, in the zone it writes to.
 func Twins(listed []*adiv1.RecordSet, cluster, provider string) []Twin {
 	owner := entail.Owner(cluster, provider)
 	var twins []Twin
@@ -44,11 +44,6 @@ func Twins(listed []*adiv1.RecordSet, cluster, provider string) []Twin {
 		value, have, ok := ownerValue(set.Values)
 		if !ok || have != cluster {
 			continue
-		}
-		if twin := find(listed, twinName(name, kind), "TXT"); twin != nil {
-			if _, held, ok := ownerValue(twin.Values); ok && held == owner {
-				continue
-			}
 		}
 		twins = append(twins, Twin{
 			Set:  &adiv1.RecordSet{Name: twinName(name, kind), Type: "TXT", Ttl: ttl, Values: []string{withOwner(value, owner)}},
