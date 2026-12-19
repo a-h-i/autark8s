@@ -56,7 +56,7 @@ e2e_broken() {
 
 # What a run calls: the repo's tools, which `mise install` gives, and the system's, which the machine's package manager does.
 E2E_MISE_TOOLS=(go jq yq age-keygen sops talosctl tofu)
-E2E_SYSTEM_TOOLS=(git ssh ssh-keygen curl timeout python3)
+E2E_SYSTEM_TOOLS=(git ssh ssh-keygen curl python3)
 
 # e2e_need_tools <mise|system> <tool...>: refuses, saying how to get the first tool that is missing.
 e2e_need_tools() {
@@ -71,13 +71,23 @@ e2e_need_tools() {
   done
 }
 
+# Bound platform calls outside the timed steps.
+e2e_dev() {
+  python3 -c 'import subprocess, sys
+try:
+    result = subprocess.run(["autark8s-dev", *sys.argv[2:]], timeout=int(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+sys.exit(result.returncode)' "$@"
+}
+
 e2e_preflight() {
   local out
   command -v autark8s-dev >/dev/null || e2e_die "autark8s-dev is not installed: install the dev platform's package (dev-platform/README.md, \"Install it\")"
   e2e_need_tools mise "${E2E_MISE_TOOLS[@]}"
   e2e_need_tools system "${E2E_SYSTEM_TOOLS[@]}"
   # `ca show` is the one request that opens the network daemon's socket, which a session older than its group cannot.
-  if ! out=$(timeout -k 5 30 autark8s-dev ca show 2>&1); then
+  if ! out=$(e2e_dev 30 ca show 2>&1); then
     e2e_die "the dev platform does not answer: $out
   Join the group and start a new login session ($E2E_DOC, \"A session older than its group\")"
   fi
@@ -101,8 +111,8 @@ e2e_keep_logs() {
   mkdir -p "$dir" || return 1
   cp -- "$E2E_WORK"/*.log "$dir"/ 2>/dev/null || true
   if [[ -n ${E2E_NS:-} ]]; then
-    for id in $(timeout -k 5 30 autark8s-dev server ls --namespace "$E2E_NS" --json 2>/dev/null | jq -r '.servers[]?.id' 2>/dev/null); do
-      cp -- "$(timeout -k 5 30 autark8s-dev server show "$id" --json 2>/dev/null | jq -r .files)/console.log" "$dir/console-$id.log" 2>/dev/null || true
+    for id in $(e2e_dev 30 server ls --namespace "$E2E_NS" --json 2>/dev/null | jq -r '.servers[]?.id' 2>/dev/null); do
+      cp -- "$(e2e_dev 30 server show "$id" --json 2>/dev/null | jq -r .files)/console.log" "$dir/console-$id.log" 2>/dev/null || true
     done
   fi
   if [[ -z $(ls -A "$dir") ]]; then
@@ -115,7 +125,7 @@ e2e_keep_logs() {
 # A namespace of a run that has no live process: a run that was killed, on a shared machine. One a run kept with --keep is said so.
 e2e_leftovers() {
   local name pid
-  timeout -k 5 30 autark8s-dev namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))' | while read -r name; do
+  e2e_dev 30 namespace ls --json 2>/dev/null | jq -r '.namespaces[]?.name | select(startswith("e2e-"))' | while read -r name; do
     pid=$(cat "$E2E_RUNS/$name.pid" 2>/dev/null || true)
     if [[ -e $E2E_RUNS/$name.kept ]]; then
       e2e_say "namespace $name was kept by a run (--keep): leave it to whoever kept it, or autark8s-dev namespace rm $name"
@@ -326,7 +336,7 @@ e2e_host_preflight() {
   e2e_need_tools mise ansible-galaxy ansible-playbook
   e2e_need_tools system ssh-keyscan openssl
   # The dev platform's usage text says what this build can do: no version is printed anywhere else.
-  usage=$(timeout -k 5 30 autark8s-dev 2>&1 || true)
+  usage=$(e2e_dev 30 2>&1 || true)
   [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
   [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
