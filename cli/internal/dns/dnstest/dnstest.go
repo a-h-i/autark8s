@@ -41,7 +41,8 @@ func Serve() {
 type State struct {
 	Zones map[string]*Zone `json:"zones"`
 	Log   []string         `json:"log"`
-	// Refuse are the sets, as "<name> <type>", whose change fails a records-apply after the changes before it in the call.
+	// Refuse are the sets, as "<name> <type>", whose change fails a records-apply after the changes before it in the call;
+	// "<zone> AXFR" fails listing the zone.
 	Refuse []string `json:"refuse,omitempty"`
 }
 
@@ -235,6 +236,9 @@ func (p *provider) zone(s *State, name string) (*Zone, error) {
 
 func (p *provider) Records(_ context.Context, zone string) (sets []*adiv1.RecordSet, err error) {
 	err = p.change("records-list "+zone, func(s *State) error {
+		if slices.Contains(s.Refuse, zone+" AXFR") {
+			return sdk.Errorf(sdk.PermissionDenied, "the fake refuses to list %s", zone)
+		}
 		z, err := p.zone(s, zone)
 		if err != nil {
 			return err

@@ -163,7 +163,7 @@ func TestSyncPassesTheCredentialsOnStdinOnly(t *testing.T) {
 	}
 }
 
-func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZoneForGood(t *testing.T) {
+func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZone(t *testing.T) {
 	w := newWorld(t)
 	out := w.mustSync(t, true)
 	wantIn(t, out, "the cluster's records go into infra.example.com, under ci.infra.example.com, and its writer can write all of infra.example.com")
@@ -174,7 +174,14 @@ func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZoneForGood(t *test
 		t.Error("a zone of the cluster's own was made")
 	}
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
 
+func TestSyncWithoutZonesNotesAServerThatWontSayWhetherItHoldsTheClustersZone(t *testing.T) {
+	w := newWorld(t)
+	s := w.fake.Read(t)
+	s.Refuse = append(s.Refuse, "ci.infra.example.com AXFR")
+	w.fake.Write(t, s)
+	wantIn(t, w.mustSync(t, true), "main wouldn't say whether it holds a zone ci.infra.example.com, which would hide the cluster's records: make sure it doesn't")
 }
 
 func TestSyncWithoutZonesRefusesAZoneOfTheClustersNameThatWouldHideTheRecords(t *testing.T) {
