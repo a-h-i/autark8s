@@ -243,12 +243,11 @@ made_namespace() {
   [[ $E2E_GATEWAY =~ ^10\.[0-9]+\.[0-9]+\.1/24$ ]]
 }
 
-@test "a break belongs to its stage: the same name in the other stage does not trigger it" {
+@test "a break belongs to its stage: the same step name in the other stage does not trigger it" {
   source "$repo/tests/e2e/lib.sh"
-  E2E_STAGE=host E2E_BREAK=host:trust
-  e2e_broken trust
-  E2E_STAGE=services
-  if e2e_broken trust; then
+  E2E_BREAK=host:trust
+  e2e_broken host:trust
+  if e2e_broken services:trust; then
     echo "services broke on the host's break"
     return 1
   fi

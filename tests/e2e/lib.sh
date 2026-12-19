@@ -9,7 +9,7 @@
 #   e2e_fail <step> <text>          a judgement that failed: "FAIL <step>: <text>", exit 1
 #   e2e_wait <seconds> <cmd...>     runs a command until it succeeds, for at most that long
 #   e2e_preflight                   refuses, saying what to do, when the dev platform or a tool is not ready
-#   e2e_broken <step>               true when this run was asked to make <step> of its stage fail
+#   e2e_broken <stage:step>         true when this run was asked to make that step fail
 #   e2e_branch_label                the checked-out branch as one namespace label
 #   e2e_namespace_name              a name for this run's namespace
 #   e2e_leftovers                   names the namespaces of runs that are gone
@@ -49,8 +49,9 @@ E2E_BUCKET=e2e-state
 # The engine takes a namespace's name of at most 32 characters (protocol.MaxNamespaceName): `e2e-`, a label of 21, `-`, 6 hex.
 E2E_LABEL_MAX=21
 
+# e2e_broken <stage:step>: true when this run was asked to break that step, such as services:trust or host:trust.
 e2e_broken() {
-  [[ $E2E_BREAK == "$E2E_STAGE:$1" ]]
+  [[ $E2E_BREAK == "$1" ]]
 }
 
 # What a run calls: the repo's tools, which `mise install` gives, and the system's, which the machine's package manager does.
@@ -159,7 +160,7 @@ e2e_judge_trust() {
   local ca roots file written named=false
   ca=$(e2e_ca_pem)
   [[ -n $ca ]] || e2e_fail trust "autark8s-dev ca show printed no root"
-  if e2e_broken trust; then
+  if e2e_broken services:trust; then
     printf '%s\n' "$ca" | head -n 3 >"$E2E_PROJECT/$E2E_ROOT_FILE"
   fi
   git -C "$E2E_PROJECT" add -A
@@ -212,7 +213,7 @@ e2e_judge_state() {
   endpoint=$(e2e_s3 .endpoint)
   id=$(e2e_s3 .access_key.id)
   secret=$(e2e_s3 .access_key.secret)
-  if e2e_broken state; then
+  if e2e_broken services:state; then
     autark8s-dev service stop s3 --namespace "$E2E_NS" >/dev/null
   fi
   e2e_wait 60 e2e_https_answers "$endpoint/" || true
@@ -240,7 +241,7 @@ e2e_judge_repository() {
   ssh-keygen -q -t ed25519 -N '' -C e2e -f "$key"
   autark8s-dev git-key add e2e --namespace "$E2E_NS" --key "$key.pub" --access write >/dev/null
   autark8s-dev repo add small --namespace "$E2E_NS" >/dev/null
-  if e2e_broken repository; then
+  if e2e_broken services:repository; then
     autark8s-dev service stop git --namespace "$E2E_NS" >/dev/null
   fi
   svc=$(e2e_service git)
@@ -267,7 +268,7 @@ e2e_judge_repository() {
 # The issuer: its discovery document answers over a certificate the user's root signed, with the system's trust.
 e2e_judge_issuer() {
   local issuer doc
-  if e2e_broken issuer; then
+  if e2e_broken services:issuer; then
     autark8s-dev service stop oidc --namespace "$E2E_NS" >/dev/null
   fi
   issuer=$(e2e_service oidc | jq -r .issuer)
@@ -416,7 +417,7 @@ e2e_host_project() {
   e2e_step "ansible-deps" "$E2E_WORK/ansible-deps.log" e2e_adopter ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
   e2e_adopter autark8s admin add e2e --ssh "$E2E_WORK/host-key.pub" >&2 || e2e_fail setup "autark8s admin add refused the run's key"
   yq -i ".dns.default.host.primary = \"$gateway\" | .dns.default.host.secondary = \"$gateway\"" "$p/autark8s.yaml"
-  if e2e_broken trust; then
+  if e2e_broken host:trust; then
     openssl req -x509 -newkey ed25519 -nodes -subj /CN=e2e-other-root -days 1 -keyout "$E2E_WORK/other-root.key" -out "$p/$E2E_ROOT_FILE" 2>/dev/null \
       || e2e_fail setup "openssl could not make another root"
   fi
@@ -472,7 +473,7 @@ e2e_judge_install() {
   local recorded vg encrypted pvs line
   recorded=$(e2e_recorded_key)
   [[ -n $recorded ]] || e2e_fail install "the install recorded no ED25519 key for $E2E_HOST_ADDRESS in known_hosts"
-  if e2e_broken install; then
+  if e2e_broken host:install; then
     ssh-keygen -q -t ed25519 -N '' -f "$E2E_WORK/other-host-key" || e2e_fail install "ssh-keygen failed"
     sed -i "s#ssh-ed25519 $recorded#ssh-ed25519 $(awk '{ print $2 }' "$E2E_WORK/other-host-key.pub")#" "$E2E_HOME/.ssh/known_hosts"
     recorded=$(e2e_recorded_key)
@@ -493,7 +494,7 @@ e2e_judge_install() {
 # Configure: a second run reports no change. --break configure stops a service the setup keeps running, which the run puts back.
 e2e_judge_configure() {
   local log=$E2E_WORK/configure-again.log changed
-  if e2e_broken configure; then
+  if e2e_broken host:configure; then
     e2e_host_ssh systemctl stop chronyd || e2e_fail configure "chronyd could not be stopped"
   fi
   e2e_step "configure again" "$log" e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply
@@ -510,7 +511,7 @@ e2e_judge_trust_host() {
   local endpoint rc=0
   endpoint=$(e2e_s3 .endpoint) || e2e_fail trust "the namespace's S3 endpoint could not be read"
   e2e_host_ssh "curl -sS --max-time 20 -o /dev/null $endpoint/" 2>"$E2E_WORK/host-curl.err" || rc=$?
-  if e2e_broken trust; then
+  if e2e_broken host:trust; then
     [[ $rc == 60 ]] || e2e_fail trust "--break trust should fail on the certificate (curl exit 60), and curl exited $rc: $(head -n 1 "$E2E_WORK/host-curl.err")"
     e2e_fail trust "the host does not trust the certificate of $endpoint: $(head -n 1 "$E2E_WORK/host-curl.err")"
   fi
@@ -529,7 +530,7 @@ e2e_judge_trust_host() {
 # host's other keys to its known_hosts. --break vms stops libvirt's daemons on the host.
 e2e_judge_vms() {
   local file=$E2E_PROJECT/$E2E_HOST_FILE vg uri log=$E2E_WORK/vms-plan.log
-  if e2e_broken vms; then
+  if e2e_broken host:vms; then
     e2e_host_ssh "systemctl stop 'virtproxyd*' 'virtqemud*'" || e2e_fail vms "libvirt's daemons could not be stopped"
   fi
   e2e_adopter ssh-keyscan "$E2E_HOST_ADDRESS" 2>/dev/null | awk '!/^#/' >>"$E2E_HOME/.ssh/known_hosts"
