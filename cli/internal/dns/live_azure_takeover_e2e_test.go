@@ -44,37 +44,13 @@ func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 
 	root := t.TempDir()
 	writeLiveFile(t, root, "tofu/clusters/ci/versions.tf", "terraform {\n  required_providers {\n    azurerm = { source = \"hashicorp/azurerm\" }\n  }\n}\n")
-	writeLiveFile(t, root, "tofu/clusters/ci/dns.tf", fmt.Sprintf(`provider "azurerm" {
-  features {}
-}
-
-resource "azurerm_dns_zone" "ci" {
-  name                = %q
-  resource_group_name = %q
-}
-
-resource "azurerm_dns_ns_record" "ci" {
-  name                = "ci"
-  zone_name           = %q
-  resource_group_name = %q
-  ttl                 = 300
-  records             = azurerm_dns_zone.ci.name_servers
-}
-
-resource "azurerm_dns_a_record" "api" {
-  name                = "k8s"
-  zone_name           = azurerm_dns_zone.ci.name
-  resource_group_name = %q
-  ttl                 = 300
-  records             = ["192.0.2.10"]
-}
-
-resource "azurerm_role_assignment" "ci" {
-  scope                = azurerm_dns_zone.ci.id
-  role_definition_name = "DNS Zone Contributor"
-  principal_id         = %q
-}
-`, infra, group, parent, group, group, principal))
+	writeLiveFile(t, root, "tofu/clusters/ci/dns.tf", fmt.Sprintf(
+		"provider \"azurerm\" {\n  features {}\n}\n\n"+
+			"resource \"azurerm_dns_zone\" \"ci\" {\n  name                = %q\n  resource_group_name = %q\n}\n\n"+
+			"resource \"azurerm_dns_ns_record\" \"ci\" {\n  name                = \"ci\"\n  zone_name           = %q\n  resource_group_name = %q\n  ttl                 = 300\n  records             = azurerm_dns_zone.ci.name_servers\n}\n\n"+
+			"resource \"azurerm_dns_a_record\" \"api\" {\n  name                = \"k8s\"\n  zone_name           = azurerm_dns_zone.ci.name\n  resource_group_name = %q\n  ttl                 = 300\n  records             = [\"192.0.2.10\"]\n}\n\n"+
+			"resource \"azurerm_role_assignment\" \"ci\" {\n  scope                = azurerm_dns_zone.ci.id\n  role_definition_name = \"DNS Zone Contributor\"\n  principal_id         = %q\n}\n",
+		infra, group, parent, group, group, principal))
 	tofu := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command("tofu", append([]string{"-chdir=" + filepath.Join(root, "tofu", "clusters", "ci")}, args...)...)
