@@ -30,13 +30,13 @@
 
 ## 3. The takeover, one cluster at a time
 
-1. **Take over each cluster before changing its control planes:** between the update and this step the records are nobody's, so a moved control plane's address isn't followed. Don't hand-edit the parent zone between the update and this step: sync copies the cluster's records into its zone before the delegation, and an edit made in between can be left behind.
+1. **Take over each cluster before changing its control planes:** between the update and this step the records are nobody's, so a moved control plane's address isn't followed. The parent is read only until the child is delegated: sync imports the cluster's records from the parent into its zone while the parent has no delegation for it, then writes the delegation. Don't hand-edit the parent zone in between.
 
    ```sh
    autark8s cluster sync ci
    ```
 
-   The dry run shows the takeover: the records it marks as the cluster's, the ownership records it writes for external-dns, and the resources OpenTofu forgets. It never makes a zone where one exists, and it refuses a plan that deletes a DNS resource.
+   The dry run shows the takeover: the records it marks as the cluster's, the records it copies from the parent and their ownership records, the delegation, and the resources OpenTofu forgets. It never makes a zone where one exists, and it refuses a plan that deletes a DNS resource.
 
 2. **Apply it:**
 
@@ -46,6 +46,6 @@
 
    OpenTofu forgets the `dns.tf` resources; the zones keep their IDs and name servers. The second run changes nothing.
 
-3. **Sync once more** after the merge that removes v0.1's external-dns from the platform: it copies what v0.1 wrote in between into the zone and gives it its ownership record.
+3. **The bridge owns the zone from then on.** Once the delegation is written, sync reads the parent no more and reports its stale records under the child as left behind. After the merge that removes v0.1's external-dns, the bridge re-creates the records from the cluster's sources; a change or deletion the old external-dns made in the parent after the delegation is ignored.
 
 4. **The leftovers go by themselves.** `cluster sync` deletes `dns-removed.tf` once a plan holds no forget for it, and says to delete `dns.sops.yaml` if nothing else uses it. v0.1's TXT records and the parent zone's copies of the records stay.
