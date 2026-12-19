@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  `autark8s update` adds the rule to `hosts/host.yaml` in each cluster's `lgtm` rules and keeps your own changes to that file; a project started on this release has it already. The alert stays silent while a host's mirror checks, resyncs or rebuilds, and its link opens a troubleshooting page that says what to do. The new "Host disk IO" dashboard shows which VM is writing.
+custom:
+  Title: |-
+    `DriveSaturated`, a warning, fires when a host's drive keeps a long queue for ten minutes.

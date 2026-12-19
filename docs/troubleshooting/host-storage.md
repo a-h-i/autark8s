@@ -9,7 +9,7 @@ ssh root@<ip> 'systemctl is-system-running; cat /proc/mdstat; vgs; virsh pool-li
 ```
 
 - `running`.
-- Each array with every drive up, `[UU]`, or still syncing. A mirror's first sync takes hours (about 3 for 2 TB), carries on after a reboot, and the pool is usable meanwhile.
+- Each array with every drive up, `[UU]`, or still syncing. A mirror's first sync takes hours (about 3 for 2 TB), carries on after a reboot, and the pool is usable meanwhile. While an array syncs, its drives are busy and the VMs on them may write slowly: [host-drives-slow.md](host-drives-slow.md) says how to tell that from a VM that loads them.
 - Each volume group of the `storage` block, and its libvirt pool `active` with autostart `yes`, beside the pool `images`.
 - One `luks-<id>` mapping per encrypted volume, and no failed `systemd-cryptsetup@` unit.
 - On a host with arrays and one system drive, no `mdraid` in the initramfs: the arrays assemble after the root, and their volumes open by their keyfiles. On a host whose system is on a mirror, `mdraid` stays: see [A system on a mirror](#a-system-on-a-mirror).
