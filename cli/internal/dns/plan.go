@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
+	"github.com/a-h-i/autark8s/cli/internal/entail"
 )
 
 // ttl is the TTL of every set autark8s writes.
@@ -63,6 +64,8 @@ type delegation struct {
 	owner       string
 	listed      []*adiv1.RecordSet
 	nameServers []string
+	// delegated says the parent already holds the NS set, so the parent is read no more.
+	delegated bool
 	// planned and lines are the changes newPlan found for a zone that exists.
 	planned batch
 	lines   []string
@@ -168,6 +171,7 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 			return s, err
 		}
 	}
+	p.ownership(&s)
 	if principal != "" {
 		granted := false
 		if !s.create {
@@ -182,6 +186,69 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 		}
 	}
 	return s, nil
+}
+
+// ownership carries a cluster's v0.1 records over to the bridge. It writes the v0.2 ownership record for each v0.1
+// record the cluster's external-dns owns in the zone, and, until the zone is delegated, imports the parent's records
+// under the zone and their twins before the delegation. A delegated zone is the bridge's: the parent is read no more.
+func (p *Plan) ownership(s *step) {
+	owner := entail.Owner(p.cluster, s.zone.Provider)
+	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
+		if wanted(s.zone.Records, twin.Name, twin.Kind) {
+			continue
+		}
+		p.place(s, twin, nil, owner)
+	}
+	if s.delegate == nil {
+		return
+	}
+	if s.delegate.delegated {
+		for _, set := range s.delegate.listed {
+			if set.Name == s.zone.Name || !under(set.Name, s.zone.Name) {
+				continue
+			}
+			p.notes = append(p.notes, fmt.Sprintf("the parent %s still holds %s %s, under the delegated %s: it is left behind", s.delegate.parent, set.Name, set.Type, s.zone.Name))
+		}
+		return
+	}
+	for _, twin := range Twins(s.delegate.listed, p.cluster, s.zone.Provider) {
+		if !under(twin.Name, s.zone.Name) || wanted(s.zone.Records, twin.Name, twin.Kind) {
+			continue
+		}
+		p.place(s, twin, s.delegate.listed, owner)
+	}
+}
+
+// place writes a twin to the zone, and, when the record lives in from, its copy first. The record and its twin
+// reconcile independently, so a twin already written does not hide a record still to copy or change.
+func (p *Plan) place(s *step, twin Twin, from []*adiv1.RecordSet, owner string) {
+	if from != nil {
+		if record := find(from, twin.Name, twin.Kind); record != nil {
+			switch have := find(s.listed, twin.Name, twin.Kind); {
+			case have == nil:
+				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
+				s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
+			case !slices.Equal(sorted(have.Values), sorted(record.Values)):
+				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}}})
+				s.lines = append(s.lines, fmt.Sprintf("change %s %s in %s, from %s", twin.Name, twin.Kind, s.zone.Name, strings.Join(have.Values, ", ")))
+			}
+		}
+	}
+	if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
+		if _, held, ok := ownerValue(have.Values); ok && held == owner {
+			return
+		}
+	}
+	s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
+	s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
+}
+
+// under says name is a record of zone: the zone itself, or below it.
+func under(name, zone string) bool { return name == zone || strings.HasSuffix(name, "."+zone) }
+
+// wanted says the zone already wants the record, which diff handles with its own marker.
+func wanted(records []Record, name, kind string) bool {
+	return slices.ContainsFunc(records, func(r Record) bool { return r.Name == name && r.Type == kind })
 }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.
@@ -200,6 +267,7 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 			lists.add(d, z.Name, nil)
 			return t, nil
 		}
+		t.delegate.delegated = find(t.delegate.listed, z.Name, "NS") != nil
 		t.listed, err = lists.list(ctx, d, z.Name)
 		return t, err
 	}
@@ -266,16 +334,19 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 		if cname := find(listed, set.Name, "CNAME"); cname != nil && set.Type != "CNAME" {
 			return changes, nil, fmt.Errorf("%s in %s is a CNAME: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, zone)
 		}
-		if have != nil && haveMarker == nil {
-			return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, set.Type, zone)
-		}
 		switch {
 		case have == nil:
 			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
 			lines = append(lines, fmt.Sprintf("write %s in %s", w.Record, zone))
 		case !slices.Equal(sorted(have.Values), sorted(set.Values)):
+			if haveMarker == nil {
+				return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: it holds %s, and autark8s wants %s; mark it, or delete it, or stop stating what needs it", set.Name, set.Type, zone, strings.Join(have.Values, ", "), strings.Join(set.Values, ", "))
+			}
 			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: set}}})
 			lines = append(lines, fmt.Sprintf("change %s in %s, from %s", w.Record, zone, strings.Join(have.Values, ", ")))
+		case haveMarker == nil:
+			// An unmarked set equal to the wanted one is marked as the cluster's, and is the cluster's from then on.
+			lines = append(lines, fmt.Sprintf("mark %s in %s as %s's: it exists, unmarked", w.Record, zone, ownerName(w.owner)))
 		}
 		if haveMarker == nil {
 			changes.markers = append(changes.markers, &adiv1.Change{Change: &adiv1.Change_Create{Create: markerSet}})

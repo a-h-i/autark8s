@@ -124,7 +124,7 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 		release := find(t, controllers, "HelmRelease", "external-dns-"+c.provider)
 		values := fmt.Sprint(release.Spec["values"])
 		for _, want := range []string{"name:driver-" + c.provider, "image:" + c.image, "--provider=" + c.provider, "name:" + configMap, "secretName:dns-" + c.provider,
-			"domainFilters:[" + c.zones + "]", "txtOwnerId:${CLUSTER_NAME}-" + c.provider} {
+			"domainFilters:[" + c.zones + "]", "txtOwnerId:${CLUSTER_NAME}-" + c.provider, "txtPrefix:_%{record_type}-owner.", "--txt-wildcard-replacement=_wildcard"} {
 			if !strings.Contains(values, want) {
 				t.Errorf("external-dns-%s's values lack %s: %s", c.provider, want, values)
 			}

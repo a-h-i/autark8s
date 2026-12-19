@@ -103,6 +103,20 @@ func (f Fake) Put(t *testing.T, zone string, set *adiv1.RecordSet) {
 	f.Write(t, s)
 }
 
+// Delete removes a set from a zone that exists.
+func (f Fake) Delete(t *testing.T, zone string, set *adiv1.RecordSet) {
+	t.Helper()
+	s := f.Read(t)
+	z := s.Zones[zone]
+	records, err := z.sets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	records = slices.DeleteFunc(records, func(r *adiv1.RecordSet) bool { return r.Name == set.Name && r.Type == set.Type })
+	z.setSets(records)
+	f.Write(t, s)
+}
+
 // Sets is a zone's sets as "<name> <type> <values, comma-separated>", sorted.
 func (f Fake) Sets(t *testing.T, zone string) []string {
 	t.Helper()
