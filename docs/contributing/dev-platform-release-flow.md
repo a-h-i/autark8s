@@ -36,4 +36,9 @@ A change to the dev platform's own code is proven on a source build ([live-proof
 
 ## 4. A local build is not a release
 
-A build with `--local` ([Build and check a unit](../../packaging/README.md#build-and-check-a-unit)) goes over the published package with the same version, and `dnf upgrade` leaves it there. On a shared machine, tell the other sessions when you install one, and put the published package back when the trial is over.
+A build with `--local` ([Build and check a unit](../../packaging/README.md#build-and-check-a-unit)) goes over the published package with the same version, and `dnf upgrade` leaves it there. On a shared machine, tell the other sessions when you install one, and put the published package back when the trial is over:
+
+```sh
+sudo dnf remove autark8s-dev
+sudo dnf install autark8s-dev
+```
