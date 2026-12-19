@@ -19,6 +19,8 @@ setup() {
   # A git hook exports these for the real repo; tools would then read the real
   # repo instead of the fixture.
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  # The pre-push hook exports this to scope its formatters; a test sets it itself.
+  unset AUTARK8S_FORMAT_TASKS
   PATH=$BATS_FILE_TMPDIR/bin:$repo/autark8s-tools/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
   platform=$BATS_FILE_TMPDIR/platform
