@@ -55,7 +55,7 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}}, clusterCommands, repository, secretCommands, checkCommands)},
+	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}}, clusterCommands, repository, secretCommands, checkCommands, []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -179,6 +179,19 @@ var mimirRulesV001 string
 
 //go:embed snapshots/v0.1.0/v0.0.4/mimir.yaml
 var mimirRulesV004 string
+
+// hostAlerts is the hosts' alert rules of the lgtm component on each cluster that has them: v0.0.1 to v0.1.1 ship the file alike, and v0.2.0 adds DriveSaturated.
+var hostAlerts = Merge{
+	Path:   "kubernetes/" + clusterToken + "/configs/platform-monitoring/lgtm/hosts/host.yaml",
+	Theirs: hostAlertsV020,
+	Bases:  map[string]string{"v0.0.1": hostAlertsV001},
+}
+
+//go:embed snapshots/v0.2.0/host.yaml
+var hostAlertsV020 string
+
+//go:embed snapshots/v0.2.0/v0.0.1/host.yaml
+var hostAlertsV001 string
 
 // For returns the version's snapshot; a release candidate without its own gets the snapshot of its release.
 func (s Snapshots) For(tag string) Snapshot {

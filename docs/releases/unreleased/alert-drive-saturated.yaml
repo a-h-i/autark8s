@@ -1,0 +1,7 @@
+component: Added
+kind: cluster
+body: |-
+  `autark8s update` adds the rule to `hosts/host.yaml` in each cluster's `lgtm` rules and keeps your own changes to that file; a project started on this release has it already. If the update stops with git's conflict markers in that file, settle them and run `autark8s update --continue`. If you added a `DriveSaturated` rule of your own to that file, remove your copy after the update, or the file holds two. The alert stays silent for the whole host while any of its arrays checks, resyncs or rebuilds, and its link opens a troubleshooting page that says what to do. The new "Host disk IO" dashboard shows which VM is writing.
+custom:
+  Title: |-
+    `DriveSaturated`, a warning, fires when a host's drive takes over 20 ms per request, with requests queued, for ten minutes.

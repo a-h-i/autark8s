@@ -27,6 +27,7 @@ spec:
           annotations:
             summary: etcd's disk is too slow for its log, which slows the API and can cost the leader.
             description: "The 99th percentile of etcd's log fsyncs on {{ $labels.node }} is {{ $value | humanizeDuration }}."
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-drives-slow/
         - alert: EtcdBackendCommitSlow
           expr: |
             histogram_quantile(0.99, sum by (node, le) (rate(etcd_disk_backend_commit_duration_seconds_bucket{job="etcd"}[5m])))
