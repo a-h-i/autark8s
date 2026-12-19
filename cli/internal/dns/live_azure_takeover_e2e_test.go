@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -25,10 +27,10 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// TestLiveAzureTakeoverEndToEnd runs the real takeover path against Azure DNS: OpenTofu applies an apadua-shaped
-// dns.tf, update writes dns-removed.tf, the next OpenTofu plan only forgets, and a sync then marks and carries the
-// records over. The cluster sync command's file rendering and the bridge can't run in CI; they are the dev-platform
-// proof.
+// TestLiveAzureTakeoverEndToEnd runs the takeover end to end against Azure DNS. OpenTofu applies an apadua-shaped
+// dns.tf (child zone, delegation, API record, grant), update writes dns-removed.tf, the next plan only forgets, and a
+// sync then marks and carries the records over before the forget. The cluster sync command's file rendering and the
+// bridge can't run in CI; they are the dev-platform proof.
 func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 	if os.Getenv("AUTARK8S_DNS_LIVE_AZURE") != "1" {
 		t.Skip("AUTARK8S_DNS_LIVE_AZURE=1 runs it against Azure")
@@ -42,6 +44,20 @@ func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 	parent := fmt.Sprintf("adi-live-%s-%s.invalid", time.Now().UTC().Format("20060102-150405"), strings.ToLower(rand.Text()[:12]))
 	infra := "ci." + parent
 
+	env, err := tool.For(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := rawDriver(t, env, "azure", settings, credentials)
+	ctx := context.Background()
+
+	// The parent zone, and its removal, before anything else is made.
+	if _, err := raw.client.ZoneEnsure(ctx, &adiv1.ZoneEnsureRequest{Provider: raw.account, Zone: parent}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { raw.remove(t, principal, infra, parent) })
+
+	// The v0.1 root: dns.tf makes the child zone, its delegation, the API record and the grant.
 	root := t.TempDir()
 	writeLiveFile(t, root, "tofu/clusters/ci/versions.tf", "terraform {\n  required_providers {\n    azurerm = { source = \"hashicorp/azurerm\" }\n  }\n}\n")
 	writeLiveFile(t, root, "tofu/clusters/ci/dns.tf", fmt.Sprintf(
@@ -69,31 +85,41 @@ func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 	}
 	tofu("init", "-input=false")
 	tofu("apply", "-input=false", "-auto-approve")
-	t.Cleanup(func() {
-		cmd := exec.Command("tofu", "-chdir="+filepath.Join(root, "tofu", "clusters", "ci"), "apply", "-input=false", "-auto-approve", "-destroy")
-		cmd.Env = os.Environ()
-		_ = cmd.Run()
-	})
+	nameServers := func() []string {
+		zone, err := raw.client.ZoneGet(ctx, &adiv1.ZoneGetRequest{Provider: raw.account, Zone: infra})
+		if err != nil || zone.GetZone() == nil {
+			t.Fatalf("zone %s: %v", infra, err)
+		}
+		return zone.GetZone().GetNameServers()
+	}
+	before := nameServers()
 
-	// update writes dns-removed.tf in place of dns.tf.
+	// v0.1's external-dns wrote a record into the parent.
+	if _, err := raw.client.RecordsApply(ctx, &adiv1.RecordsApplyRequest{Provider: raw.account, Zone: parent, Changes: []*adiv1.Change{
+		{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: "grafana." + infra, Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}}}},
+		{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// autark8s update writes dns-removed.tf in place of dns.tf.
 	if _, err := (update.DNSRemoved{}).Apply(update.Env{Root: root}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "tofu", "clusters", "ci", "dns.tf")); !os.IsNotExist(err) {
-		t.Errorf("dns.tf stayed: %v", err)
-	}
 
-	// The next plan only forgets: nothing is destroyed.
+	// The plan only forgets: nothing is destroyed.
 	tofu("plan", "-input=false", "-out=plan")
-	show := tofu("show", "-json", "plan")
 	var shown struct {
 		ResourceChanges []struct {
 			Address string
 			Change  struct{ Actions []string }
 		}
 	}
-	if err := json.Unmarshal([]byte(show), &shown); err != nil {
+	if err := json.Unmarshal([]byte(tofu("show", "-json", "plan")), &shown); err != nil {
 		t.Fatal(err)
+	}
+	if len(shown.ResourceChanges) == 0 {
+		t.Error("the plan forgets nothing")
 	}
 	for _, c := range shown.ResourceChanges {
 		if slices.Contains(c.Change.Actions, "delete") {
@@ -103,13 +129,8 @@ func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 			t.Errorf("the plan changes %s with %v, not a forget", c.Address, c.Change.Actions)
 		}
 	}
-	tofu("apply", "-input=false", "plan")
 
-	// A sync then marks and carries the records over.
-	env, err := tool.For(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// cluster sync: the DNS takeover (mark, copy, delegate) before the forget, then the forget.
 	d := project.DNS{
 		Providers: map[string]project.DNSProvider{"azure": {Driver: "azure", Settings: settings, Credentials: "dns/azure.sops.yaml"}},
 		Zones:     map[string]project.DNSZone{parent: {Provider: "azure"}},
@@ -117,30 +138,47 @@ func TestLiveAzureTakeoverEndToEnd(t *testing.T) {
 	d.Infra.Zone, d.Infra.Provider = parent, "azure"
 	c := topology.Cluster{Name: "ci", APIHostname: "k8s." + infra, Nodes: []topology.Node{{Name: "cp", Host: "h1", ControlPlane: true}}}
 	c.DNS.Writers = map[string]string{"azure": principal}
-	raw := rawDriver(t, env, "azure", settings, credentials)
-	ctx := context.Background()
-	drivers, err := dns.OpenAll(ctx, env, d, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	drivers["azure"].Login(credentials)
-	wanted, err := dns.Want(d, c, func(string) (string, error) { return "192.0.2.10", nil }, func(p, cap string) bool { return drivers[p].Has(cap) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan, err := dns.NewPlan(ctx, wanted, drivers)
-	if err != nil {
-		t.Fatal(err)
+	sync := func() (dns.Plan, error) {
+		drivers, err := dns.OpenAll(ctx, env, d, c)
+		if err != nil {
+			return dns.Plan{}, err
+		}
+		drivers["azure"].Login(credentials)
+		wanted, err := dns.Want(d, c, func(string) (string, error) { return "192.0.2.10", nil }, func(p, cap string) bool { return drivers[p].Has(cap) })
+		if err != nil {
+			return dns.Plan{}, err
+		}
+		return dns.NewPlan(ctx, wanted, drivers)
 	}
 	var out bytes.Buffer
+	plan, err := sync()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Print(&out)
+	if plan.Empty() {
+		t.Error("the dry run is empty")
+	}
 	if err := plan.Apply(ctx, &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	sets := strings.Join(raw.sets(t, infra), "\n")
-	for _, want := range []string{"_autark8s-a-k8s." + infra + " TXT heritage=autark8s,cluster=ci", "k8s." + infra + " A 192.0.2.10"} {
-		if !strings.Contains(sets, want) {
-			t.Errorf("%s lacks %q:\n%s", infra, want, sets)
-		}
+	tofu("apply", "-input=false", "plan")
+	if again, err := sync(); err != nil || !again.Empty() {
+		t.Errorf("a second sync changes something: %v", err)
+	}
+	t.Log(out.String())
+
+	if got := nameServers(); !slices.Equal(got, before) {
+		t.Errorf("name servers %v, were %v", got, before)
+	}
+	if list, err := raw.client.WriterGrantList(ctx, &adiv1.WriterGrantListRequest{Provider: raw.account, Zone: infra}); err != nil || !slices.ContainsFunc(list.GetGrants(), func(g *adiv1.Grant) bool { return g.GetPrincipal() == principal }) {
+		t.Errorf("grants %v, %v: want %s", list.GetGrants(), err, principal)
+	}
+	if !slices.ContainsFunc(raw.sets(t, parent), func(s string) bool { return strings.HasPrefix(s, infra+" NS ") }) {
+		t.Errorf("no delegation of %s in %s", infra, raw.sets(t, parent))
+	}
+	if _, err := net.LookupHost("k8s." + infra); err != nil {
+		t.Errorf("k8s.%s does not resolve: %v", infra, err)
 	}
 }
 
