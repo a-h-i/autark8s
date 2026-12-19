@@ -9,7 +9,7 @@ kubernetes_version: v1.37.3
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: k8s.small.example.com
 # Every host the cluster may run VMs on.
-hosts: [small-host]
+hosts: [small-host, small-host-2]
 node_pools:
   controlplane:
     role: controlplane
@@ -23,3 +23,15 @@ node_pools:
         storage_pool: vms
         system_disk_gib: 20
         ip_last_octet: 10
+  worker:
+    role: worker
+    nodes:
+      small-worker-1:
+        host: small-host-2
+        vcpu: 4
+        cpu_pool: shared
+        cpu_shares: 1024
+        memory_mib: 8192
+        storage_pool: vms
+        system_disk_gib: 20
+        ip_last_octet: 11

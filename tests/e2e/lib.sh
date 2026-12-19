@@ -295,8 +295,8 @@ e2e_judge_issuer() {
 # Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST_NAME (the host's name in the project), E2E_HOST_ADDRESS, E2E_HOST_FILE.
 E2E_HOST_NAME=small-host
 E2E_HOST_FILE=topology/hosts/$E2E_HOST_NAME.yaml
-E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-10240}
-E2E_HOST_DISK_GIB=${E2E_HOST_DISK_GIB:-16}
+E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-26624}
+E2E_HOST_DISK_GIB=${E2E_HOST_DISK_GIB:-32}
 
 # e2e_gateway <private|documentation>: sets E2E_GATEWAY, a gateway no namespace of this workstation holds.
 # The host stage takes a /28 of a documentation range, 16 to each of the three /24s, so runs sit side by side: the fixture's host
@@ -311,33 +311,36 @@ e2e_gateway() {
   fi
 }
 
-# The host's address in the /28 of E2E_GATEWAY: four above the gateway.
+# The host's address in the /28 of E2E_GATEWAY: four or five above the gateway.
 e2e_host_address() {
   local address=${E2E_GATEWAY%/*}
-  echo "${address%.*}.$((${address##*.} + 4))"
+  echo "${address%.*}.$((${address##*.} + ${1:-4}))"
 }
 
 # Refuses, before anything is made, a machine the host stage cannot run on.
 e2e_host_preflight() {
-  local free state
+  local free state usage
   e2e_need_tools mise ansible-galaxy ansible-playbook
   e2e_need_tools system ssh-keyscan openssl
   # The dev platform's usage text says what this build can do: no version is printed anywhere else.
-  [[ $(autark8s-dev 2>&1) == *"server create --namespace"*"--ssh-key"* ]] \
+  usage=$(autark8s-dev 2>&1 || true)
+  [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
+  [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
   if [[ $E2E_STAGE == cluster ]]; then
     e2e_need_tools mise flux kubectl
-    [[ $(autark8s-dev 2>&1) == *"service show dns"*"registry"*"user add"* ]] \
+    e2e_need_tools system getent
+    [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
       || e2e_die "the cluster stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
   fi
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
   ((free >= E2E_HOST_MEMORY_MIB)) \
-    || e2e_die "the $E2E_STAGE stage's server needs ${E2E_HOST_MEMORY_MIB} MiB of free memory and this machine has ${free} MiB: stop other VMs or wait (free -m)"
+    || e2e_die "the $E2E_STAGE stage needs ${E2E_HOST_MEMORY_MIB} MiB of free memory and this machine has ${free} MiB: stop other VMs or wait (free -m)"
   state=${XDG_STATE_HOME:-$HOME/.local/state}
   [[ -d $state ]] || state=$HOME
-  free=$(df --output=avail -BG "$state" | awk 'NR == 2 { print int($1) }')
+  free=$(df --output=avail -k "$state" | awk 'NR == 2 { print int($1 / 1048576) }')
   ((free >= E2E_HOST_DISK_GIB)) \
-    || e2e_die "the $E2E_STAGE stage's server needs ${E2E_HOST_DISK_GIB} GiB of free disk under $state and this machine has ${free} GiB: free some (df -h $state)"
+    || e2e_die "the $E2E_STAGE stage needs ${E2E_HOST_DISK_GIB} GiB of free disk under $state and this machine has ${free} GiB: free some (df -h $state)"
 }
 
 # The adopter's home, the run's SSH key, the ssh the adopter's commands find first, and `adopter`, the one place that says how
@@ -445,12 +448,14 @@ e2e_host_project() {
 
 # The server, from the fixture's host: Debian's cloud image, the run's key; and SSH to it as an adopter's first connection.
 e2e_host_server() {
-  local image drive log=$E2E_WORK/server.log
+  local image drive log=$E2E_WORK/$E2E_HOST_NAME-server.log id
   read -r image drive < <(e2e_host_image) || e2e_fail server "Debian's cloud image could not be fetched"
-  jq --arg type "$drive" '.drives[0].type = $type' "$E2E_ROOT/tests/e2e/host-server.json" >"$E2E_WORK/server.json"
+  jq --arg type "$drive" '.drives[0].type = $type' "$E2E_ROOT/tests/e2e/$E2E_DESCRIPTION-server.json" >"$E2E_WORK/server.json"
   autark8s-dev server create --namespace "$E2E_NS" --name "$E2E_HOST_NAME" --description "$E2E_WORK/server.json" --image "$image" \
     --address "$E2E_HOST_ADDRESS" --ssh-key "$E2E_WORK/host-key.pub" >"$log" 2>&1 \
     || e2e_fail server "the server was not made: $(tail -n 1 "$log")"
+  id=$(autark8s-dev server ls --namespace "$E2E_NS" --json | jq -er --arg host "$E2E_HOST_NAME" '.servers[] | select(.name == $host) | .id')
+  autark8s-dev vswitch attach "$E2E_SWITCH" "$id" >/dev/null || e2e_fail server "cannot attach $id to $E2E_SWITCH"
   e2e_wait 180 e2e_host_ssh true || e2e_fail server "the server does not answer on SSH at $E2E_HOST_ADDRESS"
 }
 
@@ -459,12 +464,12 @@ e2e_host_describe() {
   local p=$E2E_PROJECT file=$E2E_HOST_FILE drive pool cpus
   yq -i ".address = \"$E2E_HOST_ADDRESS\" | .libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system\"" "$p/$file"
   # The first pull writes the hardware and refuses the CPU pools; the server's CPUs go into the pool, and the second must match.
-  e2e_adopter autark8s host pull "$E2E_HOST_NAME" >"$E2E_WORK/pull.log" 2>&1 || true
+  e2e_adopter autark8s host pull "$E2E_HOST_NAME" >"$E2E_WORK/$E2E_HOST_NAME-pull.log" 2>&1 || true
   cpus=$(e2e_host_ssh nproc) || e2e_fail describe "the server's CPUs could not be counted"
   pool=$(seq -s, 0 $((cpus - 1)))
   drive=$(yq '.hardware.drives[0].id' "$p/$file")
   [[ $drive == nvme-* || $drive == ata-* || $drive == scsi-* ]] || {
-    tail -n 5 "$E2E_WORK/pull.log" >&2
+    tail -n 5 "$E2E_WORK/$E2E_HOST_NAME-pull.log" >&2
     e2e_fail describe "autark8s host pull read no drive from the server"
   }
   yq -i ".cpus.shared = [$pool] | .storage.system.on = \"$drive\" | .storage.volume_groups.vms.on = \"$drive\"" "$p/$file"
@@ -492,7 +497,7 @@ e2e_judge_install() {
   local recorded vg encrypted pvs line
   recorded=$(e2e_recorded_key)
   [[ -n $recorded ]] || e2e_fail install "the install recorded no ED25519 key for $E2E_HOST_ADDRESS in known_hosts"
-  if e2e_broken host:install; then
+  if [[ $E2E_HOST_NAME == small-host ]] && e2e_broken host:install; then
     ssh-keygen -q -t ed25519 -N '' -f "$E2E_WORK/other-host-key" || e2e_fail install "ssh-keygen failed"
     sed -i "s#ssh-ed25519 $recorded#ssh-ed25519 $(awk '{ print $2 }' "$E2E_WORK/other-host-key.pub")#" "$E2E_HOME/.ssh/known_hosts"
     recorded=$(e2e_recorded_key)
@@ -512,11 +517,11 @@ e2e_judge_install() {
 
 # Configure: a second run reports no change. --break configure stops a service the setup keeps running, which the run puts back.
 e2e_judge_configure() {
-  local log=$E2E_WORK/configure-again.log changed
+  local log=$E2E_WORK/$E2E_HOST_NAME-configure-again.log changed
   if e2e_broken host:configure; then
     e2e_host_ssh systemctl stop chronyd || e2e_fail configure "chronyd could not be stopped"
   fi
-  e2e_step "configure again" "$log" e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply
+  e2e_host_command configure-again configure --apply
   changed=$(sed -En "s/^$E2E_HOST_NAME +:.* changed=([0-9]+) .*/\1/p" "$log")
   [[ -n $changed ]] || e2e_fail configure "the second run printed no recap"
   [[ $changed == 0 ]] || e2e_fail configure "a second configure changed $changed tasks"
@@ -529,15 +534,15 @@ e2e_judge_configure() {
 e2e_judge_trust_host() {
   local endpoint rc=0
   endpoint=$(e2e_s3 .endpoint) || e2e_fail trust "the namespace's S3 endpoint could not be read"
-  e2e_host_ssh "curl -sS --max-time 20 -o /dev/null $endpoint/" 2>"$E2E_WORK/host-curl.err" || rc=$?
+  e2e_host_ssh "curl -sS --max-time 20 -o /dev/null $endpoint/" 2>"$E2E_WORK/$E2E_HOST_NAME-curl.err" || rc=$?
   if e2e_broken host:trust; then
-    [[ $rc == 60 ]] || e2e_fail trust "--break trust should fail on the certificate (curl exit 60), and curl exited $rc: $(head -n 1 "$E2E_WORK/host-curl.err")"
-    e2e_fail trust "the host does not trust the certificate of $endpoint: $(head -n 1 "$E2E_WORK/host-curl.err")"
+    [[ $rc == 60 ]] || e2e_fail trust "--break trust should fail on the certificate (curl exit 60), and curl exited $rc: $(head -n 1 "$E2E_WORK/$E2E_HOST_NAME-curl.err")"
+    e2e_fail trust "the host does not trust the certificate of $endpoint: $(head -n 1 "$E2E_WORK/$E2E_HOST_NAME-curl.err")"
   fi
   case $rc in
     0) ;;
-    60) e2e_fail trust "the host does not trust the certificate of $endpoint: $(head -n 1 "$E2E_WORK/host-curl.err")" ;;
-    *) e2e_fail trust "the host did not reach $endpoint (curl exit $rc): $(head -n 1 "$E2E_WORK/host-curl.err")" ;;
+    60) e2e_fail trust "the host does not trust the certificate of $endpoint: $(head -n 1 "$E2E_WORK/$E2E_HOST_NAME-curl.err")" ;;
+    *) e2e_fail trust "the host did not reach $endpoint (curl exit $rc): $(head -n 1 "$E2E_WORK/$E2E_HOST_NAME-curl.err")" ;;
   esac
   e2e_say "trust: the host reached $endpoint with the certificate checked"
 }
@@ -547,48 +552,115 @@ e2e_judge_trust_host() {
 # Two stand-ins, each for a fault the platform has (a report, not a fix here): the provider reads known_hosts from the password-file
 # home, so the URI names the run's file; and it negotiates key types the install did not record (only ED25519), so the run adds the
 # host's other keys to its known_hosts. --break vms stops libvirt's daemons on the host.
-e2e_judge_vms() {
-  local file=$E2E_PROJECT/$E2E_HOST_FILE vg uri log=$E2E_WORK/vms-plan.log
+e2e_libvirt() {
+  local file=$E2E_PROJECT/$E2E_HOST_FILE vg
   if e2e_broken host:vms; then
     e2e_host_ssh "systemctl stop 'virtproxyd*' 'virtqemud*'" || e2e_fail vms "libvirt's daemons could not be stopped"
   fi
   e2e_adopter ssh-keyscan "$E2E_HOST_ADDRESS" 2>/dev/null | awk '!/^#/' >>"$E2E_HOME/.ssh/known_hosts"
   yq -i ".libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system?knownhosts=$E2E_HOME/.ssh/known_hosts&keyfile=$E2E_WORK/host-key\"" "$file"
-  uri=$(yq .libvirt_uri "$file")
-  e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
-    || e2e_fail vms "the libvirt provider does not reach the host at $uri: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
-  grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   for vg in $(yq '.storage.volume_groups | keys | .[]' "$file"); do
     e2e_host_ssh "vgs --noheadings -o vg_name $vg" >/dev/null 2>&1 || e2e_fail vms "the volume group $vg does not exist on the host"
   done
+}
+
+e2e_judge_vms() {
+  local name log=$E2E_WORK/vms-plan.log
+  for name in small-host small-host-2; do
+    e2e_select_host "$name"
+    e2e_libvirt
+  done
+  e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
+    || e2e_fail vms "the libvirt provider does not reach both hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
+  grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   e2e_say "vms: the libvirt provider reaches the host and plans the cluster, and the volume groups exist"
 }
 
 # What --keep prints for a host.
 e2e_host_kept() {
+  if [[ -n ${E2E_GATEWAY:-} ]]; then
+    e2e_say "small-host-2: ssh -F $E2E_HOME/.ssh/config root@$(e2e_host_address 5)"
+    e2e_select_host small-host
+  fi
   e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
   e2e_say "its commands, as the run ran them: $E2E_WORK/adopter autark8s host unlock $E2E_HOST_NAME (after a reboot)"
   e2e_say "to remove everything: autark8s-dev namespace rm $E2E_NS && delete $E2E_WORK, $E2E_RUNS/cp-$E2E_NS and $E2E_RUNS/$E2E_NS.kept"
 }
 
-# The host stage, after the services: server, host file, install, unlock, configure, and what each judges.
+e2e_select_host() {
+  E2E_HOST_NAME=$1
+  E2E_HOST_FILE=topology/hosts/$1.yaml
+  if [[ $1 == small-host ]]; then
+    E2E_HOST_ADDRESS=$(e2e_host_address)
+    E2E_DESCRIPTION=host
+  else
+    E2E_HOST_ADDRESS=$(e2e_host_address 5)
+    E2E_DESCRIPTION=worker
+  fi
+}
+
+e2e_switch() {
+  local E2E_GATEWAY
+  for _ in 1 2 3 4 5 6; do
+    e2e_gateway documentation
+    if E2E_SWITCH=$(autark8s-dev vswitch create --namespace "$E2E_NS" --vlan 4000 --gateway "$E2E_GATEWAY" --json 2>"$E2E_WORK/switch.log" | jq -er .id); then
+      return
+    fi
+    grep -qE 'overlap|route for .* already' "$E2E_WORK/switch.log" || break
+  done
+  e2e_fail server "cannot make the vSwitch: $(tail -1 "$E2E_WORK/switch.log")"
+}
+
+e2e_host_command() {
+  local step=$1 command=$2 start=$SECONDS log=$E2E_WORK/$E2E_HOST_NAME-$1.log
+  shift 2
+  e2e_adopter autark8s host "$command" "$E2E_HOST_NAME" "$@" >"$log" 2>&1 || {
+    tail -25 "$log" >&2
+    e2e_fail "$step" "$E2E_HOST_NAME failed (log $log)"
+  }
+  e2e_say "$E2E_HOST_NAME $step: $((SECONDS - start)) s"
+}
+
+e2e_install_host() {
+  e2e_select_host "$1"
+  e2e_host_command install install --apply -- \
+    -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
+  e2e_host_command unlock unlock
+  e2e_wait 300 e2e_serves_a_key || e2e_fail install "the installed system does not answer on SSH after the unlock"
+  e2e_judge_install
+  e2e_host_command configure configure --apply
+  e2e_judge_configure
+  e2e_judge_trust_host
+}
+
+# Both installations share the step's process group.
+e2e_install_pair() {
+  local first second
+  e2e_install_host small-host &
+  first=$!
+  e2e_install_host small-host-2 &
+  second=$!
+  wait "$first"
+  wait "$second"
+}
+
 e2e_host_stage() {
-  E2E_HOST_ADDRESS=$(e2e_host_address)
+  local name
   export E2E_ON_KEEP=e2e_host_kept
   e2e_host_home
   e2e_host_project
-  e2e_host_server
-  e2e_host_describe
-  e2e_step "install" "$E2E_WORK/install.log" e2e_adopter autark8s host install "$E2E_HOST_NAME" --apply -- \
-    -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
-  e2e_step "unlock" "$E2E_WORK/unlock.log" e2e_adopter autark8s host unlock "$E2E_HOST_NAME"
-  # The port answers before the system's own SSH does, and a wrong key is the judge's to report.
-  e2e_wait 300 e2e_serves_a_key || e2e_fail install "the installed system does not answer on SSH after the unlock"
-  e2e_judge_install
-  e2e_step "configure" "$E2E_WORK/configure.log" e2e_adopter autark8s host configure "$E2E_HOST_NAME" --apply
-  e2e_judge_configure
-  e2e_judge_trust_host
-  e2e_judge_vms
+  if [[ $E2E_STAGE == cluster ]]; then
+    e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
+  fi
+  e2e_switch
+  for name in small-host small-host-2; do
+    e2e_select_host "$name"
+    e2e_host_server
+    e2e_host_describe
+  done
+  e2e_step hosts "$E2E_WORK/hosts.log" e2e_install_pair
+  cat "$E2E_WORK/hosts.log" >&2
+  e2e_step vms "$E2E_WORK/vms.log" e2e_judge_vms
 }
 
 # The RFC 2136 driver writes the API record into the namespace's existing zone.

@@ -14,12 +14,21 @@
 #     state       OpenTofu keeps the cluster's state in the namespace's S3 store, and an object lands there
 #     repository  the copy is pushed to the namespace's Git service with `repo set` and `git`, and read back
 #     issuer      the namespace's OIDC discovery document answers over the system's trust, with no flag that turns checking off
-#   host      runs `services`, then makes a server that matches the copy's host, in a namespace in a documentation range, and installs it:
+#   host      runs `services`, then creates two servers in a documentation range and installs both in parallel:
 #             `host pull`, `host install`, `host unlock`, `host configure`, with a home of its own so nothing lands in ~/.ssh, then judges:
 #     install     the host answers on SSH as AlmaLinux with the host key the install recorded, and its volume groups are on LUKS
 #     configure   a second `host configure` changes nothing
 #     trust       the host reaches the namespace's S3 service over HTTPS, its certificate checked against the root trust.roots gave it
 #     vms         the libvirt provider plans the cluster by the host file's libvirt_uri, and the volume groups of its storage block exist
+#   cluster   runs host, syncs the API record and VMs, pushes the project and bootstraps the cluster. It judges:
+#     nodes    both nodes are Ready
+#     flux     every layer is Ready from the namespace's Git service
+#     commit   a new commit puts its ConfigMap on the cluster
+#     oidc     the API server authenticates the namespace's user and role
+#     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
+# The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
+# In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
+# Only a published release can prove the release identity.
 # Every step prints the time it took; the page says how long a stage takes and what it needs (docs/contributing/dev-platform-tests.md).
 # The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
 # "FAIL <step>: <why>", exits 1 and keeps its logs, saying where. --break makes one step fail (a root cut short or another, or a
@@ -134,10 +143,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_say "host: every step passed"
 fi
 if [[ $E2E_STAGE == cluster ]]; then
-  e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
-  e2e_step files "$E2E_WORK/files.log" e2e_adopter autark8s cluster sync small --files-only
-  e2e_step apply "$E2E_WORK/apply.log" e2e_adopter autark8s cluster sync small --apply
-  api=$(yq -er .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")
-  e2e_wait 60 e2e_api_resolves "$api" || e2e_fail dns "$api does not resolve to $E2E_HOST_ADDRESS"
-  e2e_fail cluster "bootstrap and judgements are not implemented"
+  # shellcheck source=tests/e2e/cluster.sh
+  source "$here/cluster.sh"
+  e2e_cluster_stage
 fi

@@ -25,17 +25,18 @@ autark8s-dev namespace rm <name>
 
 ### The `host` stage
 
-`tests/e2e/run host` runs `services`, then installs the small project's host on a dev platform server, with the adopter's commands: `host pull`, `host install`, `host unlock` and `host configure`. Every step prints the time it took.
+`tests/e2e/run host` runs `services`, then installs both hosts in parallel with `host pull`, `host install`, `host unlock` and `host configure`. Every step prints the time it took.
 
-- **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 20 minutes, the install 9 of them; for a change elsewhere, `services` is enough. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
-- **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches the host by the host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
-- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 10 GiB of free memory and 16 GiB of disk for the server. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
+- **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 25 minutes, the installs about 13 of them; for the services alone, run `services`. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
+- **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches both hosts by each host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
+- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 26 GiB of available memory and 32 GiB of free disk. The servers take 8 and 16 GiB, with 2 GiB left for the workstation. The dev platform offers only 4, 8, 16 and 32 GiB. The second host needs room for an 8 GiB worker plus the host reserve, so it takes 16 GiB. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
+- The dev platform's `vswitch create` and `vswitch attach` stand in for the provider's private network. Both hosts join VLAN 4000. The cluster plan connects to both libvirt providers, so the host stage installs both servers even when it stops at the plan.
 - **Its namespace sits in a documentation range,** a /28 of one of the three, the range the fixture's host address is in and a cluster's namespace needs ([dev-platform/README.md](../../dev-platform/README.md)); a run beside a kept one takes another.
 - **It stands in for** what a real host and an adopter's machine differ in, in the copy and never in the fixture: the server's own hardware replaces the host file's stand-in drive and CPUs, the project's admin key is the run's throwaway key, the host's resolver is the namespace's, and the adopter's `HOME` is a folder of the run's, so the install's `known_hosts` line stays out of your `~/.ssh`. Two faults of the platform are stood in for in `vms`: the libvirt provider reads `known_hosts` from the password-file home, so the copy's `libvirt_uri` names the run's file and key (`?knownhosts=`, `&keyfile=`); and the install records only the host's ED25519 key while the provider negotiates others, so the run adds the host's other keys.
 - **It uses only its own key:** the adopter's commands run without your SSH agent, askpass or ssh override.
 - **It does not prove** the cluster (no VM is made; `plan` only), a reboot followed by an unlock, or real hardware.
 - **A failed run** prints `FAIL <step>: <why>`, exits 1 and keeps its logs and the servers' consoles in `$XDG_RUNTIME_DIR/autark8s-e2e/logs-<namespace>/`, saying where.
-- **To keep the host** for a proof of your own, run it with `--keep`. It ends with lines like these, `<folder>` being the first path:
+- **To keep both hosts** for a proof of your own, run it with `--keep`. It ends with lines like these, `<folder>` being the first path:
 
   ```text
   e2e: kept: namespace e2e-head-0907bf (autark8s-dev namespace rm e2e-head-0907bf), copy /tmp/e2e.YXecRw/project
@@ -44,6 +45,26 @@ autark8s-dev namespace rm <name>
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
+
+### The `cluster` stage
+
+Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise. The stage needs no root on the workstation.
+
+The stage uses the namespace DNS service for both nodes and its RFC 2136 driver for the API record. It registers the fixture's Flux deploy key, sets the OIDC issuer and pushes this checkout's `kubernetes/` to the namespace registry. It runs `autark8s cluster sync small --files-only`, then `autark8s cluster sync small --apply`, pushes the copy to the namespace's Git service and runs `autark8s cluster bootstrap small --apply`.
+
+Only in the copy, the digest returned by the push replaces the release signature check. Flux checks the registry certificate against the project root through `certSecretRef`. Only a published release proves the release identity.
+
+Each judgement has a break. For example, `tests/e2e/run cluster --break commit` must exit 1 at the commit step.
+
+| `--break` | What passes                                                                       | What the break changes                          |
+| --------- | --------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `nodes`   | Both nodes are Ready.                                                             | Pauses the worker VM.                           |
+| `flux`    | The Git source has the pushed revision and all five Flux layers are Ready.        | Suspends the apps layer.                        |
+| `commit`  | A new commit puts its ConfigMap on the cluster.                                   | Leaves the ConfigMap out of the apps resources. |
+| `oidc`    | The API server authenticates a namespace user and its role through a TokenReview. | Requests a different audience.                  |
+| `bundle`  | A pod reaches S3 using `autark8s-trust-roots` and gets curl exit 60 without it.   | Uses the public roots for both requests.        |
+
+Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval` command to use its kubeconfig, then `kubectl get nodes` or `flux get kustomizations -A`. Follow the printed cleanup command when finished. Without `--keep`, even an interrupted run removes the namespace with both servers, their VMs and the vSwitch, the project copy and the run's private runtime files.
 
 ## 3. A session older than its group
 
@@ -56,5 +77,4 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 ## 5. What it proves, and what not
 
 - **The CLI and the tools** are the tree's own: the script builds the CLI. **The dev platform** is the one installed, which may be the published package: a change to its code is proven by [its live tests](../../dev-platform/tests/) on a source build.
-- **Not run by this script:** a cluster. The dev platform can run one: [the cluster spike](../../design/plans/dev-platform/findings.md#a-cluster-on-two-dev-platform-hosts-2026-12-13) installed two hosts on its servers and ran a cluster on them, by hand. The script's `cluster` stage is not built.
 - **A sign that the machine failed, not the change:** `No route to host` once, from a service that had just started. The steps wait for a service to answer, with a limit.

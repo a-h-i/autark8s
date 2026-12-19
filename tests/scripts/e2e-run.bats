@@ -27,6 +27,7 @@ echo "$*" >>"$STUB_LOG"
 case "$1 $2" in
   "" | " ")
     [[ -n ${STUB_OLD:-} ]] || echo "  server create --namespace <name> [--name <name>] --description <file> --image <path> --address <address> --ssh-key <public key file>"
+    [[ -n ${STUB_NO_SWITCH:-} ]] || echo "vswitch create vswitch attach"
     [[ -n ${STUB_NO_CLUSTER:-} ]] || echo "service show dns|git|acme|s3|registry|oidc user add"
     ;;
   "ca show")
@@ -276,7 +277,7 @@ made_namespace() {
 
 @test "the host stage refuses a machine without the disk for its server, and says where" {
   [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
-  run env E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" host
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs 999999999 GiB of free disk under"* ]]
   run grep -c "namespace create" "$STUB_LOG"
@@ -285,8 +286,7 @@ made_namespace() {
 
 @test "a run that fails removes the namespace and the copy, and keeps its logs where it says" {
   [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
-  export STUB_FAIL_START=s3
-  run "$repo/tests/e2e/run" host
+  run env STUB_FAIL_START=s3 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   name=$(made_namespace)
   grep -qx "namespace rm $name" "$STUB_LOG"
@@ -396,18 +396,20 @@ require_cluster_tools() {
   run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster
   [ "$status" -eq 1 ]
   [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]
-  ! rg -q "namespace create" "$STUB_LOG"
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "cluster refuses insufficient memory or disk before making a namespace" {
   require_cluster_tools
   run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" cluster
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster stage's server needs 999999999 MiB"* ]]
+  [[ "$output" == *"cluster stage needs 999999999 MiB"* ]]
   run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" cluster
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster stage's server needs 999999999 GiB"* ]]
-  ! rg -q "namespace create" "$STUB_LOG"
+  [[ "$output" == *"cluster stage needs 999999999 GiB"* ]]
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "a failed cluster run removes its namespace and project" {
@@ -435,7 +437,7 @@ require_cluster_tools() {
 @test "cluster DNS uses the namespace zone and encrypts the driver credentials" {
   source "$repo/tests/e2e/lib.sh"
   E2E_STAGE=cluster E2E_ROOT=$repo E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456
-  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
   mkdir -p "$E2E_WORK/bin"
   cp -a "$repo/fixture-projects/small" "$E2E_PROJECT"
   git -C "$E2E_PROJECT" init -q
@@ -454,7 +456,8 @@ STUB
   run e2e_cluster_dns
   [ "$status" -eq 0 ]
   [[ "$output" != *DNS_SENTINEL* ]]
-  ! rg -q DNS_SENTINEL "$E2E_PROJECT/dns/main.sops.yaml"
+  run rg -q DNS_SENTINEL "$E2E_PROJECT/dns/main.sops.yaml"
+  [ "$status" -eq 1 ]
   [ "$(e2e_adopter sops decrypt dns/main.sops.yaml | yq .tsig_secret)" = DNS_SENTINEL ]
   [ "$(yq .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")" = api.small.example.test ]
   yq -e '.dns.default.cluster.primary == "192.0.2.1" and .dns.default.cluster.secondary == "192.0.2.1" and .dns.infra.zone == "example.test" and .dns.providers.main.settings.port == 10053' "$E2E_PROJECT/autark8s.yaml"
@@ -473,5 +476,94 @@ STUB
     [ "$status" -eq 1 ]
     [[ "$output" == *"usage:"* ]]
   done
-  ! rg -q "namespace create" "$STUB_LOG"
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "the two servers have different addresses and a switch in the same namespace" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_GATEWAY=192.0.2.17/28 E2E_NS=e2e-x-123456 E2E_WORK=$BATS_TEST_TMPDIR
+  e2e_select_host small-host
+  [ "$E2E_HOST_ADDRESS" = 192.0.2.21 ]
+  e2e_select_host small-host-2
+  [ "$E2E_HOST_ADDRESS" = 192.0.2.22 ]
+  cat >"$stub/autark8s-dev" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+if [[ ! -f $STUB_LOG.first ]]; then
+  touch "$STUB_LOG.first"
+  echo "gateways overlap" >&2
+  exit 1
+fi
+echo '{"id":"vsw-test"}'
+STUB
+  e2e_switch
+  [ "$E2E_SWITCH" = vsw-test ]
+  [ "$E2E_GATEWAY" = 192.0.2.17/28 ]
+  [ "$(rg -c "vswitch create --namespace $E2E_NS --vlan 4000" "$STUB_LOG")" = 2 ]
+}
+
+@test "nodes must include both expected machines with Ready true" {
+  source "$repo/tests/e2e/cluster.sh"
+  kubectl() { echo "$nodes"; }
+  nodes='{"items":[]}'
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+  nodes=$(jq -n '{items: ["small-cp-1","small-worker-1"] | map({metadata:{name:.},status:{conditions:[{type:"Ready",status:"True"}]}})}')
+  e2e_nodes_ready
+  nodes=$(jq '.items[1].status.conditions[0].status = "Unknown"' <<<"$nodes")
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+  nodes=$(jq 'del(.items[1])' <<<"$nodes")
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+}
+
+@test "a missing, suspended, stale or unready Flux layer cannot pass" {
+  source "$repo/tests/e2e/cluster.sh"
+  kubectl() { echo "$layers"; }
+  ready=$(jq -n '{items:["apps","infra-configs","infra-controllers","autark8s","flux-system"] | map({metadata:{name:.,generation:2},status:{observedGeneration:2,conditions:[{type:"Ready",status:"True"}]}})}')
+  layers=$ready
+  e2e_layers_ready
+  for change in 'del(.items[0])' '.items[0].spec.suspend=true' '.items[0].status.observedGeneration=1' '.items[0].status.conditions[0].status="False"'; do
+    layers=$(jq "$change" <<<"$ready")
+    run e2e_layers_ready
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "an installation failure on either host fails the pair" {
+  source "$repo/tests/e2e/lib.sh"
+  e2e_install_host() {
+    echo "$1" >>"$STUB_LOG"
+    [[ $1 != "$failed_host" ]]
+  }
+  for failed_host in small-host small-host-2; do
+    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); failed_host=$failed_host; e2e_install_pair"
+    [ "$status" -eq 1 ]
+  done
+  failed_host=none
+  e2e_install_pair
+  rg -qx small-host "$STUB_LOG"
+  rg -qx small-host-2 "$STUB_LOG"
+}
+
+@test "the API record must resolve to the control plane host" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_HOST_ADDRESS=192.0.2.21
+  getent() { echo "$answer STREAM $2"; }
+  answer=192.0.2.21
+  e2e_api_resolves api.small.example.test
+  answer=192.0.2.22
+  run e2e_api_resolves api.small.example.test
+  [ "$status" -ne 0 ]
+}
+
+@test "host refuses a server build without vSwitch support" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  run env STUB_NO_SWITCH=1 "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"vSwitch support"* ]]
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
 }

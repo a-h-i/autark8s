@@ -6,7 +6,7 @@ The lines this serves: [README.md](../README.md), step 10. Size: large. One pull
 
 ## Outcome
 
-`tests/e2e/run cluster` brings up the small fixture's cluster on the host the `host` stage installs, with the adopter's commands, through to Flux applying this checkout's platform manifests from the namespace's Git service. A change to the CLI's cluster commands, the OpenTofu modules or `kubernetes/` is then proven on a real cluster before it merges, and `--keep` leaves the cluster for a proof of one's own.
+`tests/e2e/run cluster` brings up the small fixture's cluster on the two hosts the `host` stage installs, with the adopter's commands, through to Flux applying this checkout's platform manifests from the namespace's Git service. A change to the CLI's cluster commands, the OpenTofu modules or `kubernetes/` is then proven on a real cluster before it merges, and `--keep` leaves the cluster for a proof of one's own.
 
 ## Read first
 
@@ -23,7 +23,7 @@ The lines this serves: [README.md](../README.md), step 10. Size: large. One pull
    - **The API name and DNS:** `api_hostname` under the namespace's suffix, the record written through the project's DNS provider setting with the RFC 2136 driver, and nodes resolving through the namespace's DNS.
    - **Trust:** the nodes and the pods trust the user's root through `trust.roots`, with no flag that turns checking off anywhere.
    - Each command, how long it took, and each place the runbooks do not say what is needed.
-2. **The stage.** `tests/e2e/run cluster` does `services` and `host` first, then the adopter's commands to Flux syncing. It prints the time each step took.
+2. **The stage.** The host stage installs two hosts of 8 and 16 GiB in parallel on a private vSwitch on VLAN 4000. The second runs the worker with 4 vCPU and 8192 MiB. The copy pins the checkout by digest with the project root in `certSecretRef`. `tests/e2e/run cluster` does `services` and `host` first, then the adopter's commands to Flux syncing. It prints the time each step took.
 3. **Judgements,** each of which can fail, with a `--break` that shows it: the nodes are Ready; every Flux layer is Ready from the namespace's Git service; a commit pushed to the repository is applied; the API server trusts the namespace's OIDC issuer; a pod reaches the namespace's S3 service through the bundle `autark8s-trust-roots`, and does not without it.
 4. **Cleanup and `--keep`,** as the `host` stage: every exit, an interrupt included, removes the cluster's VMs with the server, the namespace and the copy.
 5. **The refusals** before anything is made: memory, disk, the dev platform's version.
@@ -35,7 +35,7 @@ The lines this serves: [README.md](../README.md), step 10. Size: large. One pull
 - **The fixture's layout is the maintainer's.** Step 1 proposes; nothing in `fixture-projects/small/` changes shape (a worker, a larger host, a scheduling patch, the pinned version) before he confirms. The stage may change its own copy freely.
 - **A stand-in for the signature check** must be named in the script and on the page, and must not weaken what an adopter's cluster checks.
 - **Images come from public registries** through the host's NAT; a slow pull is time, not a fault. The Talos image comes from `factory.talos.dev`.
-- **Memory:** the host is 8 GiB with a reserve; the test rig runs other sessions' work.
+- **Memory:** the hosts need 24 GiB plus workstation headroom; the test rig runs other sessions' work.
 - **Known faults with issues:** #414 (the libvirt provider and known hosts; the `host` stage's URI parameters stand in), #771 (OpenBao's first start; the fixture takes no OpenBao unless step 1 says otherwise).
 
 ## Where it will be described
@@ -44,4 +44,4 @@ The lines this serves: [README.md](../README.md), step 10. Size: large. One pull
 
 ## Out of scope
 
-A second host, a vSwitch, a worker on another host; optional parts beyond what the judgements need; upgrades; running in CI; changes to `dev-platform/`, the CLI, the modules or `kubernetes/` (a fault found there is evidence for an issue).
+Optional parts beyond what the judgements need; upgrades; running in CI; changes to `dev-platform/`, the CLI, the modules or `kubernetes/` (a fault found there is evidence for an issue).

@@ -1,0 +1,5 @@
+{
+  "cpu": "Intel Core i5-9600K",
+  "memory_gib": 16,
+  "drives": [{ "type": "nvme", "capacity_gib": 64 }]
+}
