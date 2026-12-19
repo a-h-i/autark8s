@@ -20,9 +20,9 @@ Decide these first. Each is cheap now and costly once the app has data or users.
 
 An operator outlives every app that uses it, so it isn't part of an app.
 
-- **A platform operator** (such as CloudNativePG for PostgreSQL) comes from the read-only platform artifact at `kubernetes/autark8s/controllers/<operator>/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
+- **A platform operator** (such as CloudNativePG for PostgreSQL) comes from the read-only platform artifact under `kubernetes/autark8s/`, with its own namespace and every policy that comes from using it: its webhook, its reach to the API server, and both sides of its reach to the instances it manages, in whatever namespace they are.
   Run `autark8s cluster component add --help` to list available components. For each cluster from step 1 that needs the operator, run `autark8s cluster component add <cluster> infra:<operator>` if it is missing. The command adds the component's entries to each relevant layer's `kustomization.yaml`. For example, `infra:cloudnative-pg` adds entries to both `controllers` and `configs`.
-- **An operator you run yourself** lives in your project's own folder—`kubernetes/controllers/<operator>/` when several clusters share it, or `kubernetes/<cluster>/controllers/<operator>/` for one cluster—distinct from `kubernetes/autark8s/`, which is the read-only platform artifact Flux fetches.
+- **An operator you run yourself** (such as `valkey-operator`) lives in your project's own folder—`kubernetes/controllers/<operator>/` when several clusters share it, or `kubernetes/<cluster>/controllers/<operator>/` for one cluster—distinct from `kubernetes/autark8s/`, which is the read-only platform artifact Flux fetches.
 - Flux applies the infrastructure layers before the apps, so an operator's resource kinds exist before your app uses them.
 - **A service two apps share,** such as one database server for both, is an app of its own, with its own folder and namespace. It is not part of either.
 
