@@ -7,8 +7,6 @@
 
 A v0.0 project's CLI has no `update`: its first update needs v0.1's or a newer CLI, so start with [section 1](#1-the-first-update-of-an-older-project). Any other project starts at [section 2](#2-the-update).
 
-> The first update's steps, and an update that reaches a release with its own snapshot (v0.0.3, v0.1.0), have not been run on a real project yet.
-
 ## 1. The first update of an older project
 
 It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI doesn't know `update`, so the CLI of the release these docs describe, `@AUTARK8S_TAG@`, is started by hand. From then on, the project's own CLI runs `update`. mise installs it without checking who built it, so check the archive first.
