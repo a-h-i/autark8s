@@ -82,7 +82,75 @@ Make the credentials file with empty values, then fill it in with the `sops edit
 autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 ```
 
-Sync decrypts it into memory and gives it to the driver on stdin. The credentials need the rights the driver's section of the [ADI README](../../adi/README.md) names.
+Sync decrypts it into memory and gives it to the driver on stdin.
+
+### Built-in driver reference
+
+Each built-in driver ships as `autark8s-dns-<driver>` (for `mise.toml`) and as `ghcr.io/a-h-i/autark8s/adi-driver-<driver>` (for in-cluster sync).
+
+<!-- tabs -->
+
+**Route 53 (`route53`)**
+
+Declares `zones`, `writer-grants`, and `atomic-batch`.
+
+| Key                       | In          | Meaning                                                                                  |
+| ------------------------- | ----------- | ---------------------------------------------------------------------------------------- |
+| `region`                  | settings    | Optional, `us-east-1` when omitted (picks the AWS partition and where a role is assumed) |
+| `access_key_id`           | credentials | IAM user access key                                                                      |
+| `secret_access_key`       | credentials | IAM user secret key                                                                      |
+| `role_arn`                | credentials | Alternative to access key: IAM role to assume                                            |
+| `web_identity_token_file` | credentials | With `role_arn`: path to an OIDC token file trusted by the role                          |
+
+- **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users.
+- **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
+
+**Azure DNS (`azure`)**
+
+Declares `zones` and `writer-grants`.
+
+| Key                    | In          | Meaning                                                    |
+| ---------------------- | ----------- | ---------------------------------------------------------- |
+| `subscription_id`      | settings    | Azure subscription holding the zones                       |
+| `resource_group`       | settings    | Resource group holding the zones                           |
+| `tenant_id`            | credentials | Service principal tenant ID                                |
+| `client_id`            | credentials | Service principal application ID                           |
+| `client_secret`        | credentials | Service principal client secret                            |
+| `federated_token_file` | credentials | Alternative to `client_secret`: path to an OIDC token file |
+
+- **Permissions:** `DNS Zone Contributor` on the resource group; for `writer-grants`, also a role able to assign roles there (such as `Role Based Access Control Administrator`).
+- **Writer identity:** a service principal's object ID.
+
+**Google Cloud DNS (`google`)**
+
+Declares `zones`, `writer-grants`, and `atomic-batch`.
+
+| Key                | In          | Meaning                                                                          |
+| ------------------ | ----------- | -------------------------------------------------------------------------------- |
+| `project_id`       | settings    | GCP project holding the zones                                                    |
+| `credentials_json` | credentials | Service account key JSON or `external_account` workload identity federation JSON |
+
+- **Permissions:** `roles/dns.admin` on the project.
+- **Writer identity:** a service account email. Sync grants conditional `roles/dns.admin` (records only) plus `roles/dns.reader` on each zone. For pre-existing zones not created by the driver, also grant `roles/dns.reader` on the project.
+
+**RFC 2136 (`rfc2136`)**
+
+Works with any server supporting TSIG-signed dynamic updates (BIND, Knot, PowerDNS, Technitium). Declares no capabilities: zones and keys are managed on the server itself.
+
+| Key              | In          | Meaning                                                                     |
+| ---------------- | ----------- | --------------------------------------------------------------------------- |
+| `server`         | settings    | Primary DNS server hostname or IP (not a forwarding secondary)              |
+| `port`           | settings    | Server port; `53` when omitted                                              |
+| `tsig_key_name`  | credentials | TSIG key name on the server                                                 |
+| `tsig_secret`    | credentials | TSIG key secret (base64)                                                    |
+| `tsig_algorithm` | credentials | `hmac-sha256`, `hmac-sha384`, or `hmac-sha512` (`hmac-sha512` when omitted) |
+
+- **Server setup:** allow the key both zone transfer (AXFR) and dynamic update over TCP, and keep server and client clocks within 5 minutes.
+- **Writer identity:** omit `dns.writers` and create a separate per-cluster TSIG key on the server scoped to that cluster's zone or subdomain.
+
+<!-- /tabs -->
+
+For protocol internals and writing a custom driver, see [adi/README.md](../../adi/README.md).
 
 ## The cluster's records and certificates
 

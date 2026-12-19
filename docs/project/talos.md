@@ -63,7 +63,7 @@ Labels and taints that a whole node pool shares belong in `topology/clusters/<cl
 
 ## Trusted roots
 
-Every node gets one `TrustedRootsConfig` document, named `autark8s-trust-roots`, holding the certificates of `trust.roots` in [`autark8s.yaml`](topology.md#autark8syaml-the-projects-settings), in the order listed. A project that names none gets no document. Talos adds the certificates to the node's own roots, which containerd's image pulls and the API server's pod read, so the API server reaches an issuer behind your root with no CA in `oidc.yaml`.
+Every node gets one `TrustedRootsConfig` document, named `autark8s-trust-roots`, holding the certificates of `trust.roots` in [`autark8s.yaml`](settings.md#trustroots), in the order listed. A project that names none gets no document. Talos adds the certificates to the node's own roots, which containerd's image pulls and the API server's pod read, so the API server reaches an issuer behind your root with no CA in `oidc.yaml`.
 
 A patch of yours with a `TrustedRootsConfig` of the same name replaces the module's certificates with its own, so the project's roots are lost. Give a document of your own another name.
 
