@@ -4,7 +4,7 @@
 
 **Tracked by:** none yet.
 
-**State:** outline updated and high-level design drafted and peer-reviewed (`design.md`, `Status: draft`, 2026-12-19). Awaiting Ahmed's approval. The work spans `autark8s` and `autark8s.org`; the site's pull request stays a draft until v0.2 ships. Guided `/try/` local trial is proposed as a separate follow-up plan.
+**State:** `design.md` approved (2026-12-19). Planning Iteration 1. The work spans `autark8s` and `autark8s.org`; the site's pull request stays a draft until v0.2 ships. Guided `/try/` local trial is spun out as a separate follow-up plan.
 
 ## Iterations
 
