@@ -64,6 +64,8 @@ type delegation struct {
 	owner       string
 	listed      []*adiv1.RecordSet
 	nameServers []string
+	// delegated says the parent already holds the NS set, so the parent is read no more.
+	delegated bool
 	// planned and lines are the changes newPlan found for a zone that exists.
 	planned batch
 	lines   []string
@@ -186,10 +188,9 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 	return s, nil
 }
 
-// ownership carries a cluster's v0.1 records over to the bridge: it writes the v0.2 ownership record for each v0.1
-// record the cluster's external-dns owns, and, when the record lives only in the parent of a zone the cluster made,
-// copies it in before the delegation. It runs on every sync, so a retry after a half-applied zone and the resync after
-// v0.1's external-dns is removed both reconcile the parent.
+// ownership carries a cluster's v0.1 records over to the bridge. It writes the v0.2 ownership record for each v0.1
+// record the cluster's external-dns owns in the zone, and, until the zone is delegated, imports the parent's records
+// under the zone and their twins before the delegation. A delegated zone is the bridge's: the parent is read no more.
 func (p *Plan) ownership(s *step) {
 	owner := entail.Owner(p.cluster, s.zone.Provider)
 	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
@@ -201,6 +202,15 @@ func (p *Plan) ownership(s *step) {
 	if s.delegate == nil {
 		return
 	}
+	if s.delegate.delegated {
+		for _, set := range s.delegate.listed {
+			if set.Name == s.zone.Name || !under(set.Name, s.zone.Name) {
+				continue
+			}
+			p.notes = append(p.notes, fmt.Sprintf("the parent %s still holds %s %s, under the delegated %s: it is left behind", s.delegate.parent, set.Name, set.Type, s.zone.Name))
+		}
+		return
+	}
 	for _, twin := range Twins(s.delegate.listed, p.cluster, s.zone.Provider) {
 		if !under(twin.Name, s.zone.Name) || wanted(s.zone.Records, twin.Name, twin.Kind) {
 			continue
@@ -209,17 +219,24 @@ func (p *Plan) ownership(s *step) {
 	}
 }
 
-// place writes a twin to the zone, copying the record in first when it still lives only in from.
+// place writes a twin to the zone, and, when the record lives in from, its copy first. The record and its twin
+// reconcile independently, so a twin already written does not hide a record still to copy or change.
 func (p *Plan) place(s *step, twin Twin, from []*adiv1.RecordSet, owner string) {
+	if from != nil {
+		if record := find(from, twin.Name, twin.Kind); record != nil {
+			switch have := find(s.listed, twin.Name, twin.Kind); {
+			case have == nil:
+				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
+				s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
+			case !slices.Equal(sorted(have.Values), sorted(record.Values)):
+				s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}}})
+				s.lines = append(s.lines, fmt.Sprintf("change %s %s in %s, from %s", twin.Name, twin.Kind, s.zone.Name, strings.Join(have.Values, ", ")))
+			}
+		}
+	}
 	if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
 		if _, held, ok := ownerValue(have.Values); ok && held == owner {
 			return
-		}
-	}
-	if from != nil {
-		if record := find(from, twin.Name, twin.Kind); record != nil && find(s.listed, twin.Name, twin.Kind) == nil {
-			s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: &adiv1.RecordSet{Name: record.Name, Type: record.Type, Ttl: record.Ttl, Values: record.Values}}})
-			s.lines = append(s.lines, fmt.Sprintf("copy %s %s into %s", twin.Name, twin.Kind, s.zone.Name))
 		}
 	}
 	s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
@@ -250,6 +267,7 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 			lists.add(d, z.Name, nil)
 			return t, nil
 		}
+		t.delegate.delegated = find(t.delegate.listed, z.Name, "NS") != nil
 		t.listed, err = lists.list(ctx, d, z.Name)
 		return t, err
 	}
