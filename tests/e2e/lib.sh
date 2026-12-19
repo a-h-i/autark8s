@@ -235,9 +235,9 @@ e2e_judge_issuer() {
 }
 
 # ---- the host stage ----
-# Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST (the host's name in the project), E2E_HOST_ADDRESS.
+# Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST_NAME (the host's name in the project), E2E_HOST_ADDRESS.
 # The caller sets E2E_GATEWAY (the namespace's gateway with its prefix) and E2E_HOST_BREAK (a step to make fail, or empty).
-E2E_HOST=small-host
+E2E_HOST_NAME=small-host
 E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-10240}
 E2E_HOST_DISK_GIB=${E2E_HOST_DISK_GIB:-16}
 
@@ -372,22 +372,22 @@ e2e_host_server() {
   source "$module/tests/lib/image.sh"
   e2e_host_description
   image=$(fetch_debian) || e2e_die "Debian's cloud image could not be fetched"
-  autark8s-dev server create --namespace "$E2E_NS" --name "$E2E_HOST" --description "$E2E_WORK/server.json" --image "$image" \
+  autark8s-dev server create --namespace "$E2E_NS" --name "$E2E_HOST_NAME" --description "$E2E_WORK/server.json" --image "$image" \
     --address "$E2E_HOST_ADDRESS" --ssh-key "$E2E_WORK/host-key.pub" >/dev/null || e2e_die "the server could not be made"
   e2e_wait 180 e2e_host_ssh true || e2e_die "the server does not answer on SSH at $E2E_HOST_ADDRESS"
 }
 
 # The host file: the fixture's, at the server's address, with what the server has in place of its stand-ins.
 e2e_host_describe() {
-  local p=$E2E_PROJECT file=topology/hosts/$E2E_HOST.yaml drive pool
+  local p=$E2E_PROJECT file=topology/hosts/$E2E_HOST_NAME.yaml drive pool
   yq -i ".address = \"$E2E_HOST_ADDRESS\" | .libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system\"" "$p/$file"
   # The first pull writes the hardware and refuses the CPU pools; the server's CPUs go into the pool, and the second must match.
-  e2e_project autark8s host pull "$E2E_HOST" >/dev/null 2>&1 || true
+  e2e_project autark8s host pull "$E2E_HOST_NAME" >/dev/null 2>&1 || true
   pool=$(seq -s, 0 $(($(e2e_host_ssh nproc) - 1)))
   drive=$(yq '.hardware.drives[0].id' "$p/$file")
   [[ $drive == nvme-* || $drive == ata-* || $drive == scsi-* ]] || e2e_fail describe "autark8s host pull read no drive from the server"
   yq -i ".cpus.shared = [$pool] | .storage.system.on = \"$drive\" | .storage.volume_groups.vms.on = \"$drive\"" "$p/$file"
-  e2e_project autark8s host pull "$E2E_HOST" >&2 || e2e_fail describe "autark8s host pull does not match the server to the host file"
+  e2e_project autark8s host pull "$E2E_HOST_NAME" >&2 || e2e_fail describe "autark8s host pull does not match the server to the host file"
   e2e_project autark8s check --only topology-schema --only host-capacity >&2 || e2e_fail describe "the host file fails its checks"
   git -C "$p" add -A
 }
@@ -421,7 +421,7 @@ e2e_judge_install() {
   e2e_wait 90 e2e_serves_key "$recorded" || e2e_fail install "the host serves $(e2e_served_key), not the key the install recorded"
   [[ $(e2e_host_ssh '. /etc/os-release && echo "$ID"') == almalinux ]] || e2e_fail install "the host does not answer as the installed system (AlmaLinux)"
   vgs=$(yq '(select(.storage.system.encrypted == true) | "system"), (.storage.volume_groups | to_entries | .[] | select(.value.encrypted == true) | .key)' \
-    "$E2E_PROJECT/topology/hosts/$E2E_HOST.yaml")
+    "$E2E_PROJECT/topology/hosts/$E2E_HOST_NAME.yaml")
   [[ -n $vgs ]] || e2e_fail install "the host file declares no encrypted volume group"
   while IFS= read -r vg; do
     pvs=$(e2e_host_ssh "pvs --noheadings -o pv_name -S vg_name=$vg")
@@ -436,8 +436,8 @@ e2e_judge_configure() {
   if [[ $E2E_HOST_BREAK == configure ]]; then
     e2e_host_ssh systemctl stop chronyd
   fi
-  e2e_step "configure again" "$log" e2e_project autark8s host configure "$E2E_HOST" --apply
-  changed=$(sed -En "s/^$E2E_HOST +:.* changed=([0-9]+) .*/\1/p" "$log")
+  e2e_step "configure again" "$log" e2e_project autark8s host configure "$E2E_HOST_NAME" --apply
+  changed=$(sed -En "s/^$E2E_HOST_NAME +:.* changed=([0-9]+) .*/\1/p" "$log")
   [[ -n $changed ]] || e2e_fail configure "the second run printed no recap"
   [[ $changed == 0 ]] || e2e_fail configure "a second configure changed $changed tasks"
   e2e_say "configure: a second run changed nothing"
@@ -460,10 +460,10 @@ e2e_judge_vms() {
   if [[ $E2E_HOST_BREAK == vms ]]; then
     e2e_host_ssh "systemctl stop 'virtproxyd*' 'virtqemud*'"
   fi
-  uri=$(yq .libvirt_uri "$E2E_PROJECT/topology/hosts/$E2E_HOST.yaml")
+  uri=$(yq .libvirt_uri "$E2E_PROJECT/topology/hosts/$E2E_HOST_NAME.yaml")
   answer=$(e2e_adopter virsh -c "$uri?proxy=native&no_tty=1&keyfile=$E2E_WORK/host-key&known_hosts=$E2E_HOME/.ssh/known_hosts&known_hosts_verify=normal" uri 2>&1) \
     || e2e_fail vms "libvirt does not answer at $uri: ${answer##*$'\n'}"
-  for vg in $(yq '.storage.volume_groups | keys | .[]' "$E2E_PROJECT/topology/hosts/$E2E_HOST.yaml"); do
+  for vg in $(yq '.storage.volume_groups | keys | .[]' "$E2E_PROJECT/topology/hosts/$E2E_HOST_NAME.yaml"); do
     e2e_host_ssh "vgs --noheadings -o vg_name $vg" >/dev/null 2>&1 || e2e_fail vms "the volume group $vg does not exist on the host"
   done
   e2e_say "vms: libvirt answers at $uri and the volume groups exist"
@@ -476,12 +476,12 @@ e2e_host_stage() {
   e2e_host_project
   e2e_host_server
   e2e_host_describe
-  e2e_step "install" "$E2E_WORK/install.log" e2e_project autark8s host install "$E2E_HOST" --apply -- \
+  e2e_step "install" "$E2E_WORK/install.log" e2e_project autark8s host install "$E2E_HOST_NAME" --apply -- \
     -e 'install_installer_args=console=ttyS0,115200n8' -e '{"install_system_args": "console=tty0 console=ttyS0,115200n8"}'
-  e2e_step "unlock" "$E2E_WORK/unlock.log" e2e_project autark8s host unlock "$E2E_HOST"
+  e2e_step "unlock" "$E2E_WORK/unlock.log" e2e_project autark8s host unlock "$E2E_HOST_NAME"
   e2e_wait 300 e2e_host_ssh true || e2e_fail install "the installed system does not answer on SSH after the unlock"
   e2e_judge_install
-  e2e_step "configure" "$E2E_WORK/configure.log" e2e_project autark8s host configure "$E2E_HOST" --apply
+  e2e_step "configure" "$E2E_WORK/configure.log" e2e_project autark8s host configure "$E2E_HOST_NAME" --apply
   e2e_judge_configure
   e2e_judge_trust_host
   e2e_judge_vms
