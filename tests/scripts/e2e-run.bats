@@ -27,6 +27,7 @@ echo "$*" >>"$STUB_LOG"
 case "$1 $2" in
   "" | " ")
     [[ -n ${STUB_OLD:-} ]] || echo "  server create --namespace <name> [--name <name>] --description <file> --image <path> --address <address> --ssh-key <public key file>"
+    [[ -n ${STUB_NO_CLUSTER:-} ]] || echo "service show dns|git|acme|s3|registry|oidc user add"
     ;;
   "ca show")
     if [[ -n ${STUB_NO_GROUP:-} ]]; then
@@ -384,4 +385,93 @@ SCRIPT
   export SSH_AUTH_SOCK=/tmp/agent SSH_ASKPASS=/bin/true SSH_ASKPASS_REQUIRE=force GIT_SSH=/bin/true GIT_SSH_COMMAND=/bin/true
   run e2e_adopter bash -c 'env | grep -E "^(SSH_AUTH_SOCK|SSH_ASKPASS|SSH_ASKPASS_REQUIRE|GIT_SSH|GIT_SSH_COMMAND)=" || echo none'
   [ "$output" = none ]
+}
+
+require_cluster_tools() {
+  [[ $host_tools == true ]] && command -v flux kubectl >/dev/null || skip "the cluster stage needs Linux and its tools"
+}
+
+@test "cluster refuses a host-only dev platform before making a namespace" {
+  require_cluster_tools
+  run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]
+  ! rg -q "namespace create" "$STUB_LOG"
+}
+
+@test "cluster refuses insufficient memory or disk before making a namespace" {
+  require_cluster_tools
+  run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage's server needs 999999999 MiB"* ]]
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage's server needs 999999999 GiB"* ]]
+  ! rg -q "namespace create" "$STUB_LOG"
+}
+
+@test "a failed cluster run removes its namespace and project" {
+  require_cluster_tools
+  run env STUB_FAIL_START=s3 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  name=$(made_namespace)
+  [[ -n $name ]]
+  rg -qx "namespace rm $name" "$STUB_LOG"
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "cluster commands use a private runtime directory for the cluster's files" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_STAGE=cluster E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  run e2e_adopter printenv XDG_RUNTIME_DIR
+  [ "$status" -eq 0 ]
+  [ "$output" = "$E2E_RUNS/cp-$E2E_NS" ]
+  [ -d "$output" ]
+}
+
+@test "cluster DNS uses the namespace zone and encrypts the driver credentials" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_STAGE=cluster E2E_ROOT=$repo E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_WORK/bin"
+  cp -a "$repo/fixture-projects/small" "$E2E_PROJECT"
+  git -C "$E2E_PROJECT" init -q
+  git -C "$E2E_PROJECT" add -A
+  go build -C "$repo/cli" -o "$E2E_WORK/bin/autark8s" ./autark8s
+  PATH=$E2E_WORK/bin:$PATH
+  e2e_host_home
+  cat >"$stub/autark8s-dev" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "namespace ls") echo '{"namespaces":[{"name":"other","suffix":"wrong.test"},{"name":"e2e-x-123456","suffix":"example.test"}]}' ;;
+  "service show") echo '{"address":"192.0.2.1:10053","key":{"name":"test","secret":"DNS_SENTINEL","algorithm":"hmac-sha256"}}' ;;
+esac
+STUB
+  yq -i '.dns.default.host = {"primary":"192.0.2.1","secondary":"192.0.2.1"}' "$E2E_PROJECT/autark8s.yaml"
+  run e2e_cluster_dns
+  [ "$status" -eq 0 ]
+  [[ "$output" != *DNS_SENTINEL* ]]
+  ! rg -q DNS_SENTINEL "$E2E_PROJECT/dns/main.sops.yaml"
+  [ "$(e2e_adopter sops decrypt dns/main.sops.yaml | yq .tsig_secret)" = DNS_SENTINEL ]
+  [ "$(yq .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")" = api.small.example.test ]
+  yq -e '.dns.default.cluster.primary == "192.0.2.1" and .dns.default.cluster.secondary == "192.0.2.1" and .dns.infra.zone == "example.test" and .dns.providers.main.settings.port == 10053' "$E2E_PROJECT/autark8s.yaml"
+  e2e_adopter autark8s cluster sync small --check
+}
+
+@test "cluster accepts its five breaks and refuses the host and service breaks" {
+  require_cluster_tools
+  for step in nodes flux commit oidc bundle; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in trust issuer vms; do
+    run "$repo/tests/e2e/run" cluster --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  ! rg -q "namespace create" "$STUB_LOG"
 }

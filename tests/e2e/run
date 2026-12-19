@@ -5,6 +5,7 @@
 
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
+#        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -32,11 +33,13 @@ E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 source "$here/lib.sh"
 
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
-       tests/e2e/run host [--keep] [--break install|configure|trust|vms]"
+       tests/e2e/run host [--keep] [--break install|configure|trust|vms]
+       tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
+  cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -57,7 +60,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-[[ $E2E_STAGE != host ]] || e2e_host_preflight
+[[ $E2E_STAGE == services ]] || e2e_host_preflight
 e2e_leftovers
 
 E2E_NS=$(e2e_namespace_name)
@@ -126,7 +129,15 @@ e2e_judge_state
 e2e_judge_repository
 e2e_judge_issuer
 e2e_say "services: every step passed"
-if [[ $E2E_STAGE == host ]]; then
+if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
+fi
+if [[ $E2E_STAGE == cluster ]]; then
+  e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
+  e2e_step files "$E2E_WORK/files.log" e2e_adopter autark8s cluster sync small --files-only
+  e2e_step apply "$E2E_WORK/apply.log" e2e_adopter autark8s cluster sync small --apply
+  api=$(yq -er .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")
+  e2e_wait 60 e2e_api_resolves "$api" || e2e_fail dns "$api does not resolve to $E2E_HOST_ADDRESS"
+  e2e_fail cluster "bootstrap and judgements are not implemented"
 fi

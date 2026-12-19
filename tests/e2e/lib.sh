@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services or host), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host or cluster), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -325,14 +325,19 @@ e2e_host_preflight() {
   # The dev platform's usage text says what this build can do: no version is printed anywhere else.
   [[ $(autark8s-dev 2>&1) == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
+  if [[ $E2E_STAGE == cluster ]]; then
+    e2e_need_tools mise flux kubectl
+    [[ $(autark8s-dev 2>&1) == *"service show dns"*"registry"*"user add"* ]] \
+      || e2e_die "the cluster stage needs DNS, registry and OIDC users: install the current autark8s-dev package (dev-platform/README.md)"
+  fi
   free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
   ((free >= E2E_HOST_MEMORY_MIB)) \
-    || e2e_die "the host stage's server needs ${E2E_HOST_MEMORY_MIB} MiB of free memory and this machine has ${free} MiB: stop other VMs or wait (free -m)"
+    || e2e_die "the $E2E_STAGE stage's server needs ${E2E_HOST_MEMORY_MIB} MiB of free memory and this machine has ${free} MiB: stop other VMs or wait (free -m)"
   state=${XDG_STATE_HOME:-$HOME/.local/state}
   [[ -d $state ]] || state=$HOME
   free=$(df --output=avail -BG "$state" | awk 'NR == 2 { print int($1) }')
   ((free >= E2E_HOST_DISK_GIB)) \
-    || e2e_die "the host stage's server needs ${E2E_HOST_DISK_GIB} GiB of free disk under $state and this machine has ${free} GiB: free some (df -h $state)"
+    || e2e_die "the $E2E_STAGE stage's server needs ${E2E_HOST_DISK_GIB} GiB of free disk under $state and this machine has ${free} GiB: free some (df -h $state)"
 }
 
 # The adopter's home, the run's SSH key, the ssh the adopter's commands find first, and `adopter`, the one place that says how
@@ -342,7 +347,7 @@ e2e_host_home() {
   local tool
   E2E_HOME=$E2E_WORK/home
   mkdir -p "$E2E_HOME/.ssh" "$E2E_WORK/ssh-bin" "$E2E_RUNS/cp-$E2E_NS"
-  chmod 700 "$E2E_HOME/.ssh"
+  chmod 700 "$E2E_HOME/.ssh" "$E2E_RUNS/cp-$E2E_NS"
   ssh-keygen -q -t ed25519 -N '' -C e2e -f "$E2E_WORK/host-key" || e2e_fail setup "ssh-keygen could not make the run's key"
   cat >"$E2E_HOME/.ssh/config" <<CONFIG
 Host *
@@ -361,6 +366,9 @@ CONFIG
     printf 'cd %q || exit 1\n' "$E2E_PROJECT"
     printf 'exec env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u GIT_SSH -u GIT_SSH_COMMAND HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
       "$E2E_HOME" "$E2E_WORK/ssh-bin:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
+    if [[ ${E2E_STAGE:-} == cluster ]]; then
+      printf '  XDG_RUNTIME_DIR=%q ' "$E2E_RUNS/cp-$E2E_NS"
+    fi
     printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
       "${MISE_DATA_DIR:-$HOME/.local/share/mise}" "${MISE_CACHE_DIR:-$HOME/.cache/mise}" "${MISE_CONFIG_DIR:-$HOME/.config/mise}" "${MISE_STATE_DIR:-$HOME/.local/state/mise}"
   } >"$E2E_WORK/adopter"
@@ -581,4 +589,28 @@ e2e_host_stage() {
   e2e_judge_configure
   e2e_judge_trust_host
   e2e_judge_vms
+}
+
+# The RFC 2136 driver writes the API record into the namespace's existing zone.
+e2e_cluster_dns() {
+  local suffix address
+  suffix=$(autark8s-dev namespace ls --json | jq -er --arg ns "$E2E_NS" '.namespaces[] | select(.name == $ns) | .suffix | select(length > 0)') \
+    || e2e_fail dns "the namespace has no DNS suffix"
+  address=$(e2e_service dns | jq -er '.address | select(test("^[0-9.]+:[0-9]+$"))') \
+    || e2e_fail dns "the namespace has no DNS server address"
+  go build -C "$E2E_ROOT/adi/drivers/rfc2136" -o "$E2E_WORK/bin/autark8s-dns-rfc2136" ./cmd/autark8s-dns-rfc2136
+  mkdir -p "$E2E_PROJECT/dns"
+  e2e_service dns | jq -e '.key | {tsig_key_name:.name,tsig_secret:.secret,tsig_algorithm:.algorithm}' \
+    | e2e_adopter sops encrypt --filename-override dns/main.sops.yaml --input-type json --output-type yaml /dev/stdin >"$E2E_PROJECT/dns/main.sops.yaml" \
+    || e2e_fail dns "could not encrypt the DNS credentials"
+  SUFFIX=$suffix SERVER=${address%:*} PORT=${address##*:} yq -i '
+    .dns.default.cluster = .dns.default.host |
+    .dns.infra = {"zone":strenv(SUFFIX),"provider":"main"} |
+    .dns.providers.main = {"driver":"rfc2136","settings":{"server":strenv(SERVER),"port":env(PORT)},"credentials":"dns/main.sops.yaml"}
+  ' "$E2E_PROJECT/autark8s.yaml"
+  API_NAME=api.small.$suffix yq -i '.api_hostname = strenv(API_NAME)' "$E2E_PROJECT/topology/clusters/small.yaml"
+}
+
+e2e_api_resolves() {
+  getent ahostsv4 "$1" | awk -v host="$E2E_HOST_ADDRESS" '$1 == host { found=1 } END { exit !found }'
 }
