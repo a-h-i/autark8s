@@ -85,5 +85,5 @@ Who signs each part, what checks it, who holds the keys, and what isn't checked:
 - **Clusters that share a vSwitch are kept apart only by their policies,** not by the hosts. Give a cluster you don't trust a vSwitch of its own ([firewalls.md](../networking/firewalls.md)).
 - **Hubble's and Radar's maps show every namespace's traffic** to everyone who can sign in ([sign-in-and-roles.md](../sign-in-and-roles.md)).
 - **The checks are static.** They prove the rules are written as designed, not that a running host or cluster follows them.
-- **Security fixes reach the newest minor line, and an older one for 90 days after the next minor's first release** ([SECURITY.md](../../SECURITY.md#supported-versions)). Follow the advisories of the projects autark8s runs, such as Talos and Cilium, too.
+- **Security fixes reach the newest minor line, and older lines under the window in [SECURITY.md](../../SECURITY.md#supported-versions)** (on `v0.x`, only the previous minor until the next minor ships or 90 days pass; from `v1.0`, each older minor for 90 days after the next minor's first release). Follow the advisories of the projects autark8s runs, such as Talos and Cilium, too.
 - **Your own apps** need their own network policies, and their own care for what they run.
