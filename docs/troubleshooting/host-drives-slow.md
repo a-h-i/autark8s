@@ -6,12 +6,15 @@ Open the **Host disk IO** dashboard (`dashboards/hosts/disk-io.json`) on the ale
 
 ## Healthy
 
-On the dashboard:
+On the dashboard, for each drive:
 
-- **Drive queue** stays under the red line, 8: the average number of requests waiting on a drive. A quiet drive sits near 0. The alert fires when a drive stays over the line for 10 minutes.
-- **Drive busy share** can sit near 100% on an NVMe drive with a short queue: an NVMe drive serves many requests at once, so the share says little there. On an HDD, a share near 100% means the drive is saturated.
+- **Time per request** stays under the red line, 20 ms: how long a request spends on the drive, queue included. A few milliseconds or less is normal on NVMe. On an HDD, 5 to 15 ms is normal.
+- **Drive queue** is the number of requests waiting on average. The alert needs it over 2 as well, so a slow drive that few requests use doesn't alert. A deep queue with a short time per request is a fast drive at work: normal on NVMe.
+- **Drive busy share** says little on its own: an NVMe drive serves many requests at once and sits near 100% far from its limit, and an HDD near 70 to 80% can already be saturated.
 - **VMs by bytes written** has no VM far above the others, or the one on top is one you expect to write.
-- **Write time** and **Flush time** of the VM disks stay in the low milliseconds on NVMe, and tens of milliseconds on HDDs.
+- **Write time** and **Flush time** of the VM disks stay in the low milliseconds on NVMe, and under about 20 ms on HDDs.
+
+Over 20 ms per request with more than 2 queued, for 10 minutes, is the alert. A report from an HDD mirror that was slow for CI jobs showed 26 to 30 ms per write and flush with 8 to 9 requests queued per drive: saturated. A drive with a time per request over 20 ms and a queue under 2 is slow, not loaded: check its health (`smartctl -a`) before the VMs.
 
 On the host:
 
@@ -19,30 +22,36 @@ On the host:
 iostat -dx 5 3
 ```
 
-- Read the second and third report, not the first, which averages since boot. On each drive (`nvme*`, `sd*`) `aqu-sz` is under about 2 and `f_await` is small. The `md*` and `dm-*` lines are the layers above the drives, and report no flushes: judge the drives.
+- Read the second and third report, not the first, which averages since boot. On each drive (`nvme*`, `sd*`), `w_await` and `f_await` over 20 ms with an `aqu-sz` over 2 is the alert's condition. The `md*` and `dm-*` lines are the layers above the drives, and report no flushes: judge the drives.
 
 ## Which VM
 
-The dashboard's **VMs by bytes written** names it, and **Flushes** says whether it also syncs after its writes: each flush waits for both drives of a mirror. On the host:
+The dashboard's **VMs by bytes written** names it, and **Flushes** says whether it also syncs after its writes: each flush waits for both drives of a mirror. On a host with more than one set of drives, the top writer can sit on other drives than the one that alerted. On the host:
 
 ```sh
 virsh domblklist <vm>
+lsblk -s <source path of the disk>
 virsh domblkstat <vm> <disk>
 ```
 
-`domblkstat` counts since the VM started: run it twice, a few seconds apart, and compare `wr_bytes` and `flush_operations`.
+The alert's drive must be at the bottom of the `lsblk` tree. `domblkstat` counts since the VM started: run it twice, a few seconds apart, and compare `wr_bytes` and `flush_operations`.
 
 ## Causes seen
 
-- **A VM writing flat out.** One VM wrote 4 KiB blocks at depth 64 with a flush every 64 writes, on a disk of the host's LUKS mirror. Both drives of the mirror showed a queue of about 17 and a busy share of 97%. The VM topped the ranking, and every VM on the mirror saw slower writes and flushes. The way out is the VM's own writer: stop or slow it, or move the VM.
-- **A mirror's check, resync or rebuild.** The drives of the array are busy for hours, and the queue rises with nothing wrong. `DriveSaturated` stays silent for the whole host while an array is in one. Look at the array:
+- **A VM writing flat out.** One VM wrote 4 KiB blocks at depth 64 with a flush every 64 writes, on a disk of the host's LUKS mirror. Both drives of the mirror showed a queue of about 17 and a busy share of 97%. The VM topped the ranking, and every VM on the mirror saw slower writes and flushes. The way out is the VM's own writer: stop or slow it.
 
-  ```sh
-  cat /proc/mdstat
-  cat /sys/block/md*/md/sync_action
-  ```
+## While an array checks, resyncs or rebuilds
 
-  `sync_action` is `idle` when no check or rebuild runs. The array's own page is [host-storage.md](host-storage.md), including a drive that was replaced.
+`DriveSaturated` is silent for the whole host, all its drives included, while any of its arrays is in a check, a resync or a rebuild, even when a VM adds to the load. Those keep the drives busy for hours on purpose. A check alone, on the NVMe drives of the run behind this page, left the queue near 0.3, so it was no cause of slowness there; on HDDs it may be.
+
+While one runs, the dashboard still shows the load: **Time per request** and **VMs by bytes written** name a drive that is slow and the VM that loads it. To see what runs:
+
+```sh
+cat /proc/mdstat
+grep . /sys/block/md*/md/sync_action
+```
+
+`sync_action` is `idle` when no check or rebuild runs. The array's own page is [host-storage.md](host-storage.md), including a drive that was replaced.
 
 ## Likely causes
 
@@ -54,8 +63,8 @@ None of these has been confirmed yet; move one up to "Causes seen" when it is.
 ## Ways out
 
 - **Stop or throttle the writer** in the VM: a build, a database restore or a backup.
-- **Move the VM to other drives.** A VM's `storage_pool` in its cluster file decides which of the host's volume groups it lives on ([topology.md](../project/topology.md#node_poolspoolnodesname)). Keep a control plane on drives that no heavy writer shares.
-- **Give CI runners memory instead of the drive.** A runner's `runner-data` volume comes from the node's data disk, so a runner's writes reach the host's drives. Replacing that volume with an `emptyDir` of `medium: Memory` in the scale set's patch keeps them off the drives, and the pod's memory limit must then hold the workspace.
+- **Place heavy writers on other drives from the start.** A VM's `storage_pool` in its cluster file decides which of the host's volume groups it lives on ([topology.md](../project/topology.md#node_poolspoolnodesname)); keep a control plane on drives that no heavy writer shares. Changing the pool of a VM that exists has not been tried on a run of this page: its disks are volumes of that pool, so expect them to be created again, empty. Drain the node and check the provider's plan before you try.
+- **Give CI runners memory instead of the drive.** A runner's `runner-data` volume comes from the node's data disk, so a runner's writes reach the host's drives. Replacing that volume with an `emptyDir` of `medium: Memory` in the scale set's patch would keep them off the drives, and the pod's memory limit must then hold the workspace. Not tried on a run of this page.
 - **Use faster drives:** NVMe or SSD hosts for the heavy writers.
 
 The platform sets no limit on a VM's disk IO: no cap and no weight.

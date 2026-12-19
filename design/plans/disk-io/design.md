@@ -31,7 +31,7 @@ host                                   observability cluster
   - Flushes are read per VM disk and per drive only: md and dm devices report none.
   - The capacity dashboard keeps "where a VM goes" and links here.
 - **The alert** is `DriveSaturated`, severity `warning`, a rule in the hosts' rule files. It fires when a drive's queue stays long, with the host and the drive.
-  - **The signal is the queue,** from `node_disk_io_time_weighted_seconds_total`, not the busy share: a busy share near 100% is normal on NVMe, and a long queue means waiting on any drive.
+  - **The signal is the time a request spends on the drive, with a queue floor,** from `node_disk_io_time_weighted_seconds_total` over the requests completed, not the busy share, and not the queue alone: a busy share near 100% is normal on NVMe, and a deep queue is normal on a fast one, while a long time per request is slow on any drive.
   - **It stays silent while the host's mirror resyncs, rebuilds or runs its scheduled check,** which the node exporter's md series show. Those load the drives for hours and are expected.
   - **Its `runbook_url` is a troubleshooting page of its own,** for a host's slow or saturated drives, which links to the dashboard, as [alerting.md](../../observability/alerting.md) and the dashboard guide say.
 - **How the rule reaches a project:**
@@ -80,7 +80,7 @@ It proves the series, the queries, the rule and the dashboard. It does not prove
 
 1. One iteration, not two: the dashboard without the alert, or the guidance without either, has no outcome of its own.
 2. A new dashboard, not more rows on the capacity one: it answers a different question, and the dashboard guide gives each question its own.
-3. The alert is on a drive's queue, not on its busy share or a VM's slow writes.
+3. The alert is on a drive's time per request while requests queue, not on its busy share, its queue alone or a VM's slow writes.
 4. No new exporter, collector or label on the hosts.
 5. The storage stack study is not planned here: it becomes a roadmap item of its own.
 6. How a project's Grafana gets the platform's dashboards is left as it is.

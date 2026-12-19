@@ -31,7 +31,7 @@ Each ends in a commit.
 
 1. **The series, on a real host.** Bring up the live proof's setup (below) and read the series the dashboard and the rule need. Settle the two unverified facts before writing a query: which md state series this Alloy's node exporter gives during a check or a resync, and the labels on the libvirt block series after Alloy's relabel. Record what differs from `findings.md` there.
 2. **The rule.** `DriveSaturated`, `warning`, in the starter's `host.yaml` and its two copies.
-   - The queue is `rate(node_disk_io_time_weighted_seconds_total[…])` per drive. Leave out `dm-*` and `md*` devices: a drive is alerted once, not again for each layer above it.
+   - The signal is `rate(node_disk_io_time_weighted_seconds_total[…])` over the requests completed per drive, over 20 ms, with that rate over 2. Leave out `dm-*` and `md*` devices: a drive is alerted once, not again for each layer above it.
    - Silent while the host has an array in a resync, a recovery or a check.
    - `summary`, `description` with the host, the drive and the value, and `runbook_url: https://autark8s.org/docs/latest/<route of the new page>/`.
    - Passes `scripts/check-fixture --only alert-rules --only kustomize`.
@@ -47,7 +47,7 @@ Each ends in a commit.
    - `ci-jobs-slow-or-queued.md`: a saturated host drive as a cause, with the pointer.
    - `topology.md`: where a VM's `storage_pool` is chosen, a line on not sharing a control plane's drives with heavy writers.
    - `EtcdWalFsyncSlow` gets a `runbook_url` to the same page, in the website form the `web-docs` check requires under `kubernetes/`.
-6. **The live proof,** the three runs of "Done when", then `autark8s update` on a throwaway project made at `v0.1.1`. Screenshots of the dashboard and the alert go in the pull request's `## Before and after`.
+6. **The live proof,** the three runs of "Done when". `autark8s update` on a throwaway project made at `v0.1.1` was not run: `chooseTarget` refuses a target GitHub does not list and hands a dev build off to the target's verified CLI (`cli/internal/update/update.go`), so no build can run the step before a v0.2.0 release or candidate exists; the merge is proven by tests with the real `Merge` and real git instead. The run on the first v0.2.0 release candidate closes it: `autark8s update --to v0.2.0-rc.N` on a project made at v0.1.1, then a second run that changes nothing. Screenshots of the dashboard and the alert go in the pull request's `## Before and after`.
 7. **The note and the close.** The release note says `autark8s update` adds the alert to each cluster that has the `lgtm-monitoring` rules. Then the close, as design.md lists it, with the storage stack roadmap item's text shown to the lead before it is filed.
 
 ## The live proof's setup
