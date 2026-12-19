@@ -26,7 +26,7 @@ func hostAlertsMerge(t *testing.T) update.Merge {
 	return update.Merge{}
 }
 
-// hostAlertsProject is a project made at v0.0.2 whose cluster a has the hosts' rules as v0.1.1 ships them.
+// hostAlertsProject is a project made at v0.0.2 whose cluster a has the hosts' rules as the releases before v0.2.0 ship them.
 func hostAlertsProject(t *testing.T) (string, update.Merge) {
 	t.Helper()
 	root := newProject(t, pinned, "a")
@@ -41,7 +41,7 @@ func hostMergeTo020(t *testing.T, root string, m update.Merge) (outcome, error) 
 	return runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": {Steps: []update.Step{m}}}, Apply: true})
 }
 
-func TestTheHostRulesOfAV011ProjectGainDriveSaturatedAndASecondRunChangesNothing(t *testing.T) {
+func TestTheHostRulesOfAProjectFromBeforeV020GainDriveSaturatedAndTheMergeAgainChangesNothing(t *testing.T) {
 	root, m := hostAlertsProject(t)
 	if strings.Contains(read(t, root, at(hostRulesFile, "a")), "DriveSaturated") {
 		t.Fatal("the project starts with the rule")
@@ -55,12 +55,8 @@ func TestTheHostRulesOfAV011ProjectGainDriveSaturatedAndASecondRunChangesNothing
 		t.Errorf("host.yaml is not the file v0.2.0 ships:\n%s", got)
 	}
 
-	head := git(t, root, "rev-parse", "HEAD")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0"), Snapshots: update.Snapshots{"v0.2.0": {Steps: []update.Step{m}}}, Apply: true}); err != nil {
-		t.Fatal(err)
-	}
-	if got := git(t, root, "status", "--porcelain"); got != "" || git(t, root, "rev-parse", "HEAD") != head {
-		t.Errorf("a second run changed the project:\n%s", got)
+	if files, err := m.Apply(update.Env{Root: root, Version: "v0.2.0", From: pinned}); err != nil || len(files) > 0 {
+		t.Errorf("the merge a second time changed %v, %v", files, err)
 	}
 }
 
@@ -105,7 +101,7 @@ func TestAnEditNextToWhereTheRuleGoesStopsTheUpdateWithGitsMarkers(t *testing.T)
 	if want := "  " + at(hostRulesFile, "a") + ": conflict\n"; !strings.Contains(res.out, want) {
 		t.Errorf("the stop does not say %q:\n%s", want, res.out)
 	}
-	if got := read(t, root, at(hostRulesFile, "a")); !strings.Contains(got, "<<<<<<< ours\n") || !strings.Contains(got, "HostOutOfMemory # ours") {
+	if got := read(t, root, at(hostRulesFile, "a")); !strings.Contains(got, "<<<<<<< ours\n") || !strings.Contains(got, "HostOutOfMemory # ours") || !strings.Contains(got, "alert: DriveSaturated") || !strings.Contains(got, ">>>>>>> v0.2.0\n") {
 		t.Errorf("the file has no markers around the edit:\n%s", got)
 	}
 }

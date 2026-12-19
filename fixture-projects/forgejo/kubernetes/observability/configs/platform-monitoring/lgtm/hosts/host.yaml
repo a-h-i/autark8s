@@ -1,4 +1,4 @@
-# The host itself: whether it reports, its array, memory, root filesystem, units and clock.
+# The host itself: whether it reports, its array, memory, root filesystem, units, clock and drive load.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -33,10 +33,14 @@ spec:
             description: "Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive."
             runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
         - alert: DriveSaturated
-          # The average number of requests a drive has queued over 5 minutes, drives only: not arrays, volumes or partitions.
-          # Silent while any array of the host is in a check, a resync or a rebuild, which keep the drives busy on purpose.
+          # Time a drive takes per request (queued requests, by Little's law) over 5 minutes, drives only: not arrays, volumes or partitions.
+          # Only while more than 2 requests are queued on average. Silent while any array of the host is in a check, a resync or a rebuild.
           expr: |
-            rate(node_disk_io_time_weighted_seconds_total{device=~"sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+"}[5m]) > 8
+            rate(node_disk_io_time_weighted_seconds_total{device=~"sd[a-z]+|nvme[0-9]+n[0-9]+"}[5m])
+              / (rate(node_disk_reads_completed_total{device=~"sd[a-z]+|nvme[0-9]+n[0-9]+"}[5m]) + rate(node_disk_writes_completed_total{device=~"sd[a-z]+|nvme[0-9]+n[0-9]+"}[5m]))
+              > 0.02
+            and
+            rate(node_disk_io_time_weighted_seconds_total{device=~"sd[a-z]+|nvme[0-9]+n[0-9]+"}[5m]) > 2
             unless on (host)
             node_md_state{state=~"check|resync|recovering"} == 1
           for: 10m
@@ -44,7 +48,7 @@ spec:
             severity: warning
           annotations:
             summary: A host's drive has stayed saturated, so the VMs on it wait for their reads and writes.
-            description: "Drive {{ $labels.device }} on host {{ $labels.host }} has had {{ $value | humanize }} requests queued on average for 10 minutes."
+            description: "Drive {{ $labels.device }} on host {{ $labels.host }} has taken {{ $value | humanizeDuration }} per request over the last 5 minutes, with requests queued, and has stayed over 20 ms for 10 minutes."
             runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-drives-slow/
         - alert: HostOutOfMemory
           expr: increase(node_vmstat_oom_kill[10m]) > 0
