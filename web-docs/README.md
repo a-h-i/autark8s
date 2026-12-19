@@ -136,3 +136,11 @@ A cluster's components are the ids found in `examples/reference/kubernetes/<clus
 It installs nothing: `mise run setup` installs the generator's npm package, and without it the check fails. The diagrams' colours are the brand tokens of [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), at the version `scripts/diagrams/package.json` pins. A new version that changes a colour fails the check until you run `mise run diagrams` and commit the SVGs.
 
 When you add a component to a cluster, add its entry here and run `mise run diagrams`.
+
+## `flows/` and `flows.json`
+
+`flows/` holds the day-two workflow scenarios rendered on the website's landing page, one YAML file per scenario. `flows.schema.json` is their JSON Schema (2020-12) and rejects unknown keys.
+
+`mise run landing-flows` runs `cli/genflows`, which executes each scenario's command offline against a temporary copy of `examples/reference/` (with `mise.toml` removed and `AUTARK8S_PLATFORM` pointing at `kubernetes/`), captures the real stdout and Git diff, extracts the Kubernetes resources from the referenced manifests, and writes deterministic JSON to `flows.json`.
+
+`mise run check-platform -- --only landing-flows` validates every file in `flows/` against `flows.schema.json` and fails if `flows.json` differs from what `cli/genflows` writes. `flows.json` is excluded from Prettier in `.prettierignore` and `mise.toml`.

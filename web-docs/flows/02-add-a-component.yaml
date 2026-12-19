@@ -1,0 +1,17 @@
+order: 2
+id: add-a-component
+label: Add a component
+summary: Enable CloudNativePG, the Postgres operator with metrics and alerts, on the ci cluster of the reference project.
+cluster: ci
+args:
+  - cluster
+  - component
+  - add
+  - ci
+  - infra:cloudnative-pg
+sentences:
+  command: Enable CloudNativePG on ci with one command. No starter secrets are needed for the operator.
+  diff: Two lines change in your repository, pointing at the versioned platform base for the controller and its alerts.
+  push: Commit those two lines and push to main.
+  cluster: Flux applies the controllers layer before configs, reconciling the operator, policies, and alert rules.
+push_cmd: git add -A && git commit -m "Enable CloudNativePG on ci" && git push
