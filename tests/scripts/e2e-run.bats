@@ -12,6 +12,7 @@ setup() {
     command -v "$tool" >/dev/null || skip "$tool is not installed"
   done
   host_tools=true
+  [[ $(uname) == Linux ]] || host_tools=false
   for tool in ansible-galaxy ansible-playbook openssl ssh-keyscan; do
     command -v "$tool" >/dev/null || host_tools=false
   done
@@ -254,7 +255,7 @@ made_namespace() {
 }
 
 @test "the host stage refuses a dev platform that cannot make a server, before anything is made" {
-  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
   export STUB_OLD=1
   run "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
@@ -264,7 +265,7 @@ made_namespace() {
 }
 
 @test "the host stage refuses a machine without the memory for its server, and says how much" {
-  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
   run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs 999999999 MiB of free memory"* && "$output" == *"stop other VMs"* ]]
@@ -273,7 +274,7 @@ made_namespace() {
 }
 
 @test "the host stage refuses a machine without the disk for its server, and says where" {
-  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
   run env E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs 999999999 GiB of free disk under"* ]]
@@ -282,7 +283,7 @@ made_namespace() {
 }
 
 @test "a run that fails removes the namespace and the copy, and keeps its logs where it says" {
-  [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
   export STUB_FAIL_START=s3
   run "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
