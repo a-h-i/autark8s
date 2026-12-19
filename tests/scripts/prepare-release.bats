@@ -185,7 +185,7 @@ MD
 
 @test "prints the commands that commit and tag" {
   run prepare v0.2.0
-  [[ $output == *"git add -A docs/releases"* ]]
+  [[ $output == *"git add -A docs/releases ':!docs/releases/adi'"* ]]
   [[ $output == *'git commit -m "docs: prepare v0.2.0 release notes"'* ]]
   [[ $output == *"git tag -s v0.2.0-rc.1 -m v0.2.0-rc.1"* ]]
 }
@@ -362,6 +362,17 @@ tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
   run prepare v0.2.0
   [ "$status" -eq 0 ]
   grep -qx -- '- \*\*A fresh note.\*\*' "$co/docs/releases/v0.2.0.md"
+}
+
+@test "an uncommitted ADI note neither stops it nor is in the git add it prints" {
+  mkdir -p "$co/docs/releases/adi/bridge/unreleased"
+  echo "component: Added" >"$co/docs/releases/adi/bridge/unreleased/adi.yaml"
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  add=$(sed -n 's/^  \(git add .*\)$/\1/p' <<<"$output")
+  (cd "$co" && eval "$add")
+  [ "$(git -C "$co" diff --cached --name-only -- docs/releases/adi)" = "" ]
+  git -C "$co" diff --cached --name-only | grep -qx docs/releases/v0.2.0.md
 }
 
 @test "refuses an untracked file" {

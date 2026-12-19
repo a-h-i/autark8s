@@ -6,9 +6,10 @@
 # Usage: scripts/adi-release-gate <tag>
 #
 # Succeeds when ADI's <tag> may be released, printing what it releases as lines for $GITHUB_OUTPUT:
-#   part=bridge or part=drivers/<driver>, version=X.Y.Z, image=adi-bridge or image=adi-driver-<driver>
-# The tag's commit holds the part's Go module and is on
-# origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
+#   part=bridge or part=drivers/<driver>, version=X.Y.Z, image=adi-bridge or image=adi-driver-<driver>,
+#   title=adi-bridge vX.Y.Z or title=autark8s-dns-<driver> vX.Y.Z, notes=docs/releases/adi/<part>/vX.Y.Z.md
+# The tag's commit holds the part's Go module and its notes, docs/releases/adi/<part>/vX.Y.Z.md as a plain file, and
+# is on origin/main, and the newest push run, or run started by hand, of the part's live test on main on exactly that
 # commit succeeded: adi-live-bridge for the bridge, adi-live-<driver> for a driver.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed in or with GH_TOKEN set, and
 # the history from the repo it runs in, whose tag and origin/main must be fetched. Each refusal ends it with
@@ -29,17 +30,22 @@ tag=$1
   || fail "$tag is not adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z"
 part=${BASH_REMATCH[1]}
 driver=${BASH_REMATCH[2]}
+version=${tag##*/v}
 if [[ -n $driver ]]; then
-  workflow=adi-live-$driver image=adi-driver-$driver
+  workflow=adi-live-$driver image=adi-driver-$driver title="autark8s-dns-$driver v$version"
 else
-  workflow=adi-live-bridge image=adi-bridge
+  workflow=adi-live-bridge image=adi-bridge title="adi-bridge v$version"
 fi
+notes=docs/releases/adi/$part/v$version.md
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
 if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
   fail "this run is on $GITHUB_SHA, not on $tag ($sha); start it on the tag: gh workflow run adi-release.yaml --ref $tag -f tag=$tag"
 fi
 git cat-file -e "$sha:adi/$part/go.mod" 2>/dev/null || fail "$tag's commit ($sha) has no adi/$part/go.mod"
+mode=$(git ls-tree --format='%(objectmode)' "$sha" -- "$notes")
+[[ -n $mode ]] || fail "$tag's commit ($sha) has no $notes; write it with scripts/prepare-adi-release $tag"
+[[ $mode == 100644 ]] || fail "$tag's commit ($sha) has $notes as mode $mode, not a plain file"
 git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null || fail "origin/main is not fetched"
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main || fail "$tag ($sha) is not on main"
 
@@ -52,4 +58,4 @@ IFS=$'\t' read -r id event status conclusion <<<"${runs%%$'\n'*}"
 [[ $status == completed && $conclusion == success ]] \
   || fail "the newest run of $workflow on $sha is run $id ($event): $status $conclusion"
 echo "adi-release-gate: $workflow passed on $sha in run $id ($event)" >&2
-printf 'part=%s\nversion=%s\nimage=%s\n' "$part" "${tag##*/v}" "$image"
+printf 'part=%s\nversion=%s\nimage=%s\ntitle=%s\nnotes=%s\n' "$part" "$version" "$image" "$title" "$notes"

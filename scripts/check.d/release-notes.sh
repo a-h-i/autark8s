@@ -3,21 +3,42 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# docs/releases/unreleased/ holds only note files, `*.yaml`. Each note file there and in docs/releases/vX.Y.Z/ has
-# only the keys component, kind, body, time and custom (Title, Action); a component and a kind that .changie.yaml
-# lists, the kind general only under Notes; a custom.Title of one line; an Action exactly when the component is
-# Breaking; and a body whose first line opens no table, code fence, heading, list or quote.
-# Passes when the tree has no .changie.yaml.
+# The platform's notes, under .changie.yaml, and each ADI part's, under docs/releases/adi/changie.yaml:
+# docs/releases/unreleased/ and docs/releases/adi/<part>/unreleased/ hold only note files, `*.yaml`. Each note file
+# there and in the vX.Y.Z/ folder beside it has only the keys component, kind, body, time and custom (Title, Action);
+# a component its configuration lists; a kind it lists, the kind general only under Notes, or no kind when it lists
+# none; a custom.Title of one line; an Action exactly when the component is Breaking; and a body whose first line
+# opens no table, code fence, heading, list or quote; docs/releases/adi/ holds only its configuration and the folders
+# of parts that have a module in adi/. A configuration the tree lacks checks nothing.
 check_release_notes() {
-  local config=$REPO_ROOT/.changie.yaml file path component kind title_lines action first extra bad=0
+  local adi='docs/releases/adi/(bridge|drivers/[a-z0-9]+)' file part bad=0
+  check_notes_under .changie.yaml 'docs/releases' || bad=1
+  check_notes_under docs/releases/adi/changie.yaml "$adi" || bad=1
+  while IFS= read -r file; do
+    echo "$file: docs/releases/adi/ holds only changie.yaml and the folders bridge/ and drivers/<driver>/"
+    bad=1
+  done < <(check_files | grep -E '^docs/releases/adi/' \
+    | grep -vE "^docs/releases/adi/changie\.yaml\$|^$adi/(unreleased/|v[0-9]+\.[0-9]+\.[0-9]+(/|\.md\$))" || true)
+  while IFS= read -r part; do
+    [[ -f $REPO_ROOT/adi/$part/go.mod ]] || {
+      echo "docs/releases/adi/$part/: there is no adi/$part/go.mod, so no tag releases these notes"
+      bad=1
+    }
+  done < <(check_files | sed -n -E "s#^$adi/.*#\1#p" | sort -u)
+  return "$bad"
+}
+
+# check_notes_under <configuration> <folder regex>: checks the notes of the folders the regex matches against it.
+check_notes_under() {
+  local config=$REPO_ROOT/$1 folder=$2 file path component kind title_lines action first extra bad=0
   [[ -f $config ]] || return 0
   local components kinds
   components=$(yq '.components[]' "$config")
-  kinds=$(yq '.kinds[].key' "$config")
+  kinds=$(yq '(.kinds // [])[].key' "$config")
   while IFS= read -r file; do
-    echo "$file: only note files, *.yaml, belong in docs/releases/unreleased/"
+    echo "$file: only note files, *.yaml, belong in ${file%/unreleased/*}/unreleased/"
     bad=1
-  done < <(check_files | grep -E '^docs/releases/unreleased/' | grep -vE '^docs/releases/unreleased/[^/]+\.yaml$' || true)
+  done < <(check_files | grep -E "^$folder/unreleased/" | grep -vE "^$folder/unreleased/[^/]+\.yaml\$" || true)
   while IFS= read -r file; do
     path=$REPO_ROOT/$file
     component=$(yq '.component // ""' "$path")
@@ -30,7 +51,12 @@ check_release_notes() {
       echo "$file: component \"$component\" is not one of: $(paste -sd' ' - <<<"$components")"
       bad=1
     fi
-    if ! grep -qxF -- "$kind" <<<"$kinds"; then
+    if [[ -z $kinds ]]; then
+      [[ -z $kind ]] || {
+        echo "$file: kind \"$kind\": a note here has no kind"
+        bad=1
+      }
+    elif ! grep -qxF -- "$kind" <<<"$kinds"; then
       echo "$file: kind \"$kind\" is not one of: $(paste -sd' ' - <<<"$kinds")"
       bad=1
     elif [[ $kind == general && $component != Notes ]]; then
@@ -61,6 +87,6 @@ check_release_notes() {
         bad=1
       }
     done <<<"$extra"
-  done < <(check_files | grep -E '^docs/releases/(unreleased|v[0-9]+\.[0-9]+\.[0-9]+)/[^/]+\.yaml$' || true)
+  done < <(check_files | grep -E "^$folder/(unreleased|v[0-9]+\.[0-9]+\.[0-9]+)/[^/]+\.yaml\$" || true)
   return "$bad"
 }

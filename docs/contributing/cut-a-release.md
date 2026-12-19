@@ -20,7 +20,7 @@ It writes `docs/releases/vX.Y.Z.md`: changie builds it from the note files, by h
 Read `vX.Y.Z.md`. If a note is unclear, edit its file in `docs/releases/vX.Y.Z/` (or in `unreleased/`, for one not yet moved) and run the script again, with no commit between: it rebuilds the whole file, so an edit to `vX.Y.Z.md` itself is lost. Then run the commands it prints:
 
 ```sh
-git add -A docs/releases
+git add -A docs/releases ':!docs/releases/adi'
 git commit -m "docs: prepare vX.Y.Z release notes"
 git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1
 ```

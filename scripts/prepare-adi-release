@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/prepare-adi-release adi/bridge/vX.Y.Z | adi/drivers/<driver>/vX.Y.Z
+#
+# Moves the note files of the part's docs/releases/adi/<part>/unreleased/ into docs/releases/adi/<part>/vX.Y.Z/ and
+# builds docs/releases/adi/<part>/vX.Y.Z.md from that folder with changie (docs/releases/adi/changie.yaml), formatted
+# with Prettier. Every run rebuilds the whole file from the folder; with no notes, the file holds the title only.
+# It first fetches the tags of origin, when there is one. It refuses a part the tree has no Go module for, a tag that
+# exists and uncommitted changes outside the part's notes folder, and commits and tags nothing: it prints the commands.
+set -euo pipefail
+# shellcheck source=../autark8s-tools/lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
+
+here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+root=$(dirname -- "$here")
+
+(($# == 1)) || die "usage: scripts/prepare-adi-release adi/bridge/vX.Y.Z | adi/drivers/<driver>/vX.Y.Z"
+tag=$1
+[[ $tag =~ ^adi/(bridge|drivers/[a-z0-9]+)/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
+  || die "prepare-adi-release: $tag is not adi/bridge/vX.Y.Z or adi/drivers/<driver>/vX.Y.Z"
+part=${BASH_REMATCH[1]}
+version=${BASH_REMATCH[2]}
+dir=docs/releases/adi/$part
+target=$dir/$version.md
+
+[[ -f $root/adi/$part/go.mod ]] || die "prepare-adi-release: there is no adi/$part/go.mod"
+if git -C "$root" remote get-url origin >/dev/null 2>&1; then
+  git -C "$root" fetch --tags --quiet origin || echo "prepare-adi-release: warning: could not fetch the tags of origin" >&2
+fi
+git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "prepare-adi-release: $tag is already tagged"
+[[ -z $(git -C "$root" status --porcelain -- . ":!$dir") ]] || die "prepare-adi-release: uncommitted changes: commit or stash them first"
+
+mkdir -p "$root/$dir/unreleased" "$root/$dir/$version"
+(cd "$root/$dir" && CHANGIE_CONFIG_PATH=$root/docs/releases/adi/changie.yaml \
+  changie batch "$version" --move-dir "$version" --include "$version" --force) \
+  || die "prepare-adi-release: changie could not build $target"
+(cd "$root" && prettier --write --log-level warn "$target") || die "prepare-adi-release: prettier could not format $target"
+
+cat <<MSG
+Wrote $target. Review it, then:
+  git add -A $dir
+  git commit -m "docs: prepare $tag release notes"
+and once the commit is on main, release it as docs/contributing/release-flow.md section 9 says.
+MSG
