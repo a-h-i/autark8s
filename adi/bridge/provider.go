@@ -6,12 +6,17 @@ package bridge
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/adi/sdk"
+	"github.com/a-h-i/autark8s/adi/sdk/client"
 )
 
 // transportTime is what a driver call may take beyond its operation's limit.
@@ -19,32 +24,53 @@ const transportTime = 5 * time.Second
 
 // provider writes a provider's zones through its driver.
 type provider struct {
-	name    string
-	zones   []string
-	account func() (*adiv1.Provider, error)
-	client  func(ctx context.Context) (adiv1.DriverClient, error)
+	name       string
+	zones      []string
+	account    func() (*adiv1.Provider, error)
+	driver     adiv1.DriverClient
+	socket     string
+	wantDriver string
+	// checked is set once the driver has answered as the provider's driver.
+	checked atomic.Bool
 }
 
-// Open finds the driver of every provider in configs. ctx ends the drivers that keep running, whose sockets go in the
-// folder sockets.
-func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
-	drivers := map[string]*driver{}
+// Open dials each provider's driver, waits for them at once, and refuses one that answers as the wrong driver.
+func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (_ map[string]*provider, err error) {
 	providers := map[string]*provider{}
-	for name, config := range configs {
-		d := drivers[config.Driver]
-		if d == nil {
-			var err error
-			if d, err = findDriver(ctx, config.Driver, sockets); err != nil {
-				return nil, err
+	var conns []io.Closer
+	defer func() {
+		if err != nil {
+			for _, conn := range conns {
+				_ = conn.Close()
 			}
-			drivers[config.Driver] = d
 		}
-		p := &provider{name: name, zones: config.Zones, client: d.client}
+	}()
+	for name, config := range configs {
+		p := &provider{name: name, zones: config.Zones, socket: socketOf(sockets, name), wantDriver: config.Driver}
 		p.account = func() (*adiv1.Provider, error) { return files.account(name, config.settings) }
 		if _, err := p.account(); err != nil {
 			return nil, err
 		}
+		conn, err := client.Dial(p.socket)
+		if err != nil {
+			return nil, err
+		}
+		conns = append(conns, conn)
+		p.driver = adiv1.NewDriverClient(conn)
 		providers[name] = p
+	}
+	var wrong []error
+	for name, err := range checkAll(ctx, providers, startWait, (*provider).ensureChecked) {
+		switch {
+		case err == nil:
+		case sdk.AsError(err).Code == sdk.Unavailable:
+			slog.Error("driver not answering: its provider's calls fail until it does", "provider", name, "error", err)
+		default:
+			wrong = append(wrong, fmt.Errorf("provider %s: %w", name, err))
+		}
+	}
+	if len(wrong) > 0 {
+		return nil, errors.Join(wrong...)
 	}
 	return providers, nil
 }
@@ -76,15 +102,14 @@ func (p *provider) call(ctx context.Context, operation, zone string, changes int
 	ctx, cancel := context.WithTimeout(ctx, sdk.TimeLimit(operation)+transportTime)
 	defer cancel()
 	err := func() error {
+		if err := p.ensureChecked(ctx); err != nil {
+			return err
+		}
 		account, err := p.account()
 		if err != nil {
 			return err
 		}
-		driver, err := p.client(ctx)
-		if err != nil {
-			return err
-		}
-		return run(ctx, driver, account)
+		return run(ctx, p.driver, account)
 	}()
 	log := slog.With("provider", p.name, "operation", operation, "zone", zone, "changes", changes, "ms", time.Since(started).Milliseconds())
 	if err != nil {
@@ -102,6 +127,15 @@ type group []*adiv1.Change
 // the others.
 func (p *provider) apply(ctx context.Context, zone string, groups []group) []error {
 	a := applying{p: p, zone: zone, errs: make([]error, len(groups))}
+	checking, cancel := context.WithTimeout(ctx, sdk.TimeLimit("version")+transportTime)
+	defer cancel()
+	if err := p.ensureChecked(checking); err != nil {
+		slog.Error("driver call failed", "provider", p.name, "operation", "records-apply", "zone", zone, "error", err)
+		for i := range a.errs {
+			a.errs[i] = err
+		}
+		return a.errs
+	}
 	for start := 0; start < len(groups); {
 		end, changes := start, 0
 		for end < len(groups) && (end == start || changes+len(groups[end]) <= sdk.MaxChanges) {

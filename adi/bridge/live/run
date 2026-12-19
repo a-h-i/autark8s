@@ -10,12 +10,14 @@
 # providers are zones of a BIND server in a container, through the RFC 2136 driver, and the certificates come from
 # Pebble, a test ACME server, which checks them over DNS.
 #
-# - It builds images/adi-bridge and loads it into the cluster under the version the manifests name.
+# - It builds images/adi-bridge and images/adi-driver-rfc2136, and loads them into the cluster under the versions the
+#   manifests name. Each provider's driver runs as a sidecar of each bridge.
 # - The TSIG keys are made for the run. The cluster, the containers, their network and the keys go when it ends.
 # - --keep leaves them, and prints how to reach and remove them.
-# - Prints what the driver's calls took. Takes about ten minutes.
+# - Breaks one provider's driver sidecar, and checks the other provider still serves and the probe restarts it.
+# - Prints what the driver's calls took. Takes about twelve minutes.
 #
-# Needs docker, and the tools of mise.toml.
+# Needs docker, curl, and the tools of mise.toml.
 set -euo pipefail
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
@@ -35,6 +37,7 @@ work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig KIND_EXPERIMENTAL_DOCKER_NETWORK=$name
 cleanup() {
   local status=$?
+  if [[ -n ${forward:-} ]]; then kill "$forward" 2>/dev/null || true; fi
   if ((status)); then diagnose >&2 || true; fi
   if $keep; then
     echo "kept: export KUBECONFIG=$KUBECONFIG"
@@ -51,7 +54,7 @@ diagnose() {
   kubectl get pods,helmreleases,challenges,certificates -A
   kubectl get events -A --field-selector type=Warning | tail -n 30
   echo "== adi-bridge"
-  kubectl -n external-dns logs deployment/adi-bridge --tail=40
+  kubectl -n external-dns logs deployment/adi-bridge --all-containers --tail=40
   echo "== external-dns"
   kubectl -n external-dns logs deployment/external-dns --all-containers --tail=40
   echo "== cert-manager"
@@ -164,15 +167,17 @@ tar -C "$work" --owner=0 --group=0 -c live | docker cp - "$name-bind:/"
 eventually 60 "BIND answers" has_record ns.adi-main.test A "$BIND_ADDRESS"
 
 step "The cluster"
-version=$(yq .spec.template.spec.containers[0].image "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")
-docker buildx build --load -q -t "$version" -f "$repo/images/adi-bridge/Dockerfile" "$repo"
+bridge_image=$(yq .spec.template.spec.containers[0].image "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")
+driver_image=$(yq .spec.template.spec.initContainers[0].image "$here/cluster/controllers/adi-bridge-patch.yaml")
+docker buildx build --load -q -t "$bridge_image" -f "$repo/images/adi-bridge/Dockerfile" "$repo"
+docker buildx build --load -q -t "$driver_image" -f "$repo/images/adi-driver-rfc2136/Dockerfile" "$repo"
 kind create cluster --name "$name" --image "$node_image" --config - <<'YAML'
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 networking:
   disableDefaultCNI: true
 YAML
-kind load docker-image --name "$name" "$version"
+kind load docker-image --name "$name" "$bridge_image" "$driver_image"
 helm install cilium cilium --repo https://helm.cilium.io/ --namespace kube-system \
   --version "$(yq .spec.chart.spec.version "$repo/kubernetes/controllers/cilium/helmrelease.yaml")" \
   --set ipam.mode=kubernetes --set operator.replicas=1 --set policyEnforcementMode=always >/dev/null
@@ -286,7 +291,13 @@ namespace=refused certificate wrong Issuer wrong wrong.adi-main.test
 eventually 120 "the challenge says REFUSED" challenge_says refused REFUSED
 no_record _acme-challenge.wrong.adi-main.test TXT || fail "the bridge wrote another provider's zone"
 kubectl delete namespace refused --wait=false
-eventually 120 "the namespace with the refused challenge goes" bash -c '! kubectl get namespace refused'
+# The namespace's TSIG secret may go before cert-manager cleans the challenge up, which then never can.
+refused_gone() {
+  kubectl -n refused get challenges -o name 2>/dev/null \
+    | xargs -r kubectl -n refused patch --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true
+  ! kubectl get namespace refused >/dev/null 2>&1
+}
+eventually 120 "the namespace with the refused challenge goes" refused_gone
 
 step "Only cert-manager reaches the bridge"
 kubectl run stranger --namespace web --image="$bind_image" --restart=Never --command -- sh -c \
@@ -329,6 +340,47 @@ costs deployment/external-dns -c webhook
 echo "the RFC 2136 server:"
 costs deployment/adi-bridge
 kubectl -n external-dns get pods
+
+step "A broken driver stops only its provider, and its probe fires"
+bridge_pod() {
+  kubectl -n external-dns get pods -l app.kubernetes.io/name=adi-bridge -o json \
+    | jq -e "[.items[] | select(.metadata.deletionTimestamp == null)] | select(length == 1) | .[0] | $1"
+}
+forward_drivers() {
+  kubectl -n external-dns port-forward deployment/adi-bridge :8080 >"$work/forward" 2>&1 &
+  forward=$!
+  eventually 30 "the port-forward listens" grep -q '^Forwarding from 127.0.0.1:' "$work/forward"
+  drivers=http://127.0.0.1:$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$work/forward" | head -1)/drivers
+}
+answers() { [[ $(curl -s -o /dev/null -w '%{http_code}' "$drivers/$1") == "$2" ]]; }
+# driver-second serves a socket the bridge doesn't dial, so it never answers for second.
+kubectl -n external-dns patch deployment adi-bridge --type=strategic -p '{"spec": {"template": {"spec": {"initContainers": [
+  {"name": "driver-second", "args": ["serve", "--socket", "/run/adi/elsewhere.sock"]}]}}}}' >/dev/null
+eventually 180 "the new pod's bridge serves with second's driver down" bridge_pod \
+  '(.spec.initContainers[] | select(.name == "driver-second") | .args[2]) == "/run/adi/elsewhere.sock"
+    and any(.status.containerStatuses[]; .name == "adi-bridge" and .ready)'
+forward_drivers
+eventually 60 "/drivers/second fails" answers second 503
+eventually 10 "/drivers/main succeeds" answers main 200
+curl -s "$drivers"
+eventually 180 "the probe restarts the broken driver" bridge_pod \
+  'any(.status.initContainerStatuses[]; .name == "driver-second" and .restartCount > 0)'
+# Restarts after the first wait a back-off, in which driver-second doesn't run and the pod is not ready.
+not_ready_but_served() {
+  bridge_pod 'any(.status.conditions[]; .type == "Ready" and .status == "False")' >/dev/null \
+    && kubectl -n external-dns get endpointslices -l kubernetes.io/service-name=adi-bridge -o json \
+    | jq -e 'any(.items[].endpoints[]?; .conditions.ready)' >/dev/null
+}
+eventually 300 "the Service keeps the bridge while the pod is not ready" not_ready_but_served
+certificate during-break ClusterIssuer letsencrypt-dns01 during-break.adi-main.test
+eventually 300 "cert-manager gets a certificate through main while driver-second restarts" issued during-break
+kill "$forward"
+# The patch keeps driver-second broken, so it comes back only with the manifests applied again.
+applied controllers >/dev/null
+eventually 180 "the bridge's pod is whole again" kubectl -n external-dns rollout status deployment/adi-bridge --timeout=5s
+forward_drivers
+eventually 60 "/drivers/second succeeds again" answers second 200
+kill "$forward"
 
 step "A change of bridge.yaml takes effect with no restart by hand"
 pod() { kubectl -n external-dns get pods -l "app.kubernetes.io/name=$1" -o jsonpath='{.items[*].metadata.uid}'; }

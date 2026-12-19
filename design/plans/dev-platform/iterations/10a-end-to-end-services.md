@@ -56,7 +56,7 @@ A change to the CLI, the tools or the dev platform is run against real services 
 
 ## Out of scope
 
-Servers, a host install and a cluster: the `host` and `cluster` stages, planned after the Talos spike. The dev platform's own code.
+Servers, a host install and a cluster: the `host` and `cluster` stages. The dev platform already does all three by hand ([findings.md](../findings.md), "A cluster on two dev platform hosts"). The dev platform's own code.
 
 ## Decisions this plan makes
 

@@ -1,3 +1,4 @@
-# The image needs only ADI's Go modules.
+# The image needs ADI's schema, its SDK and the bridge.
 *
 !adi
+adi/drivers

@@ -132,14 +132,48 @@ It writes to any DNS server that takes dynamic updates signed with a TSIG key, s
 
 ## The bridge
 
-`adi-bridge` lets external-dns and cert-manager write DNS through any ADI driver. Its image, `images/adi-bridge`, holds it and the drivers of this repo. It is not published yet.
+`adi-bridge` lets external-dns and cert-manager write DNS through any ADI driver. Its image, `ghcr.io/a-h-i/autark8s/adi-bridge`, holds the bridge alone; each driver has its own, `ghcr.io/a-h-i/autark8s/adi-driver-<driver>`.
 
 | Command                             | Serves                                                                                                   | Runs                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `adi-bridge webhook --provider <p>` | external-dns's webhook provider, for one provider, on `127.0.0.1:8888`: the protocol has no login        | as a sidecar of external-dns, `kubernetes/controllers/external-dns/provider/adi` |
 | `adi-bridge rfc2136`                | RFC 2136 updates from cert-manager's own `rfc2136` solver, for every provider, on port 5353, UDP and TCP | as one Deployment, `kubernetes/controllers/adi-bridge`                           |
 
-Both answer `/healthz` on port 8080. With `--debug` they log what each driver call took.
+Both answer on port 8080. With `--debug` they log what each driver call took.
+
+- `/healthz` succeeds from the bridge's start, while it waits for its drivers too: its liveness and readiness probes.
+- `/drivers` has a line per provider: `ok`, or why its driver doesn't answer.
+- `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
+
+A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers. Readiness then no longer gates the Service: a new pod's address is published before the bridge listens, and cert-manager retries until it does.
+
+**Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
+
+```yaml
+initContainers:
+  - name: driver-main
+    image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.1.0
+    restartPolicy: Always
+    args: [serve, --socket, /run/adi/main.sock]
+    livenessProbe: # the image has no shell
+      exec:
+        command: [/usr/local/bin/autark8s-dns-azure, probe, --socket, /run/adi/main.sock]
+      timeoutSeconds: 5
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: { drop: [ALL] }
+    resources:
+      requests: { cpu: 5m, memory: 64Mi }
+    volumeMounts:
+      - { name: adi-sockets, mountPath: /run/adi }
+```
+
+- **The bridge dials `<provider>.sock`** in `/run/adi`, or the folder `--sockets` names, an `emptyDir` the platform's manifests share between the containers. A driver in a cluster serves gRPC; exec is for the CLI.
+- **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit.
+- **`autark8s-dns-<driver> probe --socket <path>`** exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds: the sidecar's liveness probe, since a driver's image has no shell.
+- **The pod runs every container as user 65532:** a driver's socket is its user's alone.
+- **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
 
 **Its files** are in `/etc/adi-bridge`, or the folder `--config` names:
 
@@ -147,7 +181,7 @@ Both answer `/healthz` on port 8080. With `--debug` they log what each driver ca
 # bridge.yaml
 providers:
   main: # the provider's name, and its TSIG key's
-    driver: azure # runs autark8s-dns-azure
+    driver: azure # served by autark8s-dns-azure on /run/adi/main.sock
     settings: # passed to the driver as they are
       subscription_id: 00000000-0000-0000-0000-000000000000
       resource_group: infra-dns
@@ -167,7 +201,6 @@ providers:
 
 **The drivers:**
 
-- **A driver that offers gRPC keeps running,** one process for all its providers, and is started again when it exits. Another runs once for each call.
 - **The bridge logs every record it writes and every failure with its reason.** Neither external-dns nor cert-manager shows the reason.
 
 **For external-dns:**
@@ -218,4 +251,20 @@ providers:
 
 - **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone, a DNS server that stops answering, a driver that can't reach it and a zone added to `bridge.yaml`, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
 
-- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`. The bridge's image takes it by itself.
+- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to the `lint-go` and `test-go` tasks in `mise.toml`, give it an image, `images/adi-driver-<driver>`, like the others, and a live test whose workflow is `adi-live-<driver>`: its release's gate.
+
+## Release it
+
+Each driver and the bridge has its own versions, apart from autark8s's: a signed tag `adi/drivers/<driver>/vX.Y.Z` or `adi/bridge/vX.Y.Z` on main publishes it. [The release flow](../docs/contributing/release-flow.md#9-adis-releases) says how.
+
+A project installs a driver for the CLI through mise, from its release's archives, on a minor line whose newest patch it takes:
+
+```toml
+[tool_alias]
+autark8s-dns-azure = "github:a-h-i/autark8s"
+
+[tools.autark8s-dns-azure]
+version = "0.1"
+version_prefix = "adi/drivers/azure/v"
+matching_regex = "^autark8s-dns-azure-"
+```
