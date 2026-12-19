@@ -266,16 +266,19 @@ func diff(zone string, want []owned, listed []*adiv1.RecordSet) (batch, []string
 		if cname := find(listed, set.Name, "CNAME"); cname != nil && set.Type != "CNAME" {
 			return changes, nil, fmt.Errorf("%s in %s is a CNAME: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, zone)
 		}
-		if have != nil && haveMarker == nil {
-			return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: autark8s doesn't write over it; delete it, or stop stating what needs it", set.Name, set.Type, zone)
-		}
 		switch {
 		case have == nil:
 			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: set}})
 			lines = append(lines, fmt.Sprintf("write %s in %s", w.Record, zone))
 		case !slices.Equal(sorted(have.Values), sorted(set.Values)):
+			if haveMarker == nil {
+				return changes, nil, fmt.Errorf("%s %s in %s exists and has no autark8s marker: it holds %s, and autark8s wants %s; mark it, or delete it, or stop stating what needs it", set.Name, set.Type, zone, strings.Join(have.Values, ", "), strings.Join(set.Values, ", "))
+			}
 			changes.sets = append(changes.sets, &adiv1.Change{Change: &adiv1.Change_Update_{Update: &adiv1.Change_Update{From: have, To: set}}})
 			lines = append(lines, fmt.Sprintf("change %s in %s, from %s", w.Record, zone, strings.Join(have.Values, ", ")))
+		case haveMarker == nil:
+			// An unmarked set equal to the wanted one is marked as the cluster's, and is the cluster's from then on.
+			lines = append(lines, fmt.Sprintf("mark %s in %s as %s's: it exists, unmarked", w.Record, zone, ownerName(w.owner)))
 		}
 		if haveMarker == nil {
 			changes.markers = append(changes.markers, &adiv1.Change{Change: &adiv1.Change_Create{Create: markerSet}})
