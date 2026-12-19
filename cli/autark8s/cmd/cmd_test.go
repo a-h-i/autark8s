@@ -1049,3 +1049,14 @@ func TestInitRefusesAToolsReleaseDifferentFromTheCLI(t *testing.T) {
 		t.Errorf("init wrote project files before refusing: %v", statErr)
 	}
 }
+
+func TestInitRefusesAReleaseToolsPinFromADevelopmentBuild(t *testing.T) {
+	root := t.TempDir()
+	_, err := runBuild(t, "test", fakeVerifier{}, "--tools", "v0.1.1", "init", root)
+	if err == nil || !strings.Contains(err.Error(), "does not match this CLI build") {
+		t.Fatalf("init error %v, want development-build mismatch guidance", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "autark8s.yaml")); !os.IsNotExist(statErr) {
+		t.Errorf("init wrote project files before refusing: %v", statErr)
+	}
+}

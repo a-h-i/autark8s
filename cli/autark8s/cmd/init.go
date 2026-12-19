@@ -39,7 +39,10 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if build.Tag() != "" && from.Release != build.Tag() {
+			if releaseBuild := buildinfo.Parse(from.Release); releaseBuild.Tag() != "" && releaseBuild.Tag() != build.Tag() {
+				if build.Tag() == "" {
+					return fmt.Errorf("--tools %s does not match this CLI build; use the CLI for that release", from.Release)
+				}
 				return fmt.Errorf("--tools %s does not match this CLI release; run the %s CLI", from.Release, build.Tag())
 			}
 			created, err := project.Init(dir, from)
