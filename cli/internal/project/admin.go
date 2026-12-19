@@ -5,6 +5,7 @@ package project
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"maps"
@@ -33,6 +34,9 @@ var sshKeyTypes = map[string]bool{
 	"ssh-rsa":                            true,
 }
 
+// minRSABits is the smallest SSH RSA key the hosts accept.
+const minRSABits = 2048
+
 // publicKey returns an SSH public key as its type and data, without its comment.
 func publicKey(key string) (string, error) {
 	fields := strings.Fields(key)
@@ -43,8 +47,22 @@ func publicKey(key string) (string, error) {
 	if !sshKeyTypes[kind] {
 		return "", fmt.Errorf("%q is not a kind of SSH public key this takes", kind)
 	}
-	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data)); err != nil {
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(kind + " " + data))
+	if err != nil {
 		return "", fmt.Errorf("the key's data is not a %s key: %w", kind, err)
+	}
+	if kind == "ssh-rsa" {
+		cryptoKey, ok := pub.(ssh.CryptoPublicKey)
+		if !ok {
+			return "", fmt.Errorf("the key's data is not a %s key", kind)
+		}
+		rsaKey, ok := cryptoKey.CryptoPublicKey().(*rsa.PublicKey)
+		if !ok {
+			return "", fmt.Errorf("the key's data is not a %s key", kind)
+		}
+		if bits := rsaKey.N.BitLen(); bits < minRSABits {
+			return "", fmt.Errorf("an ssh-rsa key must be at least %d bits, and this one is %d bits", minRSABits, bits)
+		}
 	}
 	return kind + " " + data, nil
 }
@@ -165,7 +183,8 @@ const (
 )
 
 // CheckAdminSSHKeys returns what is wrong with the admins' SSH keys in the project file of the project
-// at root, one line per admin, by name: a key that does not parse, has a comment, or another admin has.
+// at root, one line per admin, by name: a key that does not parse, has a comment, is an ssh-rsa key under
+// 2048 bits, or another admin has.
 func CheckAdminSSHKeys(root string) ([]string, error) {
 	have, err := ReadSettings(root)
 	if err != nil {

@@ -18,7 +18,7 @@ func checkCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Check the admins' and the clusters' keys in the project",
-		Long: "Reads the keys in `autark8s.yaml` and prints each admin or cluster whose key is not one `admin add` would write: a key that does not parse, has a comment (SSH), or another admin or cluster has. " +
+		Long: "Reads the keys in `autark8s.yaml` and prints each admin or cluster whose key is not one `admin add` would write: a key that does not parse, has a comment (SSH), is an `ssh-rsa` key under 2048 bits, or is one another admin or cluster has. " +
 			"`--ssh` checks the admins' SSH keys, `--age` the admins' and clusters' age keys; with neither it checks both. It changes nothing, and fails when a key is wrong.",
 		Example: "  autark8s admin check\n  autark8s admin check --age",
 		Args:    cobra.NoArgs,

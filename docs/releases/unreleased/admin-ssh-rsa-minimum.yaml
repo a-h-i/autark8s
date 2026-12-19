@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s admin add` and `autark8s admin check` accepted an `ssh-rsa` key of any size, and a host's sshd refuses a key under 2048 bits, locking that admin out. Replace a shorter key with a new one of at least 2048 bits.
+custom:
+  Title: |-
+    `autark8s admin add` and `autark8s admin check` refuse an `ssh-rsa` key shorter than 2048 bits.
