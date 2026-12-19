@@ -60,6 +60,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
 
 ## 4. Traps across files
 
-- **`gitleaks` and `sops-encrypted` depend on each other.** `gitleaks` skips `*.sops.yaml` (`cli/internal/project/starter/gitleaks.toml`, which this repo's `.gitleaks.toml` extends). That is safe only because `sops-encrypted` fails on any value SOPS should have encrypted. Don't loosen one without the other.
+- **`gitleaks` and `sops-encrypted` depend on each other.** `gitleaks` skips `*.sops.yaml` but not the `.sops.yaml` creation rules file (`cli/internal/project/starter/gitleaks.toml`, which this repo's `.gitleaks.toml` extends). Skipping those files is safe only because `sops-encrypted` fails on any value SOPS should have encrypted. Don't loosen one without the other.
 - **A change that narrows the core network policies,** or turns on enforcement, must reach a cluster after every allow it needs. Every check passes either way ([bootstrap.md](../../design/bootstrap.md)).
 - **A change to the fixture project's topology** fails the module tests that name its old shape: they plan the fixture's clusters. Update those runs in the same change.

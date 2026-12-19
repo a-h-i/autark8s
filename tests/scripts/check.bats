@@ -114,6 +114,21 @@ autark8s_check() {
   [ "$output" = "PASS gitleaks" ]
 }
 
+@test "gitleaks fails on a classic and a post-quantum age private key in .sops.yaml under the starter config" {
+  cp "$repo/cli/internal/project/starter/gitleaks.toml" "$fx/.gitleaks.toml"
+  printf 'creation_rules:\n  - age: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd\n' >"$fx/.sops.yaml"
+  run autark8s_check --root "$fx" --only gitleaks
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS gitleaks" ]
+  for generator in "age-keygen -pq=false" "age-keygen"; do
+    key=$($generator 2>/dev/null | grep '^AGE-SECRET-KEY-')
+    printf 'creation_rules:\n  - age: %s\n' "$key" >"$fx/.sops.yaml"
+    run autark8s_check --root "$fx" --only gitleaks
+    [ "$status" -eq 1 ]
+    [[ "$output" == *".sops.yaml"*"age-secret-key"* ]]
+  done
+}
+
 @test "conflict-markers fails on a file left with merge conflict markers, and names the lines" {
   printf 'a: 1\n<<<<<<< HEAD\nb: 2\n=======\nb: 3\n>>>>>>> other\n' >"$fx/values.yaml"
   run autark8s_check --root "$fx" --only conflict-markers
