@@ -1,8 +1,9 @@
-# A merge patch, so the store's other settings stay; the target picks the stores, so this name is unused.
+# A merge patch, so the store's other settings stay.
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
-  name: any
+  name: db-postgres
+  namespace: forgejo
 spec:
   configuration:
     endpointCA:

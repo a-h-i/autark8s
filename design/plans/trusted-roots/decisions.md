@@ -50,6 +50,7 @@ The decisions in force. A changed decision is edited in place.
 - **Decided (Ahmed, 2026-12-19):** one Bundle, `autark8s-trust-roots`, with a ConfigMap target and a Secret target of that name, key `bundle.pem`, in every namespace. trust-manager may patch and delete that one Secret and no other.
 - **Why:** adopters run more than Postgres: other apps, plugins, databases such as MySQL. The platform can then tell any adopter one thing to do: mount the ConfigMap, or name the Secret.
 - **Cost accepted:** on a cluster whose project names a root, trust-manager's service account can read every Secret and create Secrets of any name. RBAC cannot narrow either: the informer lists Secrets cluster-wide, and `create` ignores `resourceNames`.
+- **The platform patches only its own apps (the lead, for Ahmed, 2026-12-19):** the Postgres backups' patch names the platform's stores; an adopter names the Secret on their own. Rejected, a patch by kind: it would replace an `endpointCA` an adopter set, and narrow can be widened later where the reverse cannot.
 - **Rejected:** a second Bundle that writes the Secret only into namespaces with a label: the same authority, and two more names an adopter types. No Secret from trust-manager, with the Secret made another way: unproven. Leaving the Postgres backups out of 3c.
 
 ## What the first version leaves out

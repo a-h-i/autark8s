@@ -21,7 +21,7 @@ Let your clusters reach services whose certificates come from your own CA: a com
 | Every node: its image pulls, and the API server's sign-in | Talos adds the root to the node's own ([Talos](../project/talos.md#trusted-roots))                     |
 | Loki, Mimir and Tempo, writing to their object store      | They read the bundle                                                                                   |
 | OpenBao's daily snapshot, uploading to its object store   | The upload reads the bundle                                                                            |
-| The Postgres backups: WAL archiving and base backups      | Each object store names the bundle's Secret as its endpoint CA                                         |
+| The platform's Postgres backups: WAL and base backups     | Their object stores name the bundle's Secret as their endpoint CA                                      |
 | Your own apps, if you point them at the bundle            | [Your own apps](#your-own-apps)                                                                        |
 
 Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registry. Each keeps its own roots, so it cannot reach a party behind your root.
@@ -38,14 +38,13 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
   kubectl -n lgtm get pods --no-headers | awk '$3 == "CrashLoopBackOff" || $3 == "Error" {print $1}' | xargs -r kubectl -n lgtm delete pod
   ```
 
-- **A Postgres cluster that already runs needs a rolling restart.** The backup plugin mounts the bundle into an instance's pod only when it makes the pod, so until then WAL archiving and backups keep failing with `CERTIFICATE_VERIFY_FAILED`. Once Flux has applied the change, restart every Postgres cluster, one instance at a time:
+- **A Postgres cluster that already runs needs a rolling restart.** The backup plugin mounts the bundle into an instance's pod only when it makes the pod, so until then WAL archiving and backups keep failing with `CERTIFICATE_VERIFY_FAILED`. Once Flux has applied the change, restart the platform's database, one instance at a time:
 
   ```sh
-  kubectl get clusters.postgresql.cnpg.io -A --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name |
-    while read -r ns name; do kubectl -n "$ns" annotate clusters.postgresql.cnpg.io "$name" kubectl.kubernetes.io/restartedAt="$(date -u +%FT%TZ)" --overwrite; done
+  kubectl -n forgejo annotate clusters.postgresql.cnpg.io db-postgres kubectl.kubernetes.io/restartedAt="$(date -u +%FT%TZ)" --overwrite
   ```
 
-  `kubectl get clusters.postgresql.cnpg.io -A` then shows each `Cluster in healthy state`.
+  `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. A database of your own whose store you point at the Secret takes the same restart, with its namespace and name.
 
 - **trust-manager can read every Secret.** Writing the bundle as a Secret needs it: on a cluster whose project names a root, trust-manager reads every Secret and may create Secrets, and may change or delete only `autark8s-trust-roots`. A cluster that names no root runs no trust-manager.
 - **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle autark8s-trust-roots`.
@@ -76,7 +75,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
    It counts the public roots and yours, well over a hundred. If the ConfigMap is missing, `kubectl get bundle autark8s-trust-roots` shows why, and `kubectl -n trust-manager logs deploy/trust-manager` more.
 
-4. If the cluster already ran Postgres, restart each Postgres cluster, as [How it works](#how-it-works) shows, so its backups read the bundle.
+4. If the cluster already ran Forgejo's database, restart it, as [How it works](#how-it-works) shows, so its backups read the bundle.
 
 ## Your own apps
 
@@ -92,7 +91,17 @@ The bundle is in every namespace under one name, `autark8s-trust-roots`, key `bu
         optional: true
   ```
 
-- **An app or an operator that takes a Secret reference** names the Secret `autark8s-trust-roots` and the key `bundle.pem`. The platform's Postgres backups do this: each object store's `endpointCA` is `{name: autark8s-trust-roots, key: bundle.pem}`. A Secret your own pod mounts is marked `optional: true` too.
+- **An app or an operator that takes a Secret reference** names the Secret `autark8s-trust-roots` and the key `bundle.pem`. The platform's Postgres backups do this, and a Postgres database of your own does the same in its object store ([Postgres](postgres.md#3-back-it-up)):
+
+  ```yaml
+  spec:
+    configuration:
+      endpointCA:
+        name: autark8s-trust-roots
+        key: bundle.pem
+  ```
+
+  A Secret your own pod mounts is marked `optional: true` too.
 
 Mark a mount optional, so the pod starts when the bundle is not there. The file appears in a running pod once trust-manager writes it. The app trusts this file alone, and it holds the public roots too.
 

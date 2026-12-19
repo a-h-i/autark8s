@@ -263,9 +263,9 @@ patch_release() {
   [ "$(stores '.spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
 }
 
-@test "with the callers, an object store the cluster adds names the bundle's Secret too" {
+@test "with the callers, an object store of the cluster's own is as without them" {
   add_store own
-  [ "$(build production apps | stores 'select(.metadata.name == "own") | .spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
+  [ "$(build production apps | stores 'select(.metadata.name == "own") | .spec.configuration | has("endpointCA")')" = false ]
 }
 
 @test "without the callers, the Postgres object store has no endpoint CA, and only that differs" {
