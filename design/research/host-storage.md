@@ -103,3 +103,38 @@ Checked 2026-12-03, on a BIOS host with two 894 GiB NVMe drives (the same AlmaLi
 - **The kernel numbered the drives against the host file's order here too:** the first drive of the array was `nvme1n1`. V (as built).
 - **The first sync of an 853 GiB array ran at 200 to 250 MB/s.** A reboot five minutes in did not stop it ("not clean -- starting background reconstruction"), and it ended 1 hour 8 minutes after that ("resync done"). `autark8s-prove-mirror` then printed `PASS`, and the storage role planned nothing. V (as built: `/proc/mdstat`, the kernel log).
 - **The boot took 32 seconds,** with the root's array up 3.5 seconds in and the other three after the switch to the root. V (as built: the boot journal).
+
+## Sharing a host's drives between VMs
+
+Measured on 2026-12-18 in an AlmaLinux 10.3 VM (kernel 6.12) that played the host, with two guests. The drives were `null_blk` devices with 5 ms per request at depth 1, not HDDs, so the numbers show the mechanism, not an adopter's latencies. The victim wrote small blocks with an fsync each, like etcd; the noisy guest wrote flat out.
+
+### IO weights
+
+- **Weights do not hold on LUKS over an mdadm mirror with a write-intent bitmap.** The victim's median fsync was 236 to 257 ms with BFQ and a 10:1 weight, the same as with no weights, against 12.5 ms alone. `io.cost` with `io.weight` failed too.
+- **The VM that wrote is charged correctly at the drives** (`io.stat`). The weight is lost where two layers submit every VM's writes from one kernel thread: dm-crypt's write workqueue, on by default (`drivers/md/dm-crypt.c:1972-2050`, v6.12), and md raid1 with a bitmap, which hands writes to `raid1d` (`drivers/md/raid1-10.c:133-146`, v6.12). That this explains the two-mode results below is a reading, not proven.
+- **Weights hold with no bitmap and with dm-crypt's `no_read_workqueue` and `no_write_workqueue`:** `io.cost` kept the victim's median at 12 to 16 ms (p99 near 325 ms); BFQ gave 61 to 68 ms, against 81 ms without weights and 287 ms with `mq-deadline`. With only one of the two changed they do not: no bitmap with LUKS defaults gave 196 to 215 ms, and the bitmap with the dm-crypt flags fell into two modes, about 20 ms or about 190 ms, with or without weights.
+- **A weight costs nothing when the neighbour is idle:** the noisy guest got the drives' full throughput.
+- **libvirt's `blkiotune` weight goes through systemd's `IOWeight`:** 1000 reaches BFQ as 181, and 10000 as 1000.
+- **Not tried:** real HDDs, a larger bitmap chunk or a longer bitmap delay, newer kernels.
+
+### Scratch disks
+
+- **`cache=unsafe` stops the flushes at the drives** (26.7 to 0.3 per second) and lets the guest write at memory speed into the host's page cache.
+- **It starves the neighbours more:** the victim's fsync, on a disk left at `cache=none`, took over 17 seconds, up to 97, because the page cache writes back in small writes and the drives carried fewer MB/s (3.5 to 4.2 against 9.0). Stopping the VM took about two minutes.
+- **`cache=writeback` passes flushes on:** a guest flush becomes an `fdatasync` of the whole volume, and the neighbour starved the same way.
+
+### The libvirt provider
+
+Provider `dmacvicar/libvirt` 0.9.9, as `tofu/modules/talos-vm/versions.tf` pins it.
+
+- **A disk's cache and IO mode are settable** (`devices.disks[].driver.cache` and `.io`), and a VM has an IO weight (`block_io_tune.weight`, and one per host device in `block_io_tune.device[]`). A disk's `io_tune` has caps only. Read in `tofu providers schema -json` and https://libvirt.org/formatdomain.html.
+- **A changed `driver.cache` updates the VM in place and restarts it** (about 20 s).
+- **`terraform_data` with `replace_triggered_by` replaces only the volume.** On an LVM pool the apply then fails while the VM runs, because the volume is in use; with the VM stopped, one apply replaces the volume and starts the VM. On a `dir` pool the apply succeeds and the running VM keeps writing to the deleted file.
+- **`io=native` is valid only with a cache mode that bypasses the page cache,** so a scratch disk needs `io=threads`. From memory, not checked.
+
+### The metrics of a host
+
+- **The libvirt exporter gives, per VM disk** (labels `domain`, `vm`, `target_device`): read and write bytes, requests and times, `flush_requests_total`, `flush_time_seconds_total`, and `block_stats_info` with `driver_cache` and `source_dev=/dev/<vg>/<lv>`. Seen again on a dev platform host on 2026-12-19, with the labels Alloy leaves them.
+- **`node_disk_*` covers the drives, the md array and every `dm-N`,** without partitions. `node_disk_device_mapper_info` maps a `dm-N` to its volume group and volume.
+- **md and dm devices report no flushes:** flush counts are true only at the drives.
+- **The node exporter reports an array's state as `node_md_state{state=…}`** with `active`, `inactive`, `recovering`, `resync` and `check`, each 0 or 1. During `sync_action=check`, `check` is 1 and `active` is 0 (seen 2026-12-19).
