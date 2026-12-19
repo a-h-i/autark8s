@@ -19,10 +19,10 @@
 #     configure   a second `host configure` changes nothing
 #     trust       the host reaches the namespace's S3 service over HTTPS, its certificate checked against the root trust.roots gave it
 #     vms         libvirt answers the host file's libvirt_uri, and the volume groups of its storage block exist
-# It takes about 20 minutes, and needs 10 GiB of free memory. Every step prints the time it took.
+# Every step prints the time it took; the page says how long a stage takes and what it needs (docs/contributing/dev-platform-tests.md).
 # The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
-# "FAIL <step>: <why>" and exits 1. --break makes one step fail (its root cut short, or its service stopped), to show it
-# can. Several runs at once are fine: each makes a namespace of its own, named after the branch and the run.
+# "FAIL <step>: <why>", exits 1 and keeps its logs, saying where. --break makes one step fail (a root cut short or another, or a
+# service or a daemon stopped), to show it can. Several runs at once are fine: each makes a namespace of its own, named after the branch and the run.
 # Needs the dev platform installed, your session in its group ("A session older than its group" in
 # docs/contributing/dev-platform-tests.md), and the repo's tools (mise). It prepares nothing: a machine that is not ready is refused.
 set -euo pipefail
@@ -33,14 +33,14 @@ source "$here/lib.sh"
 
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]"
-stage=${1:-}
-case $stage in
-  services) breaks='trust|state|repository|issuer' ;;
-  host) breaks='install|configure|trust|vms' ;;
+E2E_STAGE=${1:-}
+case $E2E_STAGE in
+  services) breaks='trust|state|repository|issuer' range=private ;;
+  host) breaks='install|configure|trust|vms' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
 shift
-keep=false E2E_BREAK='' E2E_HOST_BREAK=''
+keep=false E2E_BREAK='' E2E_ON_KEEP='' E2E_STEP_PID=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -49,7 +49,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --break)
       [[ ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
-      if [[ $stage == host ]]; then E2E_HOST_BREAK=$2; else E2E_BREAK=$2; fi
+      E2E_BREAK=$E2E_STAGE:$2
       shift 2
       ;;
     *) e2e_die "$usage" ;;
@@ -57,30 +57,31 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-[[ $stage != host ]] || e2e_host_preflight
+[[ $E2E_STAGE != host ]] || e2e_host_preflight
 e2e_leftovers
 
 E2E_NS=$(e2e_namespace_name)
-E2E_WORK='' E2E_HOME=''
+E2E_WORK='' E2E_PROJECT=''
 made=false
 
 cleanup() {
   local status=$?
   trap - EXIT
+  [[ -z $E2E_STEP_PID ]] || kill "$E2E_STEP_PID" 2>/dev/null || true
   rm -f "$E2E_RUNS/$E2E_NS.pid"
-  [[ $keep == true ]] || rm -rf -- "$E2E_RUNS/cp-$E2E_NS"
+  if [[ $status -ne 0 && -n $E2E_WORK ]]; then
+    e2e_keep_logs
+  fi
   if [[ $keep == true ]]; then
+    touch "$E2E_RUNS/$E2E_NS.kept"
     if [[ $made == true ]]; then
       e2e_say "kept: namespace $E2E_NS (autark8s-dev namespace rm $E2E_NS), copy $E2E_PROJECT"
-      if [[ $stage == host && -n $E2E_HOME ]]; then
-        e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
-        e2e_say "its commands, as the run ran them: $E2E_WORK/adopter autark8s host unlock $E2E_HOST_NAME (after a reboot)"
-        e2e_say "to remove everything: autark8s-dev namespace rm $E2E_NS && rm -rf $E2E_WORK $E2E_RUNS/cp-$E2E_NS"
-      fi
+      [[ -z $E2E_ON_KEEP ]] || "$E2E_ON_KEEP"
     else
       e2e_say "kept: copy $E2E_PROJECT (no namespace was made)"
     fi
   else
+    rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS"
     if [[ $made == true ]]; then
       autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
     fi
@@ -99,7 +100,7 @@ echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
 for _ in 1 2 3 4 5 6; do
-  e2e_gateway "$stage"
+  e2e_gateway "$range"
   if autark8s-dev namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
     made=true
     break
@@ -125,7 +126,7 @@ e2e_judge_state
 e2e_judge_repository
 e2e_judge_issuer
 e2e_say "services: every step passed"
-if [[ $stage == host ]]; then
+if [[ $E2E_STAGE == host ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi

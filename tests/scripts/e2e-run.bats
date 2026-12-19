@@ -3,8 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# tests/e2e/run's frame, with a stub autark8s-dev: its refusals, the namespace's name, its cleanup and what it leaves.
-# The judgements of each step run for real against the dev platform (mise run e2e).
+# tests/e2e/run's frame, with a stub autark8s-dev: its refusals, the namespace's name, its cleanup and what it leaves, and the host stage's
+# gateway, adopter script and kept lines. The judgements of each step run for real against the dev platform (docs/contributing/dev-platform-tests.md).
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -12,7 +12,7 @@ setup() {
     command -v "$tool" >/dev/null || skip "$tool is not installed"
   done
   host_tools=true
-  for tool in ansible-galaxy autark8s-ansible virsh openssl ssh-keyscan; do
+  for tool in ansible-galaxy ansible-playbook openssl ssh-keyscan; do
     command -v "$tool" >/dev/null || host_tools=false
   done
   stub=$BATS_TEST_TMPDIR/bin
@@ -133,7 +133,7 @@ made_namespace() {
   [[ $name == e2e-* ]]
   grep -qx "namespace rm $name" "$STUB_LOG"
   [ -z "$(ls -A "$TMPDIR")" ]
-  [ -z "$(ls -A "$XDG_RUNTIME_DIR/autark8s-e2e")" ]
+  [ "$(ls "$XDG_RUNTIME_DIR/autark8s-e2e")" = "logs-$name" ]
 }
 
 @test "--keep leaves the namespace and the copy, and says how to remove them" {
@@ -226,21 +226,32 @@ made_namespace() {
   [[ "$output" == *"usage:"* ]]
 }
 
-@test "the host stage's namespace is a /28 of a documentation range, and its host's address is inside it" {
+@test "the host stage's namespace is a /28 of a documentation range, and its host's address is four above the gateway" {
   source "$repo/tests/e2e/lib.sh"
   for _ in 1 2 3 4 5 6 7 8; do
-    e2e_gateway host
+    e2e_gateway documentation
     [[ $E2E_GATEWAY =~ ^(192\.0\.2|198\.51\.100|203\.0\.113)\.([0-9]+)/28$ ]]
     prefix=${BASH_REMATCH[1]} first=$((BASH_REMATCH[2] - 1))
     [ $((first % 16)) -eq 0 ]
-    [ "$E2E_HOST_ADDRESS" = "$prefix.$((first + 5))" ]
+    [ "$(e2e_host_address)" = "$prefix.$((first + 5))" ]
   done
 }
 
 @test "the services stage's namespace stays in a private range" {
   source "$repo/tests/e2e/lib.sh"
-  e2e_gateway services
+  e2e_gateway private
   [[ $E2E_GATEWAY =~ ^10\.[0-9]+\.[0-9]+\.1/24$ ]]
+}
+
+@test "a break belongs to its stage: the same name in the other stage does not trigger it" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_STAGE=host E2E_BREAK=host:trust
+  e2e_broken trust
+  E2E_STAGE=services
+  if e2e_broken trust; then
+    echo "services broke on the host's break"
+    return 1
+  fi
 }
 
 @test "the host stage refuses a dev platform that cannot make a server, before anything is made" {
@@ -255,8 +266,7 @@ made_namespace() {
 
 @test "the host stage refuses a machine without the memory for its server, and says how much" {
   [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
-  export E2E_HOST_MEMORY_MIB=999999999
-  run "$repo/tests/e2e/run" host
+  run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs 999999999 MiB of free memory"* && "$output" == *"stop other VMs"* ]]
   run grep -c "namespace create" "$STUB_LOG"
@@ -265,15 +275,14 @@ made_namespace() {
 
 @test "the host stage refuses a machine without the disk for its server, and says where" {
   [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
-  export E2E_HOST_DISK_GIB=999999999
-  run "$repo/tests/e2e/run" host
+  run env E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" host
   [ "$status" -eq 1 ]
   [[ "$output" == *"needs 999999999 GiB of free disk under"* ]]
   run grep -c "namespace create" "$STUB_LOG"
   [ "$output" = 0 ]
 }
 
-@test "a host run that fails removes the namespace and the copy, and leaves no SSH control folder" {
+@test "a run that fails removes the namespace and the copy, and keeps its logs where it says" {
   [[ $host_tools == true ]] || skip "the host stage's tools are not installed"
   export STUB_FAIL_START=s3
   run "$repo/tests/e2e/run" host
@@ -282,5 +291,60 @@ made_namespace() {
   grep -qx "namespace rm $name" "$STUB_LOG"
   grep -qE "^namespace create $name --gateway (192\.0\.2|198\.51\.100|203\.0\.113)\." "$STUB_LOG"
   [ -z "$(ls -A "$TMPDIR")" ]
-  [ -z "$(ls -A "$XDG_RUNTIME_DIR/autark8s-e2e")" ]
+  [[ "$output" == *"logs of this run: $XDG_RUNTIME_DIR/autark8s-e2e/logs-$name"* ]]
+  [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/logs-$name/create.log" ]
+}
+
+@test "a kept namespace is marked, and the next run says it was kept, not left over" {
+  export STUB_FAIL_START=s3
+  run "$repo/tests/e2e/run" services --keep
+  name=$(made_namespace)
+  [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/$name.kept" ]
+  export STUB_NAMESPACES="{\"namespaces\":[{\"name\":\"$name\"}]}"
+  run "$repo/tests/e2e/run" services
+  [[ "$output" == *"namespace $name was kept by a run (--keep)"* ]]
+  [[ "$output" != *"left over"* ]]
+}
+
+@test "the adopter's script runs a command in the copy with the run's home, ssh and keys, and --keep says how to use it" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456 E2E_ROOT=$repo E2E_RUNS=$BATS_TEST_TMPDIR/runs
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes E2E_HOST_ADDRESS=192.0.2.5
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  run e2e_adopter bash -c 'pwd; echo "$HOME"; echo "$PATH" | cut -d: -f1; echo "$SOPS_AGE_KEY_FILE"; echo "$AUTARK8S_PLATFORM"; echo "$ANSIBLE_SSH_CONTROL_PATH_DIR"'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "$E2E_PROJECT" ]
+  [ "${lines[1]}" = "$E2E_WORK/home" ]
+  [ "${lines[2]}" = "$E2E_WORK/ssh-bin" ]
+  [ "${lines[3]}" = "$E2E_PROJECT/age.key" ]
+  [ "${lines[4]}" = "$repo/kubernetes" ]
+  [ "${lines[5]}" = "$E2E_RUNS/cp-$E2E_NS" ]
+  grep -q "^  IdentityFile $E2E_WORK/host-key$" "$E2E_WORK/home/.ssh/config"
+  grep -q -- "-F $E2E_WORK/home/.ssh/config" "$E2E_WORK/ssh-bin/ssh"
+  run e2e_host_kept
+  [[ "$output" == *"ssh -F $E2E_HOME/.ssh/config root@192.0.2.5"* ]]
+  [[ "$output" == *"$E2E_WORK/adopter autark8s host unlock small-host"* ]]
+  [[ "$output" == *"autark8s-dev namespace rm $E2E_NS"* ]]
+}
+
+@test "a step is a job of its own: a signal ends the run at once, with the step still running for cleanup to stop" {
+  cat >"$BATS_TEST_TMPDIR/step" <<SCRIPT
+source "$repo/tests/e2e/lib.sh"
+E2E_STEP_PID=''
+trap 'echo "step \$E2E_STEP_PID" >"$BATS_TEST_TMPDIR/pid"; exit 130' TERM
+e2e_step slow "$BATS_TEST_TMPDIR/slow.log" sleep 30
+SCRIPT
+  bash "$BATS_TEST_TMPDIR/step" 2>/dev/null &
+  pid=$!
+  sleep 1
+  kill "$pid"
+  start=$SECONDS
+  status=0
+  wait "$pid" || status=$?
+  [ "$status" -eq 130 ]
+  [ $((SECONDS - start)) -lt 5 ]
+  step=$(awk '{ print $2 }' "$BATS_TEST_TMPDIR/pid")
+  [ -n "$step" ]
+  kill "$step"
 }
