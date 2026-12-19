@@ -273,15 +273,131 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   git -C "$co" add -A
   git -C "$co" commit -q -m doc
   tip=$(git -C "$co" rev-parse HEAD)
-  STUB_AFFECTED_LOG="$BATS_TEST_TMPDIR/affected" \
-    STUB_AFFECTED_JSON='{"tasks":[{"name":"check-platform"},{"name":"test"}]}' \
-    run push "$tip" "$head"
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --affected-json format-* "*)
+    echo "fmt \$*" >> "$BATS_TEST_TMPDIR/affected"
+    printf '%s\n' '{"tasks":[{"name":"format-markdown"}]}'
+    exit 0
+    ;;
+  *" --affected-json "*)
+    echo "affected \$*" >> "$BATS_TEST_TMPDIR/affected"
+    printf '%s\n' '{"tasks":[{"name":"check-platform"},{"name":"test"}]}'
+    exit 0
+    ;;
+esac
+echo "tree \$2" >> "$seen"
+echo "env AUTARK8S_FORMAT_TASKS=\${AUTARK8S_FORMAT_TASKS:-<unset>}" >> "$seen"
+shift 3
+echo "run \$*" >> "$seen"
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+  run push "$tip" "$head"
   [ "$status" -eq 0 ]
-  grep -qx "run check-platform ::: test" "$seen"
+  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate ::: test" "$seen"
+  grep -qx "env AUTARK8S_FORMAT_TASKS=format-markdown" "$seen"
   grep -q -- "--affected-committed --affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
   for task in check-fixture schema-lint lint-go lint-shell lint-workflows test-go test-python; do
     [[ $output == *"pre-push: skipping $task (no source changed since ${head:0:12})"* ]]
   done
+  for check in tofu-test ansible-lint talos-validate; do
+    [[ $output == *"pre-push: skipping check-platform/$check (no source changed since ${head:0:12})"* ]]
+  done
+  [[ $output == *"pre-push: check-platform/format running: format-markdown"* ]]
+}
+
+@test "keeps slow check-platform checks when their inputs change and skips format when none match" {
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --affected-json format-* "*)
+    printf '%s\n' '{"tasks":[]}'
+    exit 0
+    ;;
+  *" --affected-json "*)
+    printf '%s\n' '{"tasks":[{"name":"check-platform"}]}'
+    exit 0
+    ;;
+esac
+shift 3
+echo "run \$*" >> "$seen"
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+
+  mkdir -p "$co/tofu/modules/x"
+  echo x >"$co/tofu/modules/x/main.tf"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m tofu
+  tip=$(git -C "$co" rev-parse HEAD)
+  run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run check-platform --skip ansible-lint --skip format" "$seen"
+  [[ $output == *"pre-push: skipping check-platform/format (no formatter input changed since ${head:0:12})"* ]]
+
+  rm -f "$seen"
+  git -C "$co" checkout -q "$head"
+  mkdir -p "$co/ansible/roles/x"
+  echo x >"$co/ansible/roles/x/tasks.yml"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m ansible
+  tip=$(git -C "$co" rev-parse HEAD)
+  run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run check-platform --skip tofu-test --skip talos-validate --skip format" "$seen"
+
+  rm -f "$seen"
+  git -C "$co" checkout -q "$head"
+  mkdir -p "$co/tests/talos"
+  echo x >"$co/tests/talos/validate.sh"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m talos
+  tip=$(git -C "$co" rev-parse HEAD)
+  run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip format" "$seen"
+}
+
+@test "runs all formatters when a formatter config changes or format-* affected fails" {
+  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
+#!/bin/sh
+case " \$* " in
+  *" --affected-json format-* "*)
+    exit \${STUB_FORMAT_STATUS:-0}
+    ;;
+  *" --affected-json "*)
+    printf '%s\n' '{"tasks":[{"name":"check-platform"}]}'
+    exit 0
+    ;;
+esac
+echo "env AUTARK8S_FORMAT_TASKS=\${AUTARK8S_FORMAT_TASKS:-<unset>}" >> "$seen"
+shift 3
+echo "run \$*" >> "$seen"
+exit 0
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
+
+  echo x >"$co/.editorconfig"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m editorconfig
+  tip=$(git -C "$co" rev-parse HEAD)
+  run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "env AUTARK8S_FORMAT_TASKS=<unset>" "$seen"
+  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate" "$seen"
+
+  rm -f "$seen"
+  git -C "$co" checkout -q "$head"
+  echo x >"$co/doc.md"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m doc
+  tip=$(git -C "$co" rev-parse HEAD)
+  STUB_FORMAT_STATUS=1 run push "$tip" "$head"
+  [ "$status" -eq 0 ]
+  grep -qx "env AUTARK8S_FORMAT_TASKS=<unset>" "$seen"
+  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate" "$seen"
 }
 
 @test "runs all tasks as pre-push when a global trigger file changed" {
@@ -318,7 +434,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
     run bash -c 'printf "refs/heads/topic %s refs/heads/topic %s\n" "$1" "$2" | (cd "$3" && "$3/scripts/pre-push")' _ "$tip" "$zero" "$co"
   [ "$status" -eq 0 ]
   grep -q -- "--affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
-  grep -qx "run check-platform" "$seen"
+  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate --skip format" "$seen"
 }
 
 @test "falls back to all tasks when remote commit is not an ancestor, or when mise --affected fails" {
