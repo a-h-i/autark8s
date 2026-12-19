@@ -50,7 +50,7 @@ own_platform() {
 cluster_folder() {
   local c=$1 ref=$repo/fixture-projects/forgejo/kubernetes/ci
   mkdir -p "$fx/kubernetes/$c"
-  yq ".name = \"$c\" | del(.node_pools[].nodes[].data_disks)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
+  yq ".name = \"$c\" | .api_hostname = \"k8s.$c.infra.example.com\" | del(.node_pools[].nodes[].data_disks)" "$repo/fixture-projects/forgejo/topology/clusters/ci.yaml" >"$fx/topology/clusters/$c.yaml"
   cp "$ref/kustomization.yaml" "$fx/kubernetes/$c/"
   cp "$ref/ci.autark8s.yaml" "$fx/kubernetes/$c/$c.autark8s.yaml"
   yq -i "(.resources[] | select(. == \"ci.autark8s.yaml\")) = \"$c.autark8s.yaml\"" "$fx/kubernetes/$c/kustomization.yaml"

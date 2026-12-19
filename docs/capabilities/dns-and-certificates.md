@@ -34,6 +34,8 @@ autark8s cluster component add <cluster> infra:external-dns:<provider>
 autark8s cluster component add <cluster> infra:cert-manager:<provider>
 ```
 
+A project that states `dns.providers` in `autark8s.yaml` takes neither: `autark8s cluster sync` writes the cluster's external-dns and issuer through its DNS drivers ([DNS](../project/dns.md#the-clusters-records-and-certificates)), and steps 2 and 3 are only `ACME_EMAIL` and the writer's credentials.
+
 `<provider>` is `route53` or `azure-dns`, the same in both lines. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no external-dns. The `dns-provider` check fails a cluster that lists external-dns or the issuer without a provider.
 
 ## 2. Set the project's DNS settings

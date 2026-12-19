@@ -27,8 +27,8 @@ import (
 type Driver struct {
 	// Provider is the provider's name in the project.
 	Provider string
-	// Name is the <driver> of autark8s-dns-<driver>.
-	Name string
+	// Name is the <driver> of autark8s-dns-<driver>, and Version the driver version it answers with.
+	Name, Version string
 
 	capabilities []string
 	client       adiv1.DriverClient
@@ -58,6 +58,7 @@ func Open(ctx context.Context, env tool.Env, provider string, p project.DNSProvi
 	if version.GetDriver() != p.Driver {
 		return nil, fmt.Errorf("%s says it is the driver %q", name, version.GetDriver())
 	}
+	d.Version = version.GetDriverVersion()
 	if !slices.Contains(version.GetProtocols(), sdk.Protocol) {
 		return nil, fmt.Errorf("%s speaks ADI %v, and autark8s speaks %s: pin a version of it that speaks %s", name, version.GetProtocols(), sdk.Protocol, sdk.Protocol)
 	}

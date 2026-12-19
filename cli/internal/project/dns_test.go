@@ -62,6 +62,8 @@ func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
 		{"providers: { main: { driver: azure, credentials: secrets/main.sops.yaml } }", "dns.providers.main.credentials"},
 		{"providers: { Main: { driver: azure, credentials: dns/m.sops.yaml } }", "dns.providers.Main: a provider's name"},
 		{"providers: { main: { driver: autark8s-dns-azure, credentials: dns/m.sops.yaml } }", "dns.providers.main.driver"},
+		{"providers: { main: { driver: acme, credentials: dns/m.sops.yaml, image: registry.example.com/acme:1.2.0 } }", "dns.providers.main.image: \"registry.example.com/acme:1.2.0\" is not an image's repository without a tag or digest"},
+		{"providers: { main: { driver: acme, credentials: dns/m.sops.yaml, image: registry.example.com/acme@sha256:00 } }", "dns.providers.main.image"},
 	} {
 		text := "dns:\n  providers: { main: { driver: azure, credentials: dns/main.sops.yaml } }\n  zones: { example.com: { provider: main } }\n"
 		key := tc.change[:strings.Index(tc.change, ":")]

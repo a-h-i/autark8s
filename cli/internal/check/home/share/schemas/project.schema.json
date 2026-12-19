@@ -83,6 +83,11 @@
                 "description": "The encrypted file of the driver's credentials, from the project's root",
                 "type": "string",
                 "pattern": "^dns/[^/]+\\.sops\\.ya?ml$"
+              },
+              "image": {
+                "description": "The repository of the driver's image, without a tag: sync tags it with the installed driver's version. Required for a driver other than azure, google, rfc2136 and route53",
+                "type": "string",
+                "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$"
               }
             }
           }

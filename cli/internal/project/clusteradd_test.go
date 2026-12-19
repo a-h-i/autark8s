@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // clusterProject is a project with host-1 and the admin ada, whose age key is a throwaway one; it skips without the
@@ -86,7 +88,7 @@ type stubEntailed struct {
 
 func (s stubEntailed) Paths() []string { return s.paths }
 
-func (s stubEntailed) Write() error { return s.write() }
+func (s stubEntailed) Write(context.Context, tool.Env) error { return s.write() }
 
 // noVerifier is for modules that need no verification.
 type noVerifier struct{}

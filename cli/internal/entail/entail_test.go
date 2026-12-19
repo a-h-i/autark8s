@@ -6,6 +6,7 @@ package entail
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // hosts holds the host files: h1 has volume groups on NVMe (vms, encrypted), on a second NVMe (fast), on a mirror of two HDDs (bulk, encrypted)
@@ -64,14 +67,24 @@ func setNodes(t *testing.T, root string, nodes ...string) {
 
 func sync(t *testing.T, root string) Plan {
 	t.Helper()
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Write(); err != nil {
+	writePlan(t, root, p)
+	return p
+}
+
+// writePlan writes the plan; a test whose TSIG files already hold every key runs no sops.
+func writePlan(t *testing.T, root string, p Plan) {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	if err := p.Write(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func changes(p Plan) []string {
@@ -255,7 +268,7 @@ func TestStorageThatCantBeNamedIsRefusedAndNothingIsPlanned(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, err := For(newProject(t, c.nodes...), "t")
+			p, err := For(newProject(t, c.nodes...), "t", nil)
 			if err == nil || err.Error() != c.want || len(p.Changes) != 0 {
 				t.Errorf("got %v, changes %v; want %s", err, changes(p), c.want)
 			}
@@ -319,7 +332,7 @@ func TestTheFirstDataDiskListsTopoLVMAndTheLastOneGoneRemovesIt(t *testing.T) {
 func TestForWritesNothing(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms, data_disks: { data: {} } }")
 	before := read(t, root, ownFile)
-	if _, err := For(root, "t"); err != nil {
+	if _, err := For(root, "t", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/cluster-vars.yaml")); err == nil || read(t, root, ownFile) != before {
@@ -335,7 +348,7 @@ func TestTopoLVMListedByHandIsRefused(t *testing.T) {
 	} {
 		root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 		write(t, root, ownFile, "kind: Kustomization\n"+own)
-		if _, err := For(root, "t"); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
+		if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) || !strings.Contains(err.Error(), entry) {
 			t.Errorf("%s: %v", entry, err)
 		}
 	}
@@ -390,7 +403,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 	sync(t, root)
 	write(t, root, "kubernetes/t/cluster-vars.yaml", read(t, root, "kubernetes/t/cluster-vars.yaml")+"# edited\n")
 	os.Remove(filepath.Join(root, "kubernetes/t/lb-pools.yaml"))
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if err != nil || !slices.Equal(changes(p), []string{"change t/cluster-vars.yaml", "create t/lb-pools.yaml"}) {
 		t.Errorf("%v, %v", changes(p), err)
 	}
@@ -399,7 +412,7 @@ func TestAnEditedOrMissingFileIsAChange(t *testing.T) {
 func TestAClusterWithoutAKubernetesFolderIsNamed(t *testing.T) {
 	root := newProject(t, "w1: { host: h1, storage_pool: vms }")
 	os.Remove(filepath.Join(root, ownFile))
-	if _, err := For(root, "t"); err == nil || !strings.Contains(err.Error(), ownFile) {
+	if _, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), ownFile) {
 		t.Errorf("got %v", err)
 	}
 }
@@ -497,7 +510,7 @@ func TestTheRootsFileAndTheCallersLineAreCheckedAgainstTheRoots(t *testing.T) {
 	write(t, root, appsFile, "kind: Kustomization\nresources:\n  - lgtm\n")
 	write(t, root, ownFile, "kind: Kustomization\nresources:\n  - ours\n  - generated\n")
 	write(t, root, "trust/root.pem", read(t, root, "trust/root.pem")+read(t, root, "trust/root.pem"))
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if want := []string{"change t/controllers/generated/trust-roots.yaml", "change t/apps/kustomization.yaml", "change t/controllers/kustomization.yaml"}; err != nil || !slices.Equal(changes(p), want) || p.TrustRoots != "" {
 		t.Errorf("%v, %v", changes(p), err)
 	}
@@ -532,7 +545,7 @@ func TestAClusterWithoutAnAppsLayerGetsTheRootsAlone(t *testing.T) {
 func TestABadRootIsRefusedAndNothingIsPlanned(t *testing.T) {
 	root := rootsProject(t)
 	withRoots(t, root, "trust/gone.pem")
-	p, err := For(root, "t")
+	p, err := For(root, "t", nil)
 	if err == nil || err.Error() != "trust/gone.pem: trust.roots names it, but there is no such file" || len(p.Changes) != 0 {
 		t.Errorf("%v, %v", err, changes(p))
 	}

@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package entail renders the Kubernetes files a cluster's topology and the project file entail, and the shared settings.
+// Package entail renders the Kubernetes files a cluster's topology and the project file entail, the DNS bridge with its
+// TSIG keys included, and the shared settings.
 package entail
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 )
@@ -30,7 +33,8 @@ const (
 
 	classesFile = "storage-classes.yaml"
 	nodesFile   = "topolvm-nodes-patch.yaml"
-	topolvm     = "../../../autark8s/controllers/topolvm"
+	platform    = "../../../autark8s"
+	topolvm     = platform + "/controllers/topolvm"
 )
 
 // Action is what a Change does to its file.
@@ -51,6 +55,8 @@ type Change struct {
 	content []byte
 	// edit changes the file in place, when the file is not rewritten whole.
 	edit func(file string) error
+	// secret says the change is to a TSIG file, which sops writes.
+	secret bool
 }
 
 // Plan is what would bring a cluster's files in line with its topology.
@@ -58,10 +64,16 @@ type Plan struct {
 	Changes []Change
 	// RemovesTopoLVM says the cluster's files have TopoLVM and its topology has no data disk.
 	RemovesTopoLVM bool
+	// Unwritten are the DNS providers the cluster writes to whose writer file its controllers folder lacks: no external-dns
+	// and no DNS-01 solver serve them.
+	Unwritten []string
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
 
 	root string
+	tsig tsig
+	// lists are the entries each of the cluster's own kustomizations lacks, by file.
+	lists map[string][]kustomization.Entry
 }
 
 // CheckRepoVars fails when the project's repo-vars.yaml holds a key that writing it from the repo block would lose.
@@ -111,9 +123,18 @@ func (p *Plan) compareRepo() error {
 	return p.compare(RepoVars, content)
 }
 
-// For compares the cluster's files with what its topology entails. It changes nothing.
-func For(root, cluster string) (Plan, error) {
-	p := Plan{root: root}
+// entailed is one file a cluster's topology entails, rendered from its source; an absent one is removed.
+type entailed struct {
+	path, source string
+	docs         []any // none leaves the header alone
+	absent       bool
+}
+
+var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
+
+// For compares the cluster's files with what its topology and its DNS providers entail. It changes nothing.
+func For(root, cluster string, dns []DNSProvider) (Plan, error) {
+	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
 	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
 		return p, err
@@ -121,7 +142,11 @@ func For(root, cluster string) (Plan, error) {
 	folder := filepath.ToSlash(topology.KubernetesDir("", cluster))
 	controllers := path.Join(folder, "controllers")
 	own := path.Join(controllers, "kustomization.yaml")
-	listOwn, err := p.compareList(own)
+	if err := p.compareList(own); err != nil {
+		return p, err
+	}
+	configs := path.Join(folder, "configs")
+	bridge, err := p.planDNS(controllers, configs, dns)
 	if err != nil {
 		return p, err
 	}
@@ -149,18 +174,18 @@ func For(root, cluster string) (Plan, error) {
 	source := "topology/clusters/" + cluster + ".yaml"
 	generated := path.Join(controllers, Folder)
 	kustomizationFile := path.Join(generated, "kustomization.yaml")
-	files := []struct {
-		path, source string
-		docs         []any // none leaves the header alone
-		absent       bool
-	}{
+	files := []entailed{
 		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
 		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
 		{path.Join(generated, rootsFile), "the files trust.roots lists in autark8s.yaml", []any{rootsConfigMap(roots)}, roots == nil},
+	}
+	files = append(files, dnsFiles(generated, path.Join(configs, Folder), bridge)...)
+	if err := p.removeInstances(generated, bridge.providers); err != nil {
+		return p, err
 	}
 	if len(disks) == 0 {
 		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
@@ -184,8 +209,9 @@ func For(root, cluster string) (Plan, error) {
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
-	if listOwn != nil {
-		p.edit(own, listOwn)
+	p.Changes = append(p.Changes, p.tsig.changes()...)
+	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
+		p.edit(file, addEntries(p.lists[file]...))
 	}
 	for _, layer := range []string{"apps", "controllers"} {
 		if err := p.compareCallers(folder, layer, roots != nil); err != nil {
@@ -193,6 +219,11 @@ func For(root, cluster string) (Plan, error) {
 		}
 	}
 	return p, nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // edit adds an edit of the file at rel to the plan, after any edit of it the plan already has.
@@ -211,28 +242,26 @@ func (p *Plan) edit(rel string, edit func(file string) error) {
 	}
 }
 
-// compareList gives the edit of own when it doesn't list the generated kustomization, and refuses what both would list.
-func (p *Plan) compareList(own string) (func(string) error, error) {
+// compareList notes whether own lists the generated kustomization, and refuses what both would list.
+func (p *Plan) compareList(own string) error {
 	path := filepath.Join(p.root, own)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
+		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", own)
 	}
 	for _, e := range [][2]string{{"resources", "../../autark8s/controllers/topolvm"}, {"resources", "topolvm/" + classesFile}, {"patches", "topolvm/" + nodesFile}} {
 		listed, err := lists(path, e[0], e[1])
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if listed {
-			return nil, fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
+			return fmt.Errorf("%s lists %s under %s, which comes from the topology: remove it there, as controllers/%s lists it", own, e[1], e[0], Folder)
 		}
 	}
 	listed, err := lists(path, "resources", Folder)
-	if err != nil || listed {
-		return nil, err
+	if err == nil && !listed {
+		p.lists[own] = append(p.lists[own], generatedEntry)
 	}
-	return addEntry(kustomization.Entry{
-		List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`.",
-	}), nil
+	return err
 }
 
 // lists says whether the kustomization at path has the entry under list; a missing file lists nothing.
@@ -271,9 +300,16 @@ func (p Plan) Paths() []string {
 	return paths
 }
 
-// Write makes the plan's changes.
-func (p Plan) Write() error {
+// Write makes the plan's changes; a TSIG file is encrypted with the project's keys in env, and adding a key to one that
+// exists needs an age key.
+func (p Plan) Write(ctx context.Context, env tool.Env) error {
+	if err := p.tsig.write(ctx, env); err != nil {
+		return err
+	}
 	for _, c := range p.Changes {
+		if c.secret {
+			continue
+		}
 		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {
@@ -293,10 +329,10 @@ func (p Plan) Write() error {
 	return nil
 }
 
-// addEntry is an edit that adds e to a kustomization.
-func addEntry(e kustomization.Entry) func(string) error {
+// addEntries is an edit that adds entries to a kustomization.
+func addEntries(entries ...kustomization.Entry) func(string) error {
 	return func(file string) error {
-		_, err := kustomization.Add(file, []kustomization.Entry{e})
+		_, err := kustomization.Add(file, entries)
 		return err
 	}
 }

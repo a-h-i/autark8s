@@ -33,9 +33,9 @@ func Encrypt(ctx context.Context, env tool.Env, rel string, plain []byte) ([]byt
 	return out, nil
 }
 
-// Set sets key, at the top of the encrypted file at rel in the project, to value; the value reaches sops on stdin.
-func Set(ctx context.Context, env tool.Env, rel, key, value string) error {
-	path, err := json.Marshal([]string{key})
+// Set sets the value at key, a path from the top of the encrypted file at rel in the project; the value reaches sops on stdin.
+func Set(ctx context.Context, env tool.Env, rel, value string, key ...string) error {
+	path, err := keyPath(key)
 	if err != nil {
 		return err
 	}
@@ -43,23 +43,32 @@ func Set(ctx context.Context, env tool.Env, rel, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := env.Output(ctx, quoted, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), string(path)); err != nil {
-		return fmt.Errorf("set %s in %s: %w", key, rel, err)
+	if _, err := env.Output(ctx, quoted, "sops", "--config", filepath.Join(env.Root(), sopsConfig), "set", "--value-stdin", filepath.ToSlash(rel), path); err != nil {
+		return fmt.Errorf("set %s in %s: %w", strings.Join(key, "."), rel, err)
 	}
 	return nil
 }
 
-// Value decrypts one value of the encrypted file at rel in the project: key is the path to it, from the top.
-func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte, error) {
+// keyPath is a path of keys as sops takes it: ["a"]["b"].
+func keyPath(key []string) (string, error) {
 	var path strings.Builder
 	for _, k := range key {
 		quoted, err := json.Marshal([]string{k})
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		path.Write(quoted)
 	}
-	out, err := env.Output(ctx, nil, "sops", "decrypt", "--extract", path.String(), filepath.ToSlash(rel))
+	return path.String(), nil
+}
+
+// Value decrypts one value of the encrypted file at rel in the project: key is the path to it, from the top.
+func Value(ctx context.Context, env tool.Env, rel string, key ...string) ([]byte, error) {
+	path, err := keyPath(key)
+	if err != nil {
+		return nil, err
+	}
+	out, err := env.Output(ctx, nil, "sops", "decrypt", "--extract", path, filepath.ToSlash(rel))
 	if err != nil {
 		return nil, fmt.Errorf("decrypt %s from %s: %w", strings.Join(key, "."), rel, err)
 	}

@@ -299,7 +299,7 @@ func TestSetAddsAKeyBesideTheOthersAndLeavesItEncrypted(t *testing.T) {
 	}
 	path := filepath.Join(root, "secrets", "a.sops.yaml")
 	write(t, path, string(out))
-	if err := Set(context.Background(), envOf(t, root), "secrets/a.sops.yaml", "added", sentinel); err != nil {
+	if err := Set(context.Background(), envOf(t, root), "secrets/a.sops.yaml", sentinel, "added"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
