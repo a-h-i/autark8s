@@ -2,11 +2,11 @@
 
 ## Why
 
-The landing page of autark8s.org shows what autark8s is, not what it is like to run. Its one widget puts the topology, a cluster file, the repository tree and the stack on screen at once. The hero promises "without building a platform team", and nothing after it shows how much work an app, a component or another DNS provider takes. v0.2, which ships ADI, is the release to show it with.
+The landing page of autark8s.org leads with what autark8s is made of instead of why it exists and what it feels like to run. Its one widget puts the topology, a cluster file, the repository tree and the stack on screen at once, while the hero terminal is a hand-written v0.1 transcript that already drifts from v0.2. Positioning should lead with sovereignty and the problem solved ("Your servers. Your cloud. Your rules. An open-source platform for running production Kubernetes infrastructure on hardware you control, without assembling an entire platform from scratch."), with the technologies framed as _how_ we do it. v0.2, which ships ADI, is the release to show it with.
 
 ## What changes
 
-A team weighing a move off managed Kubernetes sees, in about a minute, that day-2 work is one command and a push, and goes on to the quickstart. The signal is qualitative: people who walk the page cold can say what adding an app takes. The site has no analytics.
+A team weighing a move off managed Kubernetes—or keeping workloads on hardware they control—immediately understands _why_ autark8s exists, sees in about a minute that day-2 work is one command and a push, and has a clear next step: try a minimal real cluster locally in VMs (`/try/`), or start on a real server via the quickstart. The signal is qualitative: people who walk the page cold can say what problem autark8s solves and what adding an app takes. The site has no analytics.
 
 ## Demo moment
 
@@ -14,13 +14,15 @@ On the landing page, pick "Add an app". The page shows the command, the few file
 
 ## First version
 
-- **One flow frame, one flow on screen at a time:** add an app, add a component, DNS and certificates through ADI, lose a host. Each runs through the same steps: the command, the diff in the repository, the push, what the cluster runs.
+- **Manifesto opener straight into proof (Prototype B):** a centered sovereignty/why hero ("Your servers. Your cloud. Your rules.") with no stale CLI wall, flowing directly into the interactive flows frame above the fold.
+- **One flow frame, one flow on screen at a time:** add an app, add a component, DNS and certificates through ADI, lose a host. Each runs through the same steps: your project, one command, your repo, push, the cluster.
 - **The site presents each flow as a feature scenario, in the spirit of Gherkin,** and plays it step by step: Given a project with a cluster, When you run a command, Then these files change, And the cluster runs this. A new feature adds a scenario. The scenarios describe what the page shows; they are not tests.
 - **autark8s runs each scenario's commands with the real CLI** on a copy of the reference project, and commits the output each step shows, with a check in CI that fails when it is stale.
 - **The site renders the flows** from the release's tag, or from an autark8s checkout's `main` for a local demo.
 - **The topology widget becomes the "lose a host" flow.** The repository tree and the cluster file become a flow's diff step.
 - **The flows' UI is built from the scenarios,** not a display of their text: features as tabs, a rail of steps (your project, one command, your repo, push, the cluster), and the selected step's sentence and output.
-- **Short sections the hero promises:** what you get, what it costs as a model (servers you pay for, no per-cluster or control-plane fee), getting started. No figures from any one adopter.
+- **Short sections below the flows:** why autark8s (including the managed-cloud vs DIY bare-metal vs autark8s trade-off contrast), what you get (outcomes first, technologies framed as _how_), what it costs as a model (servers you pay for, no per-cluster or control-plane fee; no figures from any one adopter), and getting started.
+- **Try locally page (`/try/`):** a guided walkthrough to deploy a minimal, functional cluster on a Linux + KVM workstation with `autark8s-dev`, linked from the nav and landing CTAs once live-proven.
 - **Adopters only with their consent:** a section that lists adopters appears once one agrees to be named, and is empty and hidden until then.
 
 ## Not doing
