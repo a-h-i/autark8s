@@ -207,15 +207,23 @@ func (p *Plan) read(ctx context.Context, z Zone, drivers map[string]*Driver, lis
 	if notFound(err) {
 		return t, fmt.Errorf("there is no zone %s at %s: make it, or give it a parent in dns.zones for autark8s to make it", z.Name, z.Provider)
 	}
-	if err != nil || z.Below == "" {
-		t.listed = listed
+	if err != nil {
 		return t, err
 	}
+	t.listed = listed
+	if z.Below == "" {
+		return t, nil
+	}
 	if find(listed, z.Below, "NS") != nil {
-		return t, fmt.Errorf("%s delegates %s, which would hide the cluster's records: the driver of %s can't make zones, so they go into %s; remove the delegation", z.Name, z.Below, z.Provider, z.Name)
+		return t, fmt.Errorf("%s delegates %s, which would hide the cluster's records: the driver of %s can't make zones, so they go into %s; remove the delegation, and the zone if the server holds it", z.Name, z.Below, z.Provider, z.Name)
+	}
+	// A server answers for names under a zone it holds from that zone, delegated or not.
+	if _, err := d.Records(ctx, z.Below); err == nil {
+		return t, fmt.Errorf("the zone %s exists at %s and hides the cluster's records: the driver of %s can't make zones, so they go into %s; delete the zone", z.Below, z.Provider, z.Provider, z.Name)
+	} else if !notFound(err) {
+		return t, err
 	}
 	p.notes = append(p.notes, fmt.Sprintf("the driver of %s can't make zones: the cluster's records go into %s, under %s, and its writer can write all of %s", z.Provider, z.Name, z.Below, z.Name))
-	t.listed = listed
 	return t, nil
 }
 

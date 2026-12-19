@@ -56,8 +56,6 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-// delegate makes the zone of the cluster ci by hand, delegated from infra.example.com, as an operator would for a driver
-// that can't make zones.
 var addresses = map[string]string{"h1": "203.0.113.1", "h2": "203.0.113.2", "h3": "203.0.113.3"}
 
 func address(host string) (string, error) { return addresses[host], nil }
@@ -177,10 +175,31 @@ func TestSyncWithoutZonesWritesTheClustersRecordsIntoTheInfraZoneForGood(t *test
 	}
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 
-	// A zone the operator made later changes nothing: the records stay in the infra zone.
+}
+
+func TestSyncWithoutZonesRefusesAZoneOfTheClustersNameThatWouldHideTheRecords(t *testing.T) {
+	w := newWorld(t)
+	w.mustSync(t, true)
 	w.fake.AddZone(t, "ci.infra.example.com")
-	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+	_, err := w.sync(t, false)
+	if err == nil || !strings.Contains(err.Error(), "the zone ci.infra.example.com exists at main and hides the cluster's records") {
+		t.Fatalf("got %v", err)
+	}
 	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"))
+}
+
+func TestSyncWithoutZonesGrantsTheWriterTheWholeInfraZone(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "writer-grants")
+	w.cluster.DNS.Writers = map[string]string{"main": "writer-ci"}
+	wantIn(t, w.mustSync(t, false),
+		"its writer can write all of infra.example.com",
+		"dns: would grant writer-ci the right to write infra.example.com")
+	w.mustSync(t, true)
+	if g := w.fake.Read(t).Zones["infra.example.com"].Grants; !slices.Equal(g, []string{"writer-ci"}) {
+		t.Errorf("infra.example.com grants %v", g)
+	}
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
 
 func TestSyncWithoutZonesRefusesADelegationThatWouldHideTheRecords(t *testing.T) {
