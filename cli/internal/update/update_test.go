@@ -142,7 +142,15 @@ func (c *calls) run(_ string, name string, args ...string) error {
 func autark8s(t *testing.T, args ...string) {
 	t.Helper()
 	var out bytes.Buffer
-	c := cmd.NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+	build := "test"
+	if len(args) > 0 && args[0] == "init" {
+		for i, arg := range args[:len(args)-1] {
+			if arg == "--tools" && buildinfo.Parse(args[i+1]).Tag() != "" {
+				build = args[i+1]
+			}
+		}
+	}
+	c := cmd.NewWith(build, func(string) release.Verifier { return fakeVerifier{} })
 	c.SetOut(&out)
 	c.SetErr(&out)
 	c.SetArgs(args)
