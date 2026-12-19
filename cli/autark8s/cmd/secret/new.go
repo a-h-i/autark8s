@@ -26,7 +26,7 @@ func newCommand() *cobra.Command {
 			"Under `kubernetes/` the file is a Kubernetes Secret, named by `--k8s-secret`, with the keys under `stringData`, and it must sit in a cluster's own folder. Elsewhere the keys sit at the top of the file.\n\n" +
 			"It refuses a file that exists, and a path no rule in `.sops.yaml` matches. The `sops-encrypted` check fails on the file until every key has a value.",
 		Example: "  autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3\n" +
-			"  autark8s secret new tofu/clusters/production/dns.sops.yaml access_key secret_key",
+			"  autark8s secret new dns/main.sops.yaml access_key_id secret_access_key",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)

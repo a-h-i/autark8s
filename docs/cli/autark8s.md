@@ -260,9 +260,11 @@ Every secret is made in memory and encrypted to the admins; none is printed. A c
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
-The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`, and with `--dns` the DNS provider's in `dns.sops.yaml`. The command prints how to fill them in.
+The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.
 
-Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. With `--dns` the root's `dns.tf` creates the cluster's records at that provider; without it the root only outputs them.
+Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.
+
+The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
 In a terminal, what is missing is asked for. Elsewhere the command fails and names everything that is missing.
 
@@ -274,7 +276,7 @@ autark8s cluster add <name> [flags]
 
 ```text
   autark8s cluster add production --host xeon-w2145 --host ryzen-8700 --api-hostname k8s.production.infra.example.com
-  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com --dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ \
+  autark8s cluster add ci --host xeon-w2145 --api-hostname k8s.ci.infra.example.com \
     --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1
 ```
 
@@ -285,10 +287,6 @@ autark8s cluster add <name> [flags]
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
       --digest string               the platform release's digest (sha256:...), to pin it
-      --dns string                  the DNS provider that holds the cluster's records: route53 or azure-dns; without it the root only outputs the records, and a project with dns.infra in autark8s.yaml takes none: cluster sync makes them
-      --dns-resource-group string   with --dns azure-dns: the zone's resource group, written as the default of dns_resource_group
-      --dns-zone string             with --dns azure-dns: the zone's name, written as the default of dns_zone_name
-      --dns-zone-id string          with --dns route53: the hosted zone's ID, written as the default of dns_zone_id
   -h, --help                        help for add
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
@@ -1391,7 +1389,7 @@ autark8s secret new <path> <key>... [flags]
 
 ```text
   autark8s secret new kubernetes/production/apps/zot/s3.sops.yaml access_key secret_key --k8s-secret zot/s3
-  autark8s secret new tofu/clusters/production/dns.sops.yaml access_key secret_key
+  autark8s secret new dns/main.sops.yaml access_key_id secret_access_key
 ```
 
 **Options**

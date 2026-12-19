@@ -58,7 +58,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
   - `writers.go`.
 - `cli/internal/secrets/secrets.go`: `Values(ctx, env, rel) (map[string]string, error)`.
 - `cli/autark8s/cmd/cluster/sync.go`: the DNS step and its help.
-- `cli/internal/project/clusteradd.go`: no `dns.tf` and no `dns.sops.yaml` when `dns.infra` is stated.
+- `cli/internal/project/clusteradd.go`, `cmd/cluster/add.go`: `--dns`, `--dns-zone-id`, `--dns-zone` and `--dns-resource-group` removed, with the `dns-*.tf` templates: no cluster gets `dns.tf` or `dns.sops.yaml`, so the API record never has two owners. A Breaking release note.
 - `cli/internal/project/sops.yaml.tmpl`: `dns` in the admins-only rule.
 - Schemas: `autark8s-tools/share/schemas/project.schema.json`, `cluster.schema.json`.
 - `examples/reference/`, `fixture-projects/forgejo/`: `dns` in `autark8s.yaml`, `dns/main.sops.yaml` (the encrypted Route 53 credentials their ci root held, moved: nobody holds the keys to fill a new file), `app_zones` on one cluster, `dns.tf` and `dns.sops.yaml` removed, drivers in `mise.toml`.
@@ -80,7 +80,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
 3. **Want and markers.** Table tests: zones capability → infra zone with delegation; without → existing infra zone used, no delegation; without and absent → `infra.example.com`, Fallback named; app zone without parent → records only, no apex marker; marker names for `k8s.ci.infra.example.com A` → `_autark8s-a-k8s.ci.infra.example.com`; a 51-character first label refused. Commit.
 4. **Diff, print, apply.** Against the fake: a fresh project makes zone, delegation, API record and markers, second run "nothing changed"; a host removed deletes its address only; an unmarked `k8s…` A record stops the run before any write; another cluster's marker likewise; a zone is never deleted (a removed app zone leaves it and its delegation). Commit.
 5. **Writers.** Fake with `writer-grants` and `dns.writers.main` → a grant per zone, a second run grants nothing new; without the principal → the dry run says none is granted; a writer stated for a provider the cluster doesn't write to is refused. Commit.
-6. **Sync wiring and check.** DNS before the OpenTofu plan in `sync.run`; `--check` refuses `parent` on a provider without `zones`, and `--check` never decrypts (no age key in the test). `cmd/cluster_sync_test.go`: dry run output, `--apply`. `cluster add` without `dns.tf` when `dns.infra` is stated. Commit.
+6. **Sync wiring and check.** DNS before the OpenTofu plan in `sync.run`; `--check` refuses `parent` on a provider without `zones`, and `--check` never decrypts (no age key in the test). `cmd/cluster_sync_test.go`: dry run output, `--apply`. `cluster add` without its `--dns` flags. Commit.
 7. **Projects and docs.** Reference and fixture; `scripts/check-fixture`; docs, release note. Commit, push, PR 2a with `DO NOT MERGE`.
 8. **(2b) Instance base and rendering.** `kustomize build` of a rendered two-provider cluster shows `external-dns-main`, `external-dns-aws`, each with `driver-<p>` and its `adi-bridge-<hash>`; the Deployment with both sidecars; the issuer with two solvers. Golden-file tests in `entail`; `kustomize` check on the fixture. Commit.
 9. **(2b) TSIG.** Made once, kept after; both files decrypt to the same key; `--files-only` makes it with no age key (encrypting needs only recipients). Commit, push, PR 2b with `DO NOT MERGE`.

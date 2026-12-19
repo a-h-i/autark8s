@@ -121,37 +121,24 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
 ## 4. Describe a cluster
 
-1. Add the cluster: its topology, Talos, OpenTofu and Kubernetes folders, its keys and its secrets, in one command. Name the DNS provider that holds your zone and the S3-compatible bucket that keeps the cluster's OpenTofu state:
+1. State the clusters' DNS in `autark8s.yaml`, once for the project: `dns.infra.zone`, the zone your DNS provider holds that each cluster's zone goes under, its provider, and the provider's credentials in `dns/<provider>.sops.yaml`. Pin the provider's driver in `mise.toml`. [DNS](project/dns.md) says how. `autark8s cluster sync` then makes each cluster's zone and its API's record.
 
-   <!-- tabs -->
-
-   **Route 53** (default)
+2. Add the cluster: its topology, Talos, OpenTofu and Kubernetes folders, its keys and its secrets, in one command. Name the S3-compatible bucket that keeps the cluster's OpenTofu state:
 
    ```sh
-   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
-     --dns route53 --dns-zone-id <zone ID> \
+   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<dns.infra.zone> \
      --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
-   **Azure DNS**
-
-   ```sh
-   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
-     --dns azure-dns --dns-zone <zone> --dns-resource-group <resource group> \
-     --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
-   ```
-
-   <!-- /tabs -->
-
-   `<DNS_DOMAIN>` is the domain you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
+   `<dns.infra.zone>` is the zone you stated in the step before. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
 
    The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
 
    `cluster add` makes the cluster's age key, which lets it decrypt its own secrets and nobody else's, its [Talos](concepts/talos-linux.md) secrets, the passphrase that encrypts its OpenTofu state, and its Flux deploy key, each encrypted to the admins. Commit them: **a lost passphrase loses the state**. It takes the CLI's own release of the modules and the platform; `--modules` and `--tag` pick another. [Talos](project/talos.md) and [OpenTofu](project/opentofu.md) describe the folders.
 
-2. Fill in the credentials it left empty, with the `sops edit` commands it prints: the DNS provider's in `dns.sops.yaml`, and the bucket's in `backend.sops.yaml` ([the credentials](project/opentofu.md#the-credentials)). A store that needs no keys needs no `backend.sops.yaml`: delete it. `mise run check` fails on a value left empty.
+3. Fill in the credentials it left empty, the bucket's in `backend.sops.yaml`, with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)). A store that needs no keys needs no `backend.sops.yaml`: delete it. `mise run check` fails on a value left empty.
 
-3. Run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
+4. Run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
 
    ```sh
    autark8s host configure host-1

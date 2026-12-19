@@ -49,7 +49,7 @@ func clusterProject(t *testing.T) string {
 func newCluster(name string, state *S3State) NewCluster {
 	c := goodCluster()
 	c.Name = name
-	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules", DNS: "route53"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0"}}
+	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0"}}
 	n.Tofu.State.S3 = state
 	return n
 }
@@ -135,18 +135,18 @@ func TestAddClusterWritesEveryPartAndItsSecretsEncryptedToTheAdmins(t *testing.T
 	}
 	for _, rel := range []string{
 		"topology/clusters/ci.yaml", "talos/ci/patches/all/.gitkeep", "talos/ci/patches/pools/controlplane/.gitkeep",
-		"tofu/clusters/ci/versions.tf", "tofu/clusters/ci/dns.tf", "kubernetes/ci/kustomization.yaml", "talos/ci/kubernetes-ca.crt",
+		"tofu/clusters/ci/versions.tf", "kubernetes/ci/kustomization.yaml", "talos/ci/kubernetes-ca.crt",
 	} {
 		if !slices.Contains(added.Created, filepath.Join(root, rel)) {
 			t.Errorf("%s is not created", rel)
 		}
 	}
-	for _, rel := range []string{"talos/ci/bootstrap.sops.yaml", "talos/ci/secrets.sops.yaml", "tofu/clusters/ci/state.sops.yaml", "tofu/clusters/ci/backend.sops.yaml", "tofu/clusters/ci/dns.sops.yaml"} {
+	for _, rel := range []string{"talos/ci/bootstrap.sops.yaml", "talos/ci/secrets.sops.yaml", "tofu/clusters/ci/state.sops.yaml", "tofu/clusters/ci/backend.sops.yaml"} {
 		if got := sopsRecipientsOf(t, filepath.Join(root, rel)); !slices.Equal(got, []string{testAge("ada")}) {
 			t.Errorf("%s is encrypted to %v, want the admin's key alone", rel, got)
 		}
 	}
-	if want := []string{filepath.Join(root, "tofu/clusters/ci/backend.sops.yaml"), filepath.Join(root, "tofu/clusters/ci/dns.sops.yaml")}; !slices.Equal(added.Skeletons, want) {
+	if want := []string{filepath.Join(root, "tofu/clusters/ci/backend.sops.yaml")}; !slices.Equal(added.Skeletons, want) {
 		t.Errorf("skeletons %v, want %v", added.Skeletons, want)
 	}
 	if !strings.HasPrefix(added.DeployKey, "ssh-ed25519 ") || !strings.HasSuffix(added.DeployKey, " flux-ci") {
@@ -220,9 +220,6 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(root, SOPSFile), []byte("creation_rules: []\n"), 0o644)
 		}, "secret sync"},
 		"no state": {nil, "no state backend"},
-		"--dns in a project whose sync makes DNS": {func(root string) {
-			_ = setValue(root, []string{"dns", "infra", "zone"}, "infra.example.com")
-		}, "add it without --dns"},
 	} {
 		root := clusterProject(t)
 		if c.prepare != nil {

@@ -19,6 +19,6 @@ output "installer_image" {
 }
 
 output "dns_records" {
-  description = "The DNS records the cluster needs{{ if not .DNS }}: create them at your DNS provider{{ end }}."
+  description = "The DNS records the cluster needs."
   value       = module.cluster.dns_records
 }
