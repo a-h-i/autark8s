@@ -20,41 +20,51 @@ import (
 type DNSRemoved struct{}
 
 // Apply moves each cluster's root: dns-removed.tf written, dns.tf gone. The two never part: dns.tf gone without the
-// removed blocks destroys the zones.
+// removed blocks destroys the zones. It validates every root before it changes any, so a later root's error changes
+// nothing.
 func (DNSRemoved) Apply(env Env) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(topology.TofuDir(env.Root, "*"), "dns.tf"))
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
+	type cluster struct {
+		f       string
+		name    string
+		rel     string
+		removed tofu.Removed
+	}
+	var clusters []cluster
 	var stopped []Unsettled
 	declared := tofu.Declared{Resources: map[string]bool{}, Data: map[string]bool{}, Locals: map[string]bool{}, Variables: map[string]bool{}}
 	for _, f := range files {
-		cluster := filepath.Base(filepath.Dir(f))
-		rel := filepath.ToSlash(filepath.Join(topology.TofuDir("", cluster), "dns.tf"))
+		c := cluster{f: f, name: filepath.Base(filepath.Dir(f))}
+		c.rel = filepath.ToSlash(filepath.Join(topology.TofuDir("", c.name), "dns.tf"))
 		src, err := os.ReadFile(f)
 		if err != nil {
-			return changed, err
+			return nil, err
 		}
-		removed, err := tofu.ParseRemoved(src, rel)
-		if err != nil {
-			return changed, err
+		if c.removed, err = tofu.ParseRemoved(src, c.rel); err != nil {
+			return nil, err
 		}
-		mergeDeclared(&declared, removed.Declared)
-		refs, err := dnsReferences(env.Root, cluster, removed.Declared)
+		mergeDeclared(&declared, c.removed.Declared)
+		refs, err := dnsReferences(env.Root, c.name, c.removed.Declared)
 		if err != nil {
-			return changed, err
+			return nil, err
 		}
 		for _, r := range refs {
 			stopped = append(stopped, Unsettled{File: r.File, Why: fmt.Sprintf("names %s (line %d), which dns.tf declared: remove the use", r.Name, r.Line)})
 		}
-		if err := os.WriteFile(filepath.Join(filepath.Dir(f), "dns-removed.tf"), removed.Render(), 0o644); err != nil {
+		clusters = append(clusters, c)
+	}
+	var changed []string
+	for _, c := range clusters {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(c.f), "dns-removed.tf"), c.removed.Render(), 0o644); err != nil {
 			return changed, err
 		}
-		if err := os.Remove(f); err != nil {
+		if err := os.Remove(c.f); err != nil {
 			return changed, err
 		}
-		changed = append(changed, rel, filepath.ToSlash(filepath.Join(topology.TofuDir("", cluster), "dns-removed.tf")))
+		changed = append(changed, c.rel, filepath.ToSlash(filepath.Join(topology.TofuDir("", c.name), "dns-removed.tf")))
 	}
 	if len(stopped) > 0 {
 		return changed, &Stop{Files: stopped, Declared: &declared}

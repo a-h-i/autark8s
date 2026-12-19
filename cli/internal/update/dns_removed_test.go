@@ -61,6 +61,22 @@ func TestDNSRemovedWritesDNSRemovedAndDeletesDNS(t *testing.T) {
 	}
 }
 
+func TestDNSRemovedValidatesEveryRootBeforeChangingAny(t *testing.T) {
+	root := t.TempDir()
+	writeCluster(t, root, "ci", "dns.tf", route53DNS(t))
+	writeCluster(t, root, "obs", "dns.tf", "module \"dns\" {\n  source = \"./dns\"\n}\n")
+	_, err := update.DNSRemoved{}.Apply(update.Env{Root: root})
+	if err == nil || !strings.Contains(err.Error(), "module") {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tofu/clusters/ci/dns.tf")); err != nil {
+		t.Errorf("ci's dns.tf went before the later root's error: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "tofu/clusters/ci/dns-removed.tf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("ci's dns-removed.tf was written before the later root's error: %v", err)
+	}
+}
+
 func TestDNSRemovedMovesEveryCluster(t *testing.T) {
 	root := t.TempDir()
 	for _, cluster := range []string{"ci", "obs"} {
@@ -133,6 +149,28 @@ func TestContinueRefusesADNSReferenceNotRemoved(t *testing.T) {
 	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "still names aws_route53_record.cluster") {
 		t.Fatalf("a --continue that did not fix the reference: %v", err)
 	}
+	write(t, root, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = \"x\"\n}\n")
+	if _, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestContinueRechecksADNSReferenceApartFromAConflictStop(t *testing.T) {
+	root := newProject(t, pinned, "ci")
+	write(t, root, "tofu/clusters/ci/dns.tf", route53DNS(t))
+	write(t, root, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = aws_route53_record.cluster.name\n}\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "dns")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{update.DNSRemoved{}, stepStops{}}}}, Apply: true}
+	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("error %v, want the stop", err)
+	}
+	// Fix the conflict file, but leave the DNS reference.
+	write(t, root, stopFile, "a: 1\n")
+	if _, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "still names aws_route53_record.cluster") {
+		t.Fatalf("a --continue that did not fix the reference: %v", err)
+	}
+	// Fix the reference too, and continue.
 	write(t, root, "tofu/clusters/ci/outputs.tf", "output \"api\" {\n  value = \"x\"\n}\n")
 	if _, err := runWith(t, root, o, update.Continue); err != nil {
 		t.Fatalf("%v", err)

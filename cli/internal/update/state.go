@@ -103,7 +103,9 @@ type pending struct {
 	// Named are the files a step stopped on, which --continue waits to see fixed; Changed those the version's steps changed.
 	Named   []string
 	Changed []string
-	// DNSDeclared is what dns.tf declared, which --continue rechecks the named files against.
+	// DNSNamed are the files a DNSRemoved stop named; DNSDeclared is what dns.tf declared. --continue rechecks the two
+	// against each other, apart from the other stops.
+	DNSNamed    []string       `json:",omitempty"`
 	DNSDeclared *tofu.Declared `json:",omitempty"`
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
