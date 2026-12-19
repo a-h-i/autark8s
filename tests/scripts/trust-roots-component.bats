@@ -43,6 +43,17 @@ loki() { release loki "$1"; }
 mimir() { release mimir "$1"; }
 tempo() { release tempo "$1"; }
 
+# snapshot <yq expression>: the expression on the pod spec of the OpenBao snapshot job in the build on stdin.
+snapshot() {
+  yq -N "select(.kind == \"CronJob\" and .metadata.name == \"openbao-snapshot\") | .spec.jobTemplate.spec.template.spec | $1"
+}
+
+# patch_snapshot <json patch>: a patch of the production cluster's own on the snapshot job.
+patch_snapshot() {
+  P=$1 yq -i '.patches += [{"target": {"kind": "CronJob", "name": "openbao-snapshot"}, "patch": strenv(P)}]' \
+    "$project/kubernetes/production/controllers/openbao/kustomization.yaml"
+}
+
 # patch_release <name> <json patch>: a patch of the cluster's own on the release, in the observability cluster's lgtm.
 patch_release() {
   P=$2 N=$1 yq -i '.patches += [{"target": {"kind": "HelmRelease", "name": strenv(N)}, "patch": strenv(P)}]' \
@@ -187,4 +198,32 @@ patch_release() {
   [ "$(tempo '.spec.values.tempo.storage.trace.s3 | has("tls_ca_path")' <<<"$built")" = false ]
   [ "$(tempo '.spec.values.extraVolumes | length' <<<"$built")" = 0 ]
   [ "$(tempo '.spec.values.tempo.extraVolumeMounts | length' <<<"$built")" = 0 ]
+}
+
+@test "with the callers, the snapshot job's upload mounts the bundle and the AWS CLI reads it" {
+  built=$(build production controllers)
+  [ "$(snapshot '.volumes[] | select(.name == "trust-roots") | .configMap.name' <<<"$built")" = autark8s-trust-roots ]
+  [ "$(snapshot '.containers[] | select(.name == "upload") | .volumeMounts[] | select(.name == "trust-roots") | .mountPath' <<<"$built")" = /etc/trust-roots ]
+  [ "$(snapshot '.containers[] | select(.name == "upload") | .env[] | select(.name == "AWS_CA_BUNDLE") | .value' <<<"$built")" = /etc/trust-roots/bundle.pem ]
+}
+
+@test "with the callers, the container that talks to OpenBao is as without them" {
+  with=$(build production controllers | snapshot '.initContainers')
+  without_callers production controllers
+  [ "$with" = "$(build production controllers | snapshot '.initContainers')" ]
+}
+
+@test "with the callers, a volume, a mount and a variable the cluster gives the snapshot job stay" {
+  patch_snapshot '[{"op": "add", "path": "/spec/jobTemplate/spec/template/spec/volumes/-", "value": {"name": "own", "emptyDir": {}}},
+    {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-", "value": {"name": "own", "mountPath": "/own"}},
+    {"op": "add", "path": "/spec/jobTemplate/spec/template/spec/containers/0/env/-", "value": {"name": "OWN", "value": "1"}}]'
+  built=$(build production controllers)
+  [ "$(snapshot '.volumes[].name' <<<"$built")" = $'snapshots\ntmp\nown\ntrust-roots' ]
+  [ "$(snapshot '.containers[0].volumeMounts[].name' <<<"$built")" = $'snapshots\ntmp\nown\ntrust-roots' ]
+  [ "$(snapshot '.containers[0].env[].name' <<<"$built" | tail -2)" = $'OWN\nAWS_CA_BUNDLE' ]
+}
+
+@test "without the callers, the snapshot job builds as the platform's base has it" {
+  without_callers production controllers
+  diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
 }

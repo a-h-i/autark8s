@@ -1,0 +1,18 @@
+# Appends to the upload container's lists, so the cluster's own entries stay; the save container talks to OpenBao in the cluster.
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/volumes/-
+  value:
+    name: trust-roots
+    configMap:
+      name: autark8s-trust-roots
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/containers/0/volumeMounts/-
+  value:
+    name: trust-roots
+    mountPath: /etc/trust-roots
+    readOnly: true
+- op: add
+  path: /spec/jobTemplate/spec/template/spec/containers/0/env/-
+  value:
+    name: AWS_CA_BUNDLE
+    value: /etc/trust-roots/bundle.pem
