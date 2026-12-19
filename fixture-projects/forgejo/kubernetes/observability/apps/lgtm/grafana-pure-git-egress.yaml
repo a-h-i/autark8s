@@ -1,0 +1,18 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: grafana-pure-git-egress
+  namespace: lgtm
+spec:
+  description: Allow Grafana to reach the project's Git host for Pure Git sync.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+      app.kubernetes.io/instance: grafana
+  egress:
+    - toFQDNs:
+        - matchName: git.example.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
