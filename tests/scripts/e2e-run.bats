@@ -328,23 +328,60 @@ made_namespace() {
   [[ "$output" == *"autark8s-dev namespace rm $E2E_NS"* ]]
 }
 
-@test "a step is a job of its own: a signal ends the run at once, with the step still running for cleanup to stop" {
+@test "an interrupt stops the step and the children it started" {
   cat >"$BATS_TEST_TMPDIR/step" <<SCRIPT
 source "$repo/tests/e2e/lib.sh"
 E2E_STEP_PID=''
-trap 'echo "step \$E2E_STEP_PID" >"$BATS_TEST_TMPDIR/pid"; exit 130' TERM
-e2e_step slow "$BATS_TEST_TMPDIR/slow.log" sleep 30
+trap 'e2e_stop_step; exit 130' TERM
+spawn() { sleep 300 & echo \$! >"$BATS_TEST_TMPDIR/child"; wait; }
+e2e_step slow "$BATS_TEST_TMPDIR/slow.log" spawn
 SCRIPT
   bash "$BATS_TEST_TMPDIR/step" 2>/dev/null &
   pid=$!
-  sleep 1
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ -s "$BATS_TEST_TMPDIR/child" ] && break
+    sleep 0.5
+  done
+  child=$(cat "$BATS_TEST_TMPDIR/child")
+  kill -0 "$child"
   kill "$pid"
-  start=$SECONDS
   status=0
   wait "$pid" || status=$?
   [ "$status" -eq 130 ]
-  [ $((SECONDS - start)) -lt 5 ]
-  step=$(awk '{ print $2 }' "$BATS_TEST_TMPDIR/pid")
-  [ -n "$step" ]
-  kill "$step"
+  sleep 0.5
+  if kill -0 "$child" 2>/dev/null; then
+    kill "$child"
+    echo "the step's child outlived the run"
+    return 1
+  fi
+}
+
+@test "a failed step stops the children it left running, and fails with its step" {
+  cat >"$BATS_TEST_TMPDIR/step" <<SCRIPT
+source "$repo/tests/e2e/lib.sh"
+E2E_STEP_PID=''
+leave() { sleep 300 & echo \$! >"$BATS_TEST_TMPDIR/child"; exit 3; }
+e2e_step bad "$BATS_TEST_TMPDIR/bad.log" leave
+SCRIPT
+  run bash "$BATS_TEST_TMPDIR/step"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL bad"* ]]
+  child=$(cat "$BATS_TEST_TMPDIR/child")
+  sleep 0.5
+  if kill -0 "$child" 2>/dev/null; then
+    kill "$child"
+    echo "the failed step's child outlived it"
+    return 1
+  fi
+}
+
+@test "the adopter's commands run without the user's agent or ssh overrides" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456 E2E_ROOT=$repo E2E_RUNS=$BATS_TEST_TMPDIR/runs
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  export SSH_AUTH_SOCK=/tmp/agent SSH_ASKPASS=/bin/true SSH_ASKPASS_REQUIRE=force GIT_SSH=/bin/true GIT_SSH_COMMAND=/bin/true
+  run e2e_adopter bash -c 'env | grep -E "^(SSH_AUTH_SOCK|SSH_ASKPASS|SSH_ASKPASS_REQUIRE|GIT_SSH|GIT_SSH_COMMAND)=" || echo none'
+  [ "$output" = none ]
 }

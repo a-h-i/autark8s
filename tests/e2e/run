@@ -18,7 +18,7 @@
 #     install     the host answers on SSH as AlmaLinux with the host key the install recorded, and its volume groups are on LUKS
 #     configure   a second `host configure` changes nothing
 #     trust       the host reaches the namespace's S3 service over HTTPS, its certificate checked against the root trust.roots gave it
-#     vms         libvirt answers the host file's libvirt_uri, and the volume groups of its storage block exist
+#     vms         the libvirt provider plans the cluster by the host file's libvirt_uri, and the volume groups of its storage block exist
 # Every step prints the time it took; the page says how long a stage takes and what it needs (docs/contributing/dev-platform-tests.md).
 # The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
 # "FAIL <step>: <why>", exits 1 and keeps its logs, saying where. --break makes one step fail (a root cut short or another, or a
@@ -67,7 +67,7 @@ made=false
 cleanup() {
   local status=$?
   trap - EXIT
-  [[ -z $E2E_STEP_PID ]] || kill "$E2E_STEP_PID" 2>/dev/null || true
+  e2e_stop_step
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs

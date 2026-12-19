@@ -288,6 +288,7 @@ e2e_judge_issuer() {
 #   e2e_step <name> <log> <cmd...>  a step with its time; on failure its log's tail, "FAIL <name>", exit 1
 #   e2e_judge_<step>                install, configure, trust_host, vms
 #   e2e_host_kept                   what --keep prints
+# The run uses only its own key: the adopter's commands run without the user's agent, askpass or ssh override.
 # Stand-ins, each for a fault of the platform, in the copy and never in the fixture: the server's hardware for the host file's stand-in
 # drive and CPUs; the run's throwaway admin key; the namespace's resolver; the run's own HOME, with ssh wrappers, since OpenSSH takes
 # `~` from the password file; and in e2e_judge_vms the libvirt URI's knownhosts and keyfile, and the host's other keys in known_hosts.
@@ -358,7 +359,7 @@ CONFIG
   {
     echo '#!/usr/bin/env bash'
     printf 'cd %q || exit 1\n' "$E2E_PROJECT"
-    printf 'exec env HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
+    printf 'exec env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u GIT_SSH -u GIT_SSH_COMMAND HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
       "$E2E_HOME" "$E2E_WORK/ssh-bin:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
     printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
       "${MISE_DATA_DIR:-$HOME/.local/share/mise}" "${MISE_CACHE_DIR:-$HOME/.cache/mise}" "${MISE_CONFIG_DIR:-$HOME/.config/mise}" "${MISE_STATE_DIR:-$HOME/.local/state/mise}"
@@ -374,15 +375,25 @@ e2e_host_ssh() {
   e2e_adopter ssh "root@$E2E_HOST_ADDRESS" "$@"
 }
 
-# e2e_step <name> <log> <command...>: runs a step as a job of its own, so a signal ends the run at once (cleanup stops the job);
-# says how long it took, and on failure the log's tail.
+# e2e_stop_step: ends the running step and everything it started (its process group).
+e2e_stop_step() {
+  [[ -z $E2E_STEP_PID ]] || kill -- "-$E2E_STEP_PID" 2>/dev/null || true
+  E2E_STEP_PID=
+}
+
+# e2e_step <name> <log> <command...>: runs a step as a process group of its own, so a signal ends the run at once and
+# e2e_stop_step ends the step with its children; says how long it took, and on failure the log's tail.
 e2e_step() {
-  local name=$1 log=$2 start=$SECONDS
+  local name=$1 log=$2 start=$SECONDS status=0
   shift 2
   e2e_say "$name: running (log $log)"
+  set -m
   "$@" >"$log" 2>&1 &
   E2E_STEP_PID=$!
-  if ! wait "$E2E_STEP_PID"; then
+  set +m
+  wait "$E2E_STEP_PID" || status=$?
+  if ((status != 0)); then
+    e2e_stop_step
     tail -n 25 "$log" >&2
     e2e_fail "$name" "the command failed (log $log)"
   fi
@@ -537,8 +548,8 @@ e2e_judge_vms() {
   yq -i ".libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system?knownhosts=$E2E_HOME/.ssh/known_hosts&keyfile=$E2E_WORK/host-key\"" "$file"
   uri=$(yq .libvirt_uri "$file")
   e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
-    || e2e_fail vms "the libvirt provider does not reach the host at $uri: $(rg -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
-  rg -q '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
+    || e2e_fail vms "the libvirt provider does not reach the host at $uri: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
+  grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   for vg in $(yq '.storage.volume_groups | keys | .[]' "$file"); do
     e2e_host_ssh "vgs --noheadings -o vg_name $vg" >/dev/null 2>&1 || e2e_fail vms "the volume group $vg does not exist on the host"
   done

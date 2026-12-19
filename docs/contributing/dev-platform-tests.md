@@ -32,6 +32,7 @@ autark8s-dev namespace rm <name>
 - **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 10 GiB of free memory and 16 GiB of disk for the server. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
 - **Its namespace sits in a documentation range,** a /28 of one of the three, the range the fixture's host address is in and a cluster's namespace needs ([dev-platform/README.md](../../dev-platform/README.md)); a run beside a kept one takes another.
 - **It stands in for** what a real host and an adopter's machine differ in, in the copy and never in the fixture: the server's own hardware replaces the host file's stand-in drive and CPUs, the project's admin key is the run's throwaway key, the host's resolver is the namespace's, and the adopter's `HOME` is a folder of the run's, so the install's `known_hosts` line stays out of your `~/.ssh`. Two faults of the platform are stood in for in `vms`: the libvirt provider reads `known_hosts` from the password-file home, so the copy's `libvirt_uri` names the run's file and key (`?knownhosts=`, `&keyfile=`); and the install records only the host's ED25519 key while the provider negotiates others, so the run adds the host's other keys.
+- **It uses only its own key:** the adopter's commands run without your SSH agent, askpass or ssh override.
 - **It does not prove** the cluster (no VM is made; `plan` only), a reboot followed by an unlock, or real hardware.
 - **A failed run** prints `FAIL <step>: <why>`, exits 1 and keeps its logs and the servers' consoles in `$XDG_RUNTIME_DIR/autark8s-e2e/logs-<namespace>/`, saying where.
 - **To keep the host** for a proof of your own, run it with `--keep`. It ends with lines like these, `<folder>` being the first path:
@@ -42,7 +43,7 @@ autark8s-dev namespace rm <name>
   e2e: its commands, as the run ran them: /tmp/e2e.YXecRw/adopter autark8s host unlock small-host (after a reboot)
   ```
 
-  `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A mirror of two drives is a second drive in the server's description, `tests/e2e/host-server.json`, and an `arrays` block in the copy's host file. A later run names a kept namespace as kept, not left over.
+  `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
 
 ## 3. A session older than its group
 
