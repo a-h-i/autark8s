@@ -11,7 +11,7 @@
 # What SOPS encrypts follows the file's own metadata: encrypted_regex or
 # encrypted_suffix say what is encrypted; otherwise unencrypted_regex or
 # unencrypted_suffix say what isn't. The creation rules file, .sops.yaml, is not
-# an encrypted file.
+# an encrypted file, so gitleaks scans it instead.
 
 # Prints the path of every leaf that SOPS should have encrypted but isn't ENC[...], with a tab and "empty" after
 # one whose value is empty.

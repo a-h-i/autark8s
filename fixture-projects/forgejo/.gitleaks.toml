@@ -9,9 +9,15 @@ description = "Ansible collections installed by `mise run ansible-deps`, which g
 paths = ['''(^|/)ansible/collections/''']
 
 [[allowlists]]
-description = "SOPS files. The sops-encrypted check guarantees their values are encrypted."
-paths = ['''\.sops\.ya?ml$''']
+description = "SOPS-encrypted files. The sops-encrypted check guarantees their values are encrypted."
+paths = ['''[^/]\.sops\.ya?ml$''']
 
 [[allowlists]]
-description = "age recipients, as in autark8s.yaml. They are public keys; a private key starts with AGE-SECRET-KEY-."
+description = "age recipients, as in autark8s.yaml. They are public keys; a private key starts with AGE-SECRET-KEY- or AGE-SECRET-KEY-PQ-."
 regexes = ['''^age1[0-9a-z]{58,}$''']
+
+# gitleaks' age-secret-key rule matches only classic keys; age also writes post-quantum ones.
+[[rules]]
+id = "age-secret-key-pq"
+description = "A post-quantum age private key, which starts with AGE-SECRET-KEY-PQ-."
+regex = '''AGE-SECRET-KEY-PQ-1[0-9A-Z]{58}'''
