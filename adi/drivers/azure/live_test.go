@@ -45,16 +45,6 @@ func TestLive(t *testing.T) {
 	live(t, nil, environment(t))
 }
 
-// TestSweep deletes what killed live runs left, its own and other modules' alike. It runs only with ADI_AZURE_SWEEP=1.
-func TestSweep(t *testing.T) {
-	if os.Getenv("ADI_AZURE_SWEEP") != "1" {
-		t.Skip("ADI_AZURE_SWEEP is not 1")
-	}
-	account := environment(t)
-	d := driver("sweep", nil)
-	sweep(t, openProvider(t, d, account), client.InProcess(d), account)
-}
-
 // TestLiveOnTheFakes keeps the live test itself working, and its clean-up with it.
 func TestLiveOnTheFakes(t *testing.T) {
 	c := newCloud()
@@ -66,9 +56,8 @@ func TestLiveOnTheFakes(t *testing.T) {
 
 func TestLiveDeletesWhatAKilledRunLeft(t *testing.T) {
 	old, recent := liveZone(time.Now().Add(-2*time.Hour)), liveZone(time.Now().Add(-30*time.Minute))
-	c := newCloud(old, "new."+old, "apps."+old, recent, "adi-live-mine.invalid", "x-"+old, zone)
+	c := newCloud(old, "new."+old, recent, "adi-live-mine.invalid", "x-"+old, zone)
 	c.assign(groupID+"/providers/Microsoft.Network/dnszones/"+old, principal, zoneContributor)
-	c.assign(groupID+"/providers/Microsoft.Network/dnszones/apps."+old, principal, zoneContributor)
 	t.Run("live", func(t *testing.T) { live(t, c.transport(), account(t)) })
 	got, want := slices.Sorted(maps.Keys(c.zones)), slices.Sorted(slices.Values([]string{recent, "adi-live-mine.invalid", "x-" + old, zone}))
 	if !slices.Equal(got, want) || len(c.assignments) != 0 {
@@ -144,8 +133,7 @@ const (
 	leftover = time.Hour
 )
 
-// liveName matches a live zone and the zones a test makes below it.
-var liveName = regexp.MustCompile(`^(?:[a-z0-9-]+\.)?adi-live-(\d{8}-\d{6})-[a-z0-9]+\.invalid$`)
+var liveName = regexp.MustCompile(`^(?:new\.)?adi-live-(\d{8}-\d{6})-[a-z0-9]+\.invalid$`)
 
 func liveZone(at time.Time) string {
 	return fmt.Sprintf("adi-live-%s-%s.invalid", at.UTC().Format(made), strings.ToLower(rand.Text()[:12]))

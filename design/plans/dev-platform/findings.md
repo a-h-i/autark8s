@@ -608,3 +608,17 @@ Ubuntu 26.04 from its server cloud image, in a QEMU VM with nested KVM, AppArmor
 - **Ubuntu's pasta corrupts a TCP stream when the round trip takes over about a second:** passt 0.0~git20260120 there, through curl alone in `pasta --config-net` with `tc netem` delaying what the namespace sends: fine at 0.9 s more, `bad record type` from OpenSSL at 1.2 s and 1.5 s, for Docker Hub, ghcr.io and registry.k8s.io. Fedora's pasta of 2026-12-04, run in the same VM, works at 1.5 s, and so did trixie's of 2025-05-03. registry-live fails its three checks over a slowed way out there (134 passed, 3 failed, twice); the README says so.
 - **systemd-resolved is installed and running,** and `/dev/kvm` is open to the group `kvm`, as on Debian.
 - **The engine's socket, the remove and the purge behave as on Debian:** the same maintainer scripts.
+
+## The dev platform on a hosted runner
+
+Seven runs on `ubuntu-latest` (Ubuntu 26.04, 4 vCPUs, 15 GiB), 2026-12-18.
+
+- **The published Ubuntu package installs and starts** in 10 to 23 seconds, once the workflow adds the runner's user to the groups and restarts its user manager.
+- **A namespace takes 5 seconds, and each of the six services 1 to 5.** The live tests of the network, S3, OIDC, the engine, the CA and ACME pass. The registry's fail two checks, for the reason the README gives for Ubuntu. ACME's failed once with "No route to host".
+- **A server answers SSH 17 to 21 seconds after `server create`,** with KVM.
+- **KVM works inside a server.** A VM in it boots to login in 52 to 78 seconds, and computes about 15 times faster than without KVM.
+- **About 13 GiB are free.** A 16 GiB server does not fit; 4 or 8 GiB does.
+- **A Talos control plane in a server** (a second spike, 3 runs, Talos v1.14.7, an 8 GiB server with KVM): the maintenance API answers 84 to 134 seconds after start, and the node is Ready after 161 to 1805 seconds. The same configuration took 161 and 183 seconds on one runner CPU, 333 to 357 on another and 609 to 1805 on a third. The first round of each 3 GiB job was 2 to 3 times slower than the next. 2 GiB works: Talos had about 950 MB free. Ready came while the CNI was still starting, so it is not a working cluster.
+- **A host install** was not run in a server; the existing `install-vm` jobs on the same runner class took 355 to 626 seconds for `autark8s host install`, and `host configure` about 210.
+- **A host and a one-node cluster:** adding the parts gives 16 to 48 minutes, with no margin on a slow runner. Memory fits.
+- **Not tried:** a larger runner, pre-pulled images or a registry mirror to take out the pulls, a workload on the cluster.

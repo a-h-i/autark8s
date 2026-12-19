@@ -258,17 +258,33 @@ func TestADriverThatIsDownStopsOnlyItsProvider(t *testing.T) {
 	if _, err := providers["second"].list(short, zone); err == nil {
 		t.Error("a call to the provider whose driver is down succeeded")
 	}
-	wantHealth(t, health.URL+"/healthz", http.StatusOK, "main: ok\nsecond: provider second: no driver answered on ")
-	wantHealth(t, health.URL+"/healthz/main", http.StatusOK, "ok")
-	wantHealth(t, health.URL+"/healthz/second", http.StatusServiceUnavailable, "provider second: no driver answered on ")
-	wantHealth(t, health.URL+"/healthz/third", http.StatusNotFound, "")
+	wantHealth(t, health.URL+"/healthz", http.StatusOK, "")
+	wantHealth(t, health.URL+"/drivers", http.StatusOK, "main: ok\nsecond: provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/drivers/main", http.StatusOK, "ok")
+	wantHealth(t, health.URL+"/drivers/second", http.StatusServiceUnavailable, "provider second: no driver answered on ")
+	wantHealth(t, health.URL+"/drivers/third", http.StatusNotFound, "")
 
 	serve(t, sdk.NewServer(echo("echo", "second's")), sockets, "second")
 	if got := said(t, providers["second"]); !strings.HasPrefix(got, "second's ") {
 		t.Errorf("once it serves, second's driver said %s", got)
 	}
-	wantHealth(t, health.URL+"/healthz", http.StatusOK, "main: ok\nsecond: ok\n")
-	wantHealth(t, health.URL+"/healthz/second", http.StatusOK, "ok")
+	wantHealth(t, health.URL+"/drivers", http.StatusOK, "main: ok\nsecond: ok\n")
+	wantHealth(t, health.URL+"/drivers/second", http.StatusOK, "ok")
+}
+
+func TestADriverThatComesUpWrongAfterTheStartIsRefused(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	serve(t, sdk.NewServer(echo("echo", "main's")), sockets, "main")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	providers, err := open(t, ctx, files, sockets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve(t, sdk.NewServer(echo("other", "other's")), sockets, "second")
+	if _, err := providers["second"].list(t.Context(), zone); err == nil || !strings.Contains(err.Error(), "is served by the driver other, not echo") {
+		t.Errorf("got %v, want the call refused for the wrong driver", err)
+	}
 }
 
 // wantHealth checks a health answer's status, and that its body starts with a text.

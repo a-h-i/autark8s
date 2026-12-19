@@ -47,6 +47,10 @@ type Settings struct {
 	Observability struct {
 		BaseRemoteURL string `yaml:"base_remote_url"`
 	} `yaml:"observability"`
+	Trust struct {
+		// Roots is any YAML value, so a value of the wrong type fails only the commands that read it.
+		Roots any `yaml:"roots"`
+	} `yaml:"trust"`
 	DNS DNS `yaml:"dns"`
 }
 

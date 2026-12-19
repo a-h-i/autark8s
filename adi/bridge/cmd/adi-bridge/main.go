@@ -29,8 +29,8 @@ const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [
 	"  webhook   external-dns's webhook provider, for one provider, on 127.0.0.1:8888\n" +
 	"  rfc2136   the RFC 2136 server for cert-manager's rfc2136 solver, for every provider, on port 5353, UDP and TCP\n" +
 	"\n" +
-	"Both answer /healthz on port 8080, with a line per provider, and /healthz/<provider>, which fails while that\n" +
-	"provider's driver doesn't answer. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
+	"Both answer /healthz on port 8080, and /drivers, with a line per provider, and /drivers/<provider>, which fails\n" +
+	"while that provider's driver doesn't answer. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
 	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>. Each provider's driver serves gRPC on\n" +
 	"<provider>.sock in the sockets folder, /run/adi by default.\n"
 

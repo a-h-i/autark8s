@@ -11,3 +11,7 @@ paths = ['''^\.cache/host-vm/''']
 [[allowlists]]
 description = "The CLI's key tests. They hold made-up keys and a private key's first line, with no key after it."
 paths = ['''^cli/internal/project/admin_test\.go$''']
+
+[[allowlists]]
+description = "The small fixture's own test key, fixture-projects/small/age.key: its private half is committed on purpose, and protects nothing real."
+regexes = ['''AGE-SECRET-KEY-1RHR4FFZDG83A4Y87ZKNRK8NT4V82TPXTZCWW3GG8Z3DHHG2ERDVQJHYS2Z''']

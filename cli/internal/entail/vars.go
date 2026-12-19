@@ -15,9 +15,10 @@ import (
 )
 
 type metadata struct {
-	Name      string            `yaml:"name"`
-	Namespace string            `yaml:"namespace,omitempty"`
-	Labels    map[string]string `yaml:"labels,omitempty"`
+	Name        string            `yaml:"name"`
+	Namespace   string            `yaml:"namespace,omitempty"`
+	Labels      map[string]string `yaml:"labels,omitempty"`
+	Annotations map[string]string `yaml:"annotations,omitempty"`
 }
 
 type configMap struct {
@@ -91,7 +92,7 @@ type patchEntry struct {
 	Path string `yaml:"path"`
 }
 
-func generatedKustomization(withTopoLVM bool, dns bridged) any {
+func generatedKustomization(withTopoLVM, withRoots bool, dns bridged) any {
 	k := struct {
 		APIVersion         string           `yaml:"apiVersion"`
 		Kind               string           `yaml:"kind"`
@@ -101,6 +102,9 @@ func generatedKustomization(withTopoLVM bool, dns bridged) any {
 	}{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
 	if withTopoLVM {
 		k.Resources, k.Patches = []string{topolvm, classesFile}, []patchEntry{{nodesFile}}
+	}
+	if withRoots {
+		k.Resources = append(k.Resources, trustRoots, rootsFile)
 	}
 	resources, generators, patches := dnsKustomization(dns)
 	k.Resources = append(k.Resources, resources...)

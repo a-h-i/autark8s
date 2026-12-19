@@ -38,6 +38,7 @@ sections:
       - docs/capabilities/observability.md
       - docs/capabilities/ci-runners.md
       - docs/capabilities/image-automation.md
+      - docs/capabilities/trusted-roots.md
   - label: Runbooks
     route: runbooks
     index: docs/runbooks/README.md
@@ -114,6 +115,7 @@ sections:
       - design/opentofu.md
       - design/mise.md
       - design/sign-in-and-roles.md
+      - design/trusted-roots.md
       - design/labelling-convention.md
       - design/not-doing.md
       - glob: design/*.md

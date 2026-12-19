@@ -2,9 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package entail renders the Kubernetes files a cluster's topology entails: its variables, its load-balancer pools,
-// TopoLVM with its storage classes when a node has a data disk, and the DNS bridge with its TSIG keys for the DNS
-// providers it writes to. It renders the settings every cluster shares from the project file too.
+// Package entail renders the Kubernetes files a cluster's topology and the project file entail, the DNS bridge with its
+// TSIG keys included, and the shared settings.
 package entail
 
 import (
@@ -25,6 +24,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/trustroots"
 )
 
 const (
@@ -53,6 +53,8 @@ type Change struct {
 	Action Action
 
 	content []byte
+	// edit changes the file in place, when the file is not rewritten whole.
+	edit func(file string) error
 	// secret says the change is to a TSIG file, which sops writes.
 	secret bool
 }
@@ -65,6 +67,8 @@ type Plan struct {
 	// Unwritten are the DNS providers the cluster writes to whose writer file its controllers folder lacks: no external-dns
 	// and no DNS-01 solver serve them.
 	Unwritten []string
+	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
+	TrustRoots Action
 
 	root string
 	tsig tsig
@@ -162,6 +166,10 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	if err := refuseConflicts(disks); err != nil {
 		return p, err
 	}
+	roots, err := trustroots.Read(root)
+	if err != nil {
+		return p, err
+	}
 
 	source := "topology/clusters/" + cluster + ".yaml"
 	generated := path.Join(controllers, Folder)
@@ -170,9 +178,10 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
 		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, bridge)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
+		{path.Join(generated, rootsFile), "the files trust.roots lists in autark8s.yaml", []any{rootsConfigMap(roots)}, roots == nil},
 	}
 	files = append(files, dnsFiles(generated, path.Join(configs, Folder), bridge)...)
 	if err := p.removeInstances(generated, bridge.providers); err != nil {
@@ -182,6 +191,9 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		if p.RemovesTopoLVM, err = lists(filepath.Join(root, kustomizationFile), "resources", topolvm); err != nil {
 			return p, err
 		}
+	}
+	if p.TrustRoots, err = trustRootsAction(filepath.Join(root, kustomizationFile), roots != nil); err != nil {
+		return p, err
 	}
 	for _, f := range files {
 		var content []byte
@@ -194,12 +206,15 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 			return p, err
 		}
 	}
+	if err := p.compareCallers(path.Join(folder, "apps", "kustomization.yaml"), roots != nil); err != nil {
+		return p, err
+	}
 	if err := p.compareRepo(); err != nil {
 		return p, err
 	}
 	p.Changes = append(p.Changes, p.tsig.changes()...)
 	for _, file := range slices.Sorted(maps.Keys(p.lists)) {
-		p.Changes = append(p.Changes, Change{Path: file, Action: Update})
+		p.Changes = append(p.Changes, Change{Path: file, Action: Update, edit: addEntries(p.lists[file]...)})
 	}
 	return p, nil
 }
@@ -280,8 +295,8 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 		file := filepath.Join(p.root, c.Path)
 		var err error
 		switch {
-		case p.lists[c.Path] != nil:
-			_, err = kustomization.Add(file, p.lists[c.Path])
+		case c.edit != nil:
+			err = c.edit(file)
 		case c.Action == Remove:
 			err = os.Remove(file)
 		default:
@@ -294,6 +309,14 @@ func (p Plan) Write(ctx context.Context, env tool.Env) error {
 		}
 	}
 	return nil
+}
+
+// addEntries is an edit that adds entries to a kustomization.
+func addEntries(entries ...kustomization.Entry) func(string) error {
+	return func(file string) error {
+		_, err := kustomization.Add(file, entries)
+		return err
+	}
 }
 
 // render writes the generated file's header and its documents.

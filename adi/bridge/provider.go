@@ -7,8 +7,10 @@ package bridge
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
@@ -27,13 +29,23 @@ type provider struct {
 	driver     adiv1.DriverClient
 	socket     string
 	wantDriver string
+	// checked is set once the driver has answered as the provider's driver.
+	checked atomic.Bool
 }
 
 // Open reaches the driver of every provider in configs, each serving its own socket in the folder sockets. It waits for
 // them all at once, and fails on a driver that answers but is not its provider's. A driver that doesn't answer is
-// logged, and its provider's calls fail until it does.
-func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (map[string]*provider, error) {
+// logged, and its provider's calls first check it is the provider's driver.
+func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, sockets string) (_ map[string]*provider, err error) {
 	providers := map[string]*provider{}
+	var conns []io.Closer
+	defer func() {
+		if err != nil {
+			for _, conn := range conns {
+				_ = conn.Close()
+			}
+		}
+	}()
 	for name, config := range configs {
 		p := &provider{name: name, zones: config.Zones, socket: socketOf(sockets, name), wantDriver: config.Driver}
 		p.account = func() (*adiv1.Provider, error) { return files.account(name, config.settings) }
@@ -44,6 +56,7 @@ func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, 
 		if err != nil {
 			return nil, err
 		}
+		conns = append(conns, conn)
 		p.driver = adiv1.NewDriverClient(conn)
 		providers[name] = p
 	}
@@ -54,6 +67,7 @@ func Open(ctx context.Context, files Files, configs map[string]*ProviderConfig, 
 		go func() {
 			version, err := p.check(waiting)
 			if err == nil {
+				p.checked.Store(true)
 				slog.Info("driver found", "provider", p.name, "driver", p.wantDriver, "version", version.GetDriverVersion())
 			}
 			errs <- err
@@ -101,6 +115,12 @@ func (p *provider) call(ctx context.Context, operation, zone string, changes int
 	ctx, cancel := context.WithTimeout(ctx, sdk.TimeLimit(operation)+transportTime)
 	defer cancel()
 	err := func() error {
+		if !p.checked.Load() {
+			if _, err := p.check(ctx); err != nil {
+				return err
+			}
+			p.checked.Store(true)
+		}
 		account, err := p.account()
 		if err != nil {
 			return err

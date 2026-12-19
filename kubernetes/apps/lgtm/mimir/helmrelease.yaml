@@ -114,6 +114,9 @@ spec:
             name: observability-s3
         - configMapRef:
             name: object-storage
+      # Empty, for the trusted roots' patch to add to: every pod gets them, so a component that reaches the store needs no list.
+      extraVolumes: []
+      extraVolumeMounts: []
     minio:
       enabled: false
     # Newer than the chart's defaults.

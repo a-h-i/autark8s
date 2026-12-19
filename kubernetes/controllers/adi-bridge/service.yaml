@@ -4,6 +4,8 @@ metadata:
   name: adi-bridge
   namespace: external-dns
 spec:
+  # A driver sidecar that restarts makes the pod not ready; the bridge still serves the other providers.
+  publishNotReadyAddresses: true
   selector:
     app.kubernetes.io/name: adi-bridge
     app.kubernetes.io/instance: adi-bridge

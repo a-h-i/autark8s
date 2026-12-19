@@ -30,7 +30,9 @@ func syncCommand() *cobra.Command {
 		Use:   "sync <cluster>",
 		Short: "Bring a cluster in line with its topology",
 		Long: "Renders the files that follow from the topology: the cluster's `cluster-vars.yaml` and `lb-pools.yaml`, `observability-vars.yaml` and `repo-vars.yaml` in `kubernetes/settings/`, " +
-			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk. " +
+			"and `kubernetes/<cluster>/controllers/generated/`, which lists TopoLVM with its storage classes while a node has a data disk, " +
+			"and trust-manager with the project's roots while `trust.roots` in `autark8s.yaml` names one. " +
+			"While it does, the cluster's `apps/kustomization.yaml` lists the Component that points the apps at the bundle. " +
 			"It also writes `talos/<cluster>/kubernetes-ca.crt` from the cluster's Talos secrets, decrypting the certificate only, so a run after a CA rotation brings it up to date. " +
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
@@ -39,7 +41,8 @@ func syncCommand() *cobra.Command {
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
-			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them.\n\n" +
+			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
+			"It names it too when trust-manager comes or goes.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
@@ -102,6 +105,7 @@ func writeFiles(cmd *cobra.Command, env tool.Env, cluster string, files entail.P
 		nameRemoval(cmd, cluster)
 		fmt.Fprintln(cmd.OutOrStdout(), "  "+volumesWarning)
 	}
+	nameTrustRoots(cmd, cluster, files.TrustRoots)
 	return write(cmd, env, files)
 }
 
@@ -112,6 +116,9 @@ func nameUnwritten(cmd *cobra.Command, cluster string, files entail.Plan) {
 	}
 }
 
+// bundleWarning says what becomes of a pod that mounts the bundle once it is gone.
+const bundleWarning = "the ConfigMap autark8s-trust-roots leaves every namespace: a pod of yours that mounts it without optional: true won't start again"
+
 // volumesWarning says what Flux does to the volumes of a cluster that loses TopoLVM.
 const volumesWarning = "make sure no valuable data is left on its TopoLVM volumes before Flux applies this change from main"
 
@@ -119,6 +126,17 @@ const volumesWarning = "make sure no valuable data is left on its TopoLVM volume
 func nameRemoval(cmd *cobra.Command, cluster string) {
 	fmt.Fprintf(cmd.OutOrStdout(), "this removes TopoLVM from %s: its storage classes and its node pods\n", cluster)
 	fmt.Fprintln(cmd.OutOrStdout(), "  remove your own patches of its storage classes too, such as the one that makes a class the default")
+}
+
+// nameTrustRoots says that the files add the trusted roots' part to the cluster, or take it out.
+func nameTrustRoots(cmd *cobra.Command, cluster string, action entail.Action) {
+	switch action {
+	case entail.Create:
+		fmt.Fprintf(cmd.OutOrStdout(), "this adds trust-manager to %s, with a bundle of the public roots and the project's in every namespace\n", cluster)
+	case entail.Remove:
+		fmt.Fprintf(cmd.OutOrStdout(), "this removes trust-manager and its bundle from %s, and the apps' patches that read the bundle\n", cluster)
+		fmt.Fprintln(cmd.OutOrStdout(), "  "+bundleWarning)
+	}
 }
 
 // write makes the changes to the files and names each.
@@ -164,6 +182,7 @@ func (s sync) run() error {
 	if s.files.RemovesTopoLVM {
 		nameRemoval(s.cmd, s.cluster)
 	}
+	nameTrustRoots(s.cmd, s.cluster, s.files.TrustRoots)
 
 	root, err := tofu.OpenCluster(ctx, s.env, s.cluster)
 	if err != nil {

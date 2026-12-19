@@ -3,12 +3,21 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Run autark8s check on the fixture project, with this checkout's platform, and an autark8s CLI and the DNS driver the fixture names built from it.
-# Usage: scripts/check-fixture [--only NAME]... [--skip NAME]...
+# Run autark8s check on a fixture project (forgejo unless --fixture says another), with this checkout's platform, and an autark8s CLI and the Route 53 DNS driver built from it.
+# Usage: scripts/check-fixture [--fixture NAME] [--only NAME]... [--skip NAME]...
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fixture=forgejo
+if [[ ${1:-} == --fixture ]]; then
+  fixture=${2:?usage: scripts/check-fixture [--fixture NAME] [--only NAME]... [--skip NAME]...}
+  shift 2
+fi
+[[ -d fixture-projects/$fixture ]] || {
+  echo "check-fixture: no fixture project fixture-projects/$fixture" >&2
+  exit 2
+}
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 go build -C cli -o "$bin/autark8s" ./autark8s
 go build -C adi/drivers/route53 -o "$bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
-PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s check --root fixture-projects/forgejo "$@"
+PATH=$bin:$PATH AUTARK8S_PLATFORM=$PWD/kubernetes autark8s check --root "fixture-projects/$fixture" "$@"

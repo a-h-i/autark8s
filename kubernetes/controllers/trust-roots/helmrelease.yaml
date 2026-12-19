@@ -1,0 +1,33 @@
+# trust-manager, whose webhook's certificate comes from cert-manager.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: trust-manager
+  namespace: trust-manager
+spec:
+  interval: 30m
+  releaseName: trust-manager
+  dependsOn:
+    - name: cert-manager
+      namespace: cert-manager
+  chartRef:
+    kind: OCIRepository
+    name: trust-manager
+  values:
+    # The CRD is crds.yaml, applied with this layer before the Bundle that needs it.
+    crds:
+      enabled: false
+    app:
+      trust:
+        namespace: trust-manager
+    resources:
+      requests:
+        cpu: 5m
+        memory: 64Mi
+  postRenderers:
+    - kustomize:
+        patches:
+          # A webhook it cannot reach lets the Bundle through, so Flux can still apply the fix in this layer.
+          - target: { kind: ValidatingWebhookConfiguration, name: trust-manager }
+            patch: |
+              - { op: replace, path: /webhooks/0/failurePolicy, value: Ignore }

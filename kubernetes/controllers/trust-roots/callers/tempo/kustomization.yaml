@@ -1,0 +1,14 @@
+# Tempo's object store client reads the bundle: the client trusts the file alone, which holds the public roots too.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: volume.yaml
+    target:
+      kind: HelmRelease
+      name: tempo
+      namespace: lgtm
+  - path: ca-file.yaml
+    target:
+      kind: HelmRelease
+      name: tempo
+      namespace: lgtm
