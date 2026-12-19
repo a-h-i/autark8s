@@ -71,7 +71,8 @@ func build(t *testing.T, root, folder string) string {
 type object struct {
 	Kind     string `yaml:"kind"`
 	Metadata struct {
-		Name string `yaml:"name"`
+		Name        string            `yaml:"name"`
+		Annotations map[string]string `yaml:"annotations"`
 	} `yaml:"metadata"`
 	Spec map[string]any `yaml:"spec"`
 }
@@ -108,6 +109,9 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 	for _, d := range controllers {
 		if d.Kind == "ConfigMap" && strings.HasPrefix(d.Metadata.Name, "adi-bridge-") {
 			configMap = d.Metadata.Name
+			if d.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"] != "disabled" {
+				t.Errorf("Flux substitutes in %s, whose name hashes it as written", configMap)
+			}
 		}
 	}
 	if configMap == "" {
@@ -215,5 +219,26 @@ func TestDNSRefusesADriverBuiltWithNoRelease(t *testing.T) {
 	_, err := For(root, "t", dev)
 	if err == nil || !strings.Contains(err.Error(), `the rfc2136 driver reports the version "dev", whose image no cluster can pull`) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDNSRefusesADriverThePlatformDoesntPublishWithoutItsImage(t *testing.T) {
+	root := dnsProject(t, "main")
+	acme := []DNSProvider{twoProviders[0]}
+	acme[0].Driver = "acme"
+	_, err := For(root, "t", acme)
+	if err == nil || !strings.Contains(err.Error(), "dns.providers.main.image is missing: the platform publishes no image of the acme driver") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestADriversImageIsItsRepositoryTaggedWithItsVersion(t *testing.T) {
+	root := dnsProject(t, "main")
+	acme := []DNSProvider{twoProviders[0]}
+	acme[0].Driver, acme[0].Image = "acme", "registry.example.com/acme/adi-driver-acme"
+	syncDNS(t, root, acme)
+	release := find(t, documents[object](t, build(t, root, "kubernetes/t/controllers")), "HelmRelease", "external-dns-main")
+	if values := fmt.Sprint(release.Spec["values"]); !strings.Contains(values, "image:registry.example.com/acme/adi-driver-acme:0.1.0") {
+		t.Errorf("external-dns-main's driver isn't the provider's image at its version: %s", values)
 	}
 }

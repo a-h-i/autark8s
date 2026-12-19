@@ -615,7 +615,7 @@ When the last data disk goes, TopoLVM goes with it. The dry run names that, and 
 
 A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.
 
-`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist.
+`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. `--check` needs no age key; `--files-only` needs one only to add a provider's key to TSIG files that exist, or to copy one TSIG file's key into the other.
 
 ```text
 autark8s cluster sync <cluster> [flags]

@@ -15,7 +15,7 @@ import (
 const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
 repo: { url: "ssh://git@github.com/o/p" }
 dns: { infra: { zone: infra.example.com, provider: main },
-providers: { main: { driver: fake, credentials: dns/main.sops.yaml } },
+providers: { main: { driver: fake, credentials: dns/main.sops.yaml, image: registry.example.com/adi-driver-fake } },
 zones: { example.com: { provider: main }, dev.example.com: { provider: main, parent: example.com } } }
 `
 
@@ -103,10 +103,27 @@ func TestSyncRendersTheBridgeForAProviderWithItsWriterFile(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml"), "driver: fake", "- ci.infra.example.com", "- dev.example.com")
-	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "image: ghcr.io/a-h-i/autark8s/adi-driver-fake:1.2.3")
+	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "image: registry.example.com/adi-driver-fake:1.2.3")
 	contains(t, p.read(t, "kubernetes/ci/controllers/kustomization.yaml"), "- dns-main.sops.yaml", "- adi-bridge-tsig.sops.yaml")
 	contains(t, p.read(t, "kubernetes/ci/configs/kustomization.yaml"), "- generated", "- adi-bridge-tsig.sops.yaml")
 	if out, err := p.sync(t, noTerminal(), "--check"); err != nil {
 		t.Errorf("--check after writing: %v\n%s", err, out)
 	}
+}
+
+func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *testing.T) {
+	p, _ := newDNSProject(t)
+	p.write(t, "topology/clusters/ci.yaml", strings.Replace(p.read(t, "topology/clusters/ci.yaml"), "dns: { app_zones: [dev.example.com] }\n", "", 1))
+	p.write(t, "kubernetes/ci/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\n")
+	p.write(t, "kubernetes/ci/configs/kustomization.yaml", "kind: Kustomization\nresources: []\n")
+	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	bridge := p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml")
+	contains(t, bridge, "- infra.example.com")
+	if strings.Contains(bridge, "ci.infra.example.com") {
+		t.Errorf("the bridge serves the cluster's own zone:\n%s", bridge)
+	}
+	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "path: /spec/values/domainFilters\n  value:\n    - ci.infra.example.com\n")
+	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuer-patch.yaml"), "dnsZones:\n        - ci.infra.example.com\n")
 }

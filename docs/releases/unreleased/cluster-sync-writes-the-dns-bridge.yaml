@@ -1,7 +1,7 @@
 component: Added
 kind: cluster
 body: |-
-  For a project that states `dns.providers`, `autark8s cluster sync` writes each cluster's external-dns, one per DNS provider, and the DNS-01 solvers of the issuer `letsencrypt-dns01`, through the ADI bridge and each provider's driver. It writes them for a provider once the cluster has `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with the writer's credentials, and makes the bridge's TSIG keys encrypted in `adi-bridge-tsig.sops.yaml`. Such a cluster takes no `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` component; sync refuses one that still lists them.
+  For a project that states `dns.providers`, `autark8s cluster sync` writes each cluster's external-dns, one per DNS provider, and the DNS-01 solvers of the issuer `letsencrypt-dns01`, through the ADI bridge and each provider's driver. It writes them for a provider once the cluster has `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with the writer's credentials, and makes the bridge's TSIG keys encrypted in `adi-bridge-tsig.sops.yaml`. Such a cluster takes no `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` component; sync refuses one that still lists them. A cluster that runs `infra:external-dns` keeps it for now: don't give it a writer file, as the new external-dns owns none of the records the component wrote. A driver of your own needs `dns.providers.<name>.image`, its image's repository, which sync tags with the driver's version.
 custom:
   Title: |-
     `autark8s cluster sync` writes a cluster's external-dns and certificate solvers for its DNS providers.

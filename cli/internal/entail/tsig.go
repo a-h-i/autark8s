@@ -126,7 +126,10 @@ func (t tsig) held(ctx context.Context, env tool.Env, provider string) (string, 
 	for _, f := range t.files {
 		if slices.Contains(f.keys, provider) {
 			value, err := secrets.Value(ctx, env, f.rel, "stringData", provider)
-			return strings.TrimSpace(string(value)), err
+			if err != nil {
+				return "", fmt.Errorf("copy %s's TSIG key from %s into %s: run again with your age key, or delete both files for new keys: %w", provider, f.rel, t.other(f.rel), err)
+			}
+			return strings.TrimSpace(string(value)), nil
 		}
 	}
 	key := make([]byte, 64)
@@ -134,6 +137,16 @@ func (t tsig) held(ctx context.Context, env tool.Env, provider string) (string, 
 		return "", err
 	}
 	return base64.StdEncoding.EncodeToString(key), nil
+}
+
+// other is the TSIG file that is not rel.
+func (t tsig) other(rel string) string {
+	for _, f := range t.files {
+		if f.rel != rel {
+			return f.rel
+		}
+	}
+	return rel
 }
 
 // create writes the Secret with values, encrypted by the project's rule for its path.

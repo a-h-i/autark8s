@@ -52,11 +52,16 @@ func (c Cluster) Bridge() []entail.DNSProvider {
 		d := c.drivers[z.Provider]
 		p := byName[z.Provider]
 		if p == nil {
-			p = &entail.DNSProvider{Name: z.Provider, Driver: d.Name, Version: d.Version, Settings: c.dns.Providers[z.Provider].Settings}
+			settings := c.dns.Providers[z.Provider]
+			p = &entail.DNSProvider{Name: z.Provider, Driver: d.Name, Version: d.Version, Image: settings.Image, Settings: settings.Settings}
 			byName[z.Provider] = p
 		}
-		p.Zones = append(p.Zones, z.Name)
-		p.Names = append(p.Names, cmp.Or(z.Below, z.Name))
+		if !slices.Contains(p.Zones, z.Name) {
+			p.Zones = append(p.Zones, z.Name)
+		}
+		if name := cmp.Or(z.Below, z.Name); !slices.Contains(p.Names, name) {
+			p.Names = append(p.Names, name)
+		}
 	}
 	var providers []entail.DNSProvider
 	for _, name := range slices.Sorted(maps.Keys(byName)) {

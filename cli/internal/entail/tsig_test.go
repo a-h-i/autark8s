@@ -142,3 +142,24 @@ func readFile(t *testing.T, root, rel string) string {
 	}
 	return string(raw)
 }
+
+func TestCopyingAKeyWithoutTheAgeKeySaysWhatToDo(t *testing.T) {
+	root, env := tsigProject(t)
+	writeTSIG(t, root, env, "main")
+	if err := os.Remove(filepath.Join(root, configsTSIG)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOPS_AGE_KEY_FILE", filepath.Join(t.TempDir(), "none.txt"))
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := readTSIG(root, "kubernetes/ci/controllers", "kubernetes/ci/configs", []DNSProvider{{Name: "main"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = keys.write(context.Background(), env)
+	if err == nil || !strings.Contains(err.Error(), "copy main's TSIG key from "+controllersTSIG+" into "+configsTSIG+": run again with your age key, or delete both files for new keys") {
+		t.Fatalf("got %v", err)
+	}
+}

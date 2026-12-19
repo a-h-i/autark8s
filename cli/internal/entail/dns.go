@@ -22,12 +22,14 @@ type DNSProvider struct {
 	Name    string
 	Driver  string
 	Version string
+	// Image is the repository of the driver's image, which the version tags; empty for a driver the platform publishes.
+	Image string
 	// Settings go to the driver as they are.
 	Settings map[string]any
 	// Zones are the zones the cluster writes at the provider.
 	Zones []string
-	// Names are the names the cluster's records stay under, one per zone: the zone, or the cluster's part of a zone it
-	// shares with other clusters. external-dns and the DNS-01 solver are limited to them.
+	// Names are the names the cluster's records stay under: a zone, or the cluster's part of a zone it shares with other
+	// clusters. external-dns and the DNS-01 solver are limited to them.
 	Names []string
 }
 
@@ -46,11 +48,14 @@ const (
 	issuerPatchFile  = "clusterissuer-patch.yaml"
 	instancePatch    = "helmrelease-patch.yaml"
 	sockets          = "/run/adi"
-	driverImage      = "ghcr.io/a-h-i/autark8s/adi-driver-%s:%s"
+	platformImage    = "ghcr.io/a-h-i/autark8s/adi-driver-"
 	tsigAlgorithm    = "HMACSHA512"
 	dnsSource        = "autark8s.yaml's dns, the cluster's topology and its writer files"
 	bridgeNameserver = "adi-bridge.external-dns.svc.cluster.local:53"
 )
+
+// platformDrivers are the drivers whose images the platform publishes.
+var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
 
 func socket(provider string) string { return path.Join(sockets, provider+".sock") }
 
@@ -140,7 +145,7 @@ func driverSidecar(p DNSProvider) any {
 		VolumeMounts []mount `yaml:"volumeMounts"`
 	}{
 		Name:            "driver-" + p.Name,
-		Image:           fmt.Sprintf(driverImage, p.Driver, p.Version),
+		Image:           cmp.Or(p.Image, platformImage+p.Driver) + ":" + p.Version,
 		RestartPolicy:   "Always",
 		Args:            []string{"serve", "--socket", socket(p.Name)},
 		SecurityContext: securityContext{false, true, capabilities{[]string{"ALL"}}},
@@ -259,9 +264,14 @@ func solverPatches(providers []DNSProvider) []jsonPatch {
 }
 
 type generatorEntry struct {
-	Name      string   `yaml:"name"`
-	Namespace string   `yaml:"namespace"`
-	Files     []string `yaml:"files"`
+	Name      string           `yaml:"name"`
+	Namespace string           `yaml:"namespace"`
+	Files     []string         `yaml:"files"`
+	Options   generatorOptions `yaml:"options"`
+}
+
+type generatorOptions struct {
+	Annotations map[string]string `yaml:"annotations"`
 }
 
 // dnsKustomization adds the bridge, each provider's external-dns and bridge.yaml to the controllers' generated
@@ -278,7 +288,9 @@ func dnsKustomization(b bridged) (resources []string, generators []generatorEntr
 	for _, p := range b.providers {
 		resources = append(resources, instancePrefix+p.Name)
 	}
-	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}}}, []patchEntry{{bridgePatchFile}}
+	// The ConfigMap's name hashes bridge.yaml as written, so Flux substitutes nothing in it.
+	unsubstituted := generatorOptions{map[string]string{"kustomize.toolkit.fluxcd.io/substitute": "disabled"}}
+	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}, unsubstituted}}, []patchEntry{{bridgePatchFile}}
 }
 
 // configsKustomization is the configs' generated kustomization: the DNS-01 issuer with a solver for each provider, or
@@ -332,6 +344,9 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 	for _, d := range b.providers {
 		if d.Version == "" || d.Version == "dev" {
 			return b, fmt.Errorf("the %s driver reports the version %q, whose image no cluster can pull: install a released driver", d.Driver, d.Version)
+		}
+		if d.Image == "" && !slices.Contains(platformDrivers, d.Driver) {
+			return b, fmt.Errorf("dns.providers.%s.image is missing: the platform publishes no image of the %s driver, so name the repository of yours", d.Name, d.Driver)
 		}
 	}
 	var err error
@@ -438,7 +453,7 @@ func (p *Plan) refuseOwnDNS(controllers, configs string) error {
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
-					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it", own.file, v, part.list, Folder)
+					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster on infra:external-dns keeps it until its records move, so remove the writer file instead", own.file, v, part.list, Folder)
 				}
 			}
 		}

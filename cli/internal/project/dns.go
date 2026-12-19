@@ -32,6 +32,8 @@ type DNSProvider struct {
 	Settings map[string]any `yaml:"settings"`
 	// Credentials is the encrypted file of the driver's credentials, relative to the project's root.
 	Credentials string `yaml:"credentials"`
+	// Image is the repository of the driver's image, without a tag; empty for a driver the platform publishes.
+	Image string `yaml:"image"`
 }
 
 // DNSZone is an app zone. A zone with a parent is made by sync and delegated from it; one without exists already.
@@ -44,6 +46,7 @@ var (
 	dnsLabel           = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	dnsDriver          = regexp.MustCompile(`^[a-z0-9]+$`)
 	dnsCredentialsFile = regexp.MustCompile(`^dns/[^/]+\.sops\.ya?ml$`)
+	dnsImage           = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$`)
 )
 
 // ReadDNS reads dns of the project file and checks that every name it uses is stated. A project with no DNS gives an empty one.
@@ -74,6 +77,8 @@ func (d DNS) check() error {
 			return fmt.Errorf("dns.providers.%s.driver: %q is not a driver's name, such as azure or rfc2136", name, p.Driver)
 		case !dnsCredentialsFile.MatchString(p.Credentials):
 			return fmt.Errorf("dns.providers.%s.credentials: %q is not a file in dns/ named *.sops.yaml", name, p.Credentials)
+		case p.Image != "" && !dnsImage.MatchString(p.Image):
+			return fmt.Errorf("dns.providers.%s.image: %q is not an image's repository without a tag or digest, such as registry.example.com/acme/adi-driver-acme: sync tags it with the driver's version", name, p.Image)
 		}
 	}
 	if d.Infra.Zone != "" {
