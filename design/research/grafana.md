@@ -72,6 +72,12 @@ Read 2026-11-23, for Grafana 13.3.1.
 - **The GitHub App's repository permissions:** Administration read, Contents read and write, Metadata read, Pull requests read and write, Webhooks read and write. With `webhook.disabled: true` "the GitHub App doesn't need the webhooks:write permission." V: set-up-before page, and the set-up-code page
 - **Without webhooks it polls,** every 60 seconds by default outside Cloud; that suits an instance GitHub can't reach. V: https://grafana.com/docs/grafana/latest/as-code/git-sync/git-sync-setup/
 - **The wizard can't make a repository on a connection with webhooks off,** in 13.3.1: it sends the repository with `webhook.disabled: false` at its first step, and Grafana refuses: "must be true because the referenced connection has webhook.disabled set to true". The repository made through the API, `POST /apis/provisioning.grafana.app/v0alpha1/namespaces/default/repositories` with a service account token, with `webhook.disabled: true`, syncs. V: observed 2026-11-23.
+- **Pure Git, read 2026-12-19 from Grafana's `latest` docs:**
+  - Any Git host works through the Pure Git repository type; GitHub, GitLab and Bitbucket have enhanced integrations. Pure Git is in OSS, Enterprise and Cloud, from Grafana 12.4, with a personal access token or an OAuth App; the GitLab and Bitbucket integrations are Enterprise and Cloud only. V: https://grafana.com/docs/grafana/latest/as-code/git-sync/usage-limits/
+  - Pure Git speaks only Smart HTTP protocol v2, Git over HTTPS: protocol v1 and v0 and SSH are not supported, and Azure DevOps, which uses only v1, is not compatible. V: same page
+  - Pure Git "doesn't include any features that require provider APIs, such as webhook-driven instant sync, automated PR comments, or deep links to source files." V: same page
+  - Its `Repository` is `type: git`, with `git.url`, `git.branch`, `git.path`, `git.tokenUser` and the token in `secure.token.create`. `workflows: [branch]` is described as "PRs". V: https://grafana.com/docs/grafana/latest/as-code/git-sync/git-sync-setup/set-up-code/
+  - With Pure Git, the `branch` workflow pushes a branch and the pull or merge request is opened on the host: opening one needs the host's API, which Pure Git doesn't use. I
 - **Not stated:** whether a UI save opens the pull request itself, what Grafana shows until it merges, and whether Git Sync needs anything beyond SQLite and one replica.
 
 ## Data source provisioning
