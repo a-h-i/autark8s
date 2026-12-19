@@ -9,6 +9,9 @@ mise.lock
 # Saved by Grafana as it exports them.
 dashboards/
 
+# Frozen update release payloads.
+cli/internal/update/snapshots/
+
 # Formatted with ansible-lint.
 ansible/**/*.yml
 ansible/**/*.yaml

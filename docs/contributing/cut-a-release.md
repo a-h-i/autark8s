@@ -9,7 +9,7 @@ Run every command from the repo root, on `main`, or on `release/vX.Y` for a patc
 
 **Release notes are for adopters only:** people who run hosts and clusters with the platform. A change an adopter must know about or act on adds a note file to `docs/releases/unreleased/` in the same change. A change an adopter would never meet gets none: tests, CI, refactors, contributor docs, the dev platform. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
 
-**The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. For the v0.2.0 dashboard update, start a project pinned at v0.1.1, update it to the first v0.2.0 candidate, and confirm the capacity changes and `dashboards/hosts/disk-io.json` is added; the reference updater does not cover this when the reference project already has the change. A patch release has no checklist.
+**The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. A patch release has no checklist.
 
 ## 2. Prepare the release
 

@@ -96,7 +96,7 @@ func TestTheUpdateToV020LeavesAClusterInLineWithItsTopology(t *testing.T) {
 				}
 			}
 			for _, s := range update.Registered()["v0.2.0"].Steps {
-				if files, err := s.Apply(update.Env{Root: root}); err != nil || len(files) > 0 {
+				if files, err := s.Apply(update.Env{Root: root, From: "v0.2.0", Version: "v0.2.0"}); err != nil || len(files) > 0 {
 					t.Errorf("a second run changed %v, %v", files, err)
 				}
 			}

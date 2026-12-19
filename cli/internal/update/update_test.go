@@ -171,8 +171,7 @@ func git(t *testing.T, root string, args ...string) string {
 // testRepo is the repository newProject's project syncs from.
 const testRepo = "ssh://git@github.com/example-org/example-project"
 
-// newProject renders a project at v0.0.2 with a cluster each of the names, a git repository with
-// everything committed. The first cluster's OCIRepository pins a digest; the modules are by tag, as v0.0.2 wrote them.
+// newProject renders a project pinned to tools with a cluster for each name and commits the result. The first cluster's OCIRepository pins a digest; its modules are by tag.
 func newProject(t *testing.T, tools string, clusters ...string) string {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -183,6 +182,9 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	}
 	root := t.TempDir()
 	autark8s(t, "init", "--tools", tools, root)
+	if err := os.RemoveAll(filepath.Join(root, "dashboards")); err != nil {
+		t.Fatal(err)
+	}
 	write(t, root, "autark8s.yaml", read(t, root, "autark8s.yaml")+"repo:\n  url: "+testRepo+"\n")
 	host := filepath.Join(root, "topology", "hosts", "host-1.yaml")
 	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
@@ -201,22 +203,56 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		t.Fatal(err)
 	}
 	autark8s(t, "--project", root, "admin", "add", "ada", "--age", admin.Recipient().String())
-	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + pinned
+	projectTag := tools
+	if strings.Contains(tools, "/") {
+		projectTag = pinned
+	}
+	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + projectTag
 	if strings.Contains(tools, "/") {
 		modules = "../../../platform/tofu/modules"
 	}
 	for i, c := range clusters {
-		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".example.com", "--modules", modules, "--artifact", artifact, "--tag", pinned}
+		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".example.com", "--modules", modules, "--artifact", artifact, "--tag", projectTag}
 		if i == 0 {
-			k = append(k, "--digest", digestOf(pinned), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
+			k = append(k, "--digest", digestOf(projectTag), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
 		}
 		autark8s(t, k...)
 		main := "tofu/clusters/" + c + "/main.tf"
-		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(pinned), "?tag="+pinned))
+		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(projectTag), "?tag="+projectTag))
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")
 	return root
+}
+
+func TestUpdateFromV011AddsTheCompleteV020DashboardTree(t *testing.T) {
+	root := newProject(t, "v0.1.1", "a")
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered(), Apply: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range update.Registered()["v0.2.0"].Steps {
+		if add, ok := step.(update.AddFile); ok && strings.HasPrefix(add.Path, "dashboards/") {
+			if got := read(t, root, add.Path); got != add.Content {
+				t.Errorf("%s does not match the shipped dashboard", add.Path)
+			}
+		}
+	}
+	for _, path := range []string{
+		"dashboards/ci/_folder.json", "dashboards/ci/runners.json",
+		"dashboards/clusters/_folder.json", "dashboards/clusters/capacity.json",
+		"dashboards/hosts/_folder.json", "dashboards/hosts/capacity.json", "dashboards/hosts/disk-io.json",
+	} {
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Errorf("update did not write %s: %v", path, err)
+		}
+	}
+	if _, err := runUpdate(t, root, update.Options{
+		Releases: releases("v0.2.0"), Snapshots: update.Registered(), Apply: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func read(t *testing.T, root, file string) string {
@@ -1293,7 +1329,7 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 	}
 	steps := update.Registered()["v0.2.0"].Steps
 	for _, s := range steps {
-		if files, err := s.Apply(update.Env{Root: root}); err != nil || len(files) > 0 {
+		if files, err := s.Apply(update.Env{Root: root, From: "v0.2.0", Version: "v0.2.0"}); err != nil || len(files) > 0 {
 			t.Errorf("a second run changed %v, %v", files, err)
 		}
 	}

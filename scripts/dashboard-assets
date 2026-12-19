@@ -9,10 +9,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 target=${DASHBOARD_ASSETS_DIR:-cli/internal/project/starter/dashboards}
 if [[ ${1:-} == --check ]]; then
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  cp -R dashboards/. "$tmp/"
-  diff -ru "$tmp" "$target"
+  diff -ru -- dashboards "$target"
 else
   rm -rf "$target"
   mkdir -p "$target"

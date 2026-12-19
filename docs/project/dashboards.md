@@ -72,7 +72,7 @@ Pure Git supports Git hosts that provide Git over HTTPS with Smart HTTP protocol
 
 The project must allow Grafana egress to the Git host on TCP port 443. Enable Pure Git in the project's Grafana HelmRelease patch and add a project-owned Cilium network policy for that host. The reference project enables `git|github` and permits `git.example.com` in `kubernetes/observability/apps/lgtm/`.
 
-Pure Git pushes a branch but cannot open a pull request or merge request through the host's API. Open the PR or MR on the Git host and review it there. Confirm that the host supports Smart HTTP protocol v2 before using this setup. These Pure Git steps have not yet been run against the example host.
+Pure Git pushes a branch but cannot open a pull request or merge request through the host's API. Open the PR or MR on the Git host and review it there. Confirm that the host supports Smart HTTP protocol v2 before using this setup.
 
 <!-- /tabs -->
 

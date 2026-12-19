@@ -26,7 +26,6 @@ reference/
 │   └── <cluster>/               the cluster's secrets and its own machine config patches
 ├── tofu/
 │   └── clusters/<cluster>/      the cluster's root: the modules it calls, its DNS, its providers, its state's secrets
-├── dashboards/                 platform dashboards for the pinned release; `project/` is for the adopter's dashboards
 └── kubernetes/
     ├── settings/                the settings every cluster shares: DNS, sign-in, the repo's URLs
     └── <cluster>/

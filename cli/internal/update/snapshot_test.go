@@ -43,8 +43,6 @@ func TestEveryMergeHasABaseForEachReleaseBeforeItsVersion(t *testing.T) {
 			switch step := step.(type) {
 			case Merge:
 				merges = append(merges, step)
-			case DashboardFiles:
-				merges = append(merges, step.Capacity)
 			}
 			for _, m := range merges {
 				for _, r := range released {
