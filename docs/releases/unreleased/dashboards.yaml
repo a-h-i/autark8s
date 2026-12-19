@@ -1,0 +1,8 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s init` writes dashboards for the CLI release, and `autark8s update` carries dashboard changes for the project's pinned platform release. Grafana can sync them from the adopter repository with GitHub or Pure Git; configure the Git Sync connection and network policy for the selected host.
+time: 2026-12-19T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    Adopter projects keep release-matched dashboards in `dashboards/` and sync them from their own repository.
