@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "web-docs/flows/*.yaml",
-  "description": "One day-two workflow scenario rendered on the website from the real autark8s CLI.",
+  "description": "One day-two workflow scenario rendered on the website from the real autark8s CLI",
   "type": "object",
   "additionalProperties": false,
   "required": ["order", "id", "label", "summary", "cluster", "args", "sentences", "push_cmd"],

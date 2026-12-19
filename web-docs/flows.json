@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "flows": [
+    {
+      "id": "add-an-app",
+      "label": "Add an app",
+      "badge": "",
+      "summary": "Add Zot, a pull-through container registry cache, to the production cluster of the reference project.",
+      "cluster": "production",
+      "steps": {
+        "command": {
+          "sentence": "Run one command to add Zot to production. It prints the files it created and the next steps to fill in.",
+          "cmd": "autark8s cluster component add production app:zot",
+          "stdout": "created kubernetes/production/apps/zot/helmrelease-patch.yaml\ncreated kubernetes/production/apps/zot/kustomization.yaml\ncreated kubernetes/production/apps/zot/networkpolicy.yaml\ncreated kubernetes/production/apps/zot/push-patch.yaml\ncreated kubernetes/production/apps/zot/registries-patch.yaml\ncreated kubernetes/production/apps/zot/sync-credentials-patch.yaml\ncreated kubernetes/production/apps/zot/zot-egress.yaml\nchanged kubernetes/production/apps/kustomization.yaml\nbefore production applies it:\n  add     kubernetes/production/apps/zot/zot-sync-credentials.sops.yaml: the Secret zot/zot-sync-credentials, with credentials.json\n  change  kubernetes/production/apps/zot/helmrelease-patch.yaml: the cache's volume size\n  change  kubernetes/production/apps/zot/registries-patch.yaml: the registries it caches\na secret's file, with empty values to fill in: autark8s secret new <file> <key>... --k8s-secret <namespace>/<name>"
+        },
+        "diff": {
+          "sentence": "Your repository gets one line in the apps kustomization and Zot's starter patch files—no vendored chart.",
+          "files": [
+            {
+              "path": "kubernetes/production/apps/kustomization.yaml",
+              "status": "M"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/helmrelease-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/kustomization.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/networkpolicy.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/push-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/registries-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/sync-credentials-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/production/apps/zot/zot-egress.yaml",
+              "status": "A"
+            }
+          ],
+          "patch": "diff --git a/kubernetes/production/apps/kustomization.yaml b/kubernetes/production/apps/kustomization.yaml\nindex 5105044..f101bfd 100644\n--- a/kubernetes/production/apps/kustomization.yaml\n+++ b/kubernetes/production/apps/kustomization.yaml\n@@ -5,3 +5,4 @@ resources:\n   - forgejo\n   # This project's own: Forgejo's cache, sessions and queues.\n   - valkey\n+  - zot\n\ndiff --git a/kubernetes/production/apps/zot/helmrelease-patch.yaml b/kubernetes/production/apps/zot/helmrelease-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/helmrelease-patch.yaml\n@@ -0,0 +1,10 @@\n+# The cache's volume, on the data disk ci-services shares with BuildKit's.\n+apiVersion: helm.toolkit.fluxcd.io/v2\n+kind: HelmRelease\n+metadata:\n+  name: zot\n+  namespace: zot\n+spec:\n+  values:\n+    pvc:\n+      storage: 40Gi\n\ndiff --git a/kubernetes/production/apps/zot/kustomization.yaml b/kubernetes/production/apps/zot/kustomization.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/kustomization.yaml\n@@ -0,0 +1,21 @@\n+apiVersion: kustomize.config.k8s.io/v1beta1\n+kind: Kustomization\n+resources:\n+  - ../../../autark8s/apps/zot\n+  - networkpolicy.yaml\n+  - zot-egress.yaml\n+  - ./zot-sync-credentials.sops.yaml\n+patches:\n+  - path: helmrelease-patch.yaml\n+  - path: registries-patch.yaml\n+    target:\n+      kind: HelmRelease\n+      name: zot\n+  - path: push-patch.yaml\n+    target:\n+      kind: HelmRelease\n+      name: zot\n+  - path: sync-credentials-patch.yaml\n+    target:\n+      kind: HelmRelease\n+      name: zot\n\ndiff --git a/kubernetes/production/apps/zot/networkpolicy.yaml b/kubernetes/production/apps/zot/networkpolicy.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/networkpolicy.yaml\n@@ -0,0 +1,22 @@\n+# Only runner pods and buildkitd reach Zot: they pull, and push to ci/.\n+apiVersion: networking.k8s.io/v1\n+kind: NetworkPolicy\n+metadata:\n+  name: zot\n+  namespace: zot\n+spec:\n+  podSelector:\n+    matchLabels:\n+      app.kubernetes.io/name: zot\n+  policyTypes: [Ingress]\n+  ingress:\n+    - from:\n+        - namespaceSelector:\n+            matchLabels:\n+              kubernetes.io/metadata.name: arc-runners\n+        - namespaceSelector:\n+            matchLabels:\n+              kubernetes.io/metadata.name: buildkit\n+      ports:\n+        - port: 5000\n+          protocol: TCP\n\ndiff --git a/kubernetes/production/apps/zot/push-patch.yaml b/kubernetes/production/apps/zot/push-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/push-patch.yaml\n@@ -0,0 +1,14 @@\n+# Images the CI jobs share between them live under ci/: anonymous users may\n+# push and overwrite them there, and only there. Zot applies the longest\n+# matching pattern. Retention takes the first policy a repository matches, so\n+# this one goes first.\n+- op: add\n+  path: /spec/values/config/http/accessControl/repositories/ci~1**\n+  value:\n+    anonymousPolicy: [read, create, update]\n+- op: add\n+  path: /spec/values/config/storage/retention/policies/0\n+  value:\n+    repositories: [\"ci/**\"]\n+    keepTags:\n+      - pushedWithin: 72h\n\ndiff --git a/kubernetes/production/apps/zot/registries-patch.yaml b/kubernetes/production/apps/zot/registries-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/registries-patch.yaml\n@@ -0,0 +1,14 @@\n+# The registries this cluster's Zot syncs from, each under its own path. zot-egress.yaml lets Zot reach them.\n+- op: add\n+  path: /spec/values/config/extensions/sync/registries\n+  value:\n+    - urls: [\"https://index.docker.io\"]\n+      onDemand: true\n+      content:\n+        - prefix: \"**\"\n+          destination: /docker.io\n+    - urls: [\"https://ghcr.io\"]\n+      onDemand: true\n+      content:\n+        - prefix: \"**\"\n+          destination: /ghcr.io\n\ndiff --git a/kubernetes/production/apps/zot/sync-credentials-patch.yaml b/kubernetes/production/apps/zot/sync-credentials-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/sync-credentials-patch.yaml\n@@ -0,0 +1,11 @@\n+# Docker Hub pulls sync with an account, from zot-sync-credentials.sops.yaml.\n+# credentials.json maps a sync entry's first URL host (index.docker.io) to\n+# username and password.\n+- op: add\n+  path: /spec/values/externalSecrets\n+  value:\n+    - secretName: zot-sync-credentials\n+      mountPath: /secret/sync\n+- op: add\n+  path: /spec/values/config/extensions/sync/credentialsFile\n+  value: /secret/sync/credentials.json\n\ndiff --git a/kubernetes/production/apps/zot/zot-egress.yaml b/kubernetes/production/apps/zot/zot-egress.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/production/apps/zot/zot-egress.yaml\n@@ -0,0 +1,24 @@\n+# Zot syncs from the upstreams in registries-patch.yaml; each serves tokens and manifests from one host and blobs from another.\n+apiVersion: cilium.io/v2\n+kind: CiliumNetworkPolicy\n+metadata:\n+  name: zot-egress\n+  namespace: zot\n+spec:\n+  description: Allow Zot egress to Docker Hub and ghcr.io, with their token and blob hosts.\n+  endpointSelector:\n+    matchLabels:\n+      app.kubernetes.io/name: zot\n+      app.kubernetes.io/instance: zot\n+  egress:\n+    - toFQDNs:\n+        # `**.` never matches the bare domain, so ghcr.io is named too.\n+        - matchPattern: \"**.docker.io\"\n+        - matchName: production.cloudfront.docker.com\n+        - matchName: ghcr.io\n+        - matchPattern: \"**.ghcr.io\"\n+        - matchName: pkg-containers.githubusercontent.com\n+      toPorts:\n+        - ports:\n+            - port: \"443\"\n+              protocol: TCP"
+        },
+        "push": {
+          "sentence": "Once you fill in the credentials secret and registry list, commit and push to main.",
+          "cmd": "git add -A && git commit -m \"Add Zot to production\" && git push"
+        },
+        "cluster": {
+          "sentence": "Flux reconciles the platform base and your starter files into these Kubernetes resources on production.",
+          "components": [
+            {
+              "id": "zot",
+              "label": "Zot registry",
+              "layer": "apps"
+            }
+          ],
+          "resources": [
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "zot-egress",
+              "namespace": "zot"
+            },
+            {
+              "kind": "HelmRelease",
+              "name": "zot",
+              "namespace": "zot"
+            },
+            {
+              "kind": "Namespace",
+              "name": "zot",
+              "namespace": ""
+            },
+            {
+              "kind": "NetworkPolicy",
+              "name": "zot",
+              "namespace": "zot"
+            },
+            {
+              "kind": "OCIRepository",
+              "name": "zot",
+              "namespace": "zot"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "add-a-component",
+      "label": "Add a component",
+      "badge": "",
+      "summary": "Enable CloudNativePG, the Postgres operator with metrics and alerts, on the ci cluster of the reference project.",
+      "cluster": "ci",
+      "steps": {
+        "command": {
+          "sentence": "Enable CloudNativePG on ci with one command. No starter secrets are needed for the operator.",
+          "cmd": "autark8s cluster component add ci infra:cloudnative-pg",
+          "stdout": "changed kubernetes/ci/configs/kustomization.yaml\nchanged kubernetes/ci/controllers/kustomization.yaml"
+        },
+        "diff": {
+          "sentence": "Two lines change in your repository, pointing at the versioned platform base for the controller and its alerts.",
+          "files": [
+            {
+              "path": "kubernetes/ci/configs/kustomization.yaml",
+              "status": "M"
+            },
+            {
+              "path": "kubernetes/ci/controllers/kustomization.yaml",
+              "status": "M"
+            }
+          ],
+          "patch": "diff --git a/kubernetes/ci/configs/kustomization.yaml b/kubernetes/ci/configs/kustomization.yaml\nindex 25e7d80..495b9f6 100644\n--- a/kubernetes/ci/configs/kustomization.yaml\n+++ b/kubernetes/ci/configs/kustomization.yaml\n@@ -7,3 +7,4 @@ resources:\n   - ../../autark8s/configs/security\n   - ../../autark8s/configs/actions-runner-controller\n   - ../../autark8s/configs/selfsigned-issuer\n+  - ../../autark8s/configs/cloudnative-pg\ndiff --git a/kubernetes/ci/controllers/kustomization.yaml b/kubernetes/ci/controllers/kustomization.yaml\nindex 98bca0e..e27aff2 100644\n--- a/kubernetes/ci/controllers/kustomization.yaml\n+++ b/kubernetes/ci/controllers/kustomization.yaml\n@@ -15,6 +15,7 @@ resources:\n   # The credential Alloy writes to the observability cluster with.\n   - alloy/alloy-ingest.sops.yaml\n   - ../../autark8s/controllers/actions-runner-controller\n+  - ../../autark8s/controllers/cloudnative-pg\n # This cluster's Cilium values, applied after the platform's.\n configMapGenerator:\n   - name: cilium-cluster-values"
+        },
+        "push": {
+          "sentence": "Commit those two lines and push to main.",
+          "cmd": "git add -A && git commit -m \"Enable CloudNativePG on ci\" && git push"
+        },
+        "cluster": {
+          "sentence": "Flux applies the controllers layer before configs, reconciling the operator, policies, and alert rules.",
+          "components": [
+            {
+              "id": "cloudnative-pg",
+              "label": "CloudNativePG",
+              "layer": "services"
+            }
+          ],
+          "resources": [
+            {
+              "kind": "CiliumClusterwideNetworkPolicy",
+              "name": "cnpg-cluster-pods-to-kube-apiserver",
+              "namespace": ""
+            },
+            {
+              "kind": "CiliumClusterwideNetworkPolicy",
+              "name": "cnpg-instances-from-operator",
+              "namespace": ""
+            },
+            {
+              "kind": "CiliumClusterwideNetworkPolicy",
+              "name": "kube-apiserver-to-cnpg-instances",
+              "namespace": ""
+            },
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "cloudnative-pg-to-instances",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "cloudnative-pg-webhook",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "HelmRelease",
+              "name": "cloudnative-pg",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "HelmRelease",
+              "name": "plugin-barman-cloud",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "HelmRepository",
+              "name": "cloudnative-pg",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "Namespace",
+              "name": "cnpg-system",
+              "namespace": ""
+            },
+            {
+              "kind": "NetworkPolicy",
+              "name": "cnpg-system-internal",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "PodMonitor",
+              "name": "cnpg-instances",
+              "namespace": "cnpg-system"
+            },
+            {
+              "kind": "PrometheusRule",
+              "name": "cloudnative-pg",
+              "namespace": "cnpg-system"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
