@@ -1,6 +1,6 @@
 # Disk IO: design
 
-Status: draft
+Status: approved 2026-12-19
 
 ## Outline
 
@@ -30,7 +30,7 @@ host                                   observability cluster
   - Below, per VM disk: bytes, requests, flushes, and the time a write and a flush take. In #753 the flushes were the cost, and only this row shows whose they are.
   - Flushes are read per VM disk and per drive only: md and dm devices report none.
   - The capacity dashboard keeps "where a VM goes" and links here.
-- **The alert** is a rule in the hosts' rule files. It fires when a drive's queue stays long, with the host and the drive.
+- **The alert** is `DriveSaturated`, severity `warning`, a rule in the hosts' rule files. It fires when a drive's queue stays long, with the host and the drive.
   - **The signal is the queue,** from `node_disk_io_time_weighted_seconds_total`, not the busy share: a busy share near 100% is normal on NVMe, and a long queue means waiting on any drive.
   - **It stays silent while the host's mirror resyncs, rebuilds or runs its scheduled check,** which the node exporter's md series show. Those load the drives for hours and are expected.
   - **Its `runbook_url` is the host storage troubleshooting page,** which links to the dashboard, as [alerting.md](../../observability/alerting.md) and the dashboard guide say.
@@ -84,11 +84,6 @@ It proves the series, the queries, the rule and the dashboard. It does not prove
 4. No new exporter, collector or label on the hosts.
 5. The storage stack study is not planned here: it becomes a roadmap item of its own.
 6. How a project's Grafana gets the platform's dashboards is left as it is.
-
-## For the maintainer
-
-- **The alert's name and severity:** proposed `DriveSaturated`, `warning`. The name lands in adopters' rule files, where they silence and route by it.
-- **The live proof's setup:** proposed the stand-in above.
 
 ## Left to the builder
 

@@ -22,6 +22,21 @@
 - **Decided (Ahmed, 2026-12-19):** which storage stacks the platform offers under TopoLVM, and whether an adopter chooses between them, is a study of its own, after this plan.
 - **Why:** sharing by weight depends on the stack, and so does what a slow drive can carry.
 
+## The alert
+
+### `DriveSaturated`, a warning
+
+- **Decided (Ahmed, 2026-12-19):** the alert is named `DriveSaturated` and has the severity `warning`.
+- **Why:** the name lands in adopters' rule files, where they silence and route by it. A saturated drive slows the VMs on it and breaks nothing by itself.
+
+## The live proof
+
+### A stand-in for the observability cluster
+
+- **Decided (Ahmed, 2026-12-19):** the live proof runs on a dev platform host whose Alloy writes to Mimir, Alertmanager and Grafana in containers, with the rule loaded into that Mimir and the dashboard imported by hand.
+- **Why:** the dev platform has no observability cluster, and bringing one up is its own piece of work. The stand-in proves the series, the queries, the rule and the dashboard.
+- **Rejected:** a full observability cluster on the dev platform first: it would prove the rule's path through Flux, which this work does not change.
+
 ## Documents
 
 ### Procedures come from live runs

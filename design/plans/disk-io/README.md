@@ -4,7 +4,7 @@
 
 **Tracked by:** [#753](https://github.com/a-h-i/autark8s/issues/753).
 
-**State:** the outline is agreed (2026-12-19). The design is a draft, not approved yet.
+**State:** the outline is agreed (2026-12-19). The plan is approved (2026-12-19).
 
 | #   | Iteration                          | Tracker | Pull request | State       |
 | --- | ---------------------------------- | ------- | ------------ | ----------- |
