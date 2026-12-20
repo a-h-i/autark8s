@@ -1,6 +1,6 @@
 # Iteration 3: a cluster moves off `dns.tf`
 
-Status: draft. Approved 2026-12-19 in an earlier form; decisions A, E and F changed on 2026-12-20 and this page is rewritten to them; F's `moved` blocks changed after review round 1 of the rebuild.
+Status: approved 2026-12-20.
 
 Serves [outline.md](../outline.md): "a project runs its clusters with no `dns.tf` and no zone was recreated", and its failure "a sync that recreates or deletes a zone it didn't make". Builds on iteration 2 (#760, #768) and the grant listing (#802).
 
@@ -96,6 +96,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 - **Route 53** (`adi-live-route53`): the same in place, on the shape v0.1's `cluster add` wrote with the cluster's zone made beforehand.
 - **The bridge's kind harness,** against BIND in a container as iteration 2's 2b proof ran: v0.1-style external-dns makes records for HTTPRoutes; the built CLI's sync notes them and writes no TXT; the harness then does the runbook's hand-over by hand, the `_<type>-owner.` TXT with owner `<c>-<p>`; the bridge's instance then updates a changed target and deletes a removed route's record.
 - **The commands, by hand:** `autark8s cluster sync <c>` and `--apply` from a source build, on a throwaway project with a `dns.tf`, recorded in the PR: the takeover run makes no OpenTofu plan, and the sync after it plans with no changes.
+- **Proven only on a release candidate,** in the release checklist ([#789](https://github.com/a-h-i/autark8s/issues/789)): `tofu state pull` and `tofu state rm` on a remote backend, and a real v0.1 external-dns handed to the bridge.
 
 ## Out of scope
 
