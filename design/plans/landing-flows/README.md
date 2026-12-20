@@ -4,14 +4,14 @@
 
 **Tracked by:** none yet.
 
-**State:** `design.md` and Iteration 1 plan approved (2026-12-19). Building Iteration 1 via Orca worker. The work spans `autark8s` and `autark8s.org`; the site's pull request stays a draft until v0.2 ships. Guided `/try/` local trial is spun out as a separate follow-up plan.
+**State:** Iteration 1 (`autark8s` generator `#803` + `autark8s.org` draft PR `#54`, held until v0.2 ships) built and reviewed. Iteration 2 (ADI DNS flow) is ready to plan and build now that `#760`/`#768` merged. Guided `/try/` local trial is spun out as a separate follow-up plan.
 
 ## Iterations
 
-| #   | Iteration                                                                              | Tracker | Pull request | State          |
-| --- | -------------------------------------------------------------------------------------- | ------- | ------------ | -------------- |
-| 1   | Sovereignty landing page and CLI-generated non-ADI flows (`autark8s` + `autark8s.org`) | —       | —            | in progress    |
-| 2   | ADI DNS flow in `autark8s` (after ADI iteration 2 `#760`/`#768` merges)                | —       | —            | blocked on ADI |
+| #   | Iteration                                                                              | Tracker | Pull request                      | State                      |
+| --- | -------------------------------------------------------------------------------------- | ------- | --------------------------------- | -------------------------- |
+| 1   | Sovereignty landing page and CLI-generated non-ADI flows (`autark8s` + `autark8s.org`) | —       | `#803`, `autark8s.org#54` (draft) | done (`#54` held for v0.2) |
+| 2   | ADI DNS flow in `autark8s` (after ADI iteration 2 `#760`/`#768` merges)                | —       | —                                 | unblocked, ready to plan   |
 
 ## Files
 
