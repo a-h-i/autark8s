@@ -443,22 +443,24 @@ func TestSyncRefusesAPlanThatDeletesDNSBeforeItConfirms(t *testing.T) {
 			"",
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			p := newSyncProject(t, noDisk)
-			p.answer(t, "plan", "2")
-			p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
-			out, err := p.sync(t, noTerminal())
-			if c.refuse == "" {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
+		for _, args := range [][]string{nil, {"--apply"}} {
+			t.Run(strings.Join(append([]string{name}, args...), " "), func(t *testing.T) {
+				p := newSyncProject(t, noDisk)
+				p.answer(t, "plan", "2")
+				p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
+				out, err := p.sync(t, noTerminal(), args...)
+				if c.refuse == "" {
+					if err != nil {
+						t.Fatalf("refused: %v", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), c.refuse) || !strings.Contains(err.Error(), "autark8s cluster tofu ci -- apply") {
+					t.Fatalf("got %v:\n%s", err, out)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), c.refuse) || !strings.Contains(err.Error(), "autark8s cluster tofu ci -- apply") {
-				t.Fatalf("got %v:\n%s", err, out)
-			}
-			if slices.Contains(p.calls(t), "tofu:apply") {
-				t.Errorf("applied before refusing: %v", p.calls(t))
-			}
-		})
+				if applied, want := slices.Contains(p.calls(t), "tofu:apply"), c.refuse == "" && args != nil; applied != want {
+					t.Errorf("applied: %t, want %t: %v", applied, want, p.calls(t))
+				}
+			})
+		}
 	}
 }
 

@@ -48,6 +48,9 @@ func newCommandProject(t *testing.T, autark8sYAML, apiHostname, clusterLines, cr
 		t.Skip("findmnt is Linux's")
 	}
 	if _, err := exec.LookPath("tofu"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("tofu is not on PATH, and CI runs these tests")
+		}
 		t.Skip("tofu is not on PATH")
 	}
 	p := commandProject{t.TempDir()}
