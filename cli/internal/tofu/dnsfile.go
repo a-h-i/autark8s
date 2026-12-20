@@ -30,6 +30,15 @@ type DNSFile struct {
 // Addresses are the state addresses dns.tf's resources may hold: their own, and those they were moved from.
 func (f DNSFile) Addresses() []string { return slices.Concat(f.Resources, f.Moved) }
 
+// Remove deletes dns.tf from the project at projectRoot; one already gone is no error.
+func (f DNSFile) Remove(projectRoot string) error {
+	err := os.Remove(filepath.Join(projectRoot, filepath.FromSlash(f.Rel)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // ReadDNSFile reads the cluster's dns.tf; ok is false when the root has none. It refuses a block it can't map to state
 // addresses, and another file of the root, or a *.tfvars, that names what dns.tf declares.
 func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {

@@ -6,17 +6,14 @@ package cluster
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
 // takeover takes a cluster off the dns.tf its root keeps beside the DNS its project states: what dns.tf made leaves
-// the OpenTofu state and stays at its provider, and dns.tf is deleted. Nothing is made or deleted at a provider.
+// the OpenTofu state and stays at its provider, and dns.tf is deleted. Nothing dns.tf made changes at its provider.
 type takeover struct {
 	file tofu.DNSFile
 	// held are dns.tf's resources the state still holds.
@@ -67,7 +64,7 @@ func (t *takeover) do(ctx context.Context, root tofu.Root, projectRoot string, o
 			fmt.Fprintf(out, "removed %s from the state: id %s\n", i.Address, i.ID)
 		}
 	}
-	if err := os.Remove(filepath.Join(projectRoot, filepath.FromSlash(t.file.Rel))); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := t.file.Remove(projectRoot); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "deleted %s: commit its removal\n", t.file.Rel)

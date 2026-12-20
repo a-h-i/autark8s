@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Plan is a saved plan, read once into its resource changes.
@@ -49,4 +50,20 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, c.Change.Before})
 	}
 	return p, nil
+}
+
+// ChangesBeyond lists, as "<address> (<actions>)", each change p makes that shown doesn't make the same way.
+func (p Plan) ChangesBeyond(shown Plan) []string {
+	made := map[string]string{}
+	for _, c := range shown.Changes {
+		made[c.Address] = strings.Join(c.Actions, ",")
+	}
+	var beyond []string
+	for _, c := range p.Changes {
+		actions := strings.Join(c.Actions, ",")
+		if actions != "no-op" && actions != "read" && made[c.Address] != actions {
+			beyond = append(beyond, c.Address+" ("+actions+")")
+		}
+	}
+	return beyond
 }

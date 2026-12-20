@@ -36,6 +36,8 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    autark8s cluster sync ci
    ```
 
+   Until the takeover, OpenTofu still reads `dns.tf`'s data sources and configures its provider, so `dns.tf`'s own credentials must still work.
+
    It shows the takeover, and changes nothing:
 
    - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
@@ -53,7 +55,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    autark8s cluster sync ci --apply
    ```
 
-   It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf`, then plans OpenTofu again and applies that plan. Nothing is made or deleted at a provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
+   It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf`, then plans OpenTofu again and applies that plan, refusing a change the dry run didn't show. Nothing `dns.tf` made is changed or deleted at its provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
 
    A run that stops partway is finished by running it again.
 

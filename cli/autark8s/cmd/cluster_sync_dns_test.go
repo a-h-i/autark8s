@@ -254,6 +254,34 @@ func TestSyncTakeoverStopsOnAnotherFilesUseOfDNSTF(t *testing.T) {
 	}
 }
 
+func TestSyncTakeoverRefusesAPlanAfterItWithChangesTheDryRunDidntShow(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	p.answer(t, "plan", "2")
+	p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+volumeChange("w-1", "data", `"a"`, `"create"`)+`]}`)
+	p.answer(t, "plan-after-rm.json", `{"format_version":"1.2","resource_changes":[`+volumeChange("w-1", "data", `"a"`, `"create"`)+`,`+
+		`{"address":"libvirt_domain.cp","type":"libvirt_domain","name":"cp","change":{"actions":["delete","create"]}}]}`)
+	_, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "changes what the dry run didn't show: libvirt_domain.cp (delete,create)") {
+		t.Fatalf("got %v", err)
+	}
+	if slices.Contains(p.calls(t), "tofu:apply") {
+		t.Errorf("applied: %v", p.calls(t))
+	}
+}
+
+func TestSyncTakeoverRefusesAPlanAfterItThatDeletesDNS(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	p.answer(t, "plan", "2")
+	p.answer(t, "plan-after-rm.json", `{"format_version":"1.2","resource_changes":[`+dnsChange("aws_route53_record.left", "aws_route53_record", `{"actions":["delete"]}`)+`]}`)
+	_, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "aws_route53_record.left") || !strings.Contains(err.Error(), "autark8s cluster tofu ci -- apply") {
+		t.Fatalf("got %v", err)
+	}
+	if slices.Contains(p.calls(t), "tofu:apply") {
+		t.Errorf("applied: %v", p.calls(t))
+	}
+}
+
 func TestSyncCheckAcceptsDNSTFBesideStatedDNS(t *testing.T) {
 	p, _ := newTakeoverProject(t)
 	if out, err := p.sync(t, noTerminal(), "--files-only"); err != nil {
