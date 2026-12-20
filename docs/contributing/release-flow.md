@@ -342,7 +342,7 @@ To release one:
    scripts/prepare-adi-release adi/drivers/rfc2136/v0.2.0
    ```
 
-2. **Find the part's live test on `main`'s tip.** A commit that didn't change the part has no run; start one there:
+2. **Wait for the part's live test on that commit:** merging the notes starts it. To tag a later commit instead, start one on `main`'s tip:
 
    ```sh
    gh workflow run adi-live-rfc2136.yaml --ref main

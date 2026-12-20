@@ -17,6 +17,8 @@ on:
       - images/adi-driver-google/**
       - adi/go.mod
       - adi/go.sum
+      # A release's notes: adi-release.yaml's gate reads the run on the commit that adds them.
+      - docs/releases/adi/drivers/google/v*.md
       - .github/workflows/adi-live-google.yaml
   workflow_call:
   workflow_dispatch:

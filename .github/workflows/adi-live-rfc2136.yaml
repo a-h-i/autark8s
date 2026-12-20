@@ -14,6 +14,8 @@ on:
       - images/adi-driver-rfc2136/**
       - adi/go.mod
       - adi/go.sum
+      # A release's notes: adi-release.yaml's gate reads the run on the commit that adds them.
+      - docs/releases/adi/drivers/rfc2136/v*.md
       - .github/workflows/adi-live-rfc2136.yaml
   workflow_call:
   workflow_dispatch:
