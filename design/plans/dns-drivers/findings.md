@@ -10,7 +10,7 @@ v0.1's external-dns (the platform's `controllers/external-dns`, chart 1.24.0, ap
 
 - A record `api.ci.example.com` → a TXT named `a-api.ci.example.com`; AAAA → `aaaa-<name>`; CNAME → `cname-<name>`; the apex `ci.example.com` → `a-ci.example.com`. It writes only the `<type>-<name>` form, never a bare `<name>` TXT (the bare form is read only, for records made before v0.12.0).
 - The value is `heritage=external-dns,external-dns/owner=<cluster>,external-dns/resource=<source>`, the owner `external-dns/owner` being the `txtOwnerId`.
-- A wildcard `*.apps.ci.example.com` maps to `a-*.apps.ci.example.com`: v0.1 sets no replacement. BIND takes the name: iteration 3's bridge proof saw v0.1's external-dns write `a-*.apps.live.adi-main.test.` beside the wildcard's A record, and sync gives it the twin `_a-owner._wildcard.apps.live.adi-main.test.`. Whether Azure DNS and Route 53 take the name is not tried.
+- A wildcard `*.apps.ci.example.com` maps to `a-*.apps.ci.example.com`: v0.1 sets no replacement. BIND takes the name: iteration 3's bridge proof saw v0.1's external-dns write `a-*.apps.live.adi-main.test.` beside the wildcard's A record. ADI refuses that name in a change, in every driver: sync could not delete it. Whether Azure DNS and Route 53 take the name is not tried.
 
 Source: external-dns at the tag for chart 1.24.0 (app 0.24.0), `registry/mapper/mapper.go` and `registry/txt/registry.go`, fetched from the pinned chart; the platform's `kubernetes/controllers/external-dns/instance/helmrelease.yaml` and `provider/azure-dns/helmrelease-patch.yaml`.
 

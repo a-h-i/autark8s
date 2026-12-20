@@ -41,9 +41,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    It shows the takeover, and changes nothing:
 
    - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
-   - the ownership records it writes, `_<type>-owner.<name>`, so the bridge's external-dns updates and deletes what v0.1's external-dns made;
-   - the cluster's own v0.1 ownership records it deletes, `<type>-<name>`, each whose record is gone and whose name it reads without doubt: one the zone's records could tie to another name form, such as a wildcard word or a prefix of your own, stays and is counted in a note;
-   - but never a v0.1 wildcard's, `a-*.<name>`, which sync can't delete: it stays once its record is gone, counted in the same note;
+   - in each zone that holds TXT sets naming the cluster's v0.1 external-dns as their owner, a note of how many, with one example: [step 5](#3-take-each-cluster-over) hands them over;
    - each address it removes from the OpenTofu state, with its provider ID;
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
@@ -79,15 +77,13 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    It plans OpenTofu as any sync does, without `dns.tf`. The plan should hold no DNS change; sync refuses one that deletes a DNS resource. Apply it with `--apply` if it shows other changes.
 
-5. **(person) Hand over by hand what an external-dns with its own `txtPrefix` made,** before the merge that removes it. This applies to a cluster whose v0.1 external-dns set its own `txtPrefix` or `--txt-wildcard-replacement`, such as `extdns-%{record_type}.` with `wildcard`: its ownership TXT is `extdns-a.<name>`, not `a-<name>`, and sync writes ownership records only for the default form. The bridge's names are fixed: no setting changes them.
+5. **Hand the cluster's external-dns records to the bridge's external-dns,** for each cluster whose v0.1 external-dns made records, just before the merge that removes that external-dns. Sync writes and deletes no external-dns ownership record; until this is done, the bridge's external-dns never updates or deletes those records.
 
-   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`, under a name your prefix makes. Sync's dry run notes how many each zone holds, with one example, and changes nothing for them.
-   - **For each, write the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*` (`_a-owner.www.ci.infra.example.com`, `_a-owner._wildcard.apps.ci.infra.example.com`). Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`, for example `heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it.
-   - **Afterwards** the old TXT can be deleted. Sync never touches it.
-   - **Skipped,** the bridge's external-dns never updates or deletes those records; sync goes on noting them, and does nothing else.
-   - **Instead,** you can delete the records and their TXT, and let the bridge's external-dns make them again after the merge. The names don't resolve until it does.
+   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`; Azure keeps the value's quotes. v0.1's external-dns named them `<type>-<name>`, as `a-grafana.ci.infra.example.com` and `a-*.apps.ci.infra.example.com`, unless it set its own `txtPrefix` or `--txt-wildcard-replacement`. Sync's dry run notes how many each zone holds, with one example.
+   - **Either write, for each, the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*` (`_a-owner.grafana.ci.infra.example.com`, `_a-owner._wildcard.apps.ci.infra.example.com`). Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`, for example `heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it. The bridge's names are fixed: no setting changes them.
+   - **Or delete the records and their TXT,** and let the bridge's external-dns make them again after the merge. The names don't resolve until it does.
 
-6. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
+6. **Delete the old TXT after the merge** that removes v0.1's external-dns: each `external-dns/owner=<cluster>` TXT whose record has its `_<type>-owner.` TXT, or whose record is gone. A record v0.1's external-dns made after step 5 gets its `_<type>-owner.` TXT first. Once they are gone, sync's note goes away.
 
 ## What nobody owns afterwards
 
@@ -100,6 +96,6 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 ## What stays
 
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
-- **v0.1's ownership records**, `a-<name>` and the like, stay while their record does. Once the record is gone, the next sync deletes the cluster's own; one with another value or owner stays, and so does one under a prefix of your own ([step 5](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
+- **v0.1's ownership records**, `a-<name>` and the like, until you delete them ([step 6](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
 - **A cluster whose names sat in the parent zone**, where a driver that makes zones serves it, gets its own zone `<cluster>.<dns.infra.zone>`, delegated from the parent. From then on the parent's records under that name are not answered: the routes' names come back once the bridge's external-dns makes them in the new zone, and a record you made by hand there must be made again in the new zone.
 - **Sync refuses an OpenTofu plan that deletes a DNS resource**, on every cluster. To delete one on purpose, apply the plan by hand with `autark8s cluster tofu <cluster> -- apply`.
