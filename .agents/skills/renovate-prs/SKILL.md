@@ -11,7 +11,7 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 - **`DO NOT MERGE` is the maintainer's hold.** Skip a pull request that carries it: don't assess, fix or comment. Add it yourself only with the issue that explains it, and only the maintainer removes one you didn't add.
 - **What you may merge** (step 5 says how):
-  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use, test images, scanners. It may change `.github/` or `mise.toml` (`CONTRIBUTING.md`, "What agents merge") only while every commit on its branch is Renovate's and the change is the version or digest pin it wrote.
+  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not `autark8s-tools/`, which the tag publishes), test images, scanners. It may change `.github/` or `mise.toml` (`CONTRIBUTING.md`, "What agents merge") only while every commit on its branch is Renovate's and the change is the version or digest pin it wrote, with the lock file entries it wrote for it.
   - **Nothing else, yet.** A CI-only bump with a commit of yours on its branch, such as a step 3 fix, is marked ready for the maintainer. A runtime bump that passes, with its proof, is marked ready for the maintainer. A major or breaking upgrade is the maintainer's call.
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
@@ -33,14 +33,14 @@ Leave out those labelled `DO NOT MERGE`. Read the last comment on the open issue
 2. **Where the repo uses it:** search for the name and the old version. Sort it as CI-only or runtime, and name the published parts it reaches, if any.
 3. **What upstream says:** read the release notes or changelog between the two versions. Note breaking changes, removed settings, migrations and CVEs fixed. A pull request from `osvVulnerabilityAlerts` names its advisory.
 4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`, then read the failing job's log:
-   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it through the Dependency Dashboard issue, a-h-i/autark8s#3. Tick the `<!-- rebase-branch=<headRefName> -->` checkbox under "Open" in the issue's body, and mark the pull request **wait** until the next round. Ticking is an edit by a person, and that starts the `renovate` workflow (`.github/workflows/renovate.yaml`), which runs `scripts/outdated --scheduled`; the checkbox in the pull request's own body starts nothing.
+   - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it through the Dependency Dashboard issue, a-h-i/autark8s#3. Tick the `<!-- rebase-branch=<headRefName> -->` checkbox under "Open" in the issue's body, and mark the pull request **wait** until the next round. Ticking is an edit by a person, and that starts the `renovate` workflow (`.github/workflows/renovate.yaml`), which runs `scripts/outdated --scheduled`; the checkbox in the pull request's own body starts no run until the next daily one. Sign in as a user: an edit by an app token starts nothing. A branch with a commit of yours is not rebased this way, because Renovate rebuilds the branch and drops it: rebase it in its worktree (`git rebase origin/main`, then `git push --force-with-lease`).
    - **It fails again on the current base:** stop the run (`Stopped:` in the log), and file an issue for the flaky check as step 6 says.
    - Never re-run jobs on an old base.
    - **Otherwise** the bump caused it: find the cause.
 
    ```sh
    gh issue view 3 --json body -q .body > /tmp/dashboard.md
-   sed -i 's/- \[ \] \(<!-- rebase-branch=<headRefName> -->\)/- [x] \1/' /tmp/dashboard.md
+   sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md
    gh issue edit 3 --body-file /tmp/dashboard.md
    ```
 
@@ -79,7 +79,7 @@ When no machine can run it, comment why and what would, and treat it as proven b
 
 ## 5. Merge
 
-Only a pull request whose verdict is **merge**, once its checks pass, squash-merged with its title. A CI-only bump merges only when `gh pr view <n> --json commits` shows every commit authored by `autark8s-renovate[bot]`, and `gh pr diff <n>` shows only the version or digest pin; otherwise it is ready for the maintainer.
+Only a pull request whose verdict is **merge**, once its checks pass, squash-merged with its title. A CI-only bump merges only when `gh pr view <n> --json commits` shows every commit authored by `autark8s-renovate[bot]`, and `gh pr diff <n>` shows only the version or digest pin and its lock file entries; otherwise it is ready for the maintainer.
 
 ```sh
 gh pr merge <n> --squash --subject "<title> (#<n>)" --body "<first lines of its description>"
@@ -97,7 +97,7 @@ Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `
 
 A dependency update goes to a release line only when all hold:
 
-- **It is a fix the line may carry:** a vulnerability or data loss for the newest line and the previous `v0.x` line within its window, a bug an adopter can hit for the newest line only (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never a feature or anything breaking. Upstream sets a ceiling: a line gets an upstream fix only while upstream still patches the version it ships.
+- **It is a fix the line may carry:** a vulnerability or data loss for the newest line and an older line within its window, a bug an adopter can hit for the newest line only (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never a feature or anything breaking. Upstream sets a ceiling: a line gets an upstream fix only while upstream still patches the version it ships.
 - **It reaches a part the autark8s tag publishes:** the CLI, the tools, the host collection, `kubernetes/` or `tofu/modules/`. The dev platform, ADI, CI, the website and contributor tools are released from `main` or not at all: never backported.
 - **The line ships a version from before the fix:** check with `git show origin/release/vX.Y:<file>` for each live line (`git branch -r --list 'origin/release/*'`).
 
@@ -118,7 +118,7 @@ git worktree add .claude/worktrees/deps-vX.Y origin/release/vX.Y
 
 Take only the lines of kind **patch**, for a pin in a part the autark8s tag publishes (step 7's second rule). For each, read upstream's notes between the two versions, then keep it when:
 
-- **It fixes a vulnerability,** in the newest line and the previous `v0.x` line within its window.
+- **It fixes a vulnerability,** in the newest line and an older line within its window (`SECURITY.md`, "Supported versions").
 - **It fixes data loss,** in the same lines.
 - **It fixes a bug an adopter of this line can hit,** in the newest line only. Name the setting, command or path in the repo that reaches it; a fix for a feature autark8s does not use is left out.
 
@@ -133,7 +133,7 @@ git -C .claude/worktrees/deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
 1. Change the pin, and what the bump itself needs, as step 3 says, with its note in the branch's `docs/releases/unreleased/` when an adopter must act or sees a change.
 2. Run the checks that cover it, and commit as `fix(deps): update <dependency> to <version>`.
 3. Push the branch: `git -C .claude/worktrees/deps-vX.Y push -u origin fix/<dependency>-<version>-vX.Y`.
-4. Open it into the line: `gh pr create --base release/vX.Y`, titled as the commit. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
+4. Open it into the line: `gh pr create --base release/vX.Y --head fix/<dependency>-<version>-vX.Y`, titled as the commit. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
 5. Prove it as step 4 says, from this branch, and comment the command and its result on the pull request.
 
 Remove the worktree once its pull requests are open.
