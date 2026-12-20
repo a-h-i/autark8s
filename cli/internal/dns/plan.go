@@ -212,6 +212,14 @@ func (p *Plan) ownership(s *step, want []owned) {
 		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
 		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
 	}
+	if unread := unreadOwnership(s.listed, p.cluster); len(unread) > 0 {
+		sets, hold := fmt.Sprintf("%d TXT sets", len(unread)), "hold"
+		if len(unread) == 1 {
+			sets, hold = "1 TXT set", "holds"
+		}
+		p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s under a name sync doesn't read as v0.1's, such as %s: sync writes no ownership record for them; "+
+			"hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says", sets, s.zone.Name, hold, ownerName(clusterOwner(p.cluster)), unread[0]))
+	}
 	for _, old := range staleOwnership(s.listed, p.cluster) {
 		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: old.set}})
 		s.lines = append(s.lines, fmt.Sprintf("delete %s TXT in %s: v0.1's ownership record of %s %s, which is gone", old.set.Name, s.zone.Name, old.name, old.kind))

@@ -86,7 +86,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 - **Two clusters sharing an app zone,** one taken over, one still waiting: each owner's records get their twins only with their own cluster.
 - **v0.1's external-dns keeps writing** until the merge removes it: what it writes after the sync gets its twin at the next sync, which the runbook asks for after the merge.
 - **Another operator during the run** (a `tofu apply`, a topology edit, a `git pull`) is not guarded against: operators coordinate that among themselves. (Ahmed, 2026-12-20.)
-- **A cluster whose v0.1 external-dns had its own `txtPrefix`** gets no twins; skipped, the hand-over leaves its records to no external-dns, and sync says nothing. The runbook's step covers it.
+- **A cluster whose v0.1 external-dns had its own `txtPrefix`** gets no twins; skipped, the hand-over leaves its records to no external-dns. Sync notes, per zone, how many TXT sets it holds with external-dns's label owned by `<c>` under a name it doesn't read, with one example and the runbook's step; a note, never a stop, and nothing is written or deleted for them. The runbook's step covers it.
 - **A sync while v0.1's external-dns still runs** could list between its writing a TXT and writing the record, and delete that TXT. The window is a provider call wide, and the runbook's order (sync, merge, sync) keeps it small. Accepted. (Ahmed, 2026-12-20.)
 - **`state rm` is outside plan and apply.** The dry run is the only preview, and undoing it is `tofu import` with the printed pairs.
 - **Credentials:** an Azure `dns.sops.yaml` holds `subscription_id`, which the driver refuses as a credential: the runbook makes `dns/<p>.sops.yaml` fresh.

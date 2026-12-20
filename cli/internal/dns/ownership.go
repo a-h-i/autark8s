@@ -90,6 +90,27 @@ func ownerLabel(v string) (value, owner string, ok bool) {
 	return "", "", false
 }
 
+// unreadOwnership returns, sorted, the names of the TXT sets listed holds with external-dns's ownership label owned by
+// cluster under a name that is neither v0.1's default form nor the bridge's: an external-dns with its own prefix.
+func unreadOwnership(listed []*adiv1.RecordSet, cluster string) []string {
+	var names []string
+	for _, set := range listed {
+		if set.Type != "TXT" {
+			continue
+		}
+		if _, owner, ok := ownerValue(set.Values); !ok || owner != cluster {
+			continue
+		}
+		label, _, _ := strings.Cut(set.Name, ".")
+		if _, _, ok := ownedName(set.Name); ok || strings.HasPrefix(label, "_") && strings.HasSuffix(label, "-owner") {
+			continue
+		}
+		names = append(names, set.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // stale is a v0.1 ownership record of the cluster's whose record is gone.
 type stale struct {
 	set        *adiv1.RecordSet

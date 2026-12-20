@@ -5,6 +5,7 @@
 package dns_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -203,4 +204,44 @@ func TestSyncDeletesTheClustersV01OwnershipOfARecordThatIsGone(t *testing.T) {
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2",
 		"web.ci.infra.example.com A 10.0.0.8")
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
+
+func TestSyncNotesOwnershipRecordsUnderAPrefixItDoesntRead(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.AddZone(t, "ci.infra.example.com")
+	for _, set := range []*adiv1.RecordSet{
+		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+		txt("extdns-a.grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"),
+		txt("extdns-a.wildcard.apps.ci.infra.example.com", `"heritage=external-dns,external-dns/owner=ci"`),
+		txt("extdns-a.other.ci.infra.example.com", "heritage=external-dns,external-dns/owner=prod"),
+		txt("extdns-a.new.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci-main"),
+	} {
+		w.fake.Put(t, "ci.infra.example.com", set)
+	}
+	note := "dns: 2 TXT sets in ci.infra.example.com hold external-dns's ownership of the cluster ci under a name sync doesn't read as v0.1's, such as extdns-a.grafana.ci.infra.example.com: sync writes no ownership record for them; hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says"
+	out := w.mustSync(t, false)
+	wantIn(t, out, note)
+	if strings.Contains(out, "extdns-a.grafana.ci.infra.example.com TXT") {
+		t.Errorf("the dry run changes the set:\n%s", out)
+	}
+	w.mustSync(t, true)
+	before := w.fake.Sets(t, "ci.infra.example.com")
+	out = w.mustSync(t, true)
+	wantIn(t, out, note, "(the plan is empty)")
+	if got := w.fake.Sets(t, "ci.infra.example.com"); !slices.Equal(got, before) {
+		t.Errorf("a second sync changed the zone: %v", got)
+	}
+}
+
+func TestSyncNotesNothingForV01sOwnForm(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}})
+	w.fake.Put(t, "ci.infra.example.com", txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"))
+	w.mustSync(t, true)
+	if out := w.mustSync(t, true); strings.Contains(out, "doesn't read as v0.1's") {
+		t.Errorf("a note for v0.1's own form or the twin:\n%s", out)
+	}
 }

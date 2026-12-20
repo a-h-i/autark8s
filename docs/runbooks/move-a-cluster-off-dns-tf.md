@@ -80,10 +80,10 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
 5. **(person) Hand over by hand what an external-dns with its own `txtPrefix` made,** before the merge that removes it. This applies to a cluster whose v0.1 external-dns set its own `txtPrefix` or `--txt-wildcard-replacement`, such as `extdns-%{record_type}.` with `wildcard`: its ownership TXT is `extdns-a.<name>`, not `a-<name>`, and sync writes ownership records only for the default form. The bridge's names are fixed: no setting changes them.
 
-   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`, under a name your prefix makes.
+   - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`, under a name your prefix makes. Sync's dry run notes how many each zone holds, with one example, and changes nothing for them.
    - **For each, write the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*` (`_a-owner.www.ci.infra.example.com`, `_a-owner._wildcard.apps.ci.infra.example.com`). Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`, for example `heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it.
    - **Afterwards** the old TXT can be deleted. Sync never touches it.
-   - **Skipped,** the bridge's external-dns never updates or deletes those records, and sync says nothing about them.
+   - **Skipped,** the bridge's external-dns never updates or deletes those records; sync goes on noting them, and does nothing else.
    - **Instead,** you can delete the records and their TXT, and let the bridge's external-dns make them again after the merge. The names don't resolve until it does.
 
 6. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
