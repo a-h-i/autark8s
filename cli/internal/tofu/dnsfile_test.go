@@ -47,7 +47,7 @@ func TestReadDNSFileOfV01ClusterAdd(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("%v, %t", err, ok)
 	}
-	if want := []string{"aws_route53_record.cluster"}; f.Rel != "tofu/clusters/ci/dns.tf" || !slices.Equal(f.Addresses, want) {
+	if want := []string{"aws_route53_record.cluster"}; f.Rel != "tofu/clusters/ci/dns.tf" || !slices.Equal(f.Addresses(), want) {
 		t.Errorf("got %+v, want %v", f, want)
 	}
 }
@@ -64,8 +64,8 @@ func TestReadDNSFileOfAnAdoptersOwnRoot(t *testing.T) {
 		"module.cluster.azurerm_dns_zone.app", "module.cluster.azurerm_dns_ns_record.app",
 		"module.cluster.azurerm_role_assignment.ci", "module.cluster.azurerm_role_assignment.app",
 	}
-	if !slices.Equal(f.Addresses, want) {
-		t.Errorf("addresses %v\nwant %v", f.Addresses, want)
+	if !slices.Equal(f.Addresses(), want) || len(f.Resources) != 7 {
+		t.Errorf("addresses %v\nwant %v", f.Addresses(), want)
 	}
 }
 

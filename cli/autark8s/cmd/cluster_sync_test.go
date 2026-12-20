@@ -29,7 +29,9 @@ const (
 )
 
 // syncProject is a project with the cluster ci, in sync, and stubs of every tool sync runs. The stubs read their answers from
-// the folder answers: plan, show and apply hold tofu's exit codes, plan.json what tofu show prints, kubectl its exit code, crd and volumes what kubectl prints.
+// the folder answers: plan, show, apply and state-rm hold tofu's exit codes, plan.json what tofu show prints, state.json what
+// tofu state pull prints, kubectl its exit code, crd and volumes what kubectl prints. The stubs write excluded and removed,
+// the addresses tofu plan excluded and tofu state rm removed.
 type syncProject struct {
 	root, answers, runtimeDir string
 }
@@ -52,14 +54,18 @@ case "$*" in *" crd "*) cat `+p.answers+`/crd 2>/dev/null || true ;; *) cat `+p.
 `)
 	stubTool(t, "tofu", `#!/bin/sh
 shift
-echo "tofu $1" >>`+p.answers+`/calls
-case "$1" in
+name=$1
+[ "$1" != state ] || name=state-$2
+echo "tofu $name" >>`+p.answers+`/calls
+case "$name" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
-plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
+plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; -exclude=*) echo "${a#-exclude=}" >>`+p.answers+`/excluded ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
 show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
+state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
+state-rm) shift 2; echo "$*" >>`+p.answers+`/removed ;;
 esac
-exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
+exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
 	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
@@ -95,6 +101,13 @@ func (p syncProject) read(t *testing.T, rel string) string {
 func (p syncProject) answer(t *testing.T, name, text string) {
 	t.Helper()
 	writeFile(t, filepath.Join(p.answers, name), text)
+}
+
+// stubbed is what a stub wrote to the answers folder, or "".
+func (p syncProject) stubbed(t *testing.T, name string) string {
+	t.Helper()
+	raw, _ := os.ReadFile(filepath.Join(p.answers, name))
+	return string(raw)
 }
 
 func (p syncProject) setNode(t *testing.T, node string) {

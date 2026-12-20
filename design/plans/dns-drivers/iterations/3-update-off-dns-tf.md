@@ -42,10 +42,10 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
    - An unmarked set equal to a wanted one (name, type, sorted values; TTL not compared) gets its marker, and is the cluster's from then on. One that differs stops the run, naming both values.
    - In each zone the bridge serves for the cluster, every v0.1-form ownership TXT owned by `<c>` with no v0.2 record gets one: `_<type>-owner.<name>` (`_wildcard` for a leading `*`), the same labels with `external-dns/owner=<c>-<p>`. v0.1's TXT stays.
    - A grant that exists is seen through the grant list and not made again.
-3. **Maps `dns.tf` to state addresses:** each `resource` block's `<type>.<name>` and each `moved` block's `from`, kept when `tofu state list` shows it. `tofu state rm` takes a resource with all its instances.
+3. **Maps `dns.tf` to state addresses:** each `resource` block's `<type>.<name>` and each `moved` block's `from`, kept when the state holds it (read with the same `tofu state pull` as the IDs). `tofu state rm` takes a resource with all its instances.
 4. **Prints each address with its provider ID,** read with `tofu state pull`: the pair `tofu import` needs to bring it back. `dns.tf` itself comes back from git.
 5. **Removes them from the state** (`tofu state rm`), **then deletes `dns.tf`.**
-6. **Carries on as any sync:** the files, the OpenTofu plan, the apply.
+6. **Carries on as any sync:** the files, the OpenTofu plan, the apply. The dry run's plan leaves `dns.tf`'s resources out (`-exclude`), as they will be once removed; after the state changes, `--apply` plans again and refuses changes the dry run didn't show.
 
 **Why this order.** Adoption comes before the state changes, so a record that differs or a zone a driver can't see stops the run with the state untouched. The state goes before the file, so a run cut between the two leaves a `dns.tf` with nothing in the state: a plan then tries to make what exists and the provider refuses. The other order would plan a destroy.
 

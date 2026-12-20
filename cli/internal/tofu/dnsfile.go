@@ -23,9 +23,12 @@ import (
 type DNSFile struct {
 	// Rel is its path, relative to the project's root.
 	Rel string
-	// Addresses are its resource blocks' addresses and its moved blocks' sources, in the order it declares them.
-	Addresses []string
+	// Resources are its resource blocks' addresses, and Moved its moved blocks' sources, in the order it declares them.
+	Resources, Moved []string
 }
+
+// Addresses are the state addresses dns.tf's resources may hold: their own, and those they were moved from.
+func (f DNSFile) Addresses() []string { return slices.Concat(f.Resources, f.Moved) }
 
 // ReadDNSFile reads the cluster's dns.tf; ok is false when the root has none. It refuses a block it can't map to state
 // addresses, and another file of the root, or a *.tfvars, that names what dns.tf declares.
@@ -38,11 +41,10 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	} else if err != nil {
 		return f, false, err
 	}
-	addresses, declared, err := parseDNSFile(src, f.Rel)
+	declared, err := f.parse(src)
 	if err != nil {
 		return f, false, err
 	}
-	f.Addresses = addresses
 	var refs []string
 	for _, pattern := range []string{"*.tf", "*.tfvars"} {
 		matches, err := filepath.Glob(filepath.Join(projectRoot, dir, pattern))
@@ -79,35 +81,35 @@ type declared struct {
 	resources, data, locals, variables map[string]bool
 }
 
-// parseDNSFile returns the state addresses dns.tf's resources may hold, and what it declares.
-func parseDNSFile(src []byte, filename string) ([]string, declared, error) {
+// parse fills in the addresses dns.tf's src declares, and returns what it declares.
+func (f *DNSFile) parse(src []byte) (declared, error) {
+	filename := f.Rel
 	d := declared{resources: map[string]bool{}, data: map[string]bool{}, locals: map[string]bool{}, variables: map[string]bool{}}
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
 	if diags.HasErrors() {
-		return nil, d, fmt.Errorf("%s: %s", filename, diags.Error())
+		return d, fmt.Errorf("%s: %s", filename, diags.Error())
 	}
-	var addresses []string
 	body, _ := file.Body.(*hclsyntax.Body)
 	for _, block := range body.Blocks {
 		at := fmt.Sprintf("%s:%d", filename, block.DefRange().Start.Line)
 		switch block.Type {
 		case "resource":
 			if len(block.Labels) != 2 {
-				return nil, d, fmt.Errorf("%s: a resource block has %d labels, want type and name", at, len(block.Labels))
+				return d, fmt.Errorf("%s: a resource block has %d labels, want type and name", at, len(block.Labels))
 			}
 			address := block.Labels[0] + "." + block.Labels[1]
 			d.resources[address] = true
-			addresses = append(addresses, address)
+			f.Resources = append(f.Resources, address)
 		case "moved":
 			from, err := movedFrom(block, at)
 			if err != nil {
-				return nil, d, err
+				return d, err
 			}
-			addresses = append(addresses, from)
+			f.Moved = append(f.Moved, from)
 		case "provider":
 		case "data":
 			if len(block.Labels) != 2 {
-				return nil, d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
+				return d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
 			}
 			d.data[block.Labels[0]+"."+block.Labels[1]] = true
 		case "variable":
@@ -119,10 +121,10 @@ func parseDNSFile(src []byte, filename string) ([]string, declared, error) {
 				d.locals[name] = true
 			}
 		default:
-			return nil, d, fmt.Errorf("%s: sync can't take a %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
+			return d, fmt.Errorf("%s: sync can't take a %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
 		}
 	}
-	return addresses, d, nil
+	return d, nil
 }
 
 // movedFrom is the static address a moved block's from names.
