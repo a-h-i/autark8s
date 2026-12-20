@@ -355,9 +355,9 @@ forward_drivers() {
 answers() { [[ $(curl -s -o /dev/null -w '%{http_code}' "$drivers/$1") == "$2" ]]; }
 # driver-second serves a socket the bridge doesn't dial, so it never answers for second.
 kubectl -n external-dns patch deployment adi-bridge --type=strategic -p '{"spec": {"template": {"spec": {"initContainers": [
-  {"name": "driver-second", "args": ["serve", "--socket", "/run/adi/elsewhere.sock"]}]}}}}' >/dev/null
+  {"name": "driver-second", "args": ["serve", "--socket", "/run/adi/second/elsewhere.sock"]}]}}}}' >/dev/null
 eventually 180 "the new pod's bridge serves with second's driver down" bridge_pod \
-  '(.spec.initContainers[] | select(.name == "driver-second") | .args[2]) == "/run/adi/elsewhere.sock"
+  '(.spec.initContainers[] | select(.name == "driver-second") | .args[2]) == "/run/adi/second/elsewhere.sock"
     and any(.status.containerStatuses[]; .name == "adi-bridge" and .ready)'
 forward_drivers
 eventually 60 "/drivers/second fails" answers second 503

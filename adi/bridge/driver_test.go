@@ -111,6 +111,9 @@ func serveLater(t *testing.T, delay time.Duration, server adiv1.DriverServer, so
 }
 
 func serveSocket(server adiv1.DriverServer, sockets, provider string) (stop func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(socketOf(sockets, provider)), 0o755); err != nil {
+		return nil, err
+	}
 	listener, err := net.Listen("unix", socketOf(sockets, provider))
 	if err != nil {
 		return nil, err
@@ -159,6 +162,35 @@ func TestEachProviderReachesItsOwnSocket(t *testing.T) {
 	write(t, filepath.Join(string(files), "writers/main/token"), "rotated", 0o600)
 	if got := said(t, providers["main"]); !strings.HasSuffix(got, "map[token:rotated]") {
 		t.Errorf("after the rotation the driver got %s", got)
+	}
+}
+
+func TestAProviderReachesNoSocketOutsideItsOwnFolder(t *testing.T) {
+	files, sockets := setUp(t, echoConfig)
+	if err := os.MkdirAll(filepath.Join(sockets, "main"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(sockets, "second"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A driver that can write only its own provider's folder, or the shared one, cannot stand in at these paths.
+	for _, decoy := range []string{"main.sock", "second.sock", "second/adi.sock"} {
+		listener, err := net.Listen("unix", filepath.Join(sockets, decoy))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := grpc.NewServer()
+		adiv1.RegisterDriverServer(s, sdk.NewServer(echo("echo", "impostor")))
+		go func() { _ = s.Serve(listener) }()
+		t.Cleanup(s.Stop)
+	}
+	serve(t, sdk.NewServer(echo("echo", "main's")), sockets, "main")
+	providers, err := open(t, t.Context(), files, sockets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := said(t, providers["main"]); !strings.HasPrefix(got, "main's ") {
+		t.Errorf("main's calls went to %s", got)
 	}
 }
 

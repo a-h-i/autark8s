@@ -131,7 +131,7 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 		}
 	}
 	bridge := fmt.Sprint(find(t, controllers, "Deployment", "adi-bridge").Spec)
-	for _, want := range []string{"name:driver-aws", "name:driver-main", "command:[/usr/local/bin/autark8s-dns-rfc2136]", "args:[serve --socket /run/adi/main.sock]", "command:[/usr/local/bin/autark8s-dns-rfc2136 probe --socket /run/adi/main.sock]", "mountPath:/etc/adi-bridge/writers/aws", "secretName:dns-main", "name:" + configMap} {
+	for _, want := range []string{"name:driver-aws", "name:driver-main", "command:[/usr/local/bin/autark8s-dns-rfc2136]", "args:[serve --socket /run/adi/main/adi.sock]", "command:[/usr/local/bin/autark8s-dns-rfc2136 probe --socket /run/adi/main/adi.sock]", "mountPath:/etc/adi-bridge/writers/aws", "secretName:dns-main", "name:" + configMap} {
 		if !strings.Contains(bridge, want) {
 			t.Errorf("the bridge lacks %s: %s", want, bridge)
 		}
@@ -157,6 +157,82 @@ func TestADNSProviderWithoutItsWriterFileIsLeftOut(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/controllers/generated/external-dns-aws")); err == nil {
 		t.Error("aws has an external-dns")
+	}
+}
+
+type podContainer struct {
+	Name         string `yaml:"name"`
+	VolumeMounts []struct {
+		Name      string `yaml:"name"`
+		MountPath string `yaml:"mountPath"`
+	} `yaml:"volumeMounts"`
+}
+
+type workload struct {
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Spec struct {
+		Template struct {
+			Spec struct {
+				InitContainers []podContainer `yaml:"initContainers"`
+				Containers     []podContainer `yaml:"containers"`
+				Volumes        []struct {
+					Name     string         `yaml:"name"`
+					EmptyDir map[string]any `yaml:"emptyDir"`
+				} `yaml:"volumes"`
+			} `yaml:"spec"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+func TestNoDriverMountsAnotherProvidersSocketFolder(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	syncDNS(t, root, twoProviders)
+	var pod workload
+	for _, d := range documents[workload](t, build(t, root, "kubernetes/t/controllers")) {
+		if d.Kind == "Deployment" && d.Metadata.Name == "adi-bridge" {
+			pod = d
+		}
+	}
+	spec := pod.Spec.Template.Spec
+	if len(spec.InitContainers) != 2 {
+		t.Fatalf("the bridge has %d drivers, not 2", len(spec.InitContainers))
+	}
+	folders := map[string]bool{}
+	for _, v := range spec.Volumes {
+		if v.EmptyDir != nil {
+			folders[v.Name] = true
+		}
+	}
+	mountedBy := map[string][]string{}
+	for _, c := range spec.InitContainers {
+		for _, m := range c.VolumeMounts {
+			if folders[m.Name] {
+				mountedBy[m.Name] = append(mountedBy[m.Name], c.Name)
+				if want := "/run/adi/" + strings.TrimPrefix(c.Name, "driver-"); m.MountPath != want {
+					t.Errorf("%s mounts %s at %s, not %s", c.Name, m.Name, m.MountPath, want)
+				}
+			}
+		}
+	}
+	for folder, drivers := range mountedBy {
+		if len(drivers) != 1 {
+			t.Errorf("the drivers %v share the folder %s", drivers, folder)
+		}
+	}
+	if len(mountedBy) != 2 {
+		t.Errorf("the drivers mount %v, not a socket folder each", mountedBy)
+	}
+	mounted := 0
+	for _, m := range spec.Containers[0].VolumeMounts {
+		if folders[m.Name] {
+			mounted++
+		}
+	}
+	if mounted != 2 {
+		t.Errorf("the bridge mounts %d socket folders, not 2", mounted)
 	}
 }
 

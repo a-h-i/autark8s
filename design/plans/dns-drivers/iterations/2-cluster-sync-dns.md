@@ -62,7 +62,7 @@ Splitting by outcome, not layer: each is reviewable alone and 2b needs iteration
 - `cli/internal/project/sops.yaml.tmpl`: `dns` in the admins-only rule.
 - Schemas: `autark8s-tools/share/schemas/project.schema.json`, `cluster.schema.json`.
 - `examples/reference/`, `fixture-projects/forgejo/`: `dns` in `autark8s.yaml`, `dns/main.sops.yaml` (the encrypted Route 53 credentials their ci root held, moved: nobody holds the keys to fill a new file), `app_zones` on one cluster, `dns.tf` and `dns.sops.yaml` removed, drivers in `mise.toml`.
-- Docs: `docs/project/` page for DNS (`flow:repo-docs` decides where), `docs/runbooks/create-a-cluster.md`, `docs/cli/autark8s.md` (generated), `design/` DNS page, the plan's README.
+- Docs: `docs/project/` page for DNS (`groundwork:repo-docs` decides where), `docs/runbooks/create-a-cluster.md`, `docs/cli/autark8s.md` (generated), `design/` DNS page, the plan's README.
 - Release note in `docs/releases/unreleased/`.
 
 ## Files (2b)

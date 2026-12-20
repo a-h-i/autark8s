@@ -141,6 +141,6 @@ When you add a component to a cluster, add its entry here and run `mise run diag
 
 `flows/` holds the day-two workflow scenarios rendered on the website's landing page, one YAML file per scenario. `flows.schema.json` is their JSON Schema (2020-12) and rejects unknown keys.
 
-`mise run landing-flows` runs `cli/genflows`, which executes each scenario's command offline against a temporary copy of `examples/reference/` (with `mise.toml` removed and `AUTARK8S_PLATFORM` pointing at `kubernetes/`), captures the real stdout and Git diff, extracts the Kubernetes resources from the referenced manifests, and writes deterministic JSON to `flows.json`.
+`mise run landing-flows` runs `cli/genflows`, which executes each scenario's command offline against a temporary copy of `examples/reference/` (with `mise.toml` removed and `AUTARK8S_PLATFORM` pointing at `kubernetes/`), captures the real stdout and Git diff, extracts the Kubernetes resources from the referenced manifests, and writes deterministic JSON to `flows.json`. A scenario may declare an optional `setup` block (`drivers` built from `adi/drivers/`, `yaml_merge` overrides, and prerequisite `files`) applied before the baseline commit so the diff shows only what the CLI command writes.
 
 `mise run check-platform -- --only landing-flows` validates every file in `flows/` against `flows.schema.json` and fails if `flows.json` differs from what `cli/genflows` writes. `flows.json` is excluded from Prettier in `.prettierignore` and `mise.toml`.

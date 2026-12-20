@@ -1,0 +1,72 @@
+order: 3
+id: use-another-dns-provider
+label: Use another DNS provider
+summary: Combine Route 53 and a self-hosted RFC 2136 server (BIND, Knot, PowerDNS) on ci through ADI—giving both external-dns and cert-manager automatic DNS records and Let's Encrypt DNS-01 certificates across both providers (Azure DNS, Google Cloud DNS, or a custom driver work the same way).
+cluster: ci
+args:
+  - cluster
+  - sync
+  - ci
+  - --files-only
+setup:
+  drivers:
+    - name: rfc2136
+      version: "0.1.0"
+    - name: route53
+      version: "0.2.0"
+  yaml_merge:
+    autark8s.yaml:
+      dns:
+        default:
+          host:
+            primary: 9.9.9.9
+            secondary: 149.112.112.112
+          cluster:
+            primary: 9.9.9.9
+            secondary: 149.112.112.112
+        infra:
+          zone: infra.example.com
+          provider: main
+        providers:
+          main:
+            driver: route53
+            settings:
+              region: us-east-1
+            credentials: dns/main.sops.yaml
+          bind:
+            driver: rfc2136
+            settings:
+              server: ns1.example.com
+            credentials: dns/bind.sops.yaml
+        zones:
+          example.com:
+            provider: main
+          apps.example.com:
+            provider: main
+            parent: example.com
+          internal.example.com:
+            provider: bind
+    topology/clusters/ci.yaml:
+      dns:
+        app_zones:
+          - apps.example.com
+          - internal.example.com
+  files:
+    kubernetes/ci/controllers/dns-main.sops.yaml: |
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: dns-main
+        namespace: external-dns
+    kubernetes/ci/controllers/dns-bind.sops.yaml: |
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: dns-bind
+        namespace: external-dns
+sentences:
+  command: With both Route 53 (main) and RFC 2136 (bind) in autark8s.yaml and the cluster's writer secrets in place, run cluster sync. (--files-only skips live provider calls here; a full autark8s cluster sync ci also creates zones, delegations, API records, and writer grants.)
+  diff: Sync wires one ADI bridge with both driver sidecars, an external-dns instance per provider, a cert-manager ClusterIssuer with automatic DNS-01 solvers for both providers' zones, and SOPS-encrypted TSIG keys.
+  push: Commit the generated manifests and encrypted TSIG secrets and push to main.
+  cluster: Flux reconciles the shared ADI bridge, both scoped external-dns releases, and the letsencrypt-dns01 ClusterIssuer—so DNS records and TLS certificates work automatically across Route 53 and BIND with zero manual solver config.
+push_cmd: git add -A && git commit -m "Wire ci DNS and certificates through ADI" && git push
