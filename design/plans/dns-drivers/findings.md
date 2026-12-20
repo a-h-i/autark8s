@@ -10,7 +10,7 @@ v0.1's external-dns (the platform's `controllers/external-dns`, chart 1.24.0, ap
 
 - A record `api.ci.example.com` → a TXT named `a-api.ci.example.com`; AAAA → `aaaa-<name>`; CNAME → `cname-<name>`; the apex `ci.example.com` → `a-ci.example.com`. It writes only the `<type>-<name>` form, never a bare `<name>` TXT (the bare form is read only, for records made before v0.12.0).
 - The value is `heritage=external-dns,external-dns/owner=<cluster>,external-dns/resource=<source>`, the owner `external-dns/owner` being the `txtOwnerId`.
-- A wildcard `*.apps.ci.example.com` maps to `a-*.apps.ci.example.com`, which a provider refuses, so v0.1's external-dns owns no wildcard (it sets no replacement).
+- A wildcard `*.apps.ci.example.com` maps to `a-*.apps.ci.example.com`: v0.1 sets no replacement. BIND takes the name: iteration 3's bridge proof saw v0.1's external-dns write `a-*.apps.live.adi-main.test.` beside the wildcard's A record, and sync gives it the twin `_a-owner._wildcard.apps.live.adi-main.test.`. Whether Azure DNS and Route 53 take the name is not tried.
 
 Source: external-dns at the tag for chart 1.24.0 (app 0.24.0), `registry/mapper/mapper.go` and `registry/txt/registry.go`, fetched from the pinned chart; the platform's `kubernetes/controllers/external-dns/instance/helmrelease.yaml` and `provider/azure-dns/helmrelease-patch.yaml`.
 
@@ -43,7 +43,7 @@ With OpenTofu 1.13.11, a local state holding `azurerm_dns_zone.cluster`, `azurer
 - `tofu state list` lists every instance.
 - `tofu state rm -dry-run azurerm_dns_zone.cluster azurerm_dns_a_record.app` prints `Would remove` for the zone and both record instances, and changes nothing.
 - `tofu state rm` with the same addresses removes the three instances and leaves the `terraform_data`. With a local state it writes `terraform.tfstate.<time>.backup` beside it.
-- An address the state doesn't hold fails the whole command: "Invalid target address. No matching objects found". So the addresses are checked against `tofu state list` first.
+- An address the state doesn't hold, given beside one it holds, is skipped: the command removes the one it holds and exits 0. Given alone, with nothing to match, it fails: "Invalid target address. No matching objects found". The takeover gives only addresses `tofu state pull` shows the state holds.
 - `tofu state pull` gives each instance's `attributes.id` with no provider. `tofu show -json` does not: it fails with "Failed to load plugin schemas" when the provider isn't installed.
 - The state commands parse the root's configuration: a syntax error in any `.tf` file fails them.
 

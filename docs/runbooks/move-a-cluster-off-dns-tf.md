@@ -3,7 +3,7 @@
 - **The goal:** a cluster's DNS is made by `autark8s cluster sync`, with no `dns.tf` in its OpenTofu root and no zone recreated.
 - **Triggered by:** stating `dns` in `autark8s.yaml` for a project whose clusters each hold a `dns.tf` that made their DNS, as a v0.1 project's do.
 
-`dns.tf` comes in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. Either way, the first `cluster sync` after the project states `dns` takes the cluster off it: what `dns.tf` made stays at the provider, as it is, and sync owns it from then on.
+`dns.tf` comes in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. Either way, the first `cluster sync` after the project states `dns` takes the cluster off it: what `dns.tf` made stays at the provider, as it is. From then on sync writes the records and delegations the stated DNS names, and the bridge's external-dns the routes' records; the rest of what `dns.tf` made is nobody's, as [What nobody owns afterwards](#what-nobody-owns-afterwards) says.
 
 No real project has run these steps yet; the live tests at Azure and Route 53 run step 3's commands on a root OpenTofu made.
 
@@ -69,6 +69,14 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    A run that stops partway is finished by running it again. It says what stopped it: another holder of the state's lock (the DNS is adopted and the state unchanged), an interrupt during `tofu state rm` (the state may or may not have changed), or a `dns.tf` it couldn't delete (the state no longer holds its resources: delete it, then run sync again).
 
 4. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
+
+## What nobody owns afterwards
+
+Neither sync nor the bridge's external-dns changes or deletes these; they stay at the provider until you delete them by hand:
+
+- **A record or zone `dns.tf` made that the stated DNS doesn't name.**
+- **A role assignment `dns.tf` made:** dropping a writer from `dns.writers` later doesn't revoke it.
+- **A record `dns.tf` made at a zone's apex:** the stated DNS names no record there.
 
 ## What stays
 
