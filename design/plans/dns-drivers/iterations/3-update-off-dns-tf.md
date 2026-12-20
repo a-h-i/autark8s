@@ -95,8 +95,8 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 - **Azure, in CI** (`dns-live-azure`, OIDC): OpenTofu applies an apadua-shaped root in the sandbox (child zone, delegation, API record, an app zone, a grant to the CI writer); external-dns-style records are seeded through the driver. Then the takeover: the marks, the twins, the state emptied of `dns.tf`'s addresses, no OpenTofu plan in the takeover run, zone IDs and name servers unchanged; then a second sync whose OpenTofu plan is clean. Names are asked of the zones' own name servers. The test removes the role assignment itself, since the driver leaves a grant it didn't make.
 - **Route 53** (`adi-live-route53`): the same in place, on the shape v0.1's `cluster add` wrote with the cluster's zone made beforehand.
-- **The bridge's kind harness,** against BIND in a container as iteration 2's 2b proof ran: v0.1-style external-dns makes records for HTTPRoutes; the built CLI's sync writes the twins; the bridge's instance then updates a changed target and deletes a removed route's record.
-- **The commands, by hand:** `autark8s cluster sync <c>` and `--apply` from a source build, on a throwaway project with a `dns.tf`, recorded in the PR.
+- **The bridge's kind harness,** against BIND in a container as iteration 2's 2b proof ran: v0.1-style external-dns makes records for HTTPRoutes; the built CLI's sync writes the twins; the bridge's instance then updates a changed target and deletes a removed route's record; the next sync deletes v0.1's ownership record of it and writes no twin, and the sync after that changes nothing.
+- **The commands, by hand:** `autark8s cluster sync <c>` and `--apply` from a source build, on a throwaway project with a `dns.tf`, recorded in the PR: the takeover run makes no OpenTofu plan, and the sync after it plans with no changes.
 
 ## Out of scope
 
