@@ -1212,9 +1212,10 @@ Makes the folder a git repository if it is not in one, and writes:
 - `mise.toml`, with the autark8s tools;
 - `AGENTS.md`, the rules for coding agents working in the project;
 - `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
-- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values.
+- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;
+- `dashboards/`, with the dashboards for this CLI release.
 
-The folder is created if it does not exist. A file already there is kept; a project file already there stops it.
+The folder is created if it does not exist. A file already there is kept; a project file already there stops it. A `--tools` release pin that differs from this CLI is refused; run the CLI for the requested release.
 
 ```text
 autark8s init [directory] [flags]

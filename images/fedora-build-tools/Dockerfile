@@ -8,6 +8,14 @@ ARG RELEASE=45
 # Fedora's own registry keeps a digest after the tag moves on; quay.io drops it within a day.
 FROM registry.fedoraproject.org/fedora:45@sha256:16145613663a5e031a1c63d18496399a5a3479833d306c039d8f8c337cae66e3 AS release-45
 
+# Go at mise.lock's pin, not Fedora's; CI=1 skips mise.toml's postinstall hook.
+FROM ghcr.io/jdx/mise:2026.12.9-debian@sha256:830d44e9ae8c3cf389e7707b3798dcb817561a72c8832ae296ccca7bf74c2848 AS go
+WORKDIR /src
+RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/src/mise.lock \
+  --mount=type=bind,source=autark8s-tools/mise.toml,target=/src/autark8s-tools/mise.toml \
+  mise trust && CI=1 mise install --locked go && mv "$(mise where go)" /usr/local/go
+
 FROM release-${RELEASE}
 ARG RELEASE
 RUN . /etc/os-release && [ "${VERSION_ID%%.*}" = "${RELEASE}" ]
@@ -30,10 +38,7 @@ RUN dnf -y upgrade --refresh \
   && dnf clean all
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
-# Go from go.dev at mise.lock's pin, not Fedora's.
-RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
-  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
-  --mount=type=bind,source=images/install-go,target=/mnt/install-go \
-  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
+# Not COPY: podman reads the whole tree again at every build to find that in its cache.
+RUN --mount=type=bind,from=go,source=/usr/local/go,target=/mnt/go cp -a /mnt/go /usr/local/go
 # The image's Go alone builds: it fetches no other toolchain.
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

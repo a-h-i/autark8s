@@ -1,13 +1,18 @@
 # yaml-language-server: $schema=nav.schema.json
-index: docs/quickstart.md
+index: docs/index.md
 sections:
-  - label: Quickstart
+  - label: Get started
     pages:
+      - page: docs/index.md
+        route: overview
+        label: Overview
       - page: docs/quickstart.md
         route: quickstart
   - label: Project
     route: project
+    index: docs/project/README.md
     pages:
+      - docs/project/settings.md
       - docs/project/topology.md
       - docs/project/dns.md
       - docs/project/hosts.md
@@ -15,23 +20,12 @@ sections:
       - docs/project/your-own-opentofu-roots.md
       - docs/project/talos.md
       - docs/project/kubernetes.md
-  - label: CLI
-    route: cli
-    pages:
-      - docs/cli/autark8s.md
-      - page: docs/cli/autark8s-hetzner-auction-watch.md
-        label: autark8s-hetzner-auction-watch
-      - glob: docs/cli/*.md
-  - label: Playbooks
-    route: playbooks
-    pages:
-      - docs/reference/playbooks/install.md
-      - docs/reference/playbooks/host.md
-      - docs/reference/playbooks/update.md
-      - docs/reference/playbooks/reboot.md
-      - glob: docs/reference/playbooks/*.md
+      - page: docs/project/dashboards.md
+        was: [runbooks/connect-grafana-to-the-dashboards]
+      - glob: docs/project/*.md
   - label: Capabilities
     route: capabilities
+    index: docs/capabilities/README.md
     pages:
       - docs/capabilities/dns-and-certificates.md
       - docs/capabilities/postgres.md
@@ -39,6 +33,7 @@ sections:
       - docs/capabilities/ci-runners.md
       - docs/capabilities/image-automation.md
       - docs/capabilities/trusted-roots.md
+      - glob: docs/capabilities/*.md
   - label: Runbooks
     route: runbooks
     index: docs/runbooks/README.md
@@ -48,7 +43,6 @@ sections:
       - docs/runbooks/add-a-host-to-a-cluster.md
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
-      - docs/runbooks/connect-grafana-to-the-dashboards.md
       - docs/runbooks/update-a-project.md
       - glob: docs/runbooks/*.md
   - label: Procedures
@@ -85,6 +79,7 @@ sections:
       - glob: docs/troubleshooting/*.md
   - label: Concepts
     route: concepts
+    index: docs/concepts/README.md
     pages:
       - docs/concepts/project-and-platform.md
       - docs/concepts/hosts-clusters-and-nodes.md
@@ -100,6 +95,21 @@ sections:
       - docs/concepts/kexec.md
       - docs/concepts/consoles.md
       - glob: docs/concepts/*.md
+  - label: CLI
+    route: cli
+    pages:
+      - docs/cli/autark8s.md
+      - page: docs/cli/autark8s-hetzner-auction-watch.md
+        label: autark8s-hetzner-auction-watch
+      - glob: docs/cli/*.md
+  - label: Playbooks
+    route: playbooks
+    pages:
+      - docs/reference/playbooks/install.md
+      - docs/reference/playbooks/host.md
+      - docs/reference/playbooks/update.md
+      - docs/reference/playbooks/reboot.md
+      - glob: docs/reference/playbooks/*.md
   - label: Architecture
     route: architecture
     index: design/README.md

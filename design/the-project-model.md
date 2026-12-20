@@ -24,3 +24,12 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
+
+## How the platform reads topology and settings
+
+Every subsystem reads the same source files under `topology/` and `autark8s.yaml`:
+
+- **Schema validation:** the `topology-schema` check in `autark8s check` validates `topology/hosts/*.yaml`, `topology/clusters/*.yaml`, `topology/vswitches/*.yaml`, and `autark8s.yaml` against `cli/internal/check/home/share/schemas/{host,cluster,vswitch,project}.schema.json` (required keys, types, allowed values, no unknown keys).
+- **OpenTofu:** each cluster root reads `hosts/`, `clusters/`, and `vswitches/` through [`tofu/modules/topology`](../tofu/modules/topology/README.md) (which enforces cross-file rules and derives networks and VM settings), then renders each VM's Talos machine config through [`tofu/modules/talos-config`](../tofu/modules/talos-config/README.md) with patches from `talos/<cluster>/patches/`.
+- **Ansible:** the host inventory reads `topology/` and `autark8s.yaml` directly—each host file becomes an inventory host with the bridge, VLAN, MTU, resolvers, trust roots, and ingest URL of every cluster that lists it.
+- **`autark8s cluster sync`:** derives `kubernetes/<cluster>/` cluster variables, load-balancer pools, DNS bridge/external-dns/cert-manager manifests, and `kubernetes/<cluster>/controllers/generated/` TopoLVM storage classes (when VMs declare `data_disks`), plus `kubernetes/settings/` shared URLs. The `cluster-files` check fails if any derived file drifts from its inputs.

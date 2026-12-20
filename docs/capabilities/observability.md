@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
+- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
@@ -72,6 +72,7 @@ Any S3-compatible store works. Create one bucket each for Mimir, Loki and Tempo,
 - **`object-storage.yaml`:** the endpoint (a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), the region and the three buckets.
 - **`object-storage-egress.yaml`:** the same endpoint. It is the network policy that lets the three reach the store.
 - **The Secret `lgtm/observability-s3`,** in `observability-s3.sops.yaml`, with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- **An object store whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Trusted roots](trusted-roots.md)); Mimir, Loki and Tempo read the bundle.
 
 ## 3. Sign-in
 
@@ -126,10 +127,10 @@ autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_pa
 ```
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
-- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
+- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([Project settings](../project/settings.md#observabilitybase_remote_url)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
-- **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([the project's settings](../project/topology.md#autark8syaml-the-projects-settings)); the host run puts it in each host's trust store, which Alloy reads.
+- **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
 
 ## 7. Dashboards
 
-Grafana shows the dashboards of a repository's `dashboards/` folder. [Connecting Grafana to the dashboards](../runbooks/connect-grafana-to-the-dashboards.md) connects it with a GitHub App.
+Grafana shows the dashboards of a repository's `dashboards/` folder. [The Project dashboards page](../project/dashboards.md) explains how dashboards follow the project's release and how Grafana syncs them from this repository.

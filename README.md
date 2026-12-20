@@ -1,31 +1,39 @@
 # autark8s
 
-Kubernetes on hosts you run yourself, with everything a host or a cluster runs described in one Git repository.
+**Your servers. Your cloud. Your rules.**
+
+An open-source platform for running production Kubernetes infrastructure on hardware you control, without assembling an entire platform from scratch. Everything a host or a cluster runs is declared in one Git repository—from a server's encrypted disk layout to gateways, certificates, databases, and Grafana dashboards.
+
+**Start here:** [autark8s.org](https://autark8s.org/) · [Docs overview](https://autark8s.org/docs/latest/) · [Quickstart](https://autark8s.org/docs/latest/quickstart/)
 
 ![One Git repository describes four hosts and three clusters. Each cluster is a set of Talos VMs: a cluster spans hosts, and a host carries several clusters.](design/assets/architecture-overview.svg)
 
-The picture shows the examples the repo ships: three clusters on four hosts.
+The picture shows the [reference project](examples/reference/README.md) shipped in this repository: three clusters on four hosts.
 
 The name joins _autarkeia_, Greek for self-sufficiency, with k8s; say it aw-TAR-kess.
 
-## What it is
+## Why autark8s
 
-autark8s creates and maintains Kubernetes clusters across different servers and providers, declaratively: from a server's disk layout to API gateways and Grafana dashboards. Run your clusters on rented or owned bare-metal servers, without a cloud provider's control plane.
-
-**Start here:** the [quickstart](docs/quickstart.md), from an empty folder to a first cluster.
+Managed Kubernetes trades away your margins, data residency, and exit path. Building bare-metal Kubernetes yourself trades away months of platform engineering—and every upgrade after it. autark8s gives you the third option: an opinionated, tested platform you run on rented or owned bare-metal servers, with no cloud control plane and no management cluster sitting above your workloads.
 
 ![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
 
-The project was born to cut costs and dependence on cloud providers while staying a reliable and maintainable platform. Maximum performance wasn't the primary goal; the improvement is a bonus.
+## Evaluate without hardware
+
+You don't need bare-metal servers to inspect how a project works:
+
+- **Walk day-2 changes** on [autark8s.org](https://autark8s.org/) (generated directly from the `autark8s` CLI).
+- **Browse a complete project** in [examples/reference/](examples/reference/README.md): hosts, clusters, vSwitches, Talos patches, and Flux layers.
+- **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the project layout, schemas, and `autark8s check` offline. A guided single-workstation local cluster trial is tracked on [the roadmap](https://autark8s.org/vision/).
 
 ## Principles
 
 - **Self-sufficient.** Batteries included, without vendor lock-in or pay-gated features. No management cluster sits above your clusters.
 - **Flexible topology, isolated clusters.** One host carries VMs of several clusters, and a cluster can span hosts. Clusters don't depend on each other, and don't see each other's internals.
-- **Security first.** Sensible defaults such as encrypted drives, default-deny network policies and WireGuard.
+- **Security first.** Sensible defaults such as encrypted drives, default-deny network policies, and WireGuard.
 - **Observable on day one.** Hosts and clusters send their telemetry to an observability cluster, with default alerts and dashboards.
-- **You state the facts; the rest follows.** Your hosts, clusters and settings are files you write, checked by a strict schema. What follows from them is derived, and what changes a live system shows its dry run first ([the project model](design/the-project-model.md)).
-- **The way out stays open.** A project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux and Kubernetes manifests. Nothing in it needs a service of ours to keep running.
+- **You state the facts; the rest follows.** Your hosts, clusters, and settings are files you write, checked by a strict schema. What follows from them is derived, and what changes a live system shows its dry run first ([the project model](https://autark8s.org/docs/latest/architecture/the-project-model/)).
+- **The way out stays open.** A project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux, and Kubernetes manifests. Nothing in it needs a service of ours to keep running.
 - **Tested, and updated when you choose.** Tested statically, on VMs in CI, and on real servers. Each release documents its changes, and you decide when to take it.
 - **Not everything is flexible.** The core is tested deeply, so it is not made swappable: every swappable component would multiply what has to be tested.
 
@@ -43,7 +51,7 @@ autark8s is for people who want independence, so it must never become a tyrant.
 
 ### Why VMs instead of nodes directly on the hosts
 
-A host is usually bigger than one cluster's node. VMs let one host carry nodes of several clusters, each with its own cores, memory and disks, and let a node be rebuilt or resized without reinstalling the host. The host stays a small, plain Linux system that runs no workloads.
+A host is usually bigger than one cluster's node. VMs let one host carry nodes of several clusters, each with its own cores, memory, and disks, and let a node be rebuilt or resized without reinstalling the host. The host stays a small, plain Linux system that runs no workloads.
 
 ### Is bare metal still faster when the nodes are VMs?
 
@@ -52,12 +60,17 @@ Yes. The gain comes from owning the hardware, not from skipping virtualization.
 - **CPU:** no other tenant shares your cores. A VM is pinned to cores of its own, or floats over a shared pool with a weight. You decide how overcommitted a host is, if at all, how SMT siblings are used, and so what a vCPU really is for a node.
 - **Storage:** a node's disks are volumes on the host's own NVMe or SSD drives, attached through virtio, with no network in the path. That is typically much faster than network-attached storage.
 
-## Operating it
+## Documentation
 
-- **[Runbooks](docs/runbooks/README.md):** one per goal, such as a new cluster or one more host in a cluster.
-- **[Procedures](docs/procedures/README.md):** steps several runbooks share, such as installing a host.
-- **[Troubleshooting](docs/troubleshooting/README.md):** what healthy looks like, how to check it, and the causes seen.
-- **[Design](design/README.md):** how each part works, and why.
+Read the versioned adopter documentation at **[autark8s.org/docs](https://autark8s.org/docs/latest/)** (where release tags and cross-links are rendered for each release):
+
+- **[Quickstart](https://autark8s.org/docs/latest/quickstart/):** from an empty folder to a first cluster.
+- **[Project](https://autark8s.org/docs/latest/project/):** how a project repository is structured and configured.
+- **[Capabilities](https://autark8s.org/docs/latest/capabilities/):** optional features you can switch on per cluster.
+- **[Runbooks](https://autark8s.org/docs/latest/runbooks/):** one per day-2 goal, such as adding a host, cluster, or app.
+- **[Procedures](https://autark8s.org/docs/latest/procedures/):** steps several runbooks share, such as installing a host or upgrading Talos.
+- **[Troubleshooting](https://autark8s.org/docs/latest/troubleshooting/):** what healthy looks like, how to check it, and the causes seen.
+- **[Architecture](https://autark8s.org/docs/latest/architecture/):** how each part works, and why.
 
 ## Contributing
 

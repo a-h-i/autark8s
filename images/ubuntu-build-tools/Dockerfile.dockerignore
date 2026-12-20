@@ -1,5 +1,5 @@
-# The image needs only Go's pin and its installer.
+# The image needs only Go's pin.
 *
 !mise.toml
 !mise.lock
-!images/install-go
+!autark8s-tools/mise.toml

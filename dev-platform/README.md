@@ -546,7 +546,7 @@ oras cp -r ghcr.io/a-h-i/autark8s/tofu:v0.1.0 "$host/autark8s/tofu:v0.1.0"
 
 The digests are the release's, so its signatures verify there as they do at `ghcr.io`.
 
-**To have a Talos node pull through the mirrors,** the node needs the root and the mirrors. For the root, save what `autark8s-dev ca show` prints in the project, such as `trust/autark8s-dev.pem`, and name it in `trust.roots` of `autark8s.yaml` ([the setting](../docs/project/topology.md#autark8syaml-the-projects-settings)). Save it again when the dev platform's CA changes, such as after `ca rm` or a reinstall. For the mirrors, patch the machine configuration. The node falls back to the public registry when the mirror does not answer. This patch is valid to `talosctl` 1.14.7, and was not run on a node:
+**To have a Talos node pull through the mirrors,** the node needs the root and the mirrors. For the root, save what `autark8s-dev ca show` prints in the project, such as `trust/autark8s-dev.pem`, and name it in `trust.roots` of `autark8s.yaml` ([Project settings](../docs/project/settings.md#trustroots)). Save it again when the dev platform's CA changes, such as after `ca rm` or a reinstall. For the mirrors, patch the machine configuration. The node falls back to the public registry when the mirror does not answer. This patch is valid to `talosctl` 1.14.7, and was not run on a node:
 
 ```yaml
 apiVersion: v1alpha1

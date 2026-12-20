@@ -1,58 +1,10 @@
 # Topology
 
-A project's `topology/` folder: what each host offers, and what each cluster runs on it.
+A project's `topology/` folder declares what each physical host offers (`hosts/`), which clusters and VMs run on those hosts (`clusters/`), and which clusters share a private layer-2 network (`vswitches/`). Project-wide settings live in [`autark8s.yaml`](settings.md).
 
-- **Readers:** [OpenTofu](../concepts/opentofu-roots-and-state.md) reads `hosts/`, `clusters/` and `vswitches/` through the module [`tofu/modules/topology`](../../tofu/modules/topology/README.md), which derives each cluster's networks and each VM's settings.
-  - Ansible reads the same files through its inventory: every host file is a host, with the bridge, VLAN and MTU of each cluster that lists it.
-  - The module [`tofu/modules/talos-config`](../../tofu/modules/talos-config/README.md) renders each VM's [Talos](../concepts/talos-linux.md) machine config from the topology module's outputs, with the cluster's own patches from `talos/<cluster>/patches/` ([docs/project/talos.md](talos.md)).
-  - `autark8s cluster sync <cluster>` writes what follows from these files into the project. The `cluster-files` check fails when one is out of date.
-    - The cluster's name and node network, and one entry per address block of its [vSwitch](../concepts/networks.md) file, go into `kubernetes/<cluster>/`, and the ingest every cluster sends to and the repository's URLs into `kubernetes/settings/` ([kubernetes.md](kubernetes.md)).
-    - TopoLVM, its storage classes and its node placement go into `kubernetes/<cluster>/controllers/generated/`, from the `data_disks` of the cluster's VMs and the host volume groups they sit on (`storage`, and each drive's `type` in `hardware.drives`). A cluster without data disks doesn't run TopoLVM ([design/storage/topolvm.md](../../design/storage/topolvm.md)).
-- **Validation,** in two parts:
-  - **Shape:** the `topology-schema` check in `autark8s check` validates every file against `cli/internal/check/home/share/schemas/host.schema.json`, `cli/internal/check/home/share/schemas/cluster.schema.json` or `cli/internal/check/home/share/schemas/vswitch.schema.json`, and the root `autark8s.yaml` against `cli/internal/check/home/share/schemas/project.schema.json`: required fields, types, allowed values, and no unknown keys. A file's `name` must match its file name.
-  - **Rules:** the module checks the rules below, across fields and files, when OpenTofu plans.
-- **Every field is required** unless its table says optional.
-- **Editors:** each file's first line names its schema (`# yaml-language-server: $schema=…`), so an editor with the YAML language server checks the file as you type. Start a new file with the same line.
-- **The files in [examples/reference/topology/](../../examples/reference/topology/) are examples:** four made-up hosts, `xeon-e3-1275v6`, `xeon-w2145`, `ryzen-8700` and `epyc-7502`, one vSwitch, and the clusters `observability`, `ci` and `production`. Their addresses are documentation addresses. Replace them with your own.
-
-## `autark8s.yaml`: the project's settings
-
-The file sits at the project's root, beside `topology/`. `autark8s init` writes it, and the CLI's commands change it. It is optional, and so is each section in it.
-
-```yaml
-dns:
-  default:
-    host: { primary: 9.9.9.9, secondary: 149.112.112.112 }
-    cluster: { primary: 9.9.9.9, secondary: 149.112.112.112 }
-```
-
-`dns` also states the project's DNS providers and zones, which [DNS](dns.md) describes.
-
-The resolvers are a tiered setting, with one chain for hosts and one for clusters. A later tier wins, and a tier always gives both addresses, never one.
-
-| Tier | A host                                            | A cluster, for all its nodes                                      |
-| ---- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| 1    | Quad9: `9.9.9.9` and `149.112.112.112`            | The same                                                          |
-| 2    | `dns.default.host` in `autark8s.yaml`             | `dns.default.cluster` in `autark8s.yaml`                          |
-| 3    | `dns` in the host's own file, `hosts/<name>.yaml` | `dns.resolvers` in the cluster's own file, `clusters/<name>.yaml` |
-
-A cluster never takes anything from a host, nor a host from a cluster. Ansible reads the host chain, and the topology module the cluster chain. `primary` and `secondary` are each an IPv4 or IPv6 address.
-
-`observability.base_remote_url` is optional: the base URL every host and cluster sends its metrics, logs and traces to, as `https://<host>` or `https://<host>/<path>`, with no port, query or trailing slash. Without it, they send to `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`: the ingest of the [Observability](../capabilities/observability.md) capability. Hosts read it from the inventory; clusters read it from `kubernetes/settings/observability-vars.yaml`, which `autark8s cluster sync` writes.
-
-`trust.roots` is optional: your private CA roots, as a list of PEM files named from the project's root:
-
-```yaml
-trust:
-  roots:
-    - trust/company-root.pem
-```
-
-Every node of every cluster trusts them besides its own roots, for its image pulls and for the API server reaching your sign-in issuer. Pods get them through trust-manager's bundle, which `autark8s cluster sync` adds to each cluster while a root is named ([Trusted roots](../capabilities/trusted-roots.md)). A cluster that already runs takes them at its next apply, and its API servers once their pods are replaced: [Talos, "A cluster that already runs"](talos.md#a-cluster-that-already-runs). Every host trusts them too, Alloy's sending included, from its next `autark8s host configure` ([hosts](hosts.md#host-configure)). A file holds one or more `CERTIFICATE` blocks and nothing else. The `trust-roots` check of `autark8s check` refuses a missing file, a path that leaves the project, a symlink to a file outside it included, and a file with any other block, such as an export that carries its private key. The topology module refuses the same at plan time, except a symlink, which it follows. The hosts' inventory refuses the same, a symlink included, before any host run; `cluster sync` refuses the same, and a block that is not an X.509 certificate. A root is a public certificate, so it is committed in clear.
-
-`repo` names this repository, which every cluster's Flux syncs from: `url`, an `ssh://` or `https://` URL, and `known_hosts`, the SSH host keys Flux checks its host with, one `known_hosts` line each. `known_hosts` is optional for a repository on github.com. `autark8s repo set` writes both ([the repository Flux syncs from](kubernetes.md#the-repository-flux-syncs-from)), and no cluster can be added without `url`.
-
-`state.default` is optional: where a new cluster keeps its OpenTofu state when `autark8s cluster add` is given no other place. It holds one key, the backend's name: `s3`, with `bucket`, `endpoint` (an `https` URL) and `region`, all three together. `cluster add` writes it into the cluster's root, and sets it from the first cluster's `--state-s3-*` flags when the project has none.
+- **How changes take effect:** edit the files under `topology/`, then run `autark8s check` to validate schema and capacity rules, `autark8s host configure <host>` for host-side bridges and storage, and `autark8s cluster sync <cluster>` to regenerate derived Kubernetes files (cluster settings, load-balancer pools, TopoLVM storage classes) and apply OpenTofu VM changes.
+- **Every field is required** unless its table says optional, and a file's `name` must match its filename.
+- **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
 
@@ -67,7 +19,7 @@ Every node of every cluster trusts them besides its own roots, for its image pul
 | `preallocate_memory` | Optional, `true` when left out: whether VMs on this host take all their memory when they start. Turn it off on a workstation.                                                                                           |
 | `cpus.exclusive`     | Cores for pinned VMs. Each exclusive vCPU gets one core of its own.                                                                                                                                                     |
 | `cpus.shared`        | Cores that shared VMs float over. Every VM's emulator and I/O threads also run here.                                                                                                                                    |
-| `dns`                | Optional. The resolvers this host asks: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.host` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                       |
+| `dns`                | Optional. The resolvers this host asks: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.host` of [`autark8s.yaml`](settings.md) applies.                                               |
 | Pools                | Not written: derived from `storage`. `images` is a `dir` pool, a folder on the root (qcow2 disks, and the ISOs), and every host has it. Each `storage.volume_groups` key is a `logical` pool of its name (raw volumes). |
 
 ### `hardware`: what the host is made of
@@ -117,7 +69,7 @@ Optional. The host's storage pools derive from it.
 | `extensions`         | Official Talos extensions for the Image Factory schematic.                                                                                                                                                                         |
 | `api_hostname`       | DNS name of the Kubernetes and Talos APIs: by convention `k8s.<cluster>.<DNS_DOMAIN>`, such as `k8s.ci.infra.example.com`.                                                                                                         |
 | `hosts`              | Every host the cluster may run VMs on. Keep a host listed until its last VM has moved off.                                                                                                                                         |
-| `dns.resolvers`      | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](#autark8syaml-the-projects-settings) applies.                                |
+| `dns.resolvers`      | Optional. The resolvers of every node: `primary` and `secondary`, both IPv4 or IPv6 addresses. Without it, `dns.default.cluster` of [`autark8s.yaml`](settings.md) applies.                                                        |
 | `dns.app_zones`      | Optional. The app zones of `dns.zones` in `autark8s.yaml` the cluster writes to: [DNS](dns.md).                                                                                                                                    |
 | `dns.writers`        | Optional. The writer identity, by provider, that `cluster sync` grants the cluster's zones to: [DNS](dns.md).                                                                                                                      |
 | `max_pods`           | Optional. The kubelet's `maxPods` for every node; a pool's `max_pods` overrides it. Without either, the kubelet's default (110) applies.                                                                                           |

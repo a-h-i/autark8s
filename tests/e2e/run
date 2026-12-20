@@ -5,6 +5,7 @@
 
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
+#        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -13,12 +14,21 @@
 #     state       OpenTofu keeps the cluster's state in the namespace's S3 store, and an object lands there
 #     repository  the copy is pushed to the namespace's Git service with `repo set` and `git`, and read back
 #     issuer      the namespace's OIDC discovery document answers over the system's trust, with no flag that turns checking off
-#   host      runs `services`, then makes a server that matches the copy's host, in a namespace in a documentation range, and installs it:
+#   host      runs `services`, then creates two servers in a documentation range and installs both in parallel:
 #             `host pull`, `host install`, `host unlock`, `host configure`, with a home of its own so nothing lands in ~/.ssh, then judges:
 #     install     the host answers on SSH as AlmaLinux with the host key the install recorded, and its volume groups are on LUKS
 #     configure   a second `host configure` changes nothing
 #     trust       the host reaches the namespace's S3 service over HTTPS, its certificate checked against the root trust.roots gave it
 #     vms         the libvirt provider plans the cluster by the host file's libvirt_uri, and the volume groups of its storage block exist
+#   cluster   runs host, syncs the API record and VMs, pushes the project and bootstraps the cluster. It judges:
+#     nodes    both nodes are Ready
+#     flux     every layer is Ready from the namespace's Git service
+#     commit   a new commit puts its ConfigMap on the cluster
+#     oidc     the API server authenticates the namespace's user and role
+#     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
+# The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
+# In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
+# Only a published release can prove the release identity.
 # Every step prints the time it took; the page says how long a stage takes and what it needs (docs/contributing/dev-platform-tests.md).
 # The namespace and the copy are removed on every exit; --keep leaves both and prints where. A run that fails prints
 # "FAIL <step>: <why>", exits 1 and keeps its logs, saying where. --break makes one step fail (a root cut short or another, or a
@@ -32,11 +42,13 @@ E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 source "$here/lib.sh"
 
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
-       tests/e2e/run host [--keep] [--break install|configure|trust|vms]"
+       tests/e2e/run host [--keep] [--break install|configure|trust|vms]
+       tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
+  cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -57,7 +69,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 e2e_preflight
-[[ $E2E_STAGE != host ]] || e2e_host_preflight
+[[ $E2E_STAGE == services ]] || e2e_host_preflight
 e2e_leftovers
 
 E2E_NS=$(e2e_namespace_name)
@@ -67,10 +79,11 @@ made=false
 cleanup() {
   local status=$?
   trap - EXIT
+  set +e
   e2e_stop_step
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
-    e2e_keep_logs
+    e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
   fi
   if [[ $keep == true ]]; then
     touch "$E2E_RUNS/$E2E_NS.kept"
@@ -83,7 +96,7 @@ cleanup() {
   else
     rm -rf -- "${E2E_RUNS:?}/cp-$E2E_NS"
     if [[ $made == true ]]; then
-      autark8s-dev namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
+      e2e_dev 180 namespace rm "$E2E_NS" >/dev/null 2>&1 || e2e_say "the namespace $E2E_NS was not removed: autark8s-dev namespace rm $E2E_NS"
     fi
     [[ -z $E2E_WORK ]] || rm -rf -- "$E2E_WORK"
   fi
@@ -101,7 +114,7 @@ echo $$ >"$E2E_RUNS/$E2E_NS.pid"
 # A gateway no other namespace or route of the workstation holds: the network daemon refuses an overlap or a route that is there, so try again.
 for _ in 1 2 3 4 5 6; do
   e2e_gateway "$range"
-  if autark8s-dev namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
+  if e2e_dev 120 namespace create "$E2E_NS" --gateway "$E2E_GATEWAY" >/dev/null 2>"$E2E_WORK/create.log"; then
     made=true
     break
   fi
@@ -114,19 +127,25 @@ fi
 e2e_say "namespace $E2E_NS, gateway $E2E_GATEWAY"
 
 for service in s3 git oidc; do
-  autark8s-dev service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
+  e2e_dev 120 service start "$service" --namespace "$E2E_NS" >/dev/null || e2e_die "the $service service did not start"
 done
 
 export PATH=$E2E_WORK/bin:$PATH
-(cd "$E2E_ROOT/cli" && go build -o "$E2E_WORK/bin/autark8s" ./autark8s)
-e2e_make_project
+export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
+export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
+export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
+e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
 
-e2e_judge_trust
-e2e_judge_state
-e2e_judge_repository
-e2e_judge_issuer
+for step in trust state repository issuer; do
+  e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
+done
 e2e_say "services: every step passed"
-if [[ $E2E_STAGE == host ]]; then
+if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
+fi
+if [[ $E2E_STAGE == cluster ]]; then
+  # shellcheck source=tests/e2e/cluster.sh
+  source "$here/cluster.sh"
+  e2e_cluster_stage
 fi

@@ -7,10 +7,10 @@ The project is already your team's own, made as [the quickstart](../quickstart.m
 
 What you set up depends on your role. `autark8s doctor <role>` checks a machine for one, and each role includes the ones before it:
 
-| Role                | For                                                                                        | Steps                                                                                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repo`, the default | Editing the project, and running `autark8s check`                                          | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                                |
-| `admin`             | Also decrypting secrets, and running OpenTofu and the credential scripts against a cluster | All, and `ssh-keygen` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have it). Step 5 needs no action: credentials stay in memory, and on macOS `autark8s` makes the RAM disk for them itself |
+| Role                | For                                                                                                      | Steps                                                                                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`, the default | Editing the project, and running `autark8s check`                                                        | 1, 3 and 6. Step 7 too, to read a cluster through your identity provider                                                                                                                                                     |
+| `admin`             | Also decrypting secrets, and running OpenTofu and the `autark8s` commands that access hosts and clusters | All, plus `ssh-keygen` and `ssh-keyscan` (`openssh-client` on Debian and Ubuntu; Fedora and macOS have them). Step 5 needs no action: credentials stay in memory, and on macOS `autark8s` makes the RAM disk for them itself |
 
 The `repo` role works on Linux and on macOS, with Homebrew's bash: the scripts need bash 5 or later, and work with macOS's own tools. The `admin` role works on both too: on macOS, with a RAM disk.
 
@@ -64,7 +64,7 @@ brew install bash
 
 <!-- /tabs -->
 
-Install [mise](https://mise.jdx.dev/installing-mise.html). It installs per user, without root. Then:
+Install [mise](https://mise.jdx.dev/installing-mise.html) (`>= 2026.12.5`). It installs per user, without root. Then:
 
 ```sh
 mise trust
@@ -93,7 +93,7 @@ mise run ansible-deps
 
 ## 5. A folder in memory (admin)
 
-The scripts keep decrypted files under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`, and refuse unless that folder is in memory.
+The CLI keeps decrypted files in memory: under `$XDG_RUNTIME_DIR/autark8s/<cluster>/` on Linux, and on a RAM disk at `/Volumes/autark8s-runtime` that `autark8s` makes automatically on macOS. It refuses to write them to disk.
 
 <!-- tabs -->
 

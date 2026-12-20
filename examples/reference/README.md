@@ -38,7 +38,7 @@ reference/
         └── apps/                the apps it runs
 ```
 
-A folder that holds `autark8s.yaml` is a project's root. Every path above is relative to it.
+A folder that holds `autark8s.yaml` is a project's root. Every path above is relative to it. Keep adopter-created dashboards under `dashboards/project/`; `autark8s update` only manages known platform dashboard paths. Grafana syncs the repository's `dashboards/` tree ([Project dashboards](../../docs/project/dashboards.md)).
 
 ## The production cluster's secrets
 

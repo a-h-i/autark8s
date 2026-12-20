@@ -1,0 +1,8 @@
+# A vSwitch: the provider's private network between servers, and the clusters on it.
+name: private
+vlan: 4000
+# Keep the order of subnets: the position of a subnet sets its routing table on the nodes.
+subnets: []
+# Every node of each cluster here is on the vSwitch. addresses: the public addresses the cluster may hand out.
+clusters:
+  small: { addresses: [] }
