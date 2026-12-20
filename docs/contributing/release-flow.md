@@ -8,7 +8,7 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix or CVE bump is ready. No features and nothing breaking.
+- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix or dependency patch is ready. No features and nothing breaking.
 - **`v0.X.0` (minor):** change-boxed. Cut on `main` when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
@@ -249,7 +249,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. Every patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`.
 - **A fix lands on `main` first,** and is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
-- **A patch carries** fixes, security fixes and dependency bumps for a CVE. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
+- **A patch carries** fixes, security fixes, and a dependency's own patch release when it fixes a vulnerability, data loss or a bug an adopter of the line can hit. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
 - **The newest minor line gets every fix a patch may carry.**
 - **While on `v0.x`, the previous minor line** gets security fixes and fixes for data loss until the minor after it ships or 90 days after the newest minor's first release, whichever comes first. Older `v0.x` lines get none.
@@ -258,7 +258,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
-- **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled scans. A CVE bump on the branch is a cherry-pick of `main`'s.
+- **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### Cutting a branch
