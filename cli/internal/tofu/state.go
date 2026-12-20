@@ -44,10 +44,8 @@ func held(raw []byte, addresses []string) ([]Held, error) {
 		Resources []struct {
 			Module, Mode, Type, Name string
 			Instances                []struct {
-				IndexKey   any `json:"index_key"`
-				Attributes struct {
-					ID string `json:"id"`
-				} `json:"attributes"`
+				IndexKey   any             `json:"index_key"`
+				Attributes json.RawMessage `json:"attributes"`
 			} `json:"instances"`
 		} `json:"resources"`
 	}
@@ -72,7 +70,7 @@ func held(raw []byte, addresses []string) ([]Held, error) {
 			byAddress[address] = h
 		}
 		for _, i := range res.Instances {
-			h.Instances = append(h.Instances, Instance{address + indexSuffix(i.IndexKey), i.Attributes.ID})
+			h.Instances = append(h.Instances, Instance{address + indexSuffix(i.IndexKey), instanceID(i.Attributes)})
 		}
 	}
 	var out []Held
@@ -83,6 +81,21 @@ func held(raw []byte, addresses []string) ([]Held, error) {
 		}
 	}
 	return out, nil
+}
+
+// instanceID is an instance's id attribute, as its JSON writes it when it is not a string, or "" when it has none.
+func instanceID(attributes json.RawMessage) string {
+	var attrs struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if json.Unmarshal(attributes, &attrs) != nil || len(attrs.ID) == 0 || string(attrs.ID) == "null" {
+		return ""
+	}
+	var id string
+	if json.Unmarshal(attrs.ID, &id) != nil {
+		return string(attrs.ID)
+	}
+	return id
 }
 
 // indexSuffix is an instance's key as its address writes it.

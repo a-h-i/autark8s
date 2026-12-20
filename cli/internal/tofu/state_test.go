@@ -35,6 +35,25 @@ func TestHeldPicksTheAddressesTheStateHoldsWithTheirIDs(t *testing.T) {
 	}
 }
 
+func TestHeldReadsAStateWhoseIDsAreNotAllStrings(t *testing.T) {
+	state := `{"version":4,"resources":[
+{"mode":"managed","type":"random_integer","name":"n","instances":[{"attributes":{"id":7}}]},
+{"mode":"managed","type":"other_thing","name":"o","instances":[{"attributes":{"id":{"a":1}}}]},
+{"mode":"managed","type":"azurerm_dns_zone","name":"ci","instances":[{"attributes":{"id":"/zones/ci"}}]},
+{"mode":"managed","type":"azurerm_dns_a_record","name":"api","instances":[{"attributes":{"id":12}}]}]}`
+	got, err := held([]byte(state), []string{"azurerm_dns_zone.ci", "azurerm_dns_a_record.api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Held{
+		{"azurerm_dns_zone.ci", []Instance{{"azurerm_dns_zone.ci", "/zones/ci"}}},
+		{"azurerm_dns_a_record.api", []Instance{{"azurerm_dns_a_record.api", "12"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+}
+
 func TestHeldOfAnEmptyState(t *testing.T) {
 	if got, err := held(nil, []string{"a.b"}); err != nil || got != nil {
 		t.Errorf("%v, %v", got, err)
