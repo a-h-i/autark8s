@@ -88,16 +88,19 @@ func TestGenerateDeterministicAndRealOutputs(t *testing.T) {
 	}
 
 	adi := doc1.Flows[2]
-	if adi.ID != "use-another-dns-provider" || adi.Cluster != "ci" || adi.Badge != "v0.2" {
+	if adi.ID != "use-another-dns-provider" || adi.Cluster != "ci" || adi.Badge != "" {
 		t.Fatalf("unexpected third flow: %+v", adi)
 	}
 	if !strings.Contains(adi.Steps.Command.Stdout, "created kubernetes/ci/controllers/generated/bridge.yaml") ||
+		!strings.Contains(adi.Steps.Command.Stdout, "created kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml") ||
+		!strings.Contains(adi.Steps.Command.Stdout, "created kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml") ||
 		!strings.Contains(adi.Steps.Command.Stdout, "created kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml") {
 		t.Fatalf("expected ADI sync stdout, got: %s", adi.Steps.Command.Stdout)
 	}
 	if !strings.Contains(adi.Steps.Diff.Patch, "ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0") ||
+		!strings.Contains(adi.Steps.Diff.Patch, "ghcr.io/a-h-i/autark8s/adi-driver-route53:0.2.0") ||
 		!strings.Contains(adi.Steps.Diff.Patch, "ENC[AES256_GCM,...]") {
-		t.Fatalf("expected ADI driver image and redacted SOPS ciphertext in diff")
+		t.Fatalf("expected both ADI driver images and redacted SOPS ciphertext in diff")
 	}
 	if len(adi.Steps.Cluster.Components) != 2 ||
 		adi.Steps.Cluster.Components[0].ID != "adi-bridge" ||
@@ -109,9 +112,11 @@ func TestGenerateDeterministicAndRealOutputs(t *testing.T) {
 		{Kind: "ConfigMap", Name: "adi-bridge", Namespace: "external-dns"},
 		{Kind: "Deployment", Name: "adi-bridge", Namespace: "external-dns"},
 		{Kind: "HelmRelease", Name: "external-dns-bind", Namespace: "external-dns"},
+		{Kind: "HelmRelease", Name: "external-dns-main", Namespace: "external-dns"},
 		{Kind: "Secret", Name: "adi-bridge-tsig", Namespace: "cert-manager"},
 		{Kind: "Secret", Name: "adi-bridge-tsig", Namespace: "external-dns"},
 		{Kind: "Secret", Name: "dns-bind", Namespace: "external-dns"},
+		{Kind: "Secret", Name: "dns-main", Namespace: "external-dns"},
 	} {
 		if !slices.Contains(adi.Steps.Cluster.Resources, want) {
 			t.Fatalf("expected resource %+v in ADI flow, got %+v", want, adi.Steps.Cluster.Resources)
