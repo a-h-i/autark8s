@@ -7,6 +7,14 @@ ARG RELEASE=10
 # A base for each release packaging/distributions.yaml lists; Renovate moves its tag and its digest.
 FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS release-10
 
+# Go at mise.lock's pin, not AlmaLinux's; CI=1 skips mise.toml's postinstall hook.
+FROM ghcr.io/jdx/mise:2026.12.9-debian@sha256:830d44e9ae8c3cf389e7707b3798dcb817561a72c8832ae296ccca7bf74c2848 AS go
+WORKDIR /src
+RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/src/mise.lock \
+  --mount=type=bind,source=autark8s-tools/mise.toml,target=/src/autark8s-tools/mise.toml \
+  mise trust && CI=1 mise install --locked go && mv "$(mise where go)" /usr/local/go
+
 FROM release-${RELEASE}
 ARG RELEASE
 RUN . /etc/os-release && [ "${VERSION_ID%%.*}" = "${RELEASE}" ]
@@ -31,10 +39,7 @@ RUN dnf -y install epel-release \
   && dnf clean all
 # The policy store, readable by the caller the tools run as, so `make diff` can copy it.
 RUN chmod -R a+rX /var/lib/selinux
-# Go from go.dev at mise.lock's pin, not AlmaLinux's.
-RUN --mount=type=bind,source=mise.toml,target=/mnt/mise.toml \
-  --mount=type=bind,source=mise.lock,target=/mnt/mise.lock \
-  --mount=type=bind,source=images/install-go,target=/mnt/install-go \
-  bash /mnt/install-go /mnt/mise.toml /mnt/mise.lock /usr/local
+# Not COPY: podman reads the whole tree again at every build to find that in its cache.
+RUN --mount=type=bind,from=go,source=/usr/local/go,target=/mnt/go cp -a /mnt/go /usr/local/go
 # The image's Go alone builds: it fetches no other toolchain.
 ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local

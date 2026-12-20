@@ -311,8 +311,8 @@
       "groupName": "kubernetes"
     },
     {
-      "description": "mise in the workflows: one pull request",
-      "matchDepNames": ["jdx/mise"],
+      "description": "mise in the workflows and the mise image the images build Go in: one pull request",
+      "matchDepNames": ["jdx/mise", "ghcr.io/jdx/mise"],
       "groupName": "mise"
     },
     {
