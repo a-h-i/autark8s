@@ -6,11 +6,21 @@ A project is your own repository ([a project and the platform](concepts/project-
 
 ## What you need
 
-- **One or more servers** you can reinstall, that meet [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from). A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
+- **One or more bare-metal servers** you can reinstall, meeting [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from):
+
+  | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                        |
+  | -------- | ----------------------------------------------------------------------------------------------- |
+  | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                    |
+  | Memory   | 32 GiB RAM with default VM sizes (16 GiB works if you lower `reserve_mib` and size VMs tightly) |
+  | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)           |
+  | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts    |
+
+  A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
+
 - **A workstation** with Linux or macOS, bash 5 or later, git and [mise](https://mise.jdx.dev/).
 - **A Git repository** for the project, on GitHub or another host that serves it over SSH. Flux reads it with a deploy key.
 - **An S3-compatible bucket** for the OpenTofu state, such as AWS S3, MinIO or Hetzner Object Storage.
-- **A DNS zone** at AWS Route 53 or Azure DNS, for each cluster's API name and for the names its apps answer on.
+- **A DNS zone** at any provider with an [ADI driver](project/dns.md#built-in-driver-reference) (AWS Route 53, Azure DNS, Google Cloud DNS, or an RFC 2136 server such as BIND, Knot, PowerDNS, or Technitium).
 - **Access to `ghcr.io` from your machine and your clusters.** Each release publishes the platform's Kubernetes artifact and its OpenTofu module package there, under the release's tag, such as `@AUTARK8S_TAG@`.
   - **Your machine also reaches `api.github.com` and `tuf-repo-cdn.sigstore.dev`,** to check a release's signature and that its tag is on `main` or its release branch.
   - **Your clusters also reach `rekor.sigstore.dev`,** where Flux checks the release's signature ([project/kubernetes.md](project/kubernetes.md#how-the-platform-and-your-files-meet)), and more hosts as they take components ([what a cluster reaches outside](concepts/networks.md#what-a-cluster-reaches-outside)).
@@ -52,7 +62,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files and refuses a `--tools` release pin that differs from the CLI release. `mise install` brings the `autark8s-*` commands and every tool they call.
 
-3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([the project's settings](project/topology.md#autark8syaml-the-projects-settings)).
+3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([Project settings](project/settings.md#observabilitybase_remote_url)).
 4. Name the project's repository, which every cluster's Flux syncs from:
 
    ```sh
@@ -101,7 +111,16 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    autark8s host add host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
-   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to say which CPUs VMs may pin and how the drives are used. [Topology](project/topology.md) explains every field, and [describing a host](procedures/describe-a-host.md) has the steps.
+   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to split `cpus.exclusive` (for control-plane VMs) and add a `storage` block—for a single drive whose `hardware.drives[].id` is `<drive-id>`, the minimal layout is:
+
+   ```yaml
+   storage:
+     system: { on: <drive-id>, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
+     volume_groups:
+       vms: { on: <drive-id>, encrypted: true }
+   ```
+
+   [Topology](project/topology.md) explains RAID 1 arrays and multi-drive layouts, and [describing a host](procedures/describe-a-host.md) walks through every field.
 
    It also gives the host its disk passphrase, in `ansible/inventory/host_vars/host-1.sops.yaml`, encrypted to the admins' age keys. Commit it: a lost passphrase loses the host's encrypted drives.
 
@@ -132,7 +151,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    `<DNS_DOMAIN>` is the domain you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
 
-   The cluster starts with one control plane node on the first host. Edit `topology/clusters/<cluster>.yaml` to add nodes, node pools and data disks ([Topology](project/topology.md)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
+   The cluster starts with one control-plane node on the first host. Control-plane nodes carry Kubernetes's standard control-plane taint, so workloads will not schedule until you add at least one worker pool in `topology/clusters/<cluster>.yaml` (for example, a `workers` pool with `role: worker` and a VM on `host-1`, plus any `data_disks` for stateful storage; see [Topology](project/topology.md#node_poolspool)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
 
    `cluster add` makes the cluster's age key, which lets it decrypt its own secrets and nobody else's, its [Talos](concepts/talos-linux.md) secrets, the passphrase that encrypts its OpenTofu state, and its Flux deploy key, each encrypted to the admins. Commit them: **a lost passphrase loses the state**. It takes the CLI's own release of the modules and the platform; `--modules` and `--tag` pick another. [Talos](project/talos.md) and [OpenTofu](project/opentofu.md) describe the folders.
 
@@ -160,12 +179,12 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    autark8s cluster component add <cluster> <component>
    ```
 
-   | To get                                              | Add                                                                                        |
-   | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-   | HTTPS routes, DNS records and public certificates   | `infra:envoy-gateway`, `infra:external-dns:<provider>` and `infra:cert-manager:<provider>` |
-   | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                 |
-   | Postgres                                            | `infra:cloudnative-pg`                                                                     |
-   | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                             |
+   | To get                                              | Add                                                                                                                                                                                                                                                            |
+   | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Shared Envoy Gateway for HTTPS routes               | `infra:envoy-gateway` (with `dns.providers` in `autark8s.yaml`, `cluster sync` adds external-dns and cert-manager via ADI; without `dns.providers`, also add `infra:external-dns:<provider>` and `infra:cert-manager:<provider>` for `route53` or `azure-dns`) |
+   | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                                                                                                                                                                                     |
+   | Postgres                                            | `infra:cloudnative-pg`                                                                                                                                                                                                                                         |
+   | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                                                                                                                                                                                                 |
 
    `autark8s cluster component add --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 
@@ -213,9 +232,13 @@ From here, a push to `main` is a deploy.
 
 | You want                                               | Read                                                                      |
 | ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Understand every file in your project repo             | [Project](project/README.md)                                              |
 | HTTPS for your apps, with DNS records and certificates | [DNS and certificates](capabilities/dns-and-certificates.md)              |
 | Dashboards, logs, traces and alerts for every cluster  | [Observability](capabilities/observability.md)                            |
+| Replicated PostgreSQL clusters beside your apps        | [Postgres](capabilities/postgres.md)                                      |
 | GitHub Actions runners on your own hardware            | [CI runners](capabilities/ci-runners.md)                                  |
+| Automatic deploys when container images are pushed     | [Image automation](capabilities/image-automation.md)                      |
+| Trust an internal or private CA across hosts and pods  | [Trusted roots](capabilities/trusted-roots.md)                            |
 | People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)             |
 | Your first app                                         | [Adding an app](runbooks/add-an-app.md)                                   |
 | One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md)     |

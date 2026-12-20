@@ -1,6 +1,6 @@
 # Trusted roots
 
-How a project's private CA roots reach the hosts, and the nodes and the pods of its clusters, and why it is built this way. How to name a root: [docs/project/topology.md](../docs/project/topology.md#autark8syaml-the-projects-settings). What trusts it today: [the Trusted roots capability](../docs/capabilities/trusted-roots.md).
+How a project's private CA roots reach the hosts, and the nodes and the pods of its clusters, and why it is built this way. How to name a root: [Project settings](../docs/project/settings.md#trustroots). What trusts it today: [the Trusted roots capability](../docs/capabilities/trusted-roots.md).
 
 ## 1. One setting, read by each tool that needs it
 
