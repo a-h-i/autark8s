@@ -35,3 +35,18 @@ Azure DNS and Route 53 both return a zone's name servers as FQDNs with a trailin
 Both `dns.tf`'s NS delegation and the driver's name servers come from the provider's own `name_servers`, so the marking comparison (sorted values, TTL ignored) matches directly, and an unmarked NS set equal to the zone's name servers is marked.
 
 Source: the Azure and Route 53 drivers' fixtures (`adi/drivers/azure/cloud_test.go`, `adi/drivers/route53/cloud_test.go`) and their `zones.go`.
+
+### `tofu state rm` needs no provider, tried
+
+With OpenTofu 1.13.11, a local state holding `azurerm_dns_zone.cluster`, `azurerm_dns_a_record.app` with two `for_each` instances and a `terraform_data`, a `dns.tf` with a `provider "azurerm"` block, no `tofu init`, the provider not installed and no credentials:
+
+- `tofu state list` lists every instance.
+- `tofu state rm -dry-run azurerm_dns_zone.cluster azurerm_dns_a_record.app` prints `Would remove` for the zone and both record instances, and changes nothing.
+- `tofu state rm` with the same addresses removes the three instances and leaves the `terraform_data`. With a local state it writes `terraform.tfstate.<time>.backup` beside it.
+- An address the state doesn't hold fails the whole command: "Invalid target address. No matching objects found". So the addresses are checked against `tofu state list` first.
+- `tofu state pull` gives each instance's `attributes.id` with no provider. `tofu show -json` does not: it fails with "Failed to load plugin schemas" when the provider isn't installed.
+- The state commands parse the root's configuration: a syntax error in any `.tf` file fails them.
+
+Not tried: a remote state backend, which needs `tofu init` and the backend's own credentials, and an encrypted state.
+
+Source: a scratch root outside the repository, OpenTofu 1.13.11.

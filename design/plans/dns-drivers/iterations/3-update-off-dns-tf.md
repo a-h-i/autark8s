@@ -43,7 +43,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
    - In each zone the bridge serves for the cluster, every v0.1-form ownership TXT owned by `<c>` with no v0.2 record gets one: `_<type>-owner.<name>` (`_wildcard` for a leading `*`), the same labels with `external-dns/owner=<c>-<p>`. v0.1's TXT stays.
    - A grant that exists is seen through the grant list and not made again.
 3. **Maps `dns.tf` to state addresses:** each `resource` block's `<type>.<name>` and each `moved` block's `from`, kept when `tofu state list` shows it. `tofu state rm` takes a resource with all its instances.
-4. **Prints each address with its provider ID,** read from the state: the pair `tofu import` needs to bring it back. `dns.tf` itself comes back from git.
+4. **Prints each address with its provider ID,** read with `tofu state pull`: the pair `tofu import` needs to bring it back. `dns.tf` itself comes back from git.
 5. **Removes them from the state** (`tofu state rm`), **then deletes `dns.tf`.**
 6. **Carries on as any sync:** the files, the OpenTofu plan, the apply.
 
@@ -73,7 +73,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 ## Steps
 
-0. **Try `tofu state rm` first,** results in `findings.md`: with `azurerm` resources in the state and no credentials at hand, does it run; what the dry run prints; what a run on an address not in the state does. If it needs the provider configured, stop and say so before building.
+0. **`tofu state rm`, tried** ([findings.md](../findings.md)): it needs no provider and no credentials; an address the state doesn't hold fails the command; the IDs come from `tofu state pull`, since `tofu show -json` needs the provider installed. Left to try, on the state backend a real project uses: the same three commands after `tofu init`.
 1. **Take out what goes:** the parent import and its tests (`cutover_test.go`, the copy cases), the update step and its state, `dns-removed.tf`'s rendering. `go test ./...` passes. Commit.
 2. **The parse and the mapping.** Golden cases: the Route 53 `dns.tf` v0.1's `cluster add` writes → `aws_route53_record.cluster`; an apadua-shaped root → seven resources and seven `moved` sources; with apadua's `outputs.tf` → a stop naming `outputs.tf:23` and `azurerm_dns_a_record.api`; a `terraform.tfvars` setting `dns_zone_id` → a stop naming it; a `module` block → a stop naming it. Commit.
 3. **The takeover in sync,** on the fake driver and a fake `tofu`: the dry run lists marks, twins, each address with its ID and the deletion of `dns.tf`, and changes nothing; `--apply` runs them in order; a record that differs stops it with the state and `dns.tf` untouched; a run cut after the `state rm` is finished by the next one; an address the state doesn't hold is skipped; a second sync changes nothing. Commit.
