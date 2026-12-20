@@ -99,6 +99,6 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 ## What stays
 
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
-- **v0.1's ownership records**, `a-<name>` and the like, stay while their record does. A prefix of your own (step 5) is never read or deleted by sync. Once the record is gone, the next sync deletes the cluster's own; one with another value or owner stays. So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
+- **v0.1's ownership records**, `a-<name>` and the like, stay while their record does. Once the record is gone, the next sync deletes the cluster's own; one with another value or owner stays, and so does one under a prefix of your own ([step 5](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
 - **A cluster whose names sat in the parent zone**, where a driver that makes zones serves it, gets its own zone `<cluster>.<dns.infra.zone>`, delegated from the parent. From then on the parent's records under that name are not answered: the routes' names come back once the bridge's external-dns makes them in the new zone, and a record you made by hand there must be made again in the new zone.
 - **Sync refuses an OpenTofu plan that deletes a DNS resource**, on every cluster. To delete one on purpose, apply the plan by hand with `autark8s cluster tofu <cluster> -- apply`.
