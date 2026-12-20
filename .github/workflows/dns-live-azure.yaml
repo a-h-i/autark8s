@@ -1,7 +1,8 @@
 name: dns-live-azure
 # What `autark8s cluster sync` does for DNS, against Azure DNS in the sandbox of adi-live-azure: under a parent zone the
 # run makes, the cluster's infra zone and an app zone, their delegations, the API's record and the grants to this job's
-# service principal, then a second sync that changes nothing. The run deletes the zones and revokes the grants.
+# service principal, then a second sync that changes nothing; and the takeover of the same made by OpenTofu's dns.tf.
+# The run deletes the zones and the grants.
 # It logs in as adi-live-azure does, with the same environment and variables, one run of either at a time.
 # ci.yaml calls it for a pull request that changes one of its paths below, and its result counts in ci's gate.
 on:
@@ -9,6 +10,8 @@ on:
     branches: [main]
     paths:
       - cli/internal/dns/**
+      - cli/internal/tofu/**
+      - cli/autark8s/cmd/cluster/**
       - cli/internal/project/**
       - cli/internal/topology/**
       - cli/go.mod

@@ -5,30 +5,31 @@
 package dns_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
-	"github.com/a-h-i/autark8s/cli/internal/dns"
-	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// TestLiveRoute53 runs the takeover against Route 53: v0.1's cluster-add shape and external-dns left the API record and
-// a route record in the parent zone, each with v0.1's ownership TXT owned by ci. A sync makes the child zone
-// ci.<parent>, copies the records into it before its delegation, and writes their v0.2 ownership records.
+// TestLiveRoute53 takes a cluster off the dns.tf v0.1's cluster add wrote, at Route 53, with the autark8s command and the
+// real OpenTofu: the cluster's zone, made beforehand and delegated, holds dns.tf's API record and a record v0.1's
+// external-dns wrote. cluster sync marks what exists, writes the record's ownership record for the bridge, removes the
+// API record from the state and deletes dns.tf; the zone keeps its name servers and answers as before, and a second sync
+// changes nothing.
 func TestLiveRoute53(t *testing.T) {
 	if os.Getenv("AUTARK8S_DNS_LIVE_ROUTE53") != "1" {
 		t.Skip("AUTARK8S_DNS_LIVE_ROUTE53=1 runs it against Route 53")
 	}
-	settings := map[string]any{"region": need(t, "AWS_REGION")}
+	region := need(t, "AWS_REGION")
+	settings := map[string]any{"region": region}
 	credentials := map[string]string{"role_arn": need(t, "AWS_ROLE_ARN"), "web_identity_token_file": need(t, "AWS_WEB_IDENTITY_TOKEN_FILE")}
 	env, err := tool.For(t.TempDir())
 	if err != nil {
@@ -38,66 +39,106 @@ func TestLiveRoute53(t *testing.T) {
 	infra := "ci." + parent
 
 	raw := rawDriver(t, env, "route53", settings, credentials)
-	ctx := context.Background()
 	raw.ensure(t, parent)
 	t.Cleanup(func() { raw.delete(t, infra, parent) })
-	for _, set := range []*adiv1.RecordSet{
-		{Name: "k8s." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.10"}},
-		{Name: "a-k8s." + infra, Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci"}},
-		{Name: "grafana." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.11"}},
-		{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}},
+	raw.ensure(t, infra)
+	nameServers := raw.zoneNameServers(t, infra)
+	raw.put(t, parent, &adiv1.RecordSet{Name: infra, Type: "NS", Ttl: 300, Values: nameServers})
+	raw.put(t, infra, &adiv1.RecordSet{Name: "grafana." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.11"}})
+	raw.put(t, infra, &adiv1.RecordSet{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}})
+
+	dnsTF := fmt.Sprintf(`# This file is the root's DNS: replace it to use another DNS provider.
+
+data "aws_route53_zone" "cluster" {
+  name = %[1]q
+}
+
+provider "aws" {
+  region = %[2]q
+}
+
+locals {
+  records = [{ name = "k8s.%[1]s", type = "A", ttl = 300, value = "203.0.113.6" }]
+}
+
+resource "aws_route53_record" "cluster" {
+  for_each = { for r in local.records : "${r.name} ${r.type}" => r... }
+
+  zone_id = data.aws_route53_zone.cluster.zone_id
+  name    = each.value[0].name
+  type    = each.value[0].type
+  ttl     = each.value[0].ttl
+  records = sort([for r in each.value : r.value])
+}
+`, infra, region)
+	credentialsJSON, err := json.Marshal(credentials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newCommandProject(t,
+		fmt.Sprintf("observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+			"dns: { infra: { zone: %[1]s, provider: route53 },\n"+
+			"providers: { route53: { driver: route53, credentials: dns/route53.sops.yaml, settings: { region: %[2]q } } },\n"+
+			"zones: { %[1]s: { provider: route53 } } }\n", parent, region),
+		"k8s."+infra, "", string(credentialsJSON),
+		map[string]string{
+			"versions.tf": "terraform {\n  required_providers {\n    aws = { source = \"hashicorp/aws\" }\n  }\n}\n",
+			"dns.tf":      dnsTF,
+		})
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "init", "-input=false")
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "apply", "-auto-approve", "-input=false")
+	held := p.state(t)
+	sets := map[string][]string{infra: raw.sets(t, infra), parent: raw.sets(t, parent)}
+
+	out := p.mustRun(t, "cluster", "sync", "ci")
+	t.Log(out)
+	for _, want := range []string{
+		"dns: would mark k8s." + infra + " A 203.0.113.6 in " + infra + " as the cluster ci's: it exists, unmarked",
+		"dns: would mark " + infra + " NS ",
+		"dns: would write _a-owner.grafana." + infra + " TXT in " + infra,
+		"  would remove aws_route53_record.cluster[\"k8s." + infra + " A\"] from the state: id ",
+		"  would delete tofu/clusters/ci/dns.tf\n",
 	} {
-		raw.put(t, parent, set)
+		if !strings.Contains(out, want) {
+			t.Errorf("the dry run lacks %q", want)
+		}
+	}
+	if got := p.state(t); !slices.Equal(got, held) || !p.hasDNSTF(t) {
+		t.Fatalf("the dry run changed the state or dns.tf: %v", got)
+	}
+	for zone, want := range sets {
+		if got := raw.sets(t, zone); !slices.Equal(got, want) {
+			t.Fatalf("the dry run changed %s: %v, was %v", zone, got, want)
+		}
 	}
 
-	d := project.DNS{
-		Providers: map[string]project.DNSProvider{"route53": {Driver: "route53", Settings: settings, Credentials: "dns/route53.sops.yaml"}},
-		Zones:     map[string]project.DNSZone{parent: {Provider: "route53"}},
+	out = p.mustRun(t, "cluster", "sync", "ci", "--apply")
+	t.Log(out)
+	if got := p.state(t); slices.ContainsFunc(got, func(a string) bool { return strings.HasPrefix(a, "aws_route53_record.") }) {
+		t.Errorf("the state still holds %v", got)
 	}
-	d.Infra.Zone, d.Infra.Provider = parent, "route53"
-	c := topology.Cluster{Name: "ci", APIHostname: "k8s." + infra, Nodes: []topology.Node{{Name: "cp", Host: "h1", ControlPlane: true}}}
-
-	sync := func() dns.Plan {
-		t.Helper()
-		drivers, err := dns.OpenAll(ctx, env, d, c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		drivers["route53"].Login(credentials)
-		wanted, err := dns.Want(d, c, func(string) (string, error) { return "192.0.2.10", nil }, func(p, cap string) bool { return drivers[p].Has(cap) })
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan, err := dns.NewPlan(ctx, wanted, drivers)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return plan
+	if p.hasDNSTF(t) {
+		t.Error("dns.tf is still there")
 	}
-	var out bytes.Buffer
-	if err := sync().Apply(ctx, &out); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	t.Log(out.String())
-
-	sets := strings.Join(raw.sets(t, infra), "\n")
+	infraSets := strings.Join(raw.sets(t, infra), "\n")
 	for _, want := range []string{
 		"_autark8s-a-k8s." + infra + " TXT heritage=autark8s,cluster=ci",
 		"_a-owner.grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci-route53,external-dns/resource=httproute/obs/grafana",
-		"grafana." + infra + " A 192.0.2.11",
-		"k8s." + infra + " A 192.0.2.10",
+		"k8s." + infra + " A 203.0.113.6",
 	} {
-		if !strings.Contains(sets, want) {
-			t.Errorf("%s lacks %q:\n%s", infra, want, sets)
+		if !strings.Contains(infraSets, want) {
+			t.Errorf("%s lacks %q:\n%s", infra, want, infraSets)
 		}
 	}
-	if parentSets := strings.Join(raw.sets(t, parent), "\n"); !strings.Contains(parentSets, infra+" NS ") {
-		t.Errorf("%s holds no delegation of %s:\n%s", parent, infra, parentSets)
+	if got := raw.zoneNameServers(t, infra); !equalStrings(got, nameServers) {
+		t.Errorf("%s's name servers changed: %q → %q", infra, nameServers, got)
 	}
-	if plan := sync(); !plan.Empty() {
-		var again bytes.Buffer
-		plan.Print(&again)
-		t.Errorf("a second sync would change:\n%s", again.String())
+	if got := askZone(t, nameServers, "k8s."+infra); !slices.Equal(got, []string{"203.0.113.6"}) {
+		t.Errorf("%s's name servers answer k8s.%s with %v", infra, infra, got)
+	}
+
+	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "ci matches its topology") {
+		t.Errorf("a second sync would change something:\n%s", out)
 	}
 }
 

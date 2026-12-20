@@ -18,6 +18,8 @@ on:
       - adi/go.mod
       - adi/go.sum
       - cli/internal/dns/**
+      - cli/internal/tofu/**
+      - cli/autark8s/cmd/cluster/**
       - cli/internal/project/**
       - cli/internal/topology/**
       - cli/go.mod
@@ -63,14 +65,15 @@ jobs:
         with:
           version: 2026.12.9
           cache: false
-          install_args: --locked go
+          install_args: --locked go opentofu
       - name: Build the driver, the test and the takeover test
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           go -C adi/drivers/route53 test -c -o "$RUNNER_TEMP/adi-live" .
           go -C adi/drivers/route53 build -o "$RUNNER_TEMP/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
           go -C cli test -c -o "$RUNNER_TEMP/dns-live" ./internal/dns
-      # GitHub's token lasts minutes, so it is asked for once the tests are built. Each test logs in at its start.
+      # GitHub's token lasts minutes, so it is asked for once the tests are built, and renewed while they run: the takeover
+      # test's driver calls and OpenTofu each log in again.
       - name: Test
         env:
           ADI_ROUTE53_LIVE: "1"
@@ -79,11 +82,16 @@ jobs:
           set -o pipefail
           umask 077
           export AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token PATH=$RUNNER_TEMP/bin:$PATH
-          trap 'rm -f "$RUNNER_TEMP/oidc-request" "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
+          trap 'kill "$renew" 2>/dev/null; rm -f "$RUNNER_TEMP/oidc-request" "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
           # In a file, the request's token is not in curl's arguments, which every process can read.
           printf 'Authorization: Bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" >"$RUNNER_TEMP/oidc-request"
-          curl -fsS --retry 3 -H @"$RUNNER_TEMP/oidc-request" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
-            | jq -er .value >"$AWS_WEB_IDENTITY_TOKEN_FILE"
+          token() {
+            curl -fsS --retry 3 -H @"$RUNNER_TEMP/oidc-request" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+              | jq -er .value >"$AWS_WEB_IDENTITY_TOKEN_FILE.new" && mv "$AWS_WEB_IDENTITY_TOKEN_FILE.new" "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          }
+          token
+          (while sleep 120; do token; done) &
+          renew=$!
           "$RUNNER_TEMP/adi-live" -test.run '^TestLive$' -test.v -test.timeout 40m
           "$RUNNER_TEMP/dns-live" -test.run '^TestLiveRoute53$' -test.v -test.timeout 40m
