@@ -17,6 +17,8 @@ on:
       - images/adi-driver-route53/**
       - adi/go.mod
       - adi/go.sum
+      # A release's notes: adi-release.yaml's gate reads the run on the commit that adds them.
+      - docs/releases/adi/drivers/route53/v*.md
       - .github/workflows/adi-live-route53.yaml
   workflow_call:
   workflow_dispatch:

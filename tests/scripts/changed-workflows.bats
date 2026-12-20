@@ -100,6 +100,16 @@ runs() {
   done
 }
 
+@test "a part's release notes run its live test, and another part's do not" {
+  for part in bridge drivers/azure drivers/google drivers/rfc2136 drivers/route53; do
+    workflow=adi-live-${part#drivers/}
+    change "docs/releases/adi/$part/v0.2.0.md"
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=true" ]]
+    change "docs/releases/adi/$part/unreleased/a.yaml" docs/releases/adi/drivers/other/v0.2.0.md
+    [[ $("$repo/scripts/changed-workflows" HEAD^ "$workflow") == "$workflow=false" ]]
+  done
+}
+
 @test "a single star stops at a slash and a double star does not" {
   workflow 'a/*.go' 'b/**' '**/c.md'
   change a/x/y.go
