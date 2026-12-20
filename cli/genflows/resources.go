@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -76,8 +75,7 @@ func loadComponentCatalog(catalogPath string) (componentCatalog, error) {
 	return cat, nil
 }
 
-// extractClusterOutcome collects added components and Kubernetes resources from modified or added
-// kustomizations and newly added YAML files without running kustomize build.
+// extractClusterOutcome collects added components and Kubernetes resources from changed kustomizations without running kustomize build.
 func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, catalog componentCatalog) ([]ComponentInfo, []ResourceInfo, error) {
 	compSeen := map[string]ComponentInfo{}
 	resSeen := map[ResourceInfo]bool{}
@@ -94,53 +92,44 @@ func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, c
 			continue
 		}
 		layerDir := filepath.ToSlash(filepath.Dir(f.Path))
-		added, addedCMs, nameSuffix, err := addedKustomizationDiff(repoDir, f.Path, f.Status == "A")
+		layer := clusterLayer(layerDir, cluster)
+		addedDirs, addedFiles, addedCMs, nameSuffix, err := addedKustomizationDiff(repoDir, f.Path, f.Status == "A")
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, cm := range addedCMs {
 			if cm.Name != "" {
-				resSeen[ResourceInfo{Kind: "ConfigMap", Name: cm.Name, Namespace: cm.Namespace}] = true
+				resSeen[ResourceInfo{Kind: "ConfigMap", Name: applyNameSuffix("ConfigMap", cm.Name, nameSuffix), Namespace: cm.Namespace}] = true
 			}
 		}
-		for _, entry := range added {
+		for _, resFile := range addedFiles {
+			target := filepath.Join(repoDir, filepath.FromSlash(layerDir), filepath.FromSlash(resFile))
+			if err := readYAMLResources(target, nameSuffix, resSeen); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, nil, err
+			}
+		}
+		for _, entry := range addedDirs {
 			if !strings.Contains(entry, "autark8s/") && changedKustomizations[path.Clean(path.Join(layerDir, entry))] {
 				continue
 			}
-			id, platformSubdir := resolveEntry(layerDir, entry)
+			id, platformSubdir := resolveEntry(entry)
 			if id != "" && !catalog.hidden[id] {
 				if info, ok := catalog.shown[id]; ok {
 					compSeen[id] = info
 				} else if _, exists := compSeen[id]; !exists {
-					compSeen[id] = ComponentInfo{ID: id, Label: id, Layer: filepath.Base(layerDir)}
+					compSeen[id] = ComponentInfo{ID: id, Label: id, Layer: layer}
 				}
 			}
 			if platformSubdir != "" {
-				if err := collectYAMLResources(filepath.Join(root, "kubernetes", filepath.FromSlash(platformSubdir)), nameSuffix, resSeen); err != nil {
+				if err := collectKustomizationResources(filepath.Join(root, "kubernetes", filepath.FromSlash(platformSubdir)), nameSuffix, resSeen, map[string]bool{}); err != nil {
 					return nil, nil, err
 				}
 			} else if id != "" && (strings.HasPrefix(entry, "./") || !strings.Contains(entry, "autark8s/")) {
-				baseDir := filepath.Join(root, "kubernetes", filepath.Base(layerDir), id)
-				if err := collectYAMLResources(baseDir, nameSuffix, resSeen); err != nil {
+				baseDir := filepath.Join(root, "kubernetes", layer, id)
+				if err := collectKustomizationResources(baseDir, nameSuffix, resSeen, map[string]bool{}); err != nil {
 					return nil, nil, err
 				}
 			}
-		}
-	}
-
-	for _, f := range files {
-		if f.Status != "A" {
-			continue
-		}
-		base := filepath.Base(f.Path)
-		if base == "kustomization.yaml" || base == "kustomization.yml" {
-			continue
-		}
-		if !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
-			continue
-		}
-		if err := readYAMLResources(filepath.Join(repoDir, filepath.FromSlash(f.Path)), "", resSeen); err != nil {
-			return nil, nil, err
 		}
 	}
 
@@ -177,34 +166,56 @@ func isClusterLayerKustomization(relPath, cluster string) bool {
 	return base == "kustomization.yaml" || base == "kustomization.yml"
 }
 
-func addedKustomizationDiff(repoDir, relPath string, isNew bool) (entries []string, configMaps []configMapGenEntry, nameSuffix string, err error) {
+func clusterLayer(layerDir, cluster string) string {
+	rest := strings.TrimPrefix(layerDir, "kubernetes/"+cluster+"/")
+	if layer, _, ok := strings.Cut(rest, "/"); ok {
+		return layer
+	}
+	return rest
+}
+
+func addedKustomizationDiff(repoDir, relPath string, isNew bool) (dirs, files []string, configMaps []configMapGenEntry, nameSuffix string, err error) {
 	var before kustomizationFile
 	if !isNew {
 		show := exec.Command("git", "show", "HEAD:"+relPath)
 		show.Dir = repoDir
 		beforeRaw, err := show.Output()
 		if err != nil {
-			return nil, nil, "", err
+			return nil, nil, nil, "", err
 		}
 		if err := yaml.Unmarshal(beforeRaw, &before); err != nil {
-			return nil, nil, "", err
+			return nil, nil, nil, "", err
 		}
 	}
 	afterRaw, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(relPath)))
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
 	var after kustomizationFile
 	if err := yaml.Unmarshal(afterRaw, &after); err != nil {
-		return nil, nil, "", err
+		return nil, nil, nil, "", err
 	}
-	seen := map[string]bool{}
-	for _, v := range append(before.Resources, before.Components...) {
-		seen[v] = true
+	seenRes := map[string]bool{}
+	for _, v := range before.Resources {
+		seenRes[v] = true
 	}
-	for _, v := range append(after.Resources, after.Components...) {
-		if !seen[v] && !strings.HasSuffix(v, ".yaml") && !strings.HasSuffix(v, ".yml") {
-			entries = append(entries, v)
+	for _, v := range after.Resources {
+		if seenRes[v] {
+			continue
+		}
+		if strings.HasSuffix(v, ".yaml") || strings.HasSuffix(v, ".yml") {
+			files = append(files, v)
+		} else {
+			dirs = append(dirs, v)
+		}
+	}
+	seenComp := map[string]bool{}
+	for _, v := range before.Components {
+		seenComp[v] = true
+	}
+	for _, v := range after.Components {
+		if !seenComp[v] && !strings.HasSuffix(v, ".yaml") && !strings.HasSuffix(v, ".yml") {
+			dirs = append(dirs, v)
 		}
 	}
 	seenCM := map[configMapGenEntry]bool{}
@@ -216,10 +227,10 @@ func addedKustomizationDiff(repoDir, relPath string, isNew bool) (entries []stri
 			configMaps = append(configMaps, cm)
 		}
 	}
-	return entries, configMaps, after.NameSuffix, nil
+	return dirs, files, configMaps, after.NameSuffix, nil
 }
 
-func resolveEntry(layerDir, entry string) (id string, platformSubdir string) {
+func resolveEntry(entry string) (id string, platformSubdir string) {
 	trimmed := strings.TrimPrefix(entry, "./")
 	parts := strings.Split(trimmed, "/")
 	for i := 0; i < len(parts)-2; i++ {
@@ -230,31 +241,68 @@ func resolveEntry(layerDir, entry string) (id string, platformSubdir string) {
 	if len(parts) > 0 && parts[0] != "" && parts[0] != "." && parts[0] != ".." {
 		return parts[0], ""
 	}
-	_ = layerDir
 	return "", ""
 }
 
-func collectYAMLResources(dir, nameSuffix string, out map[ResourceInfo]bool) error {
-	info, err := os.Stat(dir)
-	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
+// collectKustomizationResources follows resources and components in a platform kustomization tree, skipping patches.
+func collectKustomizationResources(dir, nameSuffix string, out map[ResourceInfo]bool, visited map[string]bool) error {
+	cleanDir := filepath.Clean(dir)
+	if visited[cleanDir] {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return filepath.WalkDir(dir, func(filePath string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	visited[cleanDir] = true
+
+	var raw []byte
+	var err error
+	for _, name := range []string{"kustomization.yaml", "kustomization.yml"} {
+		raw, err = os.ReadFile(filepath.Join(cleanDir, name))
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		base := d.Name()
-		if base == "kustomization.yaml" || base == "kustomization.yml" {
-			return nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var kf kustomizationFile
+	if err := yaml.Unmarshal(raw, &kf); err != nil {
+		return err
+	}
+	effectiveSuffix := kf.NameSuffix + nameSuffix
+	for _, cm := range kf.ConfigMapGenerator {
+		if cm.Name != "" {
+			out[ResourceInfo{Kind: "ConfigMap", Name: applyNameSuffix("ConfigMap", cm.Name, effectiveSuffix), Namespace: cm.Namespace}] = true
 		}
-		if !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
-			return nil
+	}
+	for _, entry := range append(kf.Resources, kf.Components...) {
+		target := filepath.Join(cleanDir, filepath.FromSlash(entry))
+		info, err := os.Stat(target)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
-		return readYAMLResources(filePath, nameSuffix, out)
-	})
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if err := collectKustomizationResources(target, effectiveSuffix, out, visited); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := readYAMLResources(target, effectiveSuffix, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyNameSuffix(kind, name, suffix string) string {
+	if suffix == "" || kind == "Namespace" || kind == "CustomResourceDefinition" {
+		return name
+	}
+	return name + suffix
 }
 
 func readYAMLResources(filePath, nameSuffix string, out map[ResourceInfo]bool) error {
@@ -286,10 +334,6 @@ func readYAMLResources(filePath, nameSuffix string, out map[ResourceInfo]bool) e
 		if obj.Kind == "Kustomization" && strings.HasPrefix(obj.APIVersion, "kustomize.config.k8s.io/") {
 			continue
 		}
-		name := obj.Metadata.Name
-		if nameSuffix != "" && obj.Kind != "Namespace" {
-			name += nameSuffix
-		}
-		out[ResourceInfo{Kind: obj.Kind, Name: name, Namespace: obj.Metadata.Namespace}] = true
+		out[ResourceInfo{Kind: obj.Kind, Name: applyNameSuffix(obj.Kind, obj.Metadata.Name, nameSuffix), Namespace: obj.Metadata.Namespace}] = true
 	}
 }

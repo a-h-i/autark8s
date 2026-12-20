@@ -340,6 +340,11 @@
               "namespace": "external-dns"
             },
             {
+              "kind": "Secret",
+              "name": "dns-bind",
+              "namespace": "external-dns"
+            },
+            {
               "kind": "Service",
               "name": "adi-bridge",
               "namespace": "external-dns"

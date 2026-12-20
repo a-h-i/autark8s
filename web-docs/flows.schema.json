@@ -63,7 +63,7 @@
     "relpath": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
-      "not": { "pattern": "(^|/)\\.\\.(/|$)" }
+      "not": { "pattern": "(^|/)\\.\\.?(/|$)" }
     }
   },
   "examples": [

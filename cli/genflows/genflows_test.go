@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,6 +111,7 @@ func TestGenerateDeterministicAndRealOutputs(t *testing.T) {
 		{Kind: "HelmRelease", Name: "external-dns-bind", Namespace: "external-dns"},
 		{Kind: "Secret", Name: "adi-bridge-tsig", Namespace: "cert-manager"},
 		{Kind: "Secret", Name: "adi-bridge-tsig", Namespace: "external-dns"},
+		{Kind: "Secret", Name: "dns-bind", Namespace: "external-dns"},
 	} {
 		if !slices.Contains(adi.Steps.Cluster.Resources, want) {
 			t.Fatalf("expected resource %+v in ADI flow, got %+v", want, adi.Steps.Cluster.Resources)
@@ -131,6 +133,24 @@ func TestApplySetupRejectsInvalidPath(t *testing.T) {
 	}
 }
 
+func TestApplySetupHandlesNullYAML(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "empty.yaml")
+	if err := os.WriteFile(target, []byte("null\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := applySetup(dir, ScenarioSetup{YAMLMerge: map[string]map[string]any{"empty.yaml": {"dns": "ok"}}}); err != nil {
+		t.Fatalf("applySetup on null YAML failed: %v", err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "dns: ok") {
+		t.Fatalf("expected merged key, got: %s", got)
+	}
+}
+
 func TestBuildDriversRejectsInvalidSpec(t *testing.T) {
 	root := repoRoot(t)
 	binDir := t.TempDir()
@@ -145,9 +165,68 @@ func TestBuildDriversRejectsInvalidSpec(t *testing.T) {
 	}
 }
 
-func TestFormatSOPSExcerptRejectsUnencrypted(t *testing.T) {
+func TestSOPSExcerptAndFilenameDetection(t *testing.T) {
+	if isSOPSFile(".sops.yaml") || isSOPSFile("sub/.sops.yml") {
+		t.Fatalf("expected .sops.yaml config basename to be excluded")
+	}
+	if !isSOPSFile("kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml") {
+		t.Fatalf("expected *.sops.yaml secret to match")
+	}
 	if _, err := formatSOPSExcerpt([]byte("apiVersion: v1\nkind: Secret\n")); err == nil {
 		t.Fatalf("expected error when sops metadata block is missing")
+	}
+	if _, err := formatSOPSExcerpt([]byte("apiVersion: v1\nkind: Secret\nstringData:\n  k: plaintext\nsops:\n  version: 3.13.3\n")); err == nil {
+		t.Fatalf("expected error when no encrypted scalars are present")
+	}
+	in := []byte("apiVersion: v1\nkind: Secret\nstringData:\n  nested:\n    a: ENC[AES256_GCM,data:abc,type:str]\n  list:\n    - ENC[AES256_GCM,data:def,type:str]\nsops:\n  lastmodified: '2026-12-20T00:00:00Z'\n")
+	out, err := formatSOPSExcerpt(in)
+	if err != nil {
+		t.Fatalf("formatSOPSExcerpt failed: %v", err)
+	}
+	if strings.Contains(out, "data:abc") || strings.Contains(out, "data:def") || strings.Contains(out, "lastmodified") {
+		t.Fatalf("expected encrypted values and sops metadata to be redacted, got:\n%s", out)
+	}
+	if strings.Count(out, "ENC[AES256_GCM,...]") != 2 {
+		t.Fatalf("expected 2 redacted scalars, got:\n%s", out)
+	}
+}
+
+func TestCollectKustomizationResourcesSkipsPatchesAndUnreferencedDirs(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("kustomization.yaml", "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base.yaml\npatches:\n  - path: patch.yaml\nconfigMapGenerator:\n  - name: cfg\n    namespace: app\n")
+	mustWrite("base.yaml", "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: app\n---\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: widgets.example.com\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: app\n")
+	mustWrite("patch.yaml", "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: patch-only\n  namespace: app\n")
+	mustWrite("unreferenced/extra.yaml", "apiVersion: v1\nkind: Service\nmetadata:\n  name: stray\n  namespace: app\n")
+
+	out := map[ResourceInfo]bool{}
+	if err := collectKustomizationResources(dir, "-prod", out, map[string]bool{}); err != nil {
+		t.Fatalf("collectKustomizationResources failed: %v", err)
+	}
+	for _, want := range []ResourceInfo{
+		{Kind: "Namespace", Name: "app"},
+		{Kind: "CustomResourceDefinition", Name: "widgets.example.com"},
+		{Kind: "Deployment", Name: "web-prod", Namespace: "app"},
+		{Kind: "ConfigMap", Name: "cfg-prod", Namespace: "app"},
+	} {
+		if !out[want] {
+			t.Fatalf("missing expected resource %+v in %+v", want, out)
+		}
+	}
+	if len(out) != 4 {
+		t.Fatalf("expected exactly 4 resources (patches and unreferenced dirs skipped), got %+v", out)
+	}
+	if got := clusterLayer("kubernetes/ci/controllers/generated", "ci"); got != "controllers" {
+		t.Fatalf("expected layer controllers, got %q", got)
 	}
 }
 

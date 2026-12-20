@@ -393,13 +393,21 @@ func buildPatch(dir string, files []ChangedFile) (string, error) {
 	return strings.Join(parts, "\n\n"), nil
 }
 
+func isSOPSFile(relPath string) bool {
+	base := filepath.Base(relPath)
+	if base == ".sops.yaml" || base == ".sops.yml" {
+		return false
+	}
+	return strings.HasSuffix(base, ".sops.yaml") || strings.HasSuffix(base, ".sops.yml")
+}
+
 func addedFileExcerpt(dir, relPath string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(relPath)))
 	if err != nil {
 		return "", err
 	}
 	text := string(raw)
-	if strings.HasSuffix(relPath, ".sops.yaml") || strings.HasSuffix(relPath, ".sops.yml") {
+	if isSOPSFile(relPath) {
 		text, err = formatSOPSExcerpt(raw)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", relPath, err)
@@ -449,6 +457,9 @@ func applySetup(repoDir string, setup ScenarioSetup) error {
 		doc := map[string]any{}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
 			return fmt.Errorf("parse %s: %w", rel, err)
+		}
+		if doc == nil {
+			doc = map[string]any{}
 		}
 		for k, v := range setup.YAMLMerge[rel] {
 			doc[k] = v
@@ -526,7 +537,9 @@ func formatSOPSExcerpt(raw []byte) (string, error) {
 		return "", fmt.Errorf("missing sops metadata block")
 	}
 	root.Content = filtered
-	redactSOPSEncrypted(root)
+	if redactSOPSEncrypted(root) == 0 {
+		return "", fmt.Errorf("no SOPS-encrypted values found")
+	}
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
@@ -540,15 +553,17 @@ func formatSOPSExcerpt(raw []byte) (string, error) {
 	return out.String(), nil
 }
 
-func redactSOPSEncrypted(n *yaml.Node) {
+func redactSOPSEncrypted(n *yaml.Node) int {
 	if n.Kind == yaml.ScalarNode && strings.HasPrefix(n.Value, "ENC[") && strings.HasSuffix(n.Value, "]") {
 		n.Value = "ENC[AES256_GCM,...]"
 		n.Style = 0
-		return
+		return 1
 	}
+	count := 0
 	for _, child := range n.Content {
-		redactSOPSEncrypted(child)
+		count += redactSOPSEncrypted(child)
 	}
+	return count
 }
 
 func sanitizeTempPath(s, repoDir, tmp string) string {
