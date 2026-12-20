@@ -10,8 +10,9 @@
 #   namespace cert-manager, for the solver;
 # - for each provider, a patch that adds its driver as a native sidecar: an init container driver-<provider> with
 #   restartPolicy Always, from the image ghcr.io/a-h-i/autark8s/adi-driver-<driver>, with the arguments
-#   serve --socket /run/adi/<provider>.sock, the volume adi-sockets mounted at /run/adi, and a liveness probe that runs
-#   /usr/local/bin/autark8s-dns-<driver> probe --socket /run/adi/<provider>.sock with a timeout of 5 seconds.
+#   serve --socket /run/adi/<provider>/adi.sock, an emptyDir volume of its own mounted at /run/adi/<provider> in that
+#   driver and in the bridge's container and nowhere else, and a liveness probe that runs
+#   /usr/local/bin/autark8s-dns-<driver> probe --socket /run/adi/<provider>/adi.sock with a timeout of 5 seconds.
 # The bridge reads bridge.yaml when it starts: a change gives the ConfigMap a new name, which rolls the pods. The hash is
 # taken before Flux substitutes ${...}, so bridge.yaml holds none. The Secrets are read on each use, so a new value rolls
 # nothing.

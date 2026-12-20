@@ -1,0 +1,8 @@
+component: Breaking
+body: |-
+  The bridge dials each provider's driver at `/run/adi/<provider>/adi.sock`, not `/run/adi/<provider>.sock`. Each provider's folder is a volume only that driver's container and the bridge mount, so a driver cannot replace another provider's socket and receive its credentials.
+custom:
+  Title: |-
+    A driver's socket is in a folder of its own.
+  Action: |-
+    If your cluster's driver sidecars are not written by `autark8s cluster sync`, give each provider its own `emptyDir` volume, mount it at `/run/adi/<provider>` in the driver and in the bridge only, and serve and probe `/run/adi/<provider>/adi.sock`. Never mount one volume in two drivers.

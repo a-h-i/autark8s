@@ -25,17 +25,10 @@ spec:
             mountPath: /etc/adi-bridge/bridge.yaml
             subPath: bridge.yaml
             readOnly: true
-          - name: adi-sockets
-            mountPath: /run/adi
     extraVolumes:
       - name: adi-bridge
         configMap:
           name: adi-bridge
-      # The provider's driver serves its socket here, from a sidecar the cluster adds.
-      - name: adi-sockets
-        emptyDir:
-          medium: Memory
-          sizeLimit: 16Mi
     # One user for every container: a driver's socket is its user's alone.
     podSecurityContext:
       runAsUser: 65532

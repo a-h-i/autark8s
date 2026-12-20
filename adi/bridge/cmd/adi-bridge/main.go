@@ -32,7 +32,7 @@ const usage = "usage: adi-bridge webhook --provider <name> [--config <folder>] [
 	"Both answer /healthz on port 8080, and /drivers, with a line per provider, and /drivers/<provider>, which fails\n" +
 	"while that provider's driver doesn't answer. The config folder, /etc/adi-bridge by default, holds bridge.yaml,\n" +
 	"writers/<provider>/<credential> and, for rfc2136, tsig/<provider>. Each provider's driver serves gRPC on\n" +
-	"<provider>.sock in the sockets folder, /run/adi by default.\n"
+	"<provider>/adi.sock in the sockets folder, /run/adi by default.\n"
 
 // stopTimeout bounds how long the servers wait for running requests once they are told to stop.
 const stopTimeout = 10 * time.Second

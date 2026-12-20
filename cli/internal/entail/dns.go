@@ -57,7 +57,10 @@ const (
 // platformDrivers are the drivers whose images the platform publishes.
 var platformDrivers = []string{"azure", "google", "rfc2136", "route53"}
 
-func socket(provider string) string { return path.Join(sockets, provider+".sock") }
+// socketDir is the folder only the provider's driver and the bridge mount; the driver serves its socket in it.
+func socketDir(provider string) string { return path.Join(sockets, provider) }
+
+func socket(provider string) string { return path.Join(socketDir(provider), "adi.sock") }
 
 func writerMount(provider string) string { return "/etc/adi-bridge/writers/" + provider }
 
@@ -94,6 +97,28 @@ type volume struct {
 	} `yaml:"secret"`
 }
 
+type socketVolume struct {
+	Name     string `yaml:"name"`
+	EmptyDir struct {
+		Medium    string `yaml:"medium"`
+		SizeLimit string `yaml:"sizeLimit"`
+	} `yaml:"emptyDir"`
+}
+
+func socketVolumeName(provider string) string { return "adi-socket-" + provider }
+
+// driverSocketVolume is the provider's own socket folder, in memory.
+func driverSocketVolume(provider string) socketVolume {
+	v := socketVolume{Name: socketVolumeName(provider)}
+	v.EmptyDir.Medium = "Memory"
+	v.EmptyDir.SizeLimit = "1Mi"
+	return v
+}
+
+func driverSocketMount(provider string) mount {
+	return mount{Name: socketVolumeName(provider), MountPath: socketDir(provider)}
+}
+
 func writerVolumeName(provider string) string { return "writer-" + provider }
 
 // writerSecret is the Secret the provider's writer file holds.
@@ -109,7 +134,7 @@ func writerVolumeMount(provider string) mount {
 	return mount{Name: writerVolumeName(provider), MountPath: writerMount(provider), ReadOnly: true}
 }
 
-// driverSidecar is the provider's driver, a native sidecar serving its socket in the pod's adi-sockets.
+// driverSidecar is the provider's driver, a native sidecar serving its socket in a folder that no other driver mounts.
 func driverSidecar(p DNSProvider) any {
 	type capabilities struct {
 		Drop []string `yaml:"drop"`
@@ -156,7 +181,7 @@ func driverSidecar(p DNSProvider) any {
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
-		VolumeMounts: []mount{{Name: "adi-sockets", MountPath: sockets}},
+		VolumeMounts: []mount{driverSocketMount(p.Name)},
 	}
 }
 
@@ -169,13 +194,13 @@ func bridgePatch(providers []DNSProvider) any {
 	type podSpec struct {
 		InitContainers []any       `yaml:"initContainers"`
 		Containers     []container `yaml:"containers"`
-		Volumes        []volume    `yaml:"volumes"`
+		Volumes        []any       `yaml:"volumes"`
 	}
 	spec := podSpec{Containers: []container{{Name: "adi-bridge"}}}
 	for _, p := range providers {
 		spec.InitContainers = append(spec.InitContainers, driverSidecar(p))
-		spec.Containers[0].VolumeMounts = append(spec.Containers[0].VolumeMounts, writerVolumeMount(p.Name))
-		spec.Volumes = append(spec.Volumes, writerVolume(p.Name))
+		spec.Containers[0].VolumeMounts = append(spec.Containers[0].VolumeMounts, writerVolumeMount(p.Name), driverSocketMount(p.Name))
+		spec.Volumes = append(spec.Volumes, writerVolume(p.Name), driverSocketVolume(p.Name))
 	}
 	type template struct {
 		Spec podSpec `yaml:"spec"`
@@ -204,7 +229,9 @@ func instancePatches(p DNSProvider) []jsonPatch {
 		{"add", "/spec/values/initContainers", []any{driverSidecar(p)}},
 		{"add", "/spec/values/provider/webhook/args/-", "--provider=" + p.Name},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
+		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", driverSocketMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
+		{"add", "/spec/values/extraVolumes/-", driverSocketVolume(p.Name)},
 		{"replace", "/spec/values/domainFilters", p.Names},
 		{"replace", "/spec/values/txtOwnerId", "${CLUSTER_NAME}-" + p.Name},
 	}
