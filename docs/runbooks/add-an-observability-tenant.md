@@ -25,10 +25,10 @@ A tenant needs all of these. Without its Alertmanager config, a tenant falls bac
 2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/observability/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
 3. **Its Alertmanager config:** `kubernetes/observability/apps/lgtm/alertmanager/<tenant>.yaml`, copied from `ci.yaml` with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/observability/apps/lgtm/kustomization.yaml`.
 4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/observability/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from `ci`'s, with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
-5. **Its retention,** only where it differs from 30 days of logs and metrics: patch the `mimir` or `loki` `HelmRelease` in `kubernetes/observability/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
+5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/observability/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
    - **Mimir:** `spec.values.runtimeConfig.overrides.<tenant>.compactor_blocks_retention_period` (default `30d`).
    - **Loki:** `spec.values.loki.runtimeConfig.overrides.<tenant>.retention_period` (default `720h`, 30 days).
-   - **Tempo:** trace retention (`spec.values.tempo.retention`, default `336h`, 14 days) is global for every tenant, not per tenant.
+   - **Tempo:** `spec.values.tempo.per_tenant_overrides.<tenant>.compaction.block_retention` (default `336h`, 14 days via `spec.values.tempo.retention`). A Tempo per-tenant block replaces `overrides.defaults` wholesale for that tenant, so also include `metrics_generator.processors: [service-graphs, span-metrics]` in the tenant's entry.
 
 ## 3. In the writer
 
