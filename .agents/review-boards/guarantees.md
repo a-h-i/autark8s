@@ -1,0 +1,17 @@
+# Security guarantees
+
+What autark8s promises its adopters about security, and the test that proves each. A guarantee belongs in a test that `gate` runs, so this page only says where: the security board checks on every run that each test is still there and still asserts it (`.agents/skills/security-board/SKILL.md`, "Check what already guards").
+
+| Guarantee                                                                | Proved by                                                                                                |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| On Linux, the runtime folder is the owner's alone and on tmpfs           | `TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs` (`cli/internal/runtimedir`)                             |
+| On macOS, a failed erase still ejects the disk it allocated              | `TestOnMacOSAFailedEraseEjectsTheDisk` (`cli/internal/runtimedir`)                                       |
+| A DNS driver gets its credentials on stdin, never as arguments           | `TestSyncPassesTheCredentialsOnStdinOnly` (`cli/internal/dns`)                                           |
+| Syncing an infrastructure zone twice changes nothing the second time     | `TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing` (`cli/internal/dns`)             |
+| No ADI driver mounts another provider's socket folder                    | `TestNoDriverMountsAnotherProvidersSocketFolder` (`cli/internal/entail`)                                 |
+| A DNS provider without its writer file gets no external-dns folder       | `TestADNSProviderWithoutItsWriterFileIsLeftOut` (`cli/internal/entail`)                                  |
+| The ADI bridge runs as non-root, with a read-only root and no escalation | No test yet: declared in `kubernetes/controllers/adi-bridge/deployment.yaml`                             |
+| A published ADI image is signed and carries provenance for its digest    | No test yet: `.github/workflows/adi-release.yaml` signs and attests; nothing verifies a published digest |
+
+- **A row is added with the change that makes the promise,** and names a test, not a line number.
+- **"No test yet" is a gap,** and the board files it once.
