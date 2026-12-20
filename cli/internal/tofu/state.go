@@ -1,0 +1,113 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package tofu
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+)
+
+// Held is a resource the state holds: its address, and each instance with its provider ID.
+type Held struct {
+	Address   string
+	Instances []Instance
+}
+
+// Instance is one instance of a resource in the state, with the ID tofu import takes to bring it back.
+type Instance struct {
+	Address, ID string
+}
+
+// Held returns, of addresses, those the state holds, in their order, read with tofu state pull, which needs no
+// provider. The state holds secrets: only the addresses and IDs leave this function, and no error repeats it.
+func (r Root) Held(ctx context.Context, addresses []string) ([]Held, error) {
+	raw, err := r.env.Output(ctx, nil, "tofu", r.args("state", "pull")...)
+	if err != nil {
+		return nil, fmt.Errorf("reading the state: %w", err)
+	}
+	return held(raw, addresses)
+}
+
+// held picks the addresses' resources out of a pulled state.
+func held(raw []byte, addresses []string) ([]Held, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var state struct {
+		Version   int `json:"version"`
+		Resources []struct {
+			Module, Mode, Type, Name string
+			Instances                []struct {
+				IndexKey   any `json:"index_key"`
+				Attributes struct {
+					ID string `json:"id"`
+				} `json:"attributes"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	if json.Unmarshal(raw, &state) != nil || state.Version == 0 {
+		return nil, errors.New("reading the state: tofu state pull did not print a state")
+	}
+	byAddress := map[string]*Held{}
+	for _, res := range state.Resources {
+		if res.Mode != "managed" {
+			continue
+		}
+		address := res.Type + "." + res.Name
+		if res.Module != "" {
+			address = res.Module + "." + address
+		}
+		if !slices.Contains(addresses, address) {
+			continue
+		}
+		h := byAddress[address]
+		if h == nil {
+			h = &Held{Address: address}
+			byAddress[address] = h
+		}
+		for _, i := range res.Instances {
+			h.Instances = append(h.Instances, Instance{address + indexSuffix(i.IndexKey), i.Attributes.ID})
+		}
+	}
+	var out []Held
+	for _, address := range addresses {
+		if h := byAddress[address]; h != nil {
+			out = append(out, *h)
+			delete(byAddress, address)
+		}
+	}
+	return out, nil
+}
+
+// indexSuffix is an instance's key as its address writes it.
+func indexSuffix(key any) string {
+	switch k := key.(type) {
+	case string:
+		return "[" + strconv.Quote(k) + "]"
+	case float64:
+		return "[" + strconv.FormatFloat(k, 'f', -1, 64) + "]"
+	}
+	return ""
+}
+
+// StateRemove removes the resources at addresses, with all their instances, from the state; nothing is deleted at a
+// provider.
+func (r Root) StateRemove(ctx context.Context, addresses []string) error {
+	if len(addresses) == 0 {
+		return nil
+	}
+	out, err := r.Command(ctx, append([]string{"state", "rm"}, addresses...)...).CombinedOutput()
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("tofu state rm: %w\n%s", err, out)
+	}
+	return nil
+}

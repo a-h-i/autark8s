@@ -1,0 +1,228 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package tofu
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+// DNSFile is a cluster root's dns.tf, which made the cluster's DNS before the project stated it.
+type DNSFile struct {
+	// Rel is its path, relative to the project's root.
+	Rel string
+	// Addresses are its resource blocks' addresses and its moved blocks' sources, in the order it declares them.
+	Addresses []string
+}
+
+// ReadDNSFile reads the cluster's dns.tf; ok is false when the root has none. It refuses a block it can't map to state
+// addresses, and another file of the root, or a *.tfvars, that names what dns.tf declares.
+func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
+	dir := topology.TofuDir("", cluster)
+	f.Rel = filepath.ToSlash(filepath.Join(dir, "dns.tf"))
+	src, err := os.ReadFile(filepath.Join(projectRoot, f.Rel))
+	if errors.Is(err, os.ErrNotExist) {
+		return f, false, nil
+	} else if err != nil {
+		return f, false, err
+	}
+	addresses, declared, err := parseDNSFile(src, f.Rel)
+	if err != nil {
+		return f, false, err
+	}
+	f.Addresses = addresses
+	var refs []string
+	for _, pattern := range []string{"*.tf", "*.tfvars"} {
+		matches, err := filepath.Glob(filepath.Join(projectRoot, dir, pattern))
+		if err != nil {
+			return f, false, err
+		}
+		for _, path := range matches {
+			if filepath.Base(path) == "dns.tf" {
+				continue
+			}
+			rel := filepath.ToSlash(filepath.Join(dir, filepath.Base(path)))
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return f, false, err
+			}
+			found, err := declared.references(src, rel)
+			if err != nil {
+				return f, false, err
+			}
+			for _, r := range found {
+				refs = append(refs, fmt.Sprintf("%s:%d names %s", r.file, r.line, r.name))
+			}
+		}
+	}
+	if len(refs) > 0 {
+		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares; remove each use, then run sync again:\n  %s",
+			cluster, f.Rel, strings.Join(refs, "\n  "))
+	}
+	return f, true, nil
+}
+
+// declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name.
+type declared struct {
+	resources, data, locals, variables map[string]bool
+}
+
+// parseDNSFile returns the state addresses dns.tf's resources may hold, and what it declares.
+func parseDNSFile(src []byte, filename string) ([]string, declared, error) {
+	d := declared{resources: map[string]bool{}, data: map[string]bool{}, locals: map[string]bool{}, variables: map[string]bool{}}
+	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, d, fmt.Errorf("%s: %s", filename, diags.Error())
+	}
+	var addresses []string
+	body, _ := file.Body.(*hclsyntax.Body)
+	for _, block := range body.Blocks {
+		at := fmt.Sprintf("%s:%d", filename, block.DefRange().Start.Line)
+		switch block.Type {
+		case "resource":
+			if len(block.Labels) != 2 {
+				return nil, d, fmt.Errorf("%s: a resource block has %d labels, want type and name", at, len(block.Labels))
+			}
+			address := block.Labels[0] + "." + block.Labels[1]
+			d.resources[address] = true
+			addresses = append(addresses, address)
+		case "moved":
+			from, err := movedFrom(block, at)
+			if err != nil {
+				return nil, d, err
+			}
+			addresses = append(addresses, from)
+		case "provider":
+		case "data":
+			if len(block.Labels) != 2 {
+				return nil, d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
+			}
+			d.data[block.Labels[0]+"."+block.Labels[1]] = true
+		case "variable":
+			if len(block.Labels) == 1 {
+				d.variables[block.Labels[0]] = true
+			}
+		case "locals":
+			for name := range block.Body.Attributes {
+				d.locals[name] = true
+			}
+		default:
+			return nil, d, fmt.Errorf("%s: sync can't take a %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
+		}
+	}
+	return addresses, d, nil
+}
+
+// movedFrom is the static address a moved block's from names.
+func movedFrom(block *hclsyntax.Block, at string) (string, error) {
+	attr, ok := block.Body.Attributes["from"]
+	if !ok {
+		return "", fmt.Errorf("%s: a moved block has no from", at)
+	}
+	traversal, diags := hcl.AbsTraversalForExpr(attr.Expr)
+	if diags.HasErrors() {
+		return "", fmt.Errorf("%s: a moved block's from: %s", at, diags.Error())
+	}
+	var b strings.Builder
+	for _, step := range traversal {
+		switch step := step.(type) {
+		case hcl.TraverseRoot:
+			b.WriteString(step.Name)
+		case hcl.TraverseAttr:
+			b.WriteString(".")
+			b.WriteString(step.Name)
+		case hcl.TraverseIndex:
+			return "", fmt.Errorf("%s: a moved block's from names an instance, which sync can't take off dns.tf: move it by hand", at)
+		}
+	}
+	return b.String(), nil
+}
+
+// reference is a name one file uses that dns.tf declared.
+type reference struct {
+	file string
+	line int
+	name string
+}
+
+// name is what the first steps of t name, when they name something dns.tf declared. ok is false otherwise.
+func (d declared) name(t hcl.Traversal) (string, bool) {
+	root := t.RootName()
+	switch root {
+	case "local", "var":
+		members := d.variables
+		if root == "local" {
+			members = d.locals
+		}
+		if len(t) >= 2 {
+			if name, ok := attrName(t[1]); ok && members[name] {
+				return root + "." + name, true
+			}
+		}
+	case "data":
+		if len(t) >= 3 {
+			kind, k := attrName(t[1])
+			name, n := attrName(t[2])
+			if k && n && d.data[kind+"."+name] {
+				return "data." + kind + "." + name, true
+			}
+		}
+	default:
+		if len(t) >= 2 {
+			if name, ok := attrName(t[1]); ok && d.resources[root+"."+name] {
+				return root + "." + name, true
+			}
+		}
+	}
+	return "", false
+}
+
+func attrName(step hcl.Traverser) (string, bool) {
+	attr, ok := step.(hcl.TraverseAttr)
+	return attr.Name, ok
+}
+
+// references parses one file of the root and returns what it names that dns.tf declared, each with its line.
+func (d declared) references(src []byte, filename string) ([]reference, error) {
+	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, fmt.Errorf("%s: %s", filename, diags.Error())
+	}
+	var refs []reference
+	body, _ := file.Body.(*hclsyntax.Body)
+	if strings.HasSuffix(filename, ".tfvars") {
+		for name, attr := range body.Attributes {
+			if d.variables[name] {
+				refs = append(refs, reference{filename, attr.SrcRange.Start.Line, "var." + name})
+			}
+		}
+	}
+	d.walk(body, filename, &refs)
+	slices.SortFunc(refs, func(a, b reference) int { return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.name, b.name)) })
+	return refs, nil
+}
+
+func (d declared) walk(body *hclsyntax.Body, filename string, refs *[]reference) {
+	for _, attr := range body.Attributes {
+		for _, t := range hclsyntax.Variables(attr.Expr) {
+			if name, ok := d.name(t); ok {
+				*refs = append(*refs, reference{filename, t.SourceRange().Start.Line, name})
+			}
+		}
+	}
+	for _, block := range body.Blocks {
+		d.walk(block.Body, filename, refs)
+	}
+}

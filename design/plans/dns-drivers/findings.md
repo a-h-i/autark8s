@@ -47,6 +47,9 @@ With OpenTofu 1.13.11, a local state holding `azurerm_dns_zone.cluster`, `azurer
 - `tofu state pull` gives each instance's `attributes.id` with no provider. `tofu show -json` does not: it fails with "Failed to load plugin schemas" when the provider isn't installed.
 - The state commands parse the root's configuration: a syntax error in any `.tf` file fails them.
 
-Not tried: a remote state backend, which needs `tofu init` and the backend's own credentials, and an encrypted state.
+- With the state encrypted as autark8s's roots encrypt it (`TF_ENCRYPTION`, `pbkdf2` and `aes_gcm`), `tofu state pull` prints the state decrypted, and the backup `state rm` writes beside a local state stays encrypted.
+- An orphaned `data` source, in the state with no block left, is dropped by the next plan with no change listed: the takeover leaves `data` sources out.
+
+Not tried: a remote state backend, which needs `tofu init` and the backend's own credentials.
 
 Source: a scratch root outside the repository, OpenTofu 1.13.11.
