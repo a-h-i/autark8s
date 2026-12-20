@@ -45,7 +45,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - each address it removes from the OpenTofu state, with its provider ID;
    - the deletion of `tofu/clusters/ci/dns.tf`.
 
-   It stops, changing nothing, when a record that exists unmarked holds other values than the cluster wants (it names both), or when another file of the root, or a `*.tfvars`, uses what `dns.tf` declares (it names the file and line). Remove the use, or fix the record, and run it again.
+   It stops, changing nothing, when a record that exists unmarked holds other values than the cluster wants (it names both), or when another file of the root, or a `*.tfvars`, uses what `dns.tf` declares, its provider configuration included (it names the file and line). Remove the use, or fix the record, and run it again.
 
 2. **Keep the dry run's output:** each address with its ID is what `tofu import` needs to bring a resource back into the state. `dns.tf` comes back from git.
 

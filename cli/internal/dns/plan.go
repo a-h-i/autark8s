@@ -195,9 +195,11 @@ func (p *Plan) ownership(s *step) {
 			continue
 		}
 		if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
-			if _, held, ok := ownerValue(have.Values); ok && held == owner {
-				continue
+			if _, held, ok := ownerValue(have.Values); !ok || held != owner {
+				p.notes = append(p.notes, fmt.Sprintf("%s TXT in %s holds %s, not %s's ownership: the bridge's external-dns won't change or delete %s %s; delete it to hand it over",
+					twin.Set.Name, s.zone.Name, strings.Join(have.Values, ", "), owner, twin.Name, twin.Kind))
 			}
+			continue
 		}
 		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
 		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))

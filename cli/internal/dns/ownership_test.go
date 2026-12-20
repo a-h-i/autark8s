@@ -5,6 +5,7 @@
 package dns_test
 
 import (
+	"strings"
 	"testing"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
@@ -92,4 +93,20 @@ func TestSyncWritesTwinsInAZoneItTakesOver(t *testing.T) {
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2",
 		"other.ci.infra.example.com A 10.0.0.8")
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
+
+func TestSyncLeavesATwinNameAnotherOwnerHolds(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.AddZone(t, "ci.infra.example.com")
+	for _, set := range []*adiv1.RecordSet{
+		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+		txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
+		txt("_a-owner.grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci-old"),
+	} {
+		w.fake.Put(t, "ci.infra.example.com", set)
+	}
+	wantIn(t, w.mustSync(t, false), "_a-owner.grafana.ci.infra.example.com TXT in ci.infra.example.com holds heritage=external-dns,external-dns/owner=ci-old, not ci-main's ownership")
+	w.mustSync(t, true)
+	wantIn(t, strings.Join(w.fake.Sets(t, "ci.infra.example.com"), "\n"), "_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-old")
 }

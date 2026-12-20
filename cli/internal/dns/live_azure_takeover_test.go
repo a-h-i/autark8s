@@ -182,7 +182,7 @@ moved {
 		}
 	}
 	for zone, want := range nameServers {
-		if got := raw.zoneNameServers(t, zone); !equalStrings(got, want) {
+		if got := raw.zoneNameServers(t, zone); !slices.Equal(got, want) {
 			t.Errorf("%s's name servers changed: %q → %q", zone, want, got)
 		}
 	}
@@ -295,16 +295,4 @@ func (r raw) zoneNameServers(t *testing.T, zone string) []string {
 		t.Fatal(err)
 	}
 	return found.GetZone().GetNameServers()
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

@@ -130,7 +130,7 @@ resource "aws_route53_record" "cluster" {
 			t.Errorf("%s lacks %q:\n%s", infra, want, infraSets)
 		}
 	}
-	if got := raw.zoneNameServers(t, infra); !equalStrings(got, nameServers) {
+	if got := raw.zoneNameServers(t, infra); !slices.Equal(got, nameServers) {
 		t.Errorf("%s's name servers changed: %q → %q", infra, nameServers, got)
 	}
 	if got := askZone(t, nameServers, "k8s."+infra); !slices.Equal(got, []string{"203.0.113.6"}) {

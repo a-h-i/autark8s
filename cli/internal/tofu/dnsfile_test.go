@@ -91,6 +91,14 @@ func TestReadDNSFileStopsOnAnotherFilesUse(t *testing.T) {
 			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  name = local.api\n}\n",
 			"tofu/clusters/ci/main.tf:2 names local.api",
 		},
+		"a resource on dns.tf's provider": {
+			"apadua-dns.tf", "main.tf", "resource \"azurerm_resource_group\" \"x\" {\n  name = \"x\"\n}\n",
+			"tofu/clusters/ci/main.tf:1 names provider azurerm",
+		},
+		"an aliased provider": {
+			"apadua-dns.tf", "main.tf", "provider \"azurerm\" {\n  alias = \"own\"\n  features {}\n}\n\nmodule \"m\" {\n  source    = \"./m\"\n  providers = { azurerm = azurerm.dns }\n}\n",
+			"tofu/clusters/ci/main.tf:8 names provider azurerm.dns",
+		},
 		"a data source": {
 			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  zone = data.azurerm_dns_zone.parent.name\n}\n",
 			"tofu/clusters/ci/main.tf:2 names data.azurerm_dns_zone.parent",
@@ -109,7 +117,7 @@ func TestReadDNSFileStopsOnAnotherFilesUse(t *testing.T) {
 func TestReadDNSFileKeepsAnotherFilesOwnNames(t *testing.T) {
 	root := dnsRoot(t, map[string]string{
 		"dns.tf":  testdataFile(t, "route53-dns.tf"),
-		"main.tf": "variable \"other\" {}\n\nresource \"aws_route53_record\" \"own\" {\n  zone_id = var.other\n}\n",
+		"main.tf": "variable \"other\" {}\n\nprovider \"aws\" {\n  alias = \"own\"\n}\n\nresource \"aws_route53_record\" \"own\" {\n  provider = aws.own\n  zone_id  = var.other\n}\n",
 	})
 	if _, ok, err := ReadDNSFile(root, "ci"); err != nil || !ok {
 		t.Errorf("%v, %t", err, ok)

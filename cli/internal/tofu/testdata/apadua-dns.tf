@@ -10,6 +10,11 @@ provider "azurerm" {
   features {}
 }
 
+provider "azurerm" {
+  alias = "dns"
+  features {}
+}
+
 resource "azurerm_dns_zone" "ci" {
   name = "ci.infra.example.com"
 }

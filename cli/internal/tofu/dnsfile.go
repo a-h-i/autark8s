@@ -15,6 +15,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -85,15 +86,16 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	return f, true, nil
 }
 
-// declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name.
+// declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name,
+// and the provider configurations by name, with their alias after a dot.
 type declared struct {
-	resources, data, locals, variables map[string]bool
+	resources, data, locals, variables, providers map[string]bool
 }
 
 // parse fills in the addresses dns.tf's src declares, and returns what it declares.
 func (f *DNSFile) parse(src []byte) (declared, error) {
 	filename := f.Rel
-	d := declared{resources: map[string]bool{}, data: map[string]bool{}, locals: map[string]bool{}, variables: map[string]bool{}}
+	d := declared{resources: map[string]bool{}, data: map[string]bool{}, locals: map[string]bool{}, variables: map[string]bool{}, providers: map[string]bool{}}
 	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
 	if diags.HasErrors() {
 		return d, fmt.Errorf("%s: %s", filename, diags.Error())
@@ -116,15 +118,28 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			}
 			f.Moved = append(f.Moved, from)
 		case "provider":
+			if len(block.Labels) != 1 {
+				return d, fmt.Errorf("%s: a provider block has %d labels, want its name", at, len(block.Labels))
+			}
+			name := block.Labels[0]
+			if attr, ok := block.Body.Attributes["alias"]; ok {
+				alias, diags := attr.Expr.Value(nil)
+				if diags.HasErrors() || alias.Type() != cty.String {
+					return d, fmt.Errorf("%s: a provider's alias is not a plain string", at)
+				}
+				name += "." + alias.AsString()
+			}
+			d.providers[name] = true
 		case "data":
 			if len(block.Labels) != 2 {
 				return d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
 			}
 			d.data[block.Labels[0]+"."+block.Labels[1]] = true
 		case "variable":
-			if len(block.Labels) == 1 {
-				d.variables[block.Labels[0]] = true
+			if len(block.Labels) != 1 {
+				return d, fmt.Errorf("%s: a variable block has %d labels, want its name", at, len(block.Labels))
 			}
+			d.variables[block.Labels[0]] = true
 		case "locals":
 			for name := range block.Body.Attributes {
 				d.locals[name] = true
@@ -191,9 +206,16 @@ func (d declared) name(t hcl.Traversal) (string, bool) {
 			}
 		}
 	default:
+		if len(t) == 1 && d.providers[root] {
+			return "provider " + root, true
+		}
 		if len(t) >= 2 {
-			if name, ok := attrName(t[1]); ok && d.resources[root+"."+name] {
+			name, ok := attrName(t[1])
+			if ok && d.resources[root+"."+name] {
 				return root + "." + name, true
+			}
+			if ok && d.providers[root+"."+name] {
+				return "provider " + root + "." + name, true
 			}
 		}
 	}
@@ -217,6 +239,15 @@ func (d declared) references(src []byte, filename string) ([]reference, error) {
 		for name, attr := range body.Attributes {
 			if d.variables[name] {
 				refs = append(refs, reference{filename, attr.SrcRange.Start.Line, "var." + name})
+			}
+		}
+	}
+	for _, block := range body.Blocks {
+		if (block.Type == "resource" || block.Type == "data") && len(block.Labels) == 2 {
+			// A resource with no provider argument takes the default configuration of the provider its type names.
+			local, _, _ := strings.Cut(block.Labels[0], "_")
+			if _, chosen := block.Body.Attributes["provider"]; !chosen && d.providers[local] {
+				refs = append(refs, reference{filename, block.DefRange().Start.Line, "provider " + local})
 			}
 		}
 	}

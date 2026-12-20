@@ -37,7 +37,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 **A `dns.tf` beside stated DNS is the takeover.** Sync, in this order:
 
-1. **Lists what `dns.tf` declares** (resources, `data`, `locals`, variables, `moved` sources). Another file of the root, or a `*.tfvars`, that names any of it stops the run, naming the file, the line and the name (apadua's `outputs.tf:23`, `azurerm_dns_a_record.api`). A block it can't map stops the run too, named.
+1. **Lists what `dns.tf` declares** (resources, `data`, `locals`, variables, provider configurations, `moved` sources; another file's resource that takes `dns.tf`'s default provider configuration uses it too). Another file of the root, or a `*.tfvars`, that names any of it stops the run, naming the file, the line and the name (apadua's `outputs.tf:23`, `azurerm_dns_a_record.api`). A block it can't map stops the run too, named.
 2. **Adopts at the provider,** by two rules that hold in every sync, not only here:
    - An unmarked set equal to a wanted one (name, type, sorted values; TTL not compared) gets its marker, and is the cluster's from then on. One that differs stops the run, naming both values.
    - In each zone the bridge serves for the cluster, every v0.1-form ownership TXT owned by `<c>` with no v0.2 record gets one: `_<type>-owner.<name>` (`_wildcard` for a leading `*`), the same labels with `external-dns/owner=<c>-<p>`. v0.1's TXT stays.
