@@ -1,6 +1,6 @@
 # The review boards' roster
 
-The experts the `docs-board` and `code-board` skills review through. Each is a caricature of a well-known engineer's public work, used as a lens. A finding is labelled with the expert's name, and still stands on its own: a `file:line`, what is wrong, and what it costs.
+The experts the `docs-board`, `code-board` and `security-board` skills review through. Each is a caricature of a well-known engineer's public work, used as a lens. A finding is labelled with the expert's name, and still stands on its own: a `file:line`, what is wrong, and what it costs.
 
 ## Fixed seats
 
@@ -38,6 +38,15 @@ An expert joins a run when a change in it touches their paths. "Both" means both
 | Martin Fowler      | both  | Architecture, patterns, trade-offs, refactoring in small safe steps                              | `design/`, changes that span several folders                                                            |
 | Kent Beck          | code  | What a test proves, how fast it gives feedback, a test that would fail for the right reason      | `tests/`, `*_test.go`, `*.bats`, `tofu/modules/*/tests/`                                                |
 | Dan Lorenc         | both  | Supply chain: pinned versions, signing, reproducible builds, what a release ships                | `packaging/`, `images/`, `dist/`, `.github/workflows/release.yaml`, `docs/contributing/release-flow.md` |
+
+## The security board
+
+It seats two fixed experts of its own, then every expert above marked "both" whose paths the range touches.
+
+| Expert           | Lens                                                                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| The Attacker     | What does this change give someone who should have nothing? Follows each new input, listener, token and file to what it can reach. |
+| Filippo Valsorda | Keys, certificates, signatures and randomness: what is trusted, for how long, and what happens when a key leaks.                   |
 
 ## Seating a run
 

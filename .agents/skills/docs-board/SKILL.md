@@ -22,7 +22,7 @@ It is biased to action: what the code backs it fixes, it finishes its own open w
 - **Two kinds of page:**
   - **Internal:** `docs/contributing/`, `design/` and `CONTRIBUTING.md`, read by maintainers and agents.
   - **Adopter:** every other page, `AGENTS.md` included, since it binds every agent.
-- **What you may merge:** your own pull request whose pages are all internal, as step 0 says. An adopter page waits for the maintainer.
+- **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `CONTRIBUTING.md` ("What agents merge"). `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
 - **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 0. Finish open work first
@@ -36,12 +36,12 @@ gh pr list --label agent/docs-board --state open --json number,title,mergeable,m
 ```
 
 - **A conflict:** merge `origin/main` into the branch, fix the pages, run the checks, push.
-- **Review comments:** triage them with `flow:triage-review` ("On your own pull request"). Decide within these rules: fix what the code backs, reply on each thread with the commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
+- **Review comments:** triage them as `flow:review` says: check each against the code before answering it. Decide within these rules: fix what the code backs, reply on each thread with the commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
 - **Merge** a pull request when all hold:
   - every page it changes is internal;
   - its checks pass, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
-  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, as `flow:review-pr` ("As a reviewer worker") says. When it finds something, fix it and have a fresh reviewer look again. Once a review comes back clean, merge. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Once a review comes back clean, merge. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
 
   ```sh
   gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
@@ -126,18 +126,14 @@ One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` (
 
 ## 8. Log the run
 
-Comment on the log issue (create it, labelled `agent/docs-board`, when there is none):
+Comment on the log issue, labelled `agent/docs-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
 ```text
-Reviewed through: <head sha>
-Range: <base>..<head>, <n> commits
-Board: <experts seated>
 Pull requests: #<n> internal (<k> pages), #<n> adopter (<k> pages) | none
 Followed up: merged #<n>, triaged #<n>, rebased #<n> | none
 Issues fixed: #<n>, ... | none
 Issues: #<n>, #<n> | none
 Dropped as already open: #<n> | none
-Carried over: <expert · file:line · kind · one line>, ... | none
 ```
 
 ## Sweep mode
@@ -149,7 +145,7 @@ A sweep reviews up to ten pages no merge touched, the ones no sweep has read for
 - **Run its steps,** on a runbook, a procedure, a troubleshooting page or a CLI page: build the CLI from the checkout (`cd cli && go build -o "$tmp/autark8s" ./autark8s`), make a throwaway project with `"$tmp/autark8s" init "$tmp/project"`, and run each step that acts on the project's files or on the dev platform installed from its package, in a namespace of your own that you remove after (`docs/contributing/live-proofs.md`). Never run a step that needs root, a real host or a real cluster: note it as not run. A step that fails, or gives other output than the page shows, is a finding: a `wrong` fix when the code backs the page's fix, else an issue (`bug`, with the `area/` of the code when the code is at fault).
 - **Review** each page with the quality pass only, looking for bloat: text another page already holds (link to it instead), a point made twice, examples that show the same thing, background the reader doesn't need to act, the same sub-headings repeated on every entry. Keep every step, command, flag, setting, link and technical claim: cutting one is an issue, not an edit. A wrong claim found on the way follows the rules above.
 - **Fix** as steps 5 to 7 say, with one `Swept: <path> at <head sha>, <lines before> to <lines after> lines` line per page in place of the `Reviewed:` line. A page already lean is a fine outcome.
-- **Log** on the sweep log (create it, labelled `agent/docs-board`, when there is none):
+- **Log** on the sweep log, in the form `.agents/review-boards/run-log.md` gives, with `Swept:` and `Ran:` in place of `Reviewed through:` and `Range:`, and these lines of its own:
 
 ```text
 Swept: <path> at <head sha>, one line per page

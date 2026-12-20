@@ -12,10 +12,34 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 - **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
 - **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
 - **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
+- **What you may merge:** your own refactor, as step 0 says, within `CONTRIBUTING.md` ("What agents merge"). A fix, and anything that changes behaviour, waits for the maintainer.
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+
+## 0. Finish open work first
+
+Every run starts with this board's open pull requests:
+
+```sh
+gh pr list --label agent/code-board --state open --json number,title,mergeable,mergeStateStatus,reviewDecision,labels,files
+```
+
+- **A conflict:** rebase the branch on `origin/main`, run the checks, push.
+- **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
+- **Merge** a refactor when all hold:
+  - it keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
+  - `gate` is green at its head, and it carries no `DO NOT MERGE`;
+  - no review thread is open, and no maintainer review asks for changes;
+  - it touches none of the paths `CONTRIBUTING.md` ("What agents merge") keeps for the maintainer;
+  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX and no change in behaviour. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+
+  ```sh
+  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
+  ```
+
+- **A merge that turns out wrong is reverted first:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
 
 ## 1. Settle the range
 
@@ -92,16 +116,13 @@ One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` (
 
 ## 8. Log the run
 
-Comment on the log issue (create it, labelled `agent/code-board`, when there is none):
+Comment on the log issue, labelled `agent/code-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
 ```text
-Reviewed through: <head sha>
-Range: <base>..<head>, <n> commits
-Board: <experts seated>
 Pull requests: #<n>, #<n> | none
+Merged: #<n>, ... | none
 Issues: #<n>, #<n> | none
 Left alone (open pull requests): <files> | none
-Carried over: <expert · file:line · kind · one line>, ... | none
 ```
 
 ## 9. Report
