@@ -96,13 +96,12 @@ CI is never backported, GitHub Actions and the workflows' tools included, whatev
 
 ## 8. Log the run
 
-Comment on the open issue `Renovate: run log` (create it, labelled `agent/renovate`, when there is none):
+Comment on the log issue, labelled `agent/renovate`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
 ```text
 Merged: #<n> <dep> <from> → <to>, ... | none
 Ready for the maintainer: #<n> <dep>: <proof run, or why none> | none
 Held: #<n> → issue #<m>, ... | none
-Waiting: #<n>: <on what> | none
 Backport: #<n> → backport/vX.Y, ... | by hand: #<n> | none
 Skipped (DO NOT MERGE): #<n>, ... | none
 ```
