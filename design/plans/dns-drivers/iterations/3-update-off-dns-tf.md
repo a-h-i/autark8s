@@ -92,7 +92,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 - **Azure, in CI** (`dns-live-azure`, OIDC): OpenTofu applies an apadua-shaped root in the sandbox (child zone, delegation, API record, an app zone, a grant to the CI writer); external-dns-style records are seeded through the driver. Then the takeover: the marks, the twins, the state emptied of `dns.tf`'s addresses, a plan with no DNS change, zone IDs and name servers unchanged, a second run clean. Names are asked of the zones' own name servers. The test removes the role assignment itself, since the driver leaves a grant it didn't make.
 - **Route 53** (`adi-live-route53`): the same in place, on the shape v0.1's `cluster add` wrote with the cluster's zone made beforehand.
-- **Dev platform** (autark8s-dev 0.2.3): on the bridge's kind harness against BIND, v0.1-style external-dns makes records for an HTTPRoute; the built CLI's sync writes the twins; the bridge's instance then updates a changed target and deletes a removed route's record.
+- **The bridge's kind harness,** against BIND in a container as iteration 2's 2b proof ran: v0.1-style external-dns makes records for HTTPRoutes; the built CLI's sync writes the twins; the bridge's instance then updates a changed target and deletes a removed route's record.
 - **The commands, by hand:** `autark8s cluster sync <c>` and `--apply` from a source build, on a throwaway project with a `dns.tf`, recorded in the PR.
 
 ## Out of scope
