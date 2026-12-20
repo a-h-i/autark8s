@@ -73,17 +73,17 @@ func TestSyncShowsTheClustersDNSAndMakesItOnApply(t *testing.T) {
 
 // takeoverDNSTF is a dns.tf whose zone and API record the state holds, and whose moved source it no longer does.
 const takeoverDNSTF = `resource "azurerm_dns_zone" "ci" {
-  name = "ci.infra.example.com"
+	name = "ci.infra.example.com"
 }
 
 resource "azurerm_dns_a_record" "api" {
-  name      = "k8s"
-  zone_name = azurerm_dns_zone.ci.name
+	name      = "k8s"
+	zone_name = azurerm_dns_zone.ci.name
 }
 
 moved {
-  from = module.cluster.azurerm_dns_a_record.api
-  to   = azurerm_dns_a_record.api
+	from = module.cluster.azurerm_dns_a_record.api
+	to   = azurerm_dns_a_record.api
 }
 `
 

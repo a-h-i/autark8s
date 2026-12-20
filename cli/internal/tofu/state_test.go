@@ -12,7 +12,7 @@ import (
 
 const pulled = `{"version":4,"serial":3,"resources":[
 {"mode":"managed","type":"aws_route53_record","name":"cluster","instances":[
- {"index_key":"k8s.ci.example.com A","attributes":{"id":"Z1_k8s.ci.example.com_A","secret":"s3cret"}}]},
+{"index_key":"k8s.ci.example.com A","attributes":{"id":"Z1_k8s.ci.example.com_A","secret":"s3cret"}}]},
 {"module":"module.cluster","mode":"managed","type":"azurerm_dns_zone","name":"ci","instances":[{"attributes":{"id":"/zones/ci"}}]},
 {"mode":"managed","type":"azurerm_role_assignment","name":"app","instances":[{"index_key":0,"attributes":{"id":"/ra/0"}},{"index_key":1,"attributes":{"id":"/ra/1"}}]},
 {"mode":"data","type":"azurerm_dns_zone","name":"parent","instances":[{"attributes":{"id":"/zones/parent"}}]},

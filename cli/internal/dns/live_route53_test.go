@@ -50,25 +50,25 @@ func TestLiveRoute53(t *testing.T) {
 	dnsTF := fmt.Sprintf(`# This file is the root's DNS: replace it to use another DNS provider.
 
 data "aws_route53_zone" "cluster" {
-  name = %[1]q
+	name = %[1]q
 }
 
 provider "aws" {
-  region = %[2]q
+	region = %[2]q
 }
 
 locals {
-  records = [{ name = "k8s.%[1]s", type = "A", ttl = 300, value = "203.0.113.6" }]
+	records = [{ name = "k8s.%[1]s", type = "A", ttl = 300, value = "203.0.113.6" }]
 }
 
 resource "aws_route53_record" "cluster" {
-  for_each = { for r in local.records : "${r.name} ${r.type}" => r... }
+	for_each = { for r in local.records : "${r.name} ${r.type}" => r... }
 
-  zone_id = data.aws_route53_zone.cluster.zone_id
-  name    = each.value[0].name
-  type    = each.value[0].type
-  ttl     = each.value[0].ttl
-  records = sort([for r in each.value : r.value])
+	zone_id = data.aws_route53_zone.cluster.zone_id
+	name    = each.value[0].name
+	type    = each.value[0].type
+	ttl     = each.value[0].ttl
+	records = sort([for r in each.value : r.value])
 }
 `, infra, region)
 	credentialsJSON, err := json.Marshal(credentials)

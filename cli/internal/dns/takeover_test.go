@@ -18,21 +18,21 @@ import (
 // fakeTakeoverDNSTF stands in for a dns.tf with OpenTofu's own resources: a zone, a record per name, and the moved block
 // that once brought the zone out of the cluster's module.
 const fakeTakeoverDNSTF = `locals {
-  records = { "k8s.ci.infra.example.com A" = "203.0.113.6" }
+	records = { "k8s.ci.infra.example.com A" = "203.0.113.6" }
 }
 
 resource "terraform_data" "zone" {
-  input = "ci.infra.example.com"
+	input = "ci.infra.example.com"
 }
 
 resource "terraform_data" "record" {
-  for_each = local.records
-  input    = each.value
+	for_each = local.records
+	input    = each.value
 }
 
 moved {
-  from = module.cluster.terraform_data.zone
-  to   = terraform_data.zone
+	from = module.cluster.terraform_data.zone
+	to   = terraform_data.zone
 }
 `
 

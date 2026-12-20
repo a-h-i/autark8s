@@ -58,64 +58,64 @@ func TestLiveAzureTakeover(t *testing.T) {
 	}
 
 	dnsTF := fmt.Sprintf(`provider "azurerm" {
-  features {}
+	features {}
 }
 
 locals {
-  group = %[1]q
+	group = %[1]q
 }
 
 resource "azurerm_dns_zone" "ci" {
-  name                = %[2]q
-  resource_group_name = local.group
+	name                = %[2]q
+	resource_group_name = local.group
 }
 
 resource "azurerm_dns_ns_record" "ci" {
-  name                = "ci"
-  zone_name           = %[3]q
-  resource_group_name = local.group
-  ttl                 = 300
-  records             = azurerm_dns_zone.ci.name_servers
+	name                = "ci"
+	zone_name           = %[3]q
+	resource_group_name = local.group
+	ttl                 = 300
+	records             = azurerm_dns_zone.ci.name_servers
 }
 
 resource "azurerm_dns_a_record" "api" {
-  name                = "k8s"
-  zone_name           = azurerm_dns_zone.ci.name
-  resource_group_name = local.group
-  ttl                 = 300
-  records             = ["203.0.113.6"]
+	name                = "k8s"
+	zone_name           = azurerm_dns_zone.ci.name
+	resource_group_name = local.group
+	ttl                 = 300
+	records             = ["203.0.113.6"]
 }
 
 resource "azurerm_dns_zone" "app" {
-  name                = %[4]q
-  resource_group_name = local.group
+	name                = %[4]q
+	resource_group_name = local.group
 }
 
 resource "azurerm_dns_ns_record" "app" {
-  name                = "app"
-  zone_name           = %[3]q
-  resource_group_name = local.group
-  ttl                 = 300
-  records             = azurerm_dns_zone.app.name_servers
+	name                = "app"
+	zone_name           = %[3]q
+	resource_group_name = local.group
+	ttl                 = 300
+	records             = azurerm_dns_zone.app.name_servers
 }
 
 resource "azurerm_role_assignment" "ci" {
-  name                 = %[5]q
-  scope                = azurerm_dns_zone.ci.id
-  role_definition_name = "DNS Zone Contributor"
-  principal_id         = %[7]q
+	name                 = %[5]q
+	scope                = azurerm_dns_zone.ci.id
+	role_definition_name = "DNS Zone Contributor"
+	principal_id         = %[7]q
 }
 
 resource "azurerm_role_assignment" "app" {
-  name                 = %[6]q
-  scope                = azurerm_dns_zone.app.id
-  role_definition_name = "DNS Zone Contributor"
-  principal_id         = %[7]q
+	name                 = %[6]q
+	scope                = azurerm_dns_zone.app.id
+	role_definition_name = "DNS Zone Contributor"
+	principal_id         = %[7]q
 }
 
 moved {
-  from = module.cluster.azurerm_dns_zone.ci
-  to   = azurerm_dns_zone.ci
+	from = module.cluster.azurerm_dns_zone.ci
+	to   = azurerm_dns_zone.ci
 }
 `, group, infra, parent, app, grants[infra], grants[app], principal)
 	credentialsJSON, err := json.Marshal(credentials)
@@ -215,19 +215,19 @@ func deleteRoleAssignment(t *testing.T, scope, name, principal string) {
 	dir := t.TempDir()
 	id := scope + "/providers/Microsoft.Authorization/roleAssignments/" + name
 	writeLiveFile(t, dir, "main.tf", fmt.Sprintf(`provider "azurerm" {
-  features {}
+	features {}
 }
 
 import {
-  to = azurerm_role_assignment.grant
-  id = %q
+	to = azurerm_role_assignment.grant
+	id = %q
 }
 
 resource "azurerm_role_assignment" "grant" {
-  name                 = %q
-  scope                = %q
-  role_definition_name = "DNS Zone Contributor"
-  principal_id         = %q
+	name                 = %q
+	scope                = %q
+	role_definition_name = "DNS Zone Contributor"
+	principal_id         = %q
 }
 `, id, name, scope, principal))
 	tofu := func(args ...string) (string, error) {

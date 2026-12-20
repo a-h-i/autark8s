@@ -1,16 +1,16 @@
 # Moving a cluster off `dns.tf`
 
 - **The goal:** a cluster's DNS is made by `autark8s cluster sync`, with no `dns.tf` in its OpenTofu root and no zone recreated.
-- **Triggered by:** updating to v0.2.0, which writes `dns-removed.tf` in place of `dns.tf`. A v0.1 project's clusters each hold a `dns.tf` that made their DNS.
+- **Triggered by:** stating `dns` in `autark8s.yaml` for a project whose clusters each hold a `dns.tf` that made their DNS, as a v0.1 project's do.
 
-`dns.tf` came in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. `autark8s update` turns both into `dns-removed.tf`, a set of `removed` blocks that forget the resources when the first `cluster sync` applies its plan; until then they stay at the provider as they are.
+`dns.tf` comes in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. Either way, the first `cluster sync` after the project states `dns` takes the cluster off it: what `dns.tf` made stays at the provider, as it is, and sync owns it from then on.
 
-## 1. Update, then state DNS
+No real project has run these steps yet; the live tests at Azure and Route 53 run step 3's commands on a root OpenTofu made.
 
-1. **Run `autark8s update`** to v0.2.0. It writes each cluster's `tofu/clusters/<cluster>/dns-removed.tf`, deletes its `dns.tf`, and keeps `dns.sops.yaml`, whose credentials the forget still needs.
-   - It stops, naming the file, when another file of a root, or a `*.tfvars`, still names what `dns.tf` declared. Remove the use and run `autark8s update --continue`.
-2. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
-3. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
+## 1. State DNS
+
+1. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
+2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
 
 ## 2. The drivers and their credentials
 
@@ -24,28 +24,44 @@
    autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers/dns-main.sops.yaml tenant_id client_id client_secret
    ```
 
-   For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`.
+   For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`. Don't reuse `dns.tf`'s `dns.sops.yaml`, which holds `subscription_id`.
 
 3. **Remove v0.1's external-dns and DNS-01 entries** from the cluster's own `kustomization.yaml` files: the writer file is what sync needs, and it refuses the components a cluster with `dns.providers` doesn't take.
 
-## 3. The takeover, one cluster at a time
+## 3. Take each cluster over
 
-1. **Take over each cluster before changing its control planes:** between the update and this step the records are nobody's, so a moved control plane's address isn't followed. The parent is read only until the child is delegated: sync imports the cluster's records from the parent into its zone while the parent has no delegation for it, then writes the delegation. Don't hand-edit the parent zone in between.
+1. **Look at the dry run:**
 
    ```sh
    autark8s cluster sync ci
    ```
 
-   The dry run shows the takeover: the records it marks as the cluster's, the records it copies from the parent and their ownership records, the delegation, and the resources OpenTofu forgets. It never makes a zone where one exists, and it refuses a plan that deletes a DNS resource.
+   It shows the takeover, and changes nothing:
 
-2. **Apply it:**
+   - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
+   - the ownership records it writes, `_<type>-owner.<name>`, so the bridge's external-dns updates and deletes what v0.1's external-dns made;
+   - each address it removes from the OpenTofu state, with its provider ID;
+   - the deletion of `tofu/clusters/ci/dns.tf`.
+
+   It stops, changing nothing, when a record that exists unmarked holds other values than the cluster wants (it names both), or when another file of the root, or a `*.tfvars`, uses what `dns.tf` declares (it names the file and line). Remove the use, or fix the record, and run it again.
+
+2. **Keep the dry run's output:** each address with its ID is what `tofu import` needs to bring a resource back into the state. `dns.tf` comes back from git.
+
+3. **Apply it:**
 
    ```sh
    autark8s cluster sync ci --apply
    ```
 
-   OpenTofu forgets the `dns.tf` resources; the zones keep their IDs and name servers. The second run changes nothing.
+   It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf`, then plans OpenTofu again and applies that plan. Nothing is made or deleted at a provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
 
-3. **The bridge owns the zone from then on.** Once the delegation is written, sync reads the parent no more and reports its stale records under the child as left behind. After the merge that removes v0.1's external-dns, the bridge re-creates the records from the cluster's sources; a change or deletion the old external-dns made in the parent after the delegation is ignored.
+   A run that stops partway is finished by running it again.
 
-4. **The leftovers go by themselves.** `cluster sync` deletes `dns-removed.tf` once a plan holds no forget for it, and says to delete `dns.sops.yaml` if nothing else uses it. v0.1's TXT records and the parent zone's copies of the records stay.
+4. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
+
+## What stays
+
+- **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
+- **v0.1's ownership records**, `a-<name>` and the like, stay. So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
+- **A cluster whose names sat in the parent zone**, where a driver that makes zones serves it, gets its own zone `<cluster>.<dns.infra.zone>`, delegated from the parent. From then on the parent's records under that name are not answered: the routes' names come back once the bridge's external-dns makes them in the new zone, and a record you made by hand there must be made again in the new zone.
+- **Sync refuses an OpenTofu plan that deletes a DNS resource**, on every cluster. To delete one on purpose, apply the plan by hand with `autark8s cluster tofu <cluster> -- apply`.

@@ -17,7 +17,8 @@ The dry run shows each change by zone. `--apply` makes them before it writes the
 - A record sync wants that exists with no marker and the same values gets its marker, and is the cluster's from then on; one that exists unmarked with other values, or with another cluster's marker, stops the run before anything changes.
 - A record the cluster marked that it no longer wants, such as the address of a host that runs no control plane now, is deleted.
 - Sync never deletes a zone, and never deletes an app zone's delegation.
-- A cluster whose OpenTofu root still holds `dns.tf` is refused: run `autark8s update` to v0.2.0, which writes `dns-removed.tf` in its place, then take the cluster over with `cluster sync`, as the runbook for [moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
+- A cluster whose OpenTofu root still holds `dns.tf` is taken off it: sync removes what `dns.tf` made from the OpenTofu state, printing each address with its provider ID, and deletes `dns.tf`; nothing is deleted at the provider. The runbook for [moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) has the steps.
+- Sync refuses an OpenTofu plan that deletes a DNS resource, on every cluster: apply one you mean by hand, with `autark8s cluster tofu <cluster> -- apply`.
 - A marker claims its name even when its record is gone, as after a run that stopped halfway. To hand the name back, delete the marker.
 
 ## `autark8s.yaml`
@@ -162,7 +163,7 @@ autark8s secret new --k8s-secret external-dns/dns-main kubernetes/ci/controllers
 
 The keys are those of the driver's credentials, as in `dns/<provider>.sops.yaml`, for the identity in `dns.writers.<provider>`. For `rfc2136`, which takes no `dns.writers`, the writer is a TSIG key of the cluster's own that the server lets transfer and update the zone. In a zone clusters share, limit it to the cluster's names in the server's update policy, such as BIND's `update-policy { grant <key> subdomain <cluster>.<dns.infra.zone> ANY; };`, so neither external-dns nor the bridge can write another cluster's names.
 
-A cluster that ran the platform's `infra:external-dns:<provider>` component has its records carried over: sync writes the v0.2 ownership record, `_<type>-owner.<name>`, for each record the component wrote, so the external-dns that replaces it goes on updating and deleting them. It reads the parent zone only until the child is delegated, writes the delegation last, and then reads the parent no more: the bridge owns the child, and the parent's stale records are left behind. Remove the component's entries from the cluster's own `kustomization.yaml`.
+A cluster that ran the platform's `infra:external-dns:<provider>` component has its records carried over: in each zone the bridge serves for the cluster, sync writes the v0.2 ownership record, `_<type>-owner.<name>`, for each record the component wrote, so the external-dns that replaces it goes on updating and deleting them. Records in the parent zone are not moved into a zone sync makes. Remove the component's entries from the cluster's own `kustomization.yaml`.
 
 - **`controllers/generated/`** gets the ADI bridge, with the provider's driver beside it, and an external-dns for each provider, `external-dns-<provider>`, limited to the zones the cluster writes there, or to `<cluster>.<dns.infra.zone>` in an infra zone it shares. Each external-dns marks its records with `<cluster>-<provider>`.
 - **`configs/generated/`** gets the issuer `letsencrypt-dns01`, with a DNS-01 solver for each provider's zones, limited the same way, through the bridge.

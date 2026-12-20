@@ -36,7 +36,7 @@ None yet.
 
 None of these has been seen on a running host; move one up to "Causes seen" when it is.
 
-- **`dig` lacks a host:** the cluster's DNS wasn't synced after the topology changed. The dry run of `autark8s cluster sync ci` shows a `dns:` line writing the record; for a root that still holds `dns.tf`, `autark8s cluster tofu ci -- plan` shows the record set changing.
+- **`dig` lacks a host:** the cluster's DNS wasn't synced after the topology changed. The dry run of `autark8s cluster sync ci` shows a `dns:` line writing the record; for a root that still holds `dns.tf`, in a project that states no `dns`, `autark8s cluster tofu ci -- plan` shows the record set changing.
 - **The log shows `<NOSRV>` for every connection:** the client sent another server name, or none. The kubeconfig's and talosconfig's server must be the API name, not an address.
 - **The proxy doesn't know the cluster:** the host playbook didn't run since the cluster got a control plane there. `grep k8s.ci.infra.example.com /etc/haproxy/haproxy.cfg` finds nothing; run `autark8s host configure <host> --apply`.
 - **Every server is down, and the control plane runs:** Talos's firewall refuses the host. Compare `ip -4 addr show br-out-<id>` on the host (`10.33.<id>.1`) with the control plane's rules: `talosctl -n <node ip> get machineconfig -o yaml | grep -A8 'name: kube-apiserver$'` lists that address. Also `curl -sk https://10.33.<id>.<ip_last_octet>:6443/readyz` from the host should print `ok`.
