@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
-	"github.com/a-h-i/autark8s/cli/internal/entail"
 )
 
 // ttl is the TTL of every set autark8s writes.
@@ -99,12 +98,11 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		}
 		p.steps = append(p.steps, s)
 	}
-	twinned := map[string]bool{}
-	for i := range p.steps {
-		s := &p.steps[i]
-		if !twinned[s.zone.Name] {
-			twinned[s.zone.Name] = true
-			p.ownership(s, wanted[s.zone.Name])
+	noted := map[string]bool{}
+	for _, s := range p.steps {
+		if !noted[s.zone.Name] {
+			noted[s.zone.Name] = true
+			p.noteOwnership(s)
 		}
 	}
 	for _, zone := range lists.order {
@@ -193,37 +191,19 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 	return s, nil
 }
 
-// ownership writes, for each v0.1 record the cluster's external-dns owns in the zone, its v0.2 ownership record, so the
-// bridge's external-dns updates and deletes it; v0.1's own ownership record stays while its record does, and is deleted
-// once the record is gone. want is every set the cluster wants in the zone.
-func (p *Plan) ownership(s *step, want []owned) {
-	owner := entail.Owner(p.cluster, s.zone.Provider)
-	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
-		if slices.ContainsFunc(want, func(r owned) bool { return r.Name == twin.Name && r.Type == twin.Kind }) {
-			continue
-		}
-		if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
-			if _, held, ok := ownerValue(have.Values); !ok || held != owner {
-				p.notes = append(p.notes, fmt.Sprintf("%s TXT in %s holds %s, not %s's ownership: the bridge's external-dns won't change or delete %s %s; delete it to hand it over",
-					twin.Set.Name, s.zone.Name, strings.Join(have.Values, ", "), owner, twin.Name, twin.Kind))
-			}
-			continue
-		}
-		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
-		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
+// noteOwnership notes the TXT sets the zone holds that name the cluster's v0.1 external-dns as their owner: the bridge's
+// external-dns owns them only once they are handed over by hand.
+func (p *Plan) noteOwnership(s step) {
+	held := heldOwnership(s.listed, p.cluster)
+	if len(held) == 0 {
+		return
 	}
-	if unread := unreadOwnership(s.listed, p.cluster); len(unread) > 0 {
-		sets, hold := fmt.Sprintf("%d TXT sets", len(unread)), "hold"
-		if len(unread) == 1 {
-			sets, hold = "1 TXT set", "holds"
-		}
-		p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s under a name sync doesn't read as v0.1's without doubt, such as %s: sync writes no ownership record for them; "+
-			"hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says", sets, s.zone.Name, hold, ownerName(clusterOwner(p.cluster)), unread[0]))
+	sets, hold := fmt.Sprintf("%d TXT sets", len(held)), "hold"
+	if len(held) == 1 {
+		sets, hold = "1 TXT set", "holds"
 	}
-	for _, old := range staleOwnership(s.listed, p.cluster) {
-		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: old.set}})
-		s.lines = append(s.lines, fmt.Sprintf("delete %s TXT in %s: v0.1's ownership record of %s %s, which is gone", old.set.Name, s.zone.Name, old.name, old.kind))
-	}
+	p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s, such as %s: the bridge's external-dns won't update or delete their records until they are handed over, as the runbook's step %q says",
+		sets, s.zone.Name, hold, ownerName(clusterOwner(p.cluster)), held[0], handOverStep))
 }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.

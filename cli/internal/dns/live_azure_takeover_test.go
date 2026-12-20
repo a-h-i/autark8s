@@ -23,9 +23,9 @@ import (
 
 // TestLiveAzureTakeover takes a cluster off an adopter's own dns.tf at Azure DNS, with the autark8s command and the real
 // OpenTofu: dns.tf makes the cluster's zone and an app zone, their delegations, the API record and a grant on each zone to
-// the job's principal, and v0.1's external-dns has written a record. cluster sync marks what exists, writes the record's
-// ownership record for the bridge, removes dns.tf's resources from the state and deletes dns.tf; the zones keep their name
-// servers and answer as before, and a second sync changes nothing.
+// the job's principal, and v0.1's external-dns has written two records. cluster sync marks what exists, notes v0.1's
+// ownership records and leaves them as they are, removes dns.tf's resources from the state and deletes dns.tf; the zones
+// keep their name servers and answer as before, and a second sync changes nothing.
 func TestLiveAzureTakeover(t *testing.T) {
 	if os.Getenv("AUTARK8S_DNS_LIVE_AZURE") != "1" {
 		t.Skip("AUTARK8S_DNS_LIVE_AZURE=1 runs it against Azure")
@@ -134,9 +134,13 @@ moved {
 		})
 	p.mustRun(t, "cluster", "tofu", "ci", "--", "init", "-input=false")
 	p.mustRun(t, "cluster", "tofu", "ci", "--", "apply", "-auto-approve", "-input=false")
-	// v0.1's external-dns wrote a record, with its ownership TXT, into the cluster's zone; on Azure it keeps the TXT's quotes.
+	// v0.1's external-dns wrote records, with their ownership TXT in two name forms, into the cluster's zone; on Azure it
+	// keeps the TXT's quotes.
 	raw.put(t, infra, &adiv1.RecordSet{Name: "grafana." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.11"}})
 	raw.put(t, infra, &adiv1.RecordSet{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{`"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"`}})
+	raw.put(t, infra, &adiv1.RecordSet{Name: "web." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.12"}})
+	raw.put(t, infra, &adiv1.RecordSet{Name: "extdns-a.web." + infra, Type: "TXT", Ttl: 300, Values: []string{`"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/apps/web"`}})
+	note := "dns: 2 TXT sets in " + infra + " hold external-dns's ownership of the cluster ci, such as a-grafana." + infra + ": "
 	nameServers := map[string][]string{infra: raw.zoneNameServers(t, infra), app: raw.zoneNameServers(t, app)}
 	held := p.state(t)
 	sets := map[string][]string{infra: raw.sets(t, infra), app: raw.sets(t, app), parent: raw.sets(t, parent)}
@@ -145,7 +149,7 @@ moved {
 	t.Log(out)
 	for _, want := range []string{
 		"dns: would mark k8s." + infra + " A 203.0.113.6 in " + infra + " as the cluster ci's: it exists, unmarked",
-		"dns: would write _a-owner.grafana." + infra + " TXT in " + infra,
+		note,
 		"  would remove azurerm_dns_zone.ci from the state: id /subscriptions/",
 		"  would remove azurerm_role_assignment.app from the state: id /subscriptions/",
 		"  would delete tofu/clusters/ci/dns.tf\n",
@@ -174,14 +178,18 @@ moved {
 	if p.hasDNSTF(t) {
 		t.Error("dns.tf is still there")
 	}
-	infraSets := strings.Join(raw.sets(t, infra), "\n")
-	for _, want := range []string{
-		"_autark8s-a-k8s." + infra + " TXT heritage=autark8s,cluster=ci",
-		"_a-owner.grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci-azure,external-dns/resource=httproute/obs/grafana",
-		"a-grafana." + infra + ` TXT "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"`,
-	} {
-		if !strings.Contains(infraSets, want) {
-			t.Errorf("%s lacks %q:\n%s", infra, want, infraSets)
+	infraSets := raw.sets(t, infra)
+	if !slices.Contains(infraSets, "_autark8s-a-k8s."+infra+" TXT heritage=autark8s,cluster=ci") {
+		t.Errorf("%s lacks the API record's marker:\n%s", infra, strings.Join(infraSets, "\n"))
+	}
+	for _, line := range sets[infra] {
+		if !slices.Contains(infraSets, line) {
+			t.Errorf("the takeover changed or deleted %s", line)
+		}
+	}
+	for _, line := range infraSets {
+		if label, _, _ := strings.Cut(line, "."); strings.HasPrefix(label, "_") && strings.HasSuffix(label, "-owner") {
+			t.Errorf("the takeover wrote an ownership record: %s", line)
 		}
 	}
 	for zone, want := range nameServers {
@@ -196,8 +204,11 @@ moved {
 		t.Errorf("%s lacks a delegation:\n%s", parent, parentSets)
 	}
 
-	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") {
-		t.Errorf("a second sync would change something:\n%s", out)
+	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") || !strings.Contains(out, note) {
+		t.Errorf("a second sync would change something, or doesn't note v0.1's ownership records:\n%s", out)
+	}
+	if got := raw.sets(t, infra); !slices.Equal(got, infraSets) {
+		t.Errorf("the second sync changed %s: %v, was %v", infra, got, infraSets)
 	}
 }
 

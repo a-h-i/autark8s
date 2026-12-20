@@ -21,7 +21,7 @@ import (
 
 // TestLiveRoute53 takes a cluster off the dns.tf v0.1's cluster add wrote, at Route 53, with the autark8s command and the
 // real OpenTofu: the cluster's zone, made beforehand and delegated, holds dns.tf's API record and a record v0.1's
-// external-dns wrote. cluster sync marks what exists, writes the record's ownership record for the bridge, removes the
+// external-dns wrote. cluster sync marks what exists, notes the record's ownership record and leaves it, removes the
 // API record from the state and deletes dns.tf; the zone keeps its name servers and answers as before, and a second sync
 // changes nothing.
 func TestLiveRoute53(t *testing.T) {
@@ -95,7 +95,7 @@ resource "aws_route53_record" "cluster" {
 	for _, want := range []string{
 		"dns: would mark k8s." + infra + " A 203.0.113.6 in " + infra + " as the cluster ci's: it exists, unmarked",
 		"dns: would mark " + infra + " NS ",
-		"dns: would write _a-owner.grafana." + infra + " TXT in " + infra,
+		"dns: 1 TXT set in " + infra + " holds external-dns's ownership of the cluster ci, such as a-grafana." + infra + ": ",
 		"  would remove aws_route53_record.cluster[\"k8s." + infra + " A\"] from the state: id ",
 		"  would delete tofu/clusters/ci/dns.tf\n",
 	} {
@@ -126,7 +126,7 @@ resource "aws_route53_record" "cluster" {
 	infraSets := strings.Join(raw.sets(t, infra), "\n")
 	for _, want := range []string{
 		"_autark8s-a-k8s." + infra + " TXT heritage=autark8s,cluster=ci",
-		"_a-owner.grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci-route53,external-dns/resource=httproute/obs/grafana",
+		"a-grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
 		"k8s." + infra + " A 203.0.113.6",
 	} {
 		if !strings.Contains(infraSets, want) {
@@ -142,6 +142,9 @@ resource "aws_route53_record" "cluster" {
 
 	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") {
 		t.Errorf("a second sync would change something:\n%s", out)
+	}
+	if strings.Contains(infraSets, "-owner.") {
+		t.Errorf("the takeover wrote an ownership record:\n%s", infraSets)
 	}
 }
 

@@ -39,8 +39,8 @@ func syncCommand() *cobra.Command {
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
 			"It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. " +
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
-			"A `dns.tf` in the cluster's OpenTofu root, beside DNS that `autark8s.yaml` states, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's, and each record v0.1's external-dns owns gets the ownership record the bridge's external-dns reads. " +
-			"On every sync, the cluster's own v0.1 ownership record whose record is gone is deleted. " +
+			"A `dns.tf` in the cluster's OpenTofu root, beside DNS that `autark8s.yaml` states, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. " +
+			"Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. " +
 			"Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. " +
 			"That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. " +
 			"Another file of the root that uses what `dns.tf` declares stops it.\n\n" +

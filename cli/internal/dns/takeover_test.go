@@ -46,13 +46,11 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 		fake.AddZone(t, zone)
 	}
 	fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 300, Values: []string{"ns1.fake.test", "ns2.fake.test"}})
-	for _, set := range []*adiv1.RecordSet{
-		{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.6"}},
-		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
-		{Name: "a-grafana.ci.infra.example.com", Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}},
-	} {
+	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.6"}})
+	for _, set := range v01Ownership() {
 		fake.Put(t, "ci.infra.example.com", set)
 	}
+	v01 := fake.Sets(t, "ci.infra.example.com")
 	p := newCommandProject(t,
 		"observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
 			"dns: { infra: { zone: infra.example.com, provider: main },\nproviders: { main: { driver: fake, credentials: dns/main.sops.yaml } } }\n",
@@ -65,7 +63,7 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 	out := p.mustRun(t, "cluster", "sync", "ci")
 	for _, want := range []*regexp.Regexp{
 		regexp.MustCompile(`dns: would mark k8s\.ci\.infra\.example\.com A 203\.0\.113\.6 in ci\.infra\.example\.com as the cluster ci's`),
-		regexp.MustCompile(`dns: would write _a-owner\.grafana\.ci\.infra\.example\.com TXT in ci\.infra\.example\.com`),
+		regexp.MustCompile(regexp.QuoteMeta(v01Note)),
 		regexp.MustCompile(`\n  would remove terraform_data\.zone from the state: id [0-9a-f-]{36}\n`),
 		regexp.MustCompile(`\n  would remove terraform_data\.record\["k8s\.ci\.infra\.example\.com A"\] from the state: id [0-9a-f-]{36}\n`),
 		regexp.MustCompile(`\n  would delete tofu/clusters/ci/dns\.tf\n`),
@@ -96,13 +94,18 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 	if p.hasDNSTF(t) {
 		t.Error("dns.tf is still there")
 	}
-	if got := strings.Join(fake.Sets(t, "ci.infra.example.com"), "\n"); !strings.Contains(got, "_autark8s-a-k8s.ci.infra.example.com TXT") ||
-		!strings.Contains(got, "_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main") {
-		t.Errorf("ci.infra.example.com holds:\n%s", got)
+	got := fake.Sets(t, "ci.infra.example.com")
+	if !slices.ContainsFunc(got, func(line string) bool { return strings.HasPrefix(line, "_autark8s-a-k8s.ci.infra.example.com TXT") }) || len(got) != len(v01)+1 {
+		t.Errorf("ci.infra.example.com holds more or less than v0.1's records and the API record's marker:\n%s", strings.Join(got, "\n"))
+	}
+	for _, line := range v01 {
+		if !slices.Contains(got, line) {
+			t.Errorf("the takeover changed or deleted %s", line)
+		}
 	}
 
 	// The sync after the takeover plans OpenTofu as any sync does, and the plan is clean.
-	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") || strings.Contains(out, "dns: would") {
+	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") || strings.Contains(out, "dns: would") || !strings.Contains(out, v01Note) {
 		t.Errorf("a second sync would change something:\n%s", out)
 	}
 }

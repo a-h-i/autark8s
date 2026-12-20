@@ -141,7 +141,7 @@ func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
 	contains(t, out,
 		"dns: would mark k8s.ci.infra.example.com A 203.0.113.6 in ci.infra.example.com as the cluster ci's: it exists, unmarked",
 		"dns: would mark ci.infra.example.com NS ns1.fake.test, ns2.fake.test in infra.example.com as the cluster ci's: it exists, unmarked",
-		"dns: would write _a-owner.grafana.ci.infra.example.com TXT in ci.infra.example.com",
+		"dns: 1 TXT set in ci.infra.example.com holds external-dns's ownership of the cluster ci, such as a-grafana.ci.infra.example.com: ",
 		"would take ci off tofu/clusters/ci/dns.tf",
 		"  would remove azurerm_dns_zone.ci from the state: id /zones/ci.infra.example.com\n",
 		"  would remove azurerm_dns_a_record.api from the state: id /zones/ci.infra.example.com/A/k8s\n",
@@ -176,7 +176,6 @@ func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
 		t.Errorf("the takeover ran OpenTofu's plan: %v", calls)
 	}
 	wantSets := []string{
-		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
 		"a-grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
 		"grafana.ci.infra.example.com A 10.0.0.9",
