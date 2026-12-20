@@ -219,7 +219,7 @@ func TestSyncNotesOwnershipRecordsUnderAPrefixItDoesntRead(t *testing.T) {
 	} {
 		w.fake.Put(t, "ci.infra.example.com", set)
 	}
-	note := "dns: 2 TXT sets in ci.infra.example.com hold external-dns's ownership of the cluster ci under a name sync doesn't read as v0.1's, such as extdns-a.grafana.ci.infra.example.com: sync writes no ownership record for them; hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says"
+	note := "dns: 2 TXT sets in ci.infra.example.com hold external-dns's ownership of the cluster ci under a name sync doesn't read as v0.1's without doubt, such as extdns-a.grafana.ci.infra.example.com: sync writes no ownership record for them; hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says"
 	out := w.mustSync(t, false)
 	wantIn(t, out, note)
 	if strings.Contains(out, "extdns-a.grafana.ci.infra.example.com TXT") {
@@ -243,5 +243,53 @@ func TestSyncNotesNothingForV01sOwnForm(t *testing.T) {
 	w.mustSync(t, true)
 	if out := w.mustSync(t, true); strings.Contains(out, "doesn't read as v0.1's") {
 		t.Errorf("a note for v0.1's own form or the twin:\n%s", out)
+	}
+}
+
+func TestSyncLeavesAndNotesV01OwnershipItCannotReadWithoutDoubt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		record *adiv1.RecordSet
+		owner  string
+	}{
+		{
+			"a wildcard replacement",
+			&adiv1.RecordSet{Name: "*.apps.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+			"a-wildcard.apps.ci.infra.example.com",
+		},
+		{
+			"a prefix that starts with a type",
+			&adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+			"txt-a-grafana.ci.infra.example.com",
+		},
+		{
+			"a suffix",
+			&adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+			"a-grafana-old.ci.infra.example.com",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			dnstest.Capabilities(t, "fake", "zones")
+			w.fake.AddZone(t, "ci.infra.example.com")
+			w.fake.Put(t, "ci.infra.example.com", tc.record)
+			w.fake.Put(t, "ci.infra.example.com", txt(tc.owner, "heritage=external-dns,external-dns/owner=ci"))
+			note := "dns: 1 TXT set in ci.infra.example.com holds external-dns's ownership of the cluster ci under a name sync doesn't read as v0.1's without doubt, such as " + tc.owner
+			out := w.mustSync(t, false)
+			wantIn(t, out, note)
+			if strings.Contains(out, "delete "+tc.owner) {
+				t.Errorf("the dry run deletes a live ownership record:\n%s", out)
+			}
+			w.mustSync(t, true)
+			before := w.fake.Sets(t, "ci.infra.example.com")
+			if !slices.ContainsFunc(before, func(line string) bool { return strings.HasPrefix(line, tc.owner+" TXT") }) {
+				t.Fatalf("sync deleted %s: %v", tc.owner, before)
+			}
+			out = w.mustSync(t, true)
+			wantIn(t, out, note, "(the plan is empty)")
+			if got := w.fake.Sets(t, "ci.infra.example.com"); !slices.Equal(got, before) {
+				t.Errorf("a second sync changed the zone: %v", got)
+			}
+		})
 	}
 }

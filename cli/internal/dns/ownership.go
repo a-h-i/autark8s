@@ -12,8 +12,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/entail"
 )
 
-// The v0.1 ownership names external-dns wrote with no prefix: <type>-<first label>.<rest>, and the value's parts.
-var ownerTypes = []string{"a", "aaaa", "cname", "ns", "mx", "ptr", "srv", "naptr", "txt", "dname", "tlsa"}
+// The record types v0.1's external-dns managed, which name its ownership records: <type>-<first label>.<rest>.
+var ownerTypes = []string{"a", "aaaa", "cname"}
 
 const (
 	ownerHeritage = "heritage=external-dns"
@@ -91,7 +91,9 @@ func ownerLabel(v string) (value, owner string, ok bool) {
 }
 
 // unreadOwnership returns, sorted, the names of the TXT sets listed holds with external-dns's ownership label owned by
-// cluster under a name that is neither v0.1's default form nor the bridge's: an external-dns with its own prefix.
+// cluster that sync can't read without doubt: under a name neither v0.1's default form nor the bridge's, such as an
+// external-dns with its own prefix made, or one of v0.1's form whose record is gone but which another reading ties to
+// a listed record.
 func unreadOwnership(listed []*adiv1.RecordSet, cluster string) []string {
 	var names []string
 	for _, set := range listed {
@@ -102,13 +104,31 @@ func unreadOwnership(listed []*adiv1.RecordSet, cluster string) []string {
 			continue
 		}
 		label, _, _ := strings.Cut(set.Name, ".")
-		if _, _, ok := ownedName(set.Name); ok || strings.HasPrefix(label, "_") && strings.HasSuffix(label, "-owner") {
+		if strings.HasPrefix(label, "_") && strings.HasSuffix(label, "-owner") {
+			continue
+		}
+		if kind, name, ok := ownedName(set.Name); ok && (find(listed, name, strings.ToUpper(kind)) != nil || !doubtful(listed, set.Name)) {
 			continue
 		}
 		names = append(names, set.Name)
 	}
 	slices.Sort(names)
 	return names
+}
+
+// doubtful says whether listed holds a record another external-dns name form could have named the v0.1 ownership
+// record name by: a wildcard of its type under its rest, or a record under its rest whose first label begins or ends
+// the label it owns.
+func doubtful(listed []*adiv1.RecordSet, name string) bool {
+	kind, record, _ := ownedName(name)
+	first, rest, _ := strings.Cut(record, ".")
+	if find(listed, "*."+rest, strings.ToUpper(kind)) != nil {
+		return true
+	}
+	return slices.ContainsFunc(listed, func(set *adiv1.RecordSet) bool {
+		label, under, _ := strings.Cut(set.Name, ".")
+		return under == rest && label != "" && label != first && (strings.HasPrefix(first, label) || strings.HasSuffix(first, label))
+	})
 }
 
 // stale is a v0.1 ownership record of the cluster's whose record is gone.
@@ -118,7 +138,7 @@ type stale struct {
 }
 
 // staleOwnership returns each v0.1 ownership record listed holds whose every value is external-dns's label owned by
-// cluster, and whose record is not listed.
+// cluster, whose record is not listed, and whose name no other reading ties to a listed record.
 func staleOwnership(listed []*adiv1.RecordSet, cluster string) []stale {
 	var found []stale
 	for _, set := range listed {
@@ -126,7 +146,7 @@ func staleOwnership(listed []*adiv1.RecordSet, cluster string) []stale {
 			continue
 		}
 		kind, name, ok := ownedName(set.Name)
-		if !ok || find(listed, name, strings.ToUpper(kind)) != nil {
+		if !ok || find(listed, name, strings.ToUpper(kind)) != nil || doubtful(listed, set.Name) {
 			continue
 		}
 		if slices.ContainsFunc(set.Values, func(v string) bool { _, owner, ok := ownerLabel(v); return !ok || owner != cluster }) {

@@ -217,7 +217,7 @@ func (p *Plan) ownership(s *step, want []owned) {
 		if len(unread) == 1 {
 			sets, hold = "1 TXT set", "holds"
 		}
-		p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s under a name sync doesn't read as v0.1's, such as %s: sync writes no ownership record for them; "+
+		p.notes = append(p.notes, fmt.Sprintf("%s in %s %s external-dns's ownership of %s under a name sync doesn't read as v0.1's without doubt, such as %s: sync writes no ownership record for them; "+
 			"hand them over as the runbook's step \"Hand over by hand what an external-dns with its own txtPrefix made\" says", sets, s.zone.Name, hold, ownerName(clusterOwner(p.cluster)), unread[0]))
 	}
 	for _, old := range staleOwnership(s.listed, p.cluster) {
