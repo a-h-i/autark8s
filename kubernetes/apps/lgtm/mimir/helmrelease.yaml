@@ -122,7 +122,7 @@ spec:
     # Newer than the chart's defaults.
     memcached:
       image:
-        tag: 1.6.46-alpine
+        tag: 1.6.47-alpine
     kafka:
       image:
         tag: 4.4.0
