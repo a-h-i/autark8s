@@ -39,14 +39,17 @@ func TestEveryMergeHasABaseForEachReleaseBeforeItsVersion(t *testing.T) {
 			t.Fatalf("snapshot %s: %v", tag, err)
 		}
 		for _, step := range snap.Steps {
-			m, ok := step.(Merge)
-			if !ok {
-				continue
+			var merges []Merge
+			switch step := step.(type) {
+			case Merge:
+				merges = append(merges, step)
 			}
-			for _, r := range released {
-				if r.compare(at) < 0 {
-					if _, _, err := m.base(r.tag, tag); err != nil {
-						t.Errorf("snapshot %s: %v", tag, err)
+			for _, m := range merges {
+				for _, r := range released {
+					if r.compare(at) < 0 {
+						if _, _, err := m.base(r.tag, tag); err != nil {
+							t.Errorf("snapshot %s: %v", tag, err)
+						}
 					}
 				}
 			}

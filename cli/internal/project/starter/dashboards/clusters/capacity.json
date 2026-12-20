@@ -1,0 +1,1283 @@
+{
+  "uid": "cluster-capacity",
+  "title": "Cluster capacity",
+  "description": "The question: does this cluster have room for what's planned, and which workloads hold more than they use?\nOpened when: before adding or scaling a workload, before adding, removing or resizing a node, or when a pod won't schedule.",
+  "tags": [
+    "clusters",
+    "capacity"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "",
+  "schemaVersion": 41,
+  "version": 1,
+  "links": [
+    {
+      "title": "Host capacity",
+      "type": "link",
+      "url": "/d/host-capacity/host-capacity",
+      "keepTime": true,
+      "icon": "dashboard"
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "cluster",
+        "label": "cluster",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "mimir-clusters"
+        },
+        "query": {
+          "query": "label_values(kube_node_status_allocatable, cluster)",
+          "refId": "cluster"
+        },
+        "definition": "label_values(kube_node_status_allocatable, cluster)",
+        "multi": false,
+        "includeAll": false,
+        "refresh": 1,
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "CPU",
+      "description": "Cores the cluster's pods request and use, against what its nodes can give them.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "allocatable"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(kube_node_status_allocatable{cluster=\"$cluster\", resource=\"cpu\"})",
+          "legendFormat": "allocatable"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"cpu\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "requested"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(rate(container_cpu_usage_seconds_total{cluster=\"$cluster\", container!=\"\"}[$__rate_interval]))",
+          "legendFormat": "used"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Memory",
+      "description": "Memory the cluster's pods request and use, against what its nodes can give them.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "allocatable"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(kube_node_status_allocatable{cluster=\"$cluster\", resource=\"memory\"})",
+          "legendFormat": "allocatable"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"memory\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "requested"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum(container_memory_working_set_bytes{cluster=\"$cluster\", container!=\"\"})",
+          "legendFormat": "used"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Storage",
+      "description": "Space TopoLVM has given to volumes in each device class, against the size of its volume groups.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".* size"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (device_class) (topolvm_volumegroup_size_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "{{device_class}} size"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (device_class) (topolvm_volumegroup_size_bytes{cluster=\"$cluster\"} - topolvm_volumegroup_available_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "{{device_class}} allocated"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Nodes",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Nodes",
+      "description": "Each node over the time range: what it can give pods, their requests at their peak, CPU use and memory use from cAdvisor, and its TopoLVM volume groups now. Host opens Host capacity for the VM's host.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (node) (kube_node_status_allocatable{cluster=\"$cluster\", resource=\"cpu\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (node) (kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"cpu\", node!=\"\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1)))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "quantile_over_time(0.95, (sum by (node) (rate(container_cpu_usage_seconds_total{cluster=\"$cluster\", container!=\"\"}[5m])))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (node) (kube_node_status_allocatable{cluster=\"$cluster\", resource=\"memory\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (node) (kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"memory\", node!=\"\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1)))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (node) (container_memory_working_set_bytes{cluster=\"$cluster\", container!=\"\"}))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max by (node, zone) (node_memory_MemTotal_bytes{cluster=\"$cluster\", job=\"node-exporter\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (node) (topolvm_volumegroup_size_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "I",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (node) (topolvm_volumegroup_available_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #B",
+              "operator": "/",
+              "right": "Value #A"
+            },
+            "alias": "CPU requested of allocatable",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #E",
+              "operator": "/",
+              "right": "Value #D"
+            },
+            "alias": "Memory requested of allocatable",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value #G": true
+            },
+            "indexByName": {
+              "node": 0,
+              "zone": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "CPU requested of allocatable": 4,
+              "Value #C": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Memory requested of allocatable": 8,
+              "Value #F": 9,
+              "Value #H": 10,
+              "Value #I": 11
+            },
+            "renameByName": {
+              "node": "Node",
+              "zone": "Host",
+              "Value #A": "CPU allocatable",
+              "Value #B": "CPU requested",
+              "Value #C": "CPU used p95",
+              "Value #D": "Memory allocatable",
+              "Value #E": "Memory requested",
+              "Value #F": "Memory used max",
+              "Value #H": "Volume groups",
+              "Value #I": "Volume groups free"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Host"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Host capacity",
+                    "url": "/d/host-capacity/host-capacity?var-host=${__value.raw}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU allocatable"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU requested of allocatable"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.75
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.9
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU used p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory allocatable"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory requested of allocatable"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.75
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.9
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory used max"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Volume groups"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Volume groups free"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Node"
+          }
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Workloads",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "type": "table",
+      "title": "Workloads",
+      "description": "Each workload over the time range: its pods now, its requests at their peak, CPU and memory use from cAdvisor, and the memory it requests but doesn't use at its peak. Memory limit adds up only the containers that set one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "count by (namespace, workload) ((kube_pod_status_phase{cluster=\"$cluster\", phase=\"Running\"} == 1) * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\")))",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (namespace, workload) (kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"cpu\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1) * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\"))))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "quantile_over_time(0.95, (sum by (namespace, workload) (rate(container_cpu_usage_seconds_total{cluster=\"$cluster\", container!=\"\"}[5m]) * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\"))))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (namespace, workload) (kube_pod_container_resource_requests{cluster=\"$cluster\", resource=\"memory\"} * on (cluster, namespace, pod, uid) group_left() max by (cluster, namespace, pod, uid) (kube_pod_status_phase{cluster=\"$cluster\", phase=~\"Running|Pending\"} == 1) * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\"))))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((sum by (namespace, workload) (container_memory_working_set_bytes{cluster=\"$cluster\", container!=\"\"} * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\"))))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "sum by (namespace, workload) (kube_pod_container_resource_limits{cluster=\"$cluster\", resource=\"memory\"} * on (cluster, namespace, pod) group_left(workload) max by (cluster, namespace, pod, workload) (label_replace(label_replace(label_replace(label_replace(label_replace(label_join(kube_pod_owner{cluster=\"$cluster\"}, \"o\", \"/\", \"owner_kind\", \"owner_name\", \"pod\"), \"workload\", \"$1\", \"o\", \"(.*)/[^/]*\"), \"workload\", \"Deployment/$1\", \"o\", \"ReplicaSet/(.*)-[^-/]+/.*\"), \"workload\", \"CronJob/$1\", \"o\", \"Job/(.*)-[0-9]+/.*\"), \"workload\", \"EphemeralRunnerSet/$1\", \"o\", \"EphemeralRunner/(.*)-runner-[^/]+/.*\"), \"workload\", \"Pod/$1\", \"o\", \"(?:<none>)?/(?:<none>)?/(.*)\")))",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #C",
+              "operator": "/",
+              "right": "Value #B"
+            },
+            "alias": "CPU used of requested",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #E",
+              "operator": "/",
+              "right": "Value #D"
+            },
+            "alias": "Memory used of requested",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #D",
+              "operator": "-",
+              "right": "Value #E"
+            },
+            "alias": "Memory unused",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "namespace": 0,
+              "workload": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "CPU used of requested": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Memory used of requested": 8,
+              "Memory unused": 9,
+              "Value #F": 10
+            },
+            "renameByName": {
+              "namespace": "Namespace",
+              "workload": "Workload",
+              "Value #A": "Pods",
+              "Value #B": "CPU requested",
+              "Value #C": "CPU used p95",
+              "Value #D": "Memory requested",
+              "Value #E": "Memory used max",
+              "Value #F": "Memory limit"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pods"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU used p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU used of requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "orange",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0.25
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory used max"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory used of requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "orange",
+                      "value": null
+                    },
+                    {
+                      "color": "text",
+                      "value": 0.25
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory unused"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Memory limit"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Memory unused",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 30,
+      "type": "row",
+      "title": "Volumes",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 31,
+      "type": "table",
+      "title": "Volumes",
+      "description": "Each claim: its size, and the most its filesystem held over the time range, from the kubelet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir-clusters"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max by (namespace, persistentvolumeclaim, storageclass) (kube_persistentvolumeclaim_resource_requests_storage_bytes{cluster=\"$cluster\"} * on (cluster, namespace, persistentvolumeclaim) group_left(storageclass) max by (cluster, namespace, persistentvolumeclaim, storageclass) (kube_persistentvolumeclaim_info{cluster=\"$cluster\"}))",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir-clusters"
+          },
+          "expr": "max_over_time((max by (namespace, persistentvolumeclaim, node) (kubelet_volume_stats_used_bytes{cluster=\"$cluster\"}))[$__range:5m])",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "binary": {
+              "left": "Value #B",
+              "operator": "/",
+              "right": "Value #A"
+            },
+            "alias": "Used of requested",
+            "replaceFields": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "namespace": 0,
+              "persistentvolumeclaim": 1,
+              "storageclass": 2,
+              "node": 3,
+              "Value #A": 4,
+              "Value #B": 5,
+              "Used of requested": 6
+            },
+            "renameByName": {
+              "namespace": "Namespace",
+              "persistentvolumeclaim": "Claim",
+              "storageclass": "Class",
+              "node": "Node",
+              "Value #A": "Requested",
+              "Value #B": "Used max"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used max"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used of requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.75
+                    },
+                    {
+                      "color": "red",
+                      "value": 0.9
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Used of requested",
+            "desc": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@ package project
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,15 @@ func TestInitWritesTheProjectFileAndEveryStarterFile(t *testing.T) {
 	want := []string{File}
 	for _, f := range starterFiles {
 		want = append(want, f.path)
+	}
+	if err := fs.WalkDir(starter, "starter/dashboards", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		want = append(want, strings.TrimPrefix(name, "starter/"))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 	want = append(want, ".git/")
 	if strings.Join(created, " ") != strings.Join(want, " ") {

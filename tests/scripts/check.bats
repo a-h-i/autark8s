@@ -2685,3 +2685,25 @@ adi_module() {
   [ "$status" -eq 1 ]
   [[ $output == *"docs/releases/adi/drivers/rfc2316/: there is no adi/drivers/rfc2316/go.mod, so no tag releases these notes"* ]]
 }
+
+@test "dashboard-assets passes when the project has no generator" {
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+}
+
+@test "dashboard-assets passes when generated files match and names the fix when they drift" {
+  mkdir -p "$fx/scripts" "$fx/cli/internal/project/starter"
+  cp "$repo/scripts/dashboard-assets" "$fx/scripts/"
+  cp -R "$repo/dashboards" "$fx/"
+  cp -R "$repo/cli/internal/project/starter/dashboards" "$fx/cli/internal/project/starter/"
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS dashboard-assets" ]
+
+  printf 'changed\n' >>"$fx/cli/internal/project/starter/dashboards/hosts/capacity.json"
+  run autark8s_check --root "$fx" --only dashboard-assets
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"run 'scripts/dashboard-assets'"* ]]
+  [[ "$output" == *"capacity.json"* ]]
+}

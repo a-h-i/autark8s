@@ -8,9 +8,12 @@
 package update
 
 import (
-	_ "embed"
+	"embed"
 	"io"
+	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
@@ -55,7 +58,7 @@ const signatureCheckRelease = "v0.1.0"
 
 // registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, []Step{hostAlerts})},
+	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -260,3 +263,36 @@ const lockFile = "mise.lock"
 
 // Registered returns the CLI's own snapshots.
 func Registered() Snapshots { return registered }
+
+// dashboardTreeDir holds the dashboard tree v0.2.0 ships, at the paths under the project's dashboards/.
+const dashboardTreeDir = "snapshots/v0.2.0/dashboard-tree"
+
+//go:embed all:snapshots/v0.2.0/dashboard-tree
+var dashboardTree embed.FS
+
+// dashboardCapacityV001 is dashboards/hosts/capacity.json as v0.0.1 to v0.1.1 ship it in the platform repository.
+//
+//go:embed snapshots/v0.2.0/v0.0.1/dashboards/hosts/capacity.json
+var dashboardCapacityV001 string
+
+// dashboardSteps merges the hosts' capacity dashboard a project already has with v0.2.0's, then adds each file of the tree the project lacks.
+func dashboardSteps() []Step {
+	var adds []Step
+	err := fs.WalkDir(dashboardTree, dashboardTreeDir, func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		content, err := dashboardTree.ReadFile(name)
+		adds = append(adds, AddFile{Path: path.Join("dashboards", strings.TrimPrefix(name, dashboardTreeDir+"/")), Content: string(content)})
+		return err
+	})
+	if err != nil {
+		panic(err)
+	}
+	capacity, err := dashboardTree.ReadFile(dashboardTreeDir + "/hosts/capacity.json")
+	if err != nil {
+		panic(err)
+	}
+	merge := Merge{Path: "dashboards/hosts/capacity.json", Theirs: string(capacity), Bases: map[string]string{"v0.0.1": dashboardCapacityV001}}
+	return append([]Step{merge}, adds...)
+}
