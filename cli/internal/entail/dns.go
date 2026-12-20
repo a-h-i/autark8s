@@ -210,7 +210,7 @@ func instancePatches(p DNSProvider) []jsonPatch {
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
 		{"replace", "/spec/values/domainFilters", p.Names},
-		{"replace", "/spec/values/txtOwnerId", "${CLUSTER_NAME}-" + p.Name},
+		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},
 		{"add", "/spec/values/extraArgs/-", "--txt-wildcard-replacement=" + OwnerWildcard},
 	}

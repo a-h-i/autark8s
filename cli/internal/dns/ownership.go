@@ -46,7 +46,7 @@ func Twins(listed []*adiv1.RecordSet, cluster, provider string) []Twin {
 			continue
 		}
 		twins = append(twins, Twin{
-			Set:  &adiv1.RecordSet{Name: twinName(name, kind), Type: "TXT", Ttl: ttl, Values: []string{withOwner(value, owner)}},
+			Set:  &adiv1.RecordSet{Name: entail.OwnerName(name, kind), Type: "TXT", Ttl: ttl, Values: []string{withOwner(value, owner)}},
 			Name: name, Kind: strings.ToUpper(kind),
 		})
 	}
@@ -64,15 +64,6 @@ func ownedName(name string) (kind, record string, ok bool) {
 		return "", "", false
 	}
 	return kind, first + "." + rest, true
-}
-
-// twinName is the v0.2 ownership name of a record.
-func twinName(name, kind string) string {
-	label, rest, _ := strings.Cut(name, ".")
-	if label == "*" {
-		label = entail.OwnerWildcard
-	}
-	return "_" + kind + "-owner." + label + "." + rest
 }
 
 // ownerValue is a TXT set's ownership label, unquoted, and its owner, when it is external-dns's.
