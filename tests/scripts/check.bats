@@ -2274,6 +2274,46 @@ cli_docs_tree() {
   [[ "$output" == *"docs/cli/autark8s.md: not what cli/gendocs writes; run 'mise run cli-docs'"* ]]
 }
 
+# landing_flows_tree: the generator, scenarios, schema, example project, and generated flows.json in the fixture.
+landing_flows_tree() {
+  export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
+  cp -R "$repo/cli" "$fx/cli"
+  cp -R "$repo/adi" "$fx/adi"
+  cp -R "$repo/examples" "$fx/examples"
+  cp -R "$repo/kubernetes" "$fx/kubernetes"
+  mkdir -p "$fx/web-docs"
+  cp "$repo/web-docs/components.yaml" "$repo/web-docs/flows.schema.json" "$fx/web-docs/"
+  cp -R "$repo/web-docs/flows" "$fx/web-docs/flows"
+  (cd "$fx/cli" && go run ./genflows --root "$fx" --out "$fx/web-docs/flows.json")
+}
+
+@test "landing-flows passes for a tree with no generator, and when flows.json matches what cli/genflows writes" {
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 0 ]
+  landing_flows_tree
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "landing-flows fails on invalid scenario YAML and names web-docs/flows.schema.json" {
+  landing_flows_tree
+  echo 'unknown_key: true' >>"$fx/web-docs/flows/01-add-an-app.yaml"
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows/01-add-an-app.yaml: does not match web-docs/flows.schema.json"* ]]
+}
+
+@test "landing-flows fails when web-docs/flows.json is stale and names mise run landing-flows" {
+  landing_flows_tree
+  sed 's/"Add an app"/"Stale label"/' "$fx/web-docs/flows.json" >"$fx/flows.json"
+  mv "$fx/flows.json" "$fx/web-docs/flows.json"
+  run autark8s_check --root "$fx" --only landing-flows
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"web-docs/flows.json: not what cli/genflows writes; run 'mise run landing-flows'"* ]]
+}
+
 # adi_proto_tree: ADI's schema and the Go code generated from it in the fixture.
 adi_proto_tree() {
   mkdir -p "$fx/adi"

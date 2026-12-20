@@ -1,0 +1,137 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package main
+
+import (
+	"bytes"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	abs, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
+func TestGenerateDeterministicAndRealOutputs(t *testing.T) {
+	root := repoRoot(t)
+
+	doc1, err := Generate(root)
+	if err != nil {
+		t.Fatalf("first Generate failed: %v", err)
+	}
+	doc2, err := Generate(root)
+	if err != nil {
+		t.Fatalf("second Generate failed: %v", err)
+	}
+	b1, err := encodeJSON(doc1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b2, err := encodeJSON(doc2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b1, b2) {
+		t.Fatalf("expected deterministic output across two runs")
+	}
+	if bytes.Contains(b1, []byte(`\u003c`)) || bytes.Contains(b1, []byte(`\u003e`)) || bytes.Contains(b1, []byte(`\u0026`)) {
+		t.Fatalf("expected SetEscapeHTML(false) in encoded JSON")
+	}
+	if len(b1) == 0 || b1[len(b1)-1] != '\n' {
+		t.Fatalf("expected trailing newline in encoded JSON")
+	}
+	if strings.Contains(string(b1), "autark8s-genflows-") {
+		t.Fatalf("temp directory path leaked into output")
+	}
+
+	if len(doc1.Flows) != 2 {
+		t.Fatalf("expected 2 flows, got %d", len(doc1.Flows))
+	}
+
+	zot := doc1.Flows[0]
+	if zot.ID != "add-an-app" || zot.Cluster != "production" {
+		t.Fatalf("unexpected first flow: %s (%s)", zot.ID, zot.Cluster)
+	}
+	if !strings.Contains(zot.Steps.Command.Stdout, "kubernetes/production/apps/zot/kustomization.yaml") {
+		t.Fatalf("expected zot stdout, got: %s", zot.Steps.Command.Stdout)
+	}
+	if len(zot.Steps.Diff.Files) == 0 || zot.Steps.Diff.Patch == "" {
+		t.Fatalf("expected non-empty diff for zot")
+	}
+	if !hasResourceKind(zot.Steps.Cluster.Resources, "HelmRelease") ||
+		!hasResourceKind(zot.Steps.Cluster.Resources, "Namespace") ||
+		!hasResourceKind(zot.Steps.Cluster.Resources, "NetworkPolicy") {
+		t.Fatalf("expected HelmRelease, Namespace, and NetworkPolicy in zot resources, got %+v", zot.Steps.Cluster.Resources)
+	}
+
+	cnpg := doc1.Flows[1]
+	if cnpg.ID != "add-a-component" || cnpg.Cluster != "ci" {
+		t.Fatalf("unexpected second flow: %s (%s)", cnpg.ID, cnpg.Cluster)
+	}
+	if !strings.Contains(cnpg.Steps.Command.Stdout, "changed kubernetes/ci/controllers/kustomization.yaml") ||
+		!strings.Contains(cnpg.Steps.Command.Stdout, "changed kubernetes/ci/configs/kustomization.yaml") {
+		t.Fatalf("expected cloudnative-pg stdout, got: %s", cnpg.Steps.Command.Stdout)
+	}
+	if !hasResourceKind(cnpg.Steps.Cluster.Resources, "PrometheusRule") ||
+		!hasResourceKind(cnpg.Steps.Cluster.Resources, "HelmRelease") {
+		t.Fatalf("expected PrometheusRule and HelmRelease in cloudnative-pg resources, got %+v", cnpg.Steps.Cluster.Resources)
+	}
+}
+
+func TestRunScenarioRejectsEmptyDiff(t *testing.T) {
+	root := repoRoot(t)
+	catalog, err := loadComponentCatalog(filepath.Join(root, "web-docs", "components.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// production already runs app:forgejo in examples/reference/, so adding it again is a no-op.
+	sc := Scenario{
+		Order:     1,
+		ID:        "noop",
+		Label:     "No-op",
+		Summary:   "No-op scenario",
+		Cluster:   "production",
+		Args:      []string{"cluster", "component", "add", "production", "app:forgejo"},
+		Sentences: ScenarioSentences{Command: "c", Diff: "d", Push: "p", Cluster: "k"},
+		PushCmd:   "git push",
+	}
+	_, err = runScenario(root, sc, catalog)
+	if err == nil || !strings.Contains(err.Error(), "no changes") {
+		t.Fatalf("expected empty-diff error, got: %v", err)
+	}
+}
+
+func TestRunScenarioRejectsUnknownCommand(t *testing.T) {
+	root := repoRoot(t)
+	catalog, err := loadComponentCatalog(filepath.Join(root, "web-docs", "components.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := Scenario{
+		Order:     1,
+		ID:        "bad-cmd",
+		Label:     "Bad",
+		Summary:   "Bad command",
+		Cluster:   "production",
+		Args:      []string{"definitely-not-a-command"},
+		Sentences: ScenarioSentences{Command: "c", Diff: "d", Push: "p", Cluster: "k"},
+		PushCmd:   "git push",
+	}
+	_, err = runScenario(root, sc, catalog)
+	if err == nil || !strings.Contains(err.Error(), "failed") {
+		t.Fatalf("expected command failure error, got: %v", err)
+	}
+}
+
+func hasResourceKind(resources []ResourceInfo, kind string) bool {
+	return slices.ContainsFunc(resources, func(r ResourceInfo) bool { return r.Kind == kind })
+}
