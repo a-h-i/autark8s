@@ -51,3 +51,9 @@
 - op: add
   path: /spec/values/interval
   value: 10s
+- op: add
+  path: /spec/values/txtPrefix
+  value: _%{record_type}-owner.
+- op: add
+  path: /spec/values/extraArgs/-
+  value: --txt-wildcard-replacement=_wildcard
