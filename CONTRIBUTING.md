@@ -143,6 +143,7 @@ Every merge by an agent meets all of these:
 - **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
 - **It is one concern,** small enough to review in a few minutes.
 - **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
+  - **The exception:** a CI-only bump by `autark8s-renovate[bot]` whose only change is the version or digest pin Renovate wrote. A commit by anyone else on its branch, a fix included, puts it back under this rule, and it waits for the maintainer.
 - **It is never a merge into a `release/` branch.**
 
 When an agent's merge turns out wrong, it is reverted first and discussed after.
