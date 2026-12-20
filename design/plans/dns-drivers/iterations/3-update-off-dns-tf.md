@@ -83,7 +83,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 - **A cluster whose names sit in the parent** (the shape v0.1's `cluster add` wrote): sync makes `<c>.<infra>` and delegates it, as for any cluster. From then the parent's records under that name are not answered. Names from routes are missing until the bridge's external-dns makes them in the new zone, after the merge; a hand-made record there stays hidden. No real project is known to have this shape, so it gets a line in the release note and the runbook, and no code.
 - **Two clusters sharing an app zone,** one taken over, one still waiting: each sync notes only the TXT its own cluster's v0.1 external-dns owns.
-- **v0.1's external-dns keeps writing** until the merge removes it: the runbook's hand-over is done just before the merge, and what it wrote after that gets its `_<type>-owner.` TXT before the old TXT is deleted.
+- **v0.1's external-dns keeps writing** until the merge removes it: the runbook's `_<type>-owner.` TXT are written just before the merge, and the other way, deleting the records and their TXT, only after it, since v0.1's external-dns would make both again; what it wrote after the TXT were written gets its `_<type>-owner.` TXT before the old TXT is deleted.
 - **Another operator during the run** (a `tofu apply`, a topology edit, a `git pull`) is not guarded against: operators coordinate that among themselves. (Ahmed, 2026-12-20.)
 - **A hand-over skipped** leaves the records to no external-dns: the bridge's instance never updates or deletes them. Sync's note stays until the old TXT is deleted.
 - **`state rm` is outside plan and apply.** The dry run is the only preview, and undoing it is `tofu import` with the printed pairs.
