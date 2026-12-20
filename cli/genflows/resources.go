@@ -11,12 +11,18 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+type componentCatalog struct {
+	shown  map[string]ComponentInfo
+	hidden map[string]bool
+}
 
 type componentsFile struct {
 	Components map[string]struct {
@@ -26,9 +32,16 @@ type componentsFile struct {
 	} `yaml:"components"`
 }
 
+type configMapGenEntry struct {
+	Name      string `yaml:"name"`
+	Namespace string `yaml:"namespace"`
+}
+
 type kustomizationFile struct {
-	Resources  []string `yaml:"resources"`
-	Components []string `yaml:"components"`
+	Resources          []string            `yaml:"resources"`
+	Components         []string            `yaml:"components"`
+	NameSuffix         string              `yaml:"nameSuffix"`
+	ConfigMapGenerator []configMapGenEntry `yaml:"configMapGenerator"`
 }
 
 type kubeObject struct {
@@ -40,63 +53,81 @@ type kubeObject struct {
 	} `yaml:"metadata"`
 }
 
-func loadComponentCatalog(path string) (map[string]ComponentInfo, error) {
-	raw, err := os.ReadFile(path)
+func loadComponentCatalog(catalogPath string) (componentCatalog, error) {
+	raw, err := os.ReadFile(catalogPath)
 	if err != nil {
-		return nil, err
+		return componentCatalog{}, err
 	}
 	var cf componentsFile
 	if err := yaml.Unmarshal(raw, &cf); err != nil {
-		return nil, err
+		return componentCatalog{}, err
 	}
-	out := make(map[string]ComponentInfo, len(cf.Components))
+	cat := componentCatalog{
+		shown:  make(map[string]ComponentInfo, len(cf.Components)),
+		hidden: make(map[string]bool),
+	}
 	for id, c := range cf.Components {
 		if c.Hidden {
+			cat.hidden[id] = true
 			continue
 		}
-		out[id] = ComponentInfo{ID: id, Label: c.Label, Layer: c.Layer}
+		cat.shown[id] = ComponentInfo{ID: id, Label: c.Label, Layer: c.Layer}
 	}
-	return out, nil
+	return cat, nil
 }
 
-// extractClusterOutcome collects added components and Kubernetes resources from modified kustomizations
-// and newly added starter YAML files without running kustomize build (starters may reference uncreated secrets).
-func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, catalog map[string]ComponentInfo) ([]ComponentInfo, []ResourceInfo, error) {
+// extractClusterOutcome collects added components and Kubernetes resources from modified or added
+// kustomizations and newly added YAML files without running kustomize build.
+func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, catalog componentCatalog) ([]ComponentInfo, []ResourceInfo, error) {
 	compSeen := map[string]ComponentInfo{}
 	resSeen := map[ResourceInfo]bool{}
 
+	changedKustomizations := map[string]bool{}
 	for _, f := range files {
-		if f.Status == "M" && isClusterLayerKustomization(f.Path, cluster) {
-			layerDir := filepath.ToSlash(filepath.Dir(f.Path))
-			added, err := addedKustomizationEntries(repoDir, f.Path)
-			if err != nil {
-				return nil, nil, err
+		if (f.Status == "M" || f.Status == "A") && isClusterLayerKustomization(f.Path, cluster) {
+			changedKustomizations[filepath.ToSlash(filepath.Dir(f.Path))] = true
+		}
+	}
+
+	for _, f := range files {
+		if (f.Status != "M" && f.Status != "A") || !isClusterLayerKustomization(f.Path, cluster) {
+			continue
+		}
+		layerDir := filepath.ToSlash(filepath.Dir(f.Path))
+		added, addedCMs, nameSuffix, err := addedKustomizationDiff(repoDir, f.Path, f.Status == "A")
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, cm := range addedCMs {
+			if cm.Name != "" {
+				resSeen[ResourceInfo{Kind: "ConfigMap", Name: cm.Name, Namespace: cm.Namespace}] = true
 			}
-			for _, entry := range added {
-				id, platformSubdir := resolveEntry(layerDir, entry)
-				if id != "" {
-					if info, ok := catalog[id]; ok {
-						compSeen[id] = info
-					} else if _, exists := compSeen[id]; !exists {
-						compSeen[id] = ComponentInfo{ID: id, Label: id, Layer: filepath.Base(layerDir)}
-					}
+		}
+		for _, entry := range added {
+			if !strings.Contains(entry, "autark8s/") && changedKustomizations[path.Clean(path.Join(layerDir, entry))] {
+				continue
+			}
+			id, platformSubdir := resolveEntry(layerDir, entry)
+			if id != "" && !catalog.hidden[id] {
+				if info, ok := catalog.shown[id]; ok {
+					compSeen[id] = info
+				} else if _, exists := compSeen[id]; !exists {
+					compSeen[id] = ComponentInfo{ID: id, Label: id, Layer: filepath.Base(layerDir)}
 				}
-				if platformSubdir != "" {
-					if err := collectYAMLResources(filepath.Join(root, "kubernetes", filepath.FromSlash(platformSubdir)), resSeen); err != nil {
-						return nil, nil, err
-					}
-				} else if id != "" && strings.HasPrefix(entry, "./") || !strings.Contains(entry, "autark8s/") {
-					// Local app entry pointing to a starter directory; also check the platform base kubernetes/apps/<id>.
-					baseDir := filepath.Join(root, "kubernetes", filepath.Base(layerDir), id)
-					if err := collectYAMLResources(baseDir, resSeen); err != nil {
-						return nil, nil, err
-					}
+			}
+			if platformSubdir != "" {
+				if err := collectYAMLResources(filepath.Join(root, "kubernetes", filepath.FromSlash(platformSubdir)), nameSuffix, resSeen); err != nil {
+					return nil, nil, err
+				}
+			} else if id != "" && (strings.HasPrefix(entry, "./") || !strings.Contains(entry, "autark8s/")) {
+				baseDir := filepath.Join(root, "kubernetes", filepath.Base(layerDir), id)
+				if err := collectYAMLResources(baseDir, nameSuffix, resSeen); err != nil {
+					return nil, nil, err
 				}
 			}
 		}
 	}
 
-	// Also read resources from newly added YAML manifests inside the temp repo (e.g. starter network policies).
 	for _, f := range files {
 		if f.Status != "A" {
 			continue
@@ -108,7 +139,7 @@ func extractClusterOutcome(root, repoDir, cluster string, files []ChangedFile, c
 		if !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
 			continue
 		}
-		if err := readYAMLResources(filepath.Join(repoDir, filepath.FromSlash(f.Path)), resSeen); err != nil {
+		if err := readYAMLResources(filepath.Join(repoDir, filepath.FromSlash(f.Path)), "", resSeen); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -146,35 +177,46 @@ func isClusterLayerKustomization(relPath, cluster string) bool {
 	return base == "kustomization.yaml" || base == "kustomization.yml"
 }
 
-func addedKustomizationEntries(repoDir, relPath string) ([]string, error) {
-	show := exec.Command("git", "show", "HEAD:"+relPath)
-	show.Dir = repoDir
-	beforeRaw, err := show.Output()
-	if err != nil {
-		return nil, err
+func addedKustomizationDiff(repoDir, relPath string, isNew bool) (entries []string, configMaps []configMapGenEntry, nameSuffix string, err error) {
+	var before kustomizationFile
+	if !isNew {
+		show := exec.Command("git", "show", "HEAD:"+relPath)
+		show.Dir = repoDir
+		beforeRaw, err := show.Output()
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if err := yaml.Unmarshal(beforeRaw, &before); err != nil {
+			return nil, nil, "", err
+		}
 	}
 	afterRaw, err := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(relPath)))
 	if err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
-	var before, after kustomizationFile
-	if err := yaml.Unmarshal(beforeRaw, &before); err != nil {
-		return nil, err
-	}
+	var after kustomizationFile
 	if err := yaml.Unmarshal(afterRaw, &after); err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
 	seen := map[string]bool{}
 	for _, v := range append(before.Resources, before.Components...) {
 		seen[v] = true
 	}
-	var added []string
 	for _, v := range append(after.Resources, after.Components...) {
 		if !seen[v] && !strings.HasSuffix(v, ".yaml") && !strings.HasSuffix(v, ".yml") {
-			added = append(added, v)
+			entries = append(entries, v)
 		}
 	}
-	return added, nil
+	seenCM := map[configMapGenEntry]bool{}
+	for _, cm := range before.ConfigMapGenerator {
+		seenCM[cm] = true
+	}
+	for _, cm := range after.ConfigMapGenerator {
+		if !seenCM[cm] {
+			configMaps = append(configMaps, cm)
+		}
+	}
+	return entries, configMaps, after.NameSuffix, nil
 }
 
 func resolveEntry(layerDir, entry string) (id string, platformSubdir string) {
@@ -192,7 +234,7 @@ func resolveEntry(layerDir, entry string) (id string, platformSubdir string) {
 	return "", ""
 }
 
-func collectYAMLResources(dir string, out map[ResourceInfo]bool) error {
+func collectYAMLResources(dir, nameSuffix string, out map[ResourceInfo]bool) error {
 	info, err := os.Stat(dir)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !info.IsDir()) {
 		return nil
@@ -200,7 +242,7 @@ func collectYAMLResources(dir string, out map[ResourceInfo]bool) error {
 	if err != nil {
 		return err
 	}
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(dir, func(filePath string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -211,12 +253,12 @@ func collectYAMLResources(dir string, out map[ResourceInfo]bool) error {
 		if !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
 			return nil
 		}
-		return readYAMLResources(path, out)
+		return readYAMLResources(filePath, nameSuffix, out)
 	})
 }
 
-func readYAMLResources(path string, out map[ResourceInfo]bool) error {
-	raw, err := os.ReadFile(path)
+func readYAMLResources(filePath, nameSuffix string, out map[ResourceInfo]bool) error {
+	raw, err := os.ReadFile(filePath)
 	if err != nil {
 		return err
 	}
@@ -244,6 +286,10 @@ func readYAMLResources(path string, out map[ResourceInfo]bool) error {
 		if obj.Kind == "Kustomization" && strings.HasPrefix(obj.APIVersion, "kustomize.config.k8s.io/") {
 			continue
 		}
-		out[ResourceInfo{Kind: obj.Kind, Name: obj.Metadata.Name, Namespace: obj.Metadata.Namespace}] = true
+		name := obj.Metadata.Name
+		if nameSuffix != "" && obj.Kind != "Namespace" {
+			name += nameSuffix
+		}
+		out[ResourceInfo{Kind: obj.Kind, Name: name, Namespace: obj.Metadata.Namespace}] = true
 	}
 }

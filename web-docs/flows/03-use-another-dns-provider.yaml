@@ -1,0 +1,54 @@
+order: 3
+id: use-another-dns-provider
+label: Use another DNS provider
+badge: v0.2
+summary: Wire the ci cluster to a self-hosted RFC 2136 DNS server (BIND, Knot, PowerDNS) through ADI—Route 53, Azure DNS, Google Cloud DNS, or a custom driver follow the same flow.
+cluster: ci
+args:
+  - cluster
+  - sync
+  - ci
+  - --files-only
+setup:
+  drivers:
+    - name: rfc2136
+      version: "0.1.0"
+  yaml_merge:
+    autark8s.yaml:
+      dns:
+        default:
+          host:
+            primary: 9.9.9.9
+            secondary: 149.112.112.112
+          cluster:
+            primary: 9.9.9.9
+            secondary: 149.112.112.112
+        infra:
+          zone: infra.example.com
+          provider: bind
+        providers:
+          bind:
+            driver: rfc2136
+            settings:
+              server: ns1.example.com
+            credentials: dns/bind.sops.yaml
+        zones:
+          apps.example.com:
+            provider: bind
+    topology/clusters/ci.yaml:
+      dns:
+        app_zones:
+          - apps.example.com
+  files:
+    kubernetes/ci/controllers/dns-bind.sops.yaml: |
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: dns-bind
+        namespace: external-dns
+sentences:
+  command: With the rfc2136 provider declared in autark8s.yaml and the cluster's writer secret in place, run cluster sync to render the ADI bridge, external-dns, and DNS-01 solver.
+  diff: Sync writes the bridge config and driver sidecar, an external-dns instance scoped to ci's zones, the cert-manager DNS-01 solver, and SOPS-encrypted TSIG keys.
+  push: Commit the generated manifests and encrypted TSIG secrets and push to main.
+  cluster: Flux deploys the ADI bridge with the rfc2136 driver sidecar, external-dns-bind, and the letsencrypt-dns01 ClusterIssuer on ci.
+push_cmd: git add -A && git commit -m "Wire ci DNS and certificates through ADI" && git push
