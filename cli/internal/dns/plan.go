@@ -99,6 +99,14 @@ func newPlan(ctx context.Context, w Wanted, drivers map[string]*Driver) (Plan, e
 		}
 		p.steps = append(p.steps, s)
 	}
+	twinned := map[string]bool{}
+	for i := range p.steps {
+		s := &p.steps[i]
+		if !twinned[s.zone.Name] {
+			twinned[s.zone.Name] = true
+			p.ownership(s, wanted[s.zone.Name])
+		}
+	}
 	for _, zone := range lists.order {
 		c := cleanup(zone, w.Cluster, lists.sets[zone], wanted[zone])
 		if !c.changes.empty() {
@@ -169,7 +177,6 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 			return s, err
 		}
 	}
-	p.ownership(&s)
 	if principal != "" {
 		granted := false
 		if !s.create {
@@ -187,11 +194,11 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 }
 
 // ownership writes, for each v0.1 record the cluster's external-dns owns in the zone, its v0.2 ownership record, so the
-// bridge's external-dns updates and deletes it. v0.1's own record stays.
-func (p *Plan) ownership(s *step) {
+// bridge's external-dns updates and deletes it. v0.1's own record stays. want is every set the cluster wants in the zone.
+func (p *Plan) ownership(s *step, want []owned) {
 	owner := entail.Owner(p.cluster, s.zone.Provider)
 	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
-		if wanted(s.zone.Records, twin.Name, twin.Kind) {
+		if slices.ContainsFunc(want, func(r owned) bool { return r.Name == twin.Name && r.Type == twin.Kind }) {
 			continue
 		}
 		if have := find(s.listed, twin.Set.Name, "TXT"); have != nil {
@@ -204,11 +211,6 @@ func (p *Plan) ownership(s *step) {
 		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
 		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
 	}
-}
-
-// wanted says the zone already wants the record, which diff handles with its own marker.
-func wanted(records []Record, name, kind string) bool {
-	return slices.ContainsFunc(records, func(r Record) bool { return r.Name == name && r.Type == kind })
 }
 
 // read lists the zone and its parent. A zone its driver can't make must already exist and be delegated by its parent.

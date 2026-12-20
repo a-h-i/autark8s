@@ -11,6 +11,7 @@ import (
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/internal/dns"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 )
 
 func txt(name, value string) *adiv1.RecordSet {
@@ -131,4 +132,30 @@ func TestSyncLeavesATwinNameAnotherOwnerHolds(t *testing.T) {
 	wantIn(t, w.mustSync(t, false), "_a-owner.grafana.ci.infra.example.com TXT in ci.infra.example.com holds heritage=external-dns,external-dns/owner=ci-old, not ci-main's ownership")
 	w.mustSync(t, true)
 	wantIn(t, strings.Join(w.fake.Sets(t, "ci.infra.example.com"), "\n"), "_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-old")
+}
+
+func TestSyncWritesEachTwinOnceWhenTheInfraZoneIsAlsoAnAppZone(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Zones["infra.example.com"] = project.DNSZone{Provider: "main"}
+	w.cluster.DNS.AppZones = []string{"infra.example.com"}
+	for _, set := range []*adiv1.RecordSet{
+		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+		txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
+		txt("a-k8s.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
+	} {
+		w.fake.Put(t, "infra.example.com", set)
+	}
+	out := w.mustSync(t, false)
+	if n := strings.Count(out, "write _a-owner.grafana.ci.infra.example.com TXT in infra.example.com"); n != 1 {
+		t.Fatalf("the twin is planned %d times:\n%s", n, out)
+	}
+	w.mustSync(t, true)
+	wantLines(t, w.fake.Sets(t, "infra.example.com"),
+		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main",
+		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"a-grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci",
+		"a-k8s.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci",
+		"grafana.ci.infra.example.com A 10.0.0.9",
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
