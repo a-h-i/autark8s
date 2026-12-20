@@ -17,7 +17,7 @@ The dry run shows each change by zone. `--apply` makes them before it writes the
 - A record sync wants that exists with no marker and the same values gets its marker, and is the cluster's from then on; one that exists unmarked with other values, or with another cluster's marker, stops the run before anything changes.
 - A record the cluster marked that it no longer wants, such as the address of a host that runs no control plane now, is deleted.
 - Sync never deletes a zone, and never deletes an app zone's delegation.
-- A cluster whose OpenTofu root still holds `dns.tf` is taken off it: sync removes what `dns.tf` made from the OpenTofu state, printing each address with its provider ID, and deletes `dns.tf`; nothing `dns.tf` made is changed or deleted at its provider. The runbook for [moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) has the steps.
+- A cluster whose OpenTofu root still holds `dns.tf` is taken off it: sync removes what `dns.tf` made from the OpenTofu state, printing each address with its provider ID, and deletes `dns.tf`; nothing `dns.tf` made is changed or deleted at its provider. That run makes no OpenTofu plan: the next sync does. The runbook for [moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) has the steps.
 - Sync refuses an OpenTofu plan that deletes a DNS resource, on every cluster: apply one you mean by hand, with `autark8s cluster tofu <cluster> -- apply`.
 - A marker claims its name even when its record is gone, as after a run that stopped halfway. To hand the name back, delete the marker.
 

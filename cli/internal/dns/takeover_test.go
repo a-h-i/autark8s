@@ -69,6 +69,7 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 		regexp.MustCompile(`\n  would remove terraform_data\.zone from the state: id [0-9a-f-]{36}\n`),
 		regexp.MustCompile(`\n  would remove terraform_data\.record\["k8s\.ci\.infra\.example\.com A"\] from the state: id [0-9a-f-]{36}\n`),
 		regexp.MustCompile(`\n  would delete tofu/clusters/ci/dns\.tf\n`),
+		regexp.MustCompile("\nOpenTofu's plan for ci comes with the sync after the takeover\n"),
 	} {
 		if !want.MatchString(out) {
 			t.Errorf("the dry run lacks %s:\n%s", want, out)
@@ -82,8 +83,12 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 	}
 
 	out = p.mustRun(t, "cluster", "sync", "ci", "--apply")
-	if !strings.Contains(out, "removed terraform_data.zone from the state: id ") || !strings.Contains(out, "deleted tofu/clusters/ci/dns.tf") {
+	if !strings.Contains(out, "removed terraform_data.zone from the state: id ") || !strings.Contains(out, "deleted tofu/clusters/ci/dns.tf") ||
+		!strings.Contains(out, "run `autark8s cluster sync ci` again for OpenTofu's plan") {
 		t.Errorf("the apply:\n%s", out)
+	}
+	if strings.Contains(out, "No changes.") || strings.Contains(out, "Plan: ") {
+		t.Errorf("the takeover ran OpenTofu's plan:\n%s", out)
 	}
 	if got := p.state(t); !slices.Equal(got, []string{"terraform_data.vm"}) {
 		t.Errorf("the state holds %v", got)
@@ -96,7 +101,8 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 		t.Errorf("ci.infra.example.com holds:\n%s", got)
 	}
 
-	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "ci matches its topology") {
+	// The sync after the takeover plans OpenTofu as any sync does, and the plan is clean.
+	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") || strings.Contains(out, "dns: would") {
 		t.Errorf("a second sync would change something:\n%s", out)
 	}
 }

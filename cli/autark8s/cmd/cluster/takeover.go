@@ -69,9 +69,6 @@ type previewed struct {
 	held []tofu.Held
 }
 
-// excluded are the addresses a plan leaves out, as they will be once the takeover has removed them.
-func (p previewed) excluded() []string { return p.file.Resources }
-
 // do removes dns.tf's resources from the state, then deletes dns.tf: a run cut between the two leaves nothing in the
 // state that a plan would destroy.
 func (p previewed) do(ctx context.Context, root tofu.Root, out io.Writer) error {

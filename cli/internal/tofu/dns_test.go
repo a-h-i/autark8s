@@ -62,19 +62,3 @@ func TestDeletedDNS(t *testing.T) {
 		})
 	}
 }
-
-func TestChangesBeyond(t *testing.T) {
-	shown := Plan{Changes: []Change{{Address: "libvirt_volume.a", Actions: []string{"create"}}}}
-	again := Plan{Changes: []Change{
-		{Address: "libvirt_volume.a", Actions: []string{"create"}},
-		{Address: "libvirt_domain.b", Actions: []string{"no-op"}},
-		{Address: "libvirt_domain.c", Actions: []string{"delete", "create"}},
-		{Address: "libvirt_volume.d", Actions: []string{"update"}},
-	}}
-	if got, want := again.ChangesBeyond(shown), []string{"libvirt_domain.c (delete,create)", "libvirt_volume.d (update)"}; !slices.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-	if got := shown.ChangesBeyond(again); got != nil {
-		t.Errorf("a plan with fewer changes: got %v", got)
-	}
-}

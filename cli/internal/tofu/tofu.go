@@ -203,15 +203,10 @@ func (r Root) Init(ctx context.Context) (lockChanged bool, err error) {
 	return !bytes.Equal(before, after), nil
 }
 
-// Plan shows the plan on stdout, saves it to file, and says whether it has changes. It leaves the resources at exclude
-// out of the plan. What tofu writes to stderr follows once it ends.
-func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer, exclude ...string) (changes bool, err error) {
+// Plan shows the plan on stdout, saves it to file, and says whether it has changes. What tofu writes to stderr follows once it ends.
+func (r Root) Plan(ctx context.Context, file string, stdout, stderr io.Writer) (changes bool, err error) {
 	var said bytes.Buffer
-	args := []string{"plan", "-input=false", "-detailed-exitcode", "-out=" + file}
-	for _, address := range exclude {
-		args = append(args, "-exclude="+address)
-	}
-	err = r.show(ctx, stdout, &said, args...)
+	err = r.show(ctx, stdout, &said, "plan", "-input=false", "-detailed-exitcode", "-out="+file)
 	stderr.Write(said.Bytes())
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 2 {

@@ -30,8 +30,8 @@ const (
 
 // syncProject is a project with the cluster ci, in sync, and stubs of every tool sync runs. The stubs read their answers from
 // the folder answers: plan, show, apply and state-rm hold tofu's exit codes, plan.json what tofu show prints, state.json what
-// tofu state pull prints, plan-after-rm.json what tofu show prints once tofu state rm has run, kubectl its exit code, crd and volumes what kubectl prints. The stubs write excluded and removed,
-// the addresses tofu plan excluded and tofu state rm removed.
+// tofu state pull prints, state-rm-out what tofu state rm prints, kubectl its exit code, crd and volumes what kubectl prints.
+// The stubs write removed, the addresses tofu state rm removed.
 type syncProject struct {
 	root, answers, runtimeDir string
 }
@@ -59,8 +59,8 @@ name=$1
 echo "tofu $name" >>`+p.answers+`/calls
 case "$name" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
-plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; -exclude=*) echo "${a#-exclude=}" >>`+p.answers+`/excluded ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
-show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; json=plan.json; [ ! -e `+p.answers+`/removed ] || [ ! -e `+p.answers+`/plan-after-rm.json ] || json=plan-after-rm.json; cat `+p.answers+`/$json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
+plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
+show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
 state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
 state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answers+`/removed; cat `+p.answers+`/state-rm-out 2>/dev/null ;;

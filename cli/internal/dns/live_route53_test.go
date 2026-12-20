@@ -114,6 +114,9 @@ resource "aws_route53_record" "cluster" {
 
 	out = p.mustRun(t, "cluster", "sync", "ci", "--apply")
 	t.Log(out)
+	if strings.Contains(out, "No changes.") || strings.Contains(out, "Plan: ") || !strings.Contains(out, "run `autark8s cluster sync ci` again for OpenTofu's plan") {
+		t.Errorf("the takeover ran OpenTofu's plan, or doesn't say to run sync again for it:\n%s", out)
+	}
 	if got := p.state(t); slices.ContainsFunc(got, func(a string) bool { return strings.HasPrefix(a, "aws_route53_record.") }) {
 		t.Errorf("the state still holds %v", got)
 	}
@@ -137,7 +140,7 @@ resource "aws_route53_record" "cluster" {
 		t.Errorf("%s's name servers answer k8s.%s with %v", infra, infra, got)
 	}
 
-	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "ci matches its topology") {
+	if out := p.mustRun(t, "cluster", "sync", "ci"); !strings.Contains(out, "No changes.") || !strings.Contains(out, "ci matches its topology") {
 		t.Errorf("a second sync would change something:\n%s", out)
 	}
 }

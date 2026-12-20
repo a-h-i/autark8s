@@ -41,6 +41,7 @@ func syncCommand() *cobra.Command {
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
 			"A `dns.tf` in the cluster's OpenTofu root, beside DNS that `autark8s.yaml` states, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's, and each record v0.1's external-dns owns gets the ownership record the bridge's external-dns reads. " +
 			"Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. " +
+			"That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. " +
 			"Another file of the root that uses what `dns.tf` declares stops it.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
@@ -221,9 +222,10 @@ func (s sync) run() error {
 		return s.withoutPlan(err)
 	}
 
-	planFile := filepath.Join(private, "plan")
-	vmPlan, vmChanges, err := s.plan(ctx, root, planFile, taking.excluded())
-	if err != nil {
+	planFile, vmChanges := filepath.Join(private, "plan"), false
+	if taking.found {
+		fmt.Fprintf(out, "OpenTofu's plan for %s comes with the sync after the takeover\n", s.cluster)
+	} else if vmChanges, err = s.plan(ctx, root, planFile); err != nil {
 		return s.withoutPlan(err)
 	}
 	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && !taking.found {
@@ -249,9 +251,7 @@ func (s sync) run() error {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	}
 	if taking.found {
-		if vmChanges, err = s.planAfterTakeover(ctx, root, planFile, vmPlan); err != nil {
-			return err
-		}
+		fmt.Fprintf(out, "run `autark8s cluster sync %s` again for OpenTofu's plan\n", s.cluster)
 	}
 	if !vmChanges {
 		return nil
@@ -262,48 +262,26 @@ func (s sync) run() error {
 	return root.Apply(ctx, planFile, out, errOut)
 }
 
-// plan makes OpenTofu's plan, without the resources at exclude, into planFile, and returns it with whether it has
-// changes. It refuses a plan that deletes DNS, and names the volumes it deletes.
-func (s sync) plan(ctx context.Context, root tofu.Root, planFile string, exclude []string) (tofu.Plan, bool, error) {
+// plan makes OpenTofu's plan into planFile, and says whether it has changes. It refuses a plan that deletes DNS, and
+// names the volumes it deletes.
+func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, error) {
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
-		return tofu.Plan{}, false, err
+		return false, err
 	}
-	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr(), exclude...)
+	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
 	if err != nil || !changes {
-		return tofu.Plan{}, false, err
+		return false, err
 	}
 	plan, err := root.ReadPlan(ctx, planFile)
 	if err != nil {
-		return tofu.Plan{}, false, err
+		return false, err
 	}
 	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
-		return tofu.Plan{}, false, err
+		return false, err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	return plan, true, nil
-}
-
-// planAfterTakeover plans again once dns.tf is gone from the root and its resources from the state, since the state
-// changed under the plan shown. It refuses a change the plan shown didn't have.
-func (s sync) planAfterTakeover(ctx context.Context, root tofu.Root, planFile string, shown tofu.Plan) (bool, error) {
-	out := s.cmd.OutOrStdout()
-	lockChanged, err := root.Init(ctx)
-	if err != nil {
-		return false, err
-	}
-	if lockChanged {
-		fmt.Fprintf(out, "changed %s: commit it\n", root.LockFile())
-	}
-	again, changes, err := s.plan(ctx, root, planFile, nil)
-	if err != nil {
-		return false, err
-	}
-	if unshown := again.ChangesBeyond(shown); len(unshown) > 0 {
-		return false, fmt.Errorf("OpenTofu's plan for %s, made again without dns.tf, changes what the dry run didn't show: %s; nothing is applied: run `autark8s cluster sync %s` again to see it",
-			s.cluster, strings.Join(unshown, ", "), s.cluster)
-	}
-	return changes, nil
+	return true, nil
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.

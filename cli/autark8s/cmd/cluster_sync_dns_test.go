@@ -146,12 +146,13 @@ func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
 		"  would remove azurerm_dns_zone.ci from the state: id /zones/ci.infra.example.com\n",
 		"  would remove azurerm_dns_a_record.api from the state: id /zones/ci.infra.example.com/A/k8s\n",
 		"  would delete tofu/clusters/ci/dns.tf\n",
+		"OpenTofu's plan for ci comes with the sync after the takeover\n",
 		dryRunMessage)
 	if strings.Contains(out, "module.cluster") {
 		t.Errorf("the dry run names an address the state doesn't hold:\n%s", out)
 	}
-	if got := p.stubbed(t, "excluded"); got != "azurerm_dns_zone.ci\nazurerm_dns_a_record.api\n" {
-		t.Errorf("the plan excluded %q", got)
+	if calls := p.calls(t); slices.Contains(calls, "tofu:plan") || slices.Contains(calls, "tofu:apply") {
+		t.Errorf("the takeover's dry run ran OpenTofu's plan: %v", calls)
 	}
 	if !reflect.DeepEqual(zones(t, fake), before) || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
 		t.Fatalf("the dry run changed something: ran %v", p.calls(t))
@@ -163,16 +164,16 @@ func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
 	}
 	contains(t, out,
 		"removed azurerm_dns_zone.ci from the state: id /zones/ci.infra.example.com\n",
-		"deleted tofu/clusters/ci/dns.tf: commit its removal\n")
+		"deleted tofu/clusters/ci/dns.tf: commit its removal\n",
+		"run `autark8s cluster sync ci` again for OpenTofu's plan\n")
 	if got := p.stubbed(t, "removed"); got != "azurerm_dns_zone.ci azurerm_dns_a_record.api\n" {
 		t.Errorf("tofu state rm removed %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns.tf")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("dns.tf is still there: %v", err)
 	}
-	calls := p.calls(t)
-	if rm, plans := slices.Index(calls, "tofu:state-rm"), slices.Index(calls[slices.Index(calls, "tofu:state-rm")+1:], "tofu:plan"); rm < 0 || plans < 0 {
-		t.Errorf("sync didn't plan again after the state rm: %v", calls)
+	if calls := p.calls(t); slices.Contains(calls, "tofu:plan") || slices.Contains(calls, "tofu:apply") {
+		t.Errorf("the takeover ran OpenTofu's plan: %v", calls)
 	}
 	wantSets := []string{
 		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
@@ -191,7 +192,7 @@ func TestSyncTakesAClusterOffDNSTF(t *testing.T) {
 	p.answer(t, "state.json", `{"version":4,"resources":[{"mode":"managed","type":"libvirt_domain","name":"cp","instances":[{"attributes":{"id":"u-1"}}]}]}`)
 	after := zones(t, fake)
 	out, err = p.sync(t, noTerminal())
-	if err != nil || !strings.Contains(out, "ci matches its topology") || slices.Contains(p.calls(t), "tofu:state-pull") {
+	if err != nil || !strings.Contains(out, "ci matches its topology") || slices.Contains(p.calls(t), "tofu:state-pull") || !slices.Contains(p.calls(t), "tofu:plan") {
 		t.Errorf("a second sync would change something: %v, ran %v\n%s", err, p.calls(t), out)
 	}
 	if !reflect.DeepEqual(zones(t, fake), after) {
@@ -312,34 +313,6 @@ func TestSyncTakeoverSaysWhatToDoWhenItCantDeleteDNSTF(t *testing.T) {
 	_, err := p.sync(t, noTerminal(), "--apply")
 	if err == nil || !strings.Contains(err.Error(), "the state no longer holds tofu/clusters/ci/dns.tf's resources: delete it, then run sync again") {
 		t.Fatalf("got %v", err)
-	}
-}
-
-func TestSyncTakeoverRefusesAPlanAfterItWithChangesTheDryRunDidntShow(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	p.answer(t, "plan", "2")
-	p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+volumeChange("w-1", "data", `"a"`, `"create"`)+`]}`)
-	p.answer(t, "plan-after-rm.json", `{"format_version":"1.2","resource_changes":[`+volumeChange("w-1", "data", `"a"`, `"create"`)+`,`+
-		`{"address":"libvirt_domain.cp","type":"libvirt_domain","name":"cp","change":{"actions":["delete","create"]}}]}`)
-	_, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "changes what the dry run didn't show: libvirt_domain.cp (delete,create)") {
-		t.Fatalf("got %v", err)
-	}
-	if slices.Contains(p.calls(t), "tofu:apply") {
-		t.Errorf("applied: %v", p.calls(t))
-	}
-}
-
-func TestSyncTakeoverRefusesAPlanAfterItThatDeletesDNS(t *testing.T) {
-	p, _ := newTakeoverProject(t)
-	p.answer(t, "plan", "2")
-	p.answer(t, "plan-after-rm.json", `{"format_version":"1.2","resource_changes":[`+dnsChange("aws_route53_record.left", "aws_route53_record", `{"actions":["delete"]}`)+`]}`)
-	_, err := p.sync(t, noTerminal(), "--apply")
-	if err == nil || !strings.Contains(err.Error(), "aws_route53_record.left") || !strings.Contains(err.Error(), "autark8s cluster tofu ci -- apply") {
-		t.Fatalf("got %v", err)
-	}
-	if slices.Contains(p.calls(t), "tofu:apply") {
-		t.Errorf("applied: %v", p.calls(t))
 	}
 }
 

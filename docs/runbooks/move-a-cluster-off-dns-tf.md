@@ -43,7 +43,8 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
    - the ownership records it writes, `_<type>-owner.<name>`, so the bridge's external-dns updates and deletes what v0.1's external-dns made;
    - each address it removes from the OpenTofu state, with its provider ID;
-   - the deletion of `tofu/clusters/ci/dns.tf`.
+   - the deletion of `tofu/clusters/ci/dns.tf`;
+   - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
 
    It stops, changing nothing, and names what stopped it:
    - a record that exists unmarked holds other values than the cluster wants (it names both): fix the record;
@@ -64,11 +65,19 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    autark8s cluster sync ci --apply
    ```
 
-   It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf`, then plans OpenTofu again and applies that plan, refusing a change the dry run didn't show. Nothing `dns.tf` made is changed or deleted at its provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
+   It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf` and writes the files. It makes no OpenTofu plan and applies none. Nothing `dns.tf` made is changed or deleted at its provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
 
    A run that stops partway is finished by running it again. It says what stopped it: another holder of the state's lock (the DNS is adopted and the state unchanged), an interrupt during `tofu state rm` (the state may or may not have changed), or a `dns.tf` it couldn't delete (the state no longer holds its resources: delete it, then run sync again).
 
-4. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
+4. **Run sync again for OpenTofu's plan:**
+
+   ```sh
+   autark8s cluster sync ci
+   ```
+
+   It plans OpenTofu as any sync does, without `dns.tf`. The plan should hold no DNS change; sync refuses one that deletes a DNS resource. Apply it with `--apply` if it shows other changes.
+
+5. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
 
 ## What nobody owns afterwards
 
