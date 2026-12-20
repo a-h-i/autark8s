@@ -263,6 +263,11 @@ func TestSyncLeavesAndNotesV01OwnershipItCannotReadWithoutDoubt(t *testing.T) {
 			"txt-a-grafana.ci.infra.example.com",
 		},
 		{
+			"a wildcard whose record is gone",
+			nil,
+			"a-*.web.ci.infra.example.com",
+		},
+		{
 			"a suffix",
 			&adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
 			"a-grafana-old.ci.infra.example.com",
@@ -272,13 +277,15 @@ func TestSyncLeavesAndNotesV01OwnershipItCannotReadWithoutDoubt(t *testing.T) {
 			w := newWorld(t)
 			dnstest.Capabilities(t, "fake", "zones")
 			w.fake.AddZone(t, "ci.infra.example.com")
-			w.fake.Put(t, "ci.infra.example.com", tc.record)
+			if tc.record != nil {
+				w.fake.Put(t, "ci.infra.example.com", tc.record)
+			}
 			w.fake.Put(t, "ci.infra.example.com", txt(tc.owner, "heritage=external-dns,external-dns/owner=ci"))
 			note := "dns: 1 TXT set in ci.infra.example.com holds external-dns's ownership of the cluster ci under a name sync doesn't read as v0.1's without doubt, such as " + tc.owner
 			out := w.mustSync(t, false)
 			wantIn(t, out, note)
 			if strings.Contains(out, "delete "+tc.owner) {
-				t.Errorf("the dry run deletes a live ownership record:\n%s", out)
+				t.Errorf("the dry run deletes an ownership record it cannot read without doubt:\n%s", out)
 			}
 			w.mustSync(t, true)
 			before := w.fake.Sets(t, "ci.infra.example.com")

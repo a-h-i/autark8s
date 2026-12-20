@@ -116,10 +116,13 @@ func unreadOwnership(listed []*adiv1.RecordSet, cluster string) []string {
 	return names
 }
 
-// doubtful says whether listed holds a record another external-dns name form could have named the v0.1 ownership
-// record name by: a wildcard of its type under its rest, or a record under its rest whose first label begins or ends
-// the label it owns.
+// doubtful says whether sync leaves the v0.1 ownership record name: it holds a star, which no driver deletes, or listed
+// holds a record another external-dns name form could have named it by: a wildcard of its type under its rest, or a
+// record under its rest whose first label begins or ends the label it owns.
 func doubtful(listed []*adiv1.RecordSet, name string) bool {
+	if strings.Contains(name, "*") {
+		return true
+	}
 	kind, record, _ := ownedName(name)
 	first, rest, _ := strings.Cut(record, ".")
 	if find(listed, "*."+rest, strings.ToUpper(kind)) != nil {

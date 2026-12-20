@@ -43,6 +43,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
    - the ownership records it writes, `_<type>-owner.<name>`, so the bridge's external-dns updates and deletes what v0.1's external-dns made;
    - the cluster's own v0.1 ownership records it deletes, `<type>-<name>`, each whose record is gone and whose name it reads without doubt: one the zone's records could tie to another name form, such as a wildcard word or a prefix of your own, stays and is counted in a note;
+   - but never a v0.1 wildcard's, `a-*.<name>`, which sync can't delete: it stays once its record is gone, counted in the same note;
    - each address it removes from the OpenTofu state, with its provider ID;
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
