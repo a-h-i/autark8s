@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,7 +51,8 @@ func (f DNSFile) Remove() error {
 }
 
 // ReadDNSFile reads the cluster's dns.tf; ok is false when the root has none. It refuses a block it can't map to state
-// addresses, and another file of the root, or a *.tfvars, that names what dns.tf declares.
+// addresses, another file of the root that names what dns.tf declares or, as an override file, redeclares it, and a
+// root with files it doesn't read: dns.tofu and JSON configuration.
 func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	dir := topology.TofuDir("", cluster)
 	f.Rel = filepath.ToSlash(filepath.Join(dir, "dns.tf"))
@@ -65,29 +67,39 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	if err != nil {
 		return f, false, err
 	}
-	var refs []string
-	for _, pattern := range []string{"*.tf", "*.tfvars"} {
-		matches, err := filepath.Glob(filepath.Join(projectRoot, dir, pattern))
+	entries, err := os.ReadDir(filepath.Join(projectRoot, dir))
+	if err != nil {
+		return f, false, err
+	}
+	var refs, unread []string
+	for _, entry := range entries {
+		name := entry.Name()
+		rel := filepath.ToSlash(filepath.Join(dir, name))
+		switch {
+		case entry.IsDir() || name == "dns.tf":
+			continue
+		case name == "dns.tofu" || filepath.Ext(name) == ".json" && slices.Contains(scanned, filepath.Ext(strings.TrimSuffix(name, ".json"))):
+			unread = append(unread, rel)
+			continue
+		case !slices.Contains(scanned, filepath.Ext(name)):
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(projectRoot, dir, name))
 		if err != nil {
 			return f, false, err
 		}
-		for _, path := range matches {
-			if filepath.Base(path) == "dns.tf" {
-				continue
-			}
-			rel := filepath.ToSlash(filepath.Join(dir, filepath.Base(path)))
-			src, err := os.ReadFile(path)
-			if err != nil {
-				return f, false, err
-			}
-			found, err := declared.references(src, rel)
-			if err != nil {
-				return f, false, err
-			}
-			for _, r := range found {
-				refs = append(refs, fmt.Sprintf("%s:%d names %s", r.file, r.line, r.name))
-			}
+		found, err := declared.references(src, rel)
+		if err != nil {
+			return f, false, err
 		}
+		for _, r := range found {
+			refs = append(refs, fmt.Sprintf("%s:%d %s %s", r.file, r.line, r.verb, r.name))
+		}
+	}
+	if len(unread) > 0 {
+		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but the root holds files sync doesn't read, so it can't tell whether they use what dns.tf declares; "+
+			"merge dns.tofu into dns.tf and write each JSON file as HCL, then run sync again:\n  %s",
+			cluster, f.Rel, strings.Join(unread, "\n  "))
 	}
 	if len(refs) > 0 {
 		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares; remove each use, then run sync again:\n  %s",
@@ -95,6 +107,9 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	}
 	return f, true, nil
 }
+
+// scanned are the extensions of the root's files ReadDNSFile reads for uses of what dns.tf declares.
+var scanned = []string{".tf", ".tofu", ".tfvars"}
 
 // declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name,
 // and the provider configurations by name, with their alias after a dot.
@@ -135,13 +150,9 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			if len(block.Labels) != 1 {
 				return d, fmt.Errorf("%s: a provider block has %d labels, want its name", at, len(block.Labels))
 			}
-			name := block.Labels[0]
-			if attr, ok := block.Body.Attributes["alias"]; ok {
-				alias, diags := attr.Expr.Value(nil)
-				if diags.HasErrors() || alias.Type() != cty.String {
-					return d, fmt.Errorf("%s: a provider's alias is not a plain string", at)
-				}
-				name += "." + alias.AsString()
+			name, ok := providerName(block)
+			if !ok {
+				return d, fmt.Errorf("%s: a provider's alias is not a plain string", at)
 			}
 			d.providers[name] = true
 		case "data":
@@ -170,6 +181,19 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 	return d, nil
 }
 
+// providerName is a provider block's name, with its alias after a dot; ok is false when the alias is not a plain string.
+func providerName(block *hclsyntax.Block) (string, bool) {
+	attr, ok := block.Body.Attributes["alias"]
+	if !ok {
+		return block.Labels[0], true
+	}
+	alias, diags := attr.Expr.Value(nil)
+	if diags.HasErrors() || alias.Type() != cty.String {
+		return "", false
+	}
+	return block.Labels[0] + "." + alias.AsString(), true
+}
+
 // movedAddress is the static address a moved block's from or to names.
 func movedAddress(block *hclsyntax.Block, name, at string) (string, error) {
 	attr, ok := block.Body.Attributes[name]
@@ -195,15 +219,17 @@ func movedAddress(block *hclsyntax.Block, name, at string) (string, error) {
 	return b.String(), nil
 }
 
-// reference is a name one file uses that dns.tf declared.
+// reference is a name one file uses, or redeclares in an override file, that dns.tf declared.
 type reference struct {
 	file string
 	line int
+	verb string
 	name string
 }
 
-// name is what the first steps of t name, when they name something dns.tf declared. ok is false otherwise.
-func (d declared) name(t hcl.Traversal) (string, bool) {
+// name is what the first steps of t name, when they name something dns.tf declared. ok is false otherwise. A bare
+// provider name counts only where bare names a provider configuration.
+func (d declared) name(t hcl.Traversal, bare bool) (string, bool) {
 	root := t.RootName()
 	switch root {
 	case "local", "var":
@@ -225,7 +251,7 @@ func (d declared) name(t hcl.Traversal) (string, bool) {
 			}
 		}
 	default:
-		if len(t) == 1 && d.providers[root] {
+		if len(t) == 1 && bare && d.providers[root] {
 			return "provider " + root, true
 		}
 		if len(t) >= 2 {
@@ -257,16 +283,20 @@ func (d declared) references(src []byte, filename string) ([]reference, error) {
 	if strings.HasSuffix(filename, ".tfvars") {
 		for name, attr := range body.Attributes {
 			if d.variables[name] {
-				refs = append(refs, reference{filename, attr.SrcRange.Start.Line, "var." + name})
+				refs = append(refs, reference{filename, attr.SrcRange.Start.Line, "names", "var." + name})
 			}
 		}
 	}
+	base := strings.TrimSuffix(path.Base(filename), path.Ext(filename))
+	if base == "override" || strings.HasSuffix(base, "_override") {
+		refs = append(refs, d.redeclared(body, filename)...)
+	}
 	for _, block := range body.Blocks {
-		if (block.Type == "resource" || block.Type == "data") && len(block.Labels) == 2 {
+		if slices.Contains([]string{"resource", "data", "ephemeral"}, block.Type) && len(block.Labels) == 2 {
 			// A resource with no provider argument takes the default configuration of the provider its type names.
 			local, _, _ := strings.Cut(block.Labels[0], "_")
 			if _, chosen := block.Body.Attributes["provider"]; !chosen && d.providers[local] {
-				refs = append(refs, reference{filename, block.DefRange().Start.Line, "provider " + local})
+				refs = append(refs, reference{filename, block.DefRange().Start.Line, "names", "provider " + local})
 			}
 		}
 	}
@@ -275,11 +305,40 @@ func (d declared) references(src []byte, filename string) ([]reference, error) {
 	return refs, nil
 }
 
+// redeclared is each top-level block of an override file that redeclares what dns.tf declares, which OpenTofu merges
+// into dns.tf's.
+func (d declared) redeclared(body *hclsyntax.Body, filename string) []reference {
+	var refs []reference
+	for _, block := range body.Blocks {
+		line := block.DefRange().Start.Line
+		switch {
+		case block.Type == "resource" && len(block.Labels) == 2 && d.resources[block.Labels[0]+"."+block.Labels[1]]:
+			refs = append(refs, reference{filename, line, "redeclares", block.Labels[0] + "." + block.Labels[1]})
+		case block.Type == "data" && len(block.Labels) == 2 && d.data[block.Labels[0]+"."+block.Labels[1]]:
+			refs = append(refs, reference{filename, line, "redeclares", "data." + block.Labels[0] + "." + block.Labels[1]})
+		case block.Type == "variable" && len(block.Labels) == 1 && d.variables[block.Labels[0]]:
+			refs = append(refs, reference{filename, line, "redeclares", "var." + block.Labels[0]})
+		case block.Type == "provider" && len(block.Labels) == 1:
+			if name, ok := providerName(block); ok && d.providers[name] {
+				refs = append(refs, reference{filename, line, "redeclares", "provider " + name})
+			}
+		case block.Type == "locals":
+			for name, attr := range block.Body.Attributes {
+				if d.locals[name] {
+					refs = append(refs, reference{filename, attr.SrcRange.Start.Line, "redeclares", "local." + name})
+				}
+			}
+		}
+	}
+	return refs
+}
+
 func (d declared) walk(body *hclsyntax.Body, filename string, refs *[]reference) {
 	for _, attr := range body.Attributes {
+		bare := attr.Name == "provider" || attr.Name == "providers"
 		for _, t := range hclsyntax.Variables(attr.Expr) {
-			if name, ok := d.name(t); ok {
-				*refs = append(*refs, reference{filename, t.SourceRange().Start.Line, name})
+			if name, ok := d.name(t, bare); ok {
+				*refs = append(*refs, reference{filename, t.SourceRange().Start.Line, "names", name})
 			}
 		}
 	}

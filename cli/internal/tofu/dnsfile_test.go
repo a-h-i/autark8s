@@ -103,12 +103,92 @@ func TestReadDNSFileStopsOnAnotherFilesUse(t *testing.T) {
 			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  zone = data.azurerm_dns_zone.parent.name\n}\n",
 			"tofu/clusters/ci/main.tf:2 names data.azurerm_dns_zone.parent",
 		},
+		"a .tofu file": {
+			"apadua-dns.tf", "main.tofu", "output \"api\" {\n  value = azurerm_dns_a_record.api.fqdn\n}\n",
+			"tofu/clusters/ci/main.tofu:2 names azurerm_dns_a_record.api",
+		},
+		"an override file redeclaring a resource": {
+			"apadua-dns.tf", "override.tf", "resource \"azurerm_dns_a_record\" \"api\" {\n  provider = azurerm.dns\n}\n",
+			"tofu/clusters/ci/override.tf:1 redeclares azurerm_dns_a_record.api",
+		},
+		"a named override file redeclaring a local": {
+			"apadua-dns.tf", "dns_override.tf", "locals {\n  api = \"other\"\n}\n",
+			"tofu/clusters/ci/dns_override.tf:2 redeclares local.api",
+		},
+		"a .tofu override file redeclaring a provider": {
+			"apadua-dns.tf", "override.tofu", "provider \"azurerm\" {\n  alias = \"dns\"\n}\n",
+			"tofu/clusters/ci/override.tofu:1 redeclares provider azurerm.dns",
+		},
+		"an ephemeral block on dns.tf's provider": {
+			"apadua-dns.tf", "main.tf", "ephemeral \"azurerm_key_vault_secret\" \"x\" {\n  name = \"x\"\n}\n",
+			"tofu/clusters/ci/main.tf:1 names provider azurerm",
+		},
+		"a provider argument naming the default configuration": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  provider = azurerm\n}\n",
+			"tofu/clusters/ci/main.tf:2 names provider azurerm",
+		},
+		"a moved block": {
+			"apadua-dns.tf", "main.tf", "moved {\n  from = azurerm_dns_a_record.api\n  to   = azurerm_dns_a_record.other\n}\n",
+			"tofu/clusters/ci/main.tf:2 names azurerm_dns_a_record.api",
+		},
+		"an import block": {
+			"apadua-dns.tf", "main.tf", "import {\n  to = azurerm_dns_a_record.api\n  id = \"x\"\n}\n",
+			"tofu/clusters/ci/main.tf:2 names azurerm_dns_a_record.api",
+		},
+		"depends_on": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  depends_on = [azurerm_dns_zone.ci]\n}\n",
+			"tofu/clusters/ci/main.tf:2 names azurerm_dns_zone.ci",
+		},
+		"replace_triggered_by": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  lifecycle {\n    replace_triggered_by = [azurerm_dns_zone.ci.id]\n  }\n}\n",
+			"tofu/clusters/ci/main.tf:3 names azurerm_dns_zone.ci",
+		},
+		"a dynamic block": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  dynamic \"z\" {\n    for_each = azurerm_dns_zone.ci.tags\n    content {\n      v = z.value\n    }\n  }\n}\n",
+			"tofu/clusters/ci/main.tf:3 names azurerm_dns_zone.ci",
+		},
+		"a string template": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  name = \"api-${azurerm_dns_a_record.api.fqdn}\"\n}\n",
+			"tofu/clusters/ci/main.tf:2 names azurerm_dns_a_record.api",
+		},
+		"a splat": {
+			"apadua-dns.tf", "main.tf", "resource \"x\" \"y\" {\n  ids = azurerm_dns_zone.ci[*].id\n}\n",
+			"tofu/clusters/ci/main.tf:2 names azurerm_dns_zone.ci",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := dnsRoot(t, map[string]string{"dns.tf": testdataFile(t, c.dns), c.file: c.content})
 			_, _, err := ReadDNSFile(root, "ci")
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestReadDNSFileIgnoresWhatOnlyLooksLikeAUse(t *testing.T) {
+	for name, content := range map[string]string{
+		"a comment":                   "# azurerm_dns_a_record.api\nresource \"x\" \"y\" {\n  name = \"x\" // azurerm_dns_zone.ci.id\n}\n",
+		"a heredoc":                   "resource \"x\" \"y\" {\n  doc = <<EOT\nazurerm_dns_a_record.api\nEOT\n}\n",
+		"a longer name":               "output \"o\" {\n  value = azurerm_dns_zone.apps.id\n}\n",
+		"a provider's name elsewhere": "resource \"x\" \"y\" {\n  lifecycle {\n    ignore_changes = [azurerm]\n  }\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := dnsRoot(t, map[string]string{"dns.tf": testdataFile(t, "apadua-dns.tf"), "main.tf": content})
+			if _, ok, err := ReadDNSFile(root, "ci"); err != nil || !ok {
+				t.Errorf("%v, %t", err, ok)
+			}
+		})
+	}
+}
+
+func TestReadDNSFileRefusesFilesItDoesntRead(t *testing.T) {
+	for _, file := range []string{"dns.tofu", "main.tf.json", "terraform.tfvars.json", "main.tofu.json"} {
+		t.Run(file, func(t *testing.T) {
+			root := dnsRoot(t, map[string]string{"dns.tf": testdataFile(t, "apadua-dns.tf"), file: "{}\n"})
+			_, _, err := ReadDNSFile(root, "ci")
+			if err == nil || !strings.Contains(err.Error(), "tofu/clusters/ci/"+file) || !strings.Contains(err.Error(), "doesn't read") {
+				t.Fatalf("got %v", err)
 			}
 		})
 	}

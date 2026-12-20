@@ -47,11 +47,14 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    It stops, changing nothing, and names what stopped it:
    - a record that exists unmarked holds other values than the cluster wants (it names both): fix the record;
-   - another file of the root, or a `*.tfvars`, uses what `dns.tf` declares, its provider configuration included (it names the file and line): remove the use;
+   - another file of the root (`*.tf`, `*.tofu`, `*.tfvars`) uses what `dns.tf` declares, its provider configuration included, or an override file redeclares it (it names the file and line): remove the use;
+   - the root holds `dns.tofu`, a `*.tf.json`, `*.tofu.json` or `*.tfvars.json`, which sync doesn't read (it names the file): merge `dns.tofu` into `dns.tf`, and write a JSON file as HCL;
    - a `moved` block in `dns.tf` moves to something `dns.tf` doesn't declare as a `resource`: move the block to another file, or remove it;
    - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`.
 
    Then run it again.
+
+   Sync doesn't read modules: a module that relies on a provider configuration only `dns.tf` declares must get one from another file of the root first.
 
 2. **Keep the dry run's output:** each address with its ID is what `tofu import` needs to bring a resource back into the state. `dns.tf` comes back from git.
 
