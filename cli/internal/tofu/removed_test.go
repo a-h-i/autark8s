@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
@@ -36,9 +35,6 @@ func TestParseRemovedRoute53(t *testing.T) {
 	if !got.Declared.Variables["dns_zone_id"] || !got.Declared.Resources["aws_route53_record.cluster"] || !got.Declared.Data["sops_file.dns"] {
 		t.Errorf("declared %+v", got.Declared)
 	}
-	if want := string(testdataFile(t, "route53-dns-removed.tf")); string(got.Render()) != want {
-		t.Errorf("render:\n%s\nwant:\n%s", got.Render(), want)
-	}
 }
 
 func TestParseRemovedApadua(t *testing.T) {
@@ -57,13 +53,6 @@ func TestParseRemovedApadua(t *testing.T) {
 	if !got.Declared.Locals["api"] || !got.Declared.Data["azurerm_dns_zone.parent"] {
 		t.Errorf("declared %+v", got.Declared)
 	}
-	rendered := string(got.Render())
-	if n := strings.Count(rendered, "removed {"); n != 14 {
-		t.Errorf("%d removed blocks, want 14", n)
-	}
-	if !strings.Contains(rendered, "provider \"azurerm\" {\n  features {}\n}") {
-		t.Errorf("the provider is not kept:\n%s", rendered)
-	}
 }
 
 func TestParseRemovedRejectsUnmappableDeclarations(t *testing.T) {
@@ -76,24 +65,6 @@ func TestParseRemovedRejectsUnmappableDeclarations(t *testing.T) {
 				t.Fatal("the declaration was accepted")
 			}
 		})
-	}
-}
-
-func TestParseRemovedRefusesAProviderThatNamesALocal(t *testing.T) {
-	src := "locals {\n  subscription_id = \"x\"\n}\n\nprovider \"azurerm\" {\n  subscription_id = local.subscription_id\n  features {}\n}\n"
-	_, err := ParseRemoved([]byte(src), "dns.tf")
-	if err == nil || !strings.Contains(err.Error(), "local.subscription_id") {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestRemovedAddresses(t *testing.T) {
-	got, err := RemovedAddresses(testdataFile(t, "route53-dns-removed.tf"), "dns-removed.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"aws_route53_record.cluster"}; !slices.Equal(got, want) {
-		t.Errorf("addresses %v, want %v", got, want)
 	}
 }
 

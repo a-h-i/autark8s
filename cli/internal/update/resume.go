@@ -58,17 +58,6 @@ func files(stopped []Unsettled) []string {
 	return out
 }
 
-// without is files with every member of drop removed.
-func without(files, drop []string) []string {
-	var out []string
-	for _, f := range files {
-		if !slices.Contains(drop, f) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 // runbookURL is the procedure that says how to settle a stop.
 var runbookURL = release.DocsURL("") + "/runbooks/update-a-project/"
 
@@ -154,9 +143,7 @@ func (o Options) continueState(st *state) error {
 		return err
 	}
 	p := st.pending()
-	bad := unfixed(o.Root, without(p.Named, p.DNSNamed))
-	bad = append(bad, dnsReferencesUnfixed(o.Root, p.DNSNamed, p.DNSDeclared)...)
-	if len(bad) > 0 {
+	if bad := unfixed(o.Root, p.Named); len(bad) > 0 {
 		lines := make([]string, len(bad))
 		for i, u := range bad {
 			lines[i] = fmt.Sprintf("  %s: %s", u.File, u.Why)

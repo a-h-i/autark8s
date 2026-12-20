@@ -5,7 +5,6 @@
 package tofu
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 
@@ -13,11 +12,8 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
-// Removed is what dns.tf declares and what dns-removed.tf replaces it with.
+// Removed is what dns.tf declares.
 type Removed struct {
-	// Kept are dns.tf's provider and sops_file blocks, copied as written: a removed block forgets a resource whose
-	// provider still needs configuring to read it.
-	Kept []byte
 	// Addresses are the resource addresses and moved-block sources to forget, in the order dns.tf declares them.
 	Addresses []string
 	// Declared is what dns.tf declares, which another file of the root may still name.
@@ -42,8 +38,6 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 		Resources: map[string]bool{}, Data: map[string]bool{}, Locals: map[string]bool{}, Variables: map[string]bool{},
 	}}
 	body, _ := file.Body.(*hclsyntax.Body)
-	var keptBlocks []*hclsyntax.Block
-	keptData := map[string]bool{}
 	for _, block := range body.Blocks {
 		switch block.Type {
 		case "resource":
@@ -60,18 +54,11 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 			}
 			r.Addresses = append(r.Addresses, from)
 		case "provider":
-			r.Kept = appendKept(r.Kept, src, block.Range())
-			keptBlocks = append(keptBlocks, block)
 		case "data":
 			if len(block.Labels) != 2 {
 				return Removed{}, fmt.Errorf("%s: a data block has %d labels, want type and name", filename, len(block.Labels))
 			}
 			r.Declared.Data[block.Labels[0]+"."+block.Labels[1]] = true
-			if block.Labels[0] == "sops_file" {
-				r.Kept = appendKept(r.Kept, src, block.Range())
-				keptBlocks = append(keptBlocks, block)
-				keptData[block.Labels[0]+"."+block.Labels[1]] = true
-			}
 		case "variable":
 			if len(block.Labels) == 1 {
 				r.Declared.Variables[block.Labels[0]] = true
@@ -84,24 +71,7 @@ func ParseRemoved(src []byte, filename string) (Removed, error) {
 			return Removed{}, fmt.Errorf("%s: a %s block is not something dns-removed.tf can forget: remove it, or move it to another file, by hand", filename, block.Type)
 		}
 	}
-	// The kept blocks must not name what dns.tf declared and the removed blocks drop, or the forget can't plan.
-	for _, block := range keptBlocks {
-		var refs []Reference
-		r.Declared.walk(block.Body, filename, &refs)
-		for _, ref := range refs {
-			if keptData[strings.TrimPrefix(ref.Name, "data.")] {
-				continue
-			}
-			return Removed{}, fmt.Errorf("%s: the %s block names %s, which dns.tf declared and dns-removed.tf drops: keep it in dns-removed.tf, or drop the reference", filename, block.Type, ref.Name)
-		}
-	}
 	return r, nil
-}
-
-// appendKept appends a block, as written, and a blank line after it.
-func appendKept(kept, src []byte, r hcl.Range) []byte {
-	kept = append(kept, src[r.Start.Byte:r.End.Byte]...)
-	return append(kept, '\n')
 }
 
 // movedFrom is the static address a moved block's from names.
@@ -127,41 +97,6 @@ func movedFrom(block *hclsyntax.Block, filename string) (string, error) {
 		}
 	}
 	return b.String(), nil
-}
-
-// RemovedAddresses reads a dns-removed.tf file and returns the addresses its removed blocks forget.
-func RemovedAddresses(src []byte, filename string) ([]string, error) {
-	file, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
-	if diags.HasErrors() {
-		return nil, fmt.Errorf("%s: %s", filename, diags.Error())
-	}
-	body, _ := file.Body.(*hclsyntax.Body)
-	var addresses []string
-	for _, block := range body.Blocks {
-		if block.Type != "removed" {
-			continue
-		}
-		from, err := movedFrom(block, filename)
-		if err != nil {
-			return nil, err
-		}
-		addresses = append(addresses, from)
-	}
-	return addresses, nil
-}
-
-// Render is dns-removed.tf: the blocks the forget needs, then a removed block for each address.
-func (r Removed) Render() []byte {
-	var b bytes.Buffer
-	if len(r.Kept) > 0 {
-		b.WriteString("# dns.tf's provider and its sops_file stay, so OpenTofu can read what the removed blocks forget.\n")
-		b.Write(r.Kept)
-		b.WriteString("\n")
-	}
-	for _, address := range r.Addresses {
-		fmt.Fprintf(&b, "removed {\n  from = %s\n\n  lifecycle {\n    destroy = false\n  }\n}\n", address)
-	}
-	return b.Bytes()
 }
 
 // Reference is a name one file uses that dns.tf declared.

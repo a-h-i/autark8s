@@ -414,15 +414,11 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
 	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
-		got, err := step.Apply(env)
-		changed = append(changed, got...)
+		files, err := step.Apply(env)
+		changed = append(changed, files...)
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
-			if stop.Declared != nil {
-				st.Pending.DNSDeclared = stop.Declared
-				st.Pending.DNSNamed = files(stop.Files)
-			}
 		} else if err != nil {
 			return changed, stopped, err
 		}

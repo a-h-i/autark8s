@@ -7,11 +7,8 @@ package cluster
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +22,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
-	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 func syncCommand() *cobra.Command {
@@ -221,7 +217,6 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	var forgets []string
 	if vmChanges {
 		plan, err := root.ReadPlan(ctx, planFile)
 		if err != nil {
@@ -231,17 +226,8 @@ func (s sync) run() error {
 			return s.withoutPlan(err)
 		}
 		s.nameDeleted(plan.DeletedVolumes())
-		forgets = plan.Forgets()
 	}
-	removeDNS, err := s.dnsRemovedToDelete(forgets)
-	if err != nil {
-		return s.withoutPlan(err)
-	}
-	if removeDNS != "" {
-		fmt.Fprintf(out, "would delete %s\n", removeDNS)
-		fmt.Fprintf(out, "the cluster's dns.sops.yaml is no longer used: delete it if nothing else uses it\n")
-	}
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && removeDNS == "" {
+	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -256,13 +242,6 @@ func (s sync) run() error {
 	}
 	if err := write(s.cmd, s.env, s.files); err != nil {
 		return err
-	}
-	if removeDNS != "" {
-		if err := os.Remove(filepath.Join(s.env.Root(), filepath.FromSlash(removeDNS))); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "deleted %s\n", removeDNS)
-		defer fmt.Fprintln(out, "commit and push the removal of "+removeDNS)
 	}
 	if len(s.files.Changes) > 0 {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
@@ -298,35 +277,6 @@ func (s sync) refuseDNSDeletion(deleted []tofu.DeletedDNS) error {
 		}
 	}
 	return fmt.Errorf("the plan deletes DNS autark8s doesn't own: %s; if you mean it, apply it by hand with `autark8s cluster tofu %s -- apply`", strings.Join(named, ", "), s.cluster)
-}
-
-// dnsRemovedToDelete is the path of the cluster's dns-removed.tf once the plan forgets nothing of it, or "" when the
-// cluster has none or the forget is still to apply.
-func (s sync) dnsRemovedToDelete(forgets []string) (string, error) {
-	rel := filepath.Join(topology.TofuDir("", s.cluster), "dns-removed.tf")
-	src, err := os.ReadFile(filepath.Join(s.env.Root(), rel))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	} else if err != nil {
-		return "", err
-	}
-	addresses, err := tofu.RemovedAddresses(src, rel)
-	if err != nil {
-		return "", err
-	}
-	for _, address := range addresses {
-		if forgetsAddress(forgets, address) {
-			return "", nil
-		}
-	}
-	return rel, nil
-}
-
-// forgetsAddress says a plan forgets an instance of the address.
-func forgetsAddress(forgets []string, address string) bool {
-	return slices.ContainsFunc(forgets, func(have string) bool {
-		return have == address || strings.HasPrefix(have, address+"[")
-	})
 }
 
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.

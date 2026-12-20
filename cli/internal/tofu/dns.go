@@ -23,7 +23,7 @@ var dnsResources = []string{"azurerm_dns_", "aws_route53_", "google_dns_"}
 // dnsZoneScopeMarker is the path a role assignment's scope carries when it is a DNS zone.
 const dnsZoneScopeMarker = "/providers/Microsoft.Network/dnszones/"
 
-// DeletedDNS lists the DNS resources a plan deletes. A forget, which a removed block plans, is not a delete.
+// DeletedDNS lists the DNS resources a plan deletes.
 func (p Plan) DeletedDNS() []DeletedDNS {
 	var deleted []DeletedDNS
 	for _, c := range p.Changes {

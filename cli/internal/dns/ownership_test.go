@@ -69,82 +69,27 @@ func TestTwins(t *testing.T) {
 	}
 }
 
-func TestSyncCarriesV01RecordsIntoTheNewZone(t *testing.T) {
+func TestSyncWritesTwinsInAZoneItTakesOver(t *testing.T) {
 	w := newWorld(t)
 	dnstest.Capabilities(t, "fake", "zones")
-	for _, set := range []*adiv1.RecordSet{
-		{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.1", "203.0.113.2"}},
-		txt("a-k8s.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
-		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
-		txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"),
-	} {
-		w.fake.Put(t, "infra.example.com", set)
-	}
-	w.mustSync(t, true)
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
-		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
-		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"_autark8s-zone.ci.infra.example.com TXT heritage=autark8s",
-		"grafana.ci.infra.example.com A 10.0.0.9",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
-	wantLines(t, w.fake.Sets(t, "infra.example.com"),
-		"_autark8s-ns-ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"a-grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
-		"a-k8s.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci",
-		"ci.infra.example.com NS ns1.fake.test,ns2.fake.test",
-		"grafana.ci.infra.example.com A 10.0.0.9",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
-	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
-}
-
-func TestSyncCarriesV01RecordsIntoAnExistingZone(t *testing.T) {
-	w := newWorld(t)
-	dnstest.Capabilities(t, "fake", "zones")
-	// The child zone already exists, as after a run that made it and stopped before the copies were applied.
 	w.fake.AddZone(t, "ci.infra.example.com")
 	for _, set := range []*adiv1.RecordSet{
-		{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.1", "203.0.113.2"}},
-		txt("a-k8s.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
 		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
 		txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"),
+		{Name: "other.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.8"}},
+		txt("a-other.ci.infra.example.com", "heritage=external-dns,external-dns/owner=prod"),
 	} {
-		w.fake.Put(t, "infra.example.com", set)
+		w.fake.Put(t, "ci.infra.example.com", set)
 	}
+	wantIn(t, w.mustSync(t, false), "dns: would write _a-owner.grafana.ci.infra.example.com TXT in ci.infra.example.com")
 	w.mustSync(t, true)
 	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
 		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
 		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
+		"a-grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
+		"a-other.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=prod",
 		"grafana.ci.infra.example.com A 10.0.0.9",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
-}
-
-func TestSyncRecoversAfterAFailedCopy(t *testing.T) {
-	w := newWorld(t)
-	dnstest.Capabilities(t, "fake", "zones")
-	for _, set := range []*adiv1.RecordSet{
-		{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.1", "203.0.113.2"}},
-		txt("a-k8s.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"),
-		{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
-		txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"),
-	} {
-		w.fake.Put(t, "infra.example.com", set)
-	}
-	// The first apply makes the zone, then fails on the copy of grafana, after the API record was written.
-	s := w.fake.Read(t)
-	s.Refuse = []string{"grafana.ci.infra.example.com A"}
-	w.fake.Write(t, s)
-	if _, err := w.sync(t, true); err == nil {
-		t.Fatal("the refused copy succeeded")
-	}
-	// The retry reconciles the parent into the zone it already made.
-	s = w.fake.Read(t)
-	s.Refuse = nil
-	w.fake.Write(t, s)
-	w.mustSync(t, true)
-	wantLines(t, w.fake.Sets(t, "ci.infra.example.com"),
-		"_a-owner.grafana.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
-		"_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci",
-		"_autark8s-zone.ci.infra.example.com TXT heritage=autark8s",
-		"grafana.ci.infra.example.com A 10.0.0.9",
-		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2",
+		"other.ci.infra.example.com A 10.0.0.8")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }
