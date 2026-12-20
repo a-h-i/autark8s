@@ -1,5 +1,8 @@
-# The image needs ADI's schema, its SDK and this driver.
+# The image needs Go's pin, ADI's schema, its SDK and this driver.
 *
+!mise.toml
+!mise.lock
+!autark8s-tools/mise.toml
 !adi
 adi/bridge
 adi/drivers

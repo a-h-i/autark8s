@@ -1,10 +1,15 @@
 # The ADI driver autark8s-dns-rfc2136 (adi/drivers/rfc2136), for amd64 and arm64. It runs as a sidecar of the ADI bridge.
 # Build: docker buildx build -f images/adi-driver-rfc2136/Dockerfile --build-arg VERSION=<version> .
 
-# Go at mise.toml's version; Renovate moves both.
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+# Go at mise.lock's pin, for the build host; CI=1 skips mise.toml's postinstall hook.
+FROM --platform=$BUILDPLATFORM ghcr.io/jdx/mise:2026.12.9-debian@sha256:830d44e9ae8c3cf389e7707b3798dcb817561a72c8832ae296ccca7bf74c2848 AS build
 ARG VERSION=dev TARGETOS TARGETARCH
-ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+WORKDIR /src
+RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
+  --mount=type=bind,source=mise.lock,target=/src/mise.lock \
+  --mount=type=bind,source=autark8s-tools/mise.toml,target=/src/autark8s-tools/mise.toml \
+  mise trust && CI=1 mise install --locked go && ln -s "$(mise where go)" /usr/local/go
+ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/adi/drivers/rfc2136
 COPY adi/ /src/adi/
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/autark8s-dns-rfc2136
