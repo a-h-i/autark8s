@@ -69,7 +69,7 @@ A patch of yours with a `TrustedRootsConfig` of the same name replaces the modul
 
 ### A cluster that already runs
 
-Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster tofu <cluster> -- apply` shows a change on each, and applies it to every node at once. Adding a root with `talosctl patch mc --mode no-reboot` needed no reboot, and containerd used the new root at once; an apply through `cluster tofu`, and taking a root away, were not tried.
+Naming, changing or removing a root changes the config of every node, so the next `autark8s cluster sync <cluster>` shows a change on each, and applies it to every node at once. Adding a root with `talosctl patch mc --mode no-reboot` needed no reboot, and containerd used the new root at once; an apply through `cluster sync`, and taking a root away, were not tried.
 
 The API server reads its roots only when its pod starts. When the issuer in `oidc.yaml` is behind the root you changed, replace that pod on each control plane, one at a time; otherwise skip it. The pod is named after the node, which is the VM's name in `topology/clusters/<cluster>.yaml` (`kubectl get nodes` lists them):
 

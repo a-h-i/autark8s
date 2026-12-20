@@ -13,7 +13,7 @@ The tenant's name is always its username on the ingest hostname. It is also its 
 
 One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once and hand it to both commands in step 2.1 and step 3 without printing it: keep it in a shell variable for the session.
 
-```
+```sh
 read -r pw < <(openssl rand -hex 32)
 ```
 
@@ -25,7 +25,10 @@ A tenant needs all of these. Without its Alertmanager config, a tenant falls bac
 2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/observability/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
 3. **Its Alertmanager config:** `kubernetes/observability/apps/lgtm/alertmanager/<tenant>.yaml`, copied from `ci.yaml` with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/observability/apps/lgtm/kustomization.yaml`.
 4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/observability/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from `ci`'s, with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
-5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: its entry in the per-tenant overrides of each backend that differs (`kubernetes/apps/lgtm/<backend>/helmrelease.yaml`).
+5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/observability/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
+   - **Mimir:** `spec.values.runtimeConfig.overrides.<tenant>.compactor_blocks_retention_period` (default `30d`).
+   - **Loki:** `spec.values.loki.runtimeConfig.overrides.<tenant>.retention_period` (default `720h`, 30 days).
+   - **Tempo:** `spec.values.tempo.per_tenant_overrides.<tenant>.compaction.block_retention` (default `336h`, 14 days via `spec.values.tempo.retention`). A Tempo per-tenant block replaces `overrides.defaults` wholesale for that tenant, so also include `metrics_generator.processors: [service-graphs, span-metrics]` in the tenant's entry.
 
 ## 3. In the writer
 
@@ -33,29 +36,27 @@ A tenant needs all of these. Without its Alertmanager config, a tenant falls bac
 
 The cluster needs its age key and its creation rule in `.sops.yaml` first ([secrets.md](../../design/secrets.md)). Without them, `sops encrypt` fails with "no matching creation rules".
 
-1. **Its credential (person):** write the Secret `alloy-ingest` with `username` the tenant and `password` the password from step 1, and encrypt it, from the shell variable:
+1. **Add Alloy's remote writer:**
 
-   ```
-   printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: alloy-ingest\n  namespace: alloy\nstringData:\n  username: <tenant>\n  password: %s\n' "$pw" |
-     sops encrypt --filename-override kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml /dev/stdin > kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml
-   ```
-
-   List it in `kubernetes/<cluster>/controllers/alloy/kustomization.yaml`:
-
-   ```yaml
-   apiVersion: kustomize.config.k8s.io/v1beta1
-   kind: Kustomization
-   resources:
-     - alloy-ingest.sops.yaml
+   ```sh
+   autark8s cluster component add <cluster> infra:alloy:write-remote
    ```
 
-2. **Alloy:** in `kubernetes/<cluster>/controllers/kustomization.yaml`, add the resources `../../autark8s/controllers/prometheus-operator-crds`, `../../autark8s/controllers/alloy` and `alloy`, and the components for what the cluster sends: `../../autark8s/controllers/alloy/signals/metrics`, `signals/logs`, `signals/audit`, `signals/traces` where it opts in, and `../../autark8s/controllers/alloy/write/remote`. `production`'s file shows them all in place; `ci`'s leaves out traces.
+   Every cluster created by `autark8s cluster add` already includes Alloy and its metrics, logs and audit signals. Add `infra:alloy:traces` too if the cluster accepts OpenTelemetry traces.
 
-**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `ansible/ansible_collections/autark8s/host/playbooks/host.yml` installs Alloy on every host ([install-a-host.md](../procedures/install-a-host.md)).
+2. **Its credential (person):** create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
+
+   ```sh
+   autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
+   ```
+
+   Fill it in with the `sops edit` command it prints, setting `username` to `<tenant>` and `password` to the password from step 1.
+
+**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure` installs Alloy on every host ([install-a-host.md](../procedures/install-a-host.md)).
 
 ## 4. Check, commit and push
 
-```
+```sh
 autark8s check --only kustomize
 autark8s check --only alertmanager-config
 autark8s check --only alloy-syntax

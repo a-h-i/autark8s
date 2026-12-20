@@ -94,7 +94,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 - `/proc/mdstat` shows `recovery = <n>%` and a finish time. A rebuild takes as long as the array is big: minutes for `/boot` and the root, 9 to 14 hours for a volume group that takes the rest of a 6 TB HDD.
 - The plan holds the system drives with the same note until every array is `[UU]` again.
-- **A storage or `host` run is slow, not hung,** while a big array rebuilds or syncs: the storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. Let it run.
+- **An `autark8s host configure` run is slow, not hung,** while a big array rebuilds or syncs: the storage dry run takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. Let it run.
 
 ## Causes seen
 

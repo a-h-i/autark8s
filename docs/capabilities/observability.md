@@ -72,6 +72,7 @@ Any S3-compatible store works. Create one bucket each for Mimir, Loki and Tempo,
 - **`object-storage.yaml`:** the endpoint (a host name without the scheme, with the buckets at `<bucket>.<endpoint>`), the region and the three buckets.
 - **`object-storage-egress.yaml`:** the same endpoint. It is the network policy that lets the three reach the store.
 - **The Secret `lgtm/observability-s3`,** in `observability-s3.sops.yaml`, with the keys `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+- **An object store whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Trusted roots](trusted-roots.md)); Mimir, Loki and Tempo read the bundle.
 
 ## 3. Sign-in
 
