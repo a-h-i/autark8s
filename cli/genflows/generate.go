@@ -7,9 +7,11 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -22,6 +24,11 @@ import (
 const (
 	tagMarker         = "@AUTARK8S_TAG@"
 	maxAddedFileLines = 40
+)
+
+var (
+	driverNameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	driverVersionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 )
 
 // Document is the top-level web-docs/flows.json contract shared with autark8s.org.
@@ -104,8 +111,22 @@ type Scenario struct {
 	Summary   string            `yaml:"summary"`
 	Cluster   string            `yaml:"cluster"`
 	Args      []string          `yaml:"args"`
+	Setup     ScenarioSetup     `yaml:"setup"`
 	Sentences ScenarioSentences `yaml:"sentences"`
 	PushCmd   string            `yaml:"push_cmd"`
+}
+
+// ScenarioSetup declares offline preparation applied to the temp project before the baseline commit.
+type ScenarioSetup struct {
+	Drivers   []DriverSpec              `yaml:"drivers"`
+	YAMLMerge map[string]map[string]any `yaml:"yaml_merge"`
+	Files     map[string]string         `yaml:"files"`
+}
+
+// DriverSpec names an in-repo ADI driver to compile into the scenario's PATH.
+type DriverSpec struct {
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
 }
 
 // ScenarioSentences holds the one-line copy for each step of a scenario.
@@ -172,7 +193,7 @@ func loadScenarios(dir string) ([]Scenario, error) {
 	return out, nil
 }
 
-func runScenario(root string, sc Scenario, catalog map[string]ComponentInfo) (Flow, error) {
+func runScenario(root string, sc Scenario, catalog componentCatalog) (Flow, error) {
 	tmp, err := os.MkdirTemp("", "autark8s-genflows-*")
 	if err != nil {
 		return Flow{}, err
@@ -185,6 +206,10 @@ func runScenario(root string, sc Scenario, catalog map[string]ComponentInfo) (Fl
 	}
 	// Remove mise.toml so tool.For stays offline on os.Environ() instead of invoking mise env on an untrusted temp path.
 	_ = os.Remove(filepath.Join(repoDir, "mise.toml"))
+
+	if err := applySetup(repoDir, sc.Setup); err != nil {
+		return Flow{}, fmt.Errorf("apply setup: %w", err)
+	}
 
 	if err := initGitRepo(repoDir); err != nil {
 		return Flow{}, err
@@ -201,6 +226,28 @@ func runScenario(root string, sc Scenario, catalog map[string]ComponentInfo) (Fl
 			_ = os.Unsetenv(platform.FolderVar)
 		}
 	}()
+
+	if len(sc.Setup.Drivers) > 0 {
+		binDir := filepath.Join(tmp, "bin")
+		if err := buildDrivers(root, binDir, sc.Setup.Drivers); err != nil {
+			return Flow{}, err
+		}
+		prevPath, hadPath := os.LookupEnv("PATH")
+		nextPath := binDir
+		if prevPath != "" {
+			nextPath = binDir + string(os.PathListSeparator) + prevPath
+		}
+		if err := os.Setenv("PATH", nextPath); err != nil {
+			return Flow{}, err
+		}
+		defer func() {
+			if hadPath {
+				_ = os.Setenv("PATH", prevPath)
+			} else {
+				_ = os.Unsetenv("PATH")
+			}
+		}()
+	}
 
 	stdout, err := execCLI(repoDir, sc.Args)
 	if err != nil {
@@ -346,12 +393,27 @@ func buildPatch(dir string, files []ChangedFile) (string, error) {
 	return strings.Join(parts, "\n\n"), nil
 }
 
+func isSOPSFile(relPath string) bool {
+	base := filepath.Base(relPath)
+	if base == ".sops.yaml" || base == ".sops.yml" {
+		return false
+	}
+	return strings.HasSuffix(base, ".sops.yaml") || strings.HasSuffix(base, ".sops.yml")
+}
+
 func addedFileExcerpt(dir, relPath string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(relPath)))
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	text := string(raw)
+	if isSOPSFile(relPath) {
+		text, err = formatSOPSExcerpt(raw)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", relPath, err)
+		}
+	}
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	shown := lines
 	omitted := 0
 	if len(lines) > maxAddedFileLines {
@@ -373,6 +435,135 @@ func addedFileExcerpt(dir, relPath string) (string, error) {
 		fmt.Fprintf(&b, "+# ... (%d more lines omitted)\n", omitted)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func safeRelPath(rel string) error {
+	if rel == "" || rel == "." || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return fmt.Errorf("invalid relative path %q", rel)
+	}
+	return nil
+}
+
+func applySetup(repoDir string, setup ScenarioSetup) error {
+	for _, rel := range slices.Sorted(maps.Keys(setup.YAMLMerge)) {
+		if err := safeRelPath(rel); err != nil {
+			return err
+		}
+		target := filepath.Join(repoDir, filepath.FromSlash(rel))
+		raw, err := os.ReadFile(target)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", rel, err)
+		}
+		doc := map[string]any{}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("parse %s: %w", rel, err)
+		}
+		if doc == nil {
+			doc = map[string]any{}
+		}
+		for k, v := range setup.YAMLMerge[rel] {
+			doc[k] = v
+		}
+		var out bytes.Buffer
+		enc := yaml.NewEncoder(&out)
+		enc.SetIndent(2)
+		if err := enc.Encode(doc); err != nil {
+			return fmt.Errorf("encode %s: %w", rel, err)
+		}
+		if err := enc.Close(); err != nil {
+			return fmt.Errorf("encode %s: %w", rel, err)
+		}
+		if err := os.WriteFile(target, out.Bytes(), 0o644); err != nil {
+			return err
+		}
+	}
+	for _, rel := range slices.Sorted(maps.Keys(setup.Files)) {
+		if err := safeRelPath(rel); err != nil {
+			return err
+		}
+		target := filepath.Join(repoDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, []byte(setup.Files[rel]), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func buildDrivers(root, binDir string, drivers []DriverSpec) error {
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		return err
+	}
+	for _, d := range drivers {
+		if !driverNameRe.MatchString(d.Name) {
+			return fmt.Errorf("invalid driver name %q", d.Name)
+		}
+		if !driverVersionRe.MatchString(d.Version) {
+			return fmt.Errorf("invalid driver version %q for %s", d.Version, d.Name)
+		}
+		driverDir := filepath.Join(root, "adi", "drivers", d.Name)
+		binName := "autark8s-dns-" + d.Name
+		outPath := filepath.Join(binDir, binName)
+		c := exec.Command("go", "build", "-C", driverDir, "-ldflags", "-X main.version="+d.Version, "-o", outPath, "./cmd/"+binName)
+		if out, err := c.CombinedOutput(); err != nil {
+			return fmt.Errorf("build driver %s: %w: %s", d.Name, err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// formatSOPSExcerpt verifies a SOPS-encrypted YAML file and emits a deterministic excerpt without volatile ciphertext.
+func formatSOPSExcerpt(raw []byte) (string, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return "", err
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return "", fmt.Errorf("expected a YAML mapping")
+	}
+	root := doc.Content[0]
+	foundSOPS := false
+	filtered := make([]*yaml.Node, 0, len(root.Content))
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "sops" && root.Content[i+1].Kind == yaml.MappingNode {
+			foundSOPS = true
+			continue
+		}
+		filtered = append(filtered, root.Content[i], root.Content[i+1])
+	}
+	if !foundSOPS {
+		return "", fmt.Errorf("missing sops metadata block")
+	}
+	root.Content = filtered
+	if redactSOPSEncrypted(root) == 0 {
+		return "", fmt.Errorf("no SOPS-encrypted values found")
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", err
+	}
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	out.WriteString("# sops metadata omitted (encrypted with age recipients from .sops.yaml)\n")
+	return out.String(), nil
+}
+
+func redactSOPSEncrypted(n *yaml.Node) int {
+	if n.Kind == yaml.ScalarNode && strings.HasPrefix(n.Value, "ENC[") && strings.HasSuffix(n.Value, "]") {
+		n.Value = "ENC[AES256_GCM,...]"
+		n.Style = 0
+		return 1
+	}
+	count := 0
+	for _, child := range n.Content {
+		count += redactSOPSEncrypted(child)
+	}
+	return count
 }
 
 func sanitizeTempPath(s, repoDir, tmp string) string {

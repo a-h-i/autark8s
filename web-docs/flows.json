@@ -197,6 +197,179 @@
           ]
         }
       }
+    },
+    {
+      "id": "use-another-dns-provider",
+      "label": "Use another DNS provider",
+      "badge": "",
+      "summary": "Combine Route 53 and a self-hosted RFC 2136 server (BIND, Knot, PowerDNS) on ci through ADI—giving both external-dns and cert-manager automatic DNS records and Let's Encrypt DNS-01 certificates across both providers (Azure DNS, Google Cloud DNS, or a custom driver work the same way).",
+      "cluster": "ci",
+      "steps": {
+        "command": {
+          "sentence": "With both Route 53 (main) and RFC 2136 (bind) in autark8s.yaml and the cluster's writer secrets in place, run cluster sync. (--files-only skips live provider calls here; a full autark8s cluster sync ci also creates zones, delegations, API records, and writer grants.)",
+          "cmd": "autark8s cluster sync ci --files-only",
+          "stdout": "changed kubernetes/ci/controllers/generated/kustomization.yaml\ncreated kubernetes/ci/controllers/generated/bridge.yaml\ncreated kubernetes/ci/controllers/generated/adi-bridge-patch.yaml\ncreated kubernetes/ci/configs/generated/kustomization.yaml\ncreated kubernetes/ci/configs/generated/clusterissuer-patch.yaml\ncreated kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml\ncreated kubernetes/ci/controllers/generated/external-dns-bind/helmrelease-patch.yaml\ncreated kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml\ncreated kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml\ncreated kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml\ncreated kubernetes/ci/configs/adi-bridge-tsig.sops.yaml\nchanged kubernetes/ci/configs/kustomization.yaml\nchanged kubernetes/ci/controllers/kustomization.yaml"
+        },
+        "diff": {
+          "sentence": "Sync wires one ADI bridge with both driver sidecars, an external-dns instance per provider, a cert-manager ClusterIssuer with automatic DNS-01 solvers for both providers' zones, and SOPS-encrypted TSIG keys.",
+          "files": [
+            {
+              "path": "kubernetes/ci/configs/adi-bridge-tsig.sops.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/configs/generated/clusterissuer-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/configs/generated/kustomization.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/configs/kustomization.yaml",
+              "status": "M"
+            },
+            {
+              "path": "kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/adi-bridge-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/bridge.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/external-dns-bind/helmrelease-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml",
+              "status": "A"
+            },
+            {
+              "path": "kubernetes/ci/controllers/generated/kustomization.yaml",
+              "status": "M"
+            },
+            {
+              "path": "kubernetes/ci/controllers/kustomization.yaml",
+              "status": "M"
+            }
+          ],
+          "patch": "diff --git a/kubernetes/ci/configs/kustomization.yaml b/kubernetes/ci/configs/kustomization.yaml\nindex 25e7d80..3ede076 100644\n--- a/kubernetes/ci/configs/kustomization.yaml\n+++ b/kubernetes/ci/configs/kustomization.yaml\n@@ -7,3 +7,7 @@ resources:\n   - ../../autark8s/configs/security\n   - ../../autark8s/configs/actions-runner-controller\n   - ../../autark8s/configs/selfsigned-issuer\n+  # What the topology entails, written by `autark8s cluster sync`.\n+  - generated\n+  # The ADI bridge's TSIG keys, for the DNS-01 solvers.\n+  - adi-bridge-tsig.sops.yaml\ndiff --git a/kubernetes/ci/controllers/generated/kustomization.yaml b/kubernetes/ci/controllers/generated/kustomization.yaml\nindex 6633d97..0716051 100644\n--- a/kubernetes/ci/controllers/generated/kustomization.yaml\n+++ b/kubernetes/ci/controllers/generated/kustomization.yaml\n@@ -4,5 +4,18 @@ kind: Kustomization\n resources:\n   - ../../../autark8s/controllers/topolvm\n   - storage-classes.yaml\n+  - ../../../autark8s/controllers/external-dns/common\n+  - ../../../autark8s/controllers/adi-bridge\n+  - external-dns-bind\n+  - external-dns-main\n+configMapGenerator:\n+  - name: adi-bridge\n+    namespace: external-dns\n+    files:\n+      - bridge.yaml\n+    options:\n+      annotations:\n+        kustomize.toolkit.fluxcd.io/substitute: disabled\n patches:\n   - path: topolvm-nodes-patch.yaml\n+  - path: adi-bridge-patch.yaml\ndiff --git a/kubernetes/ci/controllers/kustomization.yaml b/kubernetes/ci/controllers/kustomization.yaml\nindex 98bca0e..d7358b2 100644\n--- a/kubernetes/ci/controllers/kustomization.yaml\n+++ b/kubernetes/ci/controllers/kustomization.yaml\n@@ -15,6 +15,12 @@ resources:\n   # The credential Alloy writes to the observability cluster with.\n   - alloy/alloy-ingest.sops.yaml\n   - ../../autark8s/controllers/actions-runner-controller\n+  # The ADI bridge's TSIG keys.\n+  - adi-bridge-tsig.sops.yaml\n+  # The credentials external-dns and the ADI bridge write bind with.\n+  - dns-bind.sops.yaml\n+  # The credentials external-dns and the ADI bridge write main with.\n+  - dns-main.sops.yaml\n # This cluster's Cilium values, applied after the platform's.\n configMapGenerator:\n   - name: cilium-cluster-values\n\ndiff --git a/kubernetes/ci/configs/adi-bridge-tsig.sops.yaml b/kubernetes/ci/configs/adi-bridge-tsig.sops.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/configs/adi-bridge-tsig.sops.yaml\n@@ -0,0 +1,9 @@\n+apiVersion: v1\n+kind: Secret\n+metadata:\n+  name: adi-bridge-tsig\n+  namespace: cert-manager\n+stringData:\n+  bind: ENC[AES256_GCM,...]\n+  main: ENC[AES256_GCM,...]\n+# sops metadata omitted (encrypted with age recipients from .sops.yaml)\n\ndiff --git a/kubernetes/ci/configs/generated/clusterissuer-patch.yaml b/kubernetes/ci/configs/generated/clusterissuer-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/configs/generated/clusterissuer-patch.yaml\n@@ -0,0 +1,30 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+- op: add\n+  path: /spec/acme/solvers/-\n+  value:\n+    selector:\n+      dnsZones:\n+        - internal.example.com\n+    dns01:\n+      rfc2136:\n+        nameserver: adi-bridge.external-dns.svc.cluster.local:53\n+        tsigKeyName: bind\n+        tsigAlgorithm: HMACSHA512\n+        tsigSecretSecretRef:\n+          name: adi-bridge-tsig\n+          key: bind\n+- op: add\n+  path: /spec/acme/solvers/-\n+  value:\n+    selector:\n+      dnsZones:\n+        - ci.infra.example.com\n+        - apps.example.com\n+    dns01:\n+      rfc2136:\n+        nameserver: adi-bridge.external-dns.svc.cluster.local:53\n+        tsigKeyName: main\n+        tsigAlgorithm: HMACSHA512\n+        tsigSecretSecretRef:\n+          name: adi-bridge-tsig\n+          key: main\n\ndiff --git a/kubernetes/ci/configs/generated/kustomization.yaml b/kubernetes/ci/configs/generated/kustomization.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/configs/generated/kustomization.yaml\n@@ -0,0 +1,12 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+apiVersion: kustomize.config.k8s.io/v1beta1\n+kind: Kustomization\n+resources:\n+  - ../../../autark8s/configs/letsencrypt-dns01\n+components:\n+  - ../../../autark8s/configs/letsencrypt-dns01/provider/adi\n+patches:\n+  - path: clusterissuer-patch.yaml\n+    target:\n+      kind: ClusterIssuer\n+      name: letsencrypt-dns01\n\ndiff --git a/kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml b/kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/adi-bridge-tsig.sops.yaml\n@@ -0,0 +1,9 @@\n+apiVersion: v1\n+kind: Secret\n+metadata:\n+  name: adi-bridge-tsig\n+  namespace: external-dns\n+stringData:\n+  bind: ENC[AES256_GCM,...]\n+  main: ENC[AES256_GCM,...]\n+# sops metadata omitted (encrypted with age recipients from .sops.yaml)\n\ndiff --git a/kubernetes/ci/controllers/generated/adi-bridge-patch.yaml b/kubernetes/ci/controllers/generated/adi-bridge-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/adi-bridge-patch.yaml\n@@ -0,0 +1,40 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+apiVersion: apps/v1\n+kind: Deployment\n+metadata:\n+  name: adi-bridge\n+  namespace: external-dns\n+spec:\n+  template:\n+    spec:\n+      initContainers:\n+        - name: driver-bind\n+          image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0\n+          restartPolicy: Always\n+          command:\n+            - /usr/local/bin/autark8s-dns-rfc2136\n+          args:\n+            - serve\n+            - --socket\n+            - /run/adi/bind.sock\n+          securityContext:\n+            allowPrivilegeEscalation: false\n+            readOnlyRootFilesystem: true\n+            capabilities:\n+              drop:\n+                - ALL\n+          livenessProbe:\n+            exec:\n+              command:\n+                - /usr/local/bin/autark8s-dns-rfc2136\n+                - probe\n+                - --socket\n+                - /run/adi/bind.sock\n+            timeoutSeconds: 5\n+          resources:\n+            requests:\n+              cpu: 5m\n+              memory: 64Mi\n+          volumeMounts:\n+            - name: adi-sockets\n+              mountPath: /run/adi\n+# ... (46 more lines omitted)\n\ndiff --git a/kubernetes/ci/controllers/generated/bridge.yaml b/kubernetes/ci/controllers/generated/bridge.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/bridge.yaml\n@@ -0,0 +1,15 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+providers:\n+  bind:\n+    driver: rfc2136\n+    settings:\n+      server: ns1.example.com\n+    zones:\n+      - internal.example.com\n+  main:\n+    driver: route53\n+    settings:\n+      region: us-east-1\n+    zones:\n+      - ci.infra.example.com\n+      - apps.example.com\n\ndiff --git a/kubernetes/ci/controllers/generated/external-dns-bind/helmrelease-patch.yaml b/kubernetes/ci/controllers/generated/external-dns-bind/helmrelease-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/external-dns-bind/helmrelease-patch.yaml\n@@ -0,0 +1,40 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+- op: add\n+  path: /spec/values/initContainers\n+  value:\n+    - name: driver-bind\n+      image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0\n+      restartPolicy: Always\n+      command:\n+        - /usr/local/bin/autark8s-dns-rfc2136\n+      args:\n+        - serve\n+        - --socket\n+        - /run/adi/bind.sock\n+      securityContext:\n+        allowPrivilegeEscalation: false\n+        readOnlyRootFilesystem: true\n+        capabilities:\n+          drop:\n+            - ALL\n+      livenessProbe:\n+        exec:\n+          command:\n+            - /usr/local/bin/autark8s-dns-rfc2136\n+            - probe\n+            - --socket\n+            - /run/adi/bind.sock\n+        timeoutSeconds: 5\n+      resources:\n+        requests:\n+          cpu: 5m\n+          memory: 64Mi\n+      volumeMounts:\n+        - name: adi-sockets\n+          mountPath: /run/adi\n+- op: add\n+  path: /spec/values/provider/webhook/args/-\n+  value: --provider=bind\n+- op: add\n+  path: /spec/values/provider/webhook/extraVolumeMounts/-\n+  value:\n+# ... (16 more lines omitted)\n\ndiff --git a/kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml b/kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/external-dns-bind/kustomization.yaml\n@@ -0,0 +1,13 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+apiVersion: kustomize.config.k8s.io/v1beta1\n+kind: Kustomization\n+resources:\n+  - ../../../../autark8s/controllers/external-dns/instance\n+components:\n+  - ../../../../autark8s/controllers/external-dns/provider/adi\n+nameSuffix: -bind\n+patches:\n+  - path: helmrelease-patch.yaml\n+    target:\n+      kind: HelmRelease\n+      name: external-dns\n\ndiff --git a/kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml b/kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml\n@@ -0,0 +1,40 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+- op: add\n+  path: /spec/values/initContainers\n+  value:\n+    - name: driver-main\n+      image: ghcr.io/a-h-i/autark8s/adi-driver-route53:0.2.0\n+      restartPolicy: Always\n+      command:\n+        - /usr/local/bin/autark8s-dns-route53\n+      args:\n+        - serve\n+        - --socket\n+        - /run/adi/main.sock\n+      securityContext:\n+        allowPrivilegeEscalation: false\n+        readOnlyRootFilesystem: true\n+        capabilities:\n+          drop:\n+            - ALL\n+      livenessProbe:\n+        exec:\n+          command:\n+            - /usr/local/bin/autark8s-dns-route53\n+            - probe\n+            - --socket\n+            - /run/adi/main.sock\n+        timeoutSeconds: 5\n+      resources:\n+        requests:\n+          cpu: 5m\n+          memory: 64Mi\n+      volumeMounts:\n+        - name: adi-sockets\n+          mountPath: /run/adi\n+- op: add\n+  path: /spec/values/provider/webhook/args/-\n+  value: --provider=main\n+- op: add\n+  path: /spec/values/provider/webhook/extraVolumeMounts/-\n+  value:\n+# ... (17 more lines omitted)\n\ndiff --git a/kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml b/kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/kubernetes/ci/controllers/generated/external-dns-main/kustomization.yaml\n@@ -0,0 +1,13 @@\n+# Generated by autark8s cluster sync from autark8s.yaml's dns, the cluster's topology and its writer files. Don't edit.\n+apiVersion: kustomize.config.k8s.io/v1beta1\n+kind: Kustomization\n+resources:\n+  - ../../../../autark8s/controllers/external-dns/instance\n+components:\n+  - ../../../../autark8s/controllers/external-dns/provider/adi\n+nameSuffix: -main\n+patches:\n+  - path: helmrelease-patch.yaml\n+    target:\n+      kind: HelmRelease\n+      name: external-dns"
+        },
+        "push": {
+          "sentence": "Commit the generated manifests and encrypted TSIG secrets and push to main.",
+          "cmd": "git add -A && git commit -m \"Wire ci DNS and certificates through ADI\" && git push"
+        },
+        "cluster": {
+          "sentence": "Flux reconciles the shared ADI bridge, both scoped external-dns releases, and the letsencrypt-dns01 ClusterIssuer—so DNS records and TLS certificates work automatically across Route 53 and BIND with zero manual solver config.",
+          "components": [
+            {
+              "id": "adi-bridge",
+              "label": "ADI bridge",
+              "layer": "services"
+            },
+            {
+              "id": "external-dns",
+              "label": "external-dns",
+              "layer": "services"
+            }
+          ],
+          "resources": [
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "cert-manager-to-adi-bridge",
+              "namespace": "cert-manager"
+            },
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "adi-bridge-from-cert-manager",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "adi-bridge-to-dns-provider",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "CiliumNetworkPolicy",
+              "name": "external-dns-egress",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "ClusterIssuer",
+              "name": "letsencrypt-dns01",
+              "namespace": ""
+            },
+            {
+              "kind": "ConfigMap",
+              "name": "adi-bridge",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "Deployment",
+              "name": "adi-bridge",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "HelmRelease",
+              "name": "external-dns-bind",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "HelmRelease",
+              "name": "external-dns-main",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "HelmRepository",
+              "name": "external-dns",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "Namespace",
+              "name": "external-dns",
+              "namespace": ""
+            },
+            {
+              "kind": "Secret",
+              "name": "adi-bridge-tsig",
+              "namespace": "cert-manager"
+            },
+            {
+              "kind": "Secret",
+              "name": "adi-bridge-tsig",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "Secret",
+              "name": "dns-bind",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "Secret",
+              "name": "dns-main",
+              "namespace": "external-dns"
+            },
+            {
+              "kind": "Service",
+              "name": "adi-bridge",
+              "namespace": "external-dns"
+            }
+          ]
+        }
+      }
     }
   ]
 }

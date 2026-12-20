@@ -17,6 +17,34 @@
       "minItems": 1,
       "items": { "$ref": "#/$defs/text" }
     },
+    "setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "drivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "version"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+            }
+          }
+        },
+        "yaml_merge": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/relpath" },
+          "additionalProperties": { "type": "object" }
+        },
+        "files": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/relpath" },
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
     "sentences": {
       "type": "object",
       "additionalProperties": false,
@@ -31,7 +59,12 @@
     "push_cmd": { "$ref": "#/$defs/text" }
   },
   "$defs": {
-    "text": { "type": "string", "minLength": 1 }
+    "text": { "type": "string", "minLength": 1 },
+    "relpath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+      "not": { "pattern": "(^|/)\\.\\.?(/|$)" }
+    }
   },
   "examples": [
     {

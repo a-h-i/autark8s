@@ -39,6 +39,7 @@ components:
   cert-manager: { label: cert-manager, layer: services, logo: cert-manager/icon-color.svg }
   trust-roots: { label: trust-manager, layer: services, logo: cert-manager/icon-color.svg }
   external-dns: { label: external-dns, layer: services, logo: external-dns/logo-96.png }
+  adi-bridge: { label: ADI bridge, layer: services }
   topolvm: { label: TopoLVM, layer: services, logo: topolvm/logo.svg }
   cloudnative-pg: { label: CloudNativePG, layer: services, logo: cloudnativepg/icon-color.svg }
   alloy: { label: Alloy, layer: services, logo: alloy/logo.svg }
