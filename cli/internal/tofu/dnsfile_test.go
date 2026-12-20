@@ -176,10 +176,11 @@ func TestReadDNSFileSaysToMoveAProviderItsUsesNeed(t *testing.T) {
 
 func TestReadDNSFileIgnoresWhatOnlyLooksLikeAUse(t *testing.T) {
 	for name, content := range map[string]string{
-		"a comment":                   "# azurerm_dns_a_record.api\nresource \"x\" \"y\" {\n  name = \"x\" // azurerm_dns_zone.ci.id\n}\n",
-		"a heredoc":                   "resource \"x\" \"y\" {\n  doc = <<EOT\nazurerm_dns_a_record.api\nEOT\n}\n",
-		"a longer name":               "output \"o\" {\n  value = azurerm_dns_zone.apps.id\n}\n",
-		"a provider's name elsewhere": "resource \"x\" \"y\" {\n  lifecycle {\n    ignore_changes = [azurerm]\n  }\n}\n",
+		"a comment":                            "# azurerm_dns_a_record.api\nresource \"x\" \"y\" {\n  name = \"x\" // azurerm_dns_zone.ci.id\n}\n",
+		"a heredoc":                            "resource \"x\" \"y\" {\n  doc = <<EOT\nazurerm_dns_a_record.api\nEOT\n}\n",
+		"a longer name":                        "output \"o\" {\n  value = azurerm_dns_zone.apps.id\n}\n",
+		"a provider's name elsewhere":          "resource \"x\" \"y\" {\n  lifecycle {\n    ignore_changes = [azurerm]\n  }\n}\n",
+		"an aliased provider's name elsewhere": "resource \"x\" \"y\" {\n  lifecycle {\n    ignore_changes = [azurerm.dns]\n  }\n}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := dnsRoot(t, map[string]string{"dns.tf": testdataFile(t, "apadua-dns.tf"), "main.tf": content})

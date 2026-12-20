@@ -233,8 +233,8 @@ type reference struct {
 	name string
 }
 
-// name is what the first steps of t name, when they name something dns.tf declared. ok is false otherwise. A bare
-// provider name counts only where bare names a provider configuration.
+// name is what the first steps of t name, when they name something dns.tf declared. ok is false otherwise. A
+// provider's name, aliased or not, counts only where bare names a provider configuration.
 func (d declared) name(t hcl.Traversal, bare bool) (string, bool) {
 	root := t.RootName()
 	switch root {
@@ -265,7 +265,7 @@ func (d declared) name(t hcl.Traversal, bare bool) (string, bool) {
 			if ok && d.resources[root+"."+name] {
 				return root + "." + name, true
 			}
-			if ok && d.providers[root+"."+name] {
+			if ok && bare && d.providers[root+"."+name] {
 				return "provider " + root + "." + name, true
 			}
 		}
