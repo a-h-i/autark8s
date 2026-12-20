@@ -1,11 +1,11 @@
 ---
 name: renovate-prs
-description: Use when asked to go through, triage, fix, merge or backport autark8s's Renovate pull requests (autark8s-renovate[bot]), or to run the dependency update round. Assesses each open Renovate pull request against upstream's notes and the repo's use of the dependency, fixes red ones on their branch, proves runtime bumps live, merges what it may, labels CVE fixes for backport to the release lines that ship them, and files breaking upgrades as issues.
+description: Use when asked to go through, triage, fix, merge or backport autark8s's Renovate pull requests (autark8s-renovate[bot]), to bring upstream's patch releases to the release lines, or to run the dependency update round. Assesses each open Renovate pull request against upstream's notes and the repo's use of the dependency, fixes red ones on their branch, proves runtime bumps live, merges what it may, labels CVE fixes for backport to the release lines that ship them, opens a pull request into a release line for an upstream patch `main` cannot give it, and files breaking upgrades as issues.
 ---
 
 # Renovate pull requests
 
-Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update. This round takes each to a decision: merged, ready for the maintainer, or held with an issue that says why.
+Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update. This round takes each to a decision: merged, ready for the maintainer, or held with an issue that says why. Renovate runs on `main` only, so the round then looks at each release line for the patches upstream has published for what that line ships.
 
 ## Rules
 
@@ -15,7 +15,8 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
   - **Nothing else, yet.** A runtime bump that passes, with its proof, is marked ready for the maintainer. A major or breaking upgrade is the maintainer's call.
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
-- **Follow `AGENTS.md`** (checks, safety rules) and `docs/contributing/live-proofs.md`.
+- **A release line is the maintainer's.** You open pull requests into a `release/` branch, and never merge one or push to the branch.
+- **Follow `AGENTS.md`** (checks, safety rules), `docs/contributing/live-proofs.md` and `docs/contributing/release-flow.md` ("Release branches").
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 
 ## 1. List the open pull requests
@@ -86,7 +87,7 @@ Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `
 
 A dependency update goes to a release line only when all hold:
 
-- **It fixes a CVE,** named in the pull request or upstream's notes (`release-flow.md`: a patch carries dependency bumps for a CVE).
+- **It is a fix the line may carry:** a vulnerability or data loss for any line that still gets fixes, a bug an adopter can hit for the newest line, as step 8 sorts them. Never a feature or anything breaking.
 - **It reaches a part the autark8s tag publishes:** the CLI, the tools, the host collection, `kubernetes/` or `tofu/modules/`. The dev platform, ADI, CI, the website and contributor tools are released from `main` or not at all: never backported.
 - **The line ships the vulnerable version:** check with `git show origin/release/vX.Y:<file>` for each live line (`git branch -r --list 'origin/release/*'`).
 
@@ -94,7 +95,39 @@ Then add `backport/vX.Y` for each such line, before or after the merge; the back
 
 CI is never backported, GitHub Actions and the workflows' tools included, whatever CVE it fixes: none of it is in what the tag publishes. A change in `.github/workflows/` that does pass all three, such as a version pin a release build bakes into a published part, is backported by hand (`release-flow.md`, "Backporting a fix"): list it for the maintainer instead.
 
-## 8. Log the run
+## 8. Patch the release lines
+
+Step 7 covers a fix `main` carries as the same bump. This step covers the rest: a line whose dependency has a newer patch upstream that `main` never had, because `main` is already on a later minor or major of it, or its bump does not cherry-pick.
+
+For each line that still gets fixes (`release-flow.md`, "Release branches"; `git branch -r --list 'origin/release/*'`):
+
+```sh
+git worktree add .claude/worktrees/deps-vX.Y origin/release/vX.Y
+(cd .claude/worktrees/deps-vX.Y && scripts/outdated)
+```
+
+Take only the lines of kind **patch**, for a pin in a part the autark8s tag publishes (step 7's second rule). For each, read upstream's notes between the two versions, then keep it when:
+
+- **It fixes a vulnerability,** in any line that still gets fixes.
+- **It fixes data loss,** in any line that still gets fixes.
+- **It fixes a bug an adopter of this line can hit,** in the newest line only. Name the setting, command or path in the repo that reaches it; a fix for a feature autark8s does not use is left out.
+
+Leave it out when the patch brings a feature, a changed default, a migration or anything an adopter must do beyond a step in the notes: a patch release carries none of those. When it is a vulnerability fix the line cannot take that way, file an issue as step 6 says, without the label, and say which newer line carries the fix.
+
+Drop one that an open pull request into the line already makes, and one step 7 has labelled. Then, one pull request per dependency and line:
+
+```sh
+git -C .claude/worktrees/deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
+```
+
+- Change the pin, and what the bump itself needs, as step 3 says, with its note in the branch's `docs/releases/unreleased/` when an adopter must act or sees a change.
+- Run the checks that cover it, then prove it as step 4 says, from this branch. Comment the command and its result on the pull request.
+- Title it `fix(deps): update <dependency> to <version>`. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`.
+- Open it into the line: `gh pr create --base release/vX.Y`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
+
+Remove the worktree once its pull requests are open.
+
+## 9. Log the run
 
 Comment on the log issue, labelled `agent/renovate`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
@@ -103,9 +136,11 @@ Merged: #<n> <dep> <from> → <to>, ... | none
 Ready for the maintainer: #<n> <dep>: <proof run, or why none> | none
 Held: #<n> → issue #<m>, ... | none
 Backport: #<n> → backport/vX.Y, ... | by hand: #<n> | none
+Release lines: #<n> <dep> <from> → <to> into release/vX.Y, ... | none
+Left out: <dep> <version> on vX.Y: <why>, ... | none
 Skipped (DO NOT MERGE): #<n>, ... | none
 ```
 
-## 9. Report
+## 10. Report
 
-The first line says what was merged, what is ready for the maintainer and what was held. Then one line for each pull request. End with at most one question.
+The first line says what was merged, what is ready for the maintainer, what was held and what was opened into a release line. Then one line for each pull request. End with at most one question.
