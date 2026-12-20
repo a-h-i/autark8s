@@ -5,7 +5,7 @@ Every board and round in `.agents/skills/` logs each run the same way, so the ne
 - **One open issue per board,** titled `<Board>: run log` and labelled with the board's `agent/` label. Create it when there is none.
 - **One comment per run,** in the form below. Never edit an earlier comment.
 - **The next run starts from the last comment:** `Reviewed through:` is its base, and it takes `Waiting:` and `Carried over:` first.
-- **The log is public.** It never holds a secret, or any detail of a vulnerability that is not fixed.
+- **The log is public.** It never holds a secret, or where a live one is.
 
 ```text
 Run: <YYYY-MM-DD> · <board> · <harness and model>

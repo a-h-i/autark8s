@@ -1,24 +1,24 @@
 ---
 name: security-board
-description: Use when asked to run the security board, audit autark8s's recently merged pull requests for security problems, or audit a given pull request, commit range or path. Audits the commits merged since its last run through named experts, reports a vulnerability privately as a draft security advisory and never in public, files hardening work as issues, and logs the run. It changes no code and merges nothing.
+description: Use when asked to run the security board, audit autark8s's recently merged pull requests for security problems, or audit a given pull request, commit range or path. Audits the commits merged since its last run through named experts, fixes what it can prove in small pull requests with a test, files the rest as issues, and logs the run. It merges nothing.
 ---
 
 # The security board
 
-A board of named experts audits what was merged into autark8s for what it gives an attacker. It audits and reports. The maintainer decides what is fixed, how and when.
+A board of named experts audits what was merged into autark8s for what it gives an attacker. It is biased to action: it fixes a problem it can prove, in a pull request of its own, and files the rest as issues. The maintainer merges every fix.
 
 ## Rules
 
-- **A vulnerability is never written in public.** Not in an issue, a pull request, a comment, a commit message or the run log, until its fix has shipped (`SECURITY.md`, "Disclosure"). It goes in a draft security advisory, which only maintainers see.
-- **Tell the two apart:**
-  - **A vulnerability:** someone gains what they should not have, by a path you can name: a secret, a privilege, code that runs, data read or changed, a service taken down.
-  - **Hardening:** a defence that is missing or weak, with no path you can show. It is filed as a public issue.
-  - When unsure, treat it as a vulnerability.
-- **Change no code and open no pull request.** A public fix discloses the flaw. Merge nothing.
-- **Never attack anything.** Prove a path by reading the code, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`. A secret found in the repository or its history is a vulnerability: report where it is, never its value.
-- **Follow `AGENTS.md`** (safety rules) and `SECURITY.md` (scope, supported versions).
-- **Limits per run:** at most ten new issues. Advisories have no limit: every vulnerability found is reported. Findings past the issue limit go in the run log's `Carried over:` line, hardening only.
+- **Findings are public.** A fix is a pull request and a problem is an issue, as for any other work. `SECURITY.md` asks outside reporters to prefer a private report; it does not bind this board.
+- **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
+- **A fix is its own pull request.** It needs the path, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `security` and `agent/security-board`.
+- **One concern per pull request,** small enough to review in a few minutes. A fix that needs a design decision, or changes a name an adopter's files carry, is an issue.
+- **Merge nothing.** Every fix waits for the maintainer (`CONTRIBUTING.md`, "What agents merge").
+- **Leave alone code an open pull request touches:** someone is working there.
+- **Never attack anything.** Prove a path by reading the code, by a test, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
+- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
+- **Follow `AGENTS.md`** (precedent first, checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
+- **Limits per run:** at most ten pull requests and ten new issues. With ten open pull requests labelled `agent/security-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 1. Settle the range
 
@@ -30,21 +30,21 @@ gh issue list --label agent/security-board --search '"Security board: run log" i
 git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
 ```
 
-Nothing merged since: log the run and stop.
+Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: log the run and stop.
 
 ## 2. Seat the board
 
 Seat it from the files the range touched, as the roster (`.agents/review-boards/roster.md`, "The security board") says.
 
-## 3. See what is already known
+## 3. See what is already open
 
 ```sh
+gh pr list --state open --json number,title,files,labels
 gh issue list --state open --label security --json number,title,body
-gh api repos/a-h-i/autark8s/security-advisories --jq '.[] | {ghsa_id, state, summary}'
 gh api 'repos/a-h-i/autark8s/code-scanning/alerts?state=open' --jq '.[] | {number, rule: .rule.id, path: .most_recent_instance.location.path}'
 ```
 
-A finding an open issue, advisory or alert already covers is dropped, or added there when it adds something new.
+Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue, pull request or alert already covers is dropped, or added there when it adds something new.
 
 ## 4. Audit
 
@@ -58,7 +58,7 @@ What the board looks for, in what was changed:
 - **Input that becomes a command:** unquoted shell, a template or a query built from a value someone else controls, a path that can leave its folder.
 - **Who may do what:** a check of the caller that is missing, comes after the action, or trusts what the caller says about itself.
 - **Keys and trust:** a certificate or signature that is not verified, a key that lives too long or is shared, weak randomness.
-- **The supply chain:** an action, image, chart or download that is not pinned or not verified; a workflow with wider permissions or one that runs a fork's code with secrets.
+- **The supply chain:** an action, image, chart or download that is not pinned or not verified; a workflow with wider permissions, or one that runs a fork's code with secrets.
 - **Failure:** what a step leaves open or readable when it dies halfway.
 
 Each finding has:
@@ -67,46 +67,51 @@ Each finding has:
 <Expert> · <file:line> · <vulnerability | hardening>
 What the code does, and the path: who reaches it, with what, and what they gain.
 Severity: <critical | high | medium | low>, and why.
-How it was shown: <read at file:line | run on <what>> | not shown
+Fix: the change, or "issue" when it needs a decision or the path is not shown.
 ```
+
+A vulnerability has a path someone can take. Hardening is a defence that is missing or weak, with no path you can show.
 
 ## 5. Synthesize
 
 Act as the orchestrator, not another auditor:
 
 - Merge duplicates, keeping each expert who raised it.
-- Check each path yourself against the code at the head. A path that does not hold is dropped; one you cannot settle stays a vulnerability, marked `not shown`.
-- Check each against the supported lines (`SECURITY.md`): a flaw in code a release already ships says which lines.
-- Split into **vulnerabilities** and **hardening**, each ranked by severity.
+- Check each path yourself against the code at the head. A path that does not hold is dropped.
+- Check each against the supported lines (`SECURITY.md`): a flaw in code a release already ships says which lines, so the maintainer can backport.
+- Rank by severity. Split into **fix now** (a path shown, a test that can fail on it, small) and **issue**. Fixes stay outside files open pull requests touch.
 
-## 6. Report each vulnerability privately
+## 6. Fix, one pull request per concern
 
-One draft advisory per vulnerability. Write the body to a file outside the repository, then:
+In rank order, up to the limit:
 
 ```sh
-gh api repos/a-h-i/autark8s/security-advisories --method POST --input <file.json>
+git worktree add .claude/worktrees/security-board-<slug> -b security-board/<slug> origin/main
 ```
 
-The body holds `summary`, `description` (the path, `file:line`, what an attacker gains, how it was shown, the commit that brought it in, the supported lines it is in), `severity`, and `vulnerabilities` with the affected part. It stays a draft: never request a CVE, publish it or open its private fork.
+- Write the test first and see it fail.
+- Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `mise run check-platform -- --only <name>` for the platform's files. A fix that breaks another test is dropped and filed.
+- Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
+- Commit and title as `fix(<scope>): <what is now refused, checked or kept secret>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines say what was wrong, the path, the severity and the supported lines it is in. Fill the template's other lines as they stand.
+- Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
 
-When the request is refused, stop: say so in the report to the maintainer, with the finding, and write nothing of it anywhere else.
+## 7. File the rest as issues
 
-## 7. File hardening as issues
-
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives. Name the expert in `Why it matters`. Labels: the `area/` label, `security`, and `agent/security-board`.
+One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives, with the severity in `Why it matters` beside the expert's name. Labels: the `area/` label, `security`, and `agent/security-board`.
 
 ## 8. Log the run
 
 Comment on the log issue, labelled `agent/security-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
 ```text
-Advisories drafted: <n>
-Issues: #<n>, #<n> | none
-Dropped as already known: <n>
+Pull requests: #<n> <severity>, ... | none
+Issues: #<n> <severity>, ... | none
+Left alone (open pull requests): <files> | none
+Dropped as already open: #<n> | none
 ```
 
-`Advisories drafted:` is a number and nothing else. `Carried over:` holds hardening only. A vulnerability the run could not report sets `Stopped: yes, see the report to the maintainer`.
+A live secret sets `Stopped: yes, see the report to the maintainer`, and nothing more.
 
 ## 9. Report
 
-To the maintainer, not in public. The first line says the state: how many vulnerabilities, the highest severity, and whether each has its draft advisory; or nothing found. Then one line per advisory with its id, and the issues filed. End with at most one question.
+The first line says the state: the pull requests and issues opened with the highest severity among them, or nothing found. A live secret comes before everything else. Then the range and who sat. End with at most one question.
