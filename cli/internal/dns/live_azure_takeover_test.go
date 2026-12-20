@@ -134,9 +134,9 @@ moved {
 		})
 	p.mustRun(t, "cluster", "tofu", "ci", "--", "init", "-input=false")
 	p.mustRun(t, "cluster", "tofu", "ci", "--", "apply", "-auto-approve", "-input=false")
-	// v0.1's external-dns wrote a record, with its ownership TXT, into the cluster's zone.
+	// v0.1's external-dns wrote a record, with its ownership TXT, into the cluster's zone; on Azure it keeps the TXT's quotes.
 	raw.put(t, infra, &adiv1.RecordSet{Name: "grafana." + infra, Type: "A", Ttl: 300, Values: []string{"192.0.2.11"}})
-	raw.put(t, infra, &adiv1.RecordSet{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"}})
+	raw.put(t, infra, &adiv1.RecordSet{Name: "a-grafana." + infra, Type: "TXT", Ttl: 300, Values: []string{`"heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"`}})
 	nameServers := map[string][]string{infra: raw.zoneNameServers(t, infra), app: raw.zoneNameServers(t, app)}
 	held := p.state(t)
 	sets := map[string][]string{infra: raw.sets(t, infra), app: raw.sets(t, app), parent: raw.sets(t, parent)}
@@ -175,7 +175,7 @@ moved {
 	for _, want := range []string{
 		"_autark8s-a-k8s." + infra + " TXT heritage=autark8s,cluster=ci",
 		"_a-owner.grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci-azure,external-dns/resource=httproute/obs/grafana",
-		"a-grafana." + infra + " TXT heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana",
+		"a-grafana." + infra + ` TXT "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"`,
 	} {
 		if !strings.Contains(infraSets, want) {
 			t.Errorf("%s lacks %q:\n%s", infra, want, infraSets)

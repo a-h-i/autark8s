@@ -60,7 +60,7 @@ func ownedName(name string) (kind, record string, ok bool) {
 		return "", "", false
 	}
 	kind, first, dash := strings.Cut(label, "-")
-	if !dash || !slices.Contains(ownerTypes, kind) {
+	if !dash || first == "" || !slices.Contains(ownerTypes, kind) {
 		return "", "", false
 	}
 	return kind, first + "." + rest, true
@@ -75,10 +75,11 @@ func twinName(name, kind string) string {
 	return "_" + kind + "-owner." + label + "." + rest
 }
 
-// ownerValue is a TXT set's ownership label and its owner, when it is external-dns's.
+// ownerValue is a TXT set's ownership label, unquoted, and its owner, when it is external-dns's.
 func ownerValue(values []string) (value, owner string, ok bool) {
 	for _, v := range values {
-		if !strings.HasPrefix(v, ownerHeritage) {
+		v = strings.Trim(v, `"`)
+		if rest, found := strings.CutPrefix(v, ownerHeritage); !found || (rest != "" && rest[0] != ',') {
 			continue
 		}
 		for _, part := range strings.Split(v, ",") {

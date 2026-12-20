@@ -49,6 +49,28 @@ func TestTwins(t *testing.T) {
 			"heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
 		},
 		{
+			"a value stored with its quotes gets an unquoted twin",
+			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", `"`+v01+`"`)},
+			"_a-owner.grafana.ci.infra.example.com",
+			"heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
+		},
+		{
+			"a quoted value with only its owner gets a twin",
+			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", `"heritage=external-dns,external-dns/owner=ci"`)},
+			"_a-owner.grafana.ci.infra.example.com",
+			"heritage=external-dns,external-dns/owner=ci-main",
+		},
+		{
+			"another heritage that starts the same gets none",
+			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", "heritage=external-dns-old,external-dns/owner=ci")},
+			"", "",
+		},
+		{
+			"a name with an empty first label gets none",
+			[]*adiv1.RecordSet{txt("a-.ci.infra.example.com", v01)},
+			"", "",
+		},
+		{
 			"a wildcard gets the wildcard word",
 			[]*adiv1.RecordSet{txt("a-*.apps.ci.infra.example.com", v01)},
 			"_a-owner._wildcard.apps.ci.infra.example.com",
