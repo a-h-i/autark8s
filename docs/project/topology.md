@@ -4,7 +4,6 @@ A project's `topology/` folder declares what each physical host offers (`hosts/`
 
 - **How changes take effect:** edit the files under `topology/`, then run `autark8s check` to validate schema and capacity rules, `autark8s host configure <host>` for host-side bridges and storage, and `autark8s cluster sync <cluster>` to regenerate derived Kubernetes files (cluster settings, load-balancer pools, TopoLVM storage classes) and apply OpenTofu VM changes.
 - **Every field is required** unless its table says optional, and a file's `name` must match its filename.
-- **Editor completion:** keep the `# yaml-language-server: $schema=…` line at the top of every file so your editor checks keys as you type.
 - **Examples:** [examples/reference/topology/](../../examples/reference/topology/) shows four hosts, one vSwitch, and three clusters (`observability`, `ci`, and `production`) using documentation IP addresses—replace them with your own.
 
 ## `hosts/<name>.yaml`: one per host
