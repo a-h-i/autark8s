@@ -42,6 +42,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    - the records it marks as the cluster's: each that exists unmarked with the values the cluster wants;
    - the ownership records it writes, `_<type>-owner.<name>`, so the bridge's external-dns updates and deletes what v0.1's external-dns made;
+   - the cluster's own v0.1 ownership records it deletes, `<type>-<name>`, each whose record is gone;
    - each address it removes from the OpenTofu state, with its provider ID;
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
@@ -90,6 +91,6 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 ## What stays
 
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
-- **v0.1's ownership records**, `a-<name>` and the like, stay. So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
+- **v0.1's ownership records**, `a-<name>` and the like, stay while their record does. Once the record is gone, the next sync deletes the cluster's own; one with another value or owner stays. So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
 - **A cluster whose names sat in the parent zone**, where a driver that makes zones serves it, gets its own zone `<cluster>.<dns.infra.zone>`, delegated from the parent. From then on the parent's records under that name are not answered: the routes' names come back once the bridge's external-dns makes them in the new zone, and a record you made by hand there must be made again in the new zone.
 - **Sync refuses an OpenTofu plan that deletes a DNS resource**, on every cluster. To delete one on purpose, apply the plan by hand with `autark8s cluster tofu <cluster> -- apply`.

@@ -194,7 +194,8 @@ func (p *Plan) newStep(ctx context.Context, z Zone, drivers map[string]*Driver, 
 }
 
 // ownership writes, for each v0.1 record the cluster's external-dns owns in the zone, its v0.2 ownership record, so the
-// bridge's external-dns updates and deletes it. v0.1's own record stays. want is every set the cluster wants in the zone.
+// bridge's external-dns updates and deletes it; v0.1's own ownership record stays while its record does, and is deleted
+// once the record is gone. want is every set the cluster wants in the zone.
 func (p *Plan) ownership(s *step, want []owned) {
 	owner := entail.Owner(p.cluster, s.zone.Provider)
 	for _, twin := range Twins(s.listed, p.cluster, s.zone.Provider) {
@@ -210,6 +211,10 @@ func (p *Plan) ownership(s *step, want []owned) {
 		}
 		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Create{Create: twin.Set}})
 		s.lines = append(s.lines, fmt.Sprintf("write %s TXT in %s", twin.Set.Name, s.zone.Name))
+	}
+	for _, old := range staleOwnership(s.listed, p.cluster) {
+		s.changes.sets = append(s.changes.sets, &adiv1.Change{Change: &adiv1.Change_Delete{Delete: old.set}})
+		s.lines = append(s.lines, fmt.Sprintf("delete %s TXT in %s: v0.1's ownership record of %s %s, which is gone", old.set.Name, s.zone.Name, old.name, old.kind))
 	}
 }
 

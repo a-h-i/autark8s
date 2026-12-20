@@ -69,17 +69,51 @@ func ownedName(name string) (kind, record string, ok bool) {
 // ownerValue is a TXT set's ownership label, unquoted, and its owner, when it is external-dns's.
 func ownerValue(values []string) (value, owner string, ok bool) {
 	for _, v := range values {
-		v = strings.Trim(v, `"`)
-		if rest, found := strings.CutPrefix(v, ownerHeritage); !found || (rest != "" && rest[0] != ',') {
-			continue
-		}
-		for _, part := range strings.Split(v, ",") {
-			if o, found := strings.CutPrefix(part, ownerKey); found {
-				return v, o, true
-			}
+		if v, owner, ok := ownerLabel(v); ok {
+			return v, owner, true
 		}
 	}
 	return "", "", false
+}
+
+// ownerLabel is a TXT value, unquoted, and its owner, when it is external-dns's ownership label.
+func ownerLabel(v string) (value, owner string, ok bool) {
+	v = strings.Trim(v, `"`)
+	if rest, found := strings.CutPrefix(v, ownerHeritage); !found || (rest != "" && rest[0] != ',') {
+		return "", "", false
+	}
+	for _, part := range strings.Split(v, ",") {
+		if o, found := strings.CutPrefix(part, ownerKey); found {
+			return v, o, true
+		}
+	}
+	return "", "", false
+}
+
+// stale is a v0.1 ownership record of the cluster's whose record is gone.
+type stale struct {
+	set        *adiv1.RecordSet
+	name, kind string
+}
+
+// staleOwnership returns each v0.1 ownership record listed holds whose every value is external-dns's label owned by
+// cluster, and whose record is not listed.
+func staleOwnership(listed []*adiv1.RecordSet, cluster string) []stale {
+	var found []stale
+	for _, set := range listed {
+		if set.Type != "TXT" || len(set.Values) == 0 {
+			continue
+		}
+		kind, name, ok := ownedName(set.Name)
+		if !ok || find(listed, name, strings.ToUpper(kind)) != nil {
+			continue
+		}
+		if slices.ContainsFunc(set.Values, func(v string) bool { _, owner, ok := ownerLabel(v); return !ok || owner != cluster }) {
+			continue
+		}
+		found = append(found, stale{set, name, strings.ToUpper(kind)})
+	}
+	return found
 }
 
 // withOwner is a v0.1 ownership label with its owner replaced.
