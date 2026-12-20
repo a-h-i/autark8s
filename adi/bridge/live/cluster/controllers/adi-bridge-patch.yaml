@@ -10,10 +10,10 @@ spec:
         - name: driver-main
           image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
           restartPolicy: Always
-          args: [serve, --socket, /run/adi/main.sock]
+          args: [serve, --socket, /run/adi/main/adi.sock]
           livenessProbe:
             exec:
-              command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/main.sock]
+              command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/main/adi.sock]
             timeoutSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
@@ -26,15 +26,15 @@ spec:
               cpu: 5m
               memory: 64Mi
           volumeMounts:
-            - name: adi-sockets
-              mountPath: /run/adi
+            - name: adi-socket-main
+              mountPath: /run/adi/main
         - name: driver-second
           image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
           restartPolicy: Always
-          args: [serve, --socket, /run/adi/second.sock]
+          args: [serve, --socket, /run/adi/second/adi.sock]
           livenessProbe:
             exec:
-              command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/second.sock]
+              command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/second/adi.sock]
             timeoutSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
@@ -47,8 +47,8 @@ spec:
               cpu: 5m
               memory: 64Mi
           volumeMounts:
-            - name: adi-sockets
-              mountPath: /run/adi
+            - name: adi-socket-second
+              mountPath: /run/adi/second
       containers:
         - name: adi-bridge
           args:
@@ -61,6 +61,10 @@ spec:
             - name: writer-second
               mountPath: /etc/adi-bridge/writers/second
               readOnly: true
+            - name: adi-socket-main
+              mountPath: /run/adi/main
+            - name: adi-socket-second
+              mountPath: /run/adi/second
       volumes:
         - name: writer-main
           secret:
@@ -68,3 +72,11 @@ spec:
         - name: writer-second
           secret:
             secretName: dns-second
+        - name: adi-socket-main
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: adi-socket-second
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

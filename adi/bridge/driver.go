@@ -18,8 +18,9 @@ import (
 // startWait bounds how long the bridge, when it starts, waits for its drivers' first answers.
 const startWait = 20 * time.Second
 
-// socketOf is the socket the driver of a provider serves, in the folder sockets.
-func socketOf(sockets, provider string) string { return filepath.Join(sockets, provider+".sock") }
+// socketOf is the socket the driver of a provider serves: in a folder of its own under sockets, which only that driver's
+// container and the bridge mount, so no other driver can replace it.
+func socketOf(sockets, provider string) string { return filepath.Join(sockets, provider, "adi.sock") }
 
 // check asks the provider's driver for its version: Unavailable when it doesn't answer, Unsupported when it is another
 // driver or speaks another protocol.

@@ -4,10 +4,10 @@
     - name: driver-main
       image: ghcr.io/a-h-i/autark8s/adi-driver-rfc2136:0.1.0
       restartPolicy: Always
-      args: [serve, --socket, /run/adi/main.sock]
+      args: [serve, --socket, /run/adi/main/adi.sock]
       livenessProbe:
         exec:
-          command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/main.sock]
+          command: [/usr/local/bin/autark8s-dns-rfc2136, probe, --socket, /run/adi/main/adi.sock]
         timeoutSeconds: 5
       securityContext:
         allowPrivilegeEscalation: false
@@ -20,8 +20,8 @@
           cpu: 5m
           memory: 64Mi
       volumeMounts:
-        - name: adi-sockets
-          mountPath: /run/adi
+        - name: adi-socket-main
+          mountPath: /run/adi/main
 - op: add
   path: /spec/values/provider/webhook/args/-
   value: --provider=main
@@ -40,6 +40,18 @@
     name: writer-main
     secret:
       secretName: dns-main
+- op: add
+  path: /spec/values/provider/webhook/extraVolumeMounts/-
+  value:
+    name: adi-socket-main
+    mountPath: /run/adi/main
+- op: add
+  path: /spec/values/extraVolumes/-
+  value:
+    name: adi-socket-main
+    emptyDir:
+      medium: Memory
+      sizeLimit: 1Mi
 - op: replace
   path: /spec/values/domainFilters
   value:

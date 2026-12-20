@@ -157,10 +157,10 @@ initContainers:
     image: ghcr.io/a-h-i/autark8s/adi-driver-azure:0.1.0
     restartPolicy: Always
     command: [/usr/local/bin/autark8s-dns-azure] # a driver's image holds it there
-    args: [serve, --socket, /run/adi/main.sock]
+    args: [serve, --socket, /run/adi/main/adi.sock]
     livenessProbe: # the image has no shell
       exec:
-        command: [/usr/local/bin/autark8s-dns-azure, probe, --socket, /run/adi/main.sock]
+        command: [/usr/local/bin/autark8s-dns-azure, probe, --socket, /run/adi/main/adi.sock]
       timeoutSeconds: 5
     securityContext:
       allowPrivilegeEscalation: false
@@ -169,13 +169,13 @@ initContainers:
     resources:
       requests: { cpu: 5m, memory: 64Mi }
     volumeMounts:
-      - { name: adi-sockets, mountPath: /run/adi }
+      - { name: adi-socket-main, mountPath: /run/adi/main } # a volume of its own: no other driver mounts it
 ```
 
-- **The bridge dials `<provider>.sock`** in `/run/adi`, or the folder `--sockets` names, an `emptyDir` the platform's manifests share between the containers. A driver in a cluster serves gRPC; exec is for the CLI.
+- **The bridge dials `<provider>/adi.sock`** in `/run/adi`, or the folder `--sockets` names. Each provider has a folder of its own, an `emptyDir` that only its driver's container and the bridge's mount. Drivers share the pod's user, so a socket folder two drivers could write would let one stand in for the other and receive its credentials: never mount one folder in two drivers. A driver in a cluster serves gRPC; exec is for the CLI.
 - **When it starts, it waits up to 20 seconds** for its drivers to answer, all at once, and doesn't start with one that is another driver than `bridge.yaml` names, or that speaks another protocol. One that doesn't answer is logged, and only its provider's calls fail until it does; the others are served. A provider's first call checks its driver the same way, so one that comes up later as another driver is refused too. A driver that restarts later is waited for within each call's time limit.
 - **`autark8s-dns-<driver> probe --socket <path>`** exits 0 when the driver serving the socket answers, and 1 otherwise, within 3 seconds: the sidecar's liveness probe, since a driver's image has no shell.
-- **The pod runs every container as user 65532:** a driver's socket is its user's alone.
+- **The pod runs every container as user 65532,** which the driver's socket (mode 0600) and the bridge share. The driver a socket answers as is checked against `bridge.yaml`, but a driver names itself: the separate socket folders, not that check, keep one driver from standing in for another.
 - **The credentials stay with the bridge,** which sends them with each call. A credential that names a file, such as `federated_token_file`, is read by the driver, so that file is mounted in the driver's container.
 
 **Its files** are in `/etc/adi-bridge`, or the folder `--config` names:
@@ -184,7 +184,7 @@ initContainers:
 # bridge.yaml
 providers:
   main: # the provider's name, and its TSIG key's
-    driver: azure # served by autark8s-dns-azure on /run/adi/main.sock
+    driver: azure # served by autark8s-dns-azure on /run/adi/main/adi.sock
     settings: # passed to the driver as they are
       subscription_id: 00000000-0000-0000-0000-000000000000
       resource_group: infra-dns

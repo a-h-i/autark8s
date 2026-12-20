@@ -66,8 +66,6 @@ spec:
             - name: tsig
               mountPath: /etc/adi-bridge/tsig
               readOnly: true
-            - name: adi-sockets
-              mountPath: /run/adi
       volumes:
         - name: config
           configMap:
@@ -75,8 +73,3 @@ spec:
         - name: tsig
           secret:
             secretName: adi-bridge-tsig
-        # Each provider's driver serves its socket here, from a sidecar the cluster adds.
-        - name: adi-sockets
-          emptyDir:
-            medium: Memory
-            sizeLimit: 16Mi
