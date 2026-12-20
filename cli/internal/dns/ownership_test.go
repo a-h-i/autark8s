@@ -20,6 +20,7 @@ func txt(name, value string) *adiv1.RecordSet {
 
 func TestTwins(t *testing.T) {
 	v01 := "heritage=external-dns,external-dns/owner=ci,external-dns/resource=httproute/obs/grafana"
+	grafana := &adiv1.RecordSet{Name: "grafana.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}}
 	for _, tc := range []struct {
 		name      string
 		listed    []*adiv1.RecordSet
@@ -41,8 +42,14 @@ func TestTwins(t *testing.T) {
 			"", "",
 		},
 		{
+			"a v0.1 record that is gone gets none",
+			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", v01)},
+			"", "",
+		},
+		{
 			"a record whose twin exists still returns its twin",
 			[]*adiv1.RecordSet{
+				grafana,
 				txt("a-grafana.ci.infra.example.com", v01),
 				txt("_a-owner.grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci-main"),
 			},
@@ -51,13 +58,13 @@ func TestTwins(t *testing.T) {
 		},
 		{
 			"a value stored with its quotes gets an unquoted twin",
-			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", `"`+v01+`"`)},
+			[]*adiv1.RecordSet{grafana, txt("a-grafana.ci.infra.example.com", `"`+v01+`"`)},
 			"_a-owner.grafana.ci.infra.example.com",
 			"heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
 		},
 		{
 			"a quoted value with only its owner gets a twin",
-			[]*adiv1.RecordSet{txt("a-grafana.ci.infra.example.com", `"heritage=external-dns,external-dns/owner=ci"`)},
+			[]*adiv1.RecordSet{grafana, txt("a-grafana.ci.infra.example.com", `"heritage=external-dns,external-dns/owner=ci"`)},
 			"_a-owner.grafana.ci.infra.example.com",
 			"heritage=external-dns,external-dns/owner=ci-main",
 		},
@@ -73,7 +80,10 @@ func TestTwins(t *testing.T) {
 		},
 		{
 			"a wildcard gets the wildcard word",
-			[]*adiv1.RecordSet{txt("a-*.apps.ci.infra.example.com", v01)},
+			[]*adiv1.RecordSet{
+				{Name: "*.apps.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"10.0.0.9"}},
+				txt("a-*.apps.ci.infra.example.com", v01),
+			},
 			"_a-owner._wildcard.apps.ci.infra.example.com",
 			"heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana",
 		},
@@ -157,5 +167,17 @@ func TestSyncWritesEachTwinOnceWhenTheInfraZoneIsAlsoAnAppZone(t *testing.T) {
 		"a-k8s.ci.infra.example.com TXT heritage=external-dns,external-dns/owner=ci",
 		"grafana.ci.infra.example.com A 10.0.0.9",
 		"k8s.ci.infra.example.com A 203.0.113.1,203.0.113.2")
+	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
+}
+
+func TestSyncWritesNoTwinForARecordThatIsGone(t *testing.T) {
+	w := newWorld(t)
+	dnstest.Capabilities(t, "fake", "zones")
+	w.fake.AddZone(t, "ci.infra.example.com")
+	w.fake.Put(t, "ci.infra.example.com", txt("a-grafana.ci.infra.example.com", "heritage=external-dns,external-dns/owner=ci"))
+	w.mustSync(t, true)
+	if out := strings.Join(w.fake.Sets(t, "ci.infra.example.com"), "\n"); strings.Contains(out, "_a-owner.grafana") {
+		t.Fatalf("a twin was written for a record that is gone:\n%s", out)
+	}
 	wantIn(t, w.mustSync(t, true), "(the plan is empty)")
 }

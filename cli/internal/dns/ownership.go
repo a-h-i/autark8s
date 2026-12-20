@@ -28,8 +28,8 @@ type Twin struct {
 	Name, Kind string
 }
 
-// Twins returns the v0.2 ownership record for each v0.1 record listed holds, owned by cluster at provider. Whether one
-// is already written is the caller's to check, in the zone it writes to.
+// Twins returns the v0.2 ownership record for each v0.1 record listed holds, with its owned record, owned by cluster at
+// provider. Whether one is already written is the caller's to check, in the zone it writes to.
 func Twins(listed []*adiv1.RecordSet, cluster, provider string) []Twin {
 	owner := entail.Owner(cluster, provider)
 	var twins []Twin
@@ -42,7 +42,7 @@ func Twins(listed []*adiv1.RecordSet, cluster, provider string) []Twin {
 			continue
 		}
 		value, have, ok := ownerValue(set.Values)
-		if !ok || have != cluster {
+		if !ok || have != cluster || find(listed, name, strings.ToUpper(kind)) == nil {
 			continue
 		}
 		twins = append(twins, Twin{
