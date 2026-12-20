@@ -289,6 +289,32 @@ func TestSyncTakeoverStopsOnAnotherFilesUseOfDNSTF(t *testing.T) {
 	}
 }
 
+func TestSyncTakeoverSaysTheStateIsUnchangedWhenItsLockIsHeld(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	p.answer(t, "state-rm", "1")
+	p.answer(t, "state-rm-out", "Error acquiring the state lock\n")
+	_, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "the DNS is adopted and the state is unchanged: run sync again once the lock is released") {
+		t.Fatalf("got %v", err)
+	}
+	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Error("dns.tf changed")
+	}
+}
+
+func TestSyncTakeoverSaysWhatToDoWhenItCantDeleteDNSTF(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	dir := filepath.Join(p.root, "tofu", "clusters", "ci")
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	_, err := p.sync(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "the state no longer holds tofu/clusters/ci/dns.tf's resources: delete it, then run sync again") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestSyncTakeoverRefusesAPlanAfterItWithChangesTheDryRunDidntShow(t *testing.T) {
 	p, _ := newTakeoverProject(t)
 	p.answer(t, "plan", "2")

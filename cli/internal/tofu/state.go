@@ -5,6 +5,7 @@
 package tofu
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -133,18 +134,23 @@ func indexSuffix(key any) string {
 	return ""
 }
 
+// ErrLocked is a command's error when another holds the state's lock.
+var ErrLocked = errors.New("the state is locked")
+
 // StateRemove removes the resources at addresses, with all their instances, from the state; nothing is deleted at a
 // provider.
 func (r Root) StateRemove(ctx context.Context, addresses []string) error {
 	if len(addresses) == 0 {
 		return nil
 	}
-	out, err := r.Command(ctx, append([]string{"state", "rm"}, addresses...)...).CombinedOutput()
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("tofu state rm: %w\n%s", err, out)
+	out, err := r.Command(ctx, append([]string{"state", "rm", "-no-color"}, addresses...)...).CombinedOutput()
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case bytes.Contains(out, []byte("Error acquiring the state lock")):
+		return fmt.Errorf("tofu state rm: %w: %w\n%s", ErrLocked, err, out)
 	}
-	return nil
+	return fmt.Errorf("tofu state rm: %w\n%s", err, out)
 }

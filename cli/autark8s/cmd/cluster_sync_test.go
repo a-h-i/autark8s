@@ -63,7 +63,7 @@ plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; -exclude=*) ech
 show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; json=plan.json; [ ! -e `+p.answers+`/removed ] || [ ! -e `+p.answers+`/plan-after-rm.json ] || json=plan-after-rm.json; cat `+p.answers+`/$json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
 state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
-state-rm) shift 2; echo "$*" >>`+p.answers+`/removed ;;
+state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answers+`/removed; cat `+p.answers+`/state-rm-out 2>/dev/null ;;
 esac
 exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)

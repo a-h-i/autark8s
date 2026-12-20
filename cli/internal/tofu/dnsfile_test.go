@@ -166,6 +166,14 @@ func TestReadDNSFileStopsOnAnotherFilesUse(t *testing.T) {
 	}
 }
 
+func TestReadDNSFileSaysToMoveAProviderItsUsesNeed(t *testing.T) {
+	root := dnsRoot(t, map[string]string{"dns.tf": testdataFile(t, "apadua-dns.tf"), "main.tf": "resource \"azurerm_resource_group\" \"x\" {}\n"})
+	_, _, err := ReadDNSFile(root, "ci")
+	if err == nil || !strings.Contains(err.Error(), "move its provider block, with what it reads from dns.tf, to another file") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestReadDNSFileIgnoresWhatOnlyLooksLikeAUse(t *testing.T) {
 	for name, content := range map[string]string{
 		"a comment":                   "# azurerm_dns_a_record.api\nresource \"x\" \"y\" {\n  name = \"x\" // azurerm_dns_zone.ci.id\n}\n",
@@ -206,8 +214,8 @@ func TestReadDNSFileKeepsAnotherFilesOwnNames(t *testing.T) {
 
 func TestReadDNSFileStopsOnABlockItCantMap(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
-		"a module":              {"module \"dns\" {\n  source = \"./dns\"\n}\n", "tofu/clusters/ci/dns.tf:1: sync can't take a module block off dns.tf"},
-		"a terraform block":     {"\nterraform {\n  backend \"s3\" {}\n}\n", "tofu/clusters/ci/dns.tf:2: sync can't take a terraform block off dns.tf"},
+		"a module":              {"module \"dns\" {\n  source = \"./dns\"\n}\n", "tofu/clusters/ci/dns.tf:1: sync can't take the module block off dns.tf"},
+		"a terraform block":     {"\nterraform {\n  backend \"s3\" {}\n}\n", "tofu/clusters/ci/dns.tf:2: sync can't take the terraform block off dns.tf"},
 		"an indexed moved from": {"moved {\n  from = module.cluster.azurerm_dns_a_record.api[0]\n  to   = azurerm_dns_a_record.api\n}\n", "names an instance"},
 		"a move to another file's resource": {
 			"resource \"aws_route53_record\" \"api\" {}\n\nmoved {\n  from = module.cluster.libvirt_domain.cp\n  to   = libvirt_domain.cp\n}\n",

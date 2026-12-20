@@ -6,6 +6,7 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -82,6 +83,12 @@ func (p previewed) do(ctx context.Context, root tofu.Root, out io.Writer) error 
 		addresses = append(addresses, h.Address)
 	}
 	if err := root.StateRemove(ctx, addresses); err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return fmt.Errorf("%w during tofu state rm: the state may or may not have changed; run sync again", err)
+		case errors.Is(err, tofu.ErrLocked):
+			return fmt.Errorf("%w\nthe DNS is adopted and the state is unchanged: run sync again once the lock is released", err)
+		}
 		return err
 	}
 	for _, h := range p.held {
@@ -90,7 +97,7 @@ func (p previewed) do(ctx context.Context, root tofu.Root, out io.Writer) error 
 		}
 	}
 	if err := p.file.Remove(); err != nil {
-		return err
+		return fmt.Errorf("%w\nthe state no longer holds %s's resources: delete it, then run sync again", err, p.file.Rel)
 	}
 	fmt.Fprintf(out, "deleted %s: commit its removal\n", p.file.Rel)
 	return nil

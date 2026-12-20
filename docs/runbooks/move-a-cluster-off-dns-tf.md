@@ -47,7 +47,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    It stops, changing nothing, and names what stopped it:
    - a record that exists unmarked holds other values than the cluster wants (it names both): fix the record;
-   - another file of the root (`*.tf`, `*.tofu`, `*.tfvars`) uses what `dns.tf` declares, its provider configuration included, or an override file redeclares it (it names the file and line): remove the use;
+   - another file of the root (`*.tf`, `*.tofu`, `*.tfvars`) uses what `dns.tf` declares, its provider configuration included, or an override file redeclares it (it names the file and line): remove the use; for a provider configuration, move its `provider` block, with what it reads from `dns.tf`, to another file;
    - the root holds `dns.tofu`, a `*.tf.json`, `*.tofu.json` or `*.tfvars.json`, which sync doesn't read (it names the file): merge `dns.tofu` into `dns.tf`, and write a JSON file as HCL;
    - a `moved` block in `dns.tf` moves to something `dns.tf` doesn't declare as a `resource`: move the block to another file, or remove it;
    - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`.
@@ -66,7 +66,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    It makes the DNS changes, removes the addresses from the state with `tofu state rm`, deletes `dns.tf`, then plans OpenTofu again and applies that plan, refusing a change the dry run didn't show. Nothing `dns.tf` made is changed or deleted at its provider: the zones keep their IDs and name servers. Commit the removal of `dns.tf`.
 
-   A run that stops partway is finished by running it again.
+   A run that stops partway is finished by running it again. It says what stopped it: another holder of the state's lock (the DNS is adopted and the state unchanged), an interrupt during `tofu state rm` (the state may or may not have changed), or a `dns.tf` it couldn't delete (the state no longer holds its resources: delete it, then run sync again).
 
 4. **Run it again after the merge** that removes v0.1's external-dns: what that external-dns wrote after the takeover gets its ownership record then. The run after that changes nothing.
 

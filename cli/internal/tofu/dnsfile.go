@@ -72,6 +72,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		return f, false, err
 	}
 	var refs, unread []string
+	providers := false
 	for _, entry := range entries {
 		name := entry.Name()
 		rel := filepath.ToSlash(filepath.Join(dir, name))
@@ -94,6 +95,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		}
 		for _, r := range found {
 			refs = append(refs, fmt.Sprintf("%s:%d %s %s", r.file, r.line, r.verb, r.name))
+			providers = providers || strings.HasPrefix(r.name, "provider ")
 		}
 	}
 	if len(unread) > 0 {
@@ -102,8 +104,12 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 			cluster, f.Rel, strings.Join(unread, "\n  "))
 	}
 	if len(refs) > 0 {
-		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares; remove each use, then run sync again:\n  %s",
-			cluster, f.Rel, strings.Join(refs, "\n  "))
+		fix := "remove each use"
+		if providers {
+			fix += "; for a provider, move its provider block, with what it reads from dns.tf, to another file instead"
+		}
+		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares:\n  %s\n%s, then run sync again",
+			cluster, f.Rel, strings.Join(refs, "\n  "), fix)
 	}
 	return f, true, nil
 }
@@ -170,7 +176,7 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 				d.locals[name] = true
 			}
 		default:
-			return d, fmt.Errorf("%s: sync can't take a %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
+			return d, fmt.Errorf("%s: sync can't take the %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
 		}
 	}
 	for _, m := range f.Moved {
