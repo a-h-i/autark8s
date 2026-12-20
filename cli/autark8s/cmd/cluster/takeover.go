@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
@@ -32,10 +34,35 @@ func (s sync) readTakeover() (*takeover, error) {
 	return &takeover{file: f}, nil
 }
 
-// readHeld reads which of dns.tf's addresses the state holds, with their IDs.
-func (t *takeover) readHeld(ctx context.Context, root tofu.Root) (err error) {
-	t.held, err = root.Held(ctx, t.file.Addresses())
-	return err
+// readHeld reads which of dns.tf's resources the state holds, with their IDs. It stops on a moved block whose from the
+// state still holds: OpenTofu plans nothing that leaves out half of a move, and the move is the root's to apply.
+func (t *takeover) readHeld(ctx context.Context, root tofu.Root, cluster string) error {
+	addresses := slices.Clone(t.file.Resources)
+	for _, m := range t.file.Moved {
+		addresses = append(addresses, m.From)
+	}
+	held, err := root.Held(ctx, addresses)
+	if err != nil {
+		return err
+	}
+	var unmoved []string
+	for _, h := range held {
+		if slices.Contains(t.file.Resources, h.Address) {
+			t.held = append(t.held, h)
+			continue
+		}
+		for _, m := range t.file.Moved {
+			if m.From == h.Address {
+				unmoved = append(unmoved, fmt.Sprintf("%s: the state holds %s, which it moves to %s", m.At, m.From, m.To))
+			}
+		}
+	}
+	if len(unmoved) > 0 {
+		return fmt.Errorf("sync takes %s off %s, but a move it declares is not applied yet:\n  %s\n"+
+			"apply it first, with %s as it is: `autark8s cluster tofu %s -- apply`; then run sync again",
+			cluster, t.file.Rel, strings.Join(unmoved, "\n  "), t.file.Rel, cluster)
+	}
+	return nil
 }
 
 // show prints what the takeover would do: each address it removes from the state with its ID, and dns.tf's deletion.

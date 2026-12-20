@@ -1,6 +1,6 @@
 # Iteration 3: a cluster moves off `dns.tf`
 
-Status: draft. Approved 2026-12-19 in an earlier form; decisions A, E and F changed on 2026-12-20 and this page is rewritten to them.
+Status: draft. Approved 2026-12-19 in an earlier form; decisions A, E and F changed on 2026-12-20 and this page is rewritten to them; F's `moved` blocks changed after review round 1 of the rebuild.
 
 Serves [outline.md](../outline.md): "a project runs its clusters with no `dns.tf` and no zone was recreated", and its failure "a sync that recreates or deletes a zone it didn't make". Builds on iteration 2 (#760, #768) and the grant listing (#802).
 
@@ -37,12 +37,12 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 **A `dns.tf` beside stated DNS is the takeover.** Sync, in this order:
 
-1. **Lists what `dns.tf` declares** (resources, `data`, `locals`, variables, provider configurations, `moved` sources; another file's resource that takes `dns.tf`'s default provider configuration uses it too). Another file of the root, or a `*.tfvars`, that names any of it stops the run, naming the file, the line and the name (apadua's `outputs.tf:23`, `azurerm_dns_a_record.api`). A block it can't map stops the run too, named.
+1. **Lists what `dns.tf` declares** (resources, `data`, `locals`, variables, provider configurations, `moved` blocks; another file's resource that takes `dns.tf`'s default provider configuration uses it too). Another file of the root, or a `*.tfvars`, that names any of it stops the run, naming the file, the line and the name (apadua's `outputs.tf:23`, `azurerm_dns_a_record.api`). A block it can't map stops the run too, named; so does a `moved` block whose `to` is not a `resource` `dns.tf` declares.
 2. **Adopts at the provider,** by two rules that hold in every sync, not only here:
    - An unmarked set equal to a wanted one (name, type, sorted values; TTL not compared) gets its marker, and is the cluster's from then on. One that differs stops the run, naming both values.
    - In each zone the bridge serves for the cluster, every v0.1-form ownership TXT owned by `<c>` with no v0.2 record gets one: `_<type>-owner.<name>` (`_wildcard` for a leading `*`), the same labels with `external-dns/owner=<c>-<p>`. v0.1's TXT stays.
    - A grant that exists is seen through the grant list and not made again.
-3. **Maps `dns.tf` to state addresses:** each `resource` block's `<type>.<name>` and each `moved` block's `from`, kept when the state holds it (read with the same `tofu state pull` as the IDs). `tofu state rm` takes a resource with all its instances.
+3. **Maps `dns.tf` to state addresses:** each `resource` block's `<type>.<name>`, kept when the state holds it (read with the same `tofu state pull` as the IDs). `tofu state rm` takes a resource with all its instances. When the state still holds a `moved` block's `from`, the run stops before anything changes, naming the block, the address and the way through: apply the move first, with `dns.tf` as it is (`autark8s cluster tofu <c> -- apply`).
 4. **Prints each address with its provider ID,** read with `tofu state pull`: the pair `tofu import` needs to bring it back. `dns.tf` itself comes back from git.
 5. **Removes them from the state** (`tofu state rm`), **then deletes `dns.tf`.**
 6. **Carries on as any sync:** the files, the OpenTofu plan, the apply. The dry run's plan leaves `dns.tf`'s resources out (`-exclude`), as they will be once removed; after the state changes, `--apply` plans again and refuses changes the dry run didn't show.
@@ -75,7 +75,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 
 0. **`tofu state rm`, tried** ([findings.md](../findings.md)): it needs no provider and no credentials; an address the state doesn't hold fails the command; the IDs come from `tofu state pull`, since `tofu show -json` needs the provider installed. Left to try, on the state backend a real project uses: the same three commands after `tofu init`.
 1. **Take out what goes:** the parent import and its tests (`cutover_test.go`, the copy cases), the update step and its state, `dns-removed.tf`'s rendering. `go test ./...` passes. Commit.
-2. **The parse and the mapping.** Golden cases: the Route 53 `dns.tf` v0.1's `cluster add` writes → `aws_route53_record.cluster`; an apadua-shaped root → seven resources and seven `moved` sources; with apadua's `outputs.tf` → a stop naming `outputs.tf:23` and `azurerm_dns_a_record.api`; a `terraform.tfvars` setting `dns_zone_id` → a stop naming it; a `module` block → a stop naming it. Commit.
+2. **The parse and the mapping.** Golden cases: the Route 53 `dns.tf` v0.1's `cluster add` writes → `aws_route53_record.cluster`; an apadua-shaped root → seven resources and seven `moved` blocks, each to one of them; a `moved` block to another file's resource, or a module's → a stop naming it; with apadua's `outputs.tf` → a stop naming `outputs.tf:23` and `azurerm_dns_a_record.api`; a `terraform.tfvars` setting `dns_zone_id` → a stop naming it; a `module` block → a stop naming it. Commit.
 3. **The takeover in sync,** on the fake driver and a fake `tofu`: the dry run lists marks, twins, each address with its ID and the deletion of `dns.tf`, and changes nothing; `--apply` runs them in order; a record that differs stops it with the state and `dns.tf` untouched; a run cut after the `state rm` is finished by the next one; an address the state doesn't hold is skipped; a second sync changes nothing. Commit.
 4. **Docs and notes.** Runbook, pages, release note, the PR's description rewritten. Commit, push.
 
@@ -107,6 +107,7 @@ Decisions in force: "Without the zones capability, a cluster lives in the parent
 - **D.** **The CLI holds external-dns's ownership names** and renders them. (2026-12-19.)
 - **E.** **Nothing moves a cluster's names from a parent zone into its own.** (Ahmed, 2026-12-20.) Why: the goal is who manages DNS, not where names live, and no real project has the shape. Rejected: copying the records before the delegation (2026-12-19's form): three review rounds found a new race each time, since another writer owns the parent while sync copies. Rejected: a refusal to delegate over the parent's records: the gap until the bridge re-makes them is accepted.
 - **F.** **The resources leave the state by `tofu state rm`, from the addresses `dns.tf` declares,** each printed with its provider ID first. (Ahmed, 2026-12-20.) Why: the mapping is one to one and, with the IDs, can be reversed by `tofu import`. Rejected: `dns-removed.tf`.
+  - **A `moved` block's `from` is never removed;** a state that still holds one stops the run before anything changes, and a `moved` block must move to a `resource` `dns.tf` declares. (Ahmed, after review round 1 of the rebuild.) Why: OpenTofu refuses a plan that excludes half of a move (`Moved resource instances excluded by targeting`, OpenTofu 1.13.11), and an unapplied move is the adopter's root not at rest, not sync's to resolve. Rejected: removing the `from` with the resources (the build's first form): the dry run's plan failed on it.
 - **G.** **Sync refuses an OpenTofu plan that deletes a DNS resource,** on every cluster. (2026-12-19.)
 - **H.** **Taken-over zones are not marked as autark8s's.** (2026-12-19.)
 - **I.** **ADI's grant list names every writer, flagged by who made it.** (2026-12-19; built in #802.)

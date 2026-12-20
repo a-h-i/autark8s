@@ -47,7 +47,7 @@ func TestReadDNSFileOfV01ClusterAdd(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("%v, %t", err, ok)
 	}
-	if want := []string{"aws_route53_record.cluster"}; f.Rel != "tofu/clusters/ci/dns.tf" || !slices.Equal(f.Addresses(), want) {
+	if want := []string{"aws_route53_record.cluster"}; f.Rel != "tofu/clusters/ci/dns.tf" || !slices.Equal(f.Resources, want) || len(f.Moved) != 0 {
 		t.Errorf("got %+v, want %v", f, want)
 	}
 }
@@ -60,12 +60,12 @@ func TestReadDNSFileOfAnAdoptersOwnRoot(t *testing.T) {
 	want := []string{
 		"azurerm_dns_zone.ci", "azurerm_dns_ns_record.ci", "azurerm_dns_a_record.api", "azurerm_dns_zone.app",
 		"azurerm_dns_ns_record.app", "azurerm_role_assignment.ci", "azurerm_role_assignment.app",
-		"module.cluster.azurerm_dns_zone.ci", "module.cluster.azurerm_dns_ns_record.ci", "module.cluster.azurerm_dns_a_record.api",
-		"module.cluster.azurerm_dns_zone.app", "module.cluster.azurerm_dns_ns_record.app",
-		"module.cluster.azurerm_role_assignment.ci", "module.cluster.azurerm_role_assignment.app",
 	}
-	if !slices.Equal(f.Addresses(), want) || len(f.Resources) != 7 {
-		t.Errorf("addresses %v\nwant %v", f.Addresses(), want)
+	if !slices.Equal(f.Resources, want) {
+		t.Errorf("resources %v\nwant %v", f.Resources, want)
+	}
+	if len(f.Moved) != 7 || f.Moved[0] != (Move{"tofu/clusters/ci/dns.tf:46", "module.cluster.azurerm_dns_zone.ci", "azurerm_dns_zone.ci"}) {
+		t.Errorf("moved %+v", f.Moved)
 	}
 }
 
@@ -129,6 +129,14 @@ func TestReadDNSFileStopsOnABlockItCantMap(t *testing.T) {
 		"a module":              {"module \"dns\" {\n  source = \"./dns\"\n}\n", "tofu/clusters/ci/dns.tf:1: sync can't take a module block off dns.tf"},
 		"a terraform block":     {"\nterraform {\n  backend \"s3\" {}\n}\n", "tofu/clusters/ci/dns.tf:2: sync can't take a terraform block off dns.tf"},
 		"an indexed moved from": {"moved {\n  from = module.cluster.azurerm_dns_a_record.api[0]\n  to   = azurerm_dns_a_record.api\n}\n", "names an instance"},
+		"a move to another file's resource": {
+			"resource \"aws_route53_record\" \"api\" {}\n\nmoved {\n  from = module.cluster.libvirt_domain.cp\n  to   = libvirt_domain.cp\n}\n",
+			"tofu/clusters/ci/dns.tf:3: a moved block's to, libvirt_domain.cp, is not a resource dns.tf declares",
+		},
+		"a module's move": {
+			"moved {\n  from = module.old\n  to   = module.new\n}\n",
+			"tofu/clusters/ci/dns.tf:1: a moved block's to, module.new, is not a resource dns.tf declares",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := ReadDNSFile(dnsRoot(t, map[string]string{"dns.tf": c.src}), "ci")

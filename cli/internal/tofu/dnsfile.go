@@ -24,12 +24,19 @@ import (
 type DNSFile struct {
 	// Rel is its path, relative to the project's root.
 	Rel string
-	// Resources are its resource blocks' addresses, and Moved its moved blocks' sources, in the order it declares them.
-	Resources, Moved []string
+	// Resources are its resource blocks' addresses, in the order it declares them: those the takeover removes.
+	Resources []string
+	// Moved are its moved blocks, each to one of Resources.
+	Moved []Move
 }
 
-// Addresses are the state addresses dns.tf's resources may hold: their own, and those they were moved from.
-func (f DNSFile) Addresses() []string { return slices.Concat(f.Resources, f.Moved) }
+// Move is a moved block of dns.tf.
+type Move struct {
+	// At is the block's file and line.
+	At string
+	// From and To are the addresses it moves a resource from and to.
+	From, To string
+}
 
 // Remove deletes dns.tf from the project at projectRoot; one already gone is no error.
 func (f DNSFile) Remove(projectRoot string) error {
@@ -112,11 +119,15 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			d.resources[address] = true
 			f.Resources = append(f.Resources, address)
 		case "moved":
-			from, err := movedFrom(block, at)
+			from, err := movedAddress(block, "from", at)
 			if err != nil {
 				return d, err
 			}
-			f.Moved = append(f.Moved, from)
+			to, err := movedAddress(block, "to", at)
+			if err != nil {
+				return d, err
+			}
+			f.Moved = append(f.Moved, Move{At: at, From: from, To: to})
 		case "provider":
 			if len(block.Labels) != 1 {
 				return d, fmt.Errorf("%s: a provider block has %d labels, want its name", at, len(block.Labels))
@@ -148,18 +159,23 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			return d, fmt.Errorf("%s: sync can't take a %s block off dns.tf: move it to another file, or remove it, by hand", at, block.Type)
 		}
 	}
+	for _, m := range f.Moved {
+		if !d.resources[m.To] {
+			return d, fmt.Errorf("%s: a moved block's to, %s, is not a resource dns.tf declares, so sync can't take it off dns.tf: move it to another file, or remove it, by hand", m.At, m.To)
+		}
+	}
 	return d, nil
 }
 
-// movedFrom is the static address a moved block's from names.
-func movedFrom(block *hclsyntax.Block, at string) (string, error) {
-	attr, ok := block.Body.Attributes["from"]
+// movedAddress is the static address a moved block's from or to names.
+func movedAddress(block *hclsyntax.Block, name, at string) (string, error) {
+	attr, ok := block.Body.Attributes[name]
 	if !ok {
-		return "", fmt.Errorf("%s: a moved block has no from", at)
+		return "", fmt.Errorf("%s: a moved block has no %s", at, name)
 	}
 	traversal, diags := hcl.AbsTraversalForExpr(attr.Expr)
 	if diags.HasErrors() {
-		return "", fmt.Errorf("%s: a moved block's from: %s", at, diags.Error())
+		return "", fmt.Errorf("%s: a moved block's %s: %s", at, name, diags.Error())
 	}
 	var b strings.Builder
 	for _, step := range traversal {
@@ -170,7 +186,7 @@ func movedFrom(block *hclsyntax.Block, at string) (string, error) {
 			b.WriteString(".")
 			b.WriteString(step.Name)
 		case hcl.TraverseIndex:
-			return "", fmt.Errorf("%s: a moved block's from names an instance, which sync can't take off dns.tf: move it by hand", at)
+			return "", fmt.Errorf("%s: a moved block's %s names an instance, which sync can't take off dns.tf: move it by hand", at, name)
 		}
 	}
 	return b.String(), nil

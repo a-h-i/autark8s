@@ -100,3 +100,83 @@ func TestSyncTakesAClusterOffDNSTFWithOpenTofu(t *testing.T) {
 		t.Errorf("a second sync would change something:\n%s", out)
 	}
 }
+
+// newFakeTakeoverProject is a project on the fake driver whose cluster's root holds a VM, files, and the state they made.
+func newFakeTakeoverProject(t *testing.T, files map[string]string) commandProject {
+	t.Helper()
+	fake := dnstest.Install(t, "fake")
+	dnstest.Capabilities(t, "fake", "zones")
+	for _, zone := range []string{"infra.example.com", "ci.infra.example.com"} {
+		fake.AddZone(t, zone)
+	}
+	fake.Put(t, "infra.example.com", &adiv1.RecordSet{Name: "ci.infra.example.com", Type: "NS", Ttl: 300, Values: []string{"ns1.fake.test", "ns2.fake.test"}})
+	fake.Put(t, "ci.infra.example.com", &adiv1.RecordSet{Name: "k8s.ci.infra.example.com", Type: "A", Ttl: 300, Values: []string{"203.0.113.6"}})
+	root := map[string]string{"main.tf": "resource \"terraform_data\" \"vm\" {\n  input = \"cp-1\"\n}\n"}
+	for name, content := range files {
+		root[name] = content
+	}
+	p := newCommandProject(t,
+		"observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+
+			"dns: { infra: { zone: infra.example.com, provider: main },\nproviders: { main: { driver: fake, credentials: dns/main.sops.yaml } } }\n",
+		"k8s.ci.infra.example.com", "", `{"token":"`+dnstest.Credential+`"}`, root)
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "init", "-input=false")
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "apply", "-auto-approve", "-input=false")
+	return p
+}
+
+// TestSyncStopsOnAMoveTheStateHasNotTakenWithOpenTofu: a state that still holds a moved block's from stops the
+// takeover before anything changes, and once the move is applied as the run says, the takeover goes through.
+func TestSyncStopsOnAMoveTheStateHasNotTakenWithOpenTofu(t *testing.T) {
+	p := newFakeTakeoverProject(t, map[string]string{
+		"cluster.tf": "module \"cluster\" {\n  source = \"./m\"\n}\n",
+		"m/main.tf":  "resource \"terraform_data\" \"zone\" {\n  input = \"ci.infra.example.com\"\n}\n",
+	})
+	// dns.tf takes the zone out of the module, and nothing has applied the move.
+	writeLiveFile(t, p.root, "tofu/clusters/ci/m/main.tf", "")
+	writeLiveFile(t, p.root, "tofu/clusters/ci/dns.tf", "resource \"terraform_data\" \"zone\" {\n  input = \"ci.infra.example.com\"\n}\n\n"+
+		"moved {\n  from = module.cluster.terraform_data.zone\n  to   = terraform_data.zone\n}\n")
+	before := p.state(t)
+
+	for _, args := range [][]string{{"cluster", "sync", "ci"}, {"cluster", "sync", "ci", "--apply"}} {
+		out, err := p.run(t, args...)
+		if err == nil || !strings.Contains(out, "tofu/clusters/ci/dns.tf:5: the state holds module.cluster.terraform_data.zone, which it moves to terraform_data.zone") ||
+			!strings.Contains(out, "`autark8s cluster tofu ci -- apply`") {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if strings.Contains(out, "would remove") {
+			t.Errorf("%v shows a takeover it can't do:\n%s", args, out)
+		}
+	}
+	if got := p.state(t); !slices.Equal(got, before) || !p.hasDNSTF(t) {
+		t.Fatalf("the stopped run changed the state or dns.tf: %v", got)
+	}
+
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "apply", "-auto-approve", "-input=false")
+	out := p.mustRun(t, "cluster", "sync", "ci", "--apply")
+	if !strings.Contains(out, "removed terraform_data.zone from the state: id ") {
+		t.Errorf("the apply:\n%s", out)
+	}
+	if got := p.state(t); !slices.Equal(got, []string{"terraform_data.vm"}) || p.hasDNSTF(t) {
+		t.Errorf("the state holds %v, dns.tf there: %t", got, p.hasDNSTF(t))
+	}
+}
+
+// TestAPlanBetweenTheStateRemoveAndDNSTFsDeletionDestroysNothingWithOpenTofu: a run cut after the state rm leaves a
+// root whose plan makes dns.tf's resources again and destroys nothing, and the next sync finishes it.
+func TestAPlanBetweenTheStateRemoveAndDNSTFsDeletionDestroysNothingWithOpenTofu(t *testing.T) {
+	p := newFakeTakeoverProject(t, map[string]string{"dns.tf": fakeTakeoverDNSTF})
+	p.mustRun(t, "cluster", "tofu", "ci", "--", "state", "rm", "terraform_data.zone", "terraform_data.record")
+
+	out := p.mustRun(t, "cluster", "tofu", "ci", "--", "plan", "-input=false", "-no-color")
+	if !strings.Contains(out, "Plan: 2 to add, 0 to change, 0 to destroy.") {
+		t.Fatalf("the plan at the cut:\n%s", out)
+	}
+
+	out = p.mustRun(t, "cluster", "sync", "ci", "--apply")
+	if strings.Contains(out, "removed ") || !strings.Contains(out, "deleted tofu/clusters/ci/dns.tf") {
+		t.Errorf("the run after the cut:\n%s", out)
+	}
+	if got := p.state(t); !slices.Equal(got, []string{"terraform_data.vm"}) || p.hasDNSTF(t) {
+		t.Errorf("the state holds %v, dns.tf there: %t", got, p.hasDNSTF(t))
+	}
+}

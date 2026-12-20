@@ -216,6 +216,41 @@ func TestSyncTakeoverStopsOnARecordThatDiffersWithTheStateAndDNSTFUntouched(t *t
 	}
 }
 
+func TestSyncFinishesATakeoverCutAfterAdoptionBeforeTheStateRemove(t *testing.T) {
+	p, fake := newTakeoverProject(t)
+	// As a run cut between adoption and the state rm leaves it.
+	p.answer(t, "state-rm", "1")
+	if out, err := p.sync(t, noTerminal(), "--apply"); err == nil {
+		t.Fatalf("the cut run succeeded:\n%s", out)
+	}
+	if !slices.Contains(fake.Sets(t, "ci.infra.example.com"), "_autark8s-a-k8s.ci.infra.example.com TXT heritage=autark8s,cluster=ci") {
+		t.Fatal("the cut run didn't adopt")
+	}
+	if p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Fatal("the cut run changed dns.tf")
+	}
+	os.Remove(filepath.Join(p.answers, "state-rm"))
+	os.Remove(filepath.Join(p.answers, "removed"))
+	adopted := zones(t, fake)
+
+	out, err := p.sync(t, noTerminal())
+	if err != nil || strings.Contains(out, "dns: would") || !strings.Contains(out, "  would remove azurerm_dns_zone.ci from the state") {
+		t.Fatalf("the dry run: %v\n%s", err, out)
+	}
+	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := p.stubbed(t, "removed"); got != "azurerm_dns_zone.ci azurerm_dns_a_record.api\n" {
+		t.Errorf("tofu state rm removed %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, "tofu/clusters/ci/dns.tf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dns.tf is still there: %v", err)
+	}
+	if !reflect.DeepEqual(zones(t, fake), adopted) {
+		t.Error("the run after the cut changed the DNS")
+	}
+}
+
 func TestSyncFinishesATakeoverCutAfterTheStateRemove(t *testing.T) {
 	p, _ := newTakeoverProject(t)
 	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {

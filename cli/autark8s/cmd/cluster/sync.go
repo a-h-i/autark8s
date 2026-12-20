@@ -218,7 +218,7 @@ func (s sync) run() error {
 
 	var exclude []string
 	if tk != nil {
-		if err := tk.readHeld(ctx, root); err != nil {
+		if err := tk.readHeld(ctx, root, s.cluster); err != nil {
 			return s.withoutPlan(err)
 		}
 		tk.show(out, s.cluster)
