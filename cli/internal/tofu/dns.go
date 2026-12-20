@@ -34,7 +34,7 @@ func (p Plan) DeletedDNS() []DeletedDNS {
 		case hasDNSPrefix(c.Type):
 			deleted = append(deleted, DeletedDNS{Address: c.Address})
 		case c.Type == "azurerm_role_assignment":
-			if zone := dnsZoneScope(c.Before); zone != "" {
+			if zone := dnsZoneScope(c.Scope); zone != "" {
 				deleted = append(deleted, DeletedDNS{Address: c.Address, Zone: zone})
 			}
 		}
@@ -47,8 +47,7 @@ func hasDNSPrefix(typ string) bool {
 }
 
 // dnsZoneScope is the zone a role assignment is scoped to, as the scope writes it, or "". Azure IDs ignore case.
-func dnsZoneScope(before map[string]any) string {
-	scope, _ := before["scope"].(string)
+func dnsZoneScope(scope string) string {
 	if i := strings.Index(strings.ToLower(scope), dnsZoneScopeMarker); i >= 0 {
 		return scope[i+len(dnsZoneScopeMarker):]
 	}

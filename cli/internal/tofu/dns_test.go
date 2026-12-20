@@ -33,19 +33,19 @@ func TestDeletedDNS(t *testing.T) {
 		{
 			"deletes a role assignment scoped to a zone",
 			Change{Address: "azurerm_role_assignment.dns", Type: "azurerm_role_assignment", Actions: []string{"delete"},
-				Before: map[string]any{"scope": "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnszones/ci.example.com"}},
+				Scope: "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnszones/ci.example.com"},
 			[]DeletedDNS{{Address: "azurerm_role_assignment.dns", Zone: "ci.example.com"}},
 		},
 		{
 			"deletes a role assignment scoped to a zone, in the provider's casing",
 			Change{Address: "azurerm_role_assignment.dns", Type: "azurerm_role_assignment", Actions: []string{"delete"},
-				Before: map[string]any{"scope": "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnsZones/CI.example.com"}},
+				Scope: "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnsZones/CI.example.com"},
 			[]DeletedDNS{{Address: "azurerm_role_assignment.dns", Zone: "CI.example.com"}},
 		},
 		{
 			"deletes a role assignment scoped to a resource group",
 			Change{Address: "azurerm_role_assignment.dns", Type: "azurerm_role_assignment", Actions: []string{"delete"},
-				Before: map[string]any{"scope": "/subscriptions/s/resourceGroups/rg"}},
+				Scope: "/subscriptions/s/resourceGroups/rg"},
 			nil,
 		},
 		{

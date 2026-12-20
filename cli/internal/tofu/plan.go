@@ -17,12 +17,13 @@ type Plan struct {
 	Changes []Change
 }
 
-// Change is one resource change, with its state before the change.
+// Change is one resource change, with its scope before the change when it had one.
 type Change struct {
 	Address, Type, Name string
 	Index               any
 	Actions             []string
-	Before              map[string]any
+	// Scope is a role assignment's scope; the rest of a resource's values, secrets among them, is not kept.
+	Scope string
 }
 
 // ReadPlan reads the plan saved in file into its resource changes. The plan's JSON holds secrets: no error repeats it.
@@ -37,8 +38,10 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 			Address, Type, Name string
 			Index               any
 			Change              struct {
-				Actions []string       `json:"actions"`
-				Before  map[string]any `json:"before"`
+				Actions []string `json:"actions"`
+				Before  struct {
+					Scope any `json:"scope"`
+				} `json:"before"`
 			}
 		} `json:"resource_changes"`
 	}
@@ -47,7 +50,8 @@ func (r Root) ReadPlan(ctx context.Context, file string) (Plan, error) {
 	}
 	p := Plan{}
 	for _, c := range plan.ResourceChanges {
-		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, c.Change.Before})
+		scope, _ := c.Change.Before.Scope.(string)
+		p.Changes = append(p.Changes, Change{c.Address, c.Type, c.Name, c.Index, c.Change.Actions, scope})
 	}
 	return p, nil
 }
