@@ -216,22 +216,17 @@ func (s sync) run() error {
 		}
 	}
 
-	var exclude []string
-	if tk != nil {
-		if err := tk.readHeld(ctx, root, s.cluster); err != nil {
-			return s.withoutPlan(err)
-		}
-		tk.show(out, s.cluster)
-		// The plan leaves dns.tf's resources out, as they will be once the takeover has removed them.
-		exclude = tk.file.Resources
-	}
-
-	planFile := filepath.Join(private, "plan")
-	vmPlan, vmChanges, err := s.plan(ctx, root, planFile, exclude)
+	taking, err := tk.preview(ctx, root, out)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && tk == nil {
+
+	planFile := filepath.Join(private, "plan")
+	vmPlan, vmChanges, err := s.plan(ctx, root, planFile, taking.excluded())
+	if err != nil {
+		return s.withoutPlan(err)
+	}
+	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && !taking.found {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -244,10 +239,8 @@ func (s sync) run() error {
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
-	if tk != nil {
-		if err := tk.do(ctx, root, s.env.Root(), out); err != nil {
-			return err
-		}
+	if err := taking.do(ctx, root, out); err != nil {
+		return err
 	}
 	if err := write(s.cmd, s.env, s.files); err != nil {
 		return err
@@ -255,7 +248,7 @@ func (s sync) run() error {
 	if len(s.files.Changes) > 0 {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
 	}
-	if tk != nil {
+	if taking.found {
 		if vmChanges, err = s.planAfterTakeover(ctx, root, planFile, vmPlan); err != nil {
 			return err
 		}

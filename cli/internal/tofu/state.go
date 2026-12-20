@@ -34,6 +34,30 @@ func (r Root) Held(ctx context.Context, addresses []string) ([]Held, error) {
 	return held(raw, addresses)
 }
 
+// Held returns which of f's resources the state holds, with their IDs, and each move of f whose from the state still
+// holds: OpenTofu plans nothing that leaves out half of a move.
+func (f DNSFile) Held(ctx context.Context, r Root) (held []Held, unmoved []Move, err error) {
+	addresses := slices.Clone(f.Resources)
+	for _, m := range f.Moved {
+		addresses = append(addresses, m.From)
+	}
+	all, err := r.Held(ctx, addresses)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range all {
+		if slices.Contains(f.Resources, h.Address) {
+			held = append(held, h)
+		}
+	}
+	for _, m := range f.Moved {
+		if slices.ContainsFunc(all, func(h Held) bool { return h.Address == m.From }) {
+			unmoved = append(unmoved, m)
+		}
+	}
+	return held, unmoved, nil
+}
+
 // held picks the addresses' resources out of a pulled state.
 func held(raw []byte, addresses []string) ([]Held, error) {
 	if len(raw) == 0 {

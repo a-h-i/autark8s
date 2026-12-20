@@ -28,6 +28,8 @@ type DNSFile struct {
 	Resources []string
 	// Moved are its moved blocks, each to one of Resources.
 	Moved []Move
+	// path is its path on disk.
+	path string
 }
 
 // Move is a moved block of dns.tf.
@@ -38,9 +40,9 @@ type Move struct {
 	From, To string
 }
 
-// Remove deletes dns.tf from the project at projectRoot; one already gone is no error.
-func (f DNSFile) Remove(projectRoot string) error {
-	err := os.Remove(filepath.Join(projectRoot, filepath.FromSlash(f.Rel)))
+// Remove deletes dns.tf; one already gone is no error.
+func (f DNSFile) Remove() error {
+	err := os.Remove(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -52,7 +54,8 @@ func (f DNSFile) Remove(projectRoot string) error {
 func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	dir := topology.TofuDir("", cluster)
 	f.Rel = filepath.ToSlash(filepath.Join(dir, "dns.tf"))
-	src, err := os.ReadFile(filepath.Join(projectRoot, f.Rel))
+	f.path = filepath.Join(projectRoot, dir, "dns.tf")
+	src, err := os.ReadFile(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, false, nil
 	} else if err != nil {
