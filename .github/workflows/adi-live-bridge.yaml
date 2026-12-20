@@ -25,6 +25,8 @@ on:
       - kubernetes/controllers/external-dns/**
       - kubernetes/controllers/gateway-api-crds/**
       - kubernetes/controllers/prometheus-operator-crds/**
+      # A release's notes: adi-release.yaml's gate reads the run on the commit that adds them.
+      - docs/releases/adi/bridge/v*.md
       - .github/workflows/adi-live-bridge.yaml
   workflow_call:
   workflow_dispatch:

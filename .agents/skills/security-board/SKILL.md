@@ -1,6 +1,6 @@
 ---
 name: security-board
-description: Use when asked to run the security board, audit autark8s's recently merged pull requests for security problems, or audit a given pull request, commit range or path. Audits the commits merged since its last run through named experts, fixes what it can prove in small pull requests with a test, files the rest as issues, and logs the run. It merges nothing.
+description: Use when asked to run the security board, audit autark8s's recently merged pull requests for security problems, or audit a given pull request, commit range or path. Audits the commits merged since its last run through named experts, checks that the tests behind autark8s's security guarantees and its scheduled scans still hold, fixes what it can prove in small pull requests with a test, files the rest as issues, and logs the run. It merges nothing.
 ---
 
 # The security board
@@ -23,14 +23,17 @@ A board of named experts audits what was merged into autark8s for what it gives 
 ## 1. Settle the range
 
 - **Given a pull request, a commit range or a path:** audit that. A path means the code under it as it is.
-- **Otherwise:** find the open issue labelled `agent/security-board` titled `Security board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 7 days.
+- **Otherwise:** find the open issue labelled `agent/security-board` titled `Security board: run log`. Its last comment's `Reviewed through: <sha>` is the base. With no log issue, the base is the first commit on `origin/main` of the last 7 days.
+- **Freeze the head:** fetch, then take the commit `origin/main` names now as the head for the whole run. What merges during the run is the next run's.
+- **Check the base is an ancestor of the head** (`git merge-base --is-ancestor <base> <head>`). When it is not, use the 7-day base and say so in the log's `Not checked:` line.
 
 ```sh
 gh issue list --label agent/security-board --search '"Security board: run log" in:title' --state open --json number
-git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
+git fetch origin && head=$(git rev-parse origin/main)
+git log --format='%h %s' --name-only <base>.."$head"
 ```
 
-Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: log the run and stop.
+Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: do step 4 and step 9, log the run and stop.
 
 ## 2. Seat the board
 
@@ -46,7 +49,14 @@ gh api 'repos/a-h-i/autark8s/code-scanning/alerts?state=open' --jq '.[] | {numbe
 
 Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue, pull request or alert already covers is dropped, or added there when it adds something new.
 
-## 4. Audit
+## 4. Check what already guards
+
+Two things are checked on every run, also when nothing merged:
+
+- **The guarantees** (`.agents/review-boards/guarantees.md`): each names the test that proves it. For each, the test still exists at the head, is not skipped, and the range did not loosen what it asserts (`git diff <base>..<head> -- <test file>`). Run the ones whose code or test the range touched. A guarantee whose test is gone, skipped or weakened is a finding. A change that makes a new promise to adopters, or breaks one the page does not list, adds its row in a fix or an issue.
+- **The scheduled scans:** the last scheduled run of each `scan-*` workflow (`gh run list --workflow <file> --event schedule --limit 1 --json conclusion,headSha,url`). Tell the three apart: it ran and found nothing; it ran and found something; it did not finish. A scan that did not finish found nothing and proved nothing: it is a finding, filed or fixed like any other, unless an open issue already covers it.
+
+## 5. Audit
 
 Read what the range changed and enough around it to follow each path: who calls it, what it trusts, where its input comes from. If you can run auditors in parallel, give each seated expert their own; otherwise audit as each in turn.
 
@@ -72,7 +82,7 @@ Fix: the change, or "issue" when it needs a decision or the path is not shown.
 
 A vulnerability has a path someone can take. Hardening is a defence that is missing or weak, with no path you can show.
 
-## 5. Synthesize
+## 6. Synthesize
 
 Act as the orchestrator, not another auditor:
 
@@ -81,7 +91,7 @@ Act as the orchestrator, not another auditor:
 - Check each against the supported lines (`SECURITY.md`): a flaw in code a release already ships says which lines, so the maintainer can backport.
 - Rank by severity. Split into **fix now** (a path shown, a test that can fail on it, small) and **issue**. Fixes stay outside files open pull requests touch.
 
-## 6. Fix, one pull request per concern
+## 7. Fix, one pull request per concern
 
 In rank order, up to the limit:
 
@@ -95,11 +105,15 @@ git worktree add .claude/worktrees/security-board-<slug> -b security-board/<slug
 - Commit and title as `fix(<scope>): <what is now refused, checked or kept secret>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines say what was wrong, the path, the severity and the supported lines it is in. Fill the template's other lines as they stand.
 - Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
 
-## 7. File the rest as issues
+## 8. File the rest as issues
 
 One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives, with the severity in `Why it matters` beside the expert's name. Labels: the `area/` label, `security`, and `agent/security-board`.
 
-## 8. Log the run
+## 9. Follow fixes to a release
+
+A merged fix protects nobody until a release carries it. For each of this board's merged pull requests and closed `security` issues since the last run, say for each supported line that had the flaw whether a published release holds the fix (`git tag --contains <commit>`). One that is merged and not yet released goes in the log's `Not yet released:` line until it is.
+
+## 10. Log the run
 
 Comment on the log issue, labelled `agent/security-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
@@ -108,10 +122,15 @@ Pull requests: #<n> <severity>, ... | none
 Issues: #<n> <severity>, ... | none
 Left alone (open pull requests): <files> | none
 Dropped as already open: #<n> | none
+Guarantees: <n> hold | <name>: <test gone, skipped, weakened or failing>
+Scans: <workflow>: <clean | found, #<n> | did not finish, #<n>>, ...
+Not yet released: #<n> on vX.Y, ... | none
 ```
+
+`Reviewed through:` is the frozen head only when every commit of the range was read. Otherwise it is the last commit read, and the rest is named in `Not checked:`. A run given a pull request, a range or a path repeats the last comment's `Reviewed through:` unchanged.
 
 A live secret sets `Stopped: yes, see the report to the maintainer`, and nothing more.
 
-## 9. Report
+## 11. Report
 
-The first line says the state: the pull requests and issues opened with the highest severity among them, or nothing found. A live secret comes before everything else. Then the range and who sat. End with at most one question.
+Never call a run with something in `Not checked:` a clean one. The first line says the state: the pull requests and issues opened with the highest severity among them, or nothing found. A live secret comes before everything else. Then the range and who sat. End with at most one question.
