@@ -32,6 +32,10 @@ func serveCLI() {
 	os.Exit(0)
 }
 
+// commandHost is the host h6, with a volume group for the VMs.
+const commandHost = "storage: { system: { on: nvme-a, encrypted: true }, volume_groups: { vms: { on: hdd-a, encrypted: true } } }\n" +
+	"hardware: { drives: [{ id: nvme-a, type: nvme }, { id: hdd-a, type: hdd }] }\n"
+
 // commandProject is a project with the cluster ci on the host h6 at 203.0.113.6, run with the autark8s command and the
 // real OpenTofu. Stubs stand in only for sops, which gives the driver's credentials and a passphrase, talosctl and findmnt.
 type commandProject struct{ root string }
@@ -62,13 +66,9 @@ func newCommandProject(t *testing.T, autark8sYAML, apiHostname, clusterLines, cr
 	}
 	t.Setenv("PATH", stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
-	host, err := os.ReadFile(filepath.Join("..", "entail", "testdata", "hosts", "h6.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	files := map[string]string{
 		"autark8s.yaml":          autark8sYAML,
-		"topology/hosts/h6.yaml": "address: 203.0.113.6\n" + string(host),
+		"topology/hosts/h6.yaml": "address: 203.0.113.6\n" + commandHost,
 		"topology/clusters/ci.yaml": "name: ci\nid: 7\napi_hostname: " + apiHostname + "\n" + clusterLines + "node_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
 			"      cp-1: { host: h6, storage_pool: vms, ip_last_octet: 10 }\n",
 		"kubernetes/ci/controllers/kustomization.yaml": "kind: Kustomization\nresources:\n  - ours\n",
