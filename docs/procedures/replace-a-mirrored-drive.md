@@ -8,11 +8,11 @@ Gives a host whose system is on a mirror a new drive in place of a failed one, w
 - **Leaves:** every array whole on both drives, the boot loader on both, and the host file naming the new drive. `autark8s host prove mirror <host>` prints `PASS`.
 - **Covers a BIOS host.** On a UEFI host the steps refill every array, the EFI partition's included, but none gives the new drive a boot entry in the firmware, and `autark8s host prove mirror` refuses a UEFI host. `Missing: no steps are recorded for a UEFI host's boot entry.`
 
-Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use. If you lose the shell, for instance in a reboot, open a new one and run the naming lines of step 2, `GOOD=` to `BK=`, and step 4's block again: a step that finds a name empty stops and says so. Step 2's check isn't needed then, and after step 5's copy it prints a `STOP:` for each old array of a used drive until `new_clear` has run. After step 6, the steps left need only `NEW=` from step 4. If you run step 4's whole block then, its last line prints `STOP: … holds a member of an array`: that is expected, since the new drive now holds the members step 6 added. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
+Run the commands marked `ssh` on the host, as root, in one shell kept open from step 1 to step 9: `ssh root@<ip>`. The shell holds names (`GOOD`, `BAD`, `GK`, `BK`, `NEW`) that the steps use; if you lose it, re-run the naming lines of step 2 (`GOOD=` to `BK=`) and step 4's block before step 6, or only `NEW=` from step 4 after step 6. `<ip>` is the `address` in the host file. Run the rest from the repo root. Steps 2 to 8 change the host or ask the provider, so a person runs them, or says OK to each. Steps 1, 9 and 10 only read.
 
 **The host runs on one drive until step 9 ends.** If that drive fails too, the data is lost. A rebuild takes as long as the arrays are big. On HDDs, `/boot`, the root and a 20 GiB volume group together take a few minutes, and a volume group that takes the rest of two 6 TB drives takes 9 to 14 hours: it syncs at 112 MB/s at its start and 175 MB/s at 28%. The pools stay usable meanwhile, and a reboot only pauses the rebuild. Until step 8 is done, though, a reboot may not come back: step 5 copies GRUB's boot code to the new drive and empties its BIOS boot partition, which stays empty until step 8, so if the firmware tries the new drive first it finds no core image. Whether it then falls through to the good drive is untested. Avoid a reboot until step 8; if one happens and the host doesn't come back, boot a rescue system, and step 8 run from there is the way back. A provider without one has no way back here but a reinstall ([the way back](../troubleshooting/host-boot-and-unlock.md#the-way-back)).
 
-While a big array rebuilds, an `autark8s host configure` run is slow, not hung. Its storage plan takes several minutes where it takes 37 seconds otherwise, because `mdadm --examine` of each whole drive waits on the HDDs' heads. What the playbook does, step by step: [host](../reference/playbooks/host.md).
+While a big array rebuilds, an `autark8s host configure` run is slow, not hung ([host-storage.md](../troubleshooting/host-storage.md#a-system-on-a-mirror)). What the playbook does, step by step: [host](../reference/playbooks/host.md).
 
 When a step fails or refuses, [host-storage.md](../troubleshooting/host-storage.md) and [host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md) say what to look at.
 
@@ -218,7 +218,7 @@ From the repo root:
 autark8s host pull <host>
 ```
 
-- It reads the host over SSH and writes the `hardware` block of the host file again. It prints the failed drive's `hardware.drives` entry taken out (`-`) and the new drive's put in (`+`), with its `id`, size and model. At Hetzner, `autark8s-robot host probe <host> --write --force` does the same, and refreshes `provider_id` and `region` too.
+- It reads the host over SSH and writes the `hardware` block of the host file again. It prints the failed drive's `hardware.drives` entry taken out (`-`) and the new drive's put in (`+`), with its `id`, size and model. At Hetzner, `autark8s-robot host probe <host> --write --force` does the same, and refreshes `provider_id`, `region` and `address` too.
 
 Then in the host file, change the `drives` of `storage.arrays.<array>` from the failed drive's id to the new drive's id, in the same place in the list.
 
@@ -270,7 +270,7 @@ watch -n 60 cat /proc/mdstat
 autark8s host prove mirror <host>
 ```
 
-- It prints `PASS`: every array whole, the root, `/boot` and the volume groups on them, the boot loader on both drives with the same core image, and `mdadm.conf` naming every array.
+- It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives with the same core image, `mdadm.conf` naming every array, and `mdmonitor` active.
 - Before step 9 ends it prints `FAIL: array <name> is busy with recover: wait for it to end`.
 - `FAIL: the BIOS boot partition of <new id> holds no GRUB core image` means step 8 didn't run. Step 5's `sgdisk --replicate` copied the good drive's 440 bytes of boot code with the partition table, so the drive's first bytes name GRUB; only `grub2-install` writes the core image. Run step 8.
 - `FAIL: the core image of <id> differs from the one on <other id>` means the two drives' core images were not written by the same GRUB on this system. It doesn't say which drive is wrong.
