@@ -148,7 +148,7 @@ func AddAdmin(ctx context.Context, env tool.Env, name string, keys AdminKeys) (A
 	}
 	me := adminHolder(name)
 	if keys.SSH != "" {
-		if added.SSHChanged, err = sshOwners(have).claim(me, keys.SSH, sshHint); err != nil {
+		if added.SSHChanged, err = sshOwners(have).claim(me, sshIdentity(keys.SSH), sshHint); err != nil {
 			return AdminAdded{}, err
 		}
 	}
