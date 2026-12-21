@@ -12,3 +12,9 @@ The design's decisions are in [design.md](design.md); this file keeps the altern
 - **State only per cluster, with no project default:** rejected. Most projects use one bucket, and every cluster would ask again.
 - **The tool list embedded in the CLI, or the CLI checking the tools' versions itself:** rejected. The first rebuilds what mise does; the second loses `mise.lock`.
 - **The scripts kept as scripts the CLI runs:** rejected. Their dependencies, flags and errors stay separate from the CLI's.
+
+- **Inlining the dependency pins in every project:** rejected. A release-pinned include lets the updater move one reference while preserving project overrides.
+
+## Hetzner auction support
+
+[Decision on #444](https://github.com/a-h-i/autark8s/issues/444#issuecomment-7898298677) (2026-12-21). Choosing a server is part of provisioning for Hetzner adopters. The quickstart already recommends the watcher and we maintain it. Shipping it separately would add setup work for adopters without removing that maintenance. Keep the feature in the CLI when the archive goes away.
