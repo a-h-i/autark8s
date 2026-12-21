@@ -43,7 +43,7 @@ autark8s cluster sync <cluster>
 - The plan only adds the cluster's network, and its VMs as the topology sizes them.
 - **Answer no** if the plan changes or destroys anything.
 
-Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane (with the record made by hand, once you have made it).
+Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane once the record exists.
 
 ## 4. The bootstrap
 

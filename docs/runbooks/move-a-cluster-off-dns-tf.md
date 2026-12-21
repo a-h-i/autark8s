@@ -11,7 +11,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
 1. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
 2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
-3. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`,** if `autark8s update` has not: `dns.infra.zone` and `dns.acme_email` hold their values, and remove both from `kubernetes/settings/dns-vars.yaml`, keeping `AWS_REGION` while a cluster lists v0.1's Route 53 entries. The dry run in [section 3](#3-take-each-cluster-over) stops while `dns-vars.yaml` sets either.
+3. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`,** by hand, in one change and in the order of the [v0.2.0 release note](../releases/v0.2.0.md): add `dns.infra.zone` with the value of `DNS_DOMAIN` and `dns.acme_email` with the value of `ACME_EMAIL`; remove both from `kubernetes/settings/dns-vars.yaml`, keeping `AWS_REGION` while a cluster lists v0.1's Route 53 entries; run `autark8s cluster sync <cluster> --files-only` for every cluster; commit all of it together. The dry run in [section 3](#3-take-each-cluster-over) stops while `dns-vars.yaml` sets either.
 
 ## 2. The drivers and their credentials
 
