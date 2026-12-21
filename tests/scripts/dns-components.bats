@@ -94,6 +94,19 @@ generated_dns() {
   }
 }
 
+@test "a project made by init has no v0.1 DNS settings and passes check" {
+  autark8s init "$fx" >/dev/null
+  rm "$fx/mise.toml"
+  git -C "$fx" init -q
+  [ ! -e "$fx/kubernetes/settings/azure-dns-vars.yaml" ]
+  [ "$(yq -o=json '.data | keys' "$fx/kubernetes/settings/dns-vars.yaml" | jq -c 'sort')" = '["ACME_EMAIL","DNS_DOMAIN"]' ]
+  cd "$fx" || return
+  run autark8s check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
 @test "a cluster of a new project gets external-dns, the bridge and the issuer by stating dns, and passes check" {
   local S=$BATS_TEST_TMPDIR
   age-keygen -o "$S/age.key" 2>/dev/null

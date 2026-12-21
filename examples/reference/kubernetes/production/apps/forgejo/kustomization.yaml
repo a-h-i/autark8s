@@ -1,4 +1,4 @@
-# Forgejo on the production cluster, at git.example.com, with its secrets in OpenBao and its cache in Valkey.
+# Forgejo on the production cluster, at git.apps.example.com, with its secrets in OpenBao and its cache in Valkey.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -23,7 +23,7 @@ patches:
   # A merge patch would replace the whole list of listeners, so this names the one field.
   - target: { kind: ListenerSet, name: forgejo-listeners }
     patch: |
-      - { op: add, path: /spec/listeners/0/hostname, value: git.example.com }
+      - { op: add, path: /spec/listeners/0/hostname, value: git.apps.example.com }
   # Forgejo's env from forgejo-db, forgejo-security and forgejo-valkey, appended to the platform's list.
   - target: { kind: HelmRelease, name: forgejo }
     patch: |

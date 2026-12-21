@@ -57,7 +57,7 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#836](h
 
 - **Scenarios 1, 2, 5, 7** have tests in `cli/internal/project/component_test.go`, `starter_test.go` and `tests/scripts/dns-components.bats`; 1, 5 and 7 failed before the change. **Scenarios 3, 4 and 6** describe what sync already did: their tests (in `dns-components.bats`) pass before and after, and guard the change.
 - **The refusal** is `component.Removed` (`cli/internal/component/removed.go`), asked by `project.AddComponent` before it looks for the component. Its message names `dns` in `autark8s.yaml`, the writer file and the DNS page.
-- **`examples/reference`:** both clusters that serve outside use the provider `main` (Route 53), where `production` used Azure; the patch that added `git.example.com` to external-dns's filter is replaced by `example.com` in `production`'s `dns.app_zones`. The generated entries and TSIG files come from `cluster sync --files-only`.
+- **`examples/reference`:** both clusters that serve outside use the provider `main` (Route 53), where `production` used Azure; Forgejo moves to `git.apps.example.com`, so the patch that added `git.example.com` to external-dns's filter goes and `production`'s `dns.app_zones` stays `[apps.example.com]`: no cluster writes an apex zone. The generated entries and TSIG files come from `cluster sync --files-only`.
 - **`scripts/diagrams`** ignores a folder sync made in `generated/` (`external-dns-main`): the reference now lists one, and the generator had no id for it.
 - **The refusal at `refuseOwnDNS` and step 2 of the runbook** disagreed with each other and with the code: a cluster that still runs v0.1's external-dns has no writer file until the merge that removes its entries. Both now say so.
 

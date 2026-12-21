@@ -5,7 +5,6 @@
     selector:
       dnsZones:
         - production.infra.example.com
-        - example.com
         - apps.example.com
     dns01:
       rfc2136:

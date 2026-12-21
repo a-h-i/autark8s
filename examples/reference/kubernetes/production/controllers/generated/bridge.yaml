@@ -6,5 +6,4 @@ providers:
       region: us-east-1
     zones:
       - production.infra.example.com
-      - example.com
       - apps.example.com

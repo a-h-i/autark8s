@@ -63,7 +63,7 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
   3. The key outlives the cluster: OpenBao's snapshots are sealed with it.
 - **The OpenID Connect clients.** The provider in `kubernetes/settings/operator-oidc-vars.yaml` needs a client for OpenBao (`OPENBAO_OIDC_CLIENT_ID`) and one for Forgejo (`FORGEJO_OIDC_CLIENT_ID`).
   - OpenBao's client allows the callbacks `http://localhost:8250/oidc/callback` and `http://localhost:8200/ui/vault/auth/oidc/oidc/callback`.
-  - Forgejo's client allows `https://git.example.com/user/oauth2/oidc/callback`.
+  - Forgejo's client allows `https://git.apps.example.com/user/oauth2/oidc/callback`.
 
 ### Rebuilding the cluster
 

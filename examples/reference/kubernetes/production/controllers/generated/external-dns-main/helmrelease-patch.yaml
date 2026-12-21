@@ -63,7 +63,6 @@
   path: /spec/values/domainFilters
   value:
     - production.infra.example.com
-    - example.com
     - apps.example.com
 - op: replace
   path: /spec/values/txtOwnerId
