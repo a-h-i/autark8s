@@ -60,6 +60,7 @@ for word in "${drives[@]}" "${vgs[@]}"; do
   [[ $word =~ ^[A-Za-z0-9._:-]+$ ]] || die "$host's host file has a name autark8s will not send to a host: $word"
 done
 address=$(yq -e '.address' "$file")
+[[ $address =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "$host's address is not an IPv4 address: $address"
 
 # What is read on the host: sysfs for the arrays and what sits on what, findmnt
 # and pvs for the mounts and the volume groups, dd for the boot loader. Every

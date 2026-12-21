@@ -74,6 +74,31 @@ func TestMirrorReachesTheHostWithConnectionSharingOffAndFailsWithItsOwnExitCode(
 	}
 }
 
+func TestMirrorRefusesAHostWhoseAddressIsNotIPv4BeforeAnySSH(t *testing.T) {
+	for _, address := range []string{"example.com", "'192.0.2.7;id'", "192.0.2.7.example.com"} {
+		t.Run(address, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, filepath.Join(root, "autark8s.yaml"), "", 0o644)
+			write(t, filepath.Join(root, "topology", "hosts", "m.yaml"), "name: m\naddress: "+address+"\nstorage: { arrays: { system: { raid: 1, drives: [ata-A, ata-B] } }, system: { on: system } }\n", 0o644)
+			log := stub(t, "ssh", `echo "$*" >"$log"; echo end`)
+			env, err := tool.For(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+
+			err = Mirror(context.Background(), env, "m", "", &out, &errOut)
+
+			if err == nil || !strings.Contains(out.String()+errOut.String(), "not an IPv4 address") {
+				t.Errorf("err %v, out %q, err output %q, want a refusal that names the address", err, out.String(), errOut.String())
+			}
+			if raw, err := os.ReadFile(log); err == nil {
+				t.Errorf("ssh ran: %.80q", raw)
+			}
+		})
+	}
+}
+
 func TestPublicReplyGivesTheScriptTheCredentialsAndFailsWithItsOwnExitCode(t *testing.T) {
 	log := stub(t, "curl", `echo "$KUBECONFIG $TALOSCONFIG" >"$log"; exit 7`)
 	env, err := tool.For(t.TempDir())
