@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: adi-bridge
-          image: ghcr.io/a-h-i/autark8s/adi-bridge:0.1.1
+          image: ghcr.io/a-h-i/autark8s/adi-bridge:0.1.2
           args:
             - rfc2136
           ports:

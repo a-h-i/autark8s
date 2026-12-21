@@ -10,7 +10,7 @@ spec:
       webhook:
         image:
           repository: ghcr.io/a-h-i/autark8s/adi-bridge
-          tag: 0.1.1
+          tag: 0.1.2
         args:
           - webhook
         # 30 seconds before a restart, past the 20 the bridge waits for its driver when it starts.
