@@ -9,7 +9,7 @@ require (
 	github.com/hashicorp/hcl/v2 v2.25.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
-	github.com/zclconf/go-cty v1.20.0
+	github.com/zclconf/go-cty v1.20.1
 	golang.org/x/crypto v0.61.0
 	golang.org/x/term v0.49.0
 	google.golang.org/protobuf v1.36.12
