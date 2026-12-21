@@ -62,7 +62,7 @@ A project is your own repository ([a project and the platform](concepts/project-
 
    `init` writes `autark8s.yaml` (the project's settings), `mise.toml` (the tools of the CLI's release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files and refuses a `--tools` release pin that differs from the CLI release. `mise install` brings the `autark8s-*` commands and every tool they call.
 
-3. Set your domain, `DNS_DOMAIN`, and the certificates' contact address in `kubernetes/settings/dns-vars.yaml`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([Project settings](project/settings.md#observabilitybase_remote_url)).
+3. Set your domain, `dns.infra.zone`, and the certificates' contact address, `dns.acme_email`, in `autark8s.yaml`. `autark8s cluster sync` writes them to each cluster as `DNS_DOMAIN` and `ACME_EMAIL`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([Project settings](project/settings.md#observabilitybase_remote_url)).
 4. Name the project's repository, which every cluster's Flux syncs from:
 
    ```sh
@@ -140,16 +140,16 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
 ## 4. Describe a cluster
 
-1. State the clusters' DNS in `autark8s.yaml`, once for the project: `dns.infra.zone`, your `<DNS_DOMAIN>`, which each cluster's zone goes under, its provider, and the provider's credentials in `dns/<provider>.sops.yaml`. Pin the provider's driver in `mise.toml`. [DNS](project/dns.md) says how. `autark8s cluster sync` then makes each cluster's zone and its API's record.
+1. State the clusters' DNS in `autark8s.yaml`, once for the project: `dns.infra.zone`, the domain you set in step 1.3, which each cluster's zone goes under, its provider, and the provider's credentials in `dns/<provider>.sops.yaml`. Pin the provider's driver in `mise.toml`. [DNS](project/dns.md) says how. `autark8s cluster sync` then makes each cluster's zone and its API's record.
 
 2. Add the cluster: its topology, Talos, OpenTofu and Kubernetes folders, its keys and its secrets, in one command. Name the S3-compatible bucket that keeps the cluster's OpenTofu state:
 
    ```sh
-   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<DNS_DOMAIN> \
+   autark8s cluster add <cluster> --host host-1 --api-hostname k8s.<cluster>.<dns.infra.zone> \
      --state-s3-bucket <bucket> --state-s3-endpoint <https URL> --state-s3-region <region>
    ```
 
-   `<DNS_DOMAIN>` is the domain you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
+   The API's name is below `<cluster>.<dns.infra.zone>`, the zone you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
 
    The cluster starts with one control-plane node on the first host. Control-plane nodes carry Kubernetes's standard control-plane taint, so workloads will not schedule until you add at least one worker pool in `topology/clusters/<cluster>.yaml` (for example, a `workers` pool with `role: worker` and a VM on `host-1`, plus any `data_disks` for stateful storage; see [Topology](project/topology.md#node_poolspool)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
 

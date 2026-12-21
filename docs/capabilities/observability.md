@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` set by hand in `kubernetes/settings/dns-vars.yaml`, also in a project that states `dns` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS](../project/dns.md#dns_domain-and-acme_email)). The observability cluster's listener and certificate take its host.
+- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
@@ -44,7 +44,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
   Each ingester holds every tenant's series, and Mimir sizes an ingester at about 2.5 GB of memory per 300,000 series. Its request is 2 GiB, with no limit.
 
-- **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and sign people in through your OpenID Connect provider.
+- **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<dns.infra.zone>` and `radar.<cluster>.<dns.infra.zone>`, and sign people in through your OpenID Connect provider.
 
 ## 1. Add the stack to its cluster
 
@@ -78,7 +78,7 @@ Any S3-compatible store works. Create one bucket each for Mimir, Loki and Tempo,
 
 By default, Grafana and Radar sign people in only through your OpenID Connect provider: until the settings hold its values, nobody signs in, and Radar does not start without a reachable issuer. Grafana's own admin login is there for when the provider isn't, below.
 
-1. In your provider, register a client `grafana`, and `radar` if you added Radar, with the redirect URIs `https://grafana.<cluster>.<DNS_DOMAIN>/login/generic_oauth` and `https://radar.<cluster>.<DNS_DOMAIN>/auth/callback`. Make every token carry the person's groups in the claim `roles`.
+1. In your provider, register a client `grafana`, and `radar` if you added Radar, with the redirect URIs `https://grafana.<cluster>.<dns.infra.zone>/login/generic_oauth` and `https://radar.<cluster>.<dns.infra.zone>/auth/callback`. Make every token carry the person's groups in the claim `roles`.
 2. In `kubernetes/settings/operator-oidc-vars.yaml`, set the issuer and its host, the client IDs, and the provider's three endpoints for Grafana. The issuer, the claims and the prefix must equal `talos/oidc.yaml` ([Talos](../project/talos.md#oidcyaml-sign-in-to-the-api-servers)); the `operator-oidc-vars` check holds them equal.
 3. Write each client's secret, with the key `client-secret`: the Secret `lgtm/grafana-oidc` in `apps/lgtm/grafana-oidc.sops.yaml`, and for Radar `radar/radar-oidc` in `apps/radar/radar-oidc.sops.yaml`.
 
@@ -127,7 +127,7 @@ autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_pa
 ```
 
 - **`alloy_ingest_password`** is the one password all hosts share, for the user `hosts`.
-- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>` ([Project settings](../project/settings.md#observabilitybase_remote_url)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
+- **The address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url)). An `alloy_ingest_url_unencrypted` key in the file takes its place.
 - Change the file with `sops edit`, never in an editor: its integrity check covers the readable value too.
 - **An ingest whose certificate a private CA signed:** name the CA's root in `trust.roots` of `autark8s.yaml` ([Project settings](../project/settings.md#trustroots)); the host run puts it in each host's trust store, which Alloy reads.
 

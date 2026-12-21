@@ -1,8 +1,8 @@
 # Iteration 5: a cluster's domain and ACME address are stated in `autark8s.yaml`
 
-Status: approved 2026-12-21.
+Status: built, in review.
 
-Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: none yet. Builds on iterations 2 and 4.
+Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#868](https://github.com/a-h-i/autark8s/issues/868). Builds on iterations 2 and 4.
 
 **The goal is one thing:** the domain a cluster's names are under is stated once, as `dns.infra.zone` in `autark8s.yaml`. The address Let's Encrypt writes to is stated beside it, as `dns.acme_email`. `cluster sync` writes `DNS_DOMAIN` and `ACME_EMAIL` from them, nobody sets either by hand, and a new project has no `dns-vars.yaml`.
 
@@ -60,7 +60,7 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: none yet
 
 ## Known unknowns
 
-- **Does stating `dns.infra.zone` alone start the move off `dns.tf`?** Iteration 3 takes over a `dns.tf` "beside DNS that `autark8s.yaml` states". Scenario 5 must be shown before anything else is built. If sync takes over or refuses, the take-over is tied to a stated provider instead, and that is said in the report.
+- **Does stating `dns.infra.zone` alone start the move off `dns.tf`?** Answered, yes: sync printed "would take ci off dns.tf" and planned to remove its resources from the state, because the take-over ran whenever the cluster had any DNS to make, the operator's manual records included. It is now tied to a stated provider: it runs only when sync makes a zone of the cluster at a provider (`cluster/takeover.go`, `readTakeover`).
 - **`api_hostname` must be below `<cluster>.<dns.infra.zone>`** once the zone is stated (`wantInfra`). A v0.1 cluster whose API name is elsewhere would be refused. Not known whether any project has one; the only confirmed adopter's does not need checking by us, but the message must say what to do.
 - **A project with hosts and no cluster** (`fixture-projects/small`) reads the ingest fallback and has no cluster to refuse. It states `dns.infra.zone` with no provider, or `observability.base_remote_url`; with neither, there is no ingest address, as today.
 
@@ -69,3 +69,14 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: none yet
 - **This breaks every v0.1 project's update,** by four lines. The refusals in scenarios 3 and 4 are what makes the break loud instead of silent, so they are built first.
 - **The change of file for one variable can leave a cluster with none** if a person removes `DNS_DOMAIN` and commits without running sync. The `cluster-files` check fails such a pull request, since `cluster-vars.yaml` is stale.
 - **It overlaps open work:** the starter's `dns-vars.yaml` (iteration 4) and `docs/project/dns.md` (#811). It is built after both merge.
+
+## Built
+
+- **`cluster-vars.yaml`** holds `DNS_DOMAIN` from `dns.infra.zone` and, when stated, `ACME_EMAIL` from `dns.acme_email` (`cli/internal/entail/vars.go`, `domain.go`). The platform's layers take `dns-vars` as optional (`kubernetes/cluster/`).
+- **Refusals,** in `entail.For`, so `cluster sync` and `check` (its `cluster-files` check runs `sync --check`) give them before anything is written: no `dns.infra.zone`, a `dns-vars.yaml` that sets `DNS_DOMAIN` or `ACME_EMAIL`, and a cluster with an ACME issuer (rendered by sync, or `letsencrypt-dns01` listed in its configs) and no `dns.acme_email`.
+- **`dns.acme_email`** is read and checked beside `dns.infra` (`cli/internal/project/dns.go`) and is in the project schema.
+- **The starter** has no `dns-vars.yaml`; its `autark8s.yaml` states placeholder values for both. `init` tells the person to change them.
+- **The ingest fallback** is `https://observability.<dns.infra.zone>` in `project.IngestURL`, `observability_remote_url` and the Alloy role's message.
+- **The take-over** needs a provider (see the first known unknown). `api_hostname`'s refusal says what to do.
+- **Moved:** `examples/reference`, `fixture-projects/forgejo` and `small` state both values, keep `AWS_REGION` in `dns-vars.yaml` (forgejo, small) or have no file (reference), and are re-rendered with sync. `small`'s API name moved under `infra.example.com`.
+- **Pages:** `docs/capabilities/dns-and-certificates.md`, the quickstart, `docs/project/{settings,kubernetes,hosts}.md`, the observability pages, the runbooks, `design/ingress.md`, `design/settings-and-configuration.md`; the release note `domain-and-acme-address-in-autark8s-yaml.yaml`.

@@ -26,6 +26,7 @@ spec:
         name: cluster-vars
       - kind: ConfigMap
         name: dns-vars
+        optional: true
       - kind: ConfigMap
         name: observability-vars
       - kind: ConfigMap

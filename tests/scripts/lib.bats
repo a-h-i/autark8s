@@ -318,15 +318,22 @@ TOOL
   [ "$output" = https://ingest.example.com/acme ]
 }
 
-@test "observability_remote_url defaults to observability under DNS_DOMAIN" {
-  mkdir -p "$fx/kubernetes/settings"
-  printf 'kind: ConfigMap\nmetadata:\n  name: dns-vars\ndata:\n  DNS_DOMAIN: infra.example.com\n' >"$fx/kubernetes/settings/dns-vars.yaml"
+@test "observability_remote_url defaults to observability under dns.infra.zone" {
+  printf 'dns:\n  infra:\n    zone: infra.example.com\n' >"$fx/autark8s.yaml"
   run observability_remote_url "$fx"
   [ "$status" -eq 0 ]
   [ "$output" = https://observability.infra.example.com ]
 }
 
-@test "observability_remote_url prints nothing with neither the setting nor DNS_DOMAIN" {
+@test "observability_remote_url ignores a hand-set DNS_DOMAIN" {
+  mkdir -p "$fx/kubernetes/settings"
+  printf 'kind: ConfigMap\nmetadata:\n  name: dns-vars\ndata:\n  DNS_DOMAIN: old.example.com\n' >"$fx/kubernetes/settings/dns-vars.yaml"
+  run observability_remote_url "$fx"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "observability_remote_url prints nothing with neither the setting nor dns.infra.zone" {
   run observability_remote_url "$fx"
   [ "$status" -eq 0 ]
   [ -z "$output" ]

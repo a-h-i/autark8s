@@ -70,13 +70,13 @@ An app brings three things, all in its own namespace.
 
 Nothing enforces a name. This is the convention the platform's own services follow, and what an app needs for a name of its own.
 
-- **The platform's services live in a zone of their own,** `DNS_DOMAIN`: with `example.com` as the organisation's domain, `infra.example.com`.
+- **The platform's services live in a zone of their own,** `dns.infra.zone`, which the manifests name `DNS_DOMAIN`: with `example.com` as the organisation's domain, `infra.example.com`.
 
-  | What                                  | Name                                             | Example                                                                                 |
-  | ------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-  | A cluster's Kubernetes and Talos APIs | `k8s.<cluster>.<DNS_DOMAIN>`                     | `k8s.ci.infra.example.com`                                                              |
-  | A service people open in a browser    | `<service>.<cluster>.<DNS_DOMAIN>`               | `grafana.observability.infra.example.com`, `radar.ci.infra.example.com`                 |
-  | A service machines call               | The cluster's own name, `<cluster>.<DNS_DOMAIN>` | `observability.infra.example.com`, where the other clusters send their metrics and logs |
+  | What                                  | Name                                                 | Example                                                                                 |
+  | ------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+  | A cluster's Kubernetes and Talos APIs | `k8s.<cluster>.<dns.infra.zone>`                     | `k8s.ci.infra.example.com`                                                              |
+  | A service people open in a browser    | `<service>.<cluster>.<dns.infra.zone>`               | `grafana.observability.infra.example.com`, `radar.ci.infra.example.com`                 |
+  | A service machines call               | The cluster's own name, `<cluster>.<dns.infra.zone>` | `observability.infra.example.com`, where the other clusters send their metrics and logs |
   - **Why a zone apart:** the credentials that write these records, the cluster's and OpenTofu's, can then be limited to that zone, and can't touch the organisation's main names.
   - **Why the cluster is in the name:** it says where a service runs, and the same service on two clusters never collides.
 
@@ -90,5 +90,5 @@ Nothing enforces a name. This is the convention the platform's own services foll
 ## 6. Samples
 
 - **The DNS provider is stated,** in `dns.providers` of `autark8s.yaml`: `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge with the provider's driver, and the issuer `letsencrypt-dns01`, once the cluster has its writer file. Each signs in with the keys of that file, a Secret in the cluster's folder ([DNS](../docs/project/dns.md#the-clusters-records-and-certificates)).
-- **The domain and the ACME email** are in `kubernetes/settings/dns-vars.yaml`.
+- **The domain and the ACME email** are `dns.infra.zone` and `dns.acme_email` in `autark8s.yaml`: `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, where every layer of the platform and of the project substitutes from. `dns-vars.yaml` is v0.1's file; one that still sets either is refused.
 - [Quickstart](../docs/quickstart.md) walks through each, and shows other providers.

@@ -50,7 +50,7 @@ When no proxy passes connections on, a host still reaches the control planes it 
 
 ```sh
 ssh -N -L 6443:10.33.<id>.<ip_last_octet>:6443 root@<host>
-kubectl --server https://127.0.0.1:6443 --tls-server-name k8s.<cluster>.<DNS_DOMAIN> get nodes
+kubectl --server https://127.0.0.1:6443 --tls-server-name k8s.<cluster>.<dns.infra.zone> get nodes
 ```
 
 `<id>` is the cluster's `id` and `<ip_last_octet>` the control plane's, both in `topology/clusters/<cluster>.yaml`; `<host>` is that control plane's `host`. `--tls-server-name` is needed because the certificate carries the API name, not `127.0.0.1`.

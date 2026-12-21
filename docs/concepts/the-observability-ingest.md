@@ -4,7 +4,7 @@ One cluster, the observability cluster, receives the metrics, logs and traces of
 
 ## Where it is
 
-The ingest is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` set by hand in `kubernetes/settings/dns-vars.yaml`, also in a project that states `dns` ([DNS](../project/dns.md#dns_domain-and-acme_email)). The project sets it once for every host and cluster, so they can be set up before the cluster behind it exists ([Project settings](../project/settings.md#observabilitybase_remote_url)).
+The ingest is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>`. The project sets it once for every host and cluster, so they can be set up before the cluster behind it exists ([Project settings](../project/settings.md#observabilitybase_remote_url)).
 
 ## Tenants and passwords
 
