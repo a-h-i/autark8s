@@ -37,8 +37,13 @@ func syncCommand() *cobra.Command {
 			"Then shows what would change in them, the cluster's DNS, and OpenTofu's plan for the cluster's VMs.\n\n" +
 			"The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. " +
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
-			"It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone. " +
+			"It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. " +
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
+			"A `dns.tf` in the cluster's OpenTofu root, beside DNS that `autark8s.yaml` states, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. " +
+			"Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. " +
+			"Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. " +
+			"That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. " +
+			"Another file of the root that uses what `dns.tf` declares stops it.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
@@ -163,6 +168,10 @@ func (s sync) run() error {
 		fmt.Fprintf(out, "would %s %s\n", c.Action, c.Path)
 	}
 	nameUnwritten(s.cmd, s.cluster, s.files)
+	tk, err := s.readTakeover()
+	if err != nil {
+		return s.withoutPlan(err)
+	}
 	dnsPlan, err := s.planDNS()
 	if err != nil {
 		return s.withoutPlan(err)
@@ -209,22 +218,18 @@ func (s sync) run() error {
 		}
 	}
 
-	if root, err = root.WithCertificate(ctx); err != nil {
-		return s.withoutPlan(err)
-	}
-	planFile := filepath.Join(private, "plan")
-	vmChanges, err := root.Plan(ctx, planFile, out, errOut)
+	taking, err := tk.preview(ctx, root, out)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	if vmChanges {
-		deleted, err := root.DeletedVolumes(ctx, planFile)
-		if err != nil {
-			return s.withoutPlan(err)
-		}
-		s.nameDeleted(deleted)
+
+	planFile, vmChanges := filepath.Join(private, "plan"), false
+	if taking.found {
+		fmt.Fprintf(out, "OpenTofu's plan for %s comes with the sync after the takeover\n", s.cluster)
+	} else if vmChanges, err = s.plan(ctx, root, planFile); err != nil {
+		return s.withoutPlan(err)
 	}
-	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() {
+	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && !taking.found {
 		fmt.Fprintf(out, "%s matches its topology: %s\n", s.cluster, nothing)
 		return nil
 	}
@@ -237,11 +242,17 @@ func (s sync) run() error {
 	if err := dnsPlan.Apply(ctx, out); err != nil {
 		return err
 	}
+	if err := taking.do(ctx, root, out); err != nil {
+		return err
+	}
 	if err := write(s.cmd, s.env, s.files); err != nil {
 		return err
 	}
 	if len(s.files.Changes) > 0 {
 		defer fmt.Fprintln(out, "commit and push these files: Flux applies them")
+	}
+	if taking.found {
+		fmt.Fprintf(out, "run `autark8s cluster sync %s` again for OpenTofu's plan\n", s.cluster)
 	}
 	if !vmChanges {
 		return nil
@@ -252,12 +263,50 @@ func (s sync) run() error {
 	return root.Apply(ctx, planFile, out, errOut)
 }
 
+// plan makes OpenTofu's plan into planFile, and says whether it has changes. It refuses a plan that deletes DNS, and
+// names the volumes it deletes.
+func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, error) {
+	root, err := root.WithCertificate(ctx)
+	if err != nil {
+		return false, err
+	}
+	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
+	if err != nil || !changes {
+		return false, err
+	}
+	plan, err := root.ReadPlan(ctx, planFile)
+	if err != nil {
+		return false, err
+	}
+	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
+		return false, err
+	}
+	s.nameDeleted(plan.DeletedVolumes())
+	return true, nil
+}
+
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
 func (s sync) planDNS() (dns.Plan, error) {
 	if !s.dns.Stated() {
 		return dns.Plan{}, nil
 	}
 	return s.dns.Plan(s.cmd.Context(), s.env)
+}
+
+// refuseDNSDeletion refuses a plan that deletes DNS autark8s didn't make, naming each resource and the way through.
+func (s sync) refuseDNSDeletion(deleted []tofu.DeletedDNS) error {
+	if len(deleted) == 0 {
+		return nil
+	}
+	var named []string
+	for _, d := range deleted {
+		if d.Zone != "" {
+			named = append(named, d.Address+" on "+d.Zone)
+		} else {
+			named = append(named, d.Address)
+		}
+	}
+	return fmt.Errorf("the plan deletes DNS autark8s doesn't own: %s; if you mean it, apply it by hand with `autark8s cluster tofu %s -- apply`", strings.Join(named, ", "), s.cluster)
 }
 
 // nameDeleted lists the volumes the plan deletes, those it replaces apart, with what happens to the data on them.

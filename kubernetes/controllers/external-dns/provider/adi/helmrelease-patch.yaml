@@ -33,11 +33,7 @@ spec:
     podSecurityContext:
       runAsUser: 65532
       runAsGroup: 65532
-    # The names of the ownership records. The dot keeps an apex's inside its zone, and the underscores keep them apart
-    # from every app's host. A change of either name leaves every existing record without an owner.
-    txtPrefix: _%{record_type}-owner.
     extraArgs:
-      - --txt-wildcard-replacement=_wildcard
       # external-dns exits when an answer is late. The limit is this and the write timeout's 10 seconds together, and the
       # bridge answers within 75.
       - --webhook-provider-read-timeout=80s

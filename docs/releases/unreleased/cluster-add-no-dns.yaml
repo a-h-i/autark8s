@@ -1,9 +1,9 @@
 component: Breaking
 kind: cluster
 body: |-
-  `autark8s cluster sync` makes a cluster's DNS from `dns` in `autark8s.yaml` and the cluster's topology, so a new cluster's OpenTofu root has no DNS of its own and no `dns.sops.yaml`. The root still outputs the records the cluster needs as `dns_records`. A root that an earlier `cluster add --dns` wrote keeps its `dns.tf`, which goes on making the API's record. While a cluster's root holds `dns.tf`, `cluster sync` refuses that cluster if `autark8s.yaml` states `dns`.
+  `autark8s cluster sync` makes a cluster's DNS from `dns` in `autark8s.yaml` and the cluster's topology, so a new cluster's OpenTofu root has no DNS of its own and no `dns.sops.yaml`. The root still outputs the records the cluster needs as `dns_records`. A root that an earlier `cluster add --dns` wrote keeps its `dns.tf`, which goes on making the API's record.
 custom:
   Title: |-
     `autark8s cluster add` takes no `--dns`, `--dns-zone-id`, `--dns-zone` or `--dns-resource-group`, and writes no `dns.tf`.
   Action: |-
-    drop those flags from your scripts and runbooks. For a new cluster's DNS, state `dns.infra`, its provider and the provider's credentials in `autark8s.yaml` and pin the provider's driver in `mise.toml`, as the DNS page of the docs says; `autark8s cluster sync` then makes the cluster's zone and API record. A project without `dns` creates the records of `dns_records` at its DNS provider by hand. Don't state `dns` while a cluster's root holds `dns.tf`.
+    drop those flags from your scripts and runbooks. For a new cluster's DNS, state `dns.infra`, its provider and the provider's credentials in `autark8s.yaml` and pin the provider's driver in `mise.toml`, as the DNS page of the docs says; `autark8s cluster sync` then makes the cluster's zone and API record. A project without `dns` creates the records of `dns_records` at its DNS provider by hand. Once you state `dns`, `cluster sync` takes each cluster off its `dns.tf`.

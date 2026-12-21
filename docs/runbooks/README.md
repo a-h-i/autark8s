@@ -10,5 +10,6 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [add-an-app.md](add-an-app.md)                                   | An app runs on a cluster, reachable by those who use it and by nothing else                        |
 | [add-an-observability-tenant.md](add-an-observability-tenant.md) | A writer sends its metrics and logs to its own tenant in the observability cluster                 |
 | [update-a-project.md](update-a-project.md)                       | The project, its clusters and its hosts run a newer release of autark8s                            |
+| [move-a-cluster-off-dns-tf.md](move-a-cluster-off-dns-tf.md)     | A cluster's DNS is made by `cluster sync`, with no `dns.tf` and no zone recreated                  |
 
 > **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.

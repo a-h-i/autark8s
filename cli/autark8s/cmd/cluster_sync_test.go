@@ -29,7 +29,9 @@ const (
 )
 
 // syncProject is a project with the cluster ci, in sync, and stubs of every tool sync runs. The stubs read their answers from
-// the folder answers: plan, show and apply hold tofu's exit codes, plan.json what tofu show prints, kubectl its exit code, crd and volumes what kubectl prints.
+// the folder answers: plan, show, apply and state-rm hold tofu's exit codes, plan.json what tofu show prints, state.json what
+// tofu state pull prints, state-rm-out what tofu state rm prints, kubectl its exit code, crd and volumes what kubectl prints.
+// The stubs write removed, the addresses tofu state rm removed.
 type syncProject struct {
 	root, answers, runtimeDir string
 }
@@ -52,14 +54,18 @@ case "$*" in *" crd "*) cat `+p.answers+`/crd 2>/dev/null || true ;; *) cat `+p.
 `)
 	stubTool(t, "tofu", `#!/bin/sh
 shift
-echo "tofu $1" >>`+p.answers+`/calls
-case "$1" in
+name=$1
+[ "$1" != state ] || name=state-$2
+echo "tofu $name" >>`+p.answers+`/calls
+case "$name" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
 plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
 show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
 apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
+state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
+state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answers+`/removed; cat `+p.answers+`/state-rm-out 2>/dev/null ;;
 esac
-exit "$(cat `+p.answers+`/$1 2>/dev/null || echo 0)"
+exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
 	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
@@ -95,6 +101,13 @@ func (p syncProject) read(t *testing.T, rel string) string {
 func (p syncProject) answer(t *testing.T, name, text string) {
 	t.Helper()
 	writeFile(t, filepath.Join(p.answers, name), text)
+}
+
+// stubbed is what a stub wrote to the answers folder, or "".
+func (p syncProject) stubbed(t *testing.T, name string) string {
+	t.Helper()
+	raw, _ := os.ReadFile(filepath.Join(p.answers, name))
+	return string(raw)
 }
 
 func (p syncProject) setNode(t *testing.T, node string) {
@@ -404,6 +417,50 @@ func TestSyncNamesEachVolumeThePlanDeletesBeforeItApplies(t *testing.T) {
 				t.Errorf("the apply: %v, ran %v:\n%s", err, p.calls(t), out)
 			}
 		})
+	}
+}
+
+// dnsChange is a change to a DNS resource, as tofu show -json prints it.
+func dnsChange(address, typ, change string) string {
+	return `{"address":"` + address + `","type":"` + typ + `","name":"dns","change":` + change + `}`
+}
+
+func TestSyncRefusesAPlanThatDeletesDNSBeforeItConfirms(t *testing.T) {
+	for name, c := range map[string]struct {
+		changes []string
+		refuse  string
+	}{
+		"a DNS zone": {
+			[]string{dnsChange("azurerm_dns_zone.cluster", "azurerm_dns_zone", `{"actions":["delete"]}`)},
+			"azurerm_dns_zone.cluster",
+		},
+		"a role assignment on a zone": {
+			[]string{dnsChange("azurerm_role_assignment.dns", "azurerm_role_assignment", `{"actions":["delete"],"before":{"scope":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/dnszones/ci.example.com"}}`)},
+			"azurerm_role_assignment.dns",
+		},
+		"a role assignment on a resource group": {
+			[]string{dnsChange("azurerm_role_assignment.dns", "azurerm_role_assignment", `{"actions":["delete"],"before":{"scope":"/subscriptions/s/resourceGroups/rg"}}`)},
+			"",
+		},
+	} {
+		for _, args := range [][]string{nil, {"--apply"}} {
+			t.Run(strings.Join(append([]string{name}, args...), " "), func(t *testing.T) {
+				p := newSyncProject(t, noDisk)
+				p.answer(t, "plan", "2")
+				p.answer(t, "plan.json", `{"format_version":"1.2","resource_changes":[`+strings.Join(c.changes, ",")+`]}`)
+				out, err := p.sync(t, noTerminal(), args...)
+				if c.refuse == "" {
+					if err != nil {
+						t.Fatalf("refused: %v", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), c.refuse) || !strings.Contains(err.Error(), "autark8s cluster tofu ci -- apply") {
+					t.Fatalf("got %v:\n%s", err, out)
+				}
+				if applied, want := slices.Contains(p.calls(t), "tofu:apply"), c.refuse == "" && args != nil; applied != want {
+					t.Errorf("applied: %t, want %t: %v", applied, want, p.calls(t))
+				}
+			})
+		}
 	}
 }
 

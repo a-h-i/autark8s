@@ -5,9 +5,6 @@
 package tofu
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -25,33 +22,18 @@ type DeletedVolume struct {
 	ControlPlane string
 }
 
-// DeletedVolumes reads the plan saved in file. The plan's JSON holds secrets: no error repeats it.
-func (r Root) DeletedVolumes(ctx context.Context, file string) ([]DeletedVolume, error) {
-	raw, err := r.env.Output(ctx, nil, "tofu", r.args("show", "-json", file)...)
-	if err != nil {
-		return nil, fmt.Errorf("reading the plan: %w", err)
-	}
-	var plan struct {
-		FormatVersion   string `json:"format_version"`
-		ResourceChanges []struct {
-			Address, Type, Name string
-			Index               any
-			Change              struct{ Actions []string }
-		} `json:"resource_changes"`
-	}
-	if json.Unmarshal(raw, &plan) != nil || plan.FormatVersion == "" {
-		return nil, errors.New("reading the plan: tofu show -json did not print a plan")
-	}
+// DeletedVolumes lists the libvirt volumes a plan deletes.
+func (p Plan) DeletedVolumes() []DeletedVolume {
 	var deleted []DeletedVolume
-	for _, c := range plan.ResourceChanges {
-		if c.Type != "libvirt_volume" || !slices.Contains(c.Change.Actions, "delete") {
+	for _, c := range p.Changes {
+		if c.Type != "libvirt_volume" || !slices.Contains(c.Actions, "delete") {
 			continue
 		}
 		v := describe(c.Address, c.Name, c.Index)
-		v.Replaced = slices.Contains(c.Change.Actions, "create")
+		v.Replaced = slices.Contains(c.Actions, "create")
 		deleted = append(deleted, v)
 	}
-	return deleted, nil
+	return deleted
 }
 
 var (

@@ -15,7 +15,11 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 )
+
+// dnsRunbook is the runbook that takes a cluster off dns.tf.
+var dnsRunbook = release.DocsURL("") + "/runbooks/move-a-cluster-off-dns-tf/"
 
 // DNSProvider is a DNS provider a cluster writes to through the ADI bridge: by external-dns, and by cert-manager's DNS-01 solver.
 type DNSProvider struct {
@@ -233,7 +237,9 @@ func instancePatches(p DNSProvider) []jsonPatch {
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", driverSocketVolume(p.Name)},
 		{"replace", "/spec/values/domainFilters", p.Names},
-		{"replace", "/spec/values/txtOwnerId", "${CLUSTER_NAME}-" + p.Name},
+		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
+		{"add", "/spec/values/txtPrefix", OwnerPrefix},
+		{"add", "/spec/values/extraArgs/-", "--txt-wildcard-replacement=" + OwnerWildcard},
 	}
 }
 
@@ -483,7 +489,7 @@ func (p *Plan) refuseOwnDNS(controllers, configs string) error {
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
-					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster on infra:external-dns keeps it until its records move, so remove the writer file instead", own.file, v, part.list, Folder)
+					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster on infra:external-dns keeps it until its records move, so remove the writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
 				}
 			}
 		}

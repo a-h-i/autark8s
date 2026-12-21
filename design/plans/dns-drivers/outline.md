@@ -22,7 +22,7 @@ Status: approved 2026-12-18
     - in `autark8s.yaml`, the project's app zones: `dns.zones.<zone>` with `provider` and, for a zone sync makes, `parent`;
     - in the topology: `dns.app_zones`, a list of those zones' names;
     - in each cluster: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, with the rendered files under `controllers/generated/`.
-  - `autark8s update` moves a project from v0.1 to v0.2: it takes over the zones `dns.tf` made, adds markers, deletes nothing, and removes `dns.tf`.
+  - `cluster sync` moves a v0.1 cluster off `dns.tf` once the project states its DNS: it takes over the zones `dns.tf` made, adds markers, deletes nothing at a provider, and removes `dns.tf`. `autark8s update` does nothing for DNS.
 - **Assuming:**
   - The CLI runs a driver locally in its exec form, installed by mise, so a driver ships both as an image and as an archive.
   - Sync makes DNS before bootstrap, because bootstrap reaches the API by name.

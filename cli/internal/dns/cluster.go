@@ -7,11 +7,7 @@ package dns
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/a-h-i/autark8s/cli/internal/entail"
@@ -29,7 +25,7 @@ type Cluster struct {
 }
 
 // Read reads the project's DNS and the cluster's topology, opens the drivers they name and works out what the cluster
-// wants. It reads no credentials, and refuses what no driver's capability or fallback can make, or a root that still makes the DNS.
+// wants. It reads no credentials, and refuses what no driver's capability or fallback can make.
 func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	root := env.Root()
 	d, err := project.ReadDNS(root)
@@ -49,27 +45,7 @@ func Read(ctx context.Context, env tool.Env, cluster string) (Cluster, error) {
 	if err != nil {
 		return Cluster{}, err
 	}
-	cl := Cluster{Wanted: w, dns: d, drivers: drivers}
-	if !cl.Stated() {
-		return cl, nil
-	}
-	if err := refuseTofuDNS(root, cluster); err != nil {
-		return Cluster{}, err
-	}
-	return cl, nil
-}
-
-// refuseTofuDNS refuses a cluster whose OpenTofu root still makes its DNS, which would give its records two owners.
-func refuseTofuDNS(root, cluster string) error {
-	rel := filepath.Join(topology.TofuDir("", cluster), "dns.tf")
-	switch _, err := os.Stat(filepath.Join(root, rel)); {
-	case err == nil:
-		return fmt.Errorf("%s makes %s's DNS, and autark8s.yaml states it too: run `autark8s update` to v0.2.0 first, which moves it to sync, or don't state dns yet", rel, cluster)
-	case errors.Is(err, os.ErrNotExist):
-		return nil
-	default:
-		return err
-	}
+	return Cluster{Wanted: w, dns: d, drivers: drivers}, nil
 }
 
 // Bridge are the providers the cluster writes to, each with the zones it writes there, for its ADI bridge and external-dns.
