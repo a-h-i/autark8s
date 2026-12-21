@@ -42,7 +42,7 @@ fill() {
 }
 
 @test "a cluster written with flags only passes the checks once its credentials are filled in" {
-  run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.example.com \
+  run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.infra.example.com \
     --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 \
     --modules "$repo/tofu/modules"
   [ "$status" -eq 0 ] || {
