@@ -4,7 +4,7 @@
 
 **Tracked by:** [#313](https://github.com/a-h-i/autark8s/issues/313), and [#429](https://github.com/a-h-i/autark8s/issues/429) for the repository on any Git host.
 
-**State:** iterations 1 to 5 are built, 6 is in review, 7a and [7b](iterations/7b-hetzner-host-add-name-scenarios.md) are built, 8 and 9 are not started.
+**State:** iterations 1 to 6 and 7a are built, [7b](iterations/7b-hetzner-host-add-name-scenarios.md) is in review, 8 and 9 are not started.
 
 | #   | Iteration                       | Tracker                                              | Pull request                                                                                                                                               | State       |
 | --- | ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -13,8 +13,8 @@
 | 3   | `cluster add`, all in one       | [#438](https://github.com/a-h-i/autark8s/issues/438) | [#458](https://github.com/a-h-i/autark8s/pull/458)                                                                                                         | built       |
 | 4   | Cluster access and a first sync | [#439](https://github.com/a-h-i/autark8s/issues/439) | [#530](https://github.com/a-h-i/autark8s/pull/530)                                                                                                         | built       |
 | 5   | The repository and bootstrap    | [#440](https://github.com/a-h-i/autark8s/issues/440) | [#635](https://github.com/a-h-i/autark8s/pull/635)                                                                                                         | built       |
-| 6   | The rest of the tree            | [#441](https://github.com/a-h-i/autark8s/issues/441) | [#675](https://github.com/a-h-i/autark8s/pull/675), [#679](https://github.com/a-h-i/autark8s/pull/679), [#681](https://github.com/a-h-i/autark8s/pull/681) | in review   |
-| 7   | `hetzner`                       | [#442](https://github.com/a-h-i/autark8s/issues/442) |                                                                                                                                                            | in progress |
+| 6   | The rest of the tree            | [#441](https://github.com/a-h-i/autark8s/issues/441) | [#675](https://github.com/a-h-i/autark8s/pull/675), [#679](https://github.com/a-h-i/autark8s/pull/679), [#681](https://github.com/a-h-i/autark8s/pull/681) | built       |
+| 7   | `hetzner`                       | [#442](https://github.com/a-h-i/autark8s/issues/442) | [#938](https://github.com/a-h-i/autark8s/pull/938)                                                                                                         | in progress |
 | 8   | Host and project sync           | [#443](https://github.com/a-h-i/autark8s/issues/443) |                                                                                                                                                            | not started |
 | 9   | The archive goes                | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | not started |
 

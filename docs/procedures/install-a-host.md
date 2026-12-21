@@ -51,7 +51,8 @@ The server's host key:
 
 - When your `~/.ssh/known_hosts` holds a key for `<ip>` (`[<ip>]:<port>` when SSH listens on another port than 22), the install checks the server against it before it sends anything, and stops when the server answers with another key.
 - It reads only that file and that name, not `/etc/ssh/ssh_known_hosts`, the files or the host names your `~/.ssh/config` sets, or `@cert-authority` lines: a key held only there is not checked.
-- A rescue system or a network boot has a key of its own. Install from one with `-- -e install_accept_new_host_key=true` added to the command of step 2: the run then trusts the key the server first answers with, as it does for a server with no key in `known_hosts`.
+- A rescue system or network boot can have its own key. Verify its fingerprint independently, for example through the provider's console, and put the current key in the entry above. Run the normal install command.
+- Without a matching entry, the install trusts the first key presented for this run. The override `-- -e install_accept_new_host_key=true` skips the lookup even when a key is saved, so a different key can pass unchecked on first contact. Leave it off when installing from a verified rescue system.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
 Your own SSH options:

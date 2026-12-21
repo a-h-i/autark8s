@@ -227,8 +227,13 @@ func TestRobotLateConflict(t *testing.T) {
 }
 
 func TestRobotUnconfirmedRename(t *testing.T) {
-	for _, body := range []string{"fixture-pass", `{"server":{"server_number":101,"server_ip":"198.51.100.10","server_name":"wrong"}}`} {
-		t.Run(body, func(t *testing.T) {
+	for name, body := range map[string]string{
+		"malformed":     "fixture-pass",
+		"server_name":   nameServer{101, "198.51.100.10", "wrong"}.response(),
+		"server_number": nameServer{202, "198.51.100.10", "host-1"}.response(),
+		"server_ip":     nameServer{101, "203.0.113.11", "host-1"}.response(),
+	} {
+		t.Run(name, func(t *testing.T) {
 			f := newRobotNames(t)
 			f.host("zeta", "203.0.113.11", 202)
 			http.DefaultTransport = robotEdit{f, func(method, b string) string {

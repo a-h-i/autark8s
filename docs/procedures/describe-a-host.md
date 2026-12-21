@@ -19,7 +19,7 @@ The first connection:
 ssh root@<ip> true
 ```
 
-- `ssh` shows the server's key and asks whether to trust it. Compare the fingerprint with the one your provider shows, on its console or in its panel, where it shows one. Answer `yes`: `ssh` keeps the key in `~/.ssh/known_hosts`, and the install checks the server against it ([install-a-host.md](install-a-host.md#1-a-system-to-start-from)).
+- `ssh` shows the server's key and asks whether to trust it. Compare the fingerprint with the one your provider shows, on its console or in its panel, where it shows one. If they match, answer `yes` to save the key in your SSH client's configured known hosts.
 - It returns without output. `Permission denied` means the server lacks your key for `root`: add it with whatever the provider offers, such as cloud-init's `ssh_authorized_keys` or its panel. The install needs `root` too; a login with `sudo` isn't enough.
 
 Then read the hardware:
@@ -63,6 +63,8 @@ autark8s hetzner host name --apply
 Coordinate with other operators so nobody edits Robot during the run. Each run reads the current inventory. A failure stops further renames and leaves completed changes in place. Preview again to check what remains before retrying.
 
 <!-- /tabs -->
+
+Before installing, check that the independently verified key for the running system is also in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` for another port. The [install](install-a-host.md#1-a-system-to-start-from) looks there even when your SSH client uses a different file or alias. With the current rescue key there, no override is needed.
 
 Either way:
 
