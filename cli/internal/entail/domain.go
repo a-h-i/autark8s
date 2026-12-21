@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -41,12 +40,13 @@ func readDomain(root string, c topology.Cluster) (domain, error) {
 		if old := handSet["DNS_DOMAIN"]; old != "" {
 			return domain{}, fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: %s}}` to it, and remove DNS_DOMAIN from %s", project.File, old, DNSVars)
 		}
-		return domain{}, fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: <the domain your clusters' names are under>}}` to it", project.File)
 	}
-	if zone := c.Name + "." + d.Infra.Zone; c.APIHostname != "" && !strings.HasSuffix(strings.ToLower(c.APIHostname), "."+zone) {
-		return domain{}, fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s: give the cluster an api_hostname below it, or change dns.infra.zone in %s", c.APIHostname, zone, project.File)
+	if c.APIHostname != "" || d.Infra.Zone == "" {
+		if err := d.CheckInfraName(c.Name, c.APIHostname); err != nil {
+			return domain{}, err
+		}
 	}
-	if old, ok := handSet["ACME_EMAIL"]; ok && d.ACMEEmail == "" {
+	if old := handSet["ACME_EMAIL"]; old != "" && d.ACMEEmail == "" {
 		return domain{}, fmt.Errorf("%s sets ACME_EMAIL, which cluster-vars.yaml gets from dns.acme_email: add `dns: {acme_email: %s}` to %s, and remove ACME_EMAIL from %s", DNSVars, old, project.File, DNSVars)
 	}
 	for _, key := range []string{"DNS_DOMAIN", "ACME_EMAIL"} {

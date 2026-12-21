@@ -115,3 +115,21 @@ func TestForRefusesAnAPINameOutsideTheInfraZone(t *testing.T) {
 		t.Errorf("message: %s", msg)
 	}
 }
+
+func TestForTellsWhereToMoveAHandSetDomainThatIsNotStatedYet(t *testing.T) {
+	root := domainProject(t, "")
+	write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  DNS_DOMAIN: old.example.net\n")
+	msg := forError(t, root)
+	if !strings.Contains(msg, "dns: {infra: {zone: old.example.net}}") || !strings.Contains(msg, "remove DNS_DOMAIN from "+dnsVarsFile) {
+		t.Errorf("the message doesn't carry the value to move: %s", msg)
+	}
+}
+
+func TestForDoesNotOfferToMoveAnEmptyHandSetACMEAddress(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  ACME_EMAIL: \"\"\n")
+	msg := forError(t, root)
+	if strings.Contains(msg, "acme_email: }") || !strings.Contains(msg, "remove ACME_EMAIL from "+dnsVarsFile) {
+		t.Errorf("the message: %s", msg)
+	}
+}

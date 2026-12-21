@@ -483,3 +483,10 @@ func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 	}
 	wantLines(t, w.fake.Sets(t, "infra.example.com"))
 }
+
+func TestAnAPINameTooLongToMarkIsAcceptedWhenNoProviderMakesItsRecord(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Infra.Provider = ""
+	w.cluster.APIHostname = strings.Repeat("a", 60) + ".ci.infra.example.com"
+	wantIn(t, w.mustSync(t, true), "dns: no dns.infra.provider: make "+w.cluster.APIHostname+" A 203.0.113.1, 203.0.113.2 yourself")
+}

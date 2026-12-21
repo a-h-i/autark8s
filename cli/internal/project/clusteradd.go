@@ -73,7 +73,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVe
 	if err != nil {
 		return ClusterAdded{}, err
 	}
-	if err := checkNewCluster(root, name, settings); err != nil {
+	if err := checkNewCluster(root, name, c.Topology.APIHostname, settings); err != nil {
 		return ClusterAdded{}, err
 	}
 	stateDefault := settings.State.Default == nil
@@ -111,7 +111,7 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVe
 
 // checkNewCluster refuses a cluster that has any part already, a project that lacks what the cluster's files are
 // rendered from, and one whose .sops.yaml is not what its project file says: the cluster's secrets are encrypted by its rules.
-func checkNewCluster(root, name string, settings Settings) error {
+func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -124,6 +124,13 @@ func checkNewCluster(root, name string, settings Settings) error {
 		}
 	}
 	if _, err := IngestURL(root); err != nil {
+		return err
+	}
+	d, err := ReadDNS(root)
+	if err != nil {
+		return err
+	}
+	if err := d.CheckInfraName(name, apiHostname); err != nil {
 		return err
 	}
 	if _, err := ReadRepo(root); err != nil {

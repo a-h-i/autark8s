@@ -70,6 +70,18 @@ func (d DNS) Stated() bool {
 	return d.Infra.Zone != "" || len(d.Providers) > 0 || len(d.Zones) > 0
 }
 
+// CheckInfraName refuses a project that states no dns.infra.zone, and an api_hostname that is not below the cluster's
+// infra zone, `<cluster>.<dns.infra.zone>`.
+func (d DNS) CheckInfraName(cluster, apiHostname string) error {
+	if d.Infra.Zone == "" {
+		return fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: <the domain your clusters' names are under>}}` to it", File)
+	}
+	if zone := cluster + "." + d.Infra.Zone; !strings.HasSuffix(strings.ToLower(apiHostname), "."+zone) {
+		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s: give the cluster an api_hostname below it, or change dns.infra.zone in %s", apiHostname, zone, File)
+	}
+	return nil
+}
+
 func (d DNS) check() error {
 	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
 		p := d.Providers[name]
