@@ -15,10 +15,15 @@ A rescue system is a Linux a hosting provider boots on your server from its netw
 **At Hetzner**
 
 ```sh
-autark8s-robot host rescue <host> --reset --confirm <host>
+autark8s hetzner host rescue <host> --reset
+autark8s hetzner host rescue <host> --reset --apply
 ```
 
-It boots the rescue system with the admins' SSH keys. The reset stops whatever runs on the host.
+Check the server number and address in the preview. Even in a terminal, only `--apply` changes Robot. A main IPv4 works without a project host. Malformed host records or conflicting Hetzner numbers can block selection even by IP. Robot labels cannot select a server.
+
+Without `--reset`, activation schedules Linux rescue for the next boot. Robot must already hold every configured admin SSH key. Preview missing keys with `autark8s hetzner keys` and add them with `--apply`. To cancel pending rescue without checking keys or rebooting, preview with `autark8s hetzner host rescue <host> --off`, then repeat with `--apply`.
+
+A hardware reset stops all workloads. The command requests it only when Robot confirms the number, IPv4, active Linux rescue and exact admin fingerprints. Robot may activate rescue without returning enough evidence for a reset. After any uncertain reply, check Robot before acting again. A refused reset leaves activation in place. A manual reset already in progress (`409 RESET_MANUAL_ACTIVE`) can still reboot the server. Even an accepted reset leaves boot unverified. Check the console before continuing.
 
 **Elsewhere**
 

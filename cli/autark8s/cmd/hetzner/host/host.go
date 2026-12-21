@@ -12,7 +12,7 @@ const probe = "\n\nRead `accounts/hetzner-robot.sops.yaml` with SOPS. No project
 
 // Command returns the Hetzner host commands.
 func Command() *cobra.Command {
-	cmd := &cobra.Command{Use: "host", Short: "Inspect and name dedicated servers"}
-	cmd.AddCommand(listCommand(), statusCommand(), nameCommand())
+	cmd := &cobra.Command{Use: "host", Short: "Inspect, name and rescue dedicated servers"}
+	cmd.AddCommand(listCommand(), statusCommand(), nameCommand(), rescueCommand())
 	return cmd
 }

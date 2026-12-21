@@ -1,0 +1,264 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package hetzner
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+func rescueTarget(hosts []identity, servers []server, target string) (server, string, error) {
+	address := target
+	if topology.CheckIPv4(target) != nil {
+		address = ""
+		for _, h := range hosts {
+			if h.Name == target {
+				address = h.Address
+			}
+		}
+		if address == "" {
+			return server{}, "", errors.New("unknown project host")
+		}
+	}
+	s, err := matchServer(servers, address, 0)
+	if err != nil {
+		return server{}, "", err
+	}
+	if s.Number == 0 {
+		return server{}, "", errors.New("no Robot server matches the address")
+	}
+	name := ""
+	for _, h := range hosts {
+		if !strings.HasSuffix(h.Region, ".hetzner") {
+			if h.Address == address {
+				return server{}, "", errors.New("address conflicts with non-Hetzner host")
+			}
+			continue
+		}
+		id, err := h.number()
+		if err != nil {
+			return server{}, "", err
+		}
+		if h.Address != address && id != s.Number {
+			continue
+		}
+		if h.Address != address || id != 0 && id != s.Number {
+			return server{}, "", errors.New("provider_id and Robot address disagree")
+		}
+		if name != "" {
+			return server{}, "", errors.New("multiple project hosts claim this server")
+		}
+		name = h.Name
+	}
+	return s, name, nil
+}
+
+func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]string, error) {
+	rows, err := r.keyList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	missing, _, err := compareKeys(admins, rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("missing Robot key for %s, run autark8s hetzner keys --apply", missing[0].Name)
+	}
+	var keys []string
+	for _, a := range admins {
+		keys = append(keys, ssh.FingerprintLegacyMD5(a.Public))
+	}
+	return keys, nil
+}
+
+// Rescue previews or applies one server's next boot configuration.
+func Rescue(ctx context.Context, root string, out io.Writer, target string, apply, reset, off bool) error {
+	var admins []project.AdminSSHKey
+	var err error
+	if !off {
+		admins, err = project.AdminSSHKeys(root)
+		if err != nil {
+			return err
+		}
+	}
+	hosts, err := identities(root)
+	if err != nil {
+		return errors.New("invalid or unreadable project host records")
+	}
+	r, servers, err := inventory(ctx, root)
+	if err != nil {
+		return err
+	}
+	s, name, err := rescueTarget(hosts, servers, target)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	action := "Enable Linux rescue at next boot."
+	if off {
+		action = "Cancel pending rescue."
+	} else {
+		keys, err = r.rescueKeys(ctx, admins)
+		if err != nil {
+			return err
+		}
+		if reset {
+			action += " Immediate hardware reset stops all workloads."
+		}
+	}
+	if name != "" {
+		name = " (" + name + ")"
+	}
+	fmt.Fprintf(out, "Server %d %s%s\n%s\n", s.Number, s.IP, name, action)
+	if !apply {
+		return nil
+	}
+	path := fmt.Sprintf("/boot/%d/rescue", s.Number)
+	if off {
+		var result struct {
+			Rescue rescueState `json:"rescue"`
+		}
+		err = r.writeRescue(ctx, http.MethodDelete, path, nil, &result)
+		if err != nil || !result.Rescue.matches(s, false) {
+			return writeFailure("Rescue cancellation", err)
+		}
+		fmt.Fprintln(out, "Pending rescue cancelled.")
+		return nil
+	}
+	return r.activate(ctx, out, s, path, keys, reset)
+}
+
+type rescueState struct {
+	Number int    `json:"server_number"`
+	IP     string `json:"server_ip"`
+	Active *bool  `json:"active"`
+}
+
+func (v rescueState) matches(s server, active bool) bool {
+	return v.Number == s.Number && v.IP == s.IP && v.Active != nil && *v.Active == active
+}
+
+func (r robot) writeRescue(ctx context.Context, method, path string, body io.Reader, result any) error {
+	var raw jsontext.Value
+	if err := r.request(ctx, method, path, body, &raw); err != nil {
+		return err
+	}
+	if json.Unmarshal(raw, result) != nil {
+		return errors.New("invalid Robot confirmation")
+	}
+	return nil
+}
+
+func writeFailure(action string, err error) error {
+	var refused rejection
+	if errors.As(err, &refused) {
+		if refused.manualReset {
+			return fmt.Errorf("%s refused: %w. A manual reset is active and may still reboot the server", action, err)
+		}
+		return fmt.Errorf("%s refused: %w", action, err)
+	}
+	if err == nil {
+		err = errors.New("confirmation missing or inconsistent")
+	}
+	return fmt.Errorf("%s uncertain: %w. Check Robot before acting again", action, err)
+}
+
+func (r robot) activate(ctx context.Context, out io.Writer, s server, path string, keys []string, reset bool) error {
+	var result struct {
+		Rescue struct {
+			rescueState
+			OS    string `json:"os"`
+			Keys  []any  `json:"authorized_key"`
+			Hosts any    `json:"host_key"`
+		} `json:"rescue"`
+	}
+	form := url.Values{"os": {"linux"}, "authorized_key[]": keys}
+	err := r.writeRescue(ctx, http.MethodPost, path, strings.NewReader(form.Encode()), &result)
+	v := result.Rescue
+	if err != nil || !v.matches(s, true) || v.OS != "linux" || !confirmedKeys(v.Keys, keys) {
+		return fmt.Errorf("%w. No reset requested", writeFailure("Rescue activation", err))
+	}
+	fmt.Fprintln(out, "Linux rescue enabled for next boot.")
+	showHostKeys(out, v.Hosts)
+	if !reset {
+		return nil
+	}
+	var reply struct {
+		Reset struct {
+			IP     string `json:"server_ip"`
+			Number *int   `json:"server_number"`
+			Type   string `json:"type"`
+		} `json:"reset"`
+	}
+	err = r.writeRescue(ctx, http.MethodPost, fmt.Sprintf("/reset/%d", s.Number), strings.NewReader("type=hw"), &reply)
+	a := reply.Reset
+	if err != nil || a.IP != s.IP || a.Type != "hw" || a.Number != nil && *a.Number != s.Number {
+		return writeFailure("Hardware reset", err)
+	}
+	fmt.Fprintln(out, "Hardware reset accepted. Boot unverified.")
+	return nil
+}
+
+func confirmedKeys(got []any, want []string) bool {
+	if len(got) != len(want) || len(want) == 0 {
+		return false
+	}
+	pending := map[string]bool{}
+	for _, fp := range want {
+		pending[fp] = true
+	}
+	for _, entry := range got {
+		fp, ok := entry.(string)
+		if !ok {
+			wrapper, _ := entry.(map[string]any)
+			key, _ := wrapper["key"].(map[string]any)
+			if len(wrapper) != 1 || len(key) != 1 {
+				return false
+			}
+			fp, _ = key["fingerprint"].(string)
+		}
+		if !pending[fp] {
+			return false
+		}
+		delete(pending, fp)
+	}
+	return len(pending) == 0
+}
+
+var hostFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+
+func showHostKeys(out io.Writer, raw any) {
+	keys, _ := raw.([]any)
+	missing := len(keys) == 0
+	for _, entry := range keys {
+		fp, _ := entry.(string)
+		if !hostFingerprint.MatchString(fp) {
+			key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(fp))
+			if err != nil || len(rest) != 0 {
+				missing = true
+				continue
+			}
+			fp = ssh.FingerprintSHA256(key)
+		}
+		fmt.Fprintln(out, "Verify rescue host key independently:", fp)
+	}
+	if missing {
+		fmt.Fprintln(out, "Rescue host keys missing or unsupported. Verify through the console.")
+	}
+}

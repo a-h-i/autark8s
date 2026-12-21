@@ -351,10 +351,6 @@ case "${*: -1}" in
 		else
 			printf '%s\n200' "$ROBOT_KEYS"
 		fi ;;
-	https://robot-ws.your-server.de/server)
-		printf '[{"server":{"server_number":202,"server_ip":"203.0.113.11","server_name":"","cancelled":false,"status":"ready"}}]\n200' ;;
-	https://robot-ws.your-server.de/boot/202/rescue)
-		printf '{"rescue":{"server_number":202,"active":true,"password":"raw-sentinel","host_key":[]}}\n200' ;;
 	https://robot-ws.your-server.de/vswitch) printf '[]\n200' ;;
 	*) exit 1 ;;
 esac
@@ -376,7 +372,7 @@ esac
 	}
 	t.Run("help", func(t *testing.T) {
 		out, _, _ := invoke(t, "--help")
-		keyReport(t, out, "host rescue", "vswitch list", "vswitch sync")
+		keyReport(t, out, "vswitch list", "vswitch sync")
 		if regexp.MustCompile(`(^|[| ])keys([ \n]|$)`).MatchString(out) {
 			t.Errorf("keys still advertised: %s", out)
 		}
@@ -392,20 +388,6 @@ esac
 		out, log, ok := invoke(t, "vswitch", "list")
 		if !ok || !strings.Contains(log, "/vswitch") {
 			t.Fatalf("vSwitch list failed: %s", out)
-		}
-	})
-	t.Run("missing", func(t *testing.T) {
-		out, log, ok := invoke(t, "host", "rescue", "203.0.113.11")
-		if ok || strings.Contains(log, "/boot/") || !strings.Contains(log, "/key") {
-			t.Fatalf("expected refusal before rescue: %s", out)
-		}
-		keyReport(t, out, "ada", "autark8s hetzner keys --apply")
-	})
-	t.Run("present", func(t *testing.T) {
-		f.stored = []robotKeyFixture{ada}
-		out, log, ok := invoke(t, "host", "rescue", "203.0.113.11")
-		if !ok || !strings.Contains(log, "authorized_key[]="+ada.fp) || strings.Count(log, "/boot/202/rescue") != 1 || strings.Contains(log, "/reset/") {
-			t.Fatalf("expected rescue with Ada and no reset: %s", out)
 		}
 	})
 }

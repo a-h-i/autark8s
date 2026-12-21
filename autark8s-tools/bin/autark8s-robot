@@ -3,7 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 # Usage: autark8s-robot vswitch list
 # Usage: autark8s-robot vswitch status <vswitch>
 # Usage: autark8s-robot vswitch pull <vswitch> [--force]
@@ -17,9 +16,6 @@
 # `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 # vSwitch by its Robot name.
 #
-# - `host rescue`: turns on the rescue system with the admins' keys, for the next
-#   boot. `--reset` also resets the server; a server with a host
-#   file needs `--confirm <its name>`. `--off` turns rescue off.
 # - `vswitch list`: every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
 #   and its servers by host file name.
 # - `vswitch status`: each server on the vSwitch, with Robot's status for it.
@@ -53,8 +49,7 @@ schema_comment() {
 }
 
 usage() {
-  die "usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
-       | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
+  die "usage: autark8s-robot vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
        | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
        | vswitch add|remove <vswitch> <host>... | vswitch delete <vswitch> --confirm <vswitch>"
 }
@@ -63,7 +58,6 @@ api=https://robot-ws.your-server.de
 root=$(project_root) || exit 1
 tools=$(tools_root)
 creds=accounts/hetzner-robot.sops.yaml
-admins="admins in autark8s.yaml"
 robot_auth=
 
 # curl_quote <s>: escape a backslash or double quote for a quoted value in curl's config.
@@ -117,23 +111,6 @@ robot_servers() {
   robot /server | yq -p json '.[].server | [.server_ip, .server_number, .server_name // "", .product, .dc, .cancelled, .paid_until // "-"] | join("|")'
 }
 
-# Robot's key store, one key per line: fingerprint<TAB>name.
-robot_keys() {
-  robot --none-if NOT_FOUND /key | yq -p json '.[].key | .fingerprint + "\t" + .name'
-}
-
-# The admins' SSH keys in autark8s.yaml, one per line: fingerprint<TAB>name<TAB>key, with the
-# MD5 fingerprint Robot shows, and the admin's name.
-admin_keys() {
-  local name key fp found=
-  while IFS=$'\t' read -r name key; do
-    fp=$(ssh-keygen -E md5 -lf /dev/stdin <<<"$key" | awk '{print $2}') || die "not an SSH public key in $admins: $name"
-    printf '%s\t%s\t%s\n' "${fp#MD5:}" "$name" "$key"
-    found=1
-  done < <(yq '(.admins // {}) | to_entries[] | select(.value.ssh_key != null) | .key + "\t" + .value.ssh_key' "$root/autark8s.yaml")
-  [[ -n $found ]] || die "no admin has an SSH key: $admins"
-}
-
 # The host files, by main IP.
 declare -A host_name host_provider_id
 load_hosts() {
@@ -143,76 +120,6 @@ load_hosts() {
     host_name[$(yq '.address' "$f")]=$(yq '.name' "$f")
     host_provider_id[$(yq '.name' "$f")]=$(yq '.provider_id // ""' "$f")
   done
-}
-
-cmd_rescue() {
-  local target=${1:-} reset=false off=false confirm=
-  [[ -n $target && $target != -* ]] || usage
-  shift
-  while (($#)); do
-    case $1 in
-      --reset)
-        reset=true; shift
-        ;;
-      --off)
-        off=true; shift
-        ;;
-      --confirm)
-        [[ $# -ge 2 ]] || usage
-        confirm=$2; shift 2
-        ;;
-      *) usage ;;
-    esac
-  done
-  ! { $reset && $off; } || usage
-  load_hosts
-  local ip=$target a
-  if [[ ! $target =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    ip=
-    for a in "${!host_name[@]}"; do [[ ${host_name[$a]} == "$target" ]] && ip=$a; done
-    [[ -n $ip ]] || die "no host file named $target, and $target isn't an IPv4 address"
-  fi
-  local known=${host_name[$ip]:-}
-  if $reset && [[ -n $known && $confirm != "$known" ]]; then
-    die "$known has a host file, so resetting it stops what runs on it. To reset it anyway, add --confirm $known."
-  fi
-
-  load_auth
-  local server number
-  server=$(robot_servers | awk -F'|' -v ip="$ip" '$1 == ip')
-  [[ -n $server ]] || die "$ip isn't a server in Robot"
-  IFS='|' read -r _ number _ <<<"$server"
-  local label="$number ($ip${known:+, $known})"
-
-  if $off; then
-    robot -X DELETE "/boot/$number/rescue" >/dev/null
-    echo "Rescue is off for $label: it boots from its disks."
-    return
-  fi
-
-  local fp name keys fields=(os=linux) missing=()
-  declare -A in_robot
-  keys=$(robot_keys)
-  while IFS=$'\t' read -r fp name; do
-    [[ -n $fp ]] && in_robot[$fp]=1
-  done <<<"$keys"
-  keys=$(admin_keys)
-  while IFS=$'\t' read -r fp name _; do
-    if [[ -n ${in_robot[$fp]:-} ]]; then fields+=("authorized_key[]=$fp"); else missing+=("$name"); fi
-  done <<<"$keys"
-  ((${#missing[@]} == 0)) || die "not in Robot's key store: ${missing[*]}. Run autark8s hetzner keys --apply first."
-
-  local reply host_keys
-  reply=$(robot "/boot/$number/rescue" "${fields[@]}")
-  echo "Rescue is on for $label, with the keys in $admins."
-  host_keys=$(yq -p json '.rescue.host_key[] | select(tag == "!!str") // to_json(0)' <<<"$reply")
-  [[ -z $host_keys ]] || printf 'Its host keys, to check on the first SSH connection:\n%s\n' "$host_keys"
-  if $reset; then
-    robot "/reset/$number" type=hw >/dev/null
-    echo "Reset $label: it boots into rescue now. Then: ssh root@$ip"
-  else
-    echo "It boots into rescue at its next reset. Add --reset to reset it now."
-  fi
 }
 
 # Robot's vSwitches, one per line: id|name|vlan|cancelled.
@@ -572,21 +479,7 @@ cmd_vswitch() {
   esac
 }
 
-cmd_host() {
-  case ${1:-} in
-    rescue)
-      shift
-      cmd_rescue "$@"
-      ;;
-    *) usage ;;
-  esac
-}
-
 case ${1:-} in
-  host)
-    shift
-    cmd_host "$@"
-    ;;
   vswitch)
     shift
     cmd_vswitch "$@"

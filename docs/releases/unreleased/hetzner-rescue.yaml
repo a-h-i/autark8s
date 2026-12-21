@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  Preview even in a terminal. Activation needs every configured admin SSH key in Robot. A hardware reset stops all workloads and runs only after Robot confirms the server, Linux rescue and exact keys. Check Robot after uncertain results and verify boot through the console.
+custom:
+  Title: |-
+    The Robot script no longer provides `host rescue`.
+  Action: |-
+    replace `autark8s-robot host rescue` with `autark8s hetzner host rescue`. Remove `--confirm <name>`. Check the preview and add `--apply` to activate, reset with `--reset` or cancel with `--off`.

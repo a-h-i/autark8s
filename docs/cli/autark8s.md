@@ -777,12 +777,12 @@ Manage Hetzner Robot resources
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name and rescue dedicated servers
 * [autark8s hetzner keys](#autark8s-hetzner-keys)	 - Preview missing admin SSH keys in Robot
 
 ## autark8s hetzner host
 
-Inspect and name dedicated servers
+Inspect, name and rescue dedicated servers
 
 **Options**
 
@@ -801,6 +801,7 @@ Inspect and name dedicated servers
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
 * [autark8s hetzner host list](#autark8s-hetzner-host-list)	 - Compare Robot servers with project hosts
 * [autark8s hetzner host name](#autark8s-hetzner-host-name)	 - Preview Robot display names for Hetzner hosts
+* [autark8s hetzner host rescue](#autark8s-hetzner-host-rescue)	 - Preview Linux rescue or cancel pending rescue
 * [autark8s hetzner host status](#autark8s-hetzner-host-status)	 - Show Robot status, rescue on next boot and the current system
 
 ## autark8s hetzner host list
@@ -837,7 +838,7 @@ autark8s hetzner host list [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name and rescue dedicated servers
 
 ## autark8s hetzner host name
 
@@ -873,7 +874,47 @@ autark8s hetzner host name [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name and rescue dedicated servers
+
+## autark8s hetzner host rescue
+
+Preview Linux rescue or cancel pending rescue
+
+**Synopsis**
+
+Select a Robot server by main IPv4 or project host name. Even a direct IP requires readable, valid project host records and must agree with any recorded Hetzner number. Robot labels cannot select servers.
+
+Preview only, even in a terminal. Activation needs every configured admin SSH key in Robot. Cancellation skips keys. A hardware reset stops all workloads and requires confirmation from Robot of the server, Linux rescue and exact keys. Check Robot after uncertain results before acting again. Verify rescue host fingerprints independently. This command never uses SSH or changes trust.
+
+```text
+autark8s hetzner host rescue <ip|name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host rescue node --reset
+  autark8s hetzner host rescue node --reset --apply
+```
+
+**Options**
+
+```text
+      --apply   apply the previewed action
+  -h, --help    help for rescue
+      --off     cancel pending rescue without rebooting
+      --reset   request an immediate hardware reset after activation
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name and rescue dedicated servers
 
 ## autark8s hetzner host status
 
@@ -911,7 +952,7 @@ autark8s hetzner host status <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name and rescue dedicated servers
 
 ## autark8s hetzner keys
 

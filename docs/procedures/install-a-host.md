@@ -36,10 +36,11 @@ To start from a rescue system instead:
 **At Hetzner**
 
 ```sh
-autark8s-robot host rescue <host> --reset --confirm <host>
+autark8s hetzner host rescue <host> --reset
+autark8s hetzner host rescue <host> --reset --apply
 ```
 
-It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+Check the server number and address before applying. The hardware reset stops all workloads. Check Robot after any uncertain result and verify [rescue boot](../concepts/rescue-system.md) through the console before continuing.
 
 **Anywhere else**
 

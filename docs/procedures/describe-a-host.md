@@ -38,12 +38,13 @@ Create a Robot webservice user in Robot under "Settings", "Web service and app s
 autark8s secret new accounts/hetzner-robot.sops.yaml username password
 ```
 
-To start in rescue mode, run the following. The reset reboots the server.
+To start in rescue mode, run the following. The hardware reset stops all workloads. If activation or reset is uncertain, check Robot before acting again. Confirm rescue boot through the console.
 
 ```sh
 autark8s hetzner keys                              # preview missing and Robot-only keys
 autark8s hetzner keys --apply                      # add only missing admin keys
-autark8s-robot host rescue <ip> --reset             # boots the rescue system, with those keys
+autark8s hetzner host rescue <ip> --reset          # verify the number and address
+autark8s hetzner host rescue <ip> --reset --apply  # stops all workloads
 ```
 
 If an addition fails or Robot does not confirm it, check Robot and preview again before retrying. Existing keys keep their labels. A label shared by two keys does not make them the same key.
