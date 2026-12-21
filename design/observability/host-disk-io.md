@@ -24,7 +24,7 @@ Nothing new runs on a host: every series is one the hosts ship already, from All
 - **The top answers the question:** each drive's time per request and its queue, each with the alert's threshold drawn (20 ms, 2), each drive's busy share, and the VMs ranked by bytes written.
 - **Below, per VM disk:** bytes, requests, flushes per second, and the mean time of a write and of a flush, from the libvirt exporter's series, labelled `vm` and `target_device`. They cover disks on `dir` pools too, which have no `dm-N`.
 - **Flushes are read per VM disk and per drive only:** md and dm devices report none. In #753 the flushes were the cost, and only the per-VM row shows whose they are.
-- **How a project's Grafana gets this dashboard is not settled here:** a project has no `dashboards/` folder, and the same is true of the capacity dashboard. [#784](https://github.com/a-h-i/autark8s/issues/784) tracks it.
+- **How a project's Grafana gets this dashboard:** `autark8s init` writes `dashboards/` (including this dashboard and `hosts/capacity.json`), `autark8s update` delivers it, and Grafana syncs the project repository's `dashboards/` tree ([observability.md](observability.md#3-the-observability-cluster), [Project dashboards](../../docs/project/dashboards.md)).
 - **A VM's disk is not mapped to a `dm-N`:** nothing needs it, since the libvirt series name the VM directly.
 
 ## Where it was proven
