@@ -1,7 +1,7 @@
 component: Breaking
 kind: cluster
 body: |-
-  A cluster that lists v0.1's `external-dns` and DNS-01 entries keeps working through v0.2: `autark8s update` changes none of your files, and the manifests stay in the platform until v0.3.0, when they go and such a cluster stops building. A new project from `autark8s init` has no `azure-dns-vars.yaml` and no `AWS_REGION` in `dns-vars.yaml`; an existing project keeps both.
+  A cluster that lists v0.1's `external-dns` and DNS-01 entries keeps working through v0.2: `autark8s update` changes none of your files, and the manifests stay in the platform until v0.3.0, when they go and such a cluster stops building. A new project from `autark8s init` has no `azure-dns-vars.yaml` and no `dns-vars.yaml`; an existing project keeps both files, `dns-vars.yaml` for `AWS_REGION` only.
 custom:
   Title: |-
     `autark8s cluster component add` no longer adds `infra:external-dns:route53`, `infra:external-dns:azure-dns`, `infra:cert-manager:route53` or `infra:cert-manager:azure-dns`.

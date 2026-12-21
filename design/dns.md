@@ -40,7 +40,7 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 
 `dns.infra.zone` also names the platform's own domain and `dns.acme_email` its ACME address: sync writes them into each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL` (`cli/internal/entail`), whether or not the project states a provider. A zone with no provider moves nothing at any provider and takes nothing over: a `dns.tf` in the root stays, and the dry run names it as the maker of the API record.
 
-A `dns.tf` in the cluster's OpenTofu root, beside DNS providers that `autark8s.yaml` states, is taken over in one run (`cli/autark8s/cmd/cluster/takeover.go`):
+A `dns.tf` in the cluster's OpenTofu root, once `autark8s.yaml` states `dns.infra.provider`, is taken over in one run (`cli/autark8s/cmd/cluster/takeover.go`):
 
 1. A record it made that exists unmarked with the wanted values is marked (section 3).
 2. Each resource it declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted.

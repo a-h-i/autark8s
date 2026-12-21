@@ -51,6 +51,7 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#868](h
 - **E. A project with a cluster must state `dns.infra.zone`.** (Lead, 2026-12-21; approved with the plan.) Why: the platform's apps name `<cluster>.<DNS_DOMAIN>` on every cluster. A zone with no provider is the form for a cluster whose DNS is made elsewhere.
 - **F. `ACME_EMAIL` is stated as `dns.acme_email` and written the same way.** (Ahmed, 2026-12-21.) Why: with `DNS_DOMAIN` gone it was the only value left in `dns-vars.yaml` for a new project. The file leaves the starter; the layers take `dns-vars` as optional, as they do `azure-dns-vars`. Rejected: a top-level `acme.email` (the only ACME issuer is the DNS-01 one, whose solvers `dns` already states).
 - **H. `AWS_REGION` stays in a v0.1 project's `dns-vars.yaml`** until v0.3.0: only v0.1's manifests read it.
+- **I. The take-over starts only when `dns.infra.provider` is stated.** (Lead, 2026-12-21; review of #873, R-1.) Why: a project whose infra zone sits at a provider with no driver keeps `dns.tf` for it and still states app zones; taking `dns.tf` off then would leave the API record to nobody. Rejected: starting it on any app zone (leaves the infra zone and API record unmanaged).
 - **G. `autark8s update` gets no step.** The release note carries the two edits.
 
 ## Not here
@@ -60,7 +61,7 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#868](h
 
 ## Known unknowns
 
-- **Does stating `dns.infra.zone` alone start the move off `dns.tf`?** Answered, yes: sync printed "would take ci off dns.tf" and planned to remove its resources from the state, because the take-over ran whenever the cluster had any DNS to make, the operator's manual records included. It is now tied to a stated provider: it runs only when sync makes a zone of the cluster at a provider (`cluster/takeover.go`, `readTakeover`).
+- **Does stating `dns.infra.zone` alone start the move off `dns.tf`?** Answered, yes: sync printed "would take ci off dns.tf" and planned to remove its resources from the state, because the take-over ran whenever the cluster had any DNS to make, the operator's manual records included. It is now tied to `dns.infra.provider`: it runs only when that is stated (`cluster/takeover.go`, `readTakeover`, from `dns.Cluster.MakesInfra`). An app zone at a provider is not enough: sync does not make the API record then, so `dns.tf` keeps it. Sync adopts a zone and a record that exist, and marks an equal one, so app zones that `dns.tf` also made are not made twice.
 - **`api_hostname` must be below `<cluster>.<dns.infra.zone>`** once the zone is stated (`wantInfra`). A v0.1 cluster whose API name is elsewhere would be refused. Not known whether any project has one; the only confirmed adopter's does not need checking by us, but the message must say what to do.
 - **A project with hosts and no cluster** (`fixture-projects/small`) reads the ingest fallback and has no cluster to refuse. It states `dns.infra.zone` with no provider, or `observability.base_remote_url`; with neither, there is no ingest address, as today.
 
@@ -77,6 +78,6 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#868](h
 - **`dns.acme_email`** is read and checked beside `dns.infra` (`cli/internal/project/dns.go`) and is in the project schema.
 - **The starter** has no `dns-vars.yaml`; its `autark8s.yaml` states placeholder values for both. `init` tells the person to change them.
 - **The ingest fallback** is `https://observability.<dns.infra.zone>` in `project.IngestURL`, `observability_remote_url` and the Alloy role's message.
-- **The take-over** needs a provider (see the first known unknown). `api_hostname`'s refusal says what to do.
+- **The take-over** needs `dns.infra.provider` (see the first known unknown); without it sync says in one line that `dns.tf` is left because no `dns.infra.provider` is stated. `api_hostname`'s refusal says what to do.
 - **Moved:** `examples/reference`, `fixture-projects/forgejo` and `small` state both values, keep `AWS_REGION` in `dns-vars.yaml` (forgejo, small) or have no file (reference), and are re-rendered with sync. `small`'s API name moved under `infra.example.com`.
 - **Pages:** `docs/capabilities/dns-and-certificates.md`, the quickstart, `docs/project/{settings,kubernetes,hosts}.md`, the observability pages, the runbooks, `design/ingress.md`, `design/settings-and-configuration.md`; the release note `domain-and-acme-address-in-autark8s-yaml.yaml`.

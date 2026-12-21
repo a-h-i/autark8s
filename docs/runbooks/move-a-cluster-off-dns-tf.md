@@ -1,7 +1,7 @@
 # Moving a cluster off `dns.tf`
 
 - **The goal:** a cluster's DNS is made by `autark8s cluster sync`, with no `dns.tf` in its OpenTofu root and no zone recreated.
-- **Triggered by:** stating a DNS provider in `autark8s.yaml` (`dns.providers`, and `dns.infra.provider` or an app zone) for a project whose clusters each hold a `dns.tf` that made their DNS, as a v0.1 project's do. `dns.infra.zone` and `dns.acme_email` alone take nothing over: a project states both to take v0.2.
+- **Triggered by:** stating `dns.infra.provider` in `autark8s.yaml`, with `dns.providers`, for a project whose clusters each hold a `dns.tf` that made their DNS, as a v0.1 project's do. Without `dns.infra.provider` sync takes nothing over, whatever app zones the project states: it keeps `dns.tf` and its state, and says so in one line.
 
 `dns.tf` comes in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. Either way, the first `cluster sync` after the project states `dns` takes the cluster off it: what `dns.tf` made stays at the provider, as it is. From then on sync writes the records and delegations the stated DNS names, and the bridge's external-dns the routes' records; the rest of what `dns.tf` made is nobody's, as [What nobody owns afterwards](#what-nobody-owns-afterwards) says.
 
