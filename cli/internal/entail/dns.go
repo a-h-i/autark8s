@@ -381,6 +381,8 @@ func configsKustomization(providers []DNSProvider) any {
 
 // bridged is what the cluster's DNS bridge serves, and what its own kustomizations still list of it.
 type bridged struct {
+	// all are the providers the cluster states zones at, written or not: each instance leaves them the zones below its own.
+	all []DNSProvider
 	// providers are those the cluster writes to whose writer file its controllers folder holds, by name.
 	providers []DNSProvider
 	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
@@ -397,6 +399,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 	if err := refuseMissingWriters(p.root, own); err != nil {
 		return b, err
 	}
+	b.all = dns
 	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
 	for _, d := range b.providers {
 		if d.Version == "" || d.Version == "dev" {
@@ -435,7 +438,7 @@ func dnsFiles(generated, configsGenerated string, b bridged) []entailed {
 		{path.Join(configsGenerated, issuerPatchFile), dnsSource, []any{solverPatches(b.providers)}, none},
 	}
 	for _, d := range b.providers {
-		files = append(files, instanceFiles(generated, d, b.providers)...)
+		files = append(files, instanceFiles(generated, d, b.all)...)
 	}
 	return files
 }

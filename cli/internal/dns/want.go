@@ -8,6 +8,7 @@
 package dns
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -37,6 +38,9 @@ type Zone struct {
 	Below   string
 	Records []Record
 }
+
+// Writes is the name the cluster's records stay under at the provider: Below in a shared zone, else the zone.
+func (z Zone) Writes() string { return cmp.Or(z.Below, z.Name) }
 
 // Wanted is a cluster's DNS.
 type Wanted struct {
@@ -87,6 +91,9 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		w.Zones = append(w.Zones, zone)
 	}
+	if err := w.refuseSharedNames(); err != nil {
+		return w, err
+	}
 	if err := w.refuseSandwiches(); err != nil {
 		return w, err
 	}
@@ -103,15 +110,33 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 	return w, nil
 }
 
-// refuseSandwiches refuses a zone below a zone of another provider that is itself below a zone of the first: no
-// external-dns can write the inner one.
+// refuseSharedNames refuses two providers that hold one name, as a zone or as the cluster's part of a shared zone: both
+// external-dns would write every name under it.
+func (w Wanted) refuseSharedNames() error {
+	for i, a := range w.Zones {
+		for _, b := range w.Zones[i+1:] {
+			if a.Provider == b.Provider {
+				continue
+			}
+			for _, n := range []string{a.Name, a.Writes()} {
+				if n == b.Name || n == b.Writes() {
+					return fmt.Errorf("dns.zones: %s at %s and %s at %s hold the same name %s: each name needs one provider", a.Name, a.Provider, b.Name, b.Provider, n)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// refuseSandwiches refuses a zone below a zone of another provider that is itself below the names a zone of the first
+// writes under: no external-dns can write the inner one.
 func (w Wanted) refuseSandwiches() error {
-	below := func(a, b Zone) bool { return strings.HasSuffix(a.Name, "."+b.Name) }
+	below := func(a, b string) bool { return strings.HasSuffix(a, "."+b) }
 	for _, inner := range w.Zones {
 		for _, middle := range w.Zones {
 			for _, outer := range w.Zones {
-				if inner.Provider == outer.Provider && middle.Provider != inner.Provider && below(inner, middle) && below(middle, outer) {
-					return fmt.Errorf("dns.zones: %s is below %s at %s, which is below %s at %s: a name in %s can't be written to the right zone", inner.Name, middle.Name, middle.Provider, outer.Name, outer.Provider, inner.Name)
+				if inner.Provider == outer.Provider && middle.Provider != inner.Provider && below(inner.Name, middle.Name) && below(middle.Name, outer.Writes()) {
+					return fmt.Errorf("dns.zones: %s is below %s at %s, which is below %s at %s: a name in %s can't be written to the right zone", inner.Name, middle.Name, middle.Provider, outer.Writes(), outer.Provider, inner.Name)
 				}
 			}
 		}
