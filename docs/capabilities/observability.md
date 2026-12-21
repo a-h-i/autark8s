@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
+- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<DNS_DOMAIN>`, with `DNS_DOMAIN` set by hand in `kubernetes/settings/dns-vars.yaml`, also in a project that states `dns` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS](../project/dns.md#dns_domain-and-acme_email)). The observability cluster's listener and certificate take its host.
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
