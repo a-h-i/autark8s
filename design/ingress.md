@@ -89,6 +89,6 @@ Nothing enforces a name. This is the convention the platform's own services foll
 
 ## 6. Samples
 
-- **The DNS provider is a Component a cluster lists,** for external-dns (`controllers/external-dns/provider/<name>`) and for cert-manager's issuer `letsencrypt-dns01` (`configs/letsencrypt-dns01/provider/<name>`). `route53` and `azure-dns` ship. Each signs in with keys in a Secret in the cluster's folder, and the `dns-provider` check holds a cluster to one provider for external-dns and at least one for the issuer.
-- **The domain, the region and the ACME email** are in `kubernetes/settings/dns-vars.yaml`; the Azure DNS provider's settings are in `azure-dns-vars.yaml` beside it.
+- **The DNS provider is stated,** in `dns.providers` of `autark8s.yaml`: `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge with the provider's driver, and the issuer `letsencrypt-dns01`, once the cluster has its writer file. Each signs in with the keys of that file, a Secret in the cluster's folder ([DNS](../docs/project/dns.md#the-clusters-records-and-certificates)).
+- **The domain and the ACME email** are in `kubernetes/settings/dns-vars.yaml`.
 - [Quickstart](../docs/quickstart.md) walks through each, and shows other providers.

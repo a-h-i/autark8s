@@ -62,7 +62,13 @@ func clusterIDs(dir, name string) ([]string, error) {
 			if err := readYAML(filepath.Join(dir, kind, generated, "kustomization.yaml"), &g); err != nil {
 				return nil, err
 			}
-			entries = append(slices.Delete(entries, i, i+1), g.Resources...)
+			entries = slices.Delete(entries, i, i+1)
+			for _, r := range g.Resources {
+				// Only the platform's parts name a component: a folder the sync made of its own, such as external-dns-<provider>, is the platform's external-dns again.
+				if platformPath.MatchString(r) {
+					entries = append(entries, r)
+				}
+			}
 		}
 		for _, e := range entries {
 			id, err := idOf(e)

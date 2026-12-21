@@ -8,8 +8,7 @@ kubernetes/
 │   ├── repo-vars.yaml           generated: this repository's two URLs
 │   ├── image-automation-vars.yaml
 │   │                            optional: where image automation pushes, and as whom
-│   ├── dns-vars.yaml            your domain, the DNS region, the certificates' contact address
-│   ├── azure-dns-vars.yaml      only when a cluster's DNS is at Azure
+│   ├── dns-vars.yaml            your domain, the certificates' contact address
 │   ├── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
 │   └── observability-vars.yaml  generated: the ingest every cluster sends to
 └── <cluster>/
@@ -65,7 +64,7 @@ autark8s cluster component add <cluster> <component>
 
 It adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
 
-- **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:external-dns:route53`.
+- **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:alloy:write-remote`.
 - **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
 - The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.

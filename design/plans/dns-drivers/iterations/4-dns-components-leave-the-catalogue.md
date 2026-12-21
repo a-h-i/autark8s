@@ -1,6 +1,6 @@
 # Iteration 4: the v0.1 DNS components leave the catalogue
 
-Status: approved 2026-12-21.
+Status: built, in review. Approved 2026-12-21.
 
 Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#836](https://github.com/a-h-i/autark8s/issues/836). Builds on iterations 2 and 3.
 
@@ -50,8 +50,16 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#836](h
 
 ## Known unknowns
 
-- Whether the checks build `examples/reference`'s clusters. If they don't, scenario 7 needs its own test, and the builder says so.
-- The writer files of `examples/reference` hold credentials: they are made with `autark8s secret new`, as an adopter's are, never by hand.
+- Answered: the checks do not build `examples/reference`'s clusters. `tests/scripts/kubernetes-clusters.bats`, `ingress-dns.bats` and `autark8s check` run on `fixture-projects/forgejo`. Scenario 7 has its own test, in `tests/scripts/dns-components.bats`.
+- The writer files of `examples/reference` hold credentials: they are made with `autark8s secret new`, as an adopter's are, never by hand. They hold empty values, which nobody can fill in (the example keys have no private half), so the `sops-encrypted` check would fail on them; no check runs on the reference.
+
+## Built
+
+- **Scenarios 1, 2, 5, 7** have tests in `cli/internal/project/component_test.go`, `starter_test.go` and `tests/scripts/dns-components.bats`; 1, 5 and 7 failed before the change. **Scenarios 3, 4 and 6** describe what sync already did: their tests (in `dns-components.bats`) pass before and after, and guard the change.
+- **The refusal** is `component.Removed` (`cli/internal/component/removed.go`), asked by `project.AddComponent` before it looks for the component. Its message names `dns` in `autark8s.yaml`, the writer file and the DNS page.
+- **`examples/reference`:** both clusters that serve outside use the provider `main` (Route 53), where `production` used Azure; the patch that added `git.example.com` to external-dns's filter is replaced by `example.com` in `production`'s `dns.app_zones`. The generated entries and TSIG files come from `cluster sync --files-only`.
+- **`scripts/diagrams`** ignores a folder sync made in `generated/` (`external-dns-main`): the reference now lists one, and the generator had no id for it.
+- **The refusal at `refuseOwnDNS` and step 2 of the runbook** disagreed with each other and with the code: a cluster that still runs v0.1's external-dns has no writer file until the merge that removes its entries. Both now say so.
 
 ## Risks
 

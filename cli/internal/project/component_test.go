@@ -9,6 +9,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +67,7 @@ func clusterWithLayers(t *testing.T, controllers string) string {
 
 func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
-	added, err := AddComponent(root, "a", "infra:external-dns:route53")
+	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
 	if err != nil || len(added.Changed) != 1 {
 		t.Fatalf("got %+v, %v", added, err)
 	}
@@ -78,9 +79,8 @@ func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"  - our-operator\n  - ../../autark8s/controllers/external-dns\n",
-		"  # The IAM user's keys external-dns writes records with.\n  - external-dns-aws.sops.yaml\n",
-		"components:\n  - ../../autark8s/controllers/external-dns/provider/route53\n",
+		"  - our-operator\n  # The credential Alloy writes to the observability cluster with.\n  - alloy/alloy-ingest.sops.yaml\n",
+		"components:\n  - ../../autark8s/controllers/alloy/write/remote\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
@@ -90,12 +90,12 @@ func TestAddComponentAddsItsEntriesAndKeepsWhatTheFileHad(t *testing.T) {
 
 func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 	root := clusterWithLayers(t, editedKustomization)
-	first, err := AddComponent(root, "a", "infra:external-dns:route53")
+	first, err := AddComponent(root, "a", "infra:alloy:write-remote")
 	if err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(first.Changed[0])
-	second, err := AddComponent(root, "a", "infra:external-dns:route53")
+	second, err := AddComponent(root, "a", "infra:alloy:write-remote")
 	after, _ := os.ReadFile(first.Changed[0])
 	if err != nil || len(second.Changed) != 0 || string(before) != string(after) {
 		t.Fatalf("second run: %+v, %v, file changed: %v", second, err, string(before) != string(after))
@@ -104,12 +104,12 @@ func TestAddComponentTwiceChangesNothingTheSecondTime(t *testing.T) {
 
 func TestAddComponentMakesAListTheFileLacksAndFillsAnEmptyOne(t *testing.T) {
 	root := clusterWithLayers(t, "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n")
-	added, err := AddComponent(root, "a", "infra:external-dns:route53")
+	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(added.Changed[0])
-	for _, want := range []string{"resources:\n  - ../../autark8s/controllers/external-dns\n", "components:\n"} {
+	for _, want := range []string{"resources:\n  # The credential Alloy writes to the observability cluster with.\n  - alloy/alloy-ingest.sops.yaml\n", "components:\n"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("no %q in:\n%s", want, raw)
 		}
@@ -544,7 +544,7 @@ func TestAddComponentKeepsTheModeOfTheFilesItEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, err := AddComponent(root, "a", "infra:external-dns:route53")
+	added, err := AddComponent(root, "a", "infra:alloy:write-remote")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,5 +579,82 @@ func TestCheckFitsRefusesWhatARequirementConflictOrNeedForbids(t *testing.T) {
 	c, _ := component.Find("infra:envoy-gateway")
 	if err := checkFits(root, "a", c); err != nil {
 		t.Errorf("a component with no conflict or need was refused: %v", err)
+	}
+}
+
+// withConfigs gives cluster a its configs layer a kustomization.yaml.
+func withConfigs(t *testing.T, root string) {
+	t.Helper()
+	if err := writeNew(filepath.Join(root, "kubernetes", "a", "configs", "kustomization.yaml"), []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - platform-monitoring\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// snapshot is every file under root with its content.
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		files[path] = string(raw)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func TestAddComponentRefusesTheV01DNSComponentsAndChangesNothing(t *testing.T) {
+	for _, name := range []string{
+		"infra:external-dns:route53", "infra:external-dns:azure-dns",
+		"infra:cert-manager:route53", "infra:cert-manager:azure-dns",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterWithLayers(t, editedKustomization)
+			withConfigs(t, root)
+			before := snapshot(t, root)
+			_, err := AddComponent(root, "a", name)
+			if err == nil {
+				t.Fatal("added a component that left the catalogue")
+			}
+			for _, want := range []string{name, "`dns` in autark8s.yaml", "project/dns"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal lacks %q: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "there are:") {
+				t.Errorf("the refusal is the unknown-component one: %v", err)
+			}
+			if !maps.Equal(before, snapshot(t, root)) {
+				t.Error("a refused add changed a file")
+			}
+		})
+	}
+}
+
+func TestTheCatalogueDoesNotListTheV01DNSComponents(t *testing.T) {
+	for _, line := range Components() {
+		for _, gone := range []string{"infra:external-dns", "infra:cert-manager:route53", "infra:cert-manager:azure-dns"} {
+			if strings.HasPrefix(line, gone) {
+				t.Errorf("the catalogue still lists %q", line)
+			}
+		}
+	}
+}
+
+func TestAddComponentStillAddsTheSelfSignedIssuer(t *testing.T) {
+	root := clusterWithLayers(t, editedKustomization)
+	withConfigs(t, root)
+	added, err := AddComponent(root, "a", "infra:cert-manager:selfsigned")
+	if err != nil || len(added.Changed) != 1 {
+		t.Fatalf("got %+v, %v", added, err)
+	}
+	raw, _ := os.ReadFile(added.Changed[0])
+	if !strings.Contains(string(raw), "  - ../../autark8s/configs/selfsigned-issuer\n") {
+		t.Errorf("the issuer is not listed:\n%s", raw)
 	}
 }

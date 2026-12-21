@@ -17,7 +17,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 1. **Pin each provider's driver** in `mise.toml` and run `mise install`.
 2. **(person)** Make the credentials the drivers write with:
    - the admin's, `dns/<provider>.sops.yaml`, and
-   - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`:
+   - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, except for a cluster that still runs v0.1's external-dns, which gets its writer in [step 5](#3-take-each-cluster-over): sync refuses a writer file beside v0.1's entries:
 
    ```sh
    autark8s secret new dns/main.sops.yaml tenant_id client_id client_secret
@@ -26,7 +26,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    For Azure, `subscription_id` and `resource_group` are the driver's settings, not credentials: state them in `dns.providers.main.settings` in `autark8s.yaml`. Don't reuse `dns.tf`'s `dns.sops.yaml`, which holds `subscription_id`.
 
-3. **Remove v0.1's external-dns and DNS-01 entries** from the cluster's own `kustomization.yaml` files: the writer file is what sync needs, and it refuses the components a cluster with `dns.providers` doesn't take.
+3. **A cluster that runs v0.1's external-dns and DNS-01 issuer keeps their entries** in its own `kustomization.yaml` files until [step 5](#3-take-each-cluster-over). The writer file is what sync needs, and sync refuses a cluster that has one and still lists them. `autark8s cluster component add` no longer adds them; the manifests stay through v0.2 and go in v0.3.0.
 
 ## 3. Take each cluster over
 
@@ -77,7 +77,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
    It plans OpenTofu as any sync does, without `dns.tf`. The plan should hold no DNS change; sync refuses one that deletes a DNS resource. Apply it with `--apply` if it shows other changes.
 
-5. **Hand the cluster's external-dns records to the bridge's external-dns,** for each cluster whose v0.1 external-dns made records, in one of two ways, each at its own time. Sync writes and deletes no external-dns ownership record; until this is done, the bridge's external-dns never updates or deletes those records.
+5. **Hand the cluster's external-dns records to the bridge's external-dns,** for each cluster whose v0.1 external-dns made records, in one of two ways, each at its own time. Sync writes and deletes no external-dns ownership record; until this is done, the bridge's external-dns never updates or deletes those records. The merge that removes v0.1's external-dns removes its entries and the DNS-01 issuer's from the cluster's own `kustomization.yaml` files, adds the cluster's writer file, and is followed by `autark8s cluster sync <cluster> --apply`.
 
    - **Find them:** the TXT sets in the cluster's zones whose value starts `heritage=external-dns` and holds `external-dns/owner=<cluster>`; Azure keeps the value's quotes. v0.1's external-dns named them `<type>-<name>`, as `a-grafana.ci.infra.example.com` and `a-*.apps.ci.infra.example.com`, unless it set its own `txtPrefix` or `--txt-wildcard-replacement`. Sync's dry run notes how many each zone holds, with one example.
    - **Either, just before the merge that removes v0.1's external-dns, write for each the TXT the bridge's external-dns reads:** `_<type>-owner.<name>`, the type in lower case and `_wildcard` for a leading `*` (`_a-owner.grafana.ci.infra.example.com`, `_a-owner._wildcard.apps.ci.infra.example.com`). Its value is the old TXT's, with `external-dns/owner=<cluster>-<provider>`, for example `heritage=external-dns,external-dns/owner=ci-main,external-dns/resource=httproute/obs/grafana`. The text holds no quote characters, as the bridge's external-dns writes it through every driver; a tool that takes a TXT value in quotes, such as Route 53's, gets them around the text, not in it. The bridge's names are fixed: no setting changes them.

@@ -9,6 +9,5 @@ metadata:
 data:
   # The platform's domain. A cluster's names are under <cluster>.<DNS_DOMAIN>, in the zone of yours that matches closest.
   DNS_DOMAIN: infra.example.com
-  AWS_REGION: us-east-1
   # The address Let's Encrypt writes to about the account and its certificates.
   ACME_EMAIL: admin@example.com

@@ -511,7 +511,7 @@ func TestClusterIDsReadResourcesComponentsAndTheFluxKustomization(t *testing.T) 
 		[]string{"../../autark8s/controllers/cilium", "generated"},
 		[]string{"../../autark8s/controllers/alloy/signals/logs", "local-glue"},
 		[]string{"flux-system/image-automation"})
-	write(t, filepath.Join(dir, "controllers", "generated", "kustomization.yaml"), "resources: [../../../autark8s/controllers/topolvm, storage-classes.yaml]\n")
+	write(t, filepath.Join(dir, "controllers", "generated", "kustomization.yaml"), "resources: [../../../autark8s/controllers/topolvm, storage-classes.yaml, external-dns-main]\n")
 	got, err := clusterIDs(dir, "x")
 	if err != nil {
 		t.Fatal(err)

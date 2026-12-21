@@ -61,7 +61,6 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			fmt.Fprintln(out, "the settings are placeholders; before a cluster is made, change:")
 			fmt.Fprintln(out, "  kubernetes/settings/dns-vars.yaml: your domain and the certificates' contact address")
 			fmt.Fprintln(out, "  kubernetes/settings/operator-oidc-vars.yaml and talos/oidc.yaml: your OpenID Connect provider")
-			fmt.Fprintln(out, "  kubernetes/settings/azure-dns-vars.yaml: only when a cluster's DNS is at Azure")
 			fmt.Fprintln(out, "next: run `mise trust && mise install && mise lock` in the project")
 			return nil
 		},

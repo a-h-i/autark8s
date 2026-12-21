@@ -489,7 +489,7 @@ func (p *Plan) refuseOwnDNS(controllers, configs string) error {
 			}
 			for _, v := range values {
 				if v = path.Clean(v); v == path.Clean(part.entry) || strings.HasSuffix(part.entry, "/") && strings.HasPrefix(v, part.entry) {
-					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster on infra:external-dns keeps it until its records move, so remove the writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
+					return fmt.Errorf("%s lists %s under %s, which the cluster's DNS providers in autark8s.yaml bring: remove it there, as %s lists it; a cluster still on v0.1's external-dns keeps its entries until its records move, so remove its writer file instead, as %s says", own.file, v, part.list, Folder, dnsRunbook)
 				}
 			}
 		}

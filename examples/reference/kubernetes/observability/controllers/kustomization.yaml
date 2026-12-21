@@ -13,9 +13,10 @@ resources:
   # What the topology entails, written by `autark8s cluster sync`.
   - generated
   - ../../autark8s/controllers/envoy-gateway
-  - ../../autark8s/controllers/external-dns
-  # The IAM user's keys external-dns writes records with.
-  - external-dns-aws.sops.yaml
+  # The ADI bridge's TSIG keys.
+  - adi-bridge-tsig.sops.yaml
+  # The credentials external-dns and the ADI bridge write main with.
+  - dns-main.sops.yaml
 # This cluster's Cilium values, applied after the platform's.
 configMapGenerator:
   - name: cilium-cluster-values
@@ -27,6 +28,5 @@ components:
   - ../../autark8s/controllers/alloy/signals/logs
   - ../../autark8s/controllers/alloy/signals/audit
   - ../../autark8s/controllers/alloy/write/local
-  - ../../autark8s/controllers/external-dns/provider/route53
 patches:
   - path: topolvm/default-storage-class-patch.yaml

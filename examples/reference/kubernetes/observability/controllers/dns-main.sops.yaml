@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: dns-main
+    namespace: external-dns
+type: Opaque
+stringData:
+    access_key_id: ""
+    secret_access_key: ""
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBxemR1bUM3YnVOWXVqd3RV
+            R0JSei9ENWNKUXB5U2dxdHlFa3ZSZVNFNGpRCmNseFg2SDFndzlJejVBbGNuUHFT
+            RUE2SVFQUzAyeU5PZUZtQ3ZtVzJCamMKLS0tIENXWVlyT2k4R1QwaEVtUXJCMm9T
+            TE5nNUFpL2V2S2Ewb2gxMjRxREpQbTQKfcZTx4olqSCfQQ8xdxWDjmQu1oWHj348
+            UYhbHHtOV9Sk20whscNZSG76e67C9Fo3aAgiUtKsvLfebERy8GrZjA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBnaTVLRWdQTnRiU1pVVG4v
+            b252Wi94ZzdPb2hVOXZmSEswWkR4REdXV3g0CmRmY3A2d0tZRTRBMStoWG5PUFB3
+            am1VdmZJMzRDR2pYNUZDUUJSNEJ5SmMKLS0tIDlGNzg2R1NwWTcrSjRYMFRSNks0
+            ZXpyV3Npd25QREpYRW1yblRuYXhGQncKGtSKQ0gLcmQ8ouxgtFGmGV3Uk3U85jZA
+            lQTLgpYkXILn7TJt4t5EkEviYEVQ8RPhpUou6ZBYd85yFKbnffmOhQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1uwsugjywtucet2zwealrgerxh55yfmlp2zdu6y902dyyufgz8a7shxpgl2
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-21T01:56:14Z"
+    mac: ENC[AES256_GCM,data:9K8Z6qLfYhB6zY0emnHXRtsuN0N2b/oRUf+6cY0IuZc4ft5i/XLDXXP83GAVMpL4oo5yaKqUH8pJ0KdPjgsSyMdkNvOP4f2djYYAR6lS7zjacEG5aOrVeydcgkVE1utEsTsAke/5hSqtAR2bUONYDEq+Wr2tmH1+o0fzYkvuMus=,iv:+qD4PTwV8ylpUTupVHNypQANediXBCUA1agnrZDBCK8=,tag:jVBv6gQcP+dkyo37jr+jUQ==,type:str]
+    version: 3.13.3
