@@ -22,7 +22,7 @@ On the host:
 iostat -dx 5 3
 ```
 
-- Read the second and third report, not the first, which averages since boot. On each drive (`nvme*`, `sd*`), `w_await` and `f_await` over 20 ms with an `aqu-sz` over 2 is the alert's condition. The `md*` and `dm-*` lines are the layers above the drives, and report no flushes: judge the drives.
+- Read the second and third report, not the first, which averages since boot. On each drive (`nvme*`, `sd*`), `DriveSaturated` averages across reads and writes together (flushes and discards included in the numerator) over 20 ms with an `aqu-sz` over 2, so also check `r_await` besides `w_await` and `f_await`. The alert stays silent while any md array checks, resyncs or rebuilds ([below](#while-an-array-checks-resyncs-or-rebuilds)). The `md*` and `dm-*` lines are the layers above the drives, and report no flushes: judge the drives.
 
 ## Which VM
 
