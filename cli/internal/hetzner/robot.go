@@ -34,7 +34,11 @@ type server struct {
 
 func inventory(ctx context.Context, root string) (robot, []server, error) {
 	const account = "accounts/hetzner-robot.sops.yaml"
-	values, err := secrets.Values(ctx, tool.Plain(root), account)
+	env, err := tool.For(root)
+	if err != nil {
+		return robot{}, nil, err
+	}
+	values, err := secrets.Values(ctx, env, account)
 	if err != nil || values["username"] == "" || values["password"] == "" {
 		return robot{}, nil, errors.New("cannot read Robot username and password from " + account)
 	}
@@ -77,13 +81,20 @@ func (r robot) get(ctx context.Context, path string, target any) error {
 	}
 	if resp.StatusCode != http.StatusOK {
 		var failure struct{ Error struct{ Code string } }
-		if resp.StatusCode == 404 && json.Unmarshal(body, &failure) == nil {
-			switch failure.Error.Code {
-			case "BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE":
+		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		if json.Unmarshal(body, &failure) == nil {
+			code := failure.Error.Code
+			if resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
+			switch code {
+			case "UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
+				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
+				"INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+				status += " (" + code + ")"
+			}
 		}
-		return fmt.Errorf("Robot GET %s: %d %s", path, resp.StatusCode, http.StatusText(resp.StatusCode))
+		return fmt.Errorf("Robot GET %s: %s", path, status)
 	}
 	if json.Unmarshal(body, target) != nil {
 		return fmt.Errorf("invalid Robot response for %s", path)
