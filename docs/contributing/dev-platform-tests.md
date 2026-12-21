@@ -41,10 +41,10 @@ autark8s-dev namespace rm <name>
 
   ```text
   e2e: kept: namespace e2e-head-0907bf (autark8s-dev namespace rm e2e-head-0907bf), copy /tmp/e2e.YXecRw/project
-  e2e: the host: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.197
   e2e: small-host-2: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.198
+  e2e: the host: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.197
   e2e: its commands, as the run ran them: /tmp/e2e.YXecRw/adopter autark8s host unlock small-host (after a reboot)
-  e2e: to remove everything: autark8s-dev namespace rm e2e-head-0907bf && rm -rf /tmp/e2e.YXecRw
+  e2e: to remove everything: autark8s-dev namespace rm e2e-head-0907bf && rm -rf -- /tmp/e2e.YXecRw /run/user/1000/autark8s-e2e/cp-e2e-head-0907bf /run/user/1000/autark8s-e2e/e2e-head-0907bf.kept
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.

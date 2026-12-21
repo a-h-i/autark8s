@@ -27,8 +27,8 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
 - **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
-- **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
-- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`scan-cluster-images`, schedule-only) and Go modules, daily; and CodeQL, weekly. No pull request waits for them.
+- **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
+- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
