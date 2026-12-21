@@ -45,7 +45,7 @@ In `kubernetes/settings/dns-vars.yaml`, once for every cluster:
 | `DNS_DOMAIN` | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<DNS_DOMAIN>`) |
 | `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                          | The ClusterIssuer `letsencrypt-dns01`                                                      |
 
-- external-dns touches only the zones the cluster writes, or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds the cluster's name. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
+- external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record (`_<type>-owner.<name>`, with `_wildcard` for a leading `*`) that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The issuer uses Let's Encrypt's production host only.
 
 ## 3. Write the credentials
