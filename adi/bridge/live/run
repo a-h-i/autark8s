@@ -20,7 +20,7 @@
 # Needs docker, curl, and the tools of mise.toml.
 set -euo pipefail
 node_image=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
+bind_image=docker.io/internetsystemsconsortium/bind9:9.21@sha256:ceb44a88418f1bf3ed477f8374a497da3faeb438338759aac91b7fd1c1ac2238
 pebble_image=ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)

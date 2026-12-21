@@ -9,7 +9,7 @@
 # signed, and with TSIG keys whose secret it makes for this run. The container and the keys go when it ends.
 # IMAGE_RUNTIME picks podman or docker; otherwise docker, else podman. Needs Go and openssl.
 set -euo pipefail
-image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
+image=docker.io/internetsystemsconsortium/bind9:9.21@sha256:ceb44a88418f1bf3ed477f8374a497da3faeb438338759aac91b7fd1c1ac2238
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 runtime=${IMAGE_RUNTIME:-$(command -v docker || command -v podman)} || {
