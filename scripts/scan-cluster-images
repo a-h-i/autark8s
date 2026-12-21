@@ -7,8 +7,10 @@
 # Usage: scripts/scan-cluster-images [IMAGE...] | --list
 #
 # With no IMAGE it scans every image --list prints: those of the forgejo fixture's clusters, with their
-# charts rendered, and those Flux, the Flux Operator and Envoy Gateway start themselves. It fails when the
-# fixture takes no cluster part of kubernetes/controllers or kubernetes/apps, whose images it would miss.
+# charts rendered, those Flux, the Flux Operator and Envoy Gateway start themselves, and the ADI bridge's and the newest
+# released one of each driver in adi/drivers, which `autark8s cluster sync` renders into a project's clusters. It fails when
+# the fixture takes no cluster part of kubernetes/controllers or kubernetes/apps but the bridge, whose images it would miss,
+# when it can't list a part's images, or when it lists none.
 # Prints a Markdown table of each image's critical and high findings that have a fixed version.
 # Fails when the newest image of the same major version that renovate.json allows clears a critical finding
 # of the one in use, or when an image can't be scanned. A finding that no newer image clears is listed and never fails.
@@ -84,6 +86,30 @@ chart() {
     }
 }
 
+# adi_images: the ADI bridge's image, which a cluster takes through its dns and not as a component, and the newest
+# released image of each platform driver, which the driver's version tags.
+adi_images() {
+  local driver tags version image
+  # The Deployment, and the external-dns webhook sidecar of the same image.
+  for image in \
+    "$(yq '.spec.template.spec.containers[].image' "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")" \
+    "$(yq '.spec.values.provider.webhook.image | .repository + ":" + .tag' "$repo/kubernetes/controllers/external-dns/provider/adi/helmrelease-patch.yaml")"; do
+    [[ $image =~ ^[^[:space:]]+:[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "the ADI bridge names no image: ${image:-nothing}"
+    echo "$image"
+  done
+  for driver in "$repo"/adi/drivers/*/; do
+    [[ -d $driver ]] || continue
+    driver=${driver%/}
+    driver=${driver##*/}
+    tags=$(retry oras repo "tags" "ghcr.io/a-h-i/autark8s/adi-driver-$driver" 2>"$work/oras.$driver") || {
+      fail "adi-driver-$driver: its tags can't be listed: $(tail -n 1 "$work/oras.$driver")"
+    }
+    version=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | sort -V | tail -n 1 || true)
+    [[ -n $version ]] || fail "adi-driver-$driver has no released image"
+    echo "ghcr.io/a-h-i/autark8s/adi-driver-$driver:$version"
+  done
+}
+
 list() {
   local cluster tree layer part release version base
   go build -C "$repo/cli" -o "$work/bin/autark8s" ./autark8s
@@ -94,6 +120,7 @@ list() {
   cd "$REPO_ROOT"
   for part in "$repo"/kubernetes/{controllers,apps}/*/; do
     part=${part#"$repo/kubernetes/"}
+    [[ $part != controllers/adi-bridge/ ]] || continue
     grep -rqE "autark8s/${part%/}(/|\$)" kubernetes || fail "the fixture takes no ${part%/}, so its images can't be listed"
   done
   for cluster in $(flux_clusters); do
@@ -124,6 +151,7 @@ list() {
     version=$(yq 'select(.kind == "ResourceSet" and .metadata.name == "flux-operator") | .spec.inputs[0].version' "$tree/base.yaml")
     echo "ghcr.io/controlplaneio-fluxcd/flux-operator:v$version" >>"$work/images"
   done
+  adi_images >>"$work/images"
   # The proxy Envoy Gateway starts is a constant of its release.
   version=$(sed -nE 's|^docker\.io/envoyproxy/gateway:||p' "$work/images" | head -n 1)
   retry curl -fsSL "https://raw.githubusercontent.com/envoyproxy/gateway/$version/api/v1alpha1/shared_types.go" \
@@ -202,6 +230,7 @@ if [[ $# -eq 0 ]]; then
   # In a file, so a failed listing ends the script.
   (list) >"$work/listed"
   mapfile -t images <"$work/listed"
+  ((${#images[@]})) || fail "the listing names no image, so there is nothing to scan"
   set -- "${images[@]}"
 fi
 
