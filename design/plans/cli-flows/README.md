@@ -4,7 +4,7 @@
 
 **Tracked by:** [#313](https://github.com/a-h-i/autark8s/issues/313), and [#429](https://github.com/a-h-i/autark8s/issues/429) for the repository on any Git host.
 
-**State:** iterations 1 to 6 and 7a are built, [7b](iterations/7b-hetzner-host-add-name-scenarios.md) is in review, 8 and 9 are not started.
+**State:** iterations 1 through 7b are built, [7c](iterations/7c-hetzner-keys-scenarios.md) is in review, 8 and 9 are not started.
 
 | #   | Iteration                       | Tracker                                              | Pull request                                                                                                                                               | State       |
 | --- | ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |

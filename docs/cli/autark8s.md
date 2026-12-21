@@ -778,6 +778,7 @@ Manage Hetzner Robot resources
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+* [autark8s hetzner keys](#autark8s-hetzner-keys)	 - Preview missing admin SSH keys in Robot
 
 ## autark8s hetzner host
 
@@ -911,6 +912,42 @@ autark8s hetzner host status <name> [flags]
 **SEE ALSO**
 
 * [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+
+## autark8s hetzner keys
+
+Preview missing admin SSH keys in Robot
+
+**Synopsis**
+
+Compare admin SSH keys with Robot by fingerprint. Only --apply adds missing keys. Existing keys keep their names and stay in Robot. After a failure check Robot and preview again before retrying.
+
+```text
+autark8s hetzner keys [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner keys
+  autark8s hetzner keys --apply
+```
+
+**Options**
+
+```text
+      --apply   add missing admin SSH keys to Robot
+  -h, --help    help for keys
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
 
 ## autark8s host
 

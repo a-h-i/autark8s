@@ -105,13 +105,13 @@ Every tool in `autark8s-tools/bin/` opens, after its licence and a blank line, w
 
 ```sh
 # Usage: autark8s-robot vswitch list
-# Usage: autark8s-robot keys [--apply]
+# Usage: autark8s-robot vswitch status <vswitch>
 #
 # Works on Hetzner Robot through its webservice, with the credentials in
 # `accounts/hetzner-robot.sops.yaml`.
 #
 # - `vswitch list`: every vSwitch in Robot.
-# - `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key store.
+# - `vswitch status`: show the servers on a vSwitch.
 ```
 
 - **Usage first:** one or more `# Usage:` lines, one per form of the command.

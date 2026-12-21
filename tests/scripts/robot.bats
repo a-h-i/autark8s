@@ -86,7 +86,6 @@ case "$method $path" in
     if [[ -s $STUB_KEYS ]]; then printf '%s\n200' "$(cat "$STUB_KEYS")"
     else printf '%s\n404' '{"error":{"status":404,"code":"NOT_FOUND","message":"No keys found"}}'
     fi ;;
-  'POST /key') printf '{"key":{}}\n201' ;;
   'POST /boot/'*/rescue) printf '%s\n200' "$(cat "$STUB_RESCUE")" ;;
   'DELETE /boot/'*/rescue) printf '{"rescue":{"active":false}}\n200' ;;
   'POST /reset/'*) printf '{"reset":{"type":"hw"}}\n200' ;;
@@ -191,39 +190,15 @@ EOF
   done
 }
 
-# Robot's key store gets bob's key too, so it holds every admin key.
+@test "retired key writes stop before reading credentials" {
+  run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
+  [ "$status" -ne 0 ]
+  [ ! -s "$log/sops" ]
+}
+
+# Robot holds every admin key, including Bob’s.
 store_every_admin_key() {
   yq -i -o json ". += [{\"key\": {\"name\": \"bob@example.com\", \"fingerprint\": \"$bob_fp\"}}]" "$STUB_KEYS"
-}
-
-@test "keys shows the admins' keys Robot lacks and the keys only Robot has, and changes nothing" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" keys
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"would add bob@example.com ($bob_fp)"* ]]
-  if [[ "$output" == *"add alice"* ]]; then
-    echo "would add a key Robot has"; return 1
-  fi
-  [[ "$output" == *"old-laptop"* ]]
-  [[ "$output" == *"--apply"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then
-    echo "posted without --apply"; return 1
-  fi
-}
-
-@test "keys --apply adds each admin key Robot lacks, with its name and data" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"added bob@example.com"* ]]
-  bob_key=$(cut -d' ' -f1,2 "$BATS_TEST_TMPDIR/bob.pub")
-  grep -qF -- "--data-urlencode name=bob@example.com --data-urlencode data=$bob_key https://robot-ws.your-server.de/key" "$log/curl-args"
-  [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
-}
-
-@test "keys --apply adds every admin key when Robot's key store is empty" {
-  : >"$STUB_KEYS"
-  run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
-  [ "$status" -eq 0 ]
-  [ "$(grep -c -- '--data-urlencode name=' "$log/curl-args")" -eq 2 ]
 }
 
 @test "host rescue turns the rescue system on with every admin key, and doesn't reset or show the password" {
@@ -245,7 +220,7 @@ store_every_admin_key() {
   yq -i -o json 'del(.[0])' "$STUB_KEYS"
   run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
   [ "$status" -ne 0 ]
-  [[ "$output" == *"alice@example.com"*"keys --apply"* ]]
+  [[ "$output" == *"alice@example.com"*"autark8s hetzner keys --apply"* ]]
   if grep -q '/boot/' "$log/curl-args"; then
     echo "turned rescue on anyway"; return 1
   fi
@@ -300,13 +275,6 @@ store_every_admin_key() {
   run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
   [ "$status" -eq 0 ]
   [[ "$output" == *"ssh-ed25519 AAAAC3host root@rescue"* ]]
-}
-
-@test "keys stops when no admin has an SSH key" {
-  yq -i 'del(.admins)' "$fx/autark8s.yaml"
-  run "$repo/autark8s-tools/bin/autark8s-robot" keys
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no admin has an SSH key"* ]]
 }
 
 # The new server (203.0.113.11, Robot 202) gets a host file, host-4.

@@ -47,7 +47,7 @@ single_usage() {
 @test "a tool with several forms has one usage line per form in one block" {
   run tools_docs
   section=$(awk '/^### autark8s-robot$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]'$'\n''autark8s-robot keys [--apply]'$'\n'* ]]
+  [[ "$section" == *'```sh'$'\n''autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]'$'\n''autark8s-robot vswitch list'$'\n'* ]]
 }
 
 @test "the auction watcher is its first docstring line and a link to its page" {

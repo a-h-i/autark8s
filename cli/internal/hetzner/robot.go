@@ -34,17 +34,24 @@ type server struct {
 	Paid      string `json:"paid_until"`
 }
 
-func inventory(ctx context.Context, root string) (robot, []server, error) {
+func accountRobot(ctx context.Context, root string) (robot, error) {
 	const account = "accounts/hetzner-robot.sops.yaml"
 	env, err := tool.For(root)
 	if err != nil {
-		return robot{}, nil, err
+		return robot{}, err
 	}
 	values, err := secrets.Values(ctx, env, account)
 	if err != nil || values["username"] == "" || values["password"] == "" {
-		return robot{}, nil, errors.New("cannot read Robot username and password from " + account)
+		return robot{}, errors.New("cannot read Robot username and password from " + account)
 	}
-	r := robot{values["username"], values["password"]}
+	return robot{values["username"], values["password"]}, nil
+}
+
+func inventory(ctx context.Context, root string) (robot, []server, error) {
+	r, err := accountRobot(ctx, root)
+	if err != nil {
+		return robot{}, nil, err
+	}
 	var rows []struct{ Server server }
 	if err := r.get(ctx, "/server", &rows); err != nil {
 		return robot{}, nil, err
@@ -62,6 +69,10 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 	}
 	return r, servers, nil
 }
+
+var emptyKeyStore = errors.New("Robot has no keys")
+
+type rejection struct{ error }
 
 var unavailable = errors.New("Robot rescue unavailable")
 
@@ -84,26 +95,43 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 		return fmt.Errorf("Robot %s %s failed", method, path)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
+	const limit = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
 		return fmt.Errorf("cannot read Robot %s", path)
 	}
-	if resp.StatusCode != http.StatusOK {
-		var failure struct{ Error struct{ Code string } }
+	want := http.StatusOK
+	if method == http.MethodPost && path == "/key" {
+		want = http.StatusCreated
+	}
+	if resp.StatusCode != want {
+		var failure struct {
+			Error struct {
+				Code   string
+				Status int
+			}
+		}
 		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 		if json.Unmarshal(body, &failure) == nil {
 			code := failure.Error.Code
+			if method == http.MethodGet && path == "/key" && resp.StatusCode == 404 && failure.Error.Status == 404 && code == "NOT_FOUND" {
+				return emptyKeyStore
+			}
 			if resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
 			switch code {
 			case "UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
 				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
-				"INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
+				"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
 				status += " (" + code + ")"
 			}
 		}
-		return fmt.Errorf("Robot %s %s: %s", method, path, status)
+		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+			return rejection{err}
+		}
+		return err
 	}
 	if json.Unmarshal(body, target) != nil {
 		return fmt.Errorf("invalid Robot response for %s", path)
