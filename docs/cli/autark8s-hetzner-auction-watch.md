@@ -8,20 +8,20 @@ It is not affiliated with Hetzner. It never buys anything: a purchase always tak
 
 1. Copy the sample config and make it yours:
 
-   ```
+   ```sh
    mkdir -p ~/.config/hetzner-auction-watch
    cp autark8s-tools/share/hetzner-auction-watch.example.toml ~/.config/hetzner-auction-watch/config.toml
    ```
 
 2. See what it makes of the auction right now:
 
-   ```
+   ```sh
    autark8s-hetzner-auction-watch --once
    ```
 
 3. Leave it running:
 
-   ```
+   ```sh
    autark8s-hetzner-auction-watch
    ```
 
@@ -84,7 +84,7 @@ Each compares a server per euro with its baseline.
 
 - **Big memory value**, for workloads that need lots of RAM and many cores:
 
-  ```
+  ```text
   (CPU Mark / baseline cpu_mark) x (RAM GB / baseline ram_gb) x (baseline price / price)
   ```
 
@@ -92,7 +92,7 @@ Each compares a server per euro with its baseline.
 
 - **Fast cores value**, for workloads that need quick cores and fast RAM, not much of it:
 
-  ```
+  ```text
   (single thread / baseline single_thread) x RAM factor x (baseline price / price)
   ```
 

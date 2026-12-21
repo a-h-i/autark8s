@@ -2246,6 +2246,24 @@ web_docs_alert() {
   [[ "$output" == *"does not match web-docs/nav.schema.json"* ]]
 }
 
+@test "docs-fences passes when every fenced block names a language" {
+  mkdir -p "$fx/docs" "$fx/design"
+  printf '# t\n\n```sh\necho hi\n```\n' >"$fx/docs/ok.md"
+  printf '# t\n\n```yaml\nk: v\n```\n' >"$fx/design/ok.md"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "docs-fences fails when a fenced block has no language tag, and names the file and line" {
+  mkdir -p "$fx/docs"
+  printf '# t\n\n```\necho hi\n```\n' >"$fx/docs/bad.md"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/bad.md:3: fenced code block has no language tag"* ]]
+}
+
 # cli_docs_tree: the CLI's module and the page it generates in the fixture.
 cli_docs_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE

@@ -9,7 +9,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
 1. **Wait until Helm has the new release.** Let Flux apply the change, or `flux reconcile source git flux-system`, then:
 
-   ```
+   ```sh
    helm -n <namespace> get manifest <release> | yq 'select(.kind=="StatefulSet" and .metadata.name=="<statefulset>") | .spec.volumeClaimTemplates'
    ```
 
@@ -17,7 +17,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
    Then read whether that release deployed:
 
-   ```
+   ```sh
    helm -n <namespace> history <release> --max 1
    ```
 
@@ -25,7 +25,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
 2. **Check that the live StatefulSet kept its old claims:**
 
-   ```
+   ```sh
    kubectl -n <namespace> get statefulset <statefulset> -o jsonpath='{.spec.volumeClaimTemplates[*].metadata.name}'
    ```
 
@@ -33,7 +33,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
 3. **Delete the StatefulSets and keep their pods,** then let Flux recreate them:
 
-   ```
+   ```sh
    kubectl -n <namespace> delete statefulset <statefulset>... --cascade=orphan
    flux reconcile helmrelease <release> -n <namespace>
    ```
@@ -42,7 +42,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
 4. **Replace the pods one at a time,** one zone at a time for a zoned component:
 
-   ```
+   ```sh
    kubectl -n <namespace> delete pod <pod>
    kubectl -n <namespace> wait pod/<pod> --for=condition=Ready --timeout=300s
    ```
@@ -51,7 +51,7 @@ A change of size only is shorter: grow each claim in place first, `kubectl -n <n
 
 5. **Delete the old claims,** once no pod mounts them:
 
-   ```
+   ```sh
    kubectl -n <namespace> get pvc
    kubectl -n <namespace> delete pvc <old-claim>...
    ```

@@ -6,7 +6,7 @@
 
 From your workstation:
 
-```
+```sh
 dig +short k8s.ci.infra.example.com
 curl -sk --resolve k8s.ci.infra.example.com:6443:<ip> https://k8s.ci.infra.example.com:6443/readyz
 ```
@@ -16,7 +16,7 @@ curl -sk --resolve k8s.ci.infra.example.com:6443:<ip> https://k8s.ci.infra.examp
 
 On each of those hosts:
 
-```
+```sh
 systemctl status haproxy
 journalctl -u haproxy -n 50
 curl -s http://127.0.0.1:8405/metrics | grep -E '^haproxy_server_status\{.*(kubernetes|talos)_ci"'

@@ -6,14 +6,14 @@ A pod's connection to another pod, a Service, the API server or a host outside t
 
 Hubble Relay runs in `kube-system`; reaching it is a port-forward, which needs cluster-admin: the admin kubeconfig of `autark8s cluster kubeconfig`, or the group your OIDC settings map to it. The commands below use the `hubble` CLI, which the repo doesn't pin: install it from Cilium's releases. In one terminal:
 
-```
+```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl -n kube-system port-forward svc/hubble-relay 4245:80
 ```
 
 In another, with the same kubeconfig, check that Relay sees every node, then make the failing call and read the drops from the caller:
 
-```
+```sh
 hubble status
 hubble observe --from-pod <namespace>/<caller> --verdict DROPPED --since 5m
 hubble observe --to-pod <namespace>/<target> --verdict DROPPED --since 5m
@@ -29,7 +29,7 @@ hubble observe --from-pod <namespace>/<caller> --protocol dns --since 5m
 
 A drop shows as two lines for the same packet:
 
-```
+```text
 <namespace>/<caller>-…:43210 (ID:…) -> <namespace>/<target>-0:5672 (ID:…) policy-verdict:none EGRESS DENIED (TCP Flags: SYN)
 <namespace>/<caller>-…:43210 (ID:…) <> <namespace>/<target>-0:5672 (ID:…) Policy denied DROPPED (TCP Flags: SYN)
 ```
