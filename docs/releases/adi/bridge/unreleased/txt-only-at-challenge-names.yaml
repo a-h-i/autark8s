@@ -1,0 +1,6 @@
+component: Fixed
+body: |-
+  It took a signed update for a TXT record at any name in a provider's zone, so whoever held the TSIG key of cert-manager's solver could write or remove an SPF record, a domain verification record or one of `cluster sync`'s ownership markers.
+custom:
+  Title: |-
+    The RFC 2136 endpoint refuses a TXT record whose name does not start with `_acme-challenge`.
