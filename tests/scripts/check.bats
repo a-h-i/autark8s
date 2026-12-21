@@ -1445,13 +1445,13 @@ overlay_cm() {
   [[ "$output" == *"UNKNOWN_VAR"* ]]
 }
 
-@test "substitution passes on a variable dns-vars sets" {
+@test "substitution passes on DNS_DOMAIN, which sync writes to cluster-vars" {
   overlay_cm "'\${DNS_DOMAIN}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 0 ]
 }
 
-@test "substitution fails on a variable dns-vars lacks" {
+@test "substitution fails on a misspelt DNS_DOMAIN" {
   overlay_cm "'\${DNS_DOMIAN}'"
   run autark8s_check --root "$fx" --only substitution
   [ "$status" -eq 1 ]
@@ -1464,7 +1464,7 @@ overlay_cm() {
   [ "$status" -eq 0 ]
 }
 
-@test "kustomize validates an overlay after Flux's substitution from cluster-vars and dns-vars" {
+@test "kustomize validates an overlay after Flux's substitution from cluster-vars" {
   project
   mkdir -p "$fx/kubernetes/ci/configs"
   printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [gw.yaml]\n' >"$fx/kubernetes/ci/configs/kustomization.yaml"
