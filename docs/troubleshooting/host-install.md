@@ -31,10 +31,12 @@ The play lists every reason at once, and has changed nothing. Nothing overrides 
 
 ## The server answers with another host key
 
-"`<host>` (`<ip>`) answered with a host key other than the one `<file>` holds for `<ip>`. Nothing was sent to it.": the run stopped for that host before it read the server.
+“`<host>` (`<ip>`) answered with a host key other than the one `<file>` holds for `<entry>`. Nothing was sent to it.” The install stopped before reading the server.
 
-- The server runs a rescue system or a network boot: its key is its own. Run the install again with `-- -e install_accept_new_host_key=true`.
-- The server should be running its installed system: its key changed, or something else answers in its place. Find out which before you install it, from the server's console or the provider. Don't remove its line from `known_hosts` to get the run through.
+- **Rescue system or network boot.** Verify the current host key fingerprint independently through the provider console. Only if it matches, replace the key for the exact entry named in the message in `~/.ssh/known_hosts`. Use `<ip>` for port 22 or `[<ip>]:<port>` for another port. Retry the normal install command.
+- **Unexpected change.** Something else may be answering in the server's place. Investigate through the console or with the provider before installing. Keep the saved entry until you have verified the change.
+
+The override `-- -e install_accept_new_host_key=true` bypasses the saved key check and trusts the first key presented for this run. It cannot verify the server's identity on first contact.
 
 ## A halt for a warning
 

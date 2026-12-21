@@ -3,7 +3,7 @@
 Reads a server's hardware over SSH and writes what the repo needs to install it as a [host](../concepts/hosts-clusters-and-nodes.md).
 
 - **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#2-add-yourself-as-an-admin), section 2).
-- **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and your `~/.ssh/known_hosts` holding the server's key.
+- **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and the server's key trusted by your SSH client.
 
 Run every command from the repo root. `<host>` is the host's name, `<ip>` its main IPv4 address and `<region>` where it is, such as `fsn1.hetzner`.
 
@@ -19,7 +19,7 @@ The first connection:
 ssh root@<ip> true
 ```
 
-- `ssh` shows the server's key and asks whether to trust it. Compare the fingerprint with the one your provider shows, on its console or in its panel, where it shows one. Answer `yes`: `ssh` keeps the key in `~/.ssh/known_hosts`, and the install checks the server against it ([install-a-host.md](install-a-host.md#1-a-system-to-start-from)).
+- `ssh` shows the server's key and asks whether to trust it. Compare the fingerprint with the one your provider shows, on its console or in its panel, where it shows one. If they match, answer `yes` to save the key in your SSH client's configured known hosts.
 - It returns without output. `Permission denied` means the server lacks your key for `root`: add it with whatever the provider offers, such as cloud-init's `ssh_authorized_keys` or its panel. The install needs `root` too; a login with `sudo` isn't enough.
 
 Then read the hardware:
@@ -32,24 +32,39 @@ It reads the server over SSH and changes nothing there. It writes `topology/host
 
 **At Hetzner, through Robot**
 
-`autark8s-robot` does the same through Robot, from the rescue system, and names the server there. It logs in as a Robot webservice user, which you create in Robot under "Settings", "Web service and app settings". Put its login in the project (person), with the `sops edit` command this prints:
+Create a Robot webservice user in Robot under "Settings", "Web service and app settings". Put its login in the project (person), with the `sops edit` command this prints:
 
 ```sh
 autark8s secret new accounts/hetzner-robot.sops.yaml username password
 ```
 
-Then:
+To start in rescue mode, run the following. The reset reboots the server.
 
 ```sh
 autark8s-robot keys --apply                         # adds the admins' SSH keys in autark8s.yaml that Robot lacks
 autark8s-robot host rescue <ip> --reset             # boots the rescue system, with those keys
-autark8s-robot host probe <ip> --name <host> --write
 ```
 
-- `host probe` writes the same host file as `autark8s host add`, with the region from Robot's datacenter and Robot's number as `provider_id`. It trusts the rescue system's key for its own connection only: install from it with `-- -e install_accept_new_host_key=true` added to the install's commands ([install-a-host.md](install-a-host.md#1-a-system-to-start-from)).
-- Robot shows the server by number until it has a name. Once the host file is committed, `autark8s-robot host name` shows the change and `autark8s-robot host name --apply` makes it.
+Verify the current host key through a trusted channel such as the server console. Trust that key in your SSH client's configured known hosts before continuing. A rescue system can have its own key. If the key changed, verify the new fingerprint before replacing the old entry. A fresh SSH connection must authenticate as root without a prompt. The command cannot reuse a shared connection or learn keys.
+
+```sh
+autark8s host add <host> --address <ip> --hetzner --read-hardware
+```
+
+This creates the host file and encrypted passphrase immediately. Robot supplies the datacenter region and server number (`provider_id`). To skip SSH, replace `--read-hardware` with `--cpus <count> --memory-mib <MiB>`. For an existing host, `autark8s host pull <host>` updates hardware only. Check the address, region and server number against Robot and edit them by hand if needed.
+
+Preview display names for **all** hosts in `.hetzner` regions. Cancelled servers still qualify for creation and naming. A recorded server number must agree with the address. Only hosts without `provider_id` use the address alone. Missing servers are skipped. Resolve conflicts before applying.
+
+```sh
+autark8s hetzner host name
+autark8s hetzner host name --apply
+```
+
+Coordinate with other operators so nobody edits Robot during the run. Each run reads the current inventory. A failure stops further renames and leaves completed changes in place. Preview again to check what remains before retrying.
 
 <!-- /tabs -->
+
+Before installing, check that the independently verified key for the running system is also in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` for another port. The [install](install-a-host.md#1-a-system-to-start-from) looks there even when your SSH client uses a different file or alias. With the current rescue key there, no override is needed.
 
 Either way:
 
@@ -87,4 +102,4 @@ Check it: `autark8s check --only topology-schema --only host-capacity`.
 
 ## 3. The passphrase (person)
 
-Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys; a host file written another way, as `autark8s-robot host probe --write` does, gets one from `autark8s host install`, when it is applied. `host add` never replaces a passphrase; every real `host install` does ([install-a-host.md](install-a-host.md)). `autark8s host passphrase <host>` prints it. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line of at least 20 characters. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.
+Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys. A host file written another way gets one from `autark8s host install`, when it is applied. `host add` never replaces a passphrase; every real `host install` does ([install-a-host.md](install-a-host.md)). `autark8s host passphrase <host>` prints it. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line of at least 20 characters. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.

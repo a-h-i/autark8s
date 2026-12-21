@@ -73,9 +73,11 @@
         msg: >-
           {{ inventory_hostname }} ({{ ansible_host }}) answered with a host key other than the one
           {{ install_known_hosts_file }} holds for {{ install_known_hosts_name }}. Nothing was sent to it.
-          If you booted it into a rescue system or from the network, whose key is its own, run again with
-          -- -e install_accept_new_host_key=true. If it should be running its installed system, something else may be
-          answering in its place: find out why before you install it.
+          If you started a rescue system or booted from the network, verify the current fingerprint
+          independently through the provider console. Only after it matches, replace the entry for
+          {{ install_known_hosts_name }} in {{ install_known_hosts_file }} with the verified key and retry normally.
+          If the change is unexpected, something else may be answering in its place. Find out why before installing.
+          The override -- -e install_accept_new_host_key=true bypasses the saved key check and trusts the first key presented for this run.
       when: install_key_known | bool and install_key_check.stderr is search('Host key verification failed')
 
     - name: Check luks_passphrase against the rules for a passphrase
