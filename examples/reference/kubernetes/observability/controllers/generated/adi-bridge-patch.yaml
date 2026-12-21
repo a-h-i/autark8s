@@ -9,7 +9,7 @@ spec:
     spec:
       initContainers:
         - name: driver-main
-          image: ghcr.io/a-h-i/autark8s/adi-driver-route53:v0.1.0
+          image: ghcr.io/a-h-i/autark8s/adi-driver-route53:0.2.0
           restartPolicy: Always
           command:
             - /usr/local/bin/autark8s-dns-route53
