@@ -98,3 +98,20 @@ func TestForRefusesAnACMEIssuerWithoutAnACMEAddress(t *testing.T) {
 		}
 	})
 }
+
+func TestForTellsWhereToMoveAHandSetACMEAddressThatIsNotStatedYet(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  ACME_EMAIL: ops@example.net\n")
+	msg := forError(t, root)
+	if !strings.Contains(msg, "dns.acme_email") || !strings.Contains(msg, "ops@example.net") {
+		t.Errorf("the message doesn't carry the value to move: %s", msg)
+	}
+}
+
+func TestForRefusesAnAPINameOutsideTheInfraZone(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\napi_hostname: k8s.example.org\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+node+"\n")
+	if msg := forError(t, root); !strings.Contains(msg, "api_hostname k8s.example.org") || !strings.Contains(msg, "t.infra.example.com") {
+		t.Errorf("message: %s", msg)
+	}
+}

@@ -9,13 +9,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-// DNSVars is the settings file that held DNS_DOMAIN and ACME_EMAIL before autark8s.yaml stated them.
+// DNSVars is the v0.1 settings file that may still set DNS_DOMAIN or ACME_EMAIL.
 const DNSVars = "kubernetes/settings/dns-vars.yaml"
 
 // letsencryptDNS01 is the platform's DNS-01 issuer, as a cluster's configs list it.
@@ -26,7 +28,7 @@ type domain struct{ zone, acmeEmail string }
 
 // readDomain reads dns.infra.zone and dns.acme_email, and refuses a project that states no zone or whose dns-vars.yaml
 // still sets what they state.
-func readDomain(root string) (domain, error) {
+func readDomain(root string, c topology.Cluster) (domain, error) {
 	d, err := project.ReadDNS(root)
 	if err != nil {
 		return domain{}, err
@@ -40,6 +42,12 @@ func readDomain(root string) (domain, error) {
 			return domain{}, fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: %s}}` to it, and remove DNS_DOMAIN from %s", project.File, old, DNSVars)
 		}
 		return domain{}, fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: <the domain your clusters' names are under>}}` to it", project.File)
+	}
+	if zone := c.Name + "." + d.Infra.Zone; c.APIHostname != "" && !strings.HasSuffix(strings.ToLower(c.APIHostname), "."+zone) {
+		return domain{}, fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s: give the cluster an api_hostname below it, or change dns.infra.zone in %s", c.APIHostname, zone, project.File)
+	}
+	if old, ok := handSet["ACME_EMAIL"]; ok && d.ACMEEmail == "" {
+		return domain{}, fmt.Errorf("%s sets ACME_EMAIL, which cluster-vars.yaml gets from dns.acme_email: add `dns: {acme_email: %s}` to %s, and remove ACME_EMAIL from %s", DNSVars, old, project.File, DNSVars)
 	}
 	for _, key := range []string{"DNS_DOMAIN", "ACME_EMAIL"} {
 		if _, ok := handSet[key]; ok {

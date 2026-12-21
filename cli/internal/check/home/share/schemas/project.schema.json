@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "properties": {
         "base_remote_url": {
-          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<DNS_DOMAIN>",
+          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<dns.infra.zone>",
           "type": "string",
           "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
         }

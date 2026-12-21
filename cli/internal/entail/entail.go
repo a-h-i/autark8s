@@ -146,7 +146,7 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		return p, err
 	}
 	configs := path.Join(folder, "configs")
-	d, err := readDomain(root)
+	d, err := readDomain(root, c)
 	if err != nil {
 		return p, err
 	}
