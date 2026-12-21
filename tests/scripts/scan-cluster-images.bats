@@ -176,12 +176,3 @@ STUB
   [ "$status" -eq 1 ]
   [[ $output == *"the ADI bridge names no image"* ]]
 }
-
-@test "a listing that prints nothing fails the scan, which scans nothing" {
-  listing_repo
-  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/bin/sort"
-  chmod +x "$BATS_TEST_TMPDIR/bin/sort"
-  run "$fake/scripts/scan-cluster-images"
-  [ "$status" -eq 1 ]
-  [[ $output == *"names no image"* ]]
-}

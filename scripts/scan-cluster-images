@@ -8,7 +8,7 @@
 #
 # With no IMAGE it scans every image --list prints: those of the forgejo fixture's clusters, with their
 # charts rendered, those Flux, the Flux Operator and Envoy Gateway start themselves, and the ADI bridge's and the newest
-# released one of each driver in adi/drivers, which `autark8s cluster sync` renders into a project's clusters. It fails when
+# released one of each driver in adi/drivers (not older ones an adopter may run), which `autark8s cluster sync` renders into a project's clusters. It fails when
 # the fixture takes no cluster part of kubernetes/controllers or kubernetes/apps but the bridge, whose images it would miss,
 # when it can't list a part's images, or when it lists none.
 # Prints a Markdown table of each image's critical and high findings that have a fixed version.
@@ -92,7 +92,7 @@ adi_images() {
   local driver tags version image
   # The Deployment, and the external-dns webhook sidecar of the same image.
   for image in \
-    "$(yq '.spec.template.spec.containers[].image' "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")" \
+    "$(yq '.spec.template.spec | .containers + (.initContainers // []) | .[].image' "$repo/kubernetes/controllers/adi-bridge/deployment.yaml")" \
     "$(yq '.spec.values.provider.webhook.image | .repository + ":" + .tag' "$repo/kubernetes/controllers/external-dns/provider/adi/helmrelease-patch.yaml")"; do
     [[ $image =~ ^[^[:space:]]+:[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "the ADI bridge names no image: ${image:-nothing}"
     echo "$image"
