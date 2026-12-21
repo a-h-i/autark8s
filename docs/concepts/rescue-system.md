@@ -28,4 +28,4 @@ The provider's panel or API, with your SSH key for root. Without a rescue system
 
 ## Its host key
 
-A rescue system answers SSH with a key of its own, not the host's. The install checks the server's key against `known_hosts`, so from a rescue system run it with `-e install_accept_new_host_key=true`, as [install-a-host.md](../procedures/install-a-host.md) says.
+A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. Setting `install_accept_new_host_key=true` bypasses that lookup and trusts the first key presented for the run.

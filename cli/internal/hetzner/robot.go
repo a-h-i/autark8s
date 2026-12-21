@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
@@ -64,15 +66,22 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 var unavailable = errors.New("Robot rescue unavailable")
 
 func (r robot) get(ctx context.Context, path string, target any) error {
+	return r.request(ctx, http.MethodGet, path, nil, target)
+}
+
+func (r robot) request(ctx context.Context, method, path string, bodyReader io.Reader, target any) error {
 	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://robot-ws.your-server.de"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, "https://robot-ws.your-server.de"+path, bodyReader)
 	if err != nil {
 		return err
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.SetBasicAuth(r.user, r.password)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("Robot GET %s failed", path)
+		return fmt.Errorf("Robot %s %s failed", method, path)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -94,7 +103,7 @@ func (r robot) get(ctx context.Context, path string, target any) error {
 				status += " (" + code + ")"
 			}
 		}
-		return fmt.Errorf("Robot GET %s: %s", path, status)
+		return fmt.Errorf("Robot %s %s: %s", method, path, status)
 	}
 	if json.Unmarshal(body, target) != nil {
 		return fmt.Errorf("invalid Robot response for %s", path)
@@ -118,4 +127,16 @@ func (r robot) rescue(ctx context.Context, id int) (string, error) {
 		return "armed for the next boot", nil
 	}
 	return "not armed", nil
+}
+
+func (r robot) rename(ctx context.Context, s server, name string) error {
+	var result struct{ Server server }
+	form := url.Values{"server_name": {name}}
+	if err := r.request(ctx, http.MethodPost, fmt.Sprintf("/server/%d", s.Number), strings.NewReader(form.Encode()), &result); err != nil {
+		return err
+	}
+	if result.Server.Number != s.Number || result.Server.IP != s.IP || result.Server.Name != name {
+		return errors.New("Robot did not confirm the requested name and server")
+	}
+	return nil
 }

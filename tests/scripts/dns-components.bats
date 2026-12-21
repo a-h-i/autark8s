@@ -13,7 +13,7 @@ setup_file() {
   # The reference project pins the driver's release; the images its generated files name carry that version.
   local pinned
   pinned=$(yq -p toml -oy '.tools."autark8s-dns-route53"[0].version' "$repo/examples/reference/mise.lock")
-  (cd "$repo/adi/drivers/route53" && go build -ldflags "-X main.version=v$pinned" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
+  (cd "$repo/adi/drivers/route53" && go build -ldflags "-X main.version=$pinned" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53)
 }
 
 setup() {

@@ -3,9 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-robot host probe <ip> --name <name> [--write]
-# Usage: autark8s-robot host probe <name> [--write --force]
-# Usage: autark8s-robot host name [--apply]
 # Usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 # Usage: autark8s-robot keys [--apply]
 # Usage: autark8s-robot vswitch list
@@ -21,14 +18,6 @@
 # `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 # vSwitch by its Robot name.
 #
-# - `host probe`: reads a server's hardware over SSH and prints its host
-#   file: a draft for a new server in the rescue system, or the existing
-#   file with what the probe owns replaced: `provider_id`, `region`,
-#   `address` and the `hardware` block. `--write` writes a
-#   new `topology/hosts/<name>.yaml`, and refuses an existing one
-#   without `--force`. It is the only `autark8s-robot` command that writes host files.
-# - `host name`: sets each known server's name in Robot to its host file's
-#   name. Without `--apply`, it shows the changes and makes none.
 # - `host rescue`: turns on the rescue system with the admins' keys, for the next
 #   boot. `--reset` also resets the server; a server with a host
 #   file needs `--confirm <its name>`. `--off` turns rescue off.
@@ -68,9 +57,7 @@ schema_comment() {
 }
 
 usage() {
-  die "usage: autark8s-robot host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
-       | host name [--apply]
-       | host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
+  die "usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
        | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
        | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
        | vswitch add|remove <vswitch> <host>... | vswitch delete <vswitch> --confirm <vswitch>"
@@ -160,213 +147,6 @@ load_hosts() {
     host_name[$(yq '.address' "$f")]=$(yq '.name' "$f")
     host_provider_id[$(yq '.name' "$f")]=$(yq '.provider_id // ""' "$f")
   done
-}
-
-# What probe reads on the server, in sections.
-read -r -d '' probe_script <<'EOF' || true
-echo '== meminfo'; cat /proc/meminfo
-echo '== cpus'; lscpu -p=CPU,CORE
-echo '== drives'; lsblk -dbJ -e 1,7,11 -o NAME,SIZE,ROTA,MODEL,TYPE,TRAN
-echo '== by-id'
-for l in /dev/disk/by-id/*; do
-  case ${l##*/} in *-part*|dm-*|md-*|lvm-*|nvme-eui.*|nvme-nvme.*|*_[0-9]) continue ;; esac
-  printf '%s %s\n' "${l##*/}" "$(basename "$(readlink -f "$l")")"
-done
-echo '== route'; ip -j route show default
-echo '== links'; ip -j link show
-EOF
-
-# section <name> <text>: the lines of one section of probe's output.
-section() {
-  awk -v s="== $1" '/^== /{on = ($0 == s); next} on' <<<"$2"
-}
-
-# hardware_block <probe output>: the host file's hardware block, as YAML: the
-# memory, the NIC of the default route, and every drive by its /dev/disk/by-id name, sorted.
-hardware_block() {
-  local memory_mib uplink mac drives
-  memory_mib=$(section meminfo "$1" | awk '$1 == "MemTotal:" {print int($2 / 1024)}')
-  [[ -n $memory_mib ]] || die "no MemTotal in /proc/meminfo in the probe's output"
-  uplink=$(section route "$1" | yq -p json '.[0].dev // ""')
-  [[ -n $uplink ]] || die "no default route in the probe's output"
-  mac=$(section links "$1" | DEV=$uplink yq -p json '.[] | select(.ifname == strenv(DEV)) | .address')
-  drives=$(section drives "$1" | yq -p json '.blockdevices[] | select(.type == "disk") | [.name, .size, .rota, .tran // "", .model // ""] | @tsv')
-  [[ -n $drives ]] || die "no drives in the probe's output"
-  printf 'hardware:\n  memory_mib: %s\n  uplink:\n    mac: "%s"\n  drives:\n' "$memory_mib" "$mac"
-  awk -F'\t' '
-    function rank(l) { return l ~ /^wwn-/ ? 1 : l ~ /^scsi-/ ? 2 : 0 }
-    NR == FNR { split($0, f, " "); if (!(f[2] in id) || rank(f[1]) < rank(id[f[2]])) id[f[2]] = f[1]; next }
-    !($1 in id) { printf "disk %s has no link in /dev/disk/by-id to name it by\n", $1 > "/dev/stderr"; exit 1 }
-    {
-      type = ($4 == "nvme" ? "nvme" : ($3 == "true" ? "hdd" : "ssd"))
-      printf "%s\t%d\t%s\t%s\n", id[$1], int($2 / 1073741824), type, $5
-    }' <(section by-id "$1") <(printf '%s\n' "$drives") | sort \
-    | awk -F'\t' '{ printf "    - id: %s\n      capacity_gib: %s\n      type: %s\n      model: \"%s\"\n", $1, $2, $3, $4 }'
-}
-
-# with_facts <host file> <provider_id> <region> <address> <hardware block>:
-# the file with those facts replaced, as text, so the rest keeps its layout and
-# comments. A fact the file lacks goes after `name`; the hardware block goes last.
-with_facts() {
-  local text key value
-  text=$(awk '/^hardware:/ { skip = 1; next } skip && /^[^ #]/ { skip = 0 } !skip' "$1")
-  for key in address region provider_id; do
-    case $key in
-      provider_id) value=$2 ;; region) value=$3 ;; address) value=$4 ;;
-    esac
-    if grep -q "^$key:" <<<"$text"; then
-      text=$(K=$key V=$value awk '$0 ~ "^" ENVIRON["K"] ":" { print ENVIRON["K"] ": " ENVIRON["V"]; next } { print }' <<<"$text")
-    else
-      text=$(K=$key V=$value awk '{ print } /^name:/ { print ENVIRON["K"] ": " ENVIRON["V"] }' <<<"$text")
-    fi
-  done
-  printf '%s\n%s\n' "$text" "$5"
-}
-
-cmd_probe() {
-  local target=${1:-} name='' write=false force=false
-  [[ -n $target && $target != -* ]] || usage
-  shift
-  while (($#)); do
-    case $1 in
-      --name)
-        [[ $# -ge 2 ]] || usage
-        name=$2; shift 2
-        ;;
-      --write)
-        write=true; shift
-        ;;
-      --force)
-        force=true; shift
-        ;;
-      *) usage ;;
-    esac
-  done
-  ! $force || $write || usage
-  load_hosts
-  # The target is a new server's address with --name, or a host file's name or address.
-  local ip=$target a
-  if [[ ! $target =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    [[ -z $name || $name == "$target" ]] || usage
-    name=$target ip=
-    for a in "${!host_name[@]}"; do [[ ${host_name[$a]} == "$name" ]] && ip=$a; done
-    [[ -n $ip ]] || die "no host file named $name, and $name isn't an IPv4 address"
-  fi
-  [[ -n $name ]] || name=${host_name[$ip]:-}
-  [[ -n $name ]] || usage
-  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || die "the name $name isn't lowercase letters, digits and dashes, starting with a letter"
-  [[ -z ${host_name[$ip]:-} || ${host_name[$ip]} == "$name" ]] || die "$ip is already ${host_name[$ip]}"
-  local file=topology/hosts/$name.yaml exists=false
-  [[ ! -e $root/$file ]] || exists=true
-  ! $exists || [[ $(yq '.address' "$root/$file") == "$ip" ]] || die "$file exists, with another address than $ip"
-  if $write && $exists && ! $force; then
-    die "$file exists, and nothing was written. To replace what the probe owns in it (provider_id, region, address and hardware), add --force."
-  fi
-
-  load_auth
-  local server number product dc
-  server=$(robot_servers | awk -F'|' -v ip="$ip" '$1 == ip')
-  [[ -n $server ]] || die "$ip isn't a server in Robot"
-  IFS='|' read -r _ number _ product dc _ <<<"$server"
-  local region
-  region=$(tr '[:upper:]' '[:lower:]' <<<"${dc%%-*}").hetzner
-
-  local hw cpus threads cores shared hardware
-  if $exists; then
-    hw=$(ssh -o BatchMode=yes "root@$ip" "$probe_script") || die "cannot read the hardware of root@$ip over SSH"
-  else
-    # A new server is in the rescue system, whose host key changes at every boot, so it's trusted for this connection only.
-    local known
-    known=$(mktemp) || die "mktemp failed"
-    hw=$(ssh -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=accept-new "root@$ip" "$probe_script") \
-      || {
-        rm -f -- "$known"
-        die "cannot read the hardware of root@$ip over SSH"
-      }
-    rm -f -- "$known"
-  fi
-  cpus=$(section cpus "$hw" | grep -v '^#')
-  [[ -n $cpus ]] || die "no CPUs in lscpu's output on $ip"
-  # Arithmetic drops the padding BSD wc puts before the count.
-  threads=$(($(wc -l <<<"$cpus")))
-  cores=$(($(cut -d, -f2 <<<"$cpus" | sort -u | wc -l)))
-  shared=$(cut -d, -f1 <<<"$cpus" | sort -n | paste -sd, - | sed 's/,/, /g')
-  hardware=$(hardware_block "$hw")
-
-  local text
-  if $exists; then
-    text=$(with_facts "$root/$file" "$number" "$region" "$ip" "$hardware")
-  else
-    text=$(
-      schema_comment host
-      printf '# %s: %s cores and %s threads, %s.\n' "$product" "$cores" "$threads" "$(thread_pairs "$cpus")"
-      printf '# See docs/project/topology.md of autark8s. autark8s-robot host probe owns provider_id, region, address and hardware.\n'
-      printf 'name: %s\nprovider_id: %s\nregion: %s\naddress: %s\n' "$name" "$number" "$region" "$ip"
-      printf 'libvirt_uri: qemu+ssh://root@%s/system\n' "$ip"
-      printf 'reserve_mib: 8192\npreallocate_memory: true\n'
-      printf 'cpus: { exclusive: [], shared: [%s] }\n' "$shared"
-      printf '%s\n' "$hardware"
-    )
-  fi
-  if ! $write; then
-    printf '%s\n' "$text"
-    return
-  fi
-  printf '%s\n' "$text" >"$root/$file"
-  if $exists; then
-    echo "Replaced provider_id, region, address and hardware in $file."
-  else
-    echo "Wrote $file. Review reserve_mib and cpus.exclusive, and add a storage block."
-  fi
-  local out
-  out=$(autark8s check --root "$root" --only topology-schema 2>&1) || die "$file fails topology-schema:"$'\n'"$out"
-  echo "topology-schema: OK"
-}
-
-# thread_pairs <cpu,core lines>: how the CPUs map to cores, for the file's header.
-thread_pairs() {
-  awk -F, '
-    { n[$2]++; if (!($2 in first)) first[$2] = $1; else off[$2] = $1 - first[$2] }
-    END {
-      k = ""; same = 1; one = 1
-      for (c in n) {
-        if (n[c] != 1) one = 0
-        if (n[c] != 2) { same = 0; continue }
-        if (k == "") k = off[c]; else if (off[c] != k) same = 0
-      }
-      if (one) print "one thread per core"
-      else if (same && k != "") printf "where CPU n and n+%d are one core\n", k
-      else print "with uneven threads per core (lscpu -e)"
-    }' <<<"$1"
-}
-
-cmd_name() {
-  local apply=false
-  case ${1:-} in
-    "") ;;
-    --apply) apply=true ;;
-    *) usage ;;
-  esac
-  load_auth
-  load_hosts
-  local servers ip number name changes=0
-  servers=$(robot_servers)
-  while IFS='|' read -r ip number name _; do
-    local want=${host_name[$ip]:-}
-    [[ -n $want && $name != "$want" ]] || continue
-    changes=$((changes + 1))
-    if $apply; then
-      robot "/server/$number" "server_name=$want" >/dev/null
-      printf 'renamed %s (%s): %s -> %s\n' "$number" "$ip" "${name:-(none)}" "$want"
-    else
-      printf 'would rename %s (%s): %s -> %s\n' "$number" "$ip" "${name:-(none)}" "$want"
-    fi
-  done <<<"$servers"
-  if ((changes == 0)); then
-    echo "Every known server already has its host file's name in Robot."
-  elif ! $apply; then
-    echo "Run again with --apply to rename them in Robot."
-  fi
 }
 
 cmd_keys() {
@@ -661,7 +441,7 @@ cmd_vswitch_sync() {
       if [[ -e $f && $(yq '(.provider_id != null) and (.hardware != null)' "$f") == true ]]; then
         hosts+=("$h")
       else
-        errors+=("the host $h of the cluster $cluster has no host file with a provider_id and a hardware block (autark8s-robot host probe)")
+        errors+=("the host $h of the cluster $cluster has no host file with a provider_id and a hardware block (autark8s host add --hetzner --read-hardware)")
       fi
     done
   done
@@ -834,14 +614,6 @@ cmd_vswitch() {
 
 cmd_host() {
   case ${1:-} in
-    probe)
-      shift
-      cmd_probe "$@"
-      ;;
-    name)
-      shift
-      cmd_name "$@"
-      ;;
     rescue)
       shift
       cmd_rescue "$@"

@@ -18,10 +18,17 @@ setup_file() {
   "$repo/images/alma-build-tools/run" bash -c '
     set -euo pipefail
     cd "$1"
-    export GNUPGHOME=$(mktemp -d)
-    gpg --batch --quiet --passphrase "" --quick-generate-key "publish test" ed25519 cert never
-    primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
-    gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
+    # gpg now and then writes a key that rpm refuses and gpg accepts: make it again until rpm takes it.
+    for attempt in 1 2 3 4 5 6 7 8; do
+      export GNUPGHOME=$(mktemp -d)
+      gpg --batch --quiet --passphrase "" --quick-generate-key "publish test" ed25519 cert never
+      primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
+      gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
+      gpg --armor --export >"$GNUPGHOME/key.pub"
+      rpmkeys --dbpath "$GNUPGHOME/db" --import "$GNUPGHOME/key.pub" 2>/dev/null && break
+      gpgconf --kill all
+      [[ $attempt -lt 8 ]] || { echo "rpm refused 8 keys in a row" >&2; exit 1; }
+    done
     gpg --armor --export >key.pub
     gpg --armor --export-secret-subkeys >key.sec
     for version in 1 2; do
