@@ -180,6 +180,17 @@ Sync then writes, for each provider the cluster has a writer file for:
 
 A cluster that took the platform's `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` components lists its own external-dns and issuer, which sync refuses beside the DNS it makes: remove those entries from the cluster's own `kustomization.yaml`, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
 
+## Zones at more than one provider
+
+A zone under another zone can be at a different provider. Each name is written only into the zone it belongs to: with `apps.example.com` at one provider and `eu.apps.example.com` at another, a name under `eu.apps.example.com` goes to the second and is not copied into the first.
+
+Sync refuses two cases:
+
+| Case                                                                                                                                           | Do instead                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| A zone sits between two zones of another provider: `example.com` and `eu.apps.example.com` at provider A, `apps.example.com` at provider B.    | Move the inner zone to one provider, so no zone of the other sits around it. |
+| One name is held at two providers: `apps.example.com` at both, or a zone equal to `<cluster>.<dns.infra.zone>` while the infra zone is shared. | Give the name to one provider: remove the zone from the other, or rename it. |
+
 ## When a driver lacks a capability
 
 A driver can lack the power to make zones or to grant a writer rights. The dry run says what sync does in its place:

@@ -6,7 +6,7 @@ min_version = "2026.12.5"
 # uv installs the PyPI tools below with this Python, and records their
 # dependencies in .mise/locks/.
 python = "3.13.18"
-uv = "0.13.15"
+uv = "0.14.0"
 # ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s cluster tofu, the tofu-fmt and tofu-validate checks).
@@ -25,7 +25,7 @@ gitleaks = "8.30.1"
 # editorconfig-checker checks every file against .editorconfig (the editorconfig check).
 editorconfig-checker = "4.0.2"
 # cosign verifies the platform's Kubernetes artifact before it is used (autark8s cluster bootstrap, platform_dir).
-cosign = "3.1.6"
+cosign = "3.1.7"
 # flux envsubst renders the security policies the way Flux does (autark8s cluster bootstrap).
 flux2 = "2.10.2"
 # kubectl reads and changes the clusters (autark8s cluster bootstrap, autark8s cluster kubeconfig, autark8s cluster prove public-reply).

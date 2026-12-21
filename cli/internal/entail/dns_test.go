@@ -318,3 +318,36 @@ func TestADriversImageIsItsRepositoryTaggedWithItsVersion(t *testing.T) {
 		t.Errorf("external-dns-main's driver isn't the provider's image at its version: %s", values)
 	}
 }
+
+func TestAnExternalDNSLeavesTheNamesOfAZoneUnderItsOwnAtAnotherProviderToThatProvider(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	nested := []DNSProvider{
+		{Name: "aws", Driver: "route53", Version: "0.1.2", Zones: []string{"example.com"}, Names: []string{"example.com"}},
+		{Name: "main", Driver: "rfc2136", Version: "0.1.0", Zones: []string{"ci.example.com", "other.org"}, Names: []string{"t.ci.example.com", "other.org"}},
+	}
+	syncDNS(t, root, nested)
+	controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
+	upper := fmt.Sprint(find(t, controllers, "HelmRelease", "external-dns-aws").Spec["values"])
+	if !strings.Contains(upper, "domainFilters:[example.com]") || !strings.Contains(upper, "excludeDomains:[ci.example.com]") {
+		t.Errorf("the upper zone's external-dns doesn't leave ci.example.com to the lower one: %s", upper)
+	}
+	if lower := fmt.Sprint(find(t, controllers, "HelmRelease", "external-dns-main").Spec["values"]); strings.Contains(lower, "excludeDomains") {
+		t.Errorf("the lower zone's external-dns excludes names: %s", lower)
+	}
+}
+
+func TestAnExternalDNSLeavesTheNamesOfALowerZoneToItsProviderBeforeThatProvidersWriterFileExists(t *testing.T) {
+	root := dnsProject(t, "aws")
+	nested := []DNSProvider{
+		{Name: "aws", Driver: "route53", Version: "0.1.2", Zones: []string{"example.com"}, Names: []string{"example.com"}},
+		{Name: "main", Driver: "rfc2136", Version: "0.1.0", Zones: []string{"ci.example.com"}, Names: []string{"ci.example.com"}},
+	}
+	p := syncDNS(t, root, nested)
+	if !slices.Equal(p.Unwritten, []string{"main"}) {
+		t.Fatalf("unwritten %v", p.Unwritten)
+	}
+	upper := fmt.Sprint(find(t, documents[object](t, build(t, root, "kubernetes/t/controllers")), "HelmRelease", "external-dns-aws").Spec["values"])
+	if !strings.Contains(upper, "excludeDomains:[ci.example.com]") {
+		t.Errorf("the upper zone's external-dns writes the names of a lower zone whose provider has no writer file yet: %s", upper)
+	}
+}

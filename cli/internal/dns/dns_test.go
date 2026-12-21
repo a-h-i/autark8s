@@ -473,6 +473,41 @@ func TestSyncSeesAForeignGrantWhateverItsCase(t *testing.T) {
 	}
 }
 
+// wantSharedInfra wants the cluster t with its infra zone at bind, whose driver can't make zones, so the cluster's names
+// sit under t.example.com in example.com itself, and the zones at the providers named in zones.
+func wantSharedInfra(zones map[string]project.DNSZone) error {
+	d := project.DNS{
+		Providers: map[string]project.DNSProvider{"bind": {Driver: "fake"}, "aws": {Driver: "other"}},
+		Zones:     zones,
+	}
+	d.Infra.Zone, d.Infra.Provider = "example.com", "bind"
+	c := topology.Cluster{Name: "t", APIHostname: "k8s.t.example.com", Nodes: []topology.Node{{Host: "h1", ControlPlane: true}}}
+	for name := range zones {
+		c.DNS.AppZones = append(c.DNS.AppZones, name)
+	}
+	_, err := dns.Want(d, c, address, func(provider, capability string) bool { return provider == "aws" })
+	return err
+}
+
+func TestAZoneUnderASharedInfraZoneAndAboveAnotherAtTheInfraProviderIsNotASandwich(t *testing.T) {
+	err := wantSharedInfra(map[string]project.DNSZone{"ci.example.com": {Provider: "aws"}, "app.ci.example.com": {Provider: "bind"}})
+	if err != nil {
+		t.Errorf("a name in each zone is written once, to the right zone, yet: %v", err)
+	}
+}
+
+func TestTwoProvidersHoldingTheSameNameAreRefused(t *testing.T) {
+	for name, zones := range map[string]map[string]project.DNSZone{
+		"a zone equal to the cluster's part of a shared infra zone": {"t.example.com": {Provider: "aws"}},
+		"a zone equal to a shared infra zone":                       {"example.com": {Provider: "aws"}},
+	} {
+		err := wantSharedInfra(zones)
+		if err == nil || !strings.Contains(err.Error(), "bind") || !strings.Contains(err.Error(), "aws") || !strings.Contains(err.Error(), "same name") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
 func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 	w := newWorld(t)
 	s := w.fake.Read(t)
@@ -489,4 +524,23 @@ func TestAnAPINameTooLongToMarkIsAcceptedWhenNoProviderMakesItsRecord(t *testing
 	w.dns.Infra.Provider = ""
 	w.cluster.APIHostname = strings.Repeat("a", 60) + ".ci.infra.example.com"
 	wantIn(t, w.mustSync(t, true), "dns: no dns.infra.provider: make "+w.cluster.APIHostname+" A 203.0.113.1, 203.0.113.2 yourself")
+}
+
+func TestAZoneBetweenTwoZonesOfAnotherProviderIsRefusedAndNestingAtTwoProvidersIsNot(t *testing.T) {
+	d := project.DNS{
+		Providers: map[string]project.DNSProvider{"main": {Driver: "fake"}, "aws": {Driver: "other"}},
+		Zones:     map[string]project.DNSZone{"example.com": {Provider: "aws"}, "ci.example.com": {Provider: "main"}, "dev.ci.example.com": {Provider: "aws"}},
+	}
+	want := func(zones ...string) error {
+		c := topology.Cluster{Name: "t"}
+		c.DNS.AppZones = zones
+		_, err := dns.Want(d, c, address, func(string, string) bool { return true })
+		return err
+	}
+	if err := want("example.com", "ci.example.com"); err != nil {
+		t.Errorf("nesting at two providers is refused: %v", err)
+	}
+	if err := want("example.com", "ci.example.com", "dev.ci.example.com"); err == nil || !strings.Contains(err.Error(), "dev.ci.example.com is below ci.example.com at main, which is below example.com at aws") {
+		t.Errorf("got %v", err)
+	}
 }
