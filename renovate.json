@@ -12,6 +12,9 @@
   "flux": {
     "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"]
   },
+  "ansible-galaxy": {
+    "managerFilePatterns": ["/^cli/internal/project/starter/ansible/requirements\\.yml\\.tmpl$/"]
+  },
   "kubernetes": {
     "managerFilePatterns": [
       "/^kubernetes/.+\\.ya?ml$/",
