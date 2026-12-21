@@ -1,0 +1,149 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package hetzner
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/openssh"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+type host struct {
+	Name, Address, Region string
+	ID                    string `yaml:"provider_id"`
+}
+
+func (h host) matches(s server) bool {
+	if h.ID != "" {
+		return h.ID == strconv.Itoa(s.Number)
+	}
+	return h.Address == s.IP
+}
+
+func readHost(path string) (host, error) {
+	var h host
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return h, err
+	}
+	if yaml.Unmarshal(raw, &h) != nil || h.Name == "" || h.Address == "" {
+		return h, fmt.Errorf("invalid host file %s", path)
+	}
+	return h, nil
+}
+
+func system(ctx context.Context, root, ip string) string {
+	args := openssh.Options("-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no", "-o", "ConnectTimeout=5", "-n", "root@"+ip, "hostname")
+	out, err := tool.Plain(root).Output(ctx, nil, "ssh", args...)
+	if err != nil {
+		return "unreachable"
+	}
+	if strings.TrimSpace(string(out)) == "rescue" {
+		return "rescue"
+	}
+	return "installed"
+}
+
+// List compares main addresses, including cancelled servers.
+func List(ctx context.Context, root string, out io.Writer) error {
+	dir := topology.HostsDir(root)
+	files, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	hosts := map[string]host{}
+	var addresses []string
+	for _, file := range files {
+		if filepath.Ext(file.Name()) != ".yaml" {
+			continue
+		}
+		h, err := readHost(filepath.Join(dir, file.Name()))
+		if err != nil {
+			return err
+		}
+		hosts[h.Address] = h
+		addresses = append(addresses, h.Address)
+	}
+	_, servers, err := inventory(ctx, root)
+	if err != nil {
+		return err
+	}
+	const row = "%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n"
+	fmt.Fprintf(out, row, "STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
+	for _, s := range servers {
+		h, known := hosts[s.IP]
+		state, current := "new", "-"
+		if *s.Cancelled {
+			state = "cancelled"
+		} else {
+			current = system(ctx, root, s.IP)
+		}
+		if known {
+			state = "known"
+		}
+		fmt.Fprintf(out, row, state, s.IP, strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
+		delete(hosts, s.IP)
+	}
+	for _, ip := range addresses {
+		if h := hosts[ip]; strings.HasSuffix(h.Region, ".hetzner") {
+			fmt.Fprintf(out, row, "gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
+		}
+	}
+	return nil
+}
+
+// Status resolves a recorded server number before considering the main IP.
+func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) error {
+	if filepath.Base(name) != name {
+		return fmt.Errorf("unknown host %q", name)
+	}
+	h, err := readHost(topology.HostFile(root, name))
+	if os.IsNotExist(err) {
+		return fmt.Errorf("no host file named %s", name)
+	}
+	if err != nil {
+		return err
+	}
+	r, servers, err := inventory(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, s := range servers {
+		if !h.matches(s) {
+			continue
+		}
+		rescue, err := r.rescue(ctx, s.Number)
+		if err != nil {
+			return err
+		}
+		current := "not checked"
+		if !noSSH {
+			current = system(ctx, root, s.IP)
+		}
+		_, err = fmt.Fprintf(out, `HOST          %s
+SERVER        %d (%s, %s)
+ROBOT NAME    %s
+ADDRESS       %s
+STATUS        %s
+CANCELLED     %t
+LAST PAYMENT  %s
+RESCUE        %s
+SYSTEM        %s
+`, name, s.Number, s.Product, s.DC, cmp.Or(s.Name, "-"), s.IP, s.Status, *s.Cancelled, cmp.Or(s.Paid, "-"), rescue, current)
+		return err
+	}
+	return fmt.Errorf("no matching Robot server for %s", name)
+}

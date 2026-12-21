@@ -33,6 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
+* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -760,6 +761,123 @@ autark8s doctor [repo|admin] [flags]
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+
+## autark8s hetzner
+
+Inspect Hetzner Robot resources
+
+**Options**
+
+```text
+  -h, --help   help for hetzner
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+
+## autark8s hetzner host
+
+Inspect dedicated servers
+
+**Options**
+
+```text
+  -h, --help   help for host
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
+* [autark8s hetzner host list](#autark8s-hetzner-host-list)	 - Compare Robot servers with project hosts
+* [autark8s hetzner host status](#autark8s-hetzner-host-status)	 - Show Robot status, rescue on next boot and the current system
+
+## autark8s hetzner host list
+
+Compare Robot servers with project hosts
+
+**Synopsis**
+
+Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers.
+
+Read `accounts/hetzner-robot.sops.yaml` with SOPS. No project files or Robot settings change. SSH checks your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. SSH does not add or update keys.
+
+```text
+autark8s hetzner host list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+
+## autark8s hetzner host status
+
+Show Robot status, rescue on next boot and the current system
+
+**Synopsis**
+
+Look up a host by provider ID, or by address if it has no ID. RESCUE describes the next boot. SYSTEM reports what answers SSH now.
+
+Read `accounts/hetzner-robot.sops.yaml` with SOPS. No project files or Robot settings change. SSH checks your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. SSH does not add or update keys.
+
+```text
+autark8s hetzner host status <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host status epyc-7502
+  autark8s hetzner host status epyc-7502 --no-ssh
+```
+
+**Options**
+
+```text
+  -h, --help     help for status
+      --no-ssh   read Robot only, leaving the current system unchecked
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
 
 ## autark8s host
 

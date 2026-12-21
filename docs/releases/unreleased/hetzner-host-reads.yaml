@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  Both commands check SSH host keys against your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. Neither command adds or updates keys.
+custom:
+  Title: |-
+    The Robot script no longer provides `host list` or `host status`.
+  Action: |-
+    replace `autark8s-robot host list` with `autark8s hetzner host list` and `autark8s-robot host status <name>` with `autark8s hetzner host status <name>`. Keep `--no-ssh` for Robot-only status.
