@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.4.0
 	github.com/a-h-i/autark8s/adi v0.0.0
 	github.com/creack/pty v1.1.24
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/cobra v1.10.2
 	github.com/zclconf/go-cty v1.20.1
