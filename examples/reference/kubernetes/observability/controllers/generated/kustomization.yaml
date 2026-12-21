@@ -4,5 +4,17 @@ kind: Kustomization
 resources:
   - ../../../autark8s/controllers/topolvm
   - storage-classes.yaml
+  - ../../../autark8s/controllers/external-dns/common
+  - ../../../autark8s/controllers/adi-bridge
+  - external-dns-main
+configMapGenerator:
+  - name: adi-bridge
+    namespace: external-dns
+    files:
+      - bridge.yaml
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
 patches:
   - path: topolvm-nodes-patch.yaml
+  - path: adi-bridge-patch.yaml

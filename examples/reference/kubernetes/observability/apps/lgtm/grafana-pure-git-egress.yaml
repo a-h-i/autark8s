@@ -11,7 +11,7 @@ spec:
       app.kubernetes.io/instance: grafana
   egress:
     - toFQDNs:
-        - matchName: git.example.com
+        - matchName: git.apps.example.com
       toPorts:
         - ports:
             - port: "443"

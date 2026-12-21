@@ -5,6 +5,9 @@
 package project
 
 import (
+	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/yaml.v3"
 )
 
 func TestInitRendersATemplateForItsTools(t *testing.T) {
@@ -119,5 +123,35 @@ func TestInitWritesEveryDashboardAndKeepsAdopterFiles(t *testing.T) {
 	}
 	if slices.Contains(created, "dashboards/project/custom.json") || slices.Contains(created, "dashboards/hosts/capacity.json") {
 		t.Errorf("created files %v do not report only created dashboards", created)
+	}
+}
+
+func TestInitGivesAProjectNoV01DNSSettings(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Init(dir, Tools{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kubernetes/settings/azure-dns-vars.yaml")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("init wrote azure-dns-vars.yaml: %v", err)
+	}
+	var vars struct {
+		Data map[string]string `yaml:"data"`
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "kubernetes/settings/dns-vars.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(raw, &vars); err != nil {
+		t.Fatal(err)
+	}
+	if keys := slices.Sorted(maps.Keys(vars.Data)); !slices.Equal(keys, []string{"ACME_EMAIL", "DNS_DOMAIN"}) {
+		t.Errorf("dns-vars.yaml holds %v, not ACME_EMAIL and DNS_DOMAIN", keys)
+	}
+	settings, err := os.ReadFile(filepath.Join(dir, "kubernetes/settings/kustomization.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(settings), "azure-dns-vars") {
+		t.Errorf("the settings still list azure-dns-vars.yaml:\n%s", settings)
 	}
 }

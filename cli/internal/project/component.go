@@ -13,8 +13,12 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
+
+// DNSDocs is the page that says how a project states its DNS.
+var DNSDocs = release.DocsURL("") + "/project/dns/#the-clusters-records-and-certificates"
 
 // Components lists the components a cluster can add, each with its summary.
 func Components() []string {
@@ -38,6 +42,9 @@ type Added struct {
 // AddComponent adds a component of the platform to a cluster's layers in the project at root. The
 // cluster's folder under kubernetes/ must exist. A cluster that already has it is left as it is.
 func AddComponent(root, cluster, name string) (Added, error) {
+	if component.Removed(name) {
+		return Added{}, fmt.Errorf("%s is not offered: state `dns` in autark8s.yaml, and `autark8s cluster sync` makes the cluster's external-dns and DNS-01 issuer through its writer file (%s)", name, DNSDocs)
+	}
 	c, ok := component.Find(name)
 	if !ok {
 		return Added{}, fmt.Errorf("no component %q; there are:\n  %s", name, strings.Join(Components(), "\n  "))

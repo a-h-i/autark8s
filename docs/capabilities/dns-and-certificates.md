@@ -5,119 +5,66 @@ Serve a cluster's apps over HTTPS at names in your own DNS zone, with no record 
 **Built from:**
 
 - [Envoy Gateway](https://gateway.envoyproxy.io), an implementation of Kubernetes' Gateway API. It is the cluster's shared Gateway, which the apps autark8s ships attach to.
-- [external-dns](https://kubernetes-sigs.github.io/external-dns/). It writes a DNS record for each route.
+- [external-dns](https://kubernetes-sigs.github.io/external-dns/). It writes a DNS record for each route, through the ADI bridge and your provider's driver.
 - [cert-manager](https://cert-manager.io). It gets and renews a certificate from [Let's Encrypt](https://letsencrypt.org) for each name.
 
 **Use it when** a cluster serves anything that people or other systems reach by name. Most clusters do, and [Observability](observability.md) needs it on the cluster that holds the stack.
 
-**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and no external-dns (step 1).
+**Skip it when** a cluster serves nothing outside itself. Such a cluster takes the self-signed issuer and has no writer file (steps 1 and 3).
 
 **You need:**
 
-- a DNS zone at AWS Route 53 or Azure DNS. The Azure DNS parts have not run against Azure (step 3);
-- credentials that may change records in that zone, one for each controller (step 3);
+- a DNS zone at a provider that has a driver: Route 53, Azure DNS, Google Cloud DNS or an RFC 2136 server ([DNS](../project/dns.md#the-drivers-and-their-credentials));
+- credentials that may change records in that zone, one writer for each cluster and provider (step 3);
 - an email address Let's Encrypt can write to (step 2).
 
 ## How it works
 
 - **One Gateway by default:** autark8s gives a cluster one shared Gateway, so its apps are reached, named and given certificates the same way. It is Envoy Gateway's, on addresses from the cluster's load-balancer pool, which come from its vSwitch file ([Topology](../project/topology.md#vswitchesnameyaml-one-per-vswitch)).
-- **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone.
-- **cert-manager's** ClusterIssuer `letsencrypt-dns01` proves each name to Let's Encrypt with a TXT record in the same zone, so no name has to be reachable first.
+- **external-dns** writes the records of the cluster's HTTPRoutes into your DNS zone, through the provider's driver.
+- **cert-manager's** ClusterIssuer `letsencrypt-dns01` proves each name to Let's Encrypt with a TXT record in the same zone, through the same driver, so no name has to be reachable first.
 - **An app** brings its own `ListenerSet` and certificate, in a namespace with the label `autark8s.org/gateway-attach: "true"` ([Adding an app](../runbooks/add-an-app.md)).
 - **Your own gateways:** the shared Gateway is a default, not the only way in. A cluster can run gateways, ingress controllers and traffic policies of your own beside it, or leave `infra:envoy-gateway` out. The apps autark8s ships attach to the shared Gateway, so a cluster without it reaches them another way.
 
-## 1. Add the parts to the cluster
+## 1. State the DNS and add the Gateway
+
+State the project's DNS in `autark8s.yaml`: `dns.infra`, `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. Then add the Gateway:
 
 ```sh
 autark8s cluster component add <cluster> infra:envoy-gateway
-autark8s cluster component add <cluster> infra:external-dns:<provider>
-autark8s cluster component add <cluster> infra:cert-manager:<provider>
 ```
 
-A project that states `dns.providers` in `autark8s.yaml` takes neither: `autark8s cluster sync` writes the cluster's external-dns and issuer through its DNS drivers ([DNS](../project/dns.md#the-clusters-records-and-certificates)), and steps 2 and 3 are only `ACME_EMAIL` and the writer's credentials.
-
-`<provider>` is `route53` or `azure-dns`, the same in both lines. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no external-dns. The `dns-provider` check fails a cluster that lists external-dns or the issuer without a provider.
+`autark8s cluster sync` writes the cluster's external-dns, the ADI bridge and the issuer from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
 
 ## 2. Set the project's DNS settings
 
 In `kubernetes/settings/dns-vars.yaml`, once for every cluster:
 
-| Key          | Set it to                                                                                                                                                                            | Used by                                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `DNS_DOMAIN` | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | external-dns's domain filter, the ingest's default name (`observability.<DNS_DOMAIN>`) |
-| `AWS_REGION` | `us-east-1` with Route 53, which is global and whose API is served from there. Unused with Azure DNS.                                                                                | external-dns, the issuer's solver                                                      |
-| `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                          | The ClusterIssuer `letsencrypt-dns01`                                                  |
+| Key          | Set it to                                                                                                                                                                            | Used by                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `DNS_DOMAIN` | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<DNS_DOMAIN>`) |
+| `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                          | The ClusterIssuer `letsencrypt-dns01`                                                      |
 
-- external-dns touches only the records under `<cluster>.<DNS_DOMAIN>`, and marks each with a TXT record that holds the cluster's name. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
-- Neither controller is told which zone to use: each finds the zone whose name matches a record's name closest. One zone for every cluster works, and so does a zone per cluster named `<cluster>.<DNS_DOMAIN>`. The credentials decide which zones a cluster can change.
+- external-dns touches only the zones the cluster writes, or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds the cluster's name. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The issuer uses Let's Encrypt's production host only.
 
 ## 3. Write the credentials
 
-Bare metal has no cloud identity for a pod to assume, so each controller signs in with a credential of its own, in a Secret encrypted to the admins and the cluster's key. `autark8s cluster component add` prints each file and its keys. Make the file with empty values, then fill them in:
+Bare metal has no cloud identity for a pod to assume, so each cluster signs in to a provider with a writer credential of its own, in a Secret encrypted to the admins and the cluster's key: `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`. Sync writes a cluster's external-dns and issuer for a provider once that file exists. Make the file with empty values, then fill them in; the keys are those of the provider's driver ([DNS](../project/dns.md#the-clusters-records-and-certificates)):
 
 ```sh
-autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...
+autark8s secret new --k8s-secret external-dns/dns-<provider> kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml <key>...
 ```
 
 It prints the `sops edit` command. No value passes through your shell history or a plain file.
 
-<!-- tabs -->
+## 4. Sync, push and check
 
-**Route 53**
+```sh
+autark8s cluster sync <cluster>
+```
 
-One IAM user per controller, each with an access key, in the keys `access_key_id` and `secret_access_key`.
-
-- **external-dns:** the Secret `external-dns/external-dns-aws`, in `kubernetes/<cluster>/controllers/external-dns-aws.sops.yaml`. The user's policy, with the statement on the zone once per zone the cluster writes:
-
-  ```json
-  {
-    "Version": "2012-10-17",
-    "Statement": [
-      {
-        "Effect": "Allow",
-        "Action": [
-          "route53:ChangeResourceRecordSets",
-          "route53:ListResourceRecordSets",
-          "route53:ListTagsForResources"
-        ],
-        "Resource": "arn:aws:route53:::hostedzone/<zone id>"
-      },
-      { "Effect": "Allow", "Action": "route53:ListHostedZones", "Resource": "*" }
-    ]
-  }
-  ```
-
-- **cert-manager:** the Secret `cert-manager/cert-manager-route53`, in `kubernetes/<cluster>/configs/cert-manager-route53.sops.yaml`. The user's policy:
-
-  ```json
-  {
-    "Version": "2012-10-17",
-    "Statement": [
-      { "Effect": "Allow", "Action": "route53:GetChange", "Resource": "arn:aws:route53:::change/*" },
-      {
-        "Effect": "Allow",
-        "Action": ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets"],
-        "Resource": "arn:aws:route53:::hostedzone/<zone id>"
-      },
-      { "Effect": "Allow", "Action": "route53:ListHostedZonesByName", "Resource": "*" }
-    ]
-  }
-  ```
-
-**Azure DNS**
-
-- **Settings:** `kubernetes/settings/azure-dns-vars.yaml` holds `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_DNS_RESOURCE_GROUP` (the resource group that holds the zones) and `AZURE_DNS_CLIENT_ID` (the service principal's application ID). Only the issuer's solver reads them.
-- **external-dns:** the Secret `external-dns/external-dns-azure`, with one key, `azure.json`. Its content is the JSON that external-dns documents for the Azure provider: `tenantId`, `subscriptionId`, `resourceGroup`, `aadClientId` and `aadClientSecret`.
-- **cert-manager:** the Secret `cert-manager/cert-manager-azure-dns`, with one key, `client_secret`: the service principal's secret.
-- **The zone:** external-dns lists the zones of the resource group and filters them by the domain filter. cert-manager looks up the zone of each name and checks that it is in the resource group. One shared zone and a zone per cluster both work, as long as the zones are in that resource group.
-- **Not checked against Azure:** the parts build and render, and the chart accepts their values, but they have not run against Azure DNS. For the roles the service principals need, read the [external-dns Azure tutorial](https://github.com/kubernetes-sigs/external-dns/blob/v0.24.0/docs/tutorials/azure.md) and [cert-manager's Azure DNS page](https://cert-manager.io/docs/configuration/acme/dns01/azuredns/).
-
-<!-- /tabs -->
-
-## 4. Push and check
-
-Commit and push. Once the cluster's `infra-configs` layer is Ready:
+Commit and push what sync wrote. Once the cluster's `infra-configs` layer is Ready:
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"

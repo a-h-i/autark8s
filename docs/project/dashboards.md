@@ -70,7 +70,7 @@ A dashboard saved in Grafana opens a pull request through the GitHub App. Review
 
 Pure Git supports Git hosts that provide Git over HTTPS with Smart HTTP protocol v2. Create a repository access token with read and write access. In Grafana, choose **Pure Git**, provide the HTTPS clone URL, username and token, then select the project branch and `dashboards/` as the sync path. Configure a branch workflow so Grafana pushes UI edits to a branch.
 
-The project must allow Grafana egress to the Git host on TCP port 443. Enable Pure Git in the project's Grafana HelmRelease patch and add a project-owned Cilium network policy for that host. The reference project enables `git|github` and permits `git.example.com` in `kubernetes/observability/apps/lgtm/`.
+The project must allow Grafana egress to the Git host on TCP port 443. Enable Pure Git in the project's Grafana HelmRelease patch and add a project-owned Cilium network policy for that host. The reference project enables `git|github` and permits `git.apps.example.com` in `kubernetes/observability/apps/lgtm/`.
 
 Pure Git pushes a branch but cannot open a pull request or merge request through the host's API. Open the PR or MR on the Git host and review it there. Confirm that the host supports Smart HTTP protocol v2 before using this setup.
 

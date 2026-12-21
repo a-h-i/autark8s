@@ -119,15 +119,11 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 
 **Where the hostname is written.** A name the platform's settings can build, such as `<app>.${CLUSTER_NAME}.${DNS_DOMAIN}`, goes in the base. A name of the app's own differs per cluster, so the base leaves it out and each cluster's folder sets it (step 7).
 
-**A hostname outside the cluster's own domain:** as shipped, external-dns writes only names under `<cluster>.<DNS_DOMAIN>`. For another name, add it in the cluster's own folder. The `production` cluster does, for `git.example.com`:
+**A hostname outside the cluster's own domain:** as shipped, the cluster writes only the names in its own zone, `<cluster>.<dns.infra.zone>`, and in the app zones it names. For another name, state its zone, and `autark8s cluster sync` renders the rest. The `production` cluster does, for `git.apps.example.com`:
 
-- **external-dns:** the name as one more domain filter, as a patch in `kubernetes/<cluster>/controllers/kustomization.yaml`. external-dns and the issuer find the name's zone themselves, so no zone is named.
-- **The credentials** of external-dns and cert-manager (the IAM users, on Route 53) must be allowed to change that zone too.
-  - external-dns has one credential for all its zones, so a patched one must be allowed to change both.
-  - An issuer's solvers each name their own credential, and their own DNS provider. The added solver can reuse the platform's Secret, as the example does, or name another in the `cert-manager` namespace.
-- **When that zone needs a credential of its own, or sits at another DNS provider:**
-  - **A second external-dns** for it, with its own credential: its own `HelmRelease` and Secret in the cluster's controllers folder, a domain filter for that name only, and its own owner ID, so the two don't claim each other's records.
-  - **A second `ClusterIssuer`** in the cluster's configs folder, or an `Issuer` in the app's own namespace reading its credential from a Secret there. The app's `Certificate` names it.
+- **The zone** in `dns.zones` of `autark8s.yaml`, with its provider, and the cluster's `dns.app_zones` in `topology/clusters/<cluster>.yaml` naming it. external-dns's domain filter, the bridge's zones and the issuer's solver all come from that one statement, so no patch is written ([DNS](../project/dns.md)).
+- **The writer's credential** for the zone's provider, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, made with `autark8s secret new`. Where the provider takes a writer identity (an object ID, an ARN, an email), name it in the cluster's `dns.writers.<provider>`; sync grants it the zone. `rfc2136` takes none.
+- **When the zone sits at another DNS provider,** add that provider under `dns.providers` with its own credentials and name it in the zone's `provider`. Sync renders a second external-dns and a second solver for it, with an owner ID of its own, so the two don't claim each other's records.
 
 ## 6. Disk
 

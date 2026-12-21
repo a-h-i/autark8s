@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: adi-bridge-tsig
+    namespace: external-dns
+stringData:
+    main: ENC[AES256_GCM,data:xRO1z/0vl3BFhiZ10SEy6U6gvlVgQWxW3Y6vFwI75JcUIKqTMzWQZEDBiqgT8K4smol2IDSRSF5rdl7PVoKi6FvzKkzmRnqDN5SE5TEvyw3H3gt7KY031w==,iv:J9t9xtZEuRTBEJTuaK4FKvuTnvxvIIH9roYNH+OXBMc=,tag:USgDtzmwIHkrk0jB2fNFcg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmdDA2bE9MZTdabldEdG9F
+            ZDhCVGx1bGlYako5M04xMkdoc2l2WVZ4a1FNCnhiNnl4Z2dzZDRJZ1VTZ2hwSHVq
+            aEF5T0t1a0ZyK2xHMW9zZTAzR29IYmcKLS0tIFhwMmp5cUNsSkFIT2dSck8ybDhY
+            VFZQRlhtV0xKNm1kQ1hTdncvdmNYSmMKASkH0TS/jvRdnoZWUj/Hbm9jPGWK+jBd
+            P8OSIgiY+J7maV2hqKBqt71u8/WPgWFbjAHhp7oH10dJ7kaQRnNsJA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1gwwt4a2sqe8hk5ussehhypcphm4urgl7gzreqxxr76jskc2wmanqgzfgvd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA4MVdLSk5zc0MxR2EzNjV1
+            djZNcThsQlN0dDBySzN2bXdOUUdHWWR4QlRzClk1TUlsOGFBYnpCWC9weDBsQVh1
+            TjV2OG4vc3lGU0RnaDEycUxaSHlOdmcKLS0tIGc3UjFyYy9BMDk2NmxRZDNNVjJ3
+            SmRyRk1hclUvcUFQZkVMUFFRQ3RiYTQKHaBROq0vFtko/WUHF4U2I70RtdkveEkO
+            bu67JY9ScZv8z7r9voZbsgWv30t+NFeNb94KpVKhqNE2awe4Y1byZw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1rvwkzxhduqrq23n842ng9ull2me0pq3wu99es9xajzxe6gk54q4qq44q2u
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-21T01:56:14Z"
+    mac: ENC[AES256_GCM,data:kvQb773Bw/t3HX5MubDAvmhv0IeUlyQc9E8Bcqw5MKcQ1KwspDjXzBOYMkrMFeI7U/EiGgWaWwpBijo2Ze+ZWibaMgydB7tM5b2woHM/tdGsL1MKKfoXaqahV5qH08xUEQ5hQ4gm85Mv9DCG22aCN4dLf8R+6mTFo2rI3ChIvIo=,iv:86+bpb5QWn2NSi9sfw3i/+8b227exDbNqgpBEVtyyyQ=,tag:dAAZaJGsuLFOLKPjWaR4AA==,type:str]
+    version: 3.13.3

@@ -282,7 +282,7 @@ func TestDNSRefusesThePlatformsExternalDNSInTheClustersOwnList(t *testing.T) {
 		root := dnsProject(t, "main")
 		write(t, root, file, "kind: Kustomization\n"+line)
 		_, err := For(root, "t", twoProviders)
-		if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") {
+		if err == nil || !strings.Contains(err.Error(), "which the cluster's DNS providers in autark8s.yaml bring") || !strings.Contains(err.Error(), "so remove its writer file instead") {
 			t.Errorf("%s: %v", file, err)
 		}
 	}
