@@ -10,7 +10,7 @@ uv = "0.13.15"
 # ansible-core runs the playbooks (autark8s host).
 "pipx:ansible-core" = "2.22.1"
 # opentofu creates the VMs and bootstraps the clusters (autark8s cluster tofu, the tofu-fmt and tofu-validate checks).
-opentofu = "1.13.11"
+opentofu = "1.13.12"
 # talosctl validates the rendered machine configs and reads the clusters (autark8s cluster talosconfig).
 talosctl = "1.14.7"
 # sops encrypts the secrets in the repo, with age keys (autark8s secret new).
