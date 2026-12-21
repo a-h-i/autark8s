@@ -23,7 +23,7 @@ Run your GitHub Actions jobs on your own cluster instead of on GitHub's hosted r
 
 - a GitHub organisation or repository, and the right to register a GitHub App on it (step 2);
 - a Docker Hub account, for a read-only access token (step 3);
-- a node pool named `runners` in the cluster's topology, for the runners to run on. The starters' sizes assume a runners node with 48 GiB and 16 vCPUs (step 1).
+- a node pool named `runners` and a services node (sizes in step 1).
 
 ## How it works
 
@@ -48,7 +48,7 @@ Each app gets a folder of starter files under `kubernetes/<cluster>/apps/`. They
 | `arc-runners/{lite,heavy}/kustomization.yaml` | One runner set each: its name, how many runners, and their memory, CPU and disk      |
 | `zot/registries-patch.yaml`                   | The registries the cache serves                                                      |
 | `zot/helmrelease-patch.yaml`                  | The cache's volume size                                                              |
-| `buildkit/kustomization.yaml`                 | The cache's volume size and the memory limit                                         |
+| `buildkit/kustomization.yaml`                 | The cache's volume size and the memory request and limit                             |
 
 ### Runner sets
 
@@ -57,7 +57,7 @@ Each set is a folder under `kubernetes/<cluster>/apps/arc-runners/`, listed unde
 | Value                      | What it sets                                              |
 | -------------------------- | --------------------------------------------------------- |
 | `nameSuffix`               | The suffix of the set's objects, unique to the set        |
-| `runnerScaleSetName`       | The name a workflow puts in `runs-on`                     |
+| `runnerScaleSetName`       | Workflow `runs-on` name                                   |
 | `minRunners`, `maxRunners` | How many runners wait idle, and the most that run at once |
 | the volume's `storage`     | Each runner's work disk                                   |
 | `resources`                | Each runner's memory and CPU                              |
