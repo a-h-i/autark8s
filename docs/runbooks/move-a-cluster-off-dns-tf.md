@@ -11,6 +11,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 
 1. **State the project's DNS** in `autark8s.yaml`: `dns.infra` (zone and provider), `dns.providers` and `dns.zones`, as [DNS](../project/dns.md) says. One Azure provider covers one resource group, so an app zone whose parent is in another resource group gets a provider of its own.
 2. **State each cluster's part** in `topology/clusters/<cluster>.yaml`: its `dns.app_zones` and `dns.writers`.
+3. **Move `DNS_DOMAIN` and `ACME_EMAIL` into `autark8s.yaml`:** state `dns.infra.zone` and `dns.acme_email` with their values, and remove both from `kubernetes/settings/dns-vars.yaml`, keeping `AWS_REGION` while a cluster lists v0.1's Route 53 entries. The dry run in [section 3](#3-take-each-cluster-over) stops while `dns-vars.yaml` sets either.
 
 ## 2. The drivers and their credentials
 
@@ -96,6 +97,7 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 ## What stays
 
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
+- **`kubernetes/settings/dns-vars.yaml`,** for `AWS_REGION`, while a cluster lists v0.1's Route 53 entries.
 - **v0.1's ownership records**, `a-<name>` and the like, until you delete them ([step 6](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.
 - **A cluster whose names sat in the parent zone**, where a driver that makes zones serves it, gets its own zone `<cluster>.<dns.infra.zone>`, delegated from the parent. From then on the parent's records under that name are not answered: the routes' names come back once the bridge's external-dns makes them in the new zone, and a record you made by hand there must be made again in the new zone.
 - **Sync refuses an OpenTofu plan that deletes a DNS resource**, on every cluster. To delete one on purpose, apply the plan by hand with `autark8s cluster tofu <cluster> -- apply`.

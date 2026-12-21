@@ -24,7 +24,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
 1. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
 2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` with the `sops edit` command `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
-   - **With `dns.infra`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, and each cluster using it has its writer credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, as [DNS](../project/dns.md#the-clusters-records-and-certificates) says. Sync writes no `external-dns`, ADI bridge or `letsencrypt-dns01` until that file exists. If the cluster uses app zones, set `dns.app_zones` and `dns.writers` in `topology/clusters/<cluster>.yaml` first.
+   - **With `dns.providers`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, and each cluster using it has its writer credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, as [DNS](../project/dns.md#the-clusters-records-and-certificates) says. Sync writes no `external-dns`, ADI bridge or `letsencrypt-dns01` until that file exists. If the cluster uses app zones, set `dns.app_zones` and `dns.writers` in `topology/clusters/<cluster>.yaml` first.
 3. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 4. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
@@ -39,11 +39,11 @@ autark8s cluster sync <cluster>
 ```
 
 - It sets up the S3 backend, with no lock, shows the plan, and asks before it applies it.
-- **With `dns.infra`,** it shows the cluster's DNS with the plan, lines starting `dns:`, and makes it first: the infra zone, the API's A record with one address per host that runs a control plane, the app zones and the delegations ([DNS](../project/dns.md)).
+- **With `dns.infra.provider`,** it shows the cluster's DNS with the plan, lines starting `dns:`, and makes it first: the infra zone, the API's A record with one address per host that runs a control plane, the app zones and the delegations ([DNS](../project/dns.md)). Without it, it prints the API's record for you to make, and makes the app zones the cluster names.
 - The plan only adds the cluster's network, and its VMs as the topology sizes them.
 - **Answer no** if the plan changes or destroys anything.
 
-Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane.
+Check: `dig +short <api_hostname>` gives the address of each host that runs a control plane (with the record made by hand, once you have made it).
 
 ## 4. The bootstrap
 

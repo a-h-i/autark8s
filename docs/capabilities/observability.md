@@ -24,7 +24,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
 ## How it works
 
-- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host.
+- **The ingest's address** is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>` ([Project settings](../project/settings.md#observabilitybase_remote_url), [DNS and certificates](dns-and-certificates.md)). The observability cluster's listener and certificate take its host. The default name gets a record and a certificate only in a zone the cluster writes: name the cluster `observability`, or set `observability.base_remote_url` to a name in such a zone ([DNS and certificates](dns-and-certificates.md)).
 - **Tenants:** each cluster is a tenant, named after it, and the hosts share the tenant `hosts`. A tenant has its own alerts, sent to its own receiver: a Slack channel by default.
 - **A tenant may hold 150,000 series,** Mimir's default. Past it, Mimir drops the tenant's new series and the writer sees no error. `MimirTenantNearSeriesLimit` warns at 80% for 15 minutes. A cluster whose pods come and go, such as CI runners, makes new series with each pod. To raise one tenant's limit, add a patch of Mimir's `HelmRelease` to `patches` in the observability cluster's `apps/lgtm/kustomization.yaml`:
 
@@ -44,7 +44,7 @@ See every cluster's and every host's metrics, logs and traces in one Grafana, wi
 
   Each ingester holds every tenant's series, and Mimir sizes an ingester at about 2.5 GB of memory per 300,000 series. Its request is 2 GiB, with no limit.
 
-- **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<dns.infra.zone>` and `radar.<cluster>.<dns.infra.zone>`, and sign people in through your OpenID Connect provider.
+- **Grafana**, and Radar if you add it, answer on `grafana.<cluster>.<dns.infra.zone>` and `radar.<cluster>.<dns.infra.zone>`, and sign people in through your OpenID Connect provider. Without `dns.infra.provider`, the cluster makes no record or certificate for them: make the records by hand.
 
 ## 1. Add the stack to its cluster
 

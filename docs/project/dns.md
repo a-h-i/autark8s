@@ -20,7 +20,7 @@ For a cluster `ci`, with `dns.infra.zone: infra.example.com`:
 - **Each app zone** in the cluster's `dns.app_zones`. A zone with a `parent` is made by the first sync that needs it, delegated from its parent, and kept when the cluster goes. A zone without one must exist already: sync writes only its own records there, never its apex.
 - **A grant** of each zone to the cluster's writer at that provider, when the cluster names one in `dns.writers`.
 
-`--apply` makes the DNS before it writes the files and applies the OpenTofu plan. Sync marks each record it writes with a TXT set beside it, and changes or deletes only what its markers name.
+`--apply` makes the DNS before it writes the files and applies the OpenTofu plan. Sync changes or deletes only records it made.
 
 - **Records it didn't make:** one that exists with the values sync wants becomes the cluster's. One that exists with other values, stops the run before anything changes: change or delete it at the provider, or stop stating what needs it. So does a name another cluster marked, even when its record is gone: delete that `_autark8s-…` TXT marker to hand the name back.
 - **Left behind:** a record the cluster no longer wants, such as the address of a host that runs no control plane now, is deleted. A zone never is, and an app zone's delegation never is. A grant is never revoked.
@@ -49,7 +49,7 @@ dns:
 | Key                                | What                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dns.infra.zone`                   | Your domain, stated once. Each cluster's infra zone is under it, and sync writes it into each cluster as `DNS_DOMAIN`. Every project with a cluster states it. With `dns.infra.provider` it exists there.                                                                                                                                                       |
-| `dns.infra.provider`               | The provider of the infra zones. Without it, the dry run prints the API's record for you to make.                                                                                                                                                                                                                                                               |
+| `dns.infra.provider`               | The provider of the infra zones. Without it, the dry run prints the API's record for you to make, and no name under `<cluster>.<dns.infra.zone>` gets a record or a certificate from the cluster, Grafana's and Radar's included.                                                                                                                               |
 | `dns.acme_email`                   | The address Let's Encrypt writes to about each cluster's issuer account. Sync writes it into each cluster as `ACME_EMAIL`. A cluster with a Let's Encrypt issuer needs it.                                                                                                                                                                                      |
 | `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                                                                                                                                  |
 | `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136` or `route53`, or one of your own.                                                                                                                                                                                                                           |
@@ -80,7 +80,7 @@ Pin each driver in `mise.toml` with the project's other tools, then `mise instal
 autark8s-dns-route53 = "github:a-h-i/autark8s"
 
 [tools.autark8s-dns-route53]
-version = "0.1"
+version = "0.2"
 version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 ```
@@ -206,9 +206,9 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 
 You don't set these. `autark8s cluster sync` writes both into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, from `dns.infra.zone` and `dns.acme_email`, and Flux fills them into the manifests and into your own layer too.
 
-- **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`.
+- **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`. They get a record and a certificate from the cluster only with `dns.infra.provider`.
 - **`ACME_EMAIL`** is the address Let's Encrypt writes to about the issuer's account.
 
-The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated ([the ingest](../concepts/the-observability-ingest.md)).
+The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated. It gets a record and a certificate only if the observability cluster is named `observability`, or you set `observability.base_remote_url` to a name in a zone the cluster writes ([the ingest](../concepts/the-observability-ingest.md)).
 
-A project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.
+A new project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove. A project from v0.1 keeps the file for `AWS_REGION` while a cluster lists v0.1's Route 53 entries.
