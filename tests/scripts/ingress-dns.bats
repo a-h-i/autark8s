@@ -64,7 +64,9 @@ render_ci() {
 @test "changing dns.infra.zone and rendering changes external-dns's filter, the ingest policy and both Alloy releases together" {
   yq -i '.dns.infra.zone = "dns.example.net"' "$project/autark8s.yaml"
   cp -R "$repo/fixture-projects/forgejo/topology" "$project/"
-  sed -i 's/infra\.example\.com/dns.example.net/' "$project"/topology/clusters/*.yaml
+  for f in "$project"/topology/clusters/*.yaml; do
+    sed -i.bak 's/infra\.example\.com/dns.example.net/' "$f" && rm "$f.bak"
+  done
   for c in ci observability; do autark8s --project "$project" cluster sync "$c" --files-only >/dev/null; done
   run names
   [ "$status" -eq 0 ]
