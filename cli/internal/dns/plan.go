@@ -25,7 +25,9 @@ type Plan struct {
 	// cleanups delete, last, the cluster's own marked sets that it no longer wants, by zone.
 	cleanups []zoneChanges
 	manual   []Record
-	notes    []string
+	// heldBy is the file that already makes the manual records, when the operator has no records to make.
+	heldBy string
+	notes  []string
 }
 
 // step makes one zone, its records, its delegation and its grants.
@@ -352,6 +354,12 @@ func sorted(values []string) []string {
 	return s
 }
 
+// HeldBy says the file makes the records the project gives no provider for, so Print leaves them to it.
+func (p Plan) HeldBy(file string) Plan {
+	p.heldBy = file
+	return p
+}
+
 // Empty says the plan changes nothing at the providers.
 func (p Plan) Empty() bool {
 	for _, s := range p.steps {
@@ -368,7 +376,11 @@ func (p Plan) Print(w io.Writer) {
 		fmt.Fprintf(w, "dns: %s\n", n)
 	}
 	for _, r := range p.manual {
-		fmt.Fprintf(w, "dns: no dns.infra.provider: make %s yourself\n", r)
+		if p.heldBy != "" {
+			fmt.Fprintf(w, "dns: no dns.infra.provider: %s makes %s\n", p.heldBy, r)
+		} else {
+			fmt.Fprintf(w, "dns: no dns.infra.provider: make %s yourself\n", r)
+		}
 	}
 	for _, s := range p.steps {
 		for _, l := range s.planLines() {

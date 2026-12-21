@@ -290,7 +290,16 @@ func (s sync) planDNS() (dns.Plan, error) {
 	if !s.dns.Stated() {
 		return dns.Plan{}, nil
 	}
-	return s.dns.Plan(s.cmd.Context(), s.env)
+	plan, err := s.dns.Plan(s.cmd.Context(), s.env)
+	if err != nil {
+		return plan, err
+	}
+	if len(s.dns.Zones) == 0 {
+		if rel, ok := tofu.DNSFileRel(s.env.Root(), s.cluster); ok {
+			plan = plan.HeldBy(rel)
+		}
+	}
+	return plan, nil
 }
 
 // refuseDNSDeletion refuses a plan that deletes DNS autark8s didn't make, naming each resource and the way through.

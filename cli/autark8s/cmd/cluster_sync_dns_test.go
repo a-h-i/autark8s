@@ -432,4 +432,7 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testin
 	if got := p.files(t); strings.Contains(got, "bridge.yaml") {
 		t.Errorf("sync rendered a bridge:\n%s", got)
 	}
+	if strings.Contains(out, "yourself") || !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
+		t.Errorf("sync tells the operator to make the API record that dns.tf makes:\n%s", out)
+	}
 }
