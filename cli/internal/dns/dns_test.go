@@ -485,13 +485,20 @@ func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 }
 
 func TestAZoneBetweenTwoZonesOfAnotherProviderIsRefusedAndNestingAtTwoProvidersIsNot(t *testing.T) {
-	zones := func(z ...Zone) Wanted { return Wanted{Zones: z} }
-	nested := zones(Zone{Name: "example.com", Provider: "aws"}, Zone{Name: "ci.example.com", Provider: "main"})
-	if err := nested.refuseSandwiches(); err != nil {
+	d := project.DNS{
+		Providers: map[string]project.DNSProvider{"main": {Driver: "fake"}, "aws": {Driver: "other"}},
+		Zones:     map[string]project.DNSZone{"example.com": {Provider: "aws"}, "ci.example.com": {Provider: "main"}, "dev.ci.example.com": {Provider: "aws"}},
+	}
+	want := func(zones ...string) error {
+		c := topology.Cluster{Name: "t"}
+		c.DNS.AppZones = zones
+		_, err := dns.Want(d, c, address, func(string, string) bool { return true })
+		return err
+	}
+	if err := want("example.com", "ci.example.com"); err != nil {
 		t.Errorf("nesting at two providers is refused: %v", err)
 	}
-	sandwich := zones(Zone{Name: "example.com", Provider: "aws"}, Zone{Name: "ci.example.com", Provider: "main"}, Zone{Name: "dev.ci.example.com", Provider: "aws"})
-	if err := sandwich.refuseSandwiches(); err == nil || !strings.Contains(err.Error(), "dev.ci.example.com is below ci.example.com at main, which is below example.com at aws") {
+	if err := want("example.com", "ci.example.com", "dev.ci.example.com"); err == nil || !strings.Contains(err.Error(), "dev.ci.example.com is below ci.example.com at main, which is below example.com at aws") {
 		t.Errorf("got %v", err)
 	}
 }

@@ -1,7 +1,7 @@
-component: Fixed
+component: Notes
 kind: cluster
 body: |-
-  When a cluster's `dns` has a zone at one provider and a zone under it at another, such as `example.com` at one and `ci.example.com` at the other, `autark8s cluster sync` now keeps the upper provider's external-dns out of the lower zone, so each name is written once, into the zone it belongs to. Before, the upper zone also got a copy of every name of the lower one, with its own ownership record. Nothing removes the copies already written: delete the records of the lower zone's names, and their `_*-owner.` TXT records, from the upper zone at its provider.
+  If you ran `autark8s cluster sync` on v0.2.0-rc.1 with a zone under another zone at a different provider, such as `example.com` at one and `ci.example.com` at the other, the upper provider's external-dns also wrote the lower zone's names into the upper zone, each with its own ownership record. From this release `cluster sync` keeps it out of the lower zone, so each name is written once, into the zone it belongs to. Nothing removes the copies already written, and no external-dns will: delete the lower zone's names, and their `_*-owner.` TXT records, from the upper zone at its provider. `cluster sync` now refuses a zone that sits between two zones of another provider, such as `dev.ci.example.com` at the upper provider.
 custom:
   Title: |-
-    A name in a zone under another zone at a different provider is no longer also written into the upper zone.
+    A name in a zone under another zone at a different provider is written only into its own zone.
