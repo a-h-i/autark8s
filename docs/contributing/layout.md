@@ -104,13 +104,13 @@ A direct `ssh` call, one the platform runs itself rather than through Ansible, t
 Every tool in `autark8s-tools/bin/` opens, after its licence and a blank line, with a header that says what it does and how to call it. The tool's `--help` prints it, and the website's reference of the tools is built from it, so it reads as plain text in a terminal and as Markdown on a page.
 
 ```sh
-# Usage: autark8s-robot host list
+# Usage: autark8s-robot vswitch list
 # Usage: autark8s-robot keys [--apply]
 #
 # Works on Hetzner Robot through its webservice, with the credentials in
 # `accounts/hetzner-robot.sops.yaml`.
 #
-# - `host list`: every Robot server against the host files, by main IP.
+# - `vswitch list`: every vSwitch in Robot.
 # - `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key store.
 ```
 

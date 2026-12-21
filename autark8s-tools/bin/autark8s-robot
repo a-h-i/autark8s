@@ -3,8 +3,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: autark8s-robot host list
-# Usage: autark8s-robot host status <name> [--no-ssh]
 # Usage: autark8s-robot host probe <ip> --name <name> [--write]
 # Usage: autark8s-robot host probe <name> [--write --force]
 # Usage: autark8s-robot host verify <name>
@@ -24,15 +22,6 @@
 # `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 # vSwitch by its Robot name.
 #
-# - `host list`: every Robot server against the host files, by main IP: known,
-#   new, or cancelled (not in topology); and each Hetzner host
-#   file Robot doesn't have: gone. LAST-PAYMENT is Robot's
-#   `paid_until` date. SYSTEM is what answers SSH there now: rescue,
-#   installed or unreachable.
-# - `host status`: one server's state in Robot, found from its host file: its
-#   status, whether it is cancelled, whether the rescue system
-#   is armed for its next boot, and what answers SSH there now.
-#   `--no-ssh` reads Robot only.
 # - `host probe`: reads a server's hardware over SSH and prints its host
 #   file: a draft for a new server in the rescue system, or the existing
 #   file with what the probe owns replaced: `provider_id`, `region`,
@@ -83,7 +72,7 @@ schema_comment() {
 }
 
 usage() {
-  die "usage: autark8s-robot host list | host status <name> [--no-ssh] | host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
+  die "usage: autark8s-robot host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
        | host verify <name> | host name [--apply]
        | host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
        | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
@@ -167,90 +156,14 @@ admin_keys() {
 }
 
 # The host files, by main IP.
-declare -A host_name host_region host_provider_id
+declare -A host_name host_provider_id
 load_hosts() {
   local f
   for f in "$root"/topology/hosts/*.yaml; do
     [[ -e $f ]] || continue
     host_name[$(yq '.address' "$f")]=$(yq '.name' "$f")
-    host_region[$(yq '.address' "$f")]=$(yq '.region' "$f")
     host_provider_id[$(yq '.name' "$f")]=$(yq '.provider_id // ""' "$f")
   done
-}
-
-# running_system <ip>: what answers SSH on the server now: rescue, installed or unreachable.
-# The host key isn't checked: the answer is only shown, and a rescue system's key is new at every boot.
-running_system() {
-  local known name
-  known=$(mktemp) || die "mktemp failed"
-  if name=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile="$known" \
-    -o StrictHostKeyChecking=accept-new "root@$1" hostname 2>/dev/null); then
-    if [[ $name == rescue ]]; then echo rescue; else echo installed; fi
-  else
-    echo unreachable
-  fi
-  rm -f -- "$known"
-}
-
-cmd_list() {
-  (($# == 0)) || usage
-  load_auth
-  load_hosts
-  local servers ip number name product dc cancelled paid state system
-  servers=$(robot_servers)
-  declare -A in_robot
-  printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' STATE IP NUMBER PRODUCT DC LAST-PAYMENT ROBOT-NAME HOST-FILE SYSTEM
-  while IFS='|' read -r ip number name product dc cancelled paid; do
-    [[ -n $ip ]] || continue
-    in_robot[$ip]=1
-    if [[ -n ${host_name[$ip]:-} ]]; then
-      state=known
-    elif [[ $cancelled == true ]]; then
-      state=cancelled
-    else
-      state=new
-    fi
-    system=-
-    [[ $cancelled == true ]] || system=$(running_system "$ip")
-    printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' "$state" "$ip" "$number" "$product" "$dc" "$paid" "${name:--}" "${host_name[$ip]:--}" "$system"
-  done <<<"$servers"
-  for ip in "${!host_name[@]}"; do
-    [[ ${host_region[$ip]} == *.hetzner && -z ${in_robot[$ip]:-} ]] || continue
-    printf '%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n' gone "$ip" - - - - - "${host_name[$ip]}" -
-  done
-}
-
-cmd_status() {
-  local name=${1:-} ssh=true
-  [[ -n $name && $name != -* ]] || usage
-  shift
-  case $# in
-    0) ;;
-    1)
-      [[ $1 == --no-ssh ]] || usage
-      ssh=false
-      ;;
-    *) usage ;;
-  esac
-  load_hosts
-  load_auth
-  resolve_servers "$name"
-  local number=${server_number[$name]} server rescue
-  server=$(robot "/server/$number")
-  rescue=$(robot --none-if BOOT_NOT_AVAILABLE "/boot/$number/rescue" | yq -p json '.rescue.active')
-  case $rescue in true) rescue="armed for the next boot" ;; false) rescue="not armed" ;; *) rescue=unknown ;; esac
-  local system="not checked"
-  ! $ssh || system=$(running_system "$(yq -p json '.server.server_ip' <<<"$server")")
-  SYSTEM=$system RESCUE=$rescue NAME=$name yq -p json '.server | (
-    "HOST          " + strenv(NAME),
-    "SERVER        " + (.server_number | tostring) + " (" + .product + ", " + .dc + ")",
-    "ROBOT NAME    " + (.server_name // "" | select(. != "") // "-"),
-    "ADDRESS       " + .server_ip,
-    "STATUS        " + .status,
-    "CANCELLED     " + (.cancelled | tostring),
-    "LAST PAYMENT  " + (.paid_until // "-"),
-    "RESCUE        " + strenv(RESCUE),
-    "SYSTEM        " + strenv(SYSTEM))' <<<"$server"
 }
 
 # What probe reads on the server, in sections.
@@ -946,14 +859,6 @@ cmd_vswitch() {
 
 cmd_host() {
   case ${1:-} in
-    list)
-      shift
-      cmd_list "$@"
-      ;;
-    status)
-      shift
-      cmd_status "$@"
-      ;;
     probe)
       shift
       cmd_probe "$@"
