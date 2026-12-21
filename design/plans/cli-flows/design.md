@@ -19,7 +19,7 @@ autark8s
   vswitch    add
   cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | prove
   secret     new | sync
-  hetzner    host … | vswitch … | keys
+  hetzner    host … | vswitch … | keys | auction list | auction watch
 ```
 
 - **No colon command shapes.** `add cluster:talos`, `admin add:age` and the like go. A component's id keeps its colon (`infra:topolvm`): it is a value, not a command.
@@ -92,7 +92,7 @@ Every command follows these rules:
 
 ### Where the tools come from
 
-- A project's `mise.toml` keeps its `include` of the release's tool list, a `mise.toml` in this repository at the release's tag, so `mise lock` covers every tool `autark8s` runs.
+- A project's `mise.toml` keeps its `include` of the release's tool list, `mise/adopter.toml` in this repository at the release's tag, so `mise lock` covers every tool `autark8s` runs.
 - The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves out of the `autark8s-tools/` folder.
 - `autark8s` puts the project's mise-pinned tools on its PATH when it runs them, as `lib.sh` does today.
 - `autark8s check` embeds the checks of `autark8s-tools/lib/check.d/` and runs them as scripts, as `host pull` embeds `hardware.sh`.
@@ -125,7 +125,6 @@ Every iteration ships in one release, **v0.2.0**. Each iteration removes the com
 
 - **Image automation pushing over SSH** ([#430](https://github.com/a-h-i/autark8s/issues/430)), and whether a push URL survives beside `repo.url`: settled when #430 is shaped.
 - **A `cluster state move` command** for moving state between backends.
-- **`autark8s-hetzner-auction-watch`**: not a step of any flow; it leaves the CLI's release.
 - **Commands that shape the topology** ([#464](https://github.com/a-h-i/autark8s/issues/464)): a VM declared in a cluster and carved from a host's resources, edited and removed, beside hand edits.
 - **A desktop app that drives the CLI** ([#131](https://github.com/a-h-i/autark8s/issues/131)).
 
@@ -182,5 +181,5 @@ The order they are built in, and the rules each one follows.
 
 ### 9. The archive goes ([#444](https://github.com/a-h-i/autark8s/issues/444))
 
-- **Holds:** `autark8s-tools/bin/` and `lib/` gone; `autark8s-hetzner-auction-watch` out of the release; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
+- **Holds:** `autark8s-tools/bin/` and `lib/` gone; Hetzner auction listing and monitoring available outside a project through the Go CLI, with the Python entry point retired; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
 - **Done when:** A project made by `init` has no `autark8s-tools` download; a project made at v0.1.0 updates to one that installs and passes `autark8s check`; no runbook, procedure or the quickstart names an `autark8s-*` script.

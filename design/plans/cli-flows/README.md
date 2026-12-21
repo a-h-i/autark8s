@@ -18,9 +18,10 @@
 | 8   | Host and project sync           | [#443](https://github.com/a-h-i/autark8s/issues/443) |                                                                                                                                                            | not started |
 | 9   | The archive goes                | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | not started |
 
-| File                         | Holds                                                |
-| ---------------------------- | ---------------------------------------------------- |
-| [outline.md](outline.md)     | The problem and the outcome                          |
-| [design.md](design.md)       | The design, and each iteration's scope and Done when |
-| [decisions.md](decisions.md) | The alternatives rejected                            |
-| [questions.md](questions.md) | What is still open                                   |
+| File                         | Holds                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| [migration.md](migration.md) | Draft sequence for the remaining scripts, Renovate and the release transition |
+| [outline.md](outline.md)     | The problem and the outcome                                                   |
+| [design.md](design.md)       | The design, and each iteration's scope and Done when                          |
+| [decisions.md](decisions.md) | The alternatives rejected                                                     |
+| [questions.md](questions.md) | What is still open                                                            |
