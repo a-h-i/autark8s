@@ -7,7 +7,7 @@ Installs a server from its host file and sets it up to run VMs. It is a step of 
 
 Run every command from inside the project. `<host>` is the host's name and `<ip>` its main IPv4 address. Steps marked **(encrypted)** are only for a host with an encrypted root.
 
-`autark8s host install`, `configure` and `reboot` show a dry run, of one host or several, then ask in a terminal whether to make the change. `--apply` makes it without asking, and arguments after `--` go to `ansible-playbook` ([hosts.md](../project/hosts.md)). What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [host](../reference/playbooks/host.md) (run by `configure`), [reboot](../reference/playbooks/reboot.md).
+`autark8s host install`, `configure` and `reboot` dry-run first and ask before applying; pass `--apply` to skip the prompt and `--` for `ansible-playbook` arguments ([hosts.md](../project/hosts.md)). What each playbook does, step by step, and where it can stop: [install](../reference/playbooks/install.md), [host](../reference/playbooks/host.md) (run by `configure`), [reboot](../reference/playbooks/reboot.md).
 
 When a step fails or refuses, the pages in [docs/troubleshooting/](../troubleshooting/README.md) say what to look at.
 
@@ -106,7 +106,7 @@ A server whose only console is a serial port ([a screen or a serial port](../con
    - Don't stop it with Ctrl-C after the jump: the installer carries on without the play and reboots into the new system by itself, and nothing has recorded the new host's SSH key. Install again in that case.
    - It ends by letting the installer reboot, checking that what answers has the key the installer made for the new system, and replacing the host's line in your `~/.ssh/known_hosts`. Its last task says what to run next.
 
-3. Commit `ansible/inventory/host_vars/<host>.sops.yaml`; an install that ends well says so on its last line. Every real install replaces the passphrase before it starts, so git's history holds the only copy of the one it replaced.
+3. Commit `ansible/inventory/host_vars/<host>.sops.yaml`; an install that ends well says so on its last line ([hosts.md](../project/hosts.md#host-install) explains why the passphrase changes on every real install).
 
 ## 3. The unlock (encrypted)
 
@@ -116,10 +116,7 @@ The install ends when the new system's initramfs asks for the passphrase over SS
 autark8s host unlock <host>
 ```
 
-- It prints `<ip>: passphrase accepted`. For about a minute afterwards port 22 refuses connections, until the system's own SSH starts.
-- After every reboot after the install, run it once. Nothing unlocks a host unattended.
-- `autark8s host reboot <host>` reboots a host and runs the unlock for you.
-- At a console, when the unlock can't reach the host, `autark8s host passphrase <host>` prints the passphrase to type.
+It prints `<ip>: passphrase accepted`; port 22 then refuses connections for about a minute until the system's own SSH starts. At a console, when the unlock can't reach the host, `autark8s host passphrase <host>` prints the passphrase to type. See [encrypted-root.md](../concepts/encrypted-root.md) for how unlocks work after every reboot.
 
 ## 4. The comparison
 
@@ -139,7 +136,7 @@ autark8s host configure <host>
 
 1. The dry run comes first and changes nothing. Its storage plan is complete on a new host: read `erases`, every action that loses data, and `actions`, what is erased, resized and created so the host matches the host file's `storage` block. `refusals` must be empty. After the storage plan, the dry run shows each role up to the first download or unit the run only pretends to install, says so, and goes on to the next role.
 
-2. Answer `y`, or run it with `--apply`. It puts the roots `trust.roots` of `autark8s.yaml` names in the host's trust store, installs any package the host lacks, restricts SSH to the admins' keys, makes the drives match the `storage` block, sets up libvirt and its pools, a bridge for each cluster network that lists the host, the firewall, the API proxy when the host runs a control plane, the libvirt exporter, and Alloy, which sends the host's metrics and logs to the observability cluster. Alloy needs `alloy_ingest_password` in `ansible/inventory/group_vars/hosts.sops.yaml`, and sends to `observability.base_remote_url` of `autark8s.yaml` or its default ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest)); it doesn't need the observability cluster to run, and retries until it does. The ingest is where that cluster receives every host's and cluster's telemetry; with no observability cluster yet, set a random password: it goes into that cluster's `ingest-htpasswd` once you build it. A second run reports `changed=0`.
+2. Answer `y`, or run it with `--apply`. It runs the roles in [the `host` playbook](../reference/playbooks/host.md#the-roles-in-order) ([hosts.md](../project/hosts.md#host-configure) covers `trust.roots`, resolvers and Alloy). With no observability cluster yet, set a random `alloy_ingest_password`: it goes into that cluster's `ingest-htpasswd` once you build it. A second run reports `changed=0`.
 
 The same command applies a change to the host file or to the clusters that list the host.
 

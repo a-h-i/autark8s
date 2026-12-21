@@ -6,7 +6,7 @@ Connects a cluster's hosts through a vSwitch, a provider's private network betwe
 - **Leaves:** `topology/vswitches/<vswitch>.yaml` naming the cluster, every host of the cluster connected to the vSwitch, and, for a running cluster, its VMs on the vSwitch's bridge.
 - **A new cluster** stops after step 3: each host's bridge appears with its next `autark8s host configure <host> --apply`, before any VM exists. **A running cluster** also takes step 4, which moves its VMs off their old bridge, and is down for about a minute in it.
 
-Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [docs/project/topology.md](../project/topology.md#vswitchesnameyaml-one-per-vswitch) has every field of the file. What the `host` playbook does, step by step: [host](../reference/playbooks/host.md).
+Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID, `<vswitch>` the vSwitch and `<vlan>` its VLAN. [docs/project/topology.md](../project/topology.md#vswitchesnameyaml-one-per-vswitch) has every field of the file. What the `network` role does, step by step: [host#network](../reference/playbooks/host.md#network).
 
 ## 1. The vSwitch
 
@@ -44,6 +44,8 @@ clusters:
   <cluster>: { addresses: [{ ip: "<address>", prefix: 32 }] }
 ```
 
+Use `{ addresses: [] }` when the cluster takes no public addresses (`addresses` is required).
+
 Check it: `autark8s check --only topology-schema`. For a cluster already in the repo, run `mise run check` too.
 
 For a cluster with public addresses, run `autark8s cluster sync <cluster> --files-only` and commit its `lb-pools.yaml`: the `cluster-files` check fails while it is out of date.
@@ -73,7 +75,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 1. **The new bridges:** `autark8s host configure <each host> --apply`.
    - Expected: `br-vlan<vlan>` exists, with the port `vlan<vlan>` on the uplink, MTU 1400.
    - The old bridge, such as `br-local-<id>`, stays: the role keeps a bridge the topology dropped while VMs have ports on it, and only removes its addresses. It has none, so the running VMs and the forwarded API ports are untouched.
-2. **(person)** Tell the cluster's users that it goes down for a few minutes.
+2. **(person)** Tell the cluster's users that it goes down for about a minute (allow a few minutes' margin).
 3. **The NICs:** `autark8s cluster sync <cluster>`. It shows the plan and asks: read it before you answer.
    - Expected: each VM changes in place, and only its node NIC's bridge, from the old bridge to `br-vlan<vlan>`. `terraform_data.vms` changes in place too. Any other change to the cluster in the same commit, such as new VMs, shows up beside them.
    - **Answer no** if a volume is destroyed or replaced, or a VM is on another host's provider.

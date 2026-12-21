@@ -12,13 +12,13 @@ ssh root@<ip> 'systemctl is-system-running; cat /proc/mdstat; vgs; virsh pool-li
 - Each array with every drive up, `[UU]`, or still syncing. A mirror's first sync takes hours (about 3 for 2 TB), carries on after a reboot, and the pool is usable meanwhile. While an array syncs, its drives are busy and the VMs on them may write slowly: [host-drives-slow.md](host-drives-slow.md) says how to tell that from a VM that loads them.
 - Each volume group of the `storage` block, and its libvirt pool `active` with autostart `yes`, beside the pool `images`.
 - One `luks-<id>` mapping per encrypted volume, and no failed `systemd-cryptsetup@` unit.
-- On a host with arrays and one system drive, no `mdraid` in the initramfs: the arrays assemble after the root, and their volumes open by their keyfiles. On a host whose system is on a mirror, `mdraid` stays: see [A system on a mirror](#a-system-on-a-mirror).
+- On a host with arrays and one system drive, no `mdraid` in the initramfs (so `grep -x mdraid` prints nothing and exits 1): the arrays assemble after the root, and their volumes open by their keyfiles. On a host whose system is on a mirror, `mdraid` stays: see [A system on a mirror](#a-system-on-a-mirror).
 
 Under each volume group:
 
 - **The device:** a GPT partition named after the volume group, a whole drive, or the mirror `/dev/md/<array>`, named in `/etc/mdadm.conf`. On the system array, the mirror `/dev/md/<volume group>` of a partition named after the volume group on each system drive.
 - **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (mode 0600) and the host's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
-- **The boot order:** libvirt's daemons start after the volumes (`/etc/systemd/system/virtqemud.service.d/`), and the kernel command line has `rd.luks.uuid=<the root's LUKS id>`, so the initramfs asks only for the root.
+- **The boot order:** libvirt's daemons start after the volumes (`/etc/systemd/system/virtqemud.service.d/`), and the kernel command line has `rd.luks.uuid=<the root's LUKS id>`, so the initramfs asks only for the root. Below, `rd.luks.uuid` prints one per installed kernel, and `luks2` prints `1` per encrypted device.
 
 ```
 ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c rd.luks.uuid; for d in $(blkid -t TYPE=crypto_LUKS -o device); do echo "$d $(cryptsetup luksDump $d | grep -c ": luks2")"; done'
@@ -28,7 +28,7 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 
 - `actions` lists, in order, what the run would remove (libvirt pool, volume group, LUKS volume, array, partition, a whole drive with what it holds), resize and create.
 - `notes` says what is held or opened: an array that is degraded, recovering or missing a member is left alone, and the rest of the plan goes ahead. A closed LUKS volume the run keeps shows as "would open".
-- On a mirrored system, `notes` says "the system array <name> isn't whole" while a drive of it is gone, is blank (no partition table) while the root's array runs without it, or an array on its drives is degraded, recovering or missing a member. Nothing on those drives changes; the other drives, the boot wiring and the rest of the `host` play go ahead. See [A system on a mirror](#a-system-on-a-mirror).
+- On a mirrored system, `notes` says "the system array <name> isn't whole" when a drive is missing, blank, degraded or recovering; nothing on those drives changes ([A system on a mirror](#a-system-on-a-mirror)).
 - Partitions named after a volume group of the system array that aren't one mirror on every drive, such as one on one drive only, are deleted and made again only when nothing is on them. The note says so.
 - A closed LUKS volume the run doesn't keep is erased without being opened. A volume from an earlier install shows this way.
 - Everything the `storage` block doesn't declare is removed: a drive it doesn't use, and anything undeclared on a drive it uses.

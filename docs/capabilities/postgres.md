@@ -38,7 +38,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 - **One operator per cluster,** in `cnpg-system`, with the Barman Cloud plugin beside it. It watches every namespace.
 - **One Postgres cluster per app,** declared in the app's folder as a `Cluster`: how many instances, how they replicate, their size and storage class. Each instance has its own volume, on its own host when the cluster says so (step 2), so a server or a disk lost takes one instance, not the data. The operator writes the app's credentials to the Secret `<name>-app`, with the keys `username`, `password` and `uri` among them.
 - **Network policy:** every pod is in default deny ([network-policies.md](../../design/networking/network-policies.md)). What every database needs from the operator and the API server comes with the operator. The app writes only who may reach its database, and the database's egress to its object store.
-- **Metrics and alerts:** a PodMonitor watches every database, and the alerts cover a database with no primary, failing WAL archiving, a backup that is too old or never taken, replication lag and transaction ID wraparound. They reach you when the cluster sends to [Observability](observability.md).
+- **Metrics and alerts:** a PodMonitor watches every database, and the alerts cover a database with no primary, an instance not ready, a replica not streaming, connections near `max_connections`, failing WAL archiving, a backup that is too old or never taken, replication lag and transaction ID wraparound. They reach you when the cluster sends to [Observability](observability.md).
 
 ## 1. Add the operator to the cluster
 
@@ -107,7 +107,7 @@ spec:
 ```
 
 - **`instances`:** 3 is a primary and two replicas: either replica can take over. Running fewer than three is not recommended for production.
-- **`affinity`:** `required` keeps two instances off one host, as the caution above explains. `preferred` lets them share one when no other host has room, trading the protection for scheduling ([CloudNativePG's scheduling guide](https://cloudnative-pg.io/documentation/current/scheduling/)).
+- **`affinity`:** `required` keeps two instances off one host; `preferred` lets them share one when no other host has room, trading the protection for scheduling ([CloudNativePG's scheduling guide](https://cloudnative-pg.io/documentation/current/scheduling/)).
 - **Synchronous replication,** for no lost writes on a failover, is `spec.postgresql.synchronous` ([CloudNativePG's replication guide](https://cloudnative-pg.io/documentation/current/replication/)).
 - **`storageClass`:** `any-disk` takes the node's best data disk. [Storage classes](../../design/storage/storage-classes.md) lists the others.
 - **The app** connects to the Service `db-postgres-rw` on port 5432, with the credentials from the Secret `db-postgres-app`.
@@ -186,7 +186,7 @@ autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.
 
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
-- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and set the store's `endpointCA` to the Secret `autark8s-trust-roots`, key `bundle.pem` ([Trusted roots](trusted-roots.md#your-own-apps)).
+- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and set the store's `endpointCA` to the Secret `autark8s-trust-roots`, key `bundle.pem` ([Trusted roots](trusted-roots.md#your-own-apps)). An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
 - **`retentionPolicy`** is how far back a restore can reach.
 - **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
 
