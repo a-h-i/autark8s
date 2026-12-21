@@ -1,6 +1,6 @@
 # Iteration 4: the v0.1 DNS components leave the catalogue
 
-Status: draft.
+Status: approved 2026-12-21.
 
 Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: [#836](https://github.com/a-h-i/autark8s/issues/836). Builds on iterations 2 and 3.
 
