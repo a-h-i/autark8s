@@ -25,7 +25,7 @@ cosign = "3.1.6"
 oras = "1.4.0"
 # changie collects docs/releases/unreleased into a release's notes (scripts/prepare-release).
 "aqua:miniscruff/changie" = "1.27.0"
-go = "1.27.4"
+go = "1.27.5"
 # rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
 ripgrep = "16.0.0"
 fd = "10.5.2"
