@@ -5,7 +5,6 @@
 
 # Usage: autark8s-robot host probe <ip> --name <name> [--write]
 # Usage: autark8s-robot host probe <name> [--write --force]
-# Usage: autark8s-robot host verify <name>
 # Usage: autark8s-robot host name [--apply]
 # Usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 # Usage: autark8s-robot keys [--apply]
@@ -28,9 +27,6 @@
 #   `address` and the `hardware` block. `--write` writes a
 #   new `topology/hosts/<name>.yaml`, and refuses an existing one
 #   without `--force`. It is the only `autark8s-robot` command that writes host files.
-# - `host verify`: reads the host's hardware again and compares it with the
-#   `hardware` block in its file, memory excepted: exits 1 and shows
-#   the difference when they differ. It writes nothing.
 # - `host name`: sets each known server's name in Robot to its host file's
 #   name. Without `--apply`, it shows the changes and makes none.
 # - `host rescue`: turns on the rescue system with the admins' keys, for the next
@@ -73,7 +69,7 @@ schema_comment() {
 
 usage() {
   die "usage: autark8s-robot host probe <ip> --name <name> [--write] | host probe <name> [--write --force]
-       | host verify <name> | host name [--apply]
+       | host name [--apply]
        | host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
        | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
        | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
@@ -325,27 +321,6 @@ cmd_probe() {
   local out
   out=$(autark8s check --root "$root" --only topology-schema 2>&1) || die "$file fails topology-schema:"$'\n'"$out"
   echo "topology-schema: OK"
-}
-
-cmd_verify() {
-  local name=${1:-}
-  [[ -n $name && $name != -* && $# -eq 1 ]] || usage
-  local file=topology/hosts/$name.yaml
-  [[ -f $root/$file ]] || die "no host file named $name"
-  local address hw found declared
-  address=$(yq '.address' "$root/$file")
-  hw=$(ssh -o BatchMode=yes "root@$address" "$probe_script") || die "cannot read the hardware of root@$address over SSH"
-  found=$(hardware_block "$hw")
-  found=$(yq 'del(.hardware.memory_mib)' <<<"$found")
-  declared=$(yq '{"hardware": .hardware} | del(.hardware.memory_mib)' "$root/$file")
-  if [[ $(yq -o json -I0 '.hardware' <<<"$found") == "$(yq -o json -I0 '.hardware' <<<"$declared")" ]]; then
-    echo "$name: the hardware block matches the server."
-    return
-  fi
-  echo "$name: the server differs from the hardware block in $file (- file, + server):"
-  diff -u <(printf '%s\n' "$declared") <(printf '%s\n' "$found") | tail -n +3 || true
-  echo "If the hardware changed on purpose, run autark8s-robot host probe $name --write --force."
-  exit 1
 }
 
 # thread_pairs <cpu,core lines>: how the CPUs map to cores, for the file's header.
@@ -862,10 +837,6 @@ cmd_host() {
     probe)
       shift
       cmd_probe "$@"
-      ;;
-    verify)
-      shift
-      cmd_verify "$@"
       ;;
     name)
       shift

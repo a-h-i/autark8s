@@ -9,7 +9,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 ```sh
 autark8s-robot host probe <ip> --name <name> [--write]
 autark8s-robot host probe <name> [--write --force]
-autark8s-robot host verify <name>
 autark8s-robot host name [--apply]
 autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 autark8s-robot keys [--apply]
@@ -33,9 +32,6 @@ vSwitch by its Robot name.
   `address` and the `hardware` block. `--write` writes a
   new `topology/hosts/<name>.yaml`, and refuses an existing one
   without `--force`. It is the only `autark8s-robot` command that writes host files.
-- `host verify`: reads the host's hardware again and compares it with the
-  `hardware` block in its file, memory excepted: exits 1 and shows
-  the difference when they differ. It writes nothing.
 - `host name`: sets each known server's name in Robot to its host file's
   name. Without `--apply`, it shows the changes and makes none.
 - `host rescue`: turns on the rescue system with the admins' keys, for the next

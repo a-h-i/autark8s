@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  There is no read-only replacement. `autark8s host pull <host>` writes hardware changes to the host file.
+custom:
+  Title: |-
+    The Robot script no longer provides `host verify`.
+  Action: |-
+    remove `autark8s-robot host verify` from your scripts and runbooks.
