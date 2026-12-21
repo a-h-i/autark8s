@@ -7,8 +7,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 ### autark8s-robot
 
 ```sh
-autark8s-robot host list
-autark8s-robot host status <name> [--no-ssh]
 autark8s-robot host probe <ip> --name <name> [--write]
 autark8s-robot host probe <name> [--write --force]
 autark8s-robot host verify <name>
@@ -29,15 +27,6 @@ Works on Hetzner Robot through its webservice
 `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 vSwitch by its Robot name.
 
-- `host list`: every Robot server against the host files, by main IP: known,
-  new, or cancelled (not in topology); and each Hetzner host
-  file Robot doesn't have: gone. LAST-PAYMENT is Robot's
-  `paid_until` date. SYSTEM is what answers SSH there now: rescue,
-  installed or unreachable.
-- `host status`: one server's state in Robot, found from its host file: its
-  status, whether it is cancelled, whether the rescue system
-  is armed for its next boot, and what answers SSH there now.
-  `--no-ssh` reads Robot only.
 - `host probe`: reads a server's hardware over SSH and prints its host
   file: a draft for a new server in the rescue system, or the existing
   file with what the probe owns replaced: `provider_id`, `region`,

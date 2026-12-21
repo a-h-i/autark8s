@@ -19,7 +19,7 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 ssh root@<ip> 'test -e /etc/initrd-release && echo initramfs || systemctl is-system-running'
 ```
 
-- **No answer at all:** it is rebooting, in the minute after an unlock, or the initramfs has no network. The provider's console, where it has one, shows how far the boot got. At Hetzner, `autark8s-robot host status <host>` shows whether anything answers.
+- **No answer at all:** it is rebooting, in the minute after an unlock, or the initramfs has no network. The provider's console, where it has one, shows how far the boot got. At Hetzner, `autark8s hetzner host status <host>` shows what answers SSH. An unknown or changed key, including a fresh rescue key, also gives `unreachable`. Verify the key independently before trusting it. Use `--no-ssh` to check Robot alone.
 - **`initramfs`:** go on below.
 - **`running`:** it booted. `degraded` or `starting`: `systemctl --failed`, then [host-storage.md](host-storage.md).
 

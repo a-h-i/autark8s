@@ -30,7 +30,7 @@ tools_docs() {
 }
 
 single_usage() {
-  awk '!/^# Usage: / || /host list$/' "$repo/autark8s-tools/bin/autark8s-robot" >"$bin/autark8s-robot"
+  awk '!/^# Usage: / || /vswitch list$/' "$repo/autark8s-tools/bin/autark8s-robot" >"$bin/autark8s-robot"
 }
 
 @test "a tool's usage lines are a sh block, and its body follows as written" {
@@ -38,7 +38,7 @@ single_usage() {
   run tools_docs
   [ "$status" -eq 0 ]
   section=$(awk '/^### autark8s-robot$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-robot host list'$'\n''```'* ]]
+  [[ "$section" == *'```sh'$'\n''autark8s-robot vswitch list'$'\n''```'* ]]
   [[ "$section" != *"Usage:"* ]]
   [[ "$section" == *'Works on Hetzner Robot through its webservice'* ]]
   [[ "$section" == *'`accounts/hetzner-robot.sops.yaml`'* ]]
@@ -47,7 +47,7 @@ single_usage() {
 @test "a tool with several forms has one usage line per form in one block" {
   run tools_docs
   section=$(awk '/^### autark8s-robot$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-robot host list'$'\n''autark8s-robot host status <name> [--no-ssh]'$'\n'* ]]
+  [[ "$section" == *'```sh'$'\n''autark8s-robot host probe <ip> --name <name> [--write]'$'\n''autark8s-robot host probe <name> [--write --force]'$'\n'* ]]
 }
 
 @test "the auction watcher is its first docstring line and a link to its page" {

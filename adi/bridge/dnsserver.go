@@ -25,6 +25,9 @@ import (
 // cert-manager's next try gets the result.
 const updateAnswerWithin = 1500 * time.Millisecond
 
+// challengeLabel is the first label of every name cert-manager's solver writes.
+const challengeLabel = "_acme-challenge"
+
 // updateServer takes the RFC 2136 updates of cert-manager's rfc2136 solver, each signed with the TSIG key named after
 // the provider whose zone it writes.
 type updateServer struct {
@@ -126,6 +129,9 @@ func (s *updateServer) update(key, zone string, request *dns.Msg) (int, error) {
 		}
 		if !inZone(canonicalName(record.Hdr.Name), zone) {
 			return dns.RcodeNotZone, fmt.Errorf("%s is not in the zone", record.Hdr.Name)
+		}
+		if !strings.HasPrefix(canonicalName(record.Hdr.Name), challengeLabel+".") {
+			return dns.RcodeRefused, fmt.Errorf("%s is not an ACME challenge's name: the bridge only writes %s names", record.Hdr.Name, challengeLabel)
 		}
 	}
 	var updates []*textUpdate

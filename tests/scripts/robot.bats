@@ -85,8 +85,6 @@ if [[ $STUB_CURL_CODE != 200 ]]; then
 fi
 case "$method $path" in
   'GET /server') printf '%s\n200' "$(cat "$STUB_SERVERS")" ;;
-  'GET /server/'*) printf '%s\n200' "$(N=${path##*/} yq -p json -o json -I0 '.[] | select(.server.server_number == env(N))' "$STUB_SERVERS")" ;;
-  'GET /boot/'*/rescue) printf '{"rescue":{"active":%s,"password":"rescue-pw-123"}}\n200' "${STUB_RESCUE_ACTIVE:-false}" ;;
   'GET /key')
     if [[ -s $STUB_KEYS ]]; then printf '%s\n200' "$(cat "$STUB_KEYS")"
     else printf '%s\n404' '{"error":{"status":404,"code":"NOT_FOUND","message":"No keys found"}}'
@@ -106,12 +104,6 @@ EOF
   cat >"$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
-# A hostname read answers with the stub name, and fails for an unreachable server.
-if [[ $* == *" hostname" ]]; then
-  [[ ${STUB_HOSTNAME:-rescue} != unreachable ]] || exit 255
-  echo "${STUB_HOSTNAME:-rescue}"
-  exit
-fi
 # A drive lookup answers with the stub device, and fails without one. STUB_DEVICES
 # ("<id>=<device> ..." ) answers per drive, for a system array.
 if [[ $* == *"readlink -e /dev/disk/by-id/"* ]]; then
@@ -208,34 +200,8 @@ nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1
 EOF
 }
 
-@test "host list sorts Robot's servers against topology: known, new, cancelled, gone" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host list
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"known"*"198.51.100.10"*"host-1"* ]]
-  [[ "$output" == *"new"*"203.0.113.11"*"AX102"* ]]
-  [[ "$output" == *"cancelled"*"203.0.113.12"* ]]
-  [[ "$output" == *"gone"*"198.51.100.11"*"host-2"* ]]
-}
-
-@test "host list shows each server's last payment date, or - when Robot gives none" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host list
-  [[ "$output" =~ known[^$'\n']*FSN1-DC14\ +2026-12-17\ +-\ +host-1 ]]
-  [[ "$output" =~ new[^$'\n']*FSN1-DC18\ +-\ +-\ +- ]]
-}
-
-@test "host list shows what answers SSH on each server: rescue, installed or unreachable" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host list
-  [[ "$output" =~ known[^$'\n']*host-1\ +rescue ]]
-  [[ "$output" =~ cancelled[^$'\n']*\ -$'\n' ]]
-
-  STUB_HOSTNAME=host-1 run "$repo/autark8s-tools/bin/autark8s-robot" host list
-  [[ "$output" =~ known[^$'\n']*host-1\ +installed ]]
-  STUB_HOSTNAME=unreachable run "$repo/autark8s-tools/bin/autark8s-robot" host list
-  [[ "$output" =~ known[^$'\n']*host-1\ +unreachable ]]
-}
-
 @test "the password reaches curl only on stdin, quoted for curl's config" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch list
   [ "$status" -eq 0 ]
   if grep -q 'p@ss' "$log/curl-args"; then
     echo "password on curl's command line"; return 1
@@ -247,7 +213,7 @@ EOF
 @test "a Robot error stops the script with Robot's code and message" {
   export STUB_CURL_CODE=401
   export STUB_CURL_BODY='{"error":{"status":401,"code":"UNAUTHORIZED","message":"Unauthorized"}}'
-  run "$repo/autark8s-tools/bin/autark8s-robot" host list
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch list
   [ "$status" -ne 0 ]
   [[ "$output" == *"401"*"UNAUTHORIZED"*"Unauthorized"* ]]
 }
@@ -761,18 +727,6 @@ probed() {
   fi
 }
 
-@test "host status --no-ssh reads Robot only, makes no SSH connection, and says the system wasn't checked" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1 --no-ssh
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"ADDRESS       198.51.100.10"* ]]
-  [[ "$output" == *"RESCUE        not armed"* ]]
-  [[ "$output" == *"SYSTEM        not checked"* ]]
-  [ ! -s "$log/ssh" ]
-  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1 --ssh
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"usage:"* ]]
-}
-
 @test "vswitch status shows each server on the vSwitch with Robot's status" {
   run "$repo/autark8s-tools/bin/autark8s-robot" vswitch status vswitch-public-ingress
   [ "$status" -eq 0 ]
@@ -918,29 +872,4 @@ sync_fixture() {
     echo "unexpected match in $log/curl-args"; return 1
   fi
   [ "$(yq '.provider_id' "$fx/topology/vswitches/vswitch-public-ingress.yaml")" = null ]
-}
-
-@test "host status shows one server's state in Robot, and whether rescue is on, without the rescue password" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"HOST          host-1"* ]]
-  [[ "$output" == *"SERVER        101 (Server Auction, FSN1-DC14)"* ]]
-  [[ "$output" == *"STATUS        ready"* ]]
-  [[ "$output" == *"CANCELLED     false"* ]]
-  [[ "$output" == *"RESCUE        not armed"* ]]
-  [[ "$output" == *"SYSTEM        rescue"* ]]
-
-  STUB_RESCUE_ACTIVE=true STUB_HOSTNAME=host-1 run "$repo/autark8s-tools/bin/autark8s-robot" host status host-1
-  [[ "$output" == *"RESCUE        armed for the next boot"* ]]
-  [[ "$output" == *"SYSTEM        installed"* ]]
-  [[ "$output" != *"rescue-pw-123"* ]]
-}
-
-@test "host status refuses a name without a host file, or a host Robot doesn't have" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-nope-1
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no host file named host-nope-1"* ]]
-  run "$repo/autark8s-tools/bin/autark8s-robot" host status host-2
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"isn't a server in Robot"* ]]
 }
