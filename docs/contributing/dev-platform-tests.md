@@ -26,7 +26,7 @@ autark8s-dev namespace rm <name>
 
 ### The `host` stage
 
-`tests/e2e/run host` runs `services`, then installs both hosts in parallel with `host pull`, `host install`, `host unlock` and `host configure`. Every step prints the time it took.
+`tests/e2e/run host` runs `services`, creates both servers and runs `host pull` on each, then installs both hosts in parallel with `host install`, `host unlock` and `host configure`. Every step prints the time it took.
 
 - **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 25 minutes, the installs about 13 of them; for the services alone, run `services`. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
 - **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches both hosts by each host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
@@ -42,14 +42,16 @@ autark8s-dev namespace rm <name>
   ```text
   e2e: kept: namespace e2e-head-0907bf (autark8s-dev namespace rm e2e-head-0907bf), copy /tmp/e2e.YXecRw/project
   e2e: the host: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.197
+  e2e: small-host-2: ssh -F /tmp/e2e.YXecRw/home/.ssh/config root@192.0.2.198
   e2e: its commands, as the run ran them: /tmp/e2e.YXecRw/adopter autark8s host unlock small-host (after a reboot)
+  e2e: to remove everything: autark8s-dev namespace rm e2e-head-0907bf && rm -rf /tmp/e2e.YXecRw
   ```
 
   `<folder>/adopter` runs a command in the kept copy as the run does: change the copy's host file, then `<folder>/adopter autark8s host configure small-host --apply`. A later run names a kept namespace as kept, not left over.
 
 ### The `cluster` stage
 
-Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise. The stage needs no root on the workstation.
+Run `tests/e2e/run cluster` for changes to cluster commands, OpenTofu modules or the manifests the small cluster takes. Allow about 35 minutes including the host stage. It needs the same machine as `host`, plus `flux` and `kubectl` from mise and `getent` from the system. The stage needs no root on the workstation.
 
 The stage uses the namespace DNS service for both nodes and its RFC 2136 driver for the API record. It registers the fixture's Flux deploy key, sets the OIDC issuer and pushes this checkout's `kubernetes/` to the namespace registry. It runs `autark8s cluster sync small --files-only`, then `autark8s cluster sync small --apply`, pushes the copy to the namespace's Git service and runs `autark8s cluster bootstrap small --apply`.
 
