@@ -77,3 +77,26 @@ func TestClusterResolversRefusesDNSWithMoreThanTheResolvers(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestClusterResolversLeavesDNSWithNoResolversAlone(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "topology", "clusters", "a.yaml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := "name: a\ndns:\n  app_zones: [a.example.com]\n  writers:\n    main: someone\n"
+	if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := update.ClusterResolvers{}.Apply(update.Env{Root: root})
+	if err != nil || len(changed) != 0 {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != doc {
+		t.Errorf("got\n%s\nwant\n%s", got, doc)
+	}
+}

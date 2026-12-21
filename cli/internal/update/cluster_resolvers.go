@@ -23,7 +23,7 @@ import (
 // the rest of the file as it is written.
 type ClusterResolvers struct{}
 
-// Apply edits each cluster file whose dns holds the resolvers, and refuses one whose dns holds anything else too.
+// Apply edits each cluster file whose dns holds the resolvers, and refuses one whose dns holds anything else beside them.
 func (ClusterResolvers) Apply(env Env) ([]string, error) {
 	files, err := filepath.Glob(topology.ClusterFile(env.Root, "*"))
 	if err != nil {
@@ -61,13 +61,13 @@ func moveResolvers(doc []byte) ([]byte, error) {
 	if dns == nil || dns.Kind != yaml.MappingNode || yamledit.Key(dns, "resolvers") != nil {
 		return nil, nil
 	}
+	if yamledit.Key(dns, "primary") == nil && yamledit.Key(dns, "secondary") == nil {
+		return nil, nil
+	}
 	for i := 0; i < len(dns.Content); i += 2 {
 		if k := dns.Content[i].Value; k != "primary" && k != "secondary" {
 			return nil, fmt.Errorf("dns holds %s beside the resolvers: move primary and secondary under dns.resolvers by hand", k)
 		}
-	}
-	if len(dns.Content) == 0 {
-		return nil, nil
 	}
 	start := lineStart(doc, dns.Line) + dns.Column - 1
 	if dns.Style&yaml.FlowStyle != 0 {
