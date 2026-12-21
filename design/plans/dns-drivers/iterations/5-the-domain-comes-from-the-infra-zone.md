@@ -1,6 +1,6 @@
 # Iteration 5: a cluster's domain and ACME address are stated in `autark8s.yaml`
 
-Status: draft.
+Status: approved 2026-12-21.
 
 Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: none yet. Builds on iterations 2 and 4.
 
@@ -46,9 +46,9 @@ Serves [outline.md](../outline.md): a cluster's DNS is stated. Tracker: none yet
 
 - **A. `dns.infra.zone` is the one statement, and sync writes `DNS_DOMAIN` from it.** (Ahmed, 2026-12-21.) Why: with stated `dns`, sync already knows the cluster's domain; a second hand-set copy can only disagree. Rejected: a check that the two agree (still two statements); a new top-level setting (a new name in every project, no gain).
 - **B. The variable keeps its name, `DNS_DOMAIN`.** (Ahmed, 2026-12-21.) Why: adopters' own manifests name it. Rejected: `CLUSTER_DOMAIN` for the whole `<cluster>.<zone>`: cleaner, but every such manifest would change.
-- **C. It goes into `cluster-vars.yaml`.** (Lead, proposed.) Why: sync already writes that file per cluster, and every layer substitutes from it, the project's own included. Rejected: a generated `dns-vars.yaml` (it holds the hand-set `ACME_EMAIL`).
-- **D. No fallback to a hand-set `DNS_DOMAIN`; a leftover one is refused.** (Lead, proposed.) Why: `dns-vars` is substituted after `cluster-vars`, so a leftover would silently win. A refusal with the line to remove is one rule; a fallback is two sources and an order. Cost: every project from v0.1 edits two lines to take v0.2.0. Rejected: reordering `substituteFrom` (hides the leftover instead of removing it).
-- **E. A project with a cluster must state `dns.infra.zone`.** (Lead, proposed.) Why: the platform's apps name `<cluster>.<DNS_DOMAIN>` on every cluster. A zone with no provider is the form for a cluster whose DNS is made elsewhere.
+- **C. It goes into `cluster-vars.yaml`.** (Lead, 2026-12-21; approved with the plan.) Why: sync already writes that file per cluster, and every layer substitutes from it, the project's own included. Rejected: a generated `dns-vars.yaml` (it holds the hand-set `ACME_EMAIL`).
+- **D. No fallback to a hand-set `DNS_DOMAIN`; a leftover one is refused.** (Lead, 2026-12-21; approved with the plan.) Why: `dns-vars` is substituted after `cluster-vars`, so a leftover would silently win. A refusal with the line to remove is one rule; a fallback is two sources and an order. Cost: every project from v0.1 edits two lines to take v0.2.0. Rejected: reordering `substituteFrom` (hides the leftover instead of removing it).
+- **E. A project with a cluster must state `dns.infra.zone`.** (Lead, 2026-12-21; approved with the plan.) Why: the platform's apps name `<cluster>.<DNS_DOMAIN>` on every cluster. A zone with no provider is the form for a cluster whose DNS is made elsewhere.
 - **F. `ACME_EMAIL` is stated as `dns.acme_email` and written the same way.** (Ahmed, 2026-12-21.) Why: with `DNS_DOMAIN` gone it was the only value left in `dns-vars.yaml` for a new project. The file leaves the starter; the layers take `dns-vars` as optional, as they do `azure-dns-vars`. Rejected: a top-level `acme.email` (the only ACME issuer is the DNS-01 one, whose solvers `dns` already states).
 - **H. `AWS_REGION` stays in a v0.1 project's `dns-vars.yaml`** until v0.3.0: only v0.1's manifests read it.
 - **G. `autark8s update` gets no step.** The release note carries the two edits.
