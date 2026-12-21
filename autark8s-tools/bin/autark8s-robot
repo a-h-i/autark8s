@@ -4,7 +4,6 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
-# Usage: autark8s-robot keys [--apply]
 # Usage: autark8s-robot vswitch list
 # Usage: autark8s-robot vswitch status <vswitch>
 # Usage: autark8s-robot vswitch pull <vswitch> [--force]
@@ -21,9 +20,6 @@
 # - `host rescue`: turns on the rescue system with the admins' keys, for the next
 #   boot. `--reset` also resets the server; a server with a host
 #   file needs `--confirm <its name>`. `--off` turns rescue off.
-# - `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key
-#   store, and lists keys only Robot has. Without `--apply`, it
-#   changes nothing.
 # - `vswitch list`: every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
 #   and its servers by host file name.
 # - `vswitch status`: each server on the vSwitch, with Robot's status for it.
@@ -57,7 +53,7 @@ schema_comment() {
 }
 
 usage() {
-  die "usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off] | keys [--apply]
+  die "usage: autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
        | vswitch list | vswitch status <vswitch> | vswitch pull <vswitch> [--force]
        | vswitch sync <vswitch> [--apply] | vswitch create <vswitch> --vlan <4000-4091>
        | vswitch add|remove <vswitch> <host>... | vswitch delete <vswitch> --confirm <vswitch>"
@@ -149,42 +145,6 @@ load_hosts() {
   done
 }
 
-cmd_keys() {
-  local apply=false
-  case ${1:-} in
-    "") ;;
-    --apply) apply=true ;;
-    *) usage ;;
-  esac
-  load_auth
-  local fp name key changes=0 keys
-  declare -A in_robot ours
-  keys=$(robot_keys)
-  while IFS=$'\t' read -r fp name; do
-    [[ -n $fp ]] && in_robot[$fp]=$name
-  done <<<"$keys"
-  keys=$(admin_keys)
-  while IFS=$'\t' read -r fp name key; do
-    ours[$fp]=1
-    [[ -z ${in_robot[$fp]+x} ]] || continue
-    changes=$((changes + 1))
-    if $apply; then
-      robot /key "name=$name" "data=$key" >/dev/null
-      printf 'added %s (%s)\n' "$name" "$fp"
-    else
-      printf 'would add %s (%s)\n' "$name" "$fp"
-    fi
-  done <<<"$keys"
-  for fp in "${!in_robot[@]}"; do
-    [[ -n ${ours[$fp]:-} ]] || printf 'in Robot only, not in %s: %s (%s)\n' "$admins" "${in_robot[$fp]}" "$fp"
-  done
-  if ((changes == 0)); then
-    echo "Robot's key store has every key in $admins."
-  elif ! $apply; then
-    echo "Run again with --apply to add them to Robot."
-  fi
-}
-
 cmd_rescue() {
   local target=${1:-} reset=false off=false confirm=
   [[ -n $target && $target != -* ]] || usage
@@ -240,7 +200,7 @@ cmd_rescue() {
   while IFS=$'\t' read -r fp name _; do
     if [[ -n ${in_robot[$fp]:-} ]]; then fields+=("authorized_key[]=$fp"); else missing+=("$name"); fi
   done <<<"$keys"
-  ((${#missing[@]} == 0)) || die "not in Robot's key store: ${missing[*]}. Run autark8s-robot keys --apply first."
+  ((${#missing[@]} == 0)) || die "not in Robot's key store: ${missing[*]}. Run autark8s hetzner keys --apply first."
 
   local reply host_keys
   reply=$(robot "/boot/$number/rescue" "${fields[@]}")
@@ -626,10 +586,6 @@ case ${1:-} in
   host)
     shift
     cmd_host "$@"
-    ;;
-  keys)
-    shift
-    cmd_keys "$@"
     ;;
   vswitch)
     shift

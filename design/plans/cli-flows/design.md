@@ -173,6 +173,7 @@ The order they are built in, and the rules each one follows.
 
 - **7a:** [Host list and status](iterations/7a-hetzner-host-reads.md) use strict workstation key checks. Unknown or changed keys give unreachable without retry.
 - **7b:** [Host creation and Robot names](iterations/7b-hetzner-host-add-name-scenarios.md) share the hardware reader and check identities before renaming.
+- **7c:** [Admin SSH keys](iterations/7c-hetzner-keys-scenarios.md) are compared by fingerprint. Apply adds missing keys and stops at the first unconfirmed addition.
 
 - **Holds:** `autark8s-robot` as `autark8s hetzner host …`, `vswitch …`, `keys`, its `--confirm <name>` replaced by the dry run and `--apply`; `autark8s-robot` removed.
 - **Done when:** The Hetzner tabs of the runbooks run with `autark8s` alone.

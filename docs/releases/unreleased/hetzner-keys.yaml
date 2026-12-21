@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  Only missing fingerprints are added. Existing keys keep their names. Find duplicate keys, stored comments and invalid keys with `autark8s admin check --ssh` and correct them before applying. After a failed or uncertain addition, check Robot and preview again before retrying.
+custom:
+  Title: |-
+    The Robot script no longer provides `keys`.
+  Action: |-
+    replace `autark8s-robot keys` with `autark8s hetzner keys`. Add `--apply` to upload missing keys before rescue.

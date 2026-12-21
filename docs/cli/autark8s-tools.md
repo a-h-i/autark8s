@@ -8,7 +8,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 
 ```sh
 autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
-autark8s-robot keys [--apply]
 autark8s-robot vswitch list
 autark8s-robot vswitch status <vswitch>
 autark8s-robot vswitch pull <vswitch> [--force]
@@ -26,9 +25,6 @@ vSwitch by its Robot name.
 - `host rescue`: turns on the rescue system with the admins' keys, for the next
   boot. `--reset` also resets the server; a server with a host
   file needs `--confirm <its name>`. `--off` turns rescue off.
-- `keys`: adds the admins' SSH keys in `autark8s.yaml` to Robot's key
-  store, and lists keys only Robot has. Without `--apply`, it
-  changes nothing.
 - `vswitch list`: every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
   and its servers by host file name.
 - `vswitch status`: each server on the vSwitch, with Robot's status for it.

@@ -41,9 +41,12 @@ autark8s secret new accounts/hetzner-robot.sops.yaml username password
 To start in rescue mode, run the following. The reset reboots the server.
 
 ```sh
-autark8s-robot keys --apply                         # adds the admins' SSH keys in autark8s.yaml that Robot lacks
+autark8s hetzner keys                              # preview missing and Robot-only keys
+autark8s hetzner keys --apply                      # add only missing admin keys
 autark8s-robot host rescue <ip> --reset             # boots the rescue system, with those keys
 ```
+
+If an addition fails or Robot does not confirm it, check Robot and preview again before retrying. Existing keys keep their labels. A label shared by two keys does not make them the same key.
 
 Verify the current host key through a trusted channel such as the server console. Trust that key in your SSH client's configured known hosts before continuing. A rescue system can have its own key. If the key changed, verify the new fingerprint before replacing the old entry. A fresh SSH connection must authenticate as root without a prompt. The command cannot reuse a shared connection or learn keys.
 
