@@ -203,7 +203,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 1. `scripts/prepare-release vX.Y.Z`, for a candidate or for the release, review the file it wrote, commit and push.
 2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
-   Read the last `scan-cluster-images` run on `main`. If it is red for an image, a newer one clears a critical finding: take it in this release, or leave it for the next. It never blocks the release.
+   Read the last `scan-cluster-images` run on `main`. It checks the cluster images, the ADI bridge and the newest released driver images, and fails when an image cannot be scanned, its findings cannot be parsed or a newer image clears a critical finding: take a newer image in this release, or leave it for the next. It never blocks the release.
 3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. Once the release is published, `reference-update` opens its pull request into `main`.
@@ -223,13 +223,13 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
 
   | Step             | What it does                                                                                                                                                           |
   | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `PinStep`        | Moves every pin to the version. Every snapshot starts with it.                                                                                                         |
+  | `pinStep`        | Unexported; runs automatically before `Steps` and moves every pin to the version.                                                                                      |
   | `AddFile`        | Adds a file the project lacks, from content the snapshot carries; a project that has the file keeps it.                                                                |
   | `SignatureCheck` | The model for a block written in place: it adds a missing block to a structured file by its keys, and leaves everything else alone.                                    |
   | `MiseSetting`    | Adds a missing key to `mise.toml`'s `[settings]`, with its comment; a project that has the key keeps it.                                                               |
   | `Merge`          | Merges a file three ways, from the base of the release the project comes from to the file as the version ships it, both carried; a merge it can't do stops the update. |
 
-  A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
+  Other existing step types (such as `RenameText`, `StateDefault`, `VolumeRule`, `GeneratedFolder`, `ClusterResolvers`, `ModuleDigest` and `RenameHostSetting`) are documented on their types in `cli/internal/update/` and registered in `cli/internal/update/snapshot.go`. A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
 
 - **A `Merge` carries a base for every release before its version:** the base of a release is the newest at or before it. A base is only for a release in the version's own line: a patch release on another branch never gets one: an update to a newer line skips it, and a project pinned at it merges like one that took its fix by hand. A test over the registered snapshots fails if a release in `docs/releases/` before the version has none, so a missing base stops the pull request, not an adopter's update.
 - **The next minor brings every change of the patches before it.** An update to a newer minor line skips the older line's patches, so:
@@ -258,7 +258,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
-- **What stays on `main` only:** Renovate, the SELinux RPM publish and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
+- **What stays on `main` only:** Renovate, publishing RPM and deb packages (their checks still run on `release/**`), and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### Cutting a branch

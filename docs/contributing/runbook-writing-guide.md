@@ -16,7 +16,7 @@ Before writing one, ask: when would we want this as the end result? "A new clust
 
 - **Every runbook opens with its goal and its trigger,** right under the title:
 
-  ```
+  ```markdown
   - **The goal:** <what is true when it is done>
   - **Triggered by:** <what makes us do it>
   ```

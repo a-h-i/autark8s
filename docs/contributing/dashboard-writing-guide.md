@@ -8,7 +8,7 @@ Before building one, ask: who opens this, and what do they want to know when the
 
 - **Every dashboard opens with its question and its occasion,** in the dashboard's `description`, which Grafana shows under the title:
 
-  ```
+  ```text
   The question: <what the reader wants to know>
   Opened when: <what makes someone open it>
   ```
