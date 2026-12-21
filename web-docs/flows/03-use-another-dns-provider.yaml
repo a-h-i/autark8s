@@ -17,6 +17,7 @@ setup:
   yaml_merge:
     autark8s.yaml:
       dns:
+        acme_email: admin@example.com
         default:
           host:
             primary: 9.9.9.9

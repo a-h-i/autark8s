@@ -146,8 +146,15 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		return p, err
 	}
 	configs := path.Join(folder, "configs")
+	d, err := readDomain(root, c)
+	if err != nil {
+		return p, err
+	}
 	bridge, err := p.planDNS(controllers, configs, dns)
 	if err != nil {
+		return p, err
+	}
+	if err := p.refuseMissingACMEEmail(d, path.Join(configs, "kustomization.yaml"), bridge); err != nil {
 		return p, err
 	}
 
@@ -175,9 +182,9 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	generated := path.Join(controllers, Folder)
 	kustomizationFile := path.Join(generated, "kustomization.yaml")
 	files := []entailed{
-		{path.Join(folder, "cluster-vars.yaml"), source, []any{clusterVars(c)}, false},
+		{path.Join(folder, "cluster-vars.yaml"), source + " and autark8s.yaml", []any{clusterVars(c, d)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
-		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml and kubernetes/settings/dns-vars.yaml", []any{observabilityVars(url)}, false},
+		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml", []any{observabilityVars(url)}, false},
 		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},

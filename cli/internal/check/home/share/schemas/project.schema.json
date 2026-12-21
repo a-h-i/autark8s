@@ -10,7 +10,7 @@
       "additionalProperties": false,
       "properties": {
         "base_remote_url": {
-          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<DNS_DOMAIN>",
+          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<dns.infra.zone>",
           "type": "string",
           "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
         }
@@ -51,8 +51,13 @@
             }
           }
         },
+        "acme_email": {
+          "description": "The address Let's Encrypt writes to about the account and its certificates; autark8s cluster sync writes it to each cluster as ACME_EMAIL",
+          "type": "string",
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
         "infra": {
-          "description": "The domain each cluster's infra zone, <cluster>.<zone>, is under, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
+          "description": "The domain every cluster's names are under, <cluster>.<zone>, which autark8s cluster sync writes to each cluster as DNS_DOMAIN, and the provider that serves it; without a provider autark8s cluster sync prints the infra records to make",
           "type": "object",
           "additionalProperties": false,
           "required": ["zone"],

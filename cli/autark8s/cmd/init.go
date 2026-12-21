@@ -59,7 +59,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			out := cmd.OutOrStdout()
 			fmt.Fprintln(out, "before a cluster is made, name this repository: `autark8s repo set <url>`")
 			fmt.Fprintln(out, "the settings are placeholders; before a cluster is made, change:")
-			fmt.Fprintln(out, "  kubernetes/settings/dns-vars.yaml: your domain and the certificates' contact address")
+			fmt.Fprintln(out, "  autark8s.yaml: dns.infra.zone, your domain, and dns.acme_email, the certificates' contact address")
 			fmt.Fprintln(out, "  kubernetes/settings/operator-oidc-vars.yaml and talos/oidc.yaml: your OpenID Connect provider")
 			fmt.Fprintln(out, "next: run `mise trust && mise install && mise lock` in the project")
 			return nil

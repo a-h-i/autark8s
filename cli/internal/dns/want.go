@@ -148,19 +148,19 @@ func (w Wanted) refuseSandwiches() error {
 func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(string) (string, error), has Capable) error {
 	zone := c.Name + "." + d.Infra.Zone
 	c.APIHostname = strings.ToLower(c.APIHostname)
-	if !strings.HasSuffix(c.APIHostname, "."+zone) {
-		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s", c.APIHostname, zone)
+	if err := d.CheckInfraName(c.Name, c.APIHostname); err != nil {
+		return err
 	}
 	api, err := apiRecord(c, addresses)
 	if err != nil {
 		return err
 	}
-	if _, err := markerName(api.Name, api.Type); err != nil {
-		return err
-	}
 	if d.Infra.Provider == "" {
 		w.Manual = append(w.Manual, api)
 		return nil
+	}
+	if _, err := markerName(api.Name, api.Type); err != nil {
+		return err
 	}
 	// A driver that can't make zones gives the cluster no zone of its own: its records go into the infra zone.
 	z := Zone{Name: d.Infra.Zone, Provider: d.Infra.Provider, Below: zone, Records: []Record{api}}

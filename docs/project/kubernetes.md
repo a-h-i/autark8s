@@ -8,7 +8,6 @@ kubernetes/
 │   ├── repo-vars.yaml           generated: this repository's two URLs
 │   ├── image-automation-vars.yaml
 │   │                            optional: where image automation pushes, and as whom
-│   ├── dns-vars.yaml            your domain, the certificates' contact address
 │   ├── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
 │   └── observability-vars.yaml  generated: the ingest every cluster sends to
 └── <cluster>/
@@ -39,7 +38,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - `--digest sha256:...` pins the release's content as well as its tag.
-- `cluster-vars.yaml`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots` and `dns` in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` of `autark8s.yaml` or `DNS_DOMAIN`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
+- `cluster-vars.yaml`, which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN` and `ACME_EMAIL`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots` and `dns` (`dns.infra.zone`, `dns.acme_email`) in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` or `dns.infra.zone` of `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
 - `--files-only` runs no OpenTofu, leaves `kubernetes-ca.crt` as it is, and makes no DNS, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo) (the DNS providers' drivers must be installed, and an age key is needed only when updating existing TSIG files). Without it, `autark8s cluster sync <cluster>` plans the files, the cluster's DNS, `talos/<cluster>/kubernetes-ca.crt` and OpenTofu's plan for the cluster's VMs; on your yes, or with `--apply`, it applies the DNS, writes the files and then applies the OpenTofu plan ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet

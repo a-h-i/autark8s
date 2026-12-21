@@ -19,7 +19,7 @@ import (
 
 const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
 repo: { url: "ssh://git@github.com/o/p" }
-dns: { infra: { zone: infra.example.com, provider: main },
+dns: { acme_email: admin@example.com, infra: { zone: infra.example.com, provider: main },
 providers: { main: { driver: fake, credentials: dns/main.sops.yaml, image: registry.example.com/adi-driver-fake } },
 zones: { example.com: { provider: main }, dev.example.com: { provider: main, parent: example.com } } }
 `
@@ -34,7 +34,6 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
 		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; *) printf eA== ;; esac\n")
 	p.write(t, "autark8s.yaml", dnsProject)
-	p.write(t, "topology/hosts/h6.yaml", "address: 203.0.113.6\n"+p.read(t, "topology/hosts/h6.yaml"))
 	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\n"+
 		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
 	return p, fake
@@ -406,5 +405,49 @@ func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testi
 	}
 	if bridge := p.read(t, "kubernetes/ci/controllers/generated/bridge.yaml"); strings.Count(bridge, "- infra.example.com\n") != 1 {
 		t.Errorf("the bridge doesn't serve infra.example.com once:\n%s", bridge)
+	}
+}
+
+// v01Settings states the two values a v0.1 project adds to take v0.2: the domain and the ACME address, with no provider.
+const v01Settings = `observability: { base_remote_url: https://ingest.example.com/acme }
+repo: { url: "ssh://git@github.com/o/p" }
+dns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }
+`
+
+func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testing.T) {
+	p, fake := newTakeoverProject(t)
+	p.write(t, "autark8s.yaml", v01Settings)
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")
+	before := zones(t, fake)
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Errorf("the run took the cluster off dns.tf: ran %v\n%s", p.calls(t), out)
+	}
+	if !reflect.DeepEqual(zones(t, fake), before) {
+		t.Error("the run changed DNS")
+	}
+	if got := p.files(t); strings.Contains(got, "bridge.yaml") {
+		t.Errorf("sync rendered a bridge:\n%s", got)
+	}
+	if strings.Contains(out, "yourself") || !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
+		t.Errorf("sync tells the operator to make the API record that dns.tf makes:\n%s", out)
+	}
+}
+
+func TestSyncLeavesDNSTFAndItsStateAloneWhenAnAppZoneIsAtAProviderButTheInfraZoneHasNone(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "infra: { zone: infra.example.com, provider: main }", "infra: { zone: infra.example.com }", 1))
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Errorf("the run took the cluster off dns.tf: ran %v\n%s", p.calls(t), out)
+	}
+	if !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
+		t.Errorf("sync doesn't say dns.tf is left because no dns.infra.provider is stated:\n%s", out)
 	}
 }

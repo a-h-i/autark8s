@@ -36,14 +36,16 @@ autark8s cluster component add <cluster> infra:envoy-gateway
 
 `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge and the issuer from what `autark8s.yaml` states ([DNS](../project/dns.md#the-clusters-records-and-certificates)); there is no component to add for them. A cluster that serves nothing to the outside takes `infra:cert-manager:selfsigned` and no writer file.
 
-## 2. Set the project's DNS settings
+## 2. State the domain and the ACME address
 
-In `kubernetes/settings/dns-vars.yaml`, once for every cluster:
+In `autark8s.yaml`, once for every cluster:
 
-| Key          | Set it to                                                                                                                                                                            | Used by                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `DNS_DOMAIN` | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<DNS_DOMAIN>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<DNS_DOMAIN>`) |
-| `ACME_EMAIL` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                          | The ClusterIssuer `letsencrypt-dns01`                                                      |
+| Setting          | Set it to                                                                                                                                                                                | Used by                                                                                        |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `dns.infra.zone` | The name of your zone (`infra.example.com`). The platform's own names are under `<cluster>.<dns.infra.zone>`; an app's name is free ([the convention](../../design/ingress.md#5-names)). | The names of the platform's apps, the ingest's default name (`observability.<dns.infra.zone>`) |
+| `dns.acme_email` | An address you read: Let's Encrypt writes to it about the account and expiring certificates                                                                                              | The ClusterIssuer `letsencrypt-dns01`                                                          |
+
+`autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`, and a cluster with a Let's Encrypt issuer needs `dns.acme_email`; a cluster with only the self-signed issuer needs neither the issuer's address nor a provider. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
 - external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record (`_<type>-owner.<name>`, with `_wildcard` for a leading `*`) that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The issuer uses Let's Encrypt's production host only.

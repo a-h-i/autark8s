@@ -94,12 +94,13 @@ generated_dns() {
   }
 }
 
-@test "a project made by init has no v0.1 DNS settings and passes check" {
+@test "a project made by init states its domain and ACME address in autark8s.yaml, has no DNS settings file and passes check" {
   autark8s init "$fx" >/dev/null
   rm "$fx/mise.toml"
   git -C "$fx" init -q
   [ ! -e "$fx/kubernetes/settings/azure-dns-vars.yaml" ]
-  [ "$(yq -o=json '.data | keys' "$fx/kubernetes/settings/dns-vars.yaml" | jq -c 'sort')" = '["ACME_EMAIL","DNS_DOMAIN"]' ]
+  [ ! -e "$fx/kubernetes/settings/dns-vars.yaml" ]
+  [ "$(yq '.dns.infra.zone + " " + .dns.acme_email' "$fx/autark8s.yaml")" = "infra.example.com admin@example.com" ]
   cd "$fx" || return
   run autark8s check
   [ "$status" -eq 0 ] || {

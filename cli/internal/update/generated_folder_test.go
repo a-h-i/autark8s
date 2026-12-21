@@ -28,7 +28,7 @@ func v010Project(t *testing.T, dataDisk bool) string {
 	t.Helper()
 	root := newProject(t, pinned, "a")
 	if dataDisk {
-		write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\nhardware: { drives: [{ id: a, type: nvme }] }\n")
+		write(t, root, "topology/hosts/host-1.yaml", "name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\nhardware: { drives: [{ id: a, type: nvme }] }\n")
 		topology := read(t, root, "topology/clusters/a.yaml")
 		line := "        ip_last_octet: 10\n"
 		if strings.Count(topology, line) != 1 {

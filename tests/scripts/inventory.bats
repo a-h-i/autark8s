@@ -242,7 +242,14 @@ CLUSTER
   [ "$(jq -r '.hosts.vars.alloy_ingest_url_unencrypted' <<<"$output")" = https://ingest.example.com ]
 }
 
-@test "--list sets no ingest URL with neither the setting nor DNS_DOMAIN" {
+@test "--list gives every host observability under dns.infra.zone when the setting is absent" {
+  printf 'dns:\n  infra:\n    zone: infra.example.com\n' >"$fx/autark8s.yaml"
+  run "$inv" --list
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.hosts.vars.alloy_ingest_url_unencrypted' <<<"$output")" = https://observability.infra.example.com ]
+}
+
+@test "--list sets no ingest URL with neither the setting nor dns.infra.zone" {
   run "$inv" --list
   [ "$status" -eq 0 ]
   [ "$(jq '.hosts.vars | has("alloy_ingest_url_unencrypted")' <<<"$output")" = false ]
@@ -368,7 +375,7 @@ bad_roots() {
     run autark8s check --project "$repo/fixture-projects/forgejo" --root "$fx" --only trust-roots
     [ "$status" -ne 0 ]
     check=$(grep -o "bad/.*" <<<"$output")
-    printf 'observability:\n  base_remote_url: https://ingest.example.com\n' >>"$fx/autark8s.yaml"
+    printf 'observability:\n  base_remote_url: https://ingest.example.com\ndns:\n  infra:\n    zone: example.com\n' >>"$fx/autark8s.yaml"
     run "$BATS_FILE_TMPDIR/autark8s" cluster sync c1 --check
     [ "$status" -ne 0 ]
     cli=$(grep -o "bad/.*" <<<"$output")

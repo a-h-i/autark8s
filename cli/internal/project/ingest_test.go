@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestIngestURLIsTheSettingElseObservabilityUnderTheDomain(t *testing.T) {
+func TestIngestURLIsTheSettingElseObservabilityUnderTheInfraZone(t *testing.T) {
 	root := t.TempDir()
 	set := func(rel, text string) {
 		path := filepath.Join(root, rel)
@@ -23,10 +23,14 @@ func TestIngestURLIsTheSettingElseObservabilityUnderTheDomain(t *testing.T) {
 		}
 	}
 	set(File, "")
-	if _, err := IngestURL(root); err == nil || !strings.Contains(err.Error(), "observability.base_remote_url") || !strings.Contains(err.Error(), "DNS_DOMAIN") {
+	if _, err := IngestURL(root); err == nil || !strings.Contains(err.Error(), "observability.base_remote_url") || !strings.Contains(err.Error(), "dns.infra.zone") {
 		t.Errorf("neither set: %v", err)
 	}
-	set("kubernetes/settings/dns-vars.yaml", "data:\n  DNS_DOMAIN: infra.example.com\n")
+	set("kubernetes/settings/dns-vars.yaml", "data:\n  DNS_DOMAIN: old.example.com\n")
+	if _, err := IngestURL(root); err == nil {
+		t.Error("a hand-set DNS_DOMAIN gives an address")
+	}
+	set(File, "dns: { infra: { zone: infra.example.com } }\n")
 	if got, err := IngestURL(root); err != nil || got != "https://observability.infra.example.com" {
 		t.Errorf("domain: %q, %v", got, err)
 	}

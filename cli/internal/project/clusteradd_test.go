@@ -45,12 +45,15 @@ func clusterProject(t *testing.T) string {
 	if err := setValue(root, []string{"repo", "url"}, "ssh://git@github.com/example-org/example-project"); err != nil {
 		t.Fatal(err)
 	}
+	if err := setValue(root, []string{"dns", "infra", "zone"}, "infra.example.com"); err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 
 func newCluster(name string, state *S3State) NewCluster {
 	c := goodCluster()
-	c.Name = name
+	c.Name, c.APIHostname = name, "k8s."+name+".infra.example.com"
 	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0"}}
 	n.Tofu.State.S3 = state
 	return n
@@ -222,6 +225,13 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(root, SOPSFile), []byte("creation_rules: []\n"), 0o644)
 		}, "secret sync"},
 		"no state": {nil, "no state backend"},
+		"an API name outside the infra zone": {func(root string) {
+			_ = setValue(root, []string{"dns", "infra", "zone"}, "other.example.org")
+		}, "not below the cluster's infra zone ci.other.example.org"},
+		"no infra zone": {func(root string) {
+			_ = setValue(root, []string{"observability", "base_remote_url"}, "https://ingest.example.com/acme")
+			_ = setValue(root, []string{"dns", "infra", "zone"}, "")
+		}, "states no dns.infra.zone"},
 	} {
 		root := clusterProject(t)
 		if c.prepare != nil {

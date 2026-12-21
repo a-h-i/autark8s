@@ -4,8 +4,8 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 ## Give a cluster DNS
 
-1. **Set `DNS_DOMAIN` and `ACME_EMAIL`** in `kubernetes/settings/dns-vars.yaml` ([below](#dns_domain-and-acme_email)): sync writes files from `DNS_DOMAIN`.
-2. **State it in `autark8s.yaml`,** once for the project: the providers, the infra zone and the app zones ([below](#autark8syaml)).
+1. **State it in `autark8s.yaml`,** once for the project: your domain, the address Let's Encrypt writes to, the providers and the app zones ([below](#autark8syaml)). Sync writes the domain and the address into each cluster as `DNS_DOMAIN` and `ACME_EMAIL` ([below](#dns_domain-and-acme_email)).
+2. **Add the cluster's `api_hostname`** below `<cluster>.<dns.infra.zone>`, such as `k8s.ci.infra.example.com`, in the cluster's topology file.
 3. **Pin each provider's driver** in `mise.toml`, make its credentials file, and fill it in ([below](#the-drivers-and-their-credentials)).
 4. **State it in the cluster's file:** the app zones it writes, and the writer it writes them as ([below](#the-clusters-file)).
 5. **Run the dry run,** `autark8s cluster sync <cluster>`. It shows each change to the DNS by zone, the files that would change and OpenTofu's plan. It names the writer file the cluster lacks: `dns: no external-dns or DNS-01 solver for <provider>: it has no kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml …`.
@@ -25,7 +25,7 @@ For a cluster `ci`, with `dns.infra.zone: infra.example.com`:
 - **Records it didn't make:** one that exists with the values sync wants becomes the cluster's. One that exists with other values, stops the run before anything changes: change or delete it at the provider, or stop stating what needs it. So does a name another cluster marked, even when its record is gone: delete that `_autark8s-…` TXT marker to hand the name back.
 - **Left behind:** a record the cluster no longer wants, such as the address of a host that runs no control plane now, is deleted. A zone never is, and an app zone's delegation never is. A grant is never revoked.
 - **OpenTofu:** sync refuses a plan that deletes a DNS resource, on every cluster. Apply one you mean with `autark8s cluster tofu <cluster> -- apply`.
-- **A cluster that still has a `dns.tf`** in its OpenTofu root is taken off it: nothing `dns.tf` made is changed or deleted at its provider. [Move a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) has the steps.
+- **A cluster that still has a `dns.tf`** in its OpenTofu root is taken off it once `dns.infra.provider` is stated; without it, `dns.tf` and its state stay, whatever app zones you state. Nothing `dns.tf` made is changed or deleted at its provider. [Move a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) has the steps.
 
 ## `autark8s.yaml`
 
@@ -34,6 +34,7 @@ dns:
   infra:
     zone: infra.example.com # each cluster's infra zone is <cluster>.infra.example.com
     provider: main
+  acme_email: admin@example.com
   providers:
     main:
       driver: route53 # runs autark8s-dns-route53
@@ -47,8 +48,9 @@ dns:
 
 | Key                                | What                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dns.infra.zone`                   | The domain each cluster's infra zone is under. It exists, at `dns.infra.provider`.                                                                                                                                                                                                                                                                              |
+| `dns.infra.zone`                   | Your domain, stated once. Each cluster's infra zone is under it, and sync writes it into each cluster as `DNS_DOMAIN`. Every project with a cluster states it. With `dns.infra.provider` it exists there.                                                                                                                                                       |
 | `dns.infra.provider`               | The provider of the infra zones. Without it, the dry run prints the API's record for you to make.                                                                                                                                                                                                                                                               |
+| `dns.acme_email`                   | The address Let's Encrypt writes to about each cluster's issuer account. Sync writes it into each cluster as `ACME_EMAIL`. A cluster with a Let's Encrypt issuer needs it.                                                                                                                                                                                      |
 | `dns.providers.<name>`             | One account at a DNS provider. Two accounts at one cloud are two providers. The name is lower-case letters, digits and dashes.                                                                                                                                                                                                                                  |
 | `dns.providers.<name>.driver`      | The [ADI](../../adi/README.md) driver, run as `autark8s-dns-<driver>`: `azure`, `google`, `rfc2136` or `route53`, or one of your own.                                                                                                                                                                                                                           |
 | `dns.providers.<name>.settings`    | The driver's settings, such as the Azure subscription. See [Built-in driver reference](#built-in-driver-reference) below.                                                                                                                                                                                                                                       |
@@ -202,7 +204,11 @@ A driver can lack the power to make zones or to grant a writer rights. The dry r
 
 ## `DNS_DOMAIN` and `ACME_EMAIL`
 
-Set both by hand in `kubernetes/settings/dns-vars.yaml`, in a project that states `dns` too. Nothing derives `DNS_DOMAIN` from `dns.infra.zone`, so set it to the same domain.
+You don't set these. `autark8s cluster sync` writes both into each cluster's `kubernetes/<cluster>/cluster-vars.yaml`, from `dns.infra.zone` and `dns.acme_email`, and Flux fills them into the manifests and into your own layer too.
 
-- **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`, and the ingest's default address, `https://observability.<DNS_DOMAIN>` ([the ingest](../concepts/the-observability-ingest.md)).
+- **`DNS_DOMAIN`** builds the names Grafana and Radar answer on, `grafana.<cluster>.<DNS_DOMAIN>` and `radar.<cluster>.<DNS_DOMAIN>`.
 - **`ACME_EMAIL`** is the address Let's Encrypt writes to about the issuer's account.
+
+The ingest's default address, `https://observability.<dns.infra.zone>`, comes from `dns.infra.zone` itself when `observability.base_remote_url` is not stated ([the ingest](../concepts/the-observability-ingest.md)).
+
+A project has no `kubernetes/settings/dns-vars.yaml`; `check` and `sync` refuse one that sets `DNS_DOMAIN` or `ACME_EMAIL`, and say which lines to remove.

@@ -61,9 +61,13 @@ render_ci() {
   [ "$output" = "$(printf '%s\n' observability.infra.example.com observability.infra.example.com https://observability.infra.example.com https://observability.infra.example.com)" ]
 }
 
-@test "changing DNS_DOMAIN and rendering changes external-dns's filter, the ingest policy and both Alloy releases together" {
-  yq -i '.data.DNS_DOMAIN = "dns.example.net"' "$project/kubernetes/settings/dns-vars.yaml"
-  render_ci
+@test "changing dns.infra.zone and rendering changes external-dns's filter, the ingest policy and both Alloy releases together" {
+  yq -i '.dns.infra.zone = "dns.example.net"' "$project/autark8s.yaml"
+  cp -R "$repo/fixture-projects/forgejo/topology" "$project/"
+  for f in "$project"/topology/clusters/*.yaml; do
+    sed -i.bak 's/infra\.example\.com/dns.example.net/' "$f" && rm "$f.bak"
+  done
+  for c in ci observability; do autark8s --project "$project" cluster sync "$c" --files-only >/dev/null; done
   run names
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' observability.dns.example.net observability.dns.example.net https://observability.dns.example.net https://observability.dns.example.net)" ]
@@ -81,7 +85,8 @@ render_ci() {
 }
 
 @test "the region and the email reach external-dns and the issuer, and neither names a zone" {
-  yq -i '.data.AWS_REGION = "eu-west-1" | .data.ACME_EMAIL = "ops@example.net"' "$project/kubernetes/settings/dns-vars.yaml"
+  yq -i '.data.AWS_REGION = "eu-west-1"' "$project/kubernetes/settings/dns-vars.yaml"
+  yq -i '.data.ACME_EMAIL = "ops@example.net"' "$project/kubernetes/observability/cluster-vars.yaml"
   run q controllers observability 'select(.kind == "HelmRelease" and .metadata.name == "external-dns") | .spec.values | (.extraArgs | join(",")) + " " + (.env[] | select(.name == "AWS_REGION") | .value)'
   [ "$output" = "--aws-zone-type=public eu-west-1" ]
   run q configs observability 'select(.kind == "ClusterIssuer") | .spec.acme.email + " " + (.spec.acme.solvers[0].dns01.route53 | has("hostedZoneID") | tostring) + " " + .spec.acme.solvers[0].dns01.route53.region'
@@ -111,9 +116,11 @@ render_ci() {
   [[ "$output" == *ingest.example.com* ]]
 }
 
-@test "both layers substitute from dns-vars" {
-  run yq -N '.spec.postBuild.substituteFrom[].name' "$platform/cluster/infrastructure.yaml"
-  [ "$(grep -c '^dns-vars$' <<<"$output")" -eq 2 ]
+@test "every layer takes dns-vars as optional, for v0.1's AWS_REGION" {
+  for f in infrastructure apps; do
+    run yq -N '.spec.postBuild.substituteFrom[] | select(.name == "dns-vars") | .optional' "$platform/cluster/$f.yaml"
+    [ "$(grep -c '^true$' <<<"$output")" -eq "$(yq -N '.metadata.name' "$platform/cluster/$f.yaml" | grep -c .)" ]
+  done
 }
 
 # use_provider <name>: the observability cluster's two layers list the provider Component <name>.

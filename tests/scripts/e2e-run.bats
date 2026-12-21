@@ -556,7 +556,9 @@ STUB
   [ "$(e2e_adopter sops decrypt dns/main.sops.yaml | yq .tsig_secret)" = DNS_SENTINEL ]
   [ "$(yq .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")" = api.small.example.test ]
   yq -e '.dns.default.cluster.primary == "192.0.2.1" and .dns.default.cluster.secondary == "192.0.2.1" and .dns.infra.zone == "example.test" and .dns.providers.main.settings.port == 10053' "$E2E_PROJECT/autark8s.yaml"
+  e2e_adopter autark8s cluster sync small --files-only
   e2e_adopter autark8s cluster sync small --check
+  [ "$(yq .data.DNS_DOMAIN "$E2E_PROJECT/kubernetes/small/cluster-vars.yaml")" = example.test ]
 }
 
 @test "cluster accepts its five breaks and refuses the host and service breaks" {

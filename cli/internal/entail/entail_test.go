@@ -51,7 +51,7 @@ func read(t *testing.T, root, rel string) string {
 func newProject(t *testing.T, nodes ...string) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n")
+	write(t, root, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n")
 	if err := os.CopyFS(filepath.Join(root, "topology", "hosts"), os.DirFS(hosts)); err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +385,7 @@ func TestVariablesAndPoolsComeFromTheTopologyAndTheSettings(t *testing.T) {
 		t.Errorf("pool %+v", p)
 	}
 	vars := documents[object](t, read(t, root, "kubernetes/t/cluster-vars.yaml"))[0]
-	if len(vars.Data) != 2 || vars.Data["CLUSTER_NAME"] != "t" || vars.Data["NODE_CIDR"] != "10.32.7.0/24" || vars.Metadata.Name != "cluster-vars" || vars.Metadata.Namespace != "flux-system" {
+	if len(vars.Data) != 4 || vars.Data["DNS_DOMAIN"] != "infra.example.com" || vars.Data["ACME_EMAIL"] != "admin@example.com" || vars.Data["CLUSTER_NAME"] != "t" || vars.Data["NODE_CIDR"] != "10.32.7.0/24" || vars.Metadata.Name != "cluster-vars" || vars.Metadata.Namespace != "flux-system" {
 		t.Errorf("cluster-vars %+v", vars)
 	}
 	ingest := documents[object](t, read(t, root, "kubernetes/settings/observability-vars.yaml"))[0]
@@ -422,7 +422,7 @@ const appsFile = "kubernetes/t/apps/kustomization.yaml"
 // withRoots names root.pem, the fixture project's root, in trust.roots, or no root without paths.
 func withRoots(t *testing.T, root string, paths ...string) {
 	t.Helper()
-	settings := "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n"
+	settings := "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\ndns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n"
 	if len(paths) > 0 {
 		settings += "trust:\n  roots: [" + strings.Join(paths, ", ") + "]\n"
 	}

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the settings the observability stack reads: its object store (the
-# ConfigMap object-storage in the cluster's folder), the domain (dns-vars.yaml) and
+# ConfigMap object-storage in the cluster's folder), the domain (dns.infra.zone, in cluster-vars.yaml) and
 # the OpenID Connect provider (operator-oidc-vars.yaml) each reach every manifest that uses them.
 
 setup() {
@@ -35,6 +35,9 @@ built() {
   }
 }
 
+# set_cluster_var <cluster> <key> <value>: a key of the cluster's cluster-vars.yaml, where sync writes DNS_DOMAIN.
+set_cluster_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/$1/cluster-vars.yaml"; }
+
 set_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/settings/$1-vars.yaml"; }
 
 @test "Mimir, Loki and Tempo take the object store from the ConfigMap" {
@@ -44,7 +47,7 @@ set_var() { yq -i ".data.$2 = \"$3\"" "$project/kubernetes/settings/$1-vars.yaml
 }
 
 @test "the domain, and the ingest host rendered from it, reach the ingest and Grafana listeners, their certificates, Grafana's address and Radar's callback" {
-  set_var dns DNS_DOMAIN sentinel.example.org
+  set_cluster_var observability DNS_DOMAIN sentinel.example.org
   set_var observability OBSERVABILITY_REMOTE_URL https://observability.sentinel.example.org
   set_var observability OBSERVABILITY_REMOTE_HOST observability.sentinel.example.org
   run bash -c "built apps observability | yq -N '[select(.kind == \"ListenerSet\").spec.listeners[].hostname, select(.kind == \"Certificate\").spec.dnsNames[], select(.kind == \"ConfigMap\" and .metadata.name == \"grafana-settings\").data.GF_SERVER_ROOT_URL, select(.kind == \"ConfigMap\" and .metadata.name == \"radar-oidc-values\").data[\"values.yaml\"]] | .[]' | grep -c 'sentinel.example.org'"

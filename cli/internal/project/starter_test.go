@@ -7,7 +7,6 @@ package project
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
-	"gopkg.in/yaml.v3"
 )
 
 func TestInitRendersATemplateForItsTools(t *testing.T) {
@@ -126,32 +124,35 @@ func TestInitWritesEveryDashboardAndKeepsAdopterFiles(t *testing.T) {
 	}
 }
 
-func TestInitGivesAProjectNoV01DNSSettings(t *testing.T) {
+func TestInitGivesAProjectNoDNSSettingsFile(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir, Tools{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "kubernetes/settings/azure-dns-vars.yaml")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("init wrote azure-dns-vars.yaml: %v", err)
-	}
-	var vars struct {
-		Data map[string]string `yaml:"data"`
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "kubernetes/settings/dns-vars.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := yaml.Unmarshal(raw, &vars); err != nil {
-		t.Fatal(err)
-	}
-	if keys := slices.Sorted(maps.Keys(vars.Data)); !slices.Equal(keys, []string{"ACME_EMAIL", "DNS_DOMAIN"}) {
-		t.Errorf("dns-vars.yaml holds %v, not ACME_EMAIL and DNS_DOMAIN", keys)
+	for _, name := range []string{"azure-dns-vars.yaml", "dns-vars.yaml"} {
+		if _, err := os.Stat(filepath.Join(dir, "kubernetes/settings", name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("init wrote %s: %v", name, err)
+		}
 	}
 	settings, err := os.ReadFile(filepath.Join(dir, "kubernetes/settings/kustomization.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(settings), "azure-dns-vars") {
-		t.Errorf("the settings still list azure-dns-vars.yaml:\n%s", settings)
+	if strings.Contains(string(settings), "dns-vars") {
+		t.Errorf("the settings list a dns-vars file:\n%s", settings)
+	}
+}
+
+func TestInitStatesTheDomainAndTheACMEAddressInTheProjectFile(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Init(dir, Tools{}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ReadDNS(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Infra.Zone == "" || d.ACMEEmail == "" {
+		t.Errorf("the starter's dns states zone %q and acme_email %q", d.Infra.Zone, d.ACMEEmail)
 	}
 }

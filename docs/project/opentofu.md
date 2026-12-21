@@ -42,7 +42,7 @@ sops edit tofu/clusters/<cluster>/backend.sops.yaml
 ```
 
 - **`backend.sops.yaml`:** the `access_key_id` and `secret_access_key` of the state's bucket. Delete the file if your store needs no keys from `autark8s`.
-- **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<DNS_DOMAIN>`.
+- **The API's name** is the cluster's `api_hostname` in its topology file, by [convention](../../design/ingress.md#5-names) `k8s.<cluster>.<dns.infra.zone>`.
 
 ## Running a root
 

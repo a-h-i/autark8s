@@ -50,6 +50,13 @@ func (f DNSFile) Remove() error {
 	return err
 }
 
+// DNSFileRel is the project-relative path of the cluster's dns.tf; ok is false when the root has none.
+func DNSFileRel(projectRoot, cluster string) (rel string, ok bool) {
+	rel = filepath.ToSlash(filepath.Join(topology.TofuDir("", cluster), "dns.tf"))
+	_, err := os.Stat(filepath.Join(projectRoot, rel))
+	return rel, err == nil
+}
+
 // ReadDNSFile reads the cluster's dns.tf; ok is false when the root has none. It refuses a block it can't map to state
 // addresses, another file of the root that names what dns.tf declares or, as an override file, redeclares it, and a
 // root with files it doesn't read: dns.tofu and JSON configuration.

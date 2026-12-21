@@ -206,7 +206,7 @@ func setRepo(t *testing.T, root string) {
 
 // clusterArgs are cluster add's arguments for the cluster name on host-1 with a state bucket, then extra.
 func clusterArgs(name string, extra ...string) []string {
-	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".example.com",
+	return append([]string{"cluster", "add", name, "--host", "host-1", "--api-hostname", "k8s." + name + ".infra.example.com",
 		"--state-s3-bucket", "state", "--state-s3-endpoint", "https://s3.example.com", "--state-s3-region", "region-1"}, extra...)
 }
 
@@ -228,7 +228,7 @@ func clusterProject(t *testing.T) string {
 	if _, err := run(t, "--project", root, "host", "add", "host-1", "--address", "198.51.100.10", "--region", "fsn1.hetzner", "--cpus", "4", "--memory-mib", "65536"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "topology", "hosts", "host-1.yaml"), []byte("name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root
@@ -426,7 +426,7 @@ func TestClusterAddOutsideATerminalNamesEveryMissingValueAndTheStateOnlyWithoutA
 	if err == nil || err.Error() != "missing --host, --api-hostname" {
 		t.Errorf("with a default: got %v", err)
 	}
-	_, err = run(t, "--project", root, "cluster", "add", "second", "--host", "host-1", "--api-hostname", "k8s.second.example.com", "--state-s3-bucket", "other", "--tag", "v0.0.1", "--modules", "../m")
+	_, err = run(t, "--project", root, "cluster", "add", "second", "--host", "host-1", "--api-hostname", "k8s.second.infra.example.com", "--state-s3-bucket", "other", "--tag", "v0.0.1", "--modules", "../m")
 	if err == nil || err.Error() != "missing --state-s3-endpoint, --state-s3-region" {
 		t.Errorf("one state flag: got %v", err)
 	}
@@ -438,7 +438,7 @@ func TestClusterAddAsksForTheSameValuesInATerminal(t *testing.T) {
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	cmd.SetIn(interact.AsTerminal(strings.NewReader("ci\nhost-1\nk8s.ci.example.com\nstate\nhttps://s3.example.com\nregion-1\n")))
+	cmd.SetIn(interact.AsTerminal(strings.NewReader("ci\nhost-1\nk8s.ci.infra.example.com\nstate\nhttps://s3.example.com\nregion-1\n")))
 	cmd.SetArgs([]string{"--project", root, "cluster", "add", "--tag", "v0.0.1", "--modules", "../m"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())

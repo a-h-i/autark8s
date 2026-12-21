@@ -19,6 +19,8 @@ type DNS struct {
 		Zone     string `yaml:"zone"`
 		Provider string `yaml:"provider"`
 	} `yaml:"infra"`
+	// ACMEEmail is the address Let's Encrypt writes to about the account and its certificates.
+	ACMEEmail string                 `yaml:"acme_email"`
 	Providers map[string]DNSProvider `yaml:"providers"`
 	// Zones are the app zones, by name.
 	Zones map[string]DNSZone `yaml:"zones"`
@@ -46,6 +48,7 @@ var (
 	dnsLabel           = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	dnsDriver          = regexp.MustCompile(`^[a-z0-9]+$`)
 	dnsCredentialsFile = regexp.MustCompile(`^dns/[^/]+\.sops\.ya?ml$`)
+	acmeEmail          = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 	dnsImage           = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$`)
 )
 
@@ -67,6 +70,18 @@ func (d DNS) Stated() bool {
 	return d.Infra.Zone != "" || len(d.Providers) > 0 || len(d.Zones) > 0
 }
 
+// CheckInfraName refuses a project that states no dns.infra.zone, and an api_hostname that is not below the cluster's
+// infra zone, `<cluster>.<dns.infra.zone>`.
+func (d DNS) CheckInfraName(cluster, apiHostname string) error {
+	if d.Infra.Zone == "" {
+		return fmt.Errorf("%s states no dns.infra.zone: add `dns: {infra: {zone: <the domain your clusters' names are under>}}` to it", File)
+	}
+	if zone := cluster + "." + d.Infra.Zone; !strings.HasSuffix(strings.ToLower(apiHostname), "."+zone) {
+		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s: give the cluster an api_hostname below it, or change dns.infra.zone in %s", apiHostname, zone, File)
+	}
+	return nil
+}
+
 func (d DNS) check() error {
 	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
 		p := d.Providers[name]
@@ -80,6 +95,9 @@ func (d DNS) check() error {
 		case p.Image != "" && !dnsImage.MatchString(p.Image):
 			return fmt.Errorf("dns.providers.%s.image: %q is not an image's repository without a tag or digest, such as registry.example.com/acme/adi-driver-acme: sync tags it with the driver's version", name, p.Image)
 		}
+	}
+	if d.ACMEEmail != "" && !acmeEmail.MatchString(d.ACMEEmail) {
+		return fmt.Errorf("dns.acme_email: %q is not an email address, such as admin@example.com", d.ACMEEmail)
 	}
 	if d.Infra.Zone != "" {
 		if err := checkZoneName(d.Infra.Zone); err != nil {

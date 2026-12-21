@@ -333,7 +333,7 @@ func TestWantRefusesWhatNoCapabilityOrFallbackCovers(t *testing.T) {
 		{"an app zone the project doesn't state", func(w *world) { w.cluster.DNS.AppZones = []string{"nope.example.com"} },
 			"dns.app_zones: nope.example.com is not in autark8s.yaml's dns.zones"},
 		{"an API name outside the infra zone", func(w *world) { w.cluster.APIHostname = "k8s.example.com" },
-			"api_hostname k8s.example.com is not below the cluster's infra zone ci.infra.example.com"},
+			"api_hostname k8s.example.com is not below the cluster's infra zone ci.infra.example.com: give the cluster an api_hostname below it, or change dns.infra.zone in autark8s.yaml"},
 		{"an API name too long to mark", func(w *world) { w.cluster.APIHostname = strings.Repeat("a", 49) + ".ci.infra.example.com" },
 			"autark8s marks a name whose first label is at most 48 characters"},
 	} {
@@ -517,6 +517,13 @@ func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 		t.Fatal("the refused marker succeeded")
 	}
 	wantLines(t, w.fake.Sets(t, "infra.example.com"))
+}
+
+func TestAnAPINameTooLongToMarkIsAcceptedWhenNoProviderMakesItsRecord(t *testing.T) {
+	w := newWorld(t)
+	w.dns.Infra.Provider = ""
+	w.cluster.APIHostname = strings.Repeat("a", 60) + ".ci.infra.example.com"
+	wantIn(t, w.mustSync(t, true), "dns: no dns.infra.provider: make "+w.cluster.APIHostname+" A 203.0.113.1, 203.0.113.2 yourself")
 }
 
 func TestAZoneBetweenTwoZonesOfAnotherProviderIsRefusedAndNestingAtTwoProvidersIsNot(t *testing.T) {

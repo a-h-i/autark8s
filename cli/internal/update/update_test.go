@@ -190,7 +190,7 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 	if err := os.MkdirAll(filepath.Dir(host), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(host, []byte("name: host-1\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
+	if err := os.WriteFile(host, []byte("name: host-1\naddress: 198.51.100.10\nstorage:\n  volume_groups:\n    vms: { on: a }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, tool := range []string{"sops", "talosctl"} {
@@ -212,7 +212,7 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		modules = "../../../platform/tofu/modules"
 	}
 	for i, c := range clusters {
-		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".example.com", "--modules", modules, "--artifact", artifact, "--tag", projectTag}
+		k := []string{"--project", root, "cluster", "add", c, "--host", "host-1", "--api-hostname", "k8s." + c + ".infra.example.com", "--modules", modules, "--artifact", artifact, "--tag", projectTag}
 		if i == 0 {
 			k = append(k, "--digest", digestOf(projectTag), "--state-s3-bucket", "state", "--state-s3-region", "region-1", "--state-s3-endpoint", "https://s3.example.com")
 		}

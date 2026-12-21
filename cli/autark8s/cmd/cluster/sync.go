@@ -39,7 +39,7 @@ func syncCommand() *cobra.Command {
 			"Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. " +
 			"It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. " +
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
-			"A `dns.tf` in the cluster's OpenTofu root, beside DNS that `autark8s.yaml` states, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. " +
+			"A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. " +
 			"Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. " +
 			"Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. " +
 			"That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. " +
@@ -172,7 +172,7 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	dnsPlan, err := s.planDNS()
+	dnsPlan, err := s.planDNS(tk)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
@@ -286,11 +286,18 @@ func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, 
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
-func (s sync) planDNS() (dns.Plan, error) {
+func (s sync) planDNS(tk takeover) (dns.Plan, error) {
 	if !s.dns.Stated() {
 		return dns.Plan{}, nil
 	}
-	return s.dns.Plan(s.cmd.Context(), s.env)
+	plan, err := s.dns.Plan(s.cmd.Context(), s.env)
+	if err != nil {
+		return plan, err
+	}
+	if tk.left != "" {
+		plan = plan.HeldBy(tk.left)
+	}
+	return plan, nil
 }
 
 // refuseDNSDeletion refuses a plan that deletes DNS autark8s didn't make, naming each resource and the way through.

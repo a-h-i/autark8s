@@ -25,7 +25,7 @@ Create or reuse a GitHub App for Grafana Git Sync. Give it Contents read/write, 
 
    ```sh
    export GRAFANA_TOKEN=<the token>
-   G=https://grafana.observability.<DNS_DOMAIN>
+   G=https://grafana.observability.<dns.infra.zone>
    curl -s -H "Authorization: Bearer $GRAFANA_TOKEN" "$G/apis/provisioning.grafana.app/v0alpha1/namespaces/default/connections" \
      | jq '.items[] | {name: .metadata.name, title: .spec.title, webhook: .spec.webhook}'
    ```

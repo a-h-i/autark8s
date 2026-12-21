@@ -164,7 +164,7 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
          patch: |
            - { op: add, path: /spec/listeners/0/hostname, value: <hostname> }
      ```
-2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}`, which Flux fills in. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
+2. **Settings every cluster has:** a manifest may use `${CLUSTER_NAME}` and `${DNS_DOMAIN}` (`dns.infra.zone`), which Flux fills in from the cluster's `cluster-vars.yaml`, in your own layer too. **Rule:** the `substitution` check fails on a `${NAME}` that no settings file defines.
 3. **Secrets.** Create each file empty and encrypted, then ask for every value in one message:
 
    ```sh

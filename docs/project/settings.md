@@ -27,7 +27,7 @@ A cluster never inherits resolvers from a host, nor a host from a cluster.
 
 Optional. The base URL every host and cluster sends its metrics, logs, and traces to, written as `https://<host>` or `https://<host>/<path>` with no port, query, or trailing slash.
 
-When omitted, hosts and clusters send to `https://observability.<DNS_DOMAIN>`, using `DNS_DOMAIN` from `kubernetes/settings/dns-vars.yaml`. A project that states `dns` sets `DNS_DOMAIN` there too: nothing derives it from `dns.infra.zone` ([DNS](dns.md#dns_domain-and-acme_email)). Run `autark8s cluster sync <cluster> --files-only` after changing this setting so `kubernetes/settings/observability-vars.yaml` stays in sync.
+When omitted, hosts and clusters send to `https://observability.<dns.infra.zone>`, using `dns.infra.zone` of this file ([Observability](../capabilities/observability.md)). Run `autark8s cluster sync <cluster> --files-only` after changing this setting so `kubernetes/settings/observability-vars.yaml` stays in sync.
 
 ## `trust.roots`
 

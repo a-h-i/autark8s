@@ -1,0 +1,9 @@
+component: Breaking
+kind: cluster
+body: |-
+  A project states its domain once, as `dns.infra.zone`, and the address Let's Encrypt writes to once, as `dns.acme_email`, in `autark8s.yaml`. `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, so nobody sets either by hand any more, and your own layer can use `${DNS_DOMAIN}` too. `check` and `cluster sync` refuse a project with a cluster and no `dns.infra.zone`, a `kubernetes/settings/dns-vars.yaml` that still sets `DNS_DOMAIN` or `ACME_EMAIL`, and a cluster with a Let's Encrypt issuer and no `dns.acme_email`; each message names the line to add or remove. A cluster with only the self-signed issuer needs no `dns.acme_email`. A new project has no `dns-vars.yaml`. A v0.1 cluster keeps its names, its issuer, its `dns.tf` and its state: `dns.infra.zone` alone moves nothing at a provider and takes nothing over. A cluster's `api_hostname` must now be below `<cluster>.<dns.infra.zone>`, and the ingest address without `observability.base_remote_url` is `https://observability.<dns.infra.zone>`.
+custom:
+  Title: |-
+    `DNS_DOMAIN` and `ACME_EMAIL` are written from `dns.infra.zone` and `dns.acme_email`, not set by hand.
+  Action: |-
+    in one change, in this order: add `dns.infra.zone` to `autark8s.yaml`, with the value of `DNS_DOMAIN`; add `dns.acme_email`, with the value of `ACME_EMAIL`, if a cluster has a Let's Encrypt issuer; remove `DNS_DOMAIN` and `ACME_EMAIL` from `kubernetes/settings/dns-vars.yaml`, keeping `AWS_REGION` if v0.1's Route 53 entries need it, or delete the file and its line in `kubernetes/settings/kustomization.yaml` if nothing is left; run `autark8s cluster sync <cluster> --files-only` for every cluster; commit all of it together, since `check` fails a pull request whose `cluster-vars.yaml` is stale. A cluster whose `api_hostname` is not below `<cluster>.<dns.infra.zone>` needs a new `api_hostname`, or the zone changed.

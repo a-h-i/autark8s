@@ -29,10 +29,10 @@ print_header() {
 }
 
 # observability_remote_url <root>: the base URL hosts and clusters send to: observability.base_remote_url of the
-# project file, else https://observability.<DNS_DOMAIN> from kubernetes/settings/dns-vars.yaml, else nothing.
+# project file, else https://observability.<dns.infra.zone> of it, else nothing.
 # Dies on a value that isn't https://<host>[/<path>] with no port, query or trailing slash.
 observability_remote_url() {
-  local root=$1 url domain
+  local root=$1 url zone
   url=$(yq '.observability.base_remote_url // ""' "$root/autark8s.yaml") || die "can't read $root/autark8s.yaml"
   if [[ -n $url ]]; then
     [[ $url =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$ ]] \
@@ -40,9 +40,8 @@ observability_remote_url() {
     echo "$url"
     return
   fi
-  [[ -f $root/kubernetes/settings/dns-vars.yaml ]] || return 0
-  domain=$(yq '.data.DNS_DOMAIN // ""' "$root/kubernetes/settings/dns-vars.yaml")
-  [[ -z $domain ]] || echo "https://observability.$domain"
+  zone=$(yq '.dns.infra.zone // ""' "$root/autark8s.yaml") || die "can't read $root/autark8s.yaml"
+  [[ -z $zone ]] || echo "https://observability.$zone"
 }
 
 # tools_root: print the absolute path of the autark8s-tools tree this file belongs to.
