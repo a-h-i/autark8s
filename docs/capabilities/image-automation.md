@@ -18,7 +18,7 @@ Have a cluster deploy new versions of an image as they are published, without a 
 
 - the project's repository on GitHub, and a GitHub App that may push to it (step 2);
 - a registry Flux can list the image's tags in, with a pull Secret if it is private (step 3);
-- image tags a rule can order: semantic versions, or a build time in the tag (step 3).
+- image tags a rule can order (step 3).
 
 ## How it works
 
@@ -40,7 +40,7 @@ It changes two files of the cluster:
 - **`kubernetes/<cluster>/<cluster>.autark8s.yaml`** lists the Flux component `flux-system/image-automation`, which runs the two image controllers on this cluster only.
 - **`kubernetes/<cluster>/configs/kustomization.yaml`** lists the platform's `configs/image-automation`, which holds the source Flux pushes through and the automation, and the Secret of step 2.
 
-The automation commits to `REPO_URL`, the HTTPS form of `repo.url` in `autark8s.yaml`, on the branch `main`. It changes only files under `kubernetes/<cluster>/apps/`, so a cluster never changes another's. Each commit is by "Flux image automation", names every image with its old and new tag, and carries `[skip ci]`, which keeps it from starting a CI run where the CI honours it, as GitHub Actions does.
+The automation commits to `REPO_URL`, the HTTPS form of `repo.url` in `autark8s.yaml`, on the branch `main`. It changes only files under `kubernetes/<cluster>/apps/`, so a cluster never changes another's. Each commit is by "Flux image automation", names every policy setter with its old and new tag, and carries `[skip ci]`, which keeps it from starting a CI run where the CI honours it, as GitHub Actions does.
 
 To differ from those defaults, set any of these in a ConfigMap `image-automation-vars`. Every cluster reads them:
 

@@ -9,12 +9,12 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
-  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services, and its `host` stage (`tests/e2e/run host`) installs the project's host on a dev platform server, on a workstation or the test rig ([dev-platform-tests.md](dev-platform-tests.md));
+  - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services; its `host` stage (`tests/e2e/run host`) installs both hosts on two dev platform servers, and its `cluster` stage (`tests/e2e/run cluster`) runs the small cluster through Flux, on a workstation or the test rig ([dev-platform-tests.md](dev-platform-tests.md));
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on a test rig ([AGENTS.md](../../AGENTS.md#safety-rules)) or by a person on their workstation.
 - **A check holds files to a rule; a test runs code and judges what it does.** `autark8s check` runs one file per check. The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/), and every project runs them too. The checks of this repo's own files are in [scripts/check.d/](../../scripts/check.d/). Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
   - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins;
-  - scripts and Ansible tasks, in bats with stub tools ([tests/scripts/](../../tests/scripts/));
+  - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
   - the `install` and `host` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
   - the DNS drivers and the ADI bridge, in live tests against a sandbox zone or a kind cluster;
@@ -27,8 +27,8 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
 - **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
-- **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests and the image scans. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
-- **On a schedule:** the host upgrade from the last release, nightly, and the scans of images and Go modules, daily. No pull request waits for them.
+- **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
+- **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
 
@@ -37,7 +37,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
-- **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them. Only the ADI bridge's live test applies platform manifests, in kind, and only its own.
+- **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.
   - The BIOS variants have virtio drives: CI's SeaBIOS can't boot from NVMe, so an NVMe drive on BIOS is installed nowhere.
   - A test mirror has two drives, and an unencrypted root is installed nowhere.

@@ -47,7 +47,7 @@ In `autark8s.yaml`, once for every cluster:
 
 `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, which Flux substitutes wherever a manifest says `${DNS_DOMAIN}` or `${ACME_EMAIL}`, your own apps' included. Never set either by hand: `check` and `cluster sync` refuse a `kubernetes/settings/dns-vars.yaml` that sets one. A project with a cluster must state `dns.infra.zone`, and a cluster with a Let's Encrypt issuer needs `dns.acme_email`; a cluster with only the self-signed issuer needs neither the issuer's address nor a provider. A cluster's `api_hostname` is below `<cluster>.<dns.infra.zone>`.
 
-- external-dns touches only the zones the cluster writes, or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record that holds the cluster's name. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
+- external-dns touches only the zones the cluster writes (excluding any zone below it held at another provider), or `<cluster>.<dns.infra.zone>` in an infra zone it shares, and marks each record with a TXT record (`_<type>-owner.<name>`, with `_wildcard` for a leading `*`) that holds `<cluster>-<provider>`. [Adding an app](../runbooks/add-an-app.md) says how a cluster takes a name outside that domain.
 - The issuer uses Let's Encrypt's production host only.
 
 ## 3. Write the credentials

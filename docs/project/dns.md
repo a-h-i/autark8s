@@ -109,7 +109,7 @@ Driver: `route53`. Declares `zones`, `writer-grants`, and `atomic-batch`.
 | `role_arn`                | credentials | Alternative to access key: IAM role to assume                                            |
 | `web_identity_token_file` | credentials | With `role_arn`: path to an OIDC token file trusted by the role                          |
 
-- **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users.
+- **Permissions:** on hosted zones, `route53:{ListHostedZonesByName,GetHostedZone,CreateHostedZone,DeleteHostedZone,ListResourceRecordSets,ChangeResourceRecordSets}`. For `writer-grants`, also `iam:{ListUsers,GetUser,ListUserPolicies,GetUserPolicy,PutUserPolicy,DeleteUserPolicy}` on users. Optionally also allow `iam:GetAccountAuthorizationDetails` to list grants in fewer calls; without it the driver falls back to listing each user's inline policies.
 - **Writer identity:** an IAM user's full ARN (roles are refused). Each grant is an inline policy `autark8s-dns-route53-<zone id>` (IAM allows up to 2,048 characters of inline policies per user, about 7 zones).
 
 **Azure DNS**
@@ -178,7 +178,7 @@ Sync then writes, for each provider the cluster has a writer file for:
 - **The files for both,** in `controllers/generated/` and `configs/generated/`, listed in the cluster's own `kustomization.yaml` of each folder, and the TSIG keys the issuer signs with, in `adi-bridge-tsig.sops.yaml` of `controllers/` and `configs/`. Sync makes the keys encrypted, and needs your age key to add one for a new provider later. Don't edit the generated files.
 - **A provider the cluster stops writing to** loses its external-dns. The records it wrote stay, marked `<cluster>-<provider>`, and so does its key in both TSIG files. Delete the records at the provider, and the key with `sops edit`, if you no longer want them.
 
-A cluster that took the platform's `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` components lists its own external-dns and issuer, which sync refuses beside the DNS it makes: remove those entries from the cluster's own `kustomization.yaml`, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
+Once a cluster has a writer file, sync refuses the platform's `infra:external-dns:<provider>` or `infra:cert-manager:<provider>` entries beside the DNS it makes: keep those entries until the merge that adds the writer file and commits what sync renders, and move the cluster's records as [Moving a cluster off `dns.tf`](../runbooks/move-a-cluster-off-dns-tf.md) says.
 
 ## Zones at more than one provider
 
@@ -186,10 +186,10 @@ A zone under another zone can be at a different provider. Each name is written o
 
 Sync refuses two cases:
 
-| Case                                                                                                                                           | Do instead                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| A zone sits between two zones of another provider: `example.com` and `eu.apps.example.com` at provider A, `apps.example.com` at provider B.    | Move the inner zone to one provider, so no zone of the other sits around it. |
-| One name is held at two providers: `apps.example.com` at both, or a zone equal to `<cluster>.<dns.infra.zone>` while the infra zone is shared. | Give the name to one provider: remove the zone from the other, or rename it. |
+| Case                                                                                                                                                                   | Do instead                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A zone sits between two zones of another provider: `example.com` and `eu.apps.example.com` at provider A, `apps.example.com` at provider B.                            | Move `eu.apps.example.com` to provider B, or `apps.example.com` to provider A, so no zone of one provider sits inside two of the other. |
+| One name is held at two providers: an app zone equal to `<cluster>.<dns.infra.zone>` while the infra zone is shared, or equal to `dns.infra.zone` at another provider. | Give the name to one provider: remove the zone from the other, or rename it.                                                            |
 
 ## When a driver lacks a capability
 

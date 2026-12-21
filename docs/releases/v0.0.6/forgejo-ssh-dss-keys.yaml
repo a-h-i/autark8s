@@ -1,0 +1,7 @@
+component: Changed
+kind: cluster
+body: |-
+  Forgejo 15.0.13 updates its SSH library, which no longer accepts `ssh-dss` (DSA) keys. Git over SSH on Forgejo's SSH server refuses a user who authenticates with one; the platform's Forgejo takes this change with the chart 17.3.4 and later. Users with such a key add an `ssh-ed25519` or `ssh-rsa` key to their Forgejo account.
+custom:
+  Title: |-
+    `ssh-dss` keys stop working on Forgejo's SSH server.

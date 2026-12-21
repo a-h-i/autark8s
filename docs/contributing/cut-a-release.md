@@ -33,7 +33,7 @@ When it changed nothing (a later candidate with no new note, or a tag for the re
 
 Push `main`, wait until its CI is green, then push the tag. The tag's run stops if the commit's CI has not finished or has failed.
 
-```
+```sh
 git push origin main
 gh run watch    # or: gh run list --commit "$(git rev-parse HEAD)"
 git push origin vX.Y.Z-rc.1
@@ -51,7 +51,7 @@ To tag another candidate, run `scripts/prepare-release vX.Y.Z` again, commit its
 
 Run `scripts/prepare-release vX.Y.Z` once more: it takes the notes added since the last candidate and rebuilds the same file. Commit its output, or when it changed nothing use the current head of `main`, and tag that commit. Push `main`, wait until its CI is green, then push the tag.
 
-```
+```sh
 git tag -s vX.Y.Z -m vX.Y.Z
 git push origin main
 gh run watch    # or: gh run list --commit "$(git rev-parse HEAD)"

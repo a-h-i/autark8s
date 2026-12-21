@@ -24,7 +24,7 @@ The cluster's file says which hosts its VMs run on, and that decides what each h
 
 1. **The deploy key (person),** which [Flux](../concepts/flux-and-the-three-layers.md#the-deploy-key) reads the repository with: add the public key `cluster add` printed to your repository as a read-only deploy key named `flux-<cluster>` ([the quickstart](../quickstart.md#7-hand-the-cluster-to-flux), section 7).
 2. **The [state's](../concepts/opentofu-roots-and-state.md) credentials (person):** fill in `tofu/clusters/<cluster>/backend.sops.yaml` with the `sops edit` command `cluster add` printed, as [the OpenTofu page](../project/opentofu.md#the-credentials) says.
-   - **With `dns.infra`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, as [DNS](../project/dns.md) says.
+   - **With `dns.infra`:** each DNS provider has its credentials in `dns/<provider>.sops.yaml` and its driver pinned in `mise.toml`, once for the project, and each cluster using it has its writer credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, as [DNS](../project/dns.md#the-clusters-records-and-certificates) says. Sync writes no `external-dns`, ADI bridge or `letsencrypt-dns01` until that file exists. If the cluster uses app zones, set `dns.app_zones` and `dns.writers` in `topology/clusters/<cluster>.yaml` first.
 3. **Its telemetry credential (person),** for a cluster that sends its metrics and logs to the observability cluster's [ingest](../concepts/the-observability-ingest.md): the Secret `alloy-ingest` in `kubernetes/<cluster>/controllers/alloy/`, with the cluster's name as the user ([the observability page](../capabilities/observability.md#6-what-sends-to-the-ingest), section 6). The ingest has to know the same pair: [add-an-observability-tenant.md](add-an-observability-tenant.md) adds the cluster's tenant to the observability cluster as well.
 4. **The workloads' secrets (person):** each `*.sops.yaml` the cluster's overlays list gets its values with `sops edit`. List them with `find kubernetes -path '*/<cluster>/*' -name '*.sops.yaml'`.
 
@@ -34,7 +34,7 @@ Commit and push them: Flux reads its secrets from git.
 
 From `main`:
 
-```
+```sh
 autark8s cluster sync <cluster>
 ```
 
@@ -58,7 +58,7 @@ It waits for the API, shows what it would do and asks. On your yes it installs C
 
 ## 5. Check
 
-```
+```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl get nodes
 flux get kustomizations -A
