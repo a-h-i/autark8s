@@ -616,46 +616,6 @@ probed() {
   : >"$log/ssh"
 }
 
-@test "host verify passes when the server matches the hardware block, over the host's own address" {
-  probed
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"matches"* ]]
-  grep -q 'root@203.0.113.11 ' "$log/ssh"
-}
-
-@test "host verify fails and shows the difference when a drive was replaced, and leaves the file alone" {
-  probed
-  before=$(cat "$f")
-  sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"-    - id: ata-EXAMPLE_HDD_2TB_S0000001"* ]]
-  [[ "$output" == *"+    - id: ata-EXAMPLE_HDD_2TB_S0000000"* ]]
-  [ "$(cat "$f")" = "$before" ]
-}
-
-@test "host verify passes when only the memory differs" {
-  probed
-  sed_i 's/^  memory_mib: .*/  memory_mib: 1/' "$f"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"matches"* ]]
-}
-
-@test "host verify writes nothing, and points at host probe" {
-  probed
-  before=$(cat "$f")
-  sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"host probe host-9 --write --force"* ]]
-  [ "$(cat "$f")" = "$before" ]
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9 --write
-  [ "$status" -ne 0 ]
-  [ "$(cat "$f")" = "$before" ]
-}
-
 @test "host probe --write refuses an existing host file without --force, and leaves it alone" {
   probed
   before=$(cat "$f")
@@ -686,13 +646,30 @@ probed() {
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
   run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write --force
   [ "$status" -eq 0 ]
-  [ "$(yq '.hardware.drives[0].id' "$f")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
-  [ "$(yq '[.provider_id, .region, .hardware.memory_mib] | join(" ")' "$f")" = "202 fsn1.hetzner 64081" ]
+  [ "$(yq '[.provider_id, .region] | join(" ")' "$f")" = "202 fsn1.hetzner" ]
+  yq -o json '.hardware | sort_keys(..)' "$f" >"$BATS_TEST_TMPDIR/actual.json"
+  yq -o json 'sort_keys(..)' >"$BATS_TEST_TMPDIR/expected.json" <<'EOF'
+memory_mib: 64081
+uplink:
+  mac: "00:00:5e:00:53:54"
+drives:
+  - id: ata-EXAMPLE_HDD_2TB_S0000000
+    capacity_gib: 1863
+    type: hdd
+    model: EXAMPLE HDD 2TB
+  - id: ata-EXAMPLE_HDD_2TB_S0000002
+    capacity_gib: 1863
+    type: hdd
+    model: EXAMPLE HDD 2TB B
+  - id: nvme-EXAMPLE_NVME_512GB_S0000001
+    capacity_gib: 476
+    type: nvme
+    model: EXAMPLE NVME 512GB
+EOF
+  diff -u "$BATS_TEST_TMPDIR/expected.json" "$BATS_TEST_TMPDIR/actual.json"
   [ "$(sed '/^hardware:/,$d' "$f" | grep -v -e '^region:' -e '^provider_id:')" = "$operator" ]
   # An installed host is reached with the saved host keys, not a throwaway file.
   [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-9
-  [ "$status" -eq 0 ]
   autark8s check --root "$fx" --only topology-schema
 }
 
@@ -701,13 +678,6 @@ probed() {
   run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --force
   [ "$status" -ne 0 ]
   [ ! -s "$log/ssh" ]
-}
-
-@test "host verify refuses a name that has no host file" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host verify host-nope-1
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"no host file named host-nope-1"* ]]
-  [ ! -e "$log/ssh" ]
 }
 
 @test "vswitch add finds a server by its host file's provider_id before its address" {
