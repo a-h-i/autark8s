@@ -811,7 +811,7 @@ Compare Robot servers with project hosts
 
 **Synopsis**
 
-Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers.
+Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers with IPv4. If Robot supplies no IPv4 address, IP shows `-` and SYSTEM shows `not checked`. SSH skips that server.
 
 Read `accounts/hetzner-robot.sops.yaml` with SOPS. No project files or Robot settings change. SSH checks your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. SSH does not add or update keys.
 
@@ -847,7 +847,7 @@ Show Robot status, rescue on next boot and the current system
 
 **Synopsis**
 
-Look up a host by provider ID, or by address if it has no ID. RESCUE describes the next boot. SYSTEM reports what answers SSH now.
+Look up a host by provider ID, or by address if it has no ID. Status requires an IPv4 address from Robot even with `--no-ssh`. RESCUE describes the next boot. SYSTEM reports what answers SSH now.
 
 Read `accounts/hetzner-robot.sops.yaml` with SOPS. No project files or Robot settings change. SSH checks your workstation's known hosts. An unknown or changed key, including a new rescue key, gives `unreachable`. SSH does not add or update keys.
 

@@ -14,9 +14,10 @@ import (
 func statusCommand() *cobra.Command {
 	var noSSH bool
 	status := &cobra.Command{
-		Use:     "status <name>",
-		Short:   "Show Robot status, rescue on next boot and the current system",
-		Long:    "Look up a host by provider ID, or by address if it has no ID. RESCUE describes the next boot. SYSTEM reports what answers SSH now." + probe,
+		Use:   "status <name>",
+		Short: "Show Robot status, rescue on next boot and the current system",
+		Long: "Look up a host by provider ID, or by address if it has no ID. " +
+			"Status requires an IPv4 address from Robot even with `--no-ssh`. RESCUE describes the next boot. SYSTEM reports what answers SSH now." + probe,
 		Example: "  autark8s hetzner host status epyc-7502\n  autark8s hetzner host status epyc-7502 --no-ssh",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

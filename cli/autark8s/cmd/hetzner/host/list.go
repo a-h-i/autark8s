@@ -13,9 +13,10 @@ import (
 
 func listCommand() *cobra.Command {
 	list := &cobra.Command{
-		Use:     "list",
-		Short:   "Compare Robot servers with project hosts",
-		Long:    "Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers." + probe,
+		Use:   "list",
+		Short: "Compare Robot servers with project hosts",
+		Long: "Match servers by main IP. A match is known, even when cancelled. Other servers are new or cancelled. Missing Hetzner hosts are gone. LAST-PAYMENT gives the paid-through date. SYSTEM shows rescue, installed or unreachable for active servers with IPv4. " +
+			"If Robot supplies no IPv4 address, IP shows `-` and SYSTEM shows `not checked`. SSH skips that server." + probe,
 		Example: "  autark8s hetzner host list",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

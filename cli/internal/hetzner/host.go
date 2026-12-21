@@ -88,13 +88,16 @@ func List(ctx context.Context, root string, out io.Writer) error {
 		state, current := "new", "-"
 		if *s.Cancelled {
 			state = "cancelled"
-		} else {
-			current = system(ctx, root, s.IP)
 		}
 		if known {
 			state = "known"
 		}
-		fmt.Fprintf(out, row, state, s.IP, strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
+		if s.IP == "" {
+			current = "not checked"
+		} else if !*s.Cancelled {
+			current = system(ctx, root, s.IP)
+		}
+		fmt.Fprintf(out, row, state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
 		delete(hosts, s.IP)
 	}
 	for _, ip := range addresses {
@@ -124,6 +127,9 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 	for _, s := range servers {
 		if !h.matches(s) {
 			continue
+		}
+		if s.IP == "" {
+			return fmt.Errorf("Robot server %d for %s has no IPv4 address", s.Number, name)
 		}
 		rescue, err := r.rescue(ctx, s.Number)
 		if err != nil {

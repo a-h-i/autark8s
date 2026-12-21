@@ -53,7 +53,7 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 	servers := make([]server, len(rows))
 	for i, row := range rows {
 		s := row.Server
-		if s.Number <= 0 || topology.CheckIPv4(s.IP) != nil || s.Cancelled == nil {
+		if s.Number <= 0 || s.Cancelled == nil || (s.IP != "" && topology.CheckIPv4(s.IP) != nil) {
 			return robot{}, nil, errors.New("invalid Robot server")
 		}
 		servers[i] = s
