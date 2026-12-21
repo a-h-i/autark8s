@@ -278,7 +278,7 @@ func TestAClusterThatDoesNotAnswerIsNotTakenForANewOne(t *testing.T) {
 func TestThePoliciesAreBuiltAsFluxBuildsThem(t *testing.T) {
 	c := newCluster(t)
 	c.policy(t, "${CLUSTER_NAME} of ${DNS_DOMAIN}")
-	c.write(t, "kubernetes/settings/dns-vars.yaml", "data: { DNS_DOMAIN: example.org }\n")
+	c.write(t, "kubernetes/ci/cluster-vars.yaml", "data: { CLUSTER_NAME: ci, DNS_DOMAIN: example.org }\n")
 	if out, err := c.run(t, Security); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

@@ -105,7 +105,7 @@ func (w *Wanted) wantInfra(d project.DNS, c topology.Cluster, addresses func(str
 	zone := c.Name + "." + d.Infra.Zone
 	c.APIHostname = strings.ToLower(c.APIHostname)
 	if !strings.HasSuffix(c.APIHostname, "."+zone) {
-		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s", c.APIHostname, zone)
+		return fmt.Errorf("api_hostname %s is not below the cluster's infra zone %s: give the cluster an api_hostname below it, or change dns.infra.zone in %s", c.APIHostname, zone, project.File)
 	}
 	api, err := apiRecord(c, addresses)
 	if err != nil {

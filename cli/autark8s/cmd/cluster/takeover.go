@@ -14,7 +14,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
-// takeover takes a cluster off the dns.tf its root keeps beside the DNS its project states: what dns.tf made leaves
+// takeover takes a cluster off the dns.tf its root keeps beside the DNS providers its project states: what dns.tf made leaves
 // the OpenTofu state and stays at its provider, and dns.tf is deleted. Nothing dns.tf made changes at its provider. The
 // zero takeover takes nothing.
 type takeover struct {
@@ -23,9 +23,9 @@ type takeover struct {
 	found   bool
 }
 
-// readTakeover reads the cluster's dns.tf when its project states DNS.
+// readTakeover reads the cluster's dns.tf when sync makes the cluster's DNS at a provider.
 func (s sync) readTakeover() (takeover, error) {
-	if !s.dns.Stated() {
+	if len(s.dns.Zones) == 0 {
 		return takeover{}, nil
 	}
 	f, ok, err := tofu.ReadDNSFile(s.env.Root(), s.cluster)

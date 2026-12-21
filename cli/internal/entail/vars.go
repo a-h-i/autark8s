@@ -32,11 +32,13 @@ func fluxConfigMap(name string, data any) configMap {
 	return configMap{"v1", "ConfigMap", metadata{Name: name, Namespace: "flux-system"}, data}
 }
 
-func clusterVars(c topology.Cluster) any {
+func clusterVars(c topology.Cluster, d domain) any {
 	return fluxConfigMap("cluster-vars", struct {
-		Name string `yaml:"CLUSTER_NAME"`
-		CIDR string `yaml:"NODE_CIDR"`
-	}{c.Name, c.NodeCIDR()})
+		Name  string `yaml:"CLUSTER_NAME"`
+		CIDR  string `yaml:"NODE_CIDR"`
+		Zone  string `yaml:"DNS_DOMAIN"`
+		Email string `yaml:"ACME_EMAIL,omitempty"`
+	}{c.Name, c.NodeCIDR(), d.zone, d.acmeEmail})
 }
 
 func observabilityVars(url string) any {

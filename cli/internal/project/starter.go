@@ -33,7 +33,6 @@ var starterFiles = []starterFile{
 	{"gitleaks.toml", ".gitleaks.toml", false},
 	{"talos/oidc.yaml", "talos/oidc.yaml", false},
 	{"kubernetes/settings/kustomization.yaml", "kubernetes/settings/kustomization.yaml", false},
-	{"kubernetes/settings/dns-vars.yaml", "kubernetes/settings/dns-vars.yaml", false},
 	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", false},
 }
 

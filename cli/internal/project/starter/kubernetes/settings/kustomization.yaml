@@ -2,7 +2,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - dns-vars.yaml
   - observability-vars.yaml
   - operator-oidc-vars.yaml
   - repo-vars.yaml

@@ -5,19 +5,14 @@
 package project
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
-
-	"gopkg.in/yaml.v3"
 )
 
 var ingestURL = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$`)
 
 // IngestURL is the base URL the project's clusters send their telemetry to: observability.base_remote_url of autark8s.yaml,
-// else https://observability.<DNS_DOMAIN>.
+// else https://observability.<dns.infra.zone>.
 func IngestURL(root string) (string, error) {
 	s, err := ReadSettings(root)
 	if err != nil {
@@ -29,21 +24,12 @@ func IngestURL(root string) (string, error) {
 		}
 		return url, nil
 	}
-	const dnsVars = "kubernetes/settings/dns-vars.yaml"
-	raw, err := os.ReadFile(filepath.Join(root, dnsVars))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	d, err := ReadDNS(root)
+	if err != nil {
 		return "", err
 	}
-	var vars struct {
-		Data struct {
-			Domain string `yaml:"DNS_DOMAIN"`
-		} `yaml:"data"`
+	if d.Infra.Zone == "" {
+		return "", fmt.Errorf("set observability.base_remote_url or dns.infra.zone in %s", File)
 	}
-	if err := yaml.Unmarshal(raw, &vars); err != nil {
-		return "", fmt.Errorf("%s: %w", dnsVars, err)
-	}
-	if vars.Data.Domain == "" {
-		return "", fmt.Errorf("set observability.base_remote_url in %s, or DNS_DOMAIN in %s", File, dnsVars)
-	}
-	return "https://observability." + vars.Data.Domain, nil
+	return "https://observability." + d.Infra.Zone, nil
 }

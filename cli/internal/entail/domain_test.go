@@ -1,0 +1,100 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package entail
+
+import (
+	"strings"
+	"testing"
+)
+
+const (
+	settingsHead = "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@git.example.com:2222/o/p\" }\n"
+	dnsVarsFile  = "kubernetes/settings/dns-vars.yaml"
+	letsencrypt  = "../../autark8s/configs/letsencrypt-dns01"
+	varsFile     = "kubernetes/t/cluster-vars.yaml"
+)
+
+// domainProject is the cluster t with the project's autark8s.yaml dns lines as given.
+func domainProject(t *testing.T, dnsLines string) string {
+	t.Helper()
+	root := newProject(t, node)
+	write(t, root, "autark8s.yaml", settingsHead+dnsLines)
+	return root
+}
+
+func forError(t *testing.T, root string) string {
+	t.Helper()
+	_, err := For(root, "t", nil)
+	if err == nil {
+		t.Fatal("For refused nothing")
+	}
+	return err.Error()
+}
+
+func TestForWritesTheDomainAndTheACMEAddressIntoClusterVars(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n")
+	sync(t, root)
+	got := read(t, root, varsFile)
+	for _, line := range []string{"  DNS_DOMAIN: infra.example.com\n", "  ACME_EMAIL: admin@example.com\n", "  CLUSTER_NAME: t\n"} {
+		if !strings.Contains(got, line) {
+			t.Errorf("cluster-vars.yaml lacks %q:\n%s", line, got)
+		}
+	}
+}
+
+func TestForWritesNoACMEAddressWhenNoneIsStatedAndTheClusterIsSelfSigned(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - ../../autark8s/configs/selfsigned-issuer\n")
+	sync(t, root)
+	got := read(t, root, varsFile)
+	if !strings.Contains(got, "  DNS_DOMAIN: infra.example.com\n") || strings.Contains(got, "ACME_EMAIL") {
+		t.Errorf("cluster-vars.yaml:\n%s", got)
+	}
+}
+
+func TestForRefusesAClusterInAProjectThatStatesNoInfraZone(t *testing.T) {
+	root := domainProject(t, "")
+	msg := forError(t, root)
+	if !strings.Contains(msg, "dns.infra.zone") || !strings.Contains(msg, "autark8s.yaml") {
+		t.Errorf("the message doesn't say what to state: %s", msg)
+	}
+}
+
+func TestForRefusesAHandSetValueInDNSVars(t *testing.T) {
+	for _, key := range []string{"DNS_DOMAIN", "ACME_EMAIL"} {
+		t.Run(key, func(t *testing.T) {
+			root := domainProject(t, "dns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n")
+			write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  "+key+": x.example.com\n  AWS_REGION: eu-west-1\n")
+			msg := forError(t, root)
+			if !strings.Contains(msg, "remove "+key+" from "+dnsVarsFile) {
+				t.Errorf("the message doesn't say what to remove: %s", msg)
+			}
+		})
+	}
+}
+
+func TestForAcceptsDNSVarsThatKeepOnlyAWSRegion(t *testing.T) {
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, dnsVarsFile, "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: dns-vars }\ndata:\n  AWS_REGION: eu-west-1\n")
+	sync(t, root)
+}
+
+func TestForRefusesAnACMEIssuerWithoutAnACMEAddress(t *testing.T) {
+	t.Run("listed from v0.1", func(t *testing.T) {
+		root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+		write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
+		if msg := forError(t, root); !strings.Contains(msg, "dns.acme_email") {
+			t.Errorf("the message doesn't say what to state: %s", msg)
+		}
+	})
+	t.Run("rendered by sync", func(t *testing.T) {
+		root := dnsProject(t, "main", "aws")
+		write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n")
+		_, err := For(root, "t", twoProviders)
+		if err == nil || !strings.Contains(err.Error(), "dns.acme_email") {
+			t.Errorf("For: %v", err)
+		}
+	})
+}
