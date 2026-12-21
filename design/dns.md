@@ -50,12 +50,12 @@ Another file of the root that uses what `dns.tf` declares stops the run. The ste
 
 Rule: a provider gets the following only once the cluster has its writer's credentials in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`; the dry run names the file it lacks (`cli/internal/entail/dns.go`).
 
-- **An external-dns for each provider,** `external-dns-<provider>`. Its pod runs two sidecars: the bridge's webhook (`adi-bridge webhook`), and the provider's driver, which the bridge calls over a socket.
+- **An external-dns for each provider,** `external-dns-<provider>`. Its pod runs two sidecars: the bridge's webhook (`adi-bridge webhook --provider=<p>`), and the provider's driver, which the bridge calls over a socket.
 - **A zone under another provider's zone** is left out of the upper provider's external-dns, which writes only the names its own zone holds. Sync refuses a zone between two zones of another provider, and one name held at two providers.
 - **The bridge's Deployment,** in the namespace `external-dns`, serves RFC 2136 updates for cert-manager's solver, with one driver sidecar for each provider ([the bridge](../adi/README.md#the-bridge)).
 - **The driver's image** is `ghcr.io/a-h-i/autark8s/adi-driver-<driver>`, tagged with the installed driver's version. `dns.providers.<name>.image` replaces the repository: a driver of your own needs it, a built-in one can use it for a mirror. The driver runs as `/usr/local/bin/autark8s-dns-<driver>` in it, and serves its socket in a folder only it and the bridge mount.
 - **The TSIG keys,** one per provider, in the Secret `adi-bridge-tsig`, which `controllers/adi-bridge-tsig.sops.yaml` and `configs/adi-bridge-tsig.sops.yaml` both hold. The issuer's solver signs its updates to the bridge with them. Adding a provider adds its key to both; a key one file lacks is copied from the other.
-- **The generated files** are in `controllers/generated/` and `configs/generated/`, and listed in the cluster's own `kustomization.yaml` of each folder. Rule: a cluster whose own files list external-dns, the bridge or the issuer with a provider of their own is refused, because the two would write the same names.
+- **The generated files** are in `controllers/generated/` and `configs/generated/`, and listed in the cluster's own `kustomization.yaml` of each folder. Rule: once the cluster has a writer file, a cluster whose own files list external-dns, the bridge or the issuer with a provider of their own is refused, because the two would write the same names (`refuseOwnDNS` in `cli/internal/entail/dns.go`).
 
 ## 6. External-dns's ownership records
 
