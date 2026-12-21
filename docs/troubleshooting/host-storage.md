@@ -4,7 +4,7 @@ The host file's `storage` block says what a host's drives hold. `autark8s host c
 
 ## Healthy
 
-```
+```sh
 ssh root@<ip> 'systemctl is-system-running; cat /proc/mdstat; vgs; virsh pool-list --all; ls /dev/mapper; journalctl -b -u "systemd-cryptsetup@*" --no-pager | tail; lsinitrd -m | grep -x mdraid'
 ```
 
@@ -20,7 +20,7 @@ Under each volume group:
 - **When encrypted:** a LUKS volume labelled with the volume group's name, with two keys: the keyfile `/etc/luks/<volume group>.key` (mode 0600) and the host's passphrase. `/etc/crypttab` lists it between `# BEGIN storage role` and `# END storage role`, with `nofail`.
 - **The boot order:** libvirt's daemons start after the volumes (`/etc/systemd/system/virtqemud.service.d/`), and the kernel command line has `rd.luks.uuid=<the root's LUKS id>`, so the initramfs asks only for the root. Below, `rd.luks.uuid` prints one per installed kernel, and `luks2` prints `1` per encrypted device.
 
-```
+```sh
 ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c rd.luks.uuid; for d in $(blkid -t TYPE=crypto_LUKS -o device); do echo "$d $(cryptsetup luksDump $d | grep -c ": luks2")"; done'
 ```
 
@@ -67,7 +67,7 @@ A real run checks each device again right before removing it: still the planned 
 
 A host whose `storage.system.on` names an array has its system on a RAID1 mirror of that array's drives. The install makes its arrays over the same partition of every drive: on UEFI the EFI partition's (metadata 1.0, mounted at `/boot/efi`), then `/boot`'s, and the root's, which holds its LUKS volume and the volume group `system`. Their superblocks are named `<host>:esp`, `<host>:boot` and `<host>:root`. On BIOS each drive has a BIOS boot partition and no array for it. The storage role never changes them.
 
-```
+```sh
 ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmonitor; grep -o "rd.md.uuid=[^ ]*" /proc/cmdline; lsinitrd -m | grep -x mdraid; for d in /dev/disk/by-id/<drive>...; do sgdisk -p $d; done'
 ```
 
@@ -105,7 +105,7 @@ ssh root@<ip> 'cat /proc/mdstat; cat /etc/mdadm.conf; systemctl is-active mdmoni
 
 A storage run sends the passphrase over SSH's input, never as a file. To see it on a run that formats a LUKS volume:
 
-```
+```sh
 autark8s host configure <host> --apply -- -vvv > /tmp/storage-run.log 2>&1
 grep -c 'AnsiballZ_' /tmp/storage-run.log
 rm /tmp/storage-run.log

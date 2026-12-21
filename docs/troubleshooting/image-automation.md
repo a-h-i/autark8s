@@ -4,7 +4,7 @@ A new image is in the registry, but its tag doesn't reach `main`, or the cluster
 
 ## Healthy
 
-```
+```sh
 kubectl get imagerepository,imagepolicy -A
 flux get sources git autark8s-img-update-automation
 flux get image update autark8s-img-update-automation

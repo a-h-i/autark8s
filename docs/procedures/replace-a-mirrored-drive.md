@@ -18,7 +18,7 @@ When a step fails or refuses, [host-storage.md](../troubleshooting/host-storage.
 
 ## 1. Find the failed drive
 
-```
+```sh
 cat /proc/mdstat
 ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 ```
@@ -35,7 +35,7 @@ ls -l /dev/disk/by-id/<id 1> /dev/disk/by-id/<id 2>
 
 Name the drives. `<good id>` and `<bad id>` are the ids from step 1:
 
-```
+```sh
 GOOD=/dev/disk/by-id/<good id>
 BAD=/dev/disk/by-id/<bad id>
 GK=$(basename "$(readlink -f "$GOOD")")
@@ -54,7 +54,7 @@ done
 
 If the drive is still in the host, fail and remove each of its members. A drive that holds no member of any array, such as a wiped drive after a reboot, has none to remove: go on to step 4.
 
-```
+```sh
 [ "$ok" = yes ] && for p in /sys/block/md*/slaves/"$BK"*; do
   [ -e "$p" ] || continue
   md=$(basename "$(dirname "$(dirname "$p")")"); part=${p##*/}
@@ -66,7 +66,7 @@ done
 
 If Hetzner has already replaced it, its members are gone, and the arrays only have to forget them:
 
-```
+```sh
 [ "$ok" = yes ] && for b in /sys/block/md*; do mdadm /dev/"${b##*/}" --remove detached; done
 ```
 
@@ -84,7 +84,7 @@ Skip this step if the provider has already done it. Ask the provider to replace 
 
 ## 4. Find the new drive
 
-```
+```sh
 ls -l /dev/disk/by-id/ | grep -v -- -part
 ```
 
@@ -93,7 +93,7 @@ ls -l /dev/disk/by-id/ | grep -v -- -part
 
 Name it, and define the two checks and the clearing the next steps use. `<new id>` is that id:
 
-```
+```sh
 NEW=/dev/disk/by-id/<new id>
 new_safe() {
   [ -n "$GOOD" ] && [ -n "$GK" ] && [ -n "$NEW" ] || { echo "STOP: a name is empty: run the naming lines of step 2 and step 4"; return 1; }
@@ -149,7 +149,7 @@ new_ok && echo ok
 
 The checks run here again, in front of the command. In a new shell `new_ok` doesn't exist, and the command doesn't run.
 
-```
+```sh
 new_ok && sgdisk --replicate="$NEW" "$GOOD" && sgdisk --randomize-guids "$NEW"
 ```
 
@@ -160,7 +160,7 @@ new_ok && sgdisk --replicate="$NEW" "$GOOD" && sgdisk --randomize-guids "$NEW"
 
 Check that the new drive has the same partitions at the same sizes and a different disk GUID:
 
-```
+```sh
 udevadm settle
 sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 ```
@@ -169,7 +169,7 @@ sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 
 Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays. Run it once the copy above has printed its two successes:
 
-```
+```sh
 new_clear
 ```
 
@@ -186,7 +186,7 @@ new_clear
 
 Empty the new drive's BIOS boot partition. On a used drive it may hold an old core image:
 
-```
+```sh
 new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "21686148-6449-6e6f-744e-656564454649" { print $1; exit }') &&
   [ -n "$BB" ] && [ -b "/dev/$BB" ] &&
   dd if=/dev/zero of="/dev/$BB" bs=512 count="$(blockdev --getsz "/dev/$BB")" status=none && echo "emptied /dev/$BB"
@@ -197,7 +197,7 @@ new_safe && BB=$(lsblk -rno NAME,PARTTYPE "/dev/$NK" | awk 'tolower($2) == "2168
 
 ## 6. Add each member back
 
-```
+```sh
 new_safe && for p in /sys/block/md*/slaves/"$GK"*; do
   [ -e "$p" ] || continue
   md=$(basename "$(dirname "$(dirname "$p")")"); n=$(cat /sys/class/block/"${p##*/}"/partition)
@@ -232,7 +232,7 @@ autark8s host pull <host>
 
 Run it as soon as the arrays under `/boot`, the root and, on a UEFI host, `/boot/efi` are whole again, a few minutes after step 6. Don't wait for the volume groups' arrays: they may still be rebuilding, for hours. The arrays are found by their mounts, not by their `md<n>` names:
 
-```
+```sh
 for t in /boot/efi /boot /; do
   src=$(findmnt -no SOURCE "$t") || continue
   for md in $(lsblk -rnso NAME,TYPE "$src" | awk '$2 == "raid1" { print $1 }'); do
@@ -245,7 +245,7 @@ done
 
 Then, on a BIOS host:
 
-```
+```sh
 [ -b "$(readlink -f "${NEW:?name NEW again: step 4}")" ] && grub2-install --target=i386-pc "$(readlink -f "$NEW")"
 ```
 
@@ -258,7 +258,7 @@ On a UEFI host the EFI partition is one of the arrays and step 6 refills it. The
 
 ## 9. Wait for the rebuild
 
-```
+```sh
 watch -n 60 cat /proc/mdstat
 ```
 
@@ -266,7 +266,7 @@ watch -n 60 cat /proc/mdstat
 
 ## 10. Prove it
 
-```
+```sh
 autark8s host prove mirror <host>
 ```
 

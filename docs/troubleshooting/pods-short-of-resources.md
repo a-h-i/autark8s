@@ -12,7 +12,7 @@ The Cluster capacity dashboard (`dashboards/clusters/capacity.json`), with `clus
 
 In the cluster:
 
-```
+```sh
 kubectl describe nodes | grep -E '^Name:|Pressure|Allocated resources|^  (cpu|memory)[: ]'
 kubectl top nodes
 kubectl get pods -A --field-selector=status.phase=Pending
