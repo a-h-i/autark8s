@@ -67,8 +67,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
   - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
 - **Code that runs on a host stays Linux:** the probes `autark8s-robot` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
-- **The macOS RAM disk is tested with stubs** of `uname`, `df`, `hdiutil` and `diskutil` from [macos-stubs.bash](../../tests/scripts/macos-stubs.bash), so those tests run on Linux too.
-- **Decrypted files are tested in memory:** `load memory-dir`, then `memory_dir` ([memory-dir.bash](../../tests/scripts/memory-dir.bash)) makes a folder on `/dev/shm`, or on the RAM disk of `autark8s-ramdisk` on a Mac.
+- **Keep decrypted fixture files in memory.** Use a private folder on tmpfs for `XDG_RUNTIME_DIR` on Linux. On macOS let `autark8s` create its RAM disk. [The runtime tests](../../cli/internal/runtimedir/runtimedir_test.go) stub macOS tools. The `macos` job runs `cluster talosconfig` twice on the small fixture to check reuse and cleanup on a real RAM disk.
 - **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. On a pull request it runs when scripts, tests or tool pins change. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats`. It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
 
 ### Bash pitfalls

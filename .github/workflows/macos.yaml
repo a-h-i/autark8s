@@ -56,9 +56,28 @@ jobs:
         with:
           path: /tmp/mise-tasks
           key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
-      # The tests of decrypted files keep them where an adopter's Mac does.
-      - name: The RAM disk
-        run: autark8s-tools/bin/autark8s-ramdisk
+      - name: Create and reuse the CLI RAM disk with the small fixture
+        shell: bash
+        run: |
+          unset XDG_RUNTIME_DIR
+          disk=/Volumes/autark8s-runtime
+          [[ ! -e $disk && ! -L $disk ]]
+          project=$PWD/fixture-projects/small
+          export SOPS_AGE_KEY_FILE=$project/age.key
+          dir=$disk/autark8s/small
+          for run in 1 2; do
+            path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
+            if [[ $run == 1 ]]; then
+              trap 'diskutil eject "$disk"' EXIT
+              touch "$disk/reuse"
+            fi
+            [[ -f $disk/reuse && $path == "$dir/talosconfig" && -s $path ]]
+            [[ $(stat -f %Lp "$disk") == 700 && $(stat -f %Lp "$dir") == 700 ]]
+            [[ $(stat -f %Lp "$path") == 600 ]]
+            [[ $(ls -A "$dir") == talosconfig ]]
+          done
+          diskutil eject "$disk"
+          trap - EXIT
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
