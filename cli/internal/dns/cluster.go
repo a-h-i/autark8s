@@ -76,6 +76,9 @@ func (c Cluster) Bridge() []entail.DNSProvider {
 // Stated says the cluster has DNS to make.
 func (c Cluster) Stated() bool { return len(c.Zones) > 0 || len(c.Manual) > 0 }
 
+// MakesInfra says sync makes the cluster's infra zone and API record at the provider dns.infra.provider names.
+func (c Cluster) MakesInfra() bool { return c.dns.Infra.Provider != "" }
+
 // Plan decrypts the providers' credentials and lists what they hold.
 func (c Cluster) Plan(ctx context.Context, env tool.Env) (Plan, error) {
 	if err := loginAll(ctx, env, c.dns, c.drivers); err != nil {

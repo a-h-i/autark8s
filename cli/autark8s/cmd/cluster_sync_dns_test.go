@@ -436,3 +436,18 @@ func TestSyncLeavesDNSTFAndItsStateAloneWhenTheProjectStatesNoProvider(t *testin
 		t.Errorf("sync tells the operator to make the API record that dns.tf makes:\n%s", out)
 	}
 }
+
+func TestSyncLeavesDNSTFAndItsStateAloneWhenAnAppZoneIsAtAProviderButTheInfraZoneHasNone(t *testing.T) {
+	p, _ := newTakeoverProject(t)
+	p.write(t, "autark8s.yaml", strings.Replace(dnsProject, "infra: { zone: infra.example.com, provider: main }", "infra: { zone: infra.example.com }", 1))
+	out, err := p.sync(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "take ci off") || slices.Contains(p.calls(t), "tofu:state-rm") || p.read(t, "tofu/clusters/ci/dns.tf") != takeoverDNSTF {
+		t.Errorf("the run took the cluster off dns.tf: ran %v\n%s", p.calls(t), out)
+	}
+	if !strings.Contains(out, "dns: no dns.infra.provider: tofu/clusters/ci/dns.tf makes k8s.ci.infra.example.com A 203.0.113.6\n") {
+		t.Errorf("sync doesn't say dns.tf is left because no dns.infra.provider is stated:\n%s", out)
+	}
+}

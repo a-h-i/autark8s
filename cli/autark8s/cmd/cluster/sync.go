@@ -172,7 +172,7 @@ func (s sync) run() error {
 	if err != nil {
 		return s.withoutPlan(err)
 	}
-	dnsPlan, err := s.planDNS()
+	dnsPlan, err := s.planDNS(tk)
 	if err != nil {
 		return s.withoutPlan(err)
 	}
@@ -286,7 +286,7 @@ func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, 
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
-func (s sync) planDNS() (dns.Plan, error) {
+func (s sync) planDNS(tk takeover) (dns.Plan, error) {
 	if !s.dns.Stated() {
 		return dns.Plan{}, nil
 	}
@@ -294,10 +294,8 @@ func (s sync) planDNS() (dns.Plan, error) {
 	if err != nil {
 		return plan, err
 	}
-	if len(s.dns.Zones) == 0 {
-		if rel, ok := tofu.DNSFileRel(s.env.Root(), s.cluster); ok {
-			plan = plan.HeldBy(rel)
-		}
+	if tk.left != "" {
+		plan = plan.HeldBy(tk.left)
 	}
 	return plan, nil
 }
