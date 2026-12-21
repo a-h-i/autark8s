@@ -646,8 +646,27 @@ probed() {
   sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
   run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write --force
   [ "$status" -eq 0 ]
-  [ "$(yq '.hardware.drives[0].id' "$f")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
-  [ "$(yq '[.provider_id, .region, .hardware.memory_mib] | join(" ")' "$f")" = "202 fsn1.hetzner 64081" ]
+  [ "$(yq '[.provider_id, .region] | join(" ")' "$f")" = "202 fsn1.hetzner" ]
+  yq -o json '.hardware | sort_keys(..)' "$f" >"$BATS_TEST_TMPDIR/actual.json"
+  yq -o json 'sort_keys(..)' >"$BATS_TEST_TMPDIR/expected.json" <<'EOF'
+memory_mib: 64081
+uplink:
+  mac: "00:00:5e:00:53:54"
+drives:
+  - id: ata-EXAMPLE_HDD_2TB_S0000000
+    capacity_gib: 1863
+    type: hdd
+    model: EXAMPLE HDD 2TB
+  - id: ata-EXAMPLE_HDD_2TB_S0000002
+    capacity_gib: 1863
+    type: hdd
+    model: EXAMPLE HDD 2TB B
+  - id: nvme-EXAMPLE_NVME_512GB_S0000001
+    capacity_gib: 476
+    type: nvme
+    model: EXAMPLE NVME 512GB
+EOF
+  diff -u "$BATS_TEST_TMPDIR/expected.json" "$BATS_TEST_TMPDIR/actual.json"
   [ "$(sed '/^hardware:/,$d' "$f" | grep -v -e '^region:' -e '^provider_id:')" = "$operator" ]
   # An installed host is reached with the saved host keys, not a throwaway file.
   [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
