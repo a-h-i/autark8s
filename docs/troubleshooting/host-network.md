@@ -6,7 +6,7 @@ The role refuses before any change when the host isn't as it expects, and says w
 
 ## Healthy
 
-```
+```sh
 for n in $(ls /sys/class/net); do [ -e /sys/class/net/$n/device ] && echo "$n $(ethtool -P $n)"; done
 ip -4 route show default
 nmcli -f NAME,UUID,TYPE,DEVICE,FILENAME connection show

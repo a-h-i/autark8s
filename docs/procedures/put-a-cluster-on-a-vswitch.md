@@ -82,7 +82,7 @@ In the provider's panel or API, connect each host of the vSwitch's clusters to t
 4. **The check:** on each host, `ssh root@<ip> virsh domiflist <vm>` shows each VM's node NIC on `br-vlan<vlan>`. The running VMs move without a restart. When one still shows the old bridge, restart the VMs one at a time, the control plane first.
 5. **The nodes:**
 
-   ```
+   ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl wait node --all --for=condition=Ready --timeout=10m
    kubectl -n kube-system rollout status ds/cilium

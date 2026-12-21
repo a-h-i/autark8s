@@ -13,7 +13,7 @@ The CI runners dashboard (`dashboards/ci/runners.json`), over the time the job r
 
 In the cluster:
 
-```
+```sh
 kubectl -n arc-runners get ephemeralrunners
 kubectl -n arc-runners get pods -o wide
 kubectl -n arc-runners get pvc

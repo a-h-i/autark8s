@@ -15,7 +15,7 @@ A host whose system is on a mirror (`storage.system.on` names an array) boots th
 
 ## Which stage is it in
 
-```
+```sh
 ssh root@<ip> 'test -e /etc/initrd-release && echo initramfs || systemctl is-system-running'
 ```
 
@@ -25,7 +25,7 @@ ssh root@<ip> 'test -e /etc/initrd-release && echo initramfs || systemctl is-sys
 
 ## In the initramfs
 
-```
+```sh
 ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapper; cat /proc/cmdline; systemctl list-jobs --no-pager'
 ```
 

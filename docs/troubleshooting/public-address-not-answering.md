@@ -4,7 +4,7 @@ A cluster's public address, one of the blocks on its vSwitch, times out or reset
 
 ## Healthy
 
-```
+```sh
 kubectl -n kube-system get lease | grep l2announce
 kubectl -n envoy-gateway-system get pods -o wide
 kubectl -n envoy-gateway-system get svc -o jsonpath='{range .items[*]}{.metadata.name} {.spec.externalTrafficPolicy} {.status.loadBalancer.ingress[*].ip}{"\n"}{end}'
@@ -25,7 +25,7 @@ autark8s cluster prove public-reply observability app.observability.infra.exampl
 
 On the holder:
 
-```
+```sh
 talosctl -n <holder ip> pcap --interface enp1s0 --duration 10s -o - | tcpdump -nn -e -r - host <public ip>
 talosctl -n <holder ip> pcap --interface enp2s0 --duration 10s -o - | tcpdump -nn -e -r - host <public ip>
 ```

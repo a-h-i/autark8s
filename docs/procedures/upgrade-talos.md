@@ -9,7 +9,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
 1. **Plan the whole cluster** and read it:
 
-   ```
+   ```sh
    autark8s cluster tofu <cluster> -- plan
    ```
 
@@ -17,7 +17,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
 2. **Check what would block a drain:**
 
-   ```
+   ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
    kubectl get pdb -A
    kubectl get validatingwebhookconfigurations
@@ -31,7 +31,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
 3. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
 
-   ```
+   ```sh
    autark8s cluster tofu <cluster> -- apply -target='module.host["<host>"].libvirt_volume.talos_iso'
    autark8s cluster tofu <cluster> -- apply -target='module.cluster.module.talos_cluster.talos_machine.this["<node>"]'
    ```

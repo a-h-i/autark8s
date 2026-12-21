@@ -12,7 +12,7 @@ Clusters on a vSwitch have nodes on several hosts. Their traffic crosses Hetzner
 
 When there is no VM to test from, or to tell a node's fault from the network's, a network namespace on the bridge behaves as a VM would. **This changes the host until the namespace is deleted.** Use addresses no node holds. On the first host (on the second, `.251`):
 
-```
+```sh
 ip netns add t; ip link add vt0 mtu 1400 type veth peer name vt1 mtu 1400
 ip link set vt1 master br-vlan4000 up; ip link set vt0 netns t
 ip -n t link set lo up; ip -n t addr add 10.32.1.250/24 dev vt0; ip -n t link set vt0 up
@@ -27,7 +27,7 @@ Meanwhile, on the host, `tcpdump -nn -e -i <uplink> 'not vlan and ether src <vt0
 
 Clean up on each host:
 
-```
+```sh
 ip netns pids t | xargs -r kill; ip netns del t
 ip -br link show master br-vlan4000
 ```

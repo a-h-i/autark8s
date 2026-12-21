@@ -56,7 +56,7 @@ What the new VMs add to the plan:
 
 ## 8. The nodes
 
-```
+```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl wait node --all --for=condition=Ready --timeout=10m
 kubectl -n kube-system rollout status ds/cilium
