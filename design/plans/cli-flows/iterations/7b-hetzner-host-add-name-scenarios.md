@@ -14,6 +14,7 @@ Status: approved 2026-12-21
 5. Given mismatched, correct and unrelated servers, when I run `autark8s hetzner host name`, then I see the proposed changes with server number, address, old and new names. Even in a terminal this is preview only. No project edits or SSH are needed.
 6. Given a recorded provider ID and address, when they disagree or the target is ambiguous, then the command reports the conflict before any rename. Only Hetzner hosts qualify. Without an ID require a unique address match. Report and skip missing servers.
 7. Given a valid plan, when I run `autark8s hetzner host name --apply`, then only mismatched servers get their project host name. A repeat makes no changes. On provider failure, stop and identify completed and failed renames without disclosing credentials.
+8. Given an otherwise matching cancelled server, then `host add --hetzner` works with or without `--read-hardware`. Naming previews without writing, applies only mismatches and makes no changes on retry.
 
 ## Migration and proof
 

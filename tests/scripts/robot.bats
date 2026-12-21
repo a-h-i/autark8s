@@ -3,9 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for autark8s-robot. Robot, SSH and SOPS are stubs: curl answers
-# from fixtures and records its arguments and stdin, ssh prints a fixture
-# server's hardware, and sops prints fake credentials.
+# Robot and SOPS use fixture responses and record their inputs.
 
 # sed_i <script> <file>...: edits each file in place, as GNU `sed -i` does; BSD sed's -i takes a suffix.
 sed_i() {
@@ -51,7 +49,6 @@ setup() {
   mkdir -p "$stubs" "$log"
   export STUB_LOG=$log
   export STUB_SERVERS=$BATS_TEST_TMPDIR/servers.json
-  export STUB_SSH_OUTPUT=$BATS_TEST_TMPDIR/hardware.txt
   export STUB_KEYS=$BATS_TEST_TMPDIR/keys.json
   export STUB_RESCUE=$BATS_TEST_TMPDIR/rescue.json
   export STUB_VSWITCHES=$BATS_TEST_TMPDIR/vswitches.json
@@ -90,7 +87,6 @@ case "$method $path" in
     else printf '%s\n404' '{"error":{"status":404,"code":"NOT_FOUND","message":"No keys found"}}'
     fi ;;
   'POST /key') printf '{"key":{}}\n201' ;;
-  'POST /server/'*) printf '{"server":{"server_number":%s}}\n200' "${path##*/}" ;;
   'POST /boot/'*/rescue) printf '%s\n200' "$(cat "$STUB_RESCUE")" ;;
   'DELETE /boot/'*/rescue) printf '{"rescue":{"active":false}}\n200' ;;
   'POST /reset/'*) printf '{"reset":{"type":"hw"}}\n200' ;;
@@ -104,21 +100,7 @@ EOF
   cat >"$stubs/ssh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG/ssh"
-# A drive lookup answers with the stub device, and fails without one. STUB_DEVICES
-# ("<id>=<device> ..." ) answers per drive, for a system array.
-if [[ $* == *"readlink -e /dev/disk/by-id/"* ]]; then
-  if [[ -n ${STUB_DEVICES:-} ]]; then
-    call=$*
-    for pair in $STUB_DEVICES; do
-      [[ ${pair%%=*} == "${call##*/dev/disk/by-id/}" ]] && { echo "${pair#*=}"; exit; }
-    done
-    exit 1
-  fi
-  [[ -n ${STUB_DEVICE:-} ]] || exit 1
-  echo "$STUB_DEVICE"
-  exit
-fi
-cat "$STUB_SSH_OUTPUT"
+exit 1
 EOF
   chmod +x "$stubs"/*
   export PATH=$stubs:$PATH
@@ -164,40 +146,6 @@ EOF
   cat >"$STUB_RESCUE" <<'EOF'
 {"rescue": {"server_ip": "203.0.113.11", "server_number": 202, "os": "linux", "active": true, "password": "rescue-pw-123", "authorized_key": [], "host_key": []}}
 EOF
-
-  # Four cores of two threads (CPU n and n+4), and three drives: one NVMe and two empty HDDs.
-  cat >"$STUB_SSH_OUTPUT" <<'EOF'
-== meminfo
-MemTotal:       65619156 kB
-MemFree:        64000000 kB
-== cpus
-# The following is the parsable format, which can be fed to other
-# CPU,Core
-0,0
-1,1
-2,2
-3,3
-4,0
-5,1
-6,2
-7,3
-== drives
-{"blockdevices": [
-  {"name": "sda", "size": 2000398934016, "rota": true, "model": "EXAMPLE HDD 2TB", "type": "disk", "tran": "sata"},
-  {"name": "sdb", "size": 2000398934016, "rota": true, "model": "EXAMPLE HDD 2TB B", "type": "disk", "tran": "sata"},
-  {"name": "nvme0n1", "size": 512110190592, "rota": false, "model": "EXAMPLE NVME 512GB", "type": "disk", "tran": "nvme"},
-  {"name": "md0", "size": 2000263643136, "rota": true, "model": null, "type": "raid1", "tran": null}
-]}
-== by-id
-ata-EXAMPLE_HDD_2TB_S0000001 sda
-ata-EXAMPLE_HDD_2TB_S0000002 sdb
-nvme-EXAMPLE_NVME_512GB_S0000001 nvme0n1
-== route
-[{"dst":"default","gateway":"203.0.113.1","dev":"enp0s31f6","protocol":"static","flags":[]}]
-== links
-[{"ifindex":1,"ifname":"lo","address":"00:00:00:00:00:00"},
- {"ifindex":2,"ifname":"enp0s31f6","link_type":"ether","address":"00:00:5e:00:53:54"}]
-EOF
 }
 
 @test "the password reaches curl only on stdin, quoted for curl's config" {
@@ -221,140 +169,26 @@ EOF
 @test "robot writes a \$schema link only inside the project" {
   cp -R "$repo/autark8s-tools" "$fx/"
   cp -R "$repo/cli/internal/check/home/share/schemas" "$fx/autark8s-tools/share/"
-  run "$fx/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
+  run "$fx/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-public-ingress
   [ "$status" -eq 0 ]
-  f=$fx/topology/hosts/host-9.yaml
+  f=$fx/topology/vswitches/vswitch-public-ingress.yaml
   link=$(sed -n 's/^# yaml-language-server: \$schema=//p' "$f")
   [[ -n $link ]]
-  [ -f "$fx/topology/hosts/$link" ]
-  [ "$(cd "$fx/topology/hosts/$(dirname "$link")" && pwd -P)/$(basename "$link")" = "$(cd "$fx" && pwd -P)/autark8s-tools/share/schemas/host.schema.json" ]
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.12 --name host-8 --write
+  [ -f "$fx/topology/vswitches/$link" ]
+  [ "$(cd "$fx/topology/vswitches/$(dirname "$link")" && pwd -P)/$(basename "$link")" = "$(cd "$fx" && pwd -P)/autark8s-tools/share/schemas/vswitch.schema.json" ]
+  run "$repo/autark8s-tools/bin/autark8s-robot" vswitch pull vswitch-empty
   [ "$status" -eq 0 ]
-  if grep -q 'yaml-language-server' "$fx/topology/hosts/host-8.yaml"; then
-    echo "unexpected match in $fx/topology/hosts/host-8.yaml"; return 1
+  if grep -q 'yaml-language-server' "$fx/topology/vswitches/vswitch-empty.yaml"; then
+    echo "unexpected match in $fx/topology/vswitches/vswitch-empty.yaml"; return 1
   fi
 }
 
-@test "host probe prints the host file and writes nothing without --write" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
-  [ "$status" -eq 0 ]
-  [ "$(yq '.name' <<<"$output")" = host-9 ]
-  [ "$(yq -o json -I0 '.hardware.uplink' <<<"$output")" = '{"mac":"00:00:5e:00:53:54"}' ]
-  [ ! -e "$fx/topology/hosts/host-9.yaml" ]
-}
-
-@test "host probe --write writes a host file from the hardware and Robot's datacenter" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
-  [ "$status" -eq 0 ]
-  f=$fx/topology/hosts/host-9.yaml
-  [ "$(yq '.name' "$f")" = host-9 ]
-  [ "$(yq '.address' "$f")" = 203.0.113.11 ]
-  [ "$(yq '.region' "$f")" = fsn1.hetzner ]
-  [ "$(yq '.libvirt_uri' "$f")" = "qemu+ssh://root@203.0.113.11/system" ]
-  [ "$(yq '.hardware.memory_mib' "$f")" -eq 64081 ]
-  [ "$(yq 'has("memory_mib")' "$f")" = false ]
-  [ "$(yq -o json -I0 '.cpus' "$f")" = '{"exclusive":[],"shared":[0,1,2,3,4,5,6,7]}' ]
-  [ "$(yq 'has("storage_pools")' "$f")" = false ]
-  grep -q 'CPU n and n+4 are one core' "$f"
-  [ "$(yq '.provider_id' "$f")" -eq 202 ]
-  [ "$(yq -o json -I0 '.hardware.uplink' "$f")" = '{"mac":"00:00:5e:00:53:54"}' ]
-  # Drives by their by-id names, sorted, sizes in GiB; the RAID device isn't a drive.
-  [ "$(yq -o json -I0 '[.hardware.drives[] | [.id, .capacity_gib, .type] | join(" ")]' "$f")" = '["ata-EXAMPLE_HDD_2TB_S0000001 1863 hdd","ata-EXAMPLE_HDD_2TB_S0000002 1863 hdd","nvme-EXAMPLE_NVME_512GB_S0000001 476 nvme"]' ]
-  [ "$(yq '.hardware.drives[2].model' "$f")" = "EXAMPLE NVME 512GB" ]
-  grep -q 'root@203.0.113.11 ' "$log/ssh"
-  # The file passes the schema check the script ran.
-  [[ "$output" == *"topology-schema"* ]]
-  autark8s check --root "$fx" --only topology-schema
-}
-
-@test "host probe names a disk by its wwn- link, else its scsi- link, when it has no other" {
-  sed_i 's/^ata-EXAMPLE_HDD_2TB_S0000001 sda$/scsi-35000c500a0000001 sda\nwwn-0x5000c500a0000001 sda/; s/^ata-EXAMPLE_HDD_2TB_S0000002 sdb$/scsi-35000c500a0000002 sdb/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
-  [ "$status" -eq 0 ]
-  [ "$(yq -o json -I0 '[.hardware.drives[].id]' <<<"$output")" = '["nvme-EXAMPLE_NVME_512GB_S0000001","scsi-35000c500a0000002","wwn-0x5000c500a0000001"]' ]
-}
-
-@test "host probe prefers a link other than wwn- and scsi- when a disk has one" {
-  sed_i 's/^ata-EXAMPLE_HDD_2TB_S0000001 sda$/wwn-0x5000c500a0000001 sda\nscsi-35000c500a0000001 sda\nata-EXAMPLE_HDD_2TB_S0000001 sda/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
-  [ "$status" -eq 0 ]
-  [ "$(yq '.hardware.drives[0].id' <<<"$output")" = ata-EXAMPLE_HDD_2TB_S0000001 ]
-}
-
-@test "host probe fails naming a disk that has no link, and writes nothing" {
-  sed_i '/^ata-EXAMPLE_HDD_2TB_S0000002 sdb$/d' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"disk sdb has no link in /dev/disk/by-id"* ]]
-  [ ! -e "$fx/topology/hosts/host-9.yaml" ]
-}
-
-@test "host probe trusts the rescue system's host key for its own connection only" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9
-  [ "$status" -eq 0 ]
-  first=$(head -1 "$log/ssh")
-  [[ "$first" == *"-o StrictHostKeyChecking=accept-new"* ]]
-  known=$(sed -n 's/.*-o UserKnownHostsFile=\([^ ]*\).*/\1/p' <<<"$first")
-  [ -n "$known" ]
-  [[ "$known" != "$HOME/.ssh/"* ]]
-  [ ! -e "$known" ]
-}
-
-@test "host probe refuses a name whose host file has another address" {
-  before=$(cat "$fx/topology/hosts/host-1.yaml")
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-1 --write --force
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"host-1.yaml exists, with another address"* ]]
-  [ "$(cat "$fx/topology/hosts/host-1.yaml")" = "$before" ]
-  [ ! -e "$log/ssh" ]
-}
-
-@test "host probe refuses an address another host file has" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 198.51.100.10 --name host-5
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"198.51.100.10 is already host-1"* ]]
-  [ ! -e "$fx/topology/hosts/host-5.yaml" ]
-}
-
-@test "host probe refuses an address Robot doesn't know" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.99 --name host-5
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"203.0.113.99 isn't a server in Robot"* ]]
-  [ ! -e "$fx/topology/hosts/host-5.yaml" ]
-  [ ! -e "$log/ssh" ]
-}
-
-@test "host probe refuses a name the schema wouldn't accept" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name Bad_Name
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"Bad_Name"* ]]
-  [ ! -e "$log/curl-args" ]
-}
-
-@test "host name without --apply shows the renames and changes nothing" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host name
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"101"*"198.51.100.10"*"host-1"* ]]
-  [[ "$output" == *"--apply"* ]]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then
-    echo "posted without --apply"; return 1
-  fi
-}
-
-@test "host name --apply sets each known server's Robot name, and skips one already right" {
-  yq -i -o json '.[0].server.server_name = "old-name"' "$STUB_SERVERS"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host name --apply
-  [ "$status" -eq 0 ]
-  grep -q -- '--data-urlencode server_name=host-1 .*/server/101$' "$log/curl-args"
-  [ "$(grep -c -- '--data-urlencode' "$log/curl-args")" -eq 1 ]
-
-  yq -i -o json '.[0].server.server_name = "host-1"' "$STUB_SERVERS"
-  : >"$log/curl-args"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host name --apply
-  [ "$status" -eq 0 ]
-  if grep -q -- '--data-urlencode' "$log/curl-args"; then
-    echo "renamed a server already named"; return 1
-  fi
+@test "retired host commands fail before reading credentials" {
+  for verb in probe name; do
+    run "$repo/autark8s-tools/bin/autark8s-robot" host "$verb"
+    [ "$status" -ne 0 ]
+    [ ! -s "$log/sops" ]
+  done
 }
 
 # Robot's key store gets bob's key too, so it holds every admin key.
@@ -609,77 +443,6 @@ add_ax_host() {
   [ "$(awk '{print index($0, "ID")}' <<<"$header")" -eq "$(awk '{print index($0, "11")}' <<<"$row")" ]
 }
 
-# probed: a host file for the new server, as host probe writes it.
-probed() {
-  "$repo/autark8s-tools/bin/autark8s-robot" host probe 203.0.113.11 --name host-9 --write >/dev/null
-  f=$fx/topology/hosts/host-9.yaml
-  : >"$log/ssh"
-}
-
-@test "host probe --write refuses an existing host file without --force, and leaves it alone" {
-  probed
-  before=$(cat "$f")
-  sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"host-9.yaml exists, and nothing was written"*"--force"* ]]
-  [ "$(cat "$f")" = "$before" ]
-  [ ! -s "$log/ssh" ]
-}
-
-@test "host probe on an existing host prints the file with its facts replaced, and writes nothing" {
-  probed
-  before=$(cat "$f")
-  sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9
-  [ "$status" -eq 0 ]
-  [ "$(yq '.hardware.drives[0].id' <<<"$output")" = ata-EXAMPLE_HDD_2TB_S0000000 ]
-  [ "$(cat "$f")" = "$before" ]
-}
-
-@test "host probe --write --force replaces what the probe owns and nothing else in the file" {
-  probed
-  # The operator's parts, laid out by hand, and facts that have since changed or gone missing.
-  sed_i 's|^reserve_mib: .*|reserve_mib: 4096 # the operator set this|' "$f"
-  sed_i 's|^  memory_mib: .*|  memory_mib: 1|; s|^region: .*|region: old.hetzner|; /^provider_id:/d' "$f"
-  operator=$(sed '/^hardware:/,$d' "$f" | grep -v '^region:')
-  sed_i 's/ata-EXAMPLE_HDD_2TB_S0000001/ata-EXAMPLE_HDD_2TB_S0000000/' "$STUB_SSH_OUTPUT"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --write --force
-  [ "$status" -eq 0 ]
-  [ "$(yq '[.provider_id, .region] | join(" ")' "$f")" = "202 fsn1.hetzner" ]
-  yq -o json '.hardware | sort_keys(..)' "$f" >"$BATS_TEST_TMPDIR/actual.json"
-  yq -o json 'sort_keys(..)' >"$BATS_TEST_TMPDIR/expected.json" <<'EOF'
-memory_mib: 64081
-uplink:
-  mac: "00:00:5e:00:53:54"
-drives:
-  - id: ata-EXAMPLE_HDD_2TB_S0000000
-    capacity_gib: 1863
-    type: hdd
-    model: EXAMPLE HDD 2TB
-  - id: ata-EXAMPLE_HDD_2TB_S0000002
-    capacity_gib: 1863
-    type: hdd
-    model: EXAMPLE HDD 2TB B
-  - id: nvme-EXAMPLE_NVME_512GB_S0000001
-    capacity_gib: 476
-    type: nvme
-    model: EXAMPLE NVME 512GB
-EOF
-  diff -u "$BATS_TEST_TMPDIR/expected.json" "$BATS_TEST_TMPDIR/actual.json"
-  [ "$(sed '/^hardware:/,$d' "$f" | grep -v -e '^region:' -e '^provider_id:')" = "$operator" ]
-  # An installed host is reached with the saved host keys, not a throwaway file.
-  [[ "$(cat "$log/ssh")" != *"UserKnownHostsFile"* ]]
-  autark8s check --root "$fx" --only topology-schema
-}
-
-@test "host probe --force needs --write" {
-  probed
-  run "$repo/autark8s-tools/bin/autark8s-robot" host probe host-9 --force
-  [ "$status" -ne 0 ]
-  [ ! -s "$log/ssh" ]
-}
-
 @test "vswitch add finds a server by its host file's provider_id before its address" {
   yq -i '.provider_id = 202' "$fx/topology/hosts/host-1.yaml"
   run "$repo/autark8s-tools/bin/autark8s-robot" vswitch add vswitch-empty host-1
@@ -826,7 +589,7 @@ sync_fixture() {
   [ "$(grep -c -e '--data-urlencode' "$log/curl-args")" -eq 1 ]
 }
 
-@test "vswitch sync fails without a vSwitch file, a cluster file, or a probed host file, and changes nothing" {
+@test "vswitch sync fails without a vSwitch file, a cluster file, or a host file with Robot metadata, and changes nothing" {
   run "$repo/autark8s-tools/bin/autark8s-robot" vswitch sync vswitch-empty --apply
   [ "$status" -eq 1 ]
   [[ "$output" == *"no topology/vswitches/vswitch-empty.yaml"* ]]

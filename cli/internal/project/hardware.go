@@ -45,11 +45,20 @@ type Drive struct {
 // ReadHardware reads the hardware of the server at address over SSH as root, with the system's ssh,
 // and its CPU numbers as lscpu lists them, counting threads.
 func ReadHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, []int, error) {
+	return readHardware(ctx, address, stderr, openssh.Options())
+}
+
+// ReadTrustedHardware requires an already trusted key and noninteractive authentication.
+func ReadTrustedHardware(ctx context.Context, address string, stderr io.Writer) (Hardware, []int, error) {
+	return readHardware(ctx, address, stderr, openssh.Options("-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "UpdateHostKeys=no"))
+}
+
+func readHardware(ctx context.Context, address string, stderr io.Writer, options []string) (Hardware, []int, error) {
 	if err := topology.CheckIPv4(address); err != nil {
 		return Hardware{}, nil, err
 	}
 	var out bytes.Buffer
-	ssh := exec.CommandContext(ctx, "ssh", append(openssh.Options(), "root@"+address, "sh -s")...)
+	ssh := exec.CommandContext(ctx, "ssh", append(options, "root@"+address, "sh -s")...)
 	ssh.Stdin = strings.NewReader(hardwareScript)
 	ssh.Stdout = &out
 	ssh.Stderr = stderr

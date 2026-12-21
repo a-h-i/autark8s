@@ -33,7 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
-* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -760,7 +760,7 @@ autark8s doctor [repo|admin] [flags]
 
 ## autark8s hetzner
 
-Inspect Hetzner Robot resources
+Manage Hetzner Robot resources
 
 **Options**
 
@@ -777,11 +777,11 @@ Inspect Hetzner Robot resources
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
 
 ## autark8s hetzner host
 
-Inspect dedicated servers
+Inspect and name dedicated servers
 
 **Options**
 
@@ -797,8 +797,9 @@ Inspect dedicated servers
 
 **SEE ALSO**
 
-* [autark8s hetzner](#autark8s-hetzner)	 - Inspect Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
 * [autark8s hetzner host list](#autark8s-hetzner-host-list)	 - Compare Robot servers with project hosts
+* [autark8s hetzner host name](#autark8s-hetzner-host-name)	 - Preview Robot display names for Hetzner hosts
 * [autark8s hetzner host status](#autark8s-hetzner-host-status)	 - Show Robot status, rescue on next boot and the current system
 
 ## autark8s hetzner host list
@@ -835,7 +836,43 @@ autark8s hetzner host list [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
+
+## autark8s hetzner host name
+
+Preview Robot display names for Hetzner hosts
+
+**Synopsis**
+
+Compare project hosts in `.hetzner` regions with Robot, including cancelled servers. A recorded `provider_id` must agree with the address. Missing servers are skipped. Review the preview before applying. After a failure, preview again to see what remains.
+
+```text
+autark8s hetzner host name [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner host name
+  autark8s hetzner host name --apply
+```
+
+**Options**
+
+```text
+      --apply   rename mismatched servers in Robot
+  -h, --help    help for name
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
 
 ## autark8s hetzner host status
 
@@ -873,7 +910,7 @@ autark8s hetzner host status <name> [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect dedicated servers
+* [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect and name dedicated servers
 
 ## autark8s host
 
@@ -915,7 +952,7 @@ Writes `topology/hosts/<name>.yaml` with every CPU shared and no storage. Edit i
 
 It gives the host a random LUKS passphrase in `ansible/inventory/host_vars/<name>.sops.yaml`, encrypted to the admins' age keys by `.sops.yaml`, unless that file holds one; it never prints it.
 
-With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. The first time `ssh` meets the server it asks you to accept its host key and keeps it in `~/.ssh/known_hosts`, where the install checks it. Without it, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
+With `--read-hardware` it reads the server's memory, CPUs, uplink and drives over SSH as `root@<address>`, with your `ssh` and its settings, and changes nothing on the server. With `--hetzner`, Robot supplies the region and server number. Hardware reads then require noninteractive root login and a key already trusted by your SSH client, including in rescue. Without `--read-hardware`, give `--cpus` and `--memory-mib`, and add the uplink and the drives by hand.
 
 ```text
 autark8s host add <name> [flags]
@@ -924,6 +961,7 @@ autark8s host add <name> [flags]
 **Examples**
 
 ```text
+  autark8s host add atlas --address 203.0.113.11 --hetzner --read-hardware
   autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --read-hardware
   autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144
 ```
@@ -934,6 +972,7 @@ autark8s host add <name> [flags]
       --address string   the host's public IPv4 address
       --cpus int         how many CPUs the host has, counting threads
   -h, --help             help for add
+      --hetzner          read region and provider_id from Hetzner Robot by IPv4 address
       --memory-mib int   the host's memory in MiB
       --read-hardware    read the CPUs, memory, uplink and drives over SSH as root, instead of taking --cpus and --memory-mib
       --region string    where the host is, such as fsn1.hetzner

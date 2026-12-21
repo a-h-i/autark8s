@@ -1,0 +1,11 @@
+component: Breaking
+kind: cli
+body: |-
+  Host creation writes the file and encrypted passphrase immediately. Draft output and forced metadata refresh are gone. Verify and trust the current SSH key, including a rescue key, and arrange noninteractive root login before reading hardware. For existing hosts, use `autark8s host pull <host>` for hardware and review the address, region and server number by hand.
+
+  Naming checks server numbers against addresses before applying changes. Cancelled servers still qualify. After a failure, preview again before retrying.
+custom:
+  Title: |-
+    The Robot script no longer provides `host probe` or `host name`.
+  Action: |-
+    create hosts with `autark8s host add <host> --address <ip> --hetzner --read-hardware`. Replace `autark8s-robot host name` with `autark8s hetzner host name` and add `--apply` to rename servers.

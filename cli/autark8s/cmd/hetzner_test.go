@@ -126,3 +126,179 @@ func TestRobotRescueErrors(t *testing.T) {
 		})
 	}
 }
+
+type robotEdit struct {
+	*robotNames
+	edit func(string, string) string
+}
+
+func (e robotEdit) RoundTrip(req *http.Request) (*http.Response, error) {
+	r, err := e.robotNames.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(r.Body)
+	r.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	r.Body = io.NopCloser(strings.NewReader(e.edit(req.Method, string(b))))
+	return r, nil
+}
+
+func TestCancelledRobotHost(t *testing.T) {
+	for _, mode := range []string{"manual", "ssh", "denied"} {
+		t.Run(mode, func(t *testing.T) {
+			f := robotAddProject(t)
+			http.DefaultTransport = robotEdit{f, func(_, body string) string { return strings.ReplaceAll(body, `"cancelled":false`, `"cancelled":true`) }}
+			args := []string{"host", "add", "atlas", "--hetzner", "--address", "203.0.113.11", "--region", "fsn1.hetzner"}
+			if mode == "manual" {
+				args = append(args, "--cpus", "4", "--memory-mib", "32768")
+			} else {
+				args = append(args, "--read-hardware")
+			}
+			if mode == "denied" {
+				t.Setenv("HARDWARE_FAILURE", "Permission denied")
+			}
+			_, err := f.command(noTerminal(), true, args...)
+			if (err != nil) != (mode == "denied") {
+				t.Fatalf("add: %v", err)
+			}
+			if mode != "manual" {
+				f.checkHardwareSSH()
+				b, err := os.ReadFile(f.log)
+				if err != nil || strings.Count(string(b), "\n") != 1 {
+					t.Fatalf("expected one SSH call: %q %v", b, err)
+				}
+				for _, opt := range []string{"BatchMode=yes", "UpdateHostKeys=no"} {
+					if !strings.Contains(string(b), opt) {
+						t.Errorf("missing %s", opt)
+					}
+				}
+				return
+			}
+			out, err := f.command(noTerminal(), false, "hetzner", "host", "name")
+			if err != nil || !strings.Contains(out, "atlas") {
+				t.Fatalf("preview %s %v", out, err)
+			}
+			for i := 0; i < 2; i++ {
+				if _, err := f.apply(); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 {
+					f.checkPosts("101=host-1", "202=atlas")
+				} else {
+					f.checkPosts()
+				}
+			}
+		})
+	}
+}
+
+func TestRobotLateConflict(t *testing.T) {
+	for _, id := range []string{`""`, "", "null", "0", "-1", "false", "202.0", "broken", "[202]", "101", "filename", "same target", `"202"`} {
+		t.Run(id, func(t *testing.T) {
+			f := newRobotNames(t)
+			name, ip := "zeta", "203.0.113.11"
+			value := id
+			if id == "filename" {
+				name = "other"
+				value = "202"
+			}
+			if id == "same target" {
+				ip = "198.51.100.10"
+				value = "101"
+			}
+			writeFile(t, "topology/hosts/zeta.yaml", fmt.Sprintf("name: %s\nregion: fsn1.hetzner\naddress: %s\nprovider_id: %s\n", name, ip, value))
+			out, err := f.apply()
+			if id == `"202"` {
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.checkPosts("101=host-1", "202=zeta")
+				return
+			}
+			f.checkPosts()
+			if err == nil || !strings.Contains(out+err.Error(), "zeta") {
+				t.Fatalf("expected zeta conflict: %s %v", out, err)
+			}
+		})
+	}
+}
+
+func TestRobotUnconfirmedRename(t *testing.T) {
+	for _, body := range []string{"fixture-pass", `{"server":{"server_number":101,"server_ip":"198.51.100.10","server_name":"wrong"}}`} {
+		t.Run(body, func(t *testing.T) {
+			f := newRobotNames(t)
+			f.host("zeta", "203.0.113.11", 202)
+			http.DefaultTransport = robotEdit{f, func(method, b string) string {
+				if method == "POST" {
+					return body
+				}
+				return b
+			}}
+			if _, err := f.apply(); err == nil {
+				t.Fatal("unconfirmed rename succeeded")
+			}
+			f.checkPosts("101=host-1")
+			http.DefaultTransport = f
+			if _, err := f.apply(); err != nil {
+				t.Fatal(err)
+			}
+			f.checkPosts("202=zeta")
+		})
+	}
+}
+
+func TestRobotAddInvalidServer(t *testing.T) {
+	for _, bad := range []string{"duplicate", "dc"} {
+		t.Run(bad, func(t *testing.T) {
+			f := robotAddProject(t)
+			if bad == "duplicate" {
+				f.servers[4].id = 202
+			} else {
+				http.DefaultTransport = robotEdit{f, func(_, s string) string { return strings.ReplaceAll(s, "FSN1-DC18", "-DC18") }}
+			}
+			_, err := f.command(noTerminal(), false, "host", "add", "atlas", "--hetzner", "--address", "203.0.113.11", "--read-hardware")
+			if err == nil {
+				t.Fatal("accepted invalid server")
+			}
+			if b, e := os.ReadFile(f.log); e != nil || len(b) > 0 {
+				t.Fatalf("unexpected SSH %q %v", b, e)
+			}
+		})
+	}
+}
+
+type redirectRename struct {
+	*robotNames
+	failure robotFailure
+}
+
+func (r *redirectRename) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == "GET" && req.URL.Path == "/server" {
+		return r.robotNames.RoundTrip(req)
+	}
+	return r.failure.RoundTrip(req)
+}
+
+func TestRobotRenameRefusesRedirect(t *testing.T) {
+	f := newRobotNames(t)
+	f.host("zeta", "203.0.113.11", 202)
+	redirect := &redirectRename{f, robotFailure{code: 302}}
+	http.DefaultTransport = redirect
+	_, err := f.apply()
+	if err == nil || redirect.failure.calls != 1 || !strings.Contains(err.Error(), "302") {
+		t.Fatalf("redirect calls %d, error %v", redirect.failure.calls, err)
+	}
+}
+
+func TestRobotMissingNumberAndAddress(t *testing.T) {
+	f := newRobotNames(t)
+	f.host("zeta", "203.0.113.77", 777)
+	out, err := f.apply()
+	if err != nil || !strings.Contains(out, "zeta") {
+		t.Fatalf("expected skipped zeta: %s %v", out, err)
+	}
+	f.checkPosts("101=host-1")
+}

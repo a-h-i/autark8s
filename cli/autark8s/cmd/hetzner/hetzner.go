@@ -13,7 +13,7 @@ import (
 
 // Command returns the Hetzner commands.
 func Command() *cobra.Command {
-	cmd := &cobra.Command{Use: "hetzner", Short: "Inspect Hetzner Robot resources"}
+	cmd := &cobra.Command{Use: "hetzner", Short: "Manage Hetzner Robot resources"}
 	cmd.AddCommand(host.Command())
 	return cmd
 }

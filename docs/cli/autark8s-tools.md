@@ -7,9 +7,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 ### autark8s-robot
 
 ```sh
-autark8s-robot host probe <ip> --name <name> [--write]
-autark8s-robot host probe <name> [--write --force]
-autark8s-robot host name [--apply]
 autark8s-robot host rescue <ip|name> [--reset [--confirm <name>] | --off]
 autark8s-robot keys [--apply]
 autark8s-robot vswitch list
@@ -26,14 +23,6 @@ Works on Hetzner Robot through its webservice
 `accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
 vSwitch by its Robot name.
 
-- `host probe`: reads a server's hardware over SSH and prints its host
-  file: a draft for a new server in the rescue system, or the existing
-  file with what the probe owns replaced: `provider_id`, `region`,
-  `address` and the `hardware` block. `--write` writes a
-  new `topology/hosts/<name>.yaml`, and refuses an existing one
-  without `--force`. It is the only `autark8s-robot` command that writes host files.
-- `host name`: sets each known server's name in Robot to its host file's
-  name. Without `--apply`, it shows the changes and makes none.
 - `host rescue`: turns on the rescue system with the admins' keys, for the next
   boot. `--reset` also resets the server; a server with a host
   file needs `--confirm <its name>`. `--off` turns rescue off.

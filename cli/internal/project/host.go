@@ -33,9 +33,10 @@ var macPattern = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
 
 // Host is what a host's starter file is written from. The starter gives every CPU to the VMs.
 type Host struct {
-	Name    string
-	Region  string
-	Address string
+	ProviderID int
+	Name       string
+	Region     string
+	Address    string
 	// CPUs are the server's CPU numbers, counting threads.
 	CPUs     []int
 	Hardware Hardware
@@ -50,20 +51,31 @@ func CPUsUpTo(n int) []int {
 	return cpus
 }
 
-func (h Host) validate() error {
+// CheckNewHost verifies the destination before reading hardware or creating secrets.
+func (h Host) CheckNewHost(root string) error {
 	if err := checkName(h.Name); err != nil {
 		return err
 	}
+	if err := topology.CheckIPv4(h.Address); err != nil {
+		return err
+	}
+	path := topology.HostFile(root, h.Name)
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("%s: %w", path, ErrExists)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (h Host) validateStarter() error {
 	if len(h.CPUs) < 1 {
 		return errors.New("cpus must be 1 or more")
 	}
 	if err := checkRegion(h.Region); err != nil {
 		return err
 	}
-	if err := h.Hardware.validate(); err != nil {
-		return err
-	}
-	return topology.CheckIPv4(h.Address)
+	return h.Hardware.validate()
 }
 
 // CheckHostName refuses a name no host can have.
@@ -95,16 +107,16 @@ func (hw Hardware) validate() error {
 // LUKS passphrase first, so a host file is never left without one.
 func AddHost(ctx context.Context, env tool.Env, h Host) (string, Passphrase, error) {
 	root := env.Root()
-	if err := h.validate(); err != nil {
+	path := topology.HostFile(root, h.Name)
+	if err := h.CheckNewHost(root); err != nil {
+		return path, Passphrase{}, err
+	}
+	if err := h.validateStarter(); err != nil {
 		return "", Passphrase{}, err
 	}
 	var out bytes.Buffer
 	if err := hostTemplate.Execute(&out, h); err != nil {
 		return "", Passphrase{}, err
-	}
-	path := topology.HostFile(root, h.Name)
-	if _, err := os.Lstat(path); err == nil {
-		return path, Passphrase{}, fmt.Errorf("%s: %w", path, ErrExists)
 	}
 	passphrase, err := HostPassphrase(ctx, env, h.Name)
 	if err != nil {

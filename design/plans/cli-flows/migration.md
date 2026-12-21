@@ -7,7 +7,7 @@ Status: draft
 ## 1. Retire the remaining scripts
 
 - **Robot hardware comparison ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Retire `autark8s-robot host verify` without a replacement. Keep `autark8s host pull` as a write operation.
-- **Hetzner ([#442](https://github.com/a-h-i/autark8s/issues/442)).** After [host list and status](iterations/7a-hetzner-host-reads-scenarios.md), move the remaining host, vSwitch and key operations into the planned commands, reusing host hardware discovery. Test previews, explicit application, provider errors and retries against a fake provider. Remove the Robot script once all operations and callers have moved.
+- **Hetzner ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Move the remaining rescue, vSwitch and key operations into the planned commands. Test previews, explicit application, provider errors and retries against a fake provider. Remove the Robot script once all operations and callers have moved.
 - **[Hetzner auction](auction.md).** Ship the Go commands in a dedicated iteration. Prove compatibility against a recorded auction sequence before retiring the Python watcher.
 - **Ansible inventory.** Move inventory generation under CLI ownership. Preserve host variables, groups and the network agreement check. Compare against fixtures and exercise a host command with no tools archive on PATH. Keep decrypted data in memory. Remove `lib.sh` after its last consumer moves.
 

@@ -218,7 +218,7 @@ From the repo root:
 autark8s host pull <host>
 ```
 
-- It reads the host over SSH and writes the `hardware` block of the host file again. It prints the failed drive's `hardware.drives` entry taken out (`-`) and the new drive's put in (`+`), with its `id`, size and model. At Hetzner, `autark8s-robot host probe <host> --write --force` does the same, and refreshes `provider_id`, `region` and `address` too.
+- It reads the host over SSH and writes the `hardware` block of the host file again. It prints the failed drive's `hardware.drives` entry taken out (`-`) and the new drive's put in (`+`), with its `id`, size and model. At Hetzner, check `provider_id`, `region` and `address` against Robot and edit them by hand if needed.
 
 Then in the host file, change the `drives` of `storage.arrays.<array>` from the failed drive's id to the new drive's id, in the same place in the list.
 
