@@ -13,7 +13,7 @@ The existing admin does every step, from the repo root.
 2. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`. It takes an Ed25519, ECDSA or RSA key; an `ssh-rsa` key must be at least 2048 bits, as the hosts refuse shorter ones.
 3. **Check and commit:**
 
-   ```
+   ```sh
    autark8s check --only sops-encrypted
    ```
 
