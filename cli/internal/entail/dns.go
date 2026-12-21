@@ -247,8 +247,7 @@ func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
 	return patches
 }
 
-// lowerZones are the zones other providers hold below the names p writes under, which external-dns's suffix filter
-// would otherwise let p write into too.
+// lowerZones are the zones other providers hold below the names p writes under.
 func lowerZones(p DNSProvider, all []DNSProvider) []string {
 	var lower []string
 	for _, q := range all {

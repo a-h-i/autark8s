@@ -87,6 +87,9 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		}
 		w.Zones = append(w.Zones, zone)
 	}
+	if err := w.refuseSandwiches(); err != nil {
+		return w, err
+	}
 	providers := w.writtenProviders()
 	for _, p := range slices.Sorted(maps.Keys(c.DNS.Writers)) {
 		switch {
@@ -98,6 +101,22 @@ func wantDNS(d project.DNS, c topology.Cluster, addresses func(host string) (str
 		w.Writers[p] = c.DNS.Writers[p]
 	}
 	return w, nil
+}
+
+// refuseSandwiches refuses a zone below a zone of another provider that is itself below a zone of the first: no
+// external-dns can write the inner one.
+func (w Wanted) refuseSandwiches() error {
+	below := func(a, b Zone) bool { return strings.HasSuffix(a.Name, "."+b.Name) }
+	for _, inner := range w.Zones {
+		for _, middle := range w.Zones {
+			for _, outer := range w.Zones {
+				if inner.Provider == outer.Provider && middle.Provider != inner.Provider && below(inner, middle) && below(middle, outer) {
+					return fmt.Errorf("dns.zones: %s is below %s at %s, which is below %s at %s: a name in %s can't be written to the right zone", inner.Name, middle.Name, middle.Provider, outer.Name, outer.Provider, inner.Name)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // wantInfra adds the cluster's infra zone with its API record, or the records for the operator.

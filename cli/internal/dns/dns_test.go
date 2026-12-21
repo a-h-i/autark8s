@@ -483,3 +483,15 @@ func TestARecordIsNotWrittenWhenItsMarkerFails(t *testing.T) {
 	}
 	wantLines(t, w.fake.Sets(t, "infra.example.com"))
 }
+
+func TestAZoneBetweenTwoZonesOfAnotherProviderIsRefusedAndNestingAtTwoProvidersIsNot(t *testing.T) {
+	zones := func(z ...Zone) Wanted { return Wanted{Zones: z} }
+	nested := zones(Zone{Name: "example.com", Provider: "aws"}, Zone{Name: "ci.example.com", Provider: "main"})
+	if err := nested.refuseSandwiches(); err != nil {
+		t.Errorf("nesting at two providers is refused: %v", err)
+	}
+	sandwich := zones(Zone{Name: "example.com", Provider: "aws"}, Zone{Name: "ci.example.com", Provider: "main"}, Zone{Name: "dev.ci.example.com", Provider: "aws"})
+	if err := sandwich.refuseSandwiches(); err == nil || !strings.Contains(err.Error(), "dev.ci.example.com is below ci.example.com at main, which is below example.com at aws") {
+		t.Errorf("got %v", err)
+	}
+}
