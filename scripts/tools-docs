@@ -29,9 +29,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # The page's groups, in order: a "## " line names a group, the lines after it are its tools.
-groups='## This machine
-autark8s-ramdisk
-## Hosts
+groups='## Hosts
 autark8s-robot
 autark8s-hetzner-auction-watch'
 

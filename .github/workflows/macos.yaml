@@ -7,6 +7,8 @@ on:
   push:
     branches: [main, "release/**"]
     paths: &paths
+      - cli/**
+      - fixture-projects/small/**
       - scripts/**
       - autark8s-tools/**
       - tests/**
@@ -41,7 +43,7 @@ jobs:
       # macOS's own bash is 3.2, which the scripts refuse.
       - name: Homebrew's bash
         run: brew install --quiet bash
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
           cache: false
@@ -56,9 +58,33 @@ jobs:
         with:
           path: /tmp/mise-tasks
           key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
-      # The tests of decrypted files keep them where an adopter's Mac does.
-      - name: The RAM disk
-        run: autark8s-tools/bin/autark8s-ramdisk
+      - name: Create and reuse the CLI RAM disk with the small fixture
+        shell: bash
+        run: |
+          unset XDG_RUNTIME_DIR
+          disk=/Volumes/autark8s-runtime
+          [[ ! -e $disk && ! -L $disk ]]
+          cleanup() {
+            if mount | grep -F " on $disk (" >/dev/null; then
+              diskutil eject "$disk" || echo "Could not eject $disk" >&2
+            fi
+          }
+          trap cleanup EXIT
+          project=$PWD/fixture-projects/small
+          export SOPS_AGE_KEY_FILE=$project/age.key
+          dir=$disk/autark8s/small
+          for run in 1 2; do
+            path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
+            if [[ $run == 1 ]]; then
+              touch "$disk/reuse"
+            fi
+            [[ -f $disk/reuse && $path == "$dir/talosconfig" && -s $path ]]
+            [[ $(stat -f %Lp "$disk") == 700 && $(stat -f %Lp "$dir") == 700 ]]
+            [[ $(stat -f %Lp "$path") == 600 ]]
+            [[ $(ls -A "$dir") == talosconfig ]]
+          done
+          trap - EXIT
+          diskutil eject "$disk"
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}

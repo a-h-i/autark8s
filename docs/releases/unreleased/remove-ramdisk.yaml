@@ -1,0 +1,9 @@
+component: Breaking
+kind: cli
+body: |-
+  On macOS, `autark8s` creates a 64 MiB RAM disk when it needs one and reuses it on later runs. It also accepts an existing RAM disk through `XDG_RUNTIME_DIR`.
+custom:
+  Title: |-
+    The tools archive no longer includes `autark8s-ramdisk`.
+  Action: |-
+    remove calls to `autark8s-ramdisk` from your scripts.

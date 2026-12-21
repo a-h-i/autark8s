@@ -166,7 +166,7 @@ The order they are built in, and the rules each one follows.
 
 ### 6. The rest of the tree ([#441](https://github.com/a-h-i/autark8s/issues/441))
 
-- **Holds:** `check` (the checks embedded), `doctor`, `secret new`, `secret sync`, `cluster patch`, `cluster component`, `cluster prove public-reply`, `host capacity`, `host prove mirror`, and the RAM disk; `cluster sync` writes the Kubernetes CA certificate; the scripts it replaces and the `sops` noun removed.
+- **Holds:** `check` (the checks embedded), `doctor`, `secret new`, `secret sync`, `cluster patch`, `cluster component`, `cluster prove public-reply`, `host capacity` and `host prove mirror`; `cluster sync` writes the Kubernetes CA certificate; the scripts it replaces and the `sops` noun removed.
 - **Done when:** Every runbook and procedure but the Hetzner tabs runs with `autark8s` alone.
 
 ### 7. `hetzner` ([#442](https://github.com/a-h-i/autark8s/issues/442))

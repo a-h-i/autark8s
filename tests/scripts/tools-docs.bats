@@ -15,28 +15,33 @@ tools_docs() {
   "$repo/scripts/tools-docs" --bin "$bin"
 }
 
-@test "the page has a section per group, in order, and every tool under its group" {
+@test "the page has every tool under Hosts" {
   run tools_docs
   [ "$status" -eq 0 ]
   groups=$(grep '^## ' <<<"$output")
-  [ "$groups" = "$(printf '## This machine\n## Hosts')" ]
+  [ "$groups" = "## Hosts" ]
   # Every tool in bin/ has a heading.
   for f in "$bin"/*; do
     grep -qx "### $(basename "$f")" <<<"$output"
   done
   # A tool's heading follows its group's heading.
-  [ "$(awk '/^## /{g=$0} /^### autark8s-ramdisk$/{print g}' <<<"$output")" = "## This machine" ]
+  [ "$(awk '/^## /{g=$0} /^### autark8s-hetzner-auction-watch$/{print g}' <<<"$output")" = "## Hosts" ]
   [ "$(awk '/^## /{g=$0} /^### autark8s-robot$/{print g}' <<<"$output")" = "## Hosts" ]
 }
 
+single_usage() {
+  awk '!/^# Usage: / || /host list$/' "$repo/autark8s-tools/bin/autark8s-robot" >"$bin/autark8s-robot"
+}
+
 @test "a tool's usage lines are a sh block, and its body follows as written" {
+  single_usage
   run tools_docs
   [ "$status" -eq 0 ]
-  section=$(awk '/^### autark8s-ramdisk$/{f=1; next} f && /^##/{exit} f' <<<"$output")
-  [[ "$section" == *'```sh'$'\n''autark8s-ramdisk [SIZE_MIB]'$'\n''```'* ]]
+  section=$(awk '/^### autark8s-robot$/{f=1; next} f && /^##/{exit} f' <<<"$output")
+  [[ "$section" == *'```sh'$'\n''autark8s-robot host list'$'\n''```'* ]]
   [[ "$section" != *"Usage:"* ]]
-  [[ "$section" == *'macOS only. Makes a RAM disk for decrypted files'* ]]
-  [[ "$section" == *'`RAMDISK_VOLUMES` replaces `/Volumes`, for the tests.'* ]]
+  [[ "$section" == *'Works on Hetzner Robot through its webservice'* ]]
+  [[ "$section" == *'`accounts/hetzner-robot.sops.yaml`'* ]]
 }
 
 @test "a tool with several forms has one usage line per form in one block" {
@@ -61,18 +66,18 @@ tools_docs() {
 }
 
 @test "fails naming a tool the list names that is not in bin/" {
-  rm "$bin/autark8s-ramdisk"
+  rm "$bin/autark8s-robot"
   run tools_docs
   [ "$status" -ne 0 ]
-  [[ "$output" == *"autark8s-ramdisk"* ]]
+  [[ "$output" == *"autark8s-robot"* ]]
 }
 
 @test "fails naming a tool whose header has no Usage line" {
-  sed 's/^# Usage: autark8s-ramdisk/# Use: autark8s-ramdisk/' "$bin/autark8s-ramdisk" >"$BATS_TEST_TMPDIR/u"
-  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-ramdisk"
+  sed 's/^# Usage: autark8s-robot/# Use: autark8s-robot/' "$bin/autark8s-robot" >"$BATS_TEST_TMPDIR/u"
+  cat "$BATS_TEST_TMPDIR/u" >"$bin/autark8s-robot"
   run tools_docs
   [ "$status" -ne 0 ]
-  [[ "$output" == *"autark8s-ramdisk"* ]]
+  [[ "$output" == *"autark8s-robot"* ]]
 }
 
 @test "two runs give the same bytes" {
@@ -82,12 +87,13 @@ tools_docs() {
 }
 
 @test "fails naming a tool whose Usage lines are not followed by a # line" {
-  awk '{print} /^# Usage: autark8s-ramdisk/{getline; if ($0 != "#") print}' "$bin/autark8s-ramdisk" >"$BATS_TEST_TMPDIR/r"
-  cat "$BATS_TEST_TMPDIR/r" >"$bin/autark8s-ramdisk"
-  if grep -qx '#' <(sed -n '6,7p' "$bin/autark8s-ramdisk"); then
+  single_usage
+  awk '{print} /^# Usage: autark8s-robot/{getline; if ($0 != "#") print}' "$bin/autark8s-robot" >"$BATS_TEST_TMPDIR/r"
+  cat "$BATS_TEST_TMPDIR/r" >"$bin/autark8s-robot"
+  if grep -qx '#' <(sed -n '6,7p' "$bin/autark8s-robot"); then
     echo "the comment line is a bare #"; return 1
   fi
   run tools_docs
   [ "$status" -ne 0 ]
-  [[ "$output" == *"autark8s-ramdisk"* ]]
+  [[ "$output" == *"autark8s-robot"* ]]
 }

@@ -100,7 +100,7 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
           fetch-tags: true
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
@@ -118,7 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       registry:
-        image: registry:3.1.4@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+        image: registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
         ports: ["127.0.0.1:5000:5000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,7 +127,7 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           fetch-depth: 0
           fetch-tags: true
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
@@ -201,7 +201,7 @@ jobs:
         with:
           name: release-assets
           path: ${{ runner.temp }}/assets
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
@@ -368,7 +368,7 @@ jobs:
         with:
           ref: main
           token: ${{ steps.app.outputs.token }}
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.11
           install: false

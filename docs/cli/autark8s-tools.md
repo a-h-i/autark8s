@@ -2,22 +2,6 @@
 
 The commands that come with autark8s beside the `autark8s` command. `autark8s init` adds them to the project's `mise.toml`, so they are on the path in the project's folder. Each entry here is the header at the top of the tool's script.
 
-## This machine
-
-### autark8s-ramdisk
-
-```sh
-autark8s-ramdisk [SIZE_MIB]
-```
-
-macOS only. Makes a RAM disk for decrypted files, which macOS can't keep on
-tmpfs (`design/secrets.md`): `diskutil image attach --noMount ram://`,
-erased as HFS+ `autark8s-runtime`, mounted at `/Volumes/autark8s-runtime` with mode
-0700. No root needed. `SIZE_MIB` is 64 by default. It lasts until
-`diskutil eject /Volumes/autark8s-runtime` or a reboot. `autark8s` makes the
-same disk itself when it needs one; the tests use this one.
-`RAMDISK_VOLUMES` replaces `/Volumes`, for the tests.
-
 ## Hosts
 
 ### autark8s-robot

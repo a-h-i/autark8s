@@ -120,6 +120,7 @@ sections:
       - design/secrets.md
       - design/openbao.md
       - design/ingress.md
+      - design/dns.md
       - design/hosts.md
       - design/control-plane.md
       - design/ci.md
