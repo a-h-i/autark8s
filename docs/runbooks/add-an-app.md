@@ -122,7 +122,7 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 **A hostname outside the cluster's own domain:** as shipped, the cluster writes only the names in its own zone, `<cluster>.<dns.infra.zone>`, and in the app zones it names. For another name, state its zone, and `autark8s cluster sync` renders the rest. The `production` cluster does, for `git.apps.example.com`:
 
 - **The zone** in `dns.zones` of `autark8s.yaml`, with its provider, and the cluster's `dns.app_zones` in `topology/clusters/<cluster>.yaml` naming it. external-dns's domain filter, the bridge's zones and the issuer's solver all come from that one statement, so no patch is written ([DNS](../project/dns.md)).
-- **The writer's credential** for the zone's provider, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, made with `autark8s secret new` and named in the cluster's `dns.writers`; sync grants it the zone.
+- **The writer's credential** for the zone's provider, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, made with `autark8s secret new`. Where the provider takes a writer identity (an object ID, an ARN, an email), name it in the cluster's `dns.writers.<provider>`; sync grants it the zone. `rfc2136` takes none.
 - **When the zone sits at another DNS provider,** add that provider under `dns.providers` with its own credentials and name it in the zone's `provider`. Sync renders a second external-dns and a second solver for it, with an owner ID of its own, so the two don't claim each other's records.
 
 ## 6. Disk
