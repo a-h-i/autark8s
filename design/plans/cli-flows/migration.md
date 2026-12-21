@@ -8,7 +8,7 @@ Status: draft
 
 - **RAM disk.** The CLI already manages macOS temporary storage in `cli/internal/runtimedir`. Move the test helpers and any remaining callers to that behaviour. Prove cleanup on macOS and Linux before removing the wrapper.
 - **Hetzner ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Inventory Robot operations against the runbooks. Move host, vSwitch and key operations into the planned commands, reusing host hardware discovery. Test previews, explicit application, provider errors and retries against a fake provider. Remove the Robot script once all operations and callers have moved.
-- **Auction watch.** Port the watcher to Go. Run `autark8s hetzner auction list` once or `autark8s hetzner auction watch` continuously without a project. Verify ranking, configured thresholds, repeat alerts after price drops and optional browser integration against fixtures. Keep purchase confirmation manual. Update the quickstart, guide and example configuration before retiring the Python command.
+- **[Hetzner auction](auction.md).** Ship the Go commands in a dedicated iteration. Prove compatibility against a recorded auction sequence before retiring the Python watcher.
 - **Ansible inventory.** Move inventory generation under CLI ownership. Preserve host variables, groups and the network agreement check. Compare against fixtures and exercise a host command with no tools archive on PATH. Keep decrypted data in memory. Remove `lib.sh` after its last consumer moves.
 
 ## 2. Prepare the dependency move and prove Renovate coverage

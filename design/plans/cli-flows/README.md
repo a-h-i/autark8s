@@ -20,6 +20,7 @@
 
 | File                         | Holds                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------- |
+| [auction.md](auction.md)     | Go auction commands, real feed capture and replay tests                       |
 | [migration.md](migration.md) | Draft sequence for the remaining scripts, Renovate and the release transition |
 | [outline.md](outline.md)     | The problem and the outcome                                                   |
 | [design.md](design.md)       | The design, and each iteration's scope and Done when                          |

@@ -181,5 +181,5 @@ The order they are built in, and the rules each one follows.
 
 ### 9. The archive goes ([#444](https://github.com/a-h-i/autark8s/issues/444))
 
-- **Holds:** `autark8s-tools/bin/` and `lib/` gone; Hetzner auction listing and monitoring available outside a project through the Go CLI, with the Python entry point retired; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
+- **Holds:** `autark8s-tools/bin/` and `lib/` gone; the [auction iteration](auction.md) complete; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
 - **Done when:** A project made by `init` has no `autark8s-tools` download; a project made at v0.1.0 updates to one that installs and passes `autark8s check`; no runbook, procedure or the quickstart names an `autark8s-*` script.
