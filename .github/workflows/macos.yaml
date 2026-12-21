@@ -7,6 +7,8 @@ on:
   push:
     branches: [main, "release/**"]
     paths: &paths
+      - cli/**
+      - fixture-projects/small/**
       - scripts/**
       - autark8s-tools/**
       - tests/**
@@ -62,13 +64,18 @@ jobs:
           unset XDG_RUNTIME_DIR
           disk=/Volumes/autark8s-runtime
           [[ ! -e $disk && ! -L $disk ]]
+          cleanup() {
+            if mount | grep -F " on $disk (" >/dev/null; then
+              diskutil eject "$disk" || echo "Could not eject $disk" >&2
+            fi
+          }
+          trap cleanup EXIT
           project=$PWD/fixture-projects/small
           export SOPS_AGE_KEY_FILE=$project/age.key
           dir=$disk/autark8s/small
           for run in 1 2; do
             path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
             if [[ $run == 1 ]]; then
-              trap 'diskutil eject "$disk"' EXIT
               touch "$disk/reuse"
             fi
             [[ -f $disk/reuse && $path == "$dir/talosconfig" && -s $path ]]
@@ -76,8 +83,8 @@ jobs:
             [[ $(stat -f %Lp "$path") == 600 ]]
             [[ $(ls -A "$dir") == talosconfig ]]
           done
-          diskutil eject "$disk"
           trap - EXIT
+          diskutil eject "$disk"
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
