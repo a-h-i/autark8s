@@ -5,7 +5,6 @@
 package dns
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -62,7 +61,7 @@ func (c Cluster) Bridge() []entail.DNSProvider {
 		if !slices.Contains(p.Zones, z.Name) {
 			p.Zones = append(p.Zones, z.Name)
 		}
-		if name := cmp.Or(z.Below, z.Name); !slices.Contains(p.Names, name) {
+		if name := z.Writes(); !slices.Contains(p.Names, name) {
 			p.Names = append(p.Names, name)
 		}
 	}

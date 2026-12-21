@@ -228,8 +228,8 @@ type jsonPatch struct {
 }
 
 // instancePatches make one external-dns serve one provider, through the bridge beside it and the provider's driver.
-func instancePatches(p DNSProvider) []jsonPatch {
-	return []jsonPatch{
+func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
+	patches := []jsonPatch{
 		{"add", "/spec/values/initContainers", []any{driverSidecar(p)}},
 		{"add", "/spec/values/provider/webhook/args/-", "--provider=" + p.Name},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
@@ -241,6 +241,27 @@ func instancePatches(p DNSProvider) []jsonPatch {
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},
 		{"add", "/spec/values/extraArgs/-", "--txt-wildcard-replacement=" + OwnerWildcard},
 	}
+	if lower := lowerZones(p, all); len(lower) > 0 {
+		patches = append(patches, jsonPatch{"add", "/spec/values/excludeDomains", lower})
+	}
+	return patches
+}
+
+// lowerZones are the zones other providers hold below the names p writes under.
+func lowerZones(p DNSProvider, all []DNSProvider) []string {
+	var lower []string
+	for _, q := range all {
+		if q.Name == p.Name {
+			continue
+		}
+		for _, zone := range q.Zones {
+			if slices.ContainsFunc(p.Names, func(n string) bool { return strings.HasSuffix(zone, "."+n) }) && !slices.Contains(lower, zone) {
+				lower = append(lower, zone)
+			}
+		}
+	}
+	slices.Sort(lower)
+	return lower
 }
 
 // instanceKustomization is one provider's external-dns: the platform's instance, its adi Component and the patches.
@@ -360,6 +381,8 @@ func configsKustomization(providers []DNSProvider) any {
 
 // bridged is what the cluster's DNS bridge serves, and what its own kustomizations still list of it.
 type bridged struct {
+	// all are the providers the cluster states zones at, written or not: each instance leaves them the zones below its own.
+	all []DNSProvider
 	// providers are those the cluster writes to whose writer file its controllers folder holds, by name.
 	providers []DNSProvider
 	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
@@ -376,6 +399,7 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 	if err := refuseMissingWriters(p.root, own); err != nil {
 		return b, err
 	}
+	b.all = dns
 	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
 	for _, d := range b.providers {
 		if d.Version == "" || d.Version == "dev" {
@@ -414,17 +438,17 @@ func dnsFiles(generated, configsGenerated string, b bridged) []entailed {
 		{path.Join(configsGenerated, issuerPatchFile), dnsSource, []any{solverPatches(b.providers)}, none},
 	}
 	for _, d := range b.providers {
-		files = append(files, instanceFiles(generated, d)...)
+		files = append(files, instanceFiles(generated, d, b.all)...)
 	}
 	return files
 }
 
 // instanceFiles are one provider's external-dns.
-func instanceFiles(generated string, d DNSProvider) []entailed {
+func instanceFiles(generated string, d DNSProvider, all []DNSProvider) []entailed {
 	instance := path.Join(generated, instancePrefix+d.Name)
 	return []entailed{
 		{path.Join(instance, "kustomization.yaml"), dnsSource, []any{instanceKustomization(d.Name)}, false},
-		{path.Join(instance, instancePatch), dnsSource, []any{instancePatches(d)}, false},
+		{path.Join(instance, instancePatch), dnsSource, []any{instancePatches(d, all)}, false},
 	}
 }
 
@@ -537,7 +561,7 @@ func (p *Plan) removeInstances(generated string, providers []DNSProvider) error 
 		if !ok || !e.IsDir() || slices.ContainsFunc(providers, func(d DNSProvider) bool { return d.Name == name }) {
 			continue
 		}
-		for _, f := range instanceFiles(generated, DNSProvider{Name: name}) {
+		for _, f := range instanceFiles(generated, DNSProvider{Name: name}, nil) {
 			if err := p.compare(f.path, nil); err != nil {
 				return err
 			}
