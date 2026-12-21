@@ -125,4 +125,4 @@ Then remove the root from `trust.roots` and run `autark8s cluster sync <cluster>
 
 A Postgres pod made while Flux applies the change, between the Secret going and its object store dropping it, waits in `Init` with `secret "autark8s-trust-roots" not found`. Once Flux has applied the apps layer, delete any Postgres pod still in `Init`, and the operator makes it again without the bundle.
 
-These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo, OpenBao's snapshot job and a Postgres cluster's backups, writing to the dev platform's S3 store behind its CA; not yet on a VM.
+These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo, OpenBao's snapshot job and a Postgres cluster's backups, writing to the dev platform's S3 store behind its CA; not yet on a VM (the bundle itself is proven on a VM by a probe pod reaching S3).
