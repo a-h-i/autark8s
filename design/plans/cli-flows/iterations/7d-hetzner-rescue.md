@@ -8,8 +8,9 @@ the new command. The independent 7c update retires the superseded script cases.
 
 1. **Resolve and preview (1–5).** Register `rescue.go` under
    `cli/autark8s/cmd/hetzner/host/` through `host.go`. Require one target in a
-   Name both flags in conflicts. Document malformed project records blocking direct IP too.
    project. Reject `--reset --off` and unknown `--confirm` before reads.
+   Name both conflicting flags. Document how malformed project records block
+   resolution even by direct IP.
    Pass explicit flags to `cli/internal/hetzner/rescue.go`. Unlike the general
    terminal prompt in [design](../design.md), only `--apply` permits writes.
    Test both terminal and pipe with affirmative input. Show number, main IPv4,
@@ -56,7 +57,9 @@ the new command. The independent 7c update retires the superseded script cases.
      leave the server running without requesting reboot. Report reset acceptance
      with boot unverified. Separate requests cannot exclude concurrent changes.
    - Robot documents fingerprints as input but shows empty authorized_key and
-     host_key arrays. Strings and wrapped key.fingerprint objects are a fixture assumption.
+     host_key arrays. Bare strings and wrapped `key.fingerprint` strings with
+     optional key metadata are fixture assumptions. Normalize hexadecimal
+     case before comparing fingerprints and rejecting duplicates.
      Other representations instead could block every reset even after real
      activation. Never substitute submitted data, account inventory or HTTP
      success for confirmation. Report uncertainty and stop. No weaker fallback.

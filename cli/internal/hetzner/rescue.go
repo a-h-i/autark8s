@@ -228,11 +228,12 @@ func confirmedKeys(got []any, want []string) bool {
 		if !ok {
 			wrapper, _ := entry.(map[string]any)
 			key, _ := wrapper["key"].(map[string]any)
-			if len(wrapper) != 1 || len(key) != 1 {
+			fp, ok = key["fingerprint"].(string)
+			if len(wrapper) != 1 || !ok {
 				return false
 			}
-			fp, _ = key["fingerprint"].(string)
 		}
+		fp = strings.ToLower(fp)
 		if !pending[fp] {
 			return false
 		}

@@ -21,7 +21,7 @@ func requireRescueHistory(t *testing.T, f *rescueRobot, want ...string) {
 }
 
 func TestRescueConfirmation(t *testing.T) {
-	for _, mode := range []string{"wrapped", "bare", "duplicate", "ambiguous", "missing", "invalid", "unwrapped", "no reset"} {
+	for _, mode := range []string{"wrapped", "bare", "metadata", "upper wrapped", "upper bare", "duplicate", "case duplicate", "non-string", "no fingerprint", "ambiguous", "missing", "invalid", "unwrapped", "no reset"} {
 		t.Run(mode, func(t *testing.T) {
 			f := readyRescue(t)
 			a, b := f.admins[0].fp, f.admins[1].fp
@@ -31,6 +31,18 @@ func TestRescueConfirmation(t *testing.T) {
 			switch mode {
 			case "bare":
 				keys = []any{a, b}
+			case "metadata":
+				keys[0] = map[string]any{"key": map[string]any{"fingerprint": b, "name": "raw-sentinel", "type": "RSA", "size": 2048, "data": f.admins[1].data}}
+			case "upper wrapped":
+				keys[0] = wrap(strings.ToUpper(b))
+			case "upper bare":
+				keys = []any{strings.ToUpper(a), strings.ToUpper(b)}
+			case "case duplicate":
+				keys[1] = strings.ToUpper(b)
+			case "non-string":
+				keys[0] = map[string]any{"key": map[string]any{"fingerprint": []string{b}}}
+			case "no fingerprint":
+				keys[0] = map[string]any{"key": map[string]string{"name": b}}
 			case "duplicate":
 				keys[1] = b
 			case "ambiguous":
@@ -46,8 +58,11 @@ func TestRescueConfirmation(t *testing.T) {
 				keys = nil
 			}
 			f.activation["authorized_key"] = keys
-			ok := mode == "wrapped" || mode == "bare"
+			ok := slices.Contains([]string{"wrapped", "bare", "metadata", "upper wrapped", "upper bare"}, mode)
 			out := f.invoke(ok, args...)
+			if strings.Contains(out, f.admins[1].data) {
+				t.Error("Robot key data exposed")
+			}
 			history := []string{"GET /server", "GET /key", activateRescue}
 			if ok {
 				history = append(history, resetRescue)
@@ -74,8 +89,11 @@ func (f rescueResponse) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil || req.Method+" "+req.URL.Path != f.at {
 		return resp, err
 	}
-	resp.Body.Close()
 	resp.StatusCode = f.status
+	if f.status == http.StatusCreated {
+		return resp, nil
+	}
+	resp.Body.Close()
 	resp.Header.Set("Location", "/unexpected")
 	body := fmt.Sprintf(`{"error":{"code":%q,"message":"raw-sentinel"}}`, f.code)
 	if f.status == 200 {
@@ -100,6 +118,8 @@ func TestRescueWriteBoundaries(t *testing.T) {
 		{activateRescue, 307, "", uncertainRescue}, {resetRescue, 308, "", uncertainRescue}, {cancelRescue, 302, "", uncertainRescue},
 		{activateRescue, 201, "", uncertainRescue},
 		{cancelRescue, 200, `{"rescue":{"server_number":101,"server_ip":"198.51.100.10"}}`, uncertainRescue},
+		{resetRescue, 200, `{"reset":{"server_ip":"198.51.100.11","type":"hw"}}`, uncertainRescue},
+		{resetRescue, 200, `{"reset":{"server_ip":"198.51.100.10","type":"sw"}}`, uncertainRescue},
 		{resetRescue, 200, `{"reset":{"server_ip":"198.51.100.10","type":"sw","type":"hw"}}`, uncertainRescue},
 		{resetRescue, 200, `{"reset":{"server_ip":"198.51.100.10","server_number":222,"type":"hw"}}`, uncertainRescue},
 	} {
@@ -162,4 +182,12 @@ func TestRescueInvalidRecords(t *testing.T) {
 			f.expect()
 		})
 	}
+}
+
+func TestRescueMalformedActivation(t *testing.T) {
+	f := readyRescue(t)
+	f.activation["os"] = []string{"linux"}
+	out := f.invoke(false, rescueIP, "--reset", "--apply")
+	keyReport(t, out, "invalid Robot confirmation", uncertainRescue)
+	requireRescueHistory(t, f, "GET /server", "GET /key", activateRescue)
 }
