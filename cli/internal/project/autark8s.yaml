@@ -1,4 +1,4 @@
-# The project's settings. A section is optional, and keeps its built-in default when missing, except that a project with a cluster states dns.infra.zone and repo.url.
+# The project's settings. A section is optional, and keeps its built-in default when missing, except that a project with a cluster states dns.infra.zone and repo.url, and dns.acme_email for a Let's Encrypt issuer.
 #
 # dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
 # dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns.resolvers`.
