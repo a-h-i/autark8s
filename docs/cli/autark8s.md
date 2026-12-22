@@ -261,7 +261,7 @@ Every secret is made in memory and encrypted to the admins; none is printed. A c
 
 The OpenTofu state is kept where the `--state-s3-*` flags say, all three together, or else where `state.default` in `autark8s.yaml` says. The first cluster's state becomes the default when the project has none.
 
-The credentials you fill in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.
+The state bucket's credentials are left empty in `backend.sops.yaml`, and the command prints how to fill them in.
 
 Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.
 
