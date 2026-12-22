@@ -15,6 +15,12 @@ The design's decisions are in [design.md](design.md); this file keeps the altern
 
 - **Inlining the dependency pins in every project:** rejected. A release-pinned include lets the updater move one reference while preserving project overrides.
 
+## Host unlock and inventory
+
+[`host unlock`](../../../cli/internal/unlock/unlock.go) uses a Go PTY to run SSH. The Python helper has been retired.
+
+For generated inventory, keep the temporary directory and let Go write `hosts.yaml`. A playbook stand-in can inspect it without adding a public command. Share cluster validation with `check --only topology-schema` so both paths reject duplicate VM names across pools in the same cluster. The old inventory could silently omit both control planes. Different clusters can reuse a node name.
+
 ## Hetzner auction support
 
 [Decision on #444](https://github.com/a-h-i/autark8s/issues/444#issuecomment-7898298677) (2026-12-21). Choosing a server is part of provisioning for Hetzner adopters. The quickstart already recommends the watcher and we maintain it. Shipping it separately would add setup work for adopters without removing that maintenance. Keep the feature in the CLI when the archive goes away.

@@ -1,13 +1,14 @@
 # Hetzner auction in Go
 
-Status: approved 2026-12-22
+[List and watch](https://github.com/a-h-i/autark8s/pull/952) and [offline configuration](https://github.com/a-h-i/autark8s/pull/967) have merged. The Python watcher still ships in the archive.
 
-This [migration](migration.md) iteration ships before the tools archive disappears. It implements the [auction decision](decisions.md#hetzner-auction-support) in a separate PR.
+This [migration](migration.md) iteration ships before the tools archive disappears. It implements the [auction decision](decisions.md#hetzner-auction-support) in stages.
 
 ## Commands and compatibility
 
 Run all three commands outside a project. The [acceptance scenarios](iterations/9-auction-scenarios.md) cover configuration, alerts, failures and the browser boundary.
 
+- `autark8s hetzner auction init` writes a sample configuration offline.
 - `autark8s hetzner auction list` reads one feed and prints ranked results without writing history, playing sounds, opening pages or starting a listener.
 - `autark8s hetzner auction watch --once` replaces the Python command's `--once`, including alerts and recording sightings.
 - `autark8s hetzner auction watch` follows the feed until cancelled. Keep the optional userscript, its loopback sign-in protocol and the single-listing order-page diagnostic. Purchase confirmation remains manual.
@@ -22,7 +23,9 @@ Keep command parsing and output in the CLI. In `cli/internal/hetzner/auction`, s
 
 The loop owns feed freshness, retry timing, alerts and sign-in reminders. Supply a clock, HTTP client, history location and notification handlers so tests can advance time and intercept effects. Persist sightings across runs. Keep the lowest price alerted per server and unknown CPU warnings scoped to one run, as in Python.
 
-## Capture a real auction sequence before porting
+## Recorded feed and refresh procedure
+
+The [replay fixture](../../../cli/internal/hetzner/auction/testdata/replay/README.md) covers seven frames and five listings. The Go replay matched the Python baseline in [#952](https://github.com/a-h-i/autark8s/pull/952). To refresh the fixture, follow the original capture procedure.
 
 1. Sample the watcher's public Hetzner auction feed once per minute for an initial 24 hours. Capture once for both implementations. Save UTC request times, HTTP status, original `Last-Modified` values and response bodies outside Git. Record gaps and respect server backoff. Use no Robot session, credentials or browser automation.
 2. Select a small set of real listing IDs across consecutive snapshots showing arrivals, repeated listings, a price drop and disappearances. Extend the capture if needed. Keep all appearances of those IDs within the selected windows, their order, original prices and JSON structure. Preserve repeated responses and timing gaps. Never invent missing events in the recorded fixture.
