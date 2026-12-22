@@ -1,6 +1,6 @@
 # The map of this repo
 
-For people and agents who work on autark8s itself: what each folder is, and where a new thing goes. A project that uses autark8s has a layout of its own, in [examples/reference/README.md](../../examples/reference/README.md).
+For those who work on autark8s itself: what each folder is, and where a new thing goes. A project that uses autark8s has a layout of its own, in [examples/reference/README.md](../../examples/reference/README.md).
 
 ## 1. What each folder is
 

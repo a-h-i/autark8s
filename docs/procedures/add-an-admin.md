@@ -2,12 +2,12 @@
 
 Gives one more person the right to decrypt every secret in the repo, and to log in to the hosts.
 
-- **Needs:** an existing admin, with their age key, and the new admin's age public key and SSH public key. [Setting up a workstation](../runbooks/set-up-a-workstation.md#4-your-age-key-admin-person) says how the new admin makes the age key. Neither public key is a secret.
+- **Needs:** an existing admin, with their age key, and the new admin's age public key and SSH public key. [Setting up a workstation](../runbooks/set-up-a-workstation.md#4-your-age-key-admin) says how the new admin makes the age key. Neither public key is a secret.
 - **Leaves:** every encrypted file readable by the new admin, and their SSH key on each host after its next Ansible run.
 
 The existing admin does every step, from the repo root.
 
-1. **Add the age public key (person)** to `autark8s.yaml`: `autark8s admin add <name> --age <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule, and re-encrypts every secrets file git lists, tracked or not yet added, to the new list, with your age key.
+1. **Add the age public key** to `autark8s.yaml`: `autark8s admin add <name> --age <age public key>`. It rewrites `.sops.yaml`, with the new admin in every rule, and re-encrypts every secrets file git lists, tracked or not yet added, to the new list, with your age key.
    - Every file changes: only its list of recipients, not its values.
    - A file you can't decrypt is named, and the command exits 1. Commit what it wrote; an admin who can decrypt the file then runs `autark8s secret sync`, which re-encrypts what is left.
 2. **Add the SSH public key** to `autark8s.yaml`: `autark8s admin add <name> --ssh <public key or the path to its file>`. It takes an Ed25519, ECDSA or RSA key; an `ssh-rsa` key must be at least 2048 bits, as the hosts refuse shorter ones.

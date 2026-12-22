@@ -16,7 +16,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
 ## 2. The drivers and their credentials
 
 1. **Pin each provider's driver** in `mise.toml` and run `mise install`.
-2. **(person)** Make the credentials the drivers write with:
+2. Make the credentials the drivers write with:
    - the admin's, `dns/<provider>.sops.yaml`, and
    - each cluster's writer, `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, except for a cluster that still runs v0.1's external-dns, which gets its writer in [step 5](#3-take-each-cluster-over): sync refuses a writer file beside v0.1's entries:
 

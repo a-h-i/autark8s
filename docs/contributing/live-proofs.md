@@ -1,11 +1,11 @@
 # Proving a change live
 
-How a change is run on something real before it merges, and on which machine, for anyone changing the platform, people and agents alike. [testing.md](testing.md) says what the tests can't show; this page closes that gap for one change.
+How a change is run on something real before it merges, and on which machine, for anyone changing the platform. [testing.md](testing.md) says what the tests can't show; this page closes that gap for one change.
 
 ## 1. When a change needs one
 
 - **A change to what a host, a VM or a cluster runs needs a live proof:** the host collection, the install, the OpenTofu modules, the manifests, the dev platform, and CLI commands that act on any of them.
-- **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. The builder runs it before marking the pull request ready, and the reviewer counts a missing proof as a finding.
+- **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. It runs before the pull request is marked ready, and a missing proof is a finding in review.
 - **`Proven live:` gives the command and its result.** It says `no` only when no machine below can run the change, such as a real server's firmware, and names what would.
 - **Docs, checks, CI and the tests' own machinery need none.** `Proven live: no` with the reason is enough.
 
@@ -27,16 +27,16 @@ How a change is run on something real before it merges, and on which machine, fo
 
 ## 3. The machines
 
-- **The workstation, `barn`:** VMs, and the dev platform installed from its package, `autark8s-dev`. No root here, as [AGENTS.md](../../AGENTS.md#safety-rules) says, so nothing that installs the dev platform from source.
+- **The workstation, `barn`:** VMs, and the dev platform installed from its package, `autark8s-dev`. Nothing that needs root for a test runs here, so no build of the dev platform from source.
 - **The test rig, `gobag`:** a shared laptop set aside for tests, reachable as `ssh gobag` and as the Orca server `gobag`. Root is allowed. A build of the dev platform from source is installed and proven here.
 - **Several VMs at once are fine on either.** Check free memory first (`free -g`): other runs may be using it.
 - **On the dev platform, each run makes its own namespace,** named after its branch, and removes it with `autark8s-dev namespace rm <name>` when done. Namespaces keep testers apart; nothing else needs a lock.
 
 ## 4. Sharing the test rig
 
-Other sessions and other projects work on `gobag`, and some run Docker there. Find the sessions with `orca agent list --environment gobag --json`, and message them through Orca.
+Other work and other projects share `gobag`, and some run Docker there.
 
-- **Ask them first, and tell them after,** before you:
+- **Ask whoever is using it first, and tell them after,** when you:
   - reload or restart firewalld;
   - restart Docker: their containers stay down until they bring them back;
   - load or unload `br_netfilter`;

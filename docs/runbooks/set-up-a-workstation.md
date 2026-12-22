@@ -88,7 +88,7 @@ An admin who runs the host playbooks also installs the Ansible collections they 
 mise run ansible-deps
 ```
 
-## 4. Your age key (admin, person)
+## 4. Your age key (admin)
 
 1. Create the key:
 

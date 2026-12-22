@@ -25,7 +25,7 @@ yq 'del(.sops) | keys' talos/<cluster>/secrets.sops.yaml
 - **etcd's state:** `Preparing` or `Failed` while the node answers means the node is there and etcd is not. No answer means the VM or the node is gone, or the API name's proxies are down.
 - **The VM's state:** `running` or `shut off`; no such domain means the VM is gone.
 - **A snapshot:** the file of the last snapshot, if it was kept where [restore-etcd-from-a-snapshot.md](../runbooks/restore-etcd-from-a-snapshot.md) says. A snapshot kept elsewhere is yours to find.
-- **The secrets file:** the command lists the file's keys without decrypting it. Whether an admin's age key still decrypts the values is for a person to check, with `sops edit`, [never an agent](../../design/secrets.md#6-what-cant-be-recovered).
+- **The secrets file:** the command lists the file's keys without decrypting it. Check with `sops edit` that an admin's age key still decrypts the values: without them the cluster can't be restored, even from a snapshot.
 
 ## The cases
 

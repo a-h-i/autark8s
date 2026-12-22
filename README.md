@@ -76,7 +76,7 @@ Read the versioned adopter documentation at **[autark8s.org/docs](https://autark
 
 ## Contributing
 
-- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s, and where its guides are. Coding agents start at [AGENTS.md](AGENTS.md).
+- **[CONTRIBUTING.md](CONTRIBUTING.md):** how to work on autark8s, and where its guides are.
 - **[Code of Conduct](CODE_OF_CONDUCT.md):** what everyone who takes part agrees to, and how to report a problem.
 - **[SECURITY.md](SECURITY.md):** how to report a vulnerability.
 
