@@ -6,6 +6,7 @@ package update
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -141,17 +142,22 @@ func copySidecars(root, work string, raw []byte, owned []string) ([]string, erro
 }
 
 // mise writes and prunes dependency files beside the resolved lock target.
-func lockProject(env Env, owned []string) ([]string, error) {
+func lockProject(env Env, st *state) ([]string, error) {
+	owned := st.Pending.Changed
 	before, err := readLockFile(env.Root, lockFile)
 	if err != nil {
 		return nil, err
 	}
-	work, err := os.MkdirTemp(env.Root, ".autark8s-lock-")
+	statePath, err := stateFile(env.Root)
+	if err != nil {
+		return nil, err
+	}
+	work, err := os.MkdirTemp(filepath.Dir(statePath), "lock-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
-		if _, err := os.Lstat(filepath.Join(work, "original")); os.IsNotExist(err) {
+		if st.Pending.Lock == nil {
 			os.RemoveAll(work)
 		}
 	}()
@@ -179,8 +185,18 @@ func lockProject(env Env, owned []string) ([]string, error) {
 			return nil, err
 		}
 	}
+	st.Pending.Lock = &lockRun{Directory: filepath.Base(work), Original: lockDigest(before)}
+	if err := st.save(env.Root); err != nil {
+		return nil, err
+	}
 	runErr := runLock(env, work, before != nil)
-	raw, err := os.ReadFile(target)
+	if err := st.restoreLock(env.Root); err != nil {
+		return nil, errors.Join(runErr, err)
+	}
+	raw, err := readLockFile(work, lockFile)
+	if err == nil && len(bytes.TrimSpace(raw)) == 0 && runErr == nil {
+		err = errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue")
+	}
 	if err != nil || len(raw) == 0 {
 		return nil, errors.Join(runErr, err)
 	}
@@ -215,22 +231,74 @@ func lockProject(env Env, owned []string) ([]string, error) {
 	return append(changed, lockFile), nil
 }
 
-func runLock(env Env, work string, exists bool) (err error) {
+type lockRun struct {
+	Directory string
+	Original  string
+}
+
+func lockDigest(data []byte) string {
+	if data == nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func runLock(env Env, work string, exists bool) error {
 	path := filepath.Join(env.Root, lockFile)
-	target, err := filepath.Abs(filepath.Join(work, lockFile))
+	if exists {
+		if err := os.Rename(path, filepath.Join(work, "original")); err != nil {
+			return err
+		}
+	}
+	if err := os.Symlink(filepath.Join(work, lockFile), path); err != nil {
+		return err
+	}
+	return env.Run(env.Root, "mise", "lock")
+}
+
+// A stopped lock run can be before the rename, inside mise, or already restored.
+func (st *state) restoreLock(root string) error {
+	statePath, err := stateFile(root)
 	if err != nil {
 		return err
 	}
-	original := filepath.Join(work, "original")
-	if exists {
-		if err = os.Rename(path, original); err != nil {
-			return err
-		}
-		defer func() { err = errors.Join(err, os.Rename(original, path)) }()
+	run := st.Pending.Lock
+	if filepath.Base(run.Directory) != run.Directory || !strings.HasPrefix(run.Directory, "lock-") {
+		return errors.New("invalid mise.lock recovery directory")
 	}
-	if err = os.Symlink(target, path); err != nil {
+	base := filepath.Dir(statePath)
+	work := filepath.Join(base, run.Directory)
+	backup, err := readLockFile(base, run.Directory+"/original")
+	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.Remove(path)) }()
-	return env.Run(env.Root, "mise", "lock")
+	path := filepath.Join(root, lockFile)
+	link, linkErr := os.Readlink(path)
+	if linkErr == nil && link != filepath.Join(work, lockFile) {
+		return fmt.Errorf("%s points outside this lock run: preserve the link and check the update state", path)
+	}
+	if backup != nil && lockDigest(backup) != run.Original {
+		return fmt.Errorf("%s/original changed: check the saved mise.lock before resuming", work)
+	}
+	missingBackup := backup == nil && run.Original != ""
+	occupied := linkErr != nil && !os.IsNotExist(linkErr)
+	if missingBackup || occupied {
+		current, err := readLockFile(root, lockFile)
+		if err != nil {
+			return err
+		}
+		if backup != nil || lockDigest(current) != run.Original {
+			return fmt.Errorf("%s changed during lock generation: check the saved original in %s", path, work)
+		}
+	} else if backup != nil {
+		if err := os.Rename(filepath.Join(work, "original"), path); err != nil {
+			return err
+		}
+	} else if linkErr == nil {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	st.Pending.Lock = nil
+	return st.save(root)
 }

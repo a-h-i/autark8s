@@ -49,6 +49,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
    - When moving off the tools archive, the updater switches the include to `mise/adopter.toml`, removes the archive alias, all its download options and its release-age exemption, then runs `mise lock`. Resolve conflicting release pins first. Review the lock and the remaining local overrides before merging.
+   - If the updater exits while `mise lock` is running, leave `mise.lock` and the Git update state in place. Run `autark8s update --continue` to restore the previous lock and retry, or `autark8s update --abort` to roll back. Both commands stop if the temporary link points elsewhere or the saved original has changed.
    - Each release commit includes the generated Ansible Core and Prettier dependency files referenced by `mise.lock`. If a required path is untracked, move your copy outside the project. If Git ignores the path, remove the ignore rule. Run `autark8s update --continue`, compare your saved copy with the generated file, then review the commit. To cancel, run `autark8s update --abort` before restoring your copy.
 
 3. **What it refuses,** before it makes the branch or changes a file:

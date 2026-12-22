@@ -250,7 +250,7 @@ func (s Snapshots) versions() []string {
 func Pseudo() Snapshot { return Snapshot{} }
 
 // pinStep moves every pin of the project to the version.
-type pinStep struct{ owned []string }
+type pinStep struct{ st *state }
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
 func (s pinStep) Apply(env Env) ([]string, error) {
@@ -262,7 +262,8 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
-	locked, err := lockProject(env, s.owned)
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
+	locked, err := lockProject(env, s.st)
 	return append(changed, locked...), err
 }
 

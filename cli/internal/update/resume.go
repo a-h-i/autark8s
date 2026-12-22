@@ -124,7 +124,7 @@ func Continue(o Options) error {
 	return o.inTargetsCLI(tag, o.targetArgs("--continue"), o.continueState)
 }
 
-func (o Options) continueState(st *state) error {
+func (o Options) checkUpdateHead(st *state) error {
 	if head, err := git(o.Root, "rev-parse", "--abbrev-ref", "HEAD"); err != nil {
 		return err
 	} else if head != st.Branch {
@@ -134,6 +134,16 @@ func (o Options) continueState(st *state) error {
 		return err
 	} else if head != st.Head {
 		return fmt.Errorf("HEAD is %s, not %s, where the update stopped; undo the commits made since with `git reset --soft %s`", head, st.Head, st.Head)
+	}
+	if st.pending().Lock != nil {
+		return st.restoreLock(o.Root)
+	}
+	return nil
+}
+
+func (o Options) continueState(st *state) error {
+	if err := o.checkUpdateHead(st); err != nil {
+		return err
 	}
 	pins, err := readPins(o.Root)
 	if err != nil {
@@ -175,6 +185,11 @@ func Abort(o Options) error {
 }
 
 func (o Options) abortState(st *state) error {
+	if st.pending().Lock != nil {
+		if err := o.checkUpdateHead(st); err != nil {
+			return err
+		}
+	}
 	differing, err := gitFiles(o.Root, "diff", "--name-only", "HEAD")
 	if err != nil {
 		return err

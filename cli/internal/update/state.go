@@ -99,6 +99,7 @@ type pending struct {
 	Changed []string
 	// UntrackedBefore are the untracked files there were before the version's steps ran.
 	UntrackedBefore []string
+	Lock            *lockRun `json:",omitempty"`
 }
 
 // pending returns the version in hand, or an empty one when there is none.

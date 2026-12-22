@@ -412,7 +412,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
-	for _, step := range append([]Step{pinStep{owned: st.pending().Changed}}, o.Snapshots.For(v).Steps...) {
+	for _, step := range append([]Step{pinStep{st: st}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
 		var stop *Stop

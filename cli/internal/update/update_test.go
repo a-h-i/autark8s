@@ -135,8 +135,14 @@ func moduleDigestOf(tag string) string { return digestOf("tofu:" + tag) }
 // calls records the commands Run was asked for.
 type calls struct{ list []string }
 
-func (c *calls) run(_ string, name string, args ...string) error {
+func (c *calls) run(dir string, name string, args ...string) error {
 	c.list = append(c.list, strings.Join(append([]string{name}, args...), " "))
+	if name == "mise" && len(args) == 1 && args[0] == "lock" {
+		path := filepath.Join(dir, "mise.lock")
+		if info, err := os.Stat(path); err == nil && info.Size() == 0 {
+			return os.WriteFile(path, []byte("# locked\n"), 0600)
+		}
+	}
 	return nil
 }
 
@@ -375,6 +381,9 @@ func TestUpdateLeavesOneCommitPerVersionEachChangingOnlyThePins(t *testing.T) {
 	for _, f := range pins {
 		before[f] = read(t, root, f)
 	}
+	write(t, root, "mise.lock", "# locked\n")
+	git(t, root, "add", "mise.lock")
+	git(t, root, "commit", "-m", "lock tools")
 	start := git(t, root, "rev-parse", "HEAD")
 
 	res, err := runUpdate(t, root, update.Options{
