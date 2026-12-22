@@ -2,16 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package check runs the static checks of a tree: those in home/check.d/, which it embeds, and those of any other
-// folder it is given. A check is a file <name>.sh that defines check_<name> (`-` becomes `_`); it runs from the root of
-// the tree, prints the offending paths, and returns non-zero when the check fails. The checks run as bash scripts,
-// in parallel, after home/lib/lib.sh.
+// Package check runs native and shell checks in parallel and reports them in name order.
 package check
 
 import (
 	"bytes"
 	"context"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -24,14 +20,17 @@ import (
 	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/capacity"
+	"github.com/a-h-i/autark8s/cli/internal/check/home"
 	"github.com/a-h-i/autark8s/cli/internal/platform"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-//go:embed all:home
-var home embed.FS
+type entry struct {
+	origin string
+	native func(context.Context, tool.Env) error
+}
 
 // Options say which checks run. Folders add the checks of each folder to the embedded ones; Only runs only the named
 // checks, and Skip then leaves the named ones out.
@@ -71,11 +70,12 @@ func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options)
 			return nil, err
 		}
 	}
-	for name, path := range files {
-		if !strings.HasPrefix(path, "home/") {
+	for name, item := range files {
+		if !strings.HasPrefix(item.origin, "home/") {
 			continue
 		}
-		files[name] = filepath.Join(work, path)
+		item.origin = filepath.Join(work, item.origin)
+		files[name] = item
 	}
 	root := env.Root()
 	self, err := os.Executable()
@@ -103,22 +103,25 @@ func Run(ctx context.Context, env tool.Env, github release.GitHub, opts Options)
 	return results, ctx.Err()
 }
 
-// checks finds every check: the embedded ones, then each folder's, by name. A name in two files is an error.
-func checks(folders []string) (map[string]string, error) {
-	files := map[string]string{}
-	add := func(name, path string) error {
+// checks registers native, embedded and custom checks by name.
+func checks(folders []string) (map[string]entry, error) {
+	files := map[string]entry{}
+	add := func(name string, item entry) error {
 		if have, ok := files[name]; ok {
-			return fmt.Errorf("check %s is in two files: %s and %s", name, have, path)
+			return fmt.Errorf("check %s is in two files: %s and %s", name, have.origin, item.origin)
 		}
-		files[name] = path
+		files[name] = item
 		return nil
 	}
-	embedded, err := fs.Glob(home, "home/check.d/*.sh")
+	if err := add("topology-schema", entry{origin: "built-in topology-schema", native: topologySchema}); err != nil {
+		return nil, err
+	}
+	embedded, err := fs.Glob(home.FS, "check.d/*.sh")
 	if err != nil {
 		return nil, err
 	}
 	for _, path := range embedded {
-		if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), path); err != nil {
+		if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), entry{origin: "home/" + path}); err != nil {
 			return nil, err
 		}
 	}
@@ -135,7 +138,7 @@ func checks(folders []string) (map[string]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), abs); err != nil {
+			if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), entry{origin: abs}); err != nil {
 				return nil, err
 			}
 		}
@@ -144,7 +147,7 @@ func checks(folders []string) (map[string]string, error) {
 }
 
 // chosen are the names of the checks to run, sorted.
-func chosen(files map[string]string, opts Options) ([]string, error) {
+func chosen(files map[string]entry, opts Options) ([]string, error) {
 	var all []string
 	for name := range files {
 		all = append(all, name)
@@ -168,11 +171,7 @@ func chosen(files map[string]string, opts Options) ([]string, error) {
 
 // layOutHome writes the embedded home, with capacity.sh in its lib/, to dir.
 func layOutHome(dir string) error {
-	sub, err := fs.Sub(home, "home")
-	if err != nil {
-		return err
-	}
-	if err := os.CopyFS(dir, sub); err != nil {
+	if err := os.CopyFS(dir, home.FS); err != nil {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "lib", "capacity.sh"), []byte(capacity.Script), 0o644)
@@ -210,10 +209,17 @@ func fluxClusters(root string) []string {
 // termGrace is the longest an interrupted check has to stop after SIGTERM before its process group is killed.
 var termGrace = 5 * time.Second
 
-// runOne runs the check in file, after the functions of lib.sh.
-func runOne(ctx context.Context, env tool.Env, name, file string) Result {
+// runOne runs one selected check.
+func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
+	if item.native != nil {
+		err := item.native(ctx, env)
+		if err != nil {
+			return Result{Name: name, Output: err.Error()}
+		}
+		return Result{Name: name, Passed: true}
+	}
 	script := `source "$CHECK_HOME/lib/lib.sh" && source "$1" && "check_${2//-/_}"`
-	cmd := env.Bash(ctx, script, file, name)
+	cmd := env.Bash(ctx, script, item.origin, name)
 	// A check's tools stop with it: it runs in a process group of its own, which a cancel ends.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	interrupted := false
