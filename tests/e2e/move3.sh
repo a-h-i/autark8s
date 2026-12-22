@@ -100,11 +100,22 @@ e2e_move3_join() {
   rg -q "module\.host\[\"$M_NEW_HOST\"\][^ ]*\.libvirt_network\.out will be created" "$dry.plain" || e2e_fail join "the plan does not make the cluster's network on $M_NEW_HOST, which runs no node of it yet"
   rg -q "module\.host\[\"$M_NEW_HOST\"\][^ ]*\.libvirt_volume\.talos_iso will be created" "$dry.plain" || e2e_fail join "the plan does not put the Talos ISO on $M_NEW_HOST"
   e2e_move_no_replace "$dry" join
-  # The apply configures the new node while its VM is still booting, and fails with "connection refused" when that takes longer than the provider waits: the runbook says to apply again.
-  if ! e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"; then
-    e2e_say "finding: the first apply failed while $M_NEW was booting; applying again"
-    e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"
+  e2e_move3_apply_join
+}
+
+# The apply configures the new node while its VM boots, and fails with "connection refused" when that takes longer than the provider waits: the runbook says to wait and apply again.
+e2e_move3_apply_join() {
+  local apply=$E2E_WORK/apply-join.log
+  if e2e_runbook "autark8s cluster sync $M_CLUSTER --apply" >"$apply" 2>&1; then
+    cat "$apply"
+    return
   fi
+  cat "$apply"
+  sed 's/\x1b\[[0-9;]*m//g; s/[│╷╵]//g' "$apply" | tr '\n' ' ' | rg -q "$M_NEW_IP:50000: connect: connection refused" \
+    || e2e_fail join "the apply failed, and not because $M_NEW was still booting"
+  e2e_say "finding: the first apply failed with connection refused while $M_NEW was booting; applying again after a minute"
+  sleep 60
+  e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"
 }
 
 # The new host runs the new control plane, as the host's first node of the cluster.
@@ -114,7 +125,6 @@ e2e_judge_move3_newhost() {
     e2e_host_ssh virsh destroy "$M_NEW"
   fi
   [[ $(e2e_host_ssh "virsh domstate $M_NEW") == running ]] || e2e_fail newhost "$M_NEW is not running on $M_NEW_HOST"
-  e2e_host_ssh 'virsh net-list --name' | rg -q . || e2e_fail newhost "$M_NEW_HOST has no network of the cluster"
 }
 
 e2e_move3_joined() {
@@ -131,7 +141,7 @@ curl -sk --resolve $M_API:6443:$M_NEW_ADDR https://$M_API:6443/version -w '%{htt
   e2e_wait 60 e2e_move3_raft_close "$M_OLD_IP,${M_KEEP_IPS[0]},${M_KEEP_IPS[1]},$M_NEW_IP" || e2e_fail joined "the four members do not answer at the same raft index, give or take a few"
   e2e_wait 300 e2e_move_new_pods_ready || e2e_fail joined "$M_NEW's API server, controller manager and scheduler are not Ready"
   for ip in $M_OLD_IP $M_WORKER_IP "${M_KEEP_IPS[@]}" $M_NEW_IP; do
-    hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API")
+    hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API" | awk 'NR > 1 { $1 = ""; print }')
     for addr in $M_OLD_IP "${M_KEEP_IPS[@]}" $M_NEW_IP; do
       rg -q "$addr" <<<"$hosts" || e2e_fail joined "$ip does not list $addr for $M_API"
     done
@@ -199,8 +209,9 @@ e2e_judge_move3_quorum() {
     e2e_host_ssh virsh resume "${M_KEEP[1]}"
     sleep 40
   fi
-  awk '{ if (NR == 1 || $2 < low) low = $2 } END { print NR " samples, fewest voting members " low; exit !(NR >= 20 && low >= 3) }' "$M_QUORUM" \
-    || e2e_fail quorum "etcd had fewer than three voting members answering at a sample ($(awk '$2 < 3 { n++ } END { print n + 0 }' "$M_QUORUM") of $(wc -l <"$M_QUORUM") samples)"
+  awk -v now="$SECONDS" '{ if (NR == 1 || $2 < low) low = $2; if (NR > 1 && $1 - last > gap) gap = $1 - last; last = $1 }
+    END { print NR " samples, fewest voting members " low ", longest gap " gap " s"; exit !(NR >= 20 && low >= 3 && gap <= 60 && now - last <= 60) }' "$M_QUORUM" \
+    || e2e_fail quorum "etcd had fewer than three voting members answering at a sample, or the sampler stopped ($(awk '$2 < 3 { n++ } END { print n + 0 }' "$M_QUORUM") of $(wc -l <"$M_QUORUM") samples below three)"
 }
 
 e2e_judge_move3_etcd() {
@@ -234,11 +245,17 @@ e2e_pods_not_ready() {
     return
   }
   jq -r '.items[] | select(.status.phase != "Succeeded") | select((any(.status.conditions[]?; .type == "Ready" and .status == "True")) | not)
-    | .metadata.namespace + "/" + .metadata.name' <<<"$pods"
+    | .metadata.namespace + "/" + .metadata.name' <<<"$pods" || echo jq-failed
 }
 
+# One line per container: its pod's UID, its name and its restart count.
 e2e_pods_restarts() {
-  kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+  kubectl --request-timeout=30s get pods -A -o json | jq -r '.items[] | .metadata.uid as $uid | .status.containerStatuses[]? | "\($uid) \(.name) \(.restartCount)"' | sort
+}
+
+# The containers of the first list that restarted by the second.
+e2e_pods_restarted() {
+  join -j1 <(awk '{ print $1 "/" $2, $3 }' <<<"$1" | sort) <(awk '{ print $1 "/" $2, $3 }' <<<"$2" | sort) | awk '$3 > $2 { print $1 }'
 }
 
 # Every pod that is not a finished Job's is ready, and stays so for a minute with no container restarting.
@@ -255,7 +272,8 @@ e2e_judge_move3_pods() {
     [[ -z $unready ]] || e2e_fail pods "a pod stopped being ready within a minute: $(tr '\n' ' ' <<<"$unready")"
   done
   after=$(e2e_pods_restarts)
-  [[ $before == "$after" ]] || e2e_fail pods "a container restarted within the minute ($before restarts before, $after after)"
+  [[ -n $after ]] || e2e_fail pods "the pods' restarts could not be read"
+  [[ -z $(e2e_pods_restarted "$before" "$after") ]] || e2e_fail pods "a container restarted within the minute: $(e2e_pods_restarted "$before" "$after" | tr '\n' ' ')"
 }
 
 e2e_judge_move3_dns() {
@@ -284,8 +302,11 @@ e2e_move3_stage() {
   export TALOSCONFIG
   TALOSCONFIG=$(e2e_adopter autark8s cluster talosconfig "$M_CLUSTER")
   e2e_move3_poll "$$" &
+  E2E_POLLER=$!
+  export E2E_POLLER
   e2e_step move-before "$E2E_WORK/move-before.log" e2e_move3_before
   e2e_step move-join "$E2E_WORK/move-join.log" e2e_move3_join
+  rg '^e2e: finding' "$E2E_WORK/move-join.log" >&2 || true
   e2e_step move-joined "$E2E_WORK/move-joined.log" e2e_move3_joined
   e2e_step move-snapshot "$E2E_WORK/move-snapshot.log" e2e_move3_snapshot
   e2e_step move-reset "$E2E_WORK/move-reset.log" e2e_move3_reset
@@ -294,5 +315,6 @@ e2e_move3_stage() {
   e2e_step move-leave "$E2E_WORK/move-leave.log" e2e_move_leave
   e2e_step move-proxies "$E2E_WORK/move-proxies.log" e2e_move3_proxies_after
   e2e_step move-final "$E2E_WORK/move-final.log" e2e_move3_final
+  rg 'samples, fewest voting members' "$E2E_WORK/move-final.log" >&2 || true
   e2e_say "move3: every step passed"
 }

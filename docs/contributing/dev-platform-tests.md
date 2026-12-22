@@ -89,7 +89,7 @@ Each judgement has a break, a step that fails with a message that names it.
 | `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                                                    | Changes the worker's vCPUs in the topology.   |
 | `replace` | No plan replaces `talos_cluster`, a tainted one included.                                                                                | Taints `talos_cluster` in the state.          |
 
-It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup), the DNS records (only the new host's address), and that no plan replaces `talos_cluster`.
+It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup) and the DNS records (only the new host's address).
 
 With the old control plane reset and still in the topology, it reads sync's dry run and prints a `finding:` line saying whether the plan starts the VM again. It applies nothing.
 
@@ -108,7 +108,7 @@ The run works on a copy of [fixture-projects/small](../../fixture-projects/small
 | `small-host-3` | 8 GiB, 64 GiB  | `small-cp-3`, 6144 MiB                                         |
 | `small-host-4` | 8 GiB, 64 GiB  | nothing until the move: `small-cp-4`, 6144 MiB, its first node |
 
-`small-host-4` is installed and set up with the others, and joins the cluster in the join step's commit: its entry in `hosts` and the new control plane go in together, and the plan makes the host's network and Talos ISO. A background sampler asks each control plane for its etcd status every few seconds from before the join to the end, and the `quorum` judgement reads what it saw: it sees a member that stops answering for longer than about 15 seconds.
+`small-host-4` is installed and set up with the others, and joins the cluster in the join step's commit: its entry in `hosts` and the new control plane go in together, and the plan makes the host's network and Talos ISO. A background sampler asks each control plane for its etcd status every few seconds from before the join to the end, and the `quorum` judgement reads what it saw: it sees a member that stops answering for about 30 seconds or more: a sample below three is taken again once, 2 seconds later, and only the second counts.
 
 Each judgement has a break, a step that fails with a message that names it.
 
@@ -128,7 +128,7 @@ Each judgement has a break, a step that fails with a message that names it.
 
 It also judges, without a break of its own: the join (four voting members at one raft index, the new node's control plane pods Ready, every control plane's address in each node's static hosts, each host's proxy with its own control plane and the other hosts as backups) and the DNS records (the three remaining hosts' addresses).
 
-With the old control plane reset and still in the topology, it prints the same `finding:` line as `move`. The first apply of the join fails when the new VM boots slowly; the stage applies again and prints a `finding:`.
+With the old control plane reset and still in the topology, it prints the same `finding:` line as `move`. The first apply of the join fails with `connection refused` when the new VM boots slowly; the stage then waits a minute, applies again and prints a `finding:` at the end of the run.
 
 ### The `restore` stage
 

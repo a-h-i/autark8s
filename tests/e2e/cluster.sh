@@ -53,7 +53,7 @@ e2e_judge_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready"
+  e2e_nodes_ready || e2e_fail nodes "every node must be Ready"
 }
 
 e2e_layers_ready() {

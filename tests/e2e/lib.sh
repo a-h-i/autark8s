@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move or restore), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3 or restore), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -619,7 +619,7 @@ e2e_judge_vms() {
     e2e_libvirt
   done
   e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
-    || e2e_fail vms "the libvirt provider does not reach both hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
+    || e2e_fail vms "the libvirt provider does not reach the cluster's hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
   grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   e2e_say "vms: the libvirt provider reaches the host and plans the cluster, and the volume groups exist"
 }
@@ -647,9 +647,11 @@ e2e_select_host() {
   E2E_HOST_FILE=topology/hosts/$1.yaml
   E2E_DESCRIPTION=host
   [[ $1 != small-host-2 ]] || E2E_DESCRIPTION=worker
+  E2E_HOST_ADDRESS=''
   for i in "${!E2E_HOSTS[@]}"; do
     [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))
   done
+  [[ -n $E2E_HOST_ADDRESS ]] || e2e_fail host "$1 is not a host of this run"
 }
 
 e2e_switch() {

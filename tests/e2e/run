@@ -38,6 +38,7 @@
 #     disk      before it asks, sync lists the old control plane's system disk and names that control plane
 #     gone      the old host has no VM or volume of the old control plane
 #     settled   a sync after the move changes nothing
+#     replace   no plan replaces talos_cluster, a tainted one included
 #             It also prints whether sync's plan, with the old control plane reset and still in the topology, starts its VM again.
 #   move3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), then moves one to a fourth host by the
 #             commands of docs/runbooks/move-a-control-plane.md: the new control plane joins, then the old one leaves, and judges:
@@ -75,6 +76,7 @@
 # Needs the dev platform installed, your session in its group ("A session older than its group" in
 # docs/contributing/dev-platform-tests.md), and the repo's tools (mise). It prepares nothing: a machine that is not ready is refused.
 set -euo pipefail
+caller_memory=${E2E_HOST_MEMORY_MIB:-} caller_disk=${E2E_HOST_DISK_GIB:-}
 here=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
 E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 # shellcheck source=tests/e2e/lib.sh
@@ -94,7 +96,7 @@ case $E2E_STAGE in
   move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
   move3)
     breaks='quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost' range=documentation
-    E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=43008 E2E_HOST_DISK_GIB=48
+    E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync' range=documentation ;;
   *) e2e_die "$usage" ;;
@@ -129,6 +131,7 @@ cleanup() {
   trap - EXIT
   set +e
   e2e_stop_step
+  [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"

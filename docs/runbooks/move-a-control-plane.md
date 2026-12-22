@@ -18,7 +18,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 
 ## 1. Before
 
-- The new host is installed and configured, and on the cluster's vSwitch ([add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md), steps 1, 2, 4 and 5). It needn't run a node of the cluster or be in its `hosts`: step 2 adds it, with the new control plane as its first node. That was run with three control planes; with one, the run used a host that already ran the cluster's worker.
+- The new host is installed, set up and on the cluster's vSwitch ([add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md), steps 1, 2, 4, 5 and 6; its step 6 builds the cluster's bridge from the topology, so step 2.2 below does that part). It needn't run a node of the cluster or be in its `hosts`: step 2 adds it, with the new control plane as its first node. That was run with three control planes; with one, the run used a host that already ran the cluster's worker.
 - The new host has room for the new control plane beside what it runs. The `host-capacity` check in step 2 names what is over, in memory or in the volume group.
 - Check the cluster:
 
@@ -37,7 +37,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 
 ## 2. The new control plane joins
 
-1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<new-host>` unless it lists it already, and the control plane pool gains `<new>`, with `host: <new-host>` and an unused `ip_last_octet`. One commit. Then:
+1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<new-host>` unless it lists it already, and the control plane pool gains `<new>`, with `host: <new-host>` and an unused `ip_last_octet`. Then:
 
    ```sh
    autark8s cluster sync <cluster> --files-only
@@ -48,7 +48,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 
 2. **The API proxy,** before the API name points at `<new-host>`:
    - `autark8s host configure <new-host>`. Read what it would change, then `autark8s host configure <new-host> --apply`.
-     - Expected: HAProxy installed and running, with `<new>` as its server and `<old-host>` as a backup. Until `<new>` exists, its connections go to the backup.
+     - Expected: HAProxy installed and running, with `<new>` as its server and every other host that runs a control plane of the cluster as a backup. Until `<new>` exists, its connections go to a backup.
    - `autark8s host configure <host> --apply` for `<old-host>` and for each other host that runs a control plane of the cluster.
      - Expected: `<new-host>` added as a backup, and nothing else.
 3. `autark8s cluster sync <cluster>` shows the DNS changes and the plan. Read them, then `autark8s cluster sync <cluster> --apply`.
@@ -86,7 +86,7 @@ The point of no return.
 1. `talosctl -n <old ip> reset --wait=false`
    - It drains the node, leaves etcd, wipes the disk and shuts the VM off.
    - Expected: `talosctl -n <new ip> etcd members` shows `<n>` members, and `ssh root@<old-host> virsh domstate <old>` says `shut off`. This takes about 80 seconds.
-   - Meanwhile `<old-host>`'s proxy has no healthy server of its own, and passes connections to another host's. With three control planes the API answers throughout.
+   - Meanwhile `<old-host>`'s proxy has no healthy server of its own, and passes connections to another host's. With three control planes the API answered at every check after the reset.
 2. `kubectl delete node <old>`
 3. **Don't start the VM again,** and run no `cluster sync` before step 4 that you would apply: its plan sets the VM running again (`running = false -> true`), and its config ISO is still attached.
 
@@ -103,7 +103,7 @@ The point of no return.
 
 2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan. Read them, then `autark8s cluster sync <cluster> --apply`.
    - Expected in the DNS: `<old-host>`'s address leaves the API name, unless the host runs another control plane of the cluster.
-   - Expected in the plan: `<old>`'s domain, volumes, config ISO and Talos machine destroyed, and the host's network and Talos ISO too when it runs no other VM of the cluster; `talos_cluster` changed in place (its `control_plane_nodes` loses `<old>`, and its `node` changes to `<new>`'s address).
+   - Expected in the plan: `<old>`'s domain, volumes, config ISO and Talos machine destroyed, and the host's network and Talos ISO too when it runs no other VM of the cluster; `talos_cluster` changed in place (its `control_plane_nodes` loses `<old>`, and its `node` changes to the first remaining control plane's address when `<old>` was the first).
    - Expected before it asks: it lists `<old>`'s system disk among the volumes the plan deletes, and names `<old>` as a control plane whose etcd member the disk holds. Step 3 already took that member out of etcd.
    - **Don't apply** if it names any other control plane, or if `talos_cluster` is replaced.
    - The disk leaves with this sync alone: afterwards `virsh list --all` and `lvs` on `<old-host>` show nothing of `<old>`.

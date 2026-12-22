@@ -97,8 +97,8 @@ Run: `tests/e2e/run move`, [the stage's page](../../../docs/contributing/dev-pla
 Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-move3-stage). The move needed no product change.
 
 - **The fixture** is the small one, made three in the run's copy (`tests/e2e/three.sh`): a new fixture would repeat its secrets and its cluster name for a topology no check reads. Four servers: 8, 16, 8 and 8 GiB, so 42 GiB of available memory, 48 GiB of disk and about 55 minutes. The stage refuses below the memory.
-- **etcd kept three voting members answering** at every sample, from before the join to the end (388 samples, one every 5 to 10 seconds). The join makes four, the reset three again.
+- **etcd kept three voting members answering** at every sample, from before the join to the end (388 samples). The join makes four, the reset three again.
 - **A host and its first control plane join in one change.** The commit adds the host to `hosts` and the control plane to the pool; the host is installed and on the vSwitch before. The plan makes the host's network, Talos ISO, volumes, domain and Talos machine. The runbook's prerequisite that the new host runs a node is dropped.
 - **The first apply of the join once failed** (`connection refused` to the new node's port 50000, while its VM booted): the second apply made the Talos machine. One run in three.
 - **`kubectl` through the API name answered `Unauthorized` on 12 of 30 calls** after a control plane had been suspended for 45 seconds by a `--break`: its clock was six minutes behind the host's and rejected a client certificate issued a minute before. It cleared when Talos set the clock.
-- **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so must be replaced`, which the stage's check used to miss.
+- **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so it must be replaced`, which the stage's check used to miss (the plan says `is tainted, so it must be replaced`).
