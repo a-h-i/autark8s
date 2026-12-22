@@ -35,22 +35,11 @@ setup() {
   sed_i '/^provider_id:/d' "$fx"/topology/hosts/*.yaml
   printf 'username: ENC\npassword: ENC\n' >"$fx/accounts/hetzner-robot.sops.yaml"
 
-  # Two admins' public keys, and their fingerprints as Robot shows them.
-  local who
-  for who in alice bob; do
-    ssh-keygen -q -t ed25519 -N '' -C "$who@example.com" -f "$BATS_TEST_TMPDIR/$who"
-    W="$who@example.com" K=$(cut -d' ' -f1,2 "$BATS_TEST_TMPDIR/$who.pub") yq -i '.admins[strenv(W)].ssh_key = strenv(K)' "$fx/autark8s.yaml"
-  done
-  alice_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/alice.pub" | awk '{print substr($2, 5)}')
-  bob_fp=$(ssh-keygen -E md5 -lf "$BATS_TEST_TMPDIR/bob.pub" | awk '{print substr($2, 5)}')
-
   stubs=$BATS_TEST_TMPDIR/stubs
   log=$BATS_TEST_TMPDIR/log
   mkdir -p "$stubs" "$log"
   export STUB_LOG=$log
   export STUB_SERVERS=$BATS_TEST_TMPDIR/servers.json
-  export STUB_KEYS=$BATS_TEST_TMPDIR/keys.json
-  export STUB_RESCUE=$BATS_TEST_TMPDIR/rescue.json
   export STUB_VSWITCHES=$BATS_TEST_TMPDIR/vswitches.json
   export STUB_VSWITCH_DIR=$BATS_TEST_TMPDIR/vswitch
   export STUB_CURL_CODE=200
@@ -82,13 +71,6 @@ if [[ $STUB_CURL_CODE != 200 ]]; then
 fi
 case "$method $path" in
   'GET /server') printf '%s\n200' "$(cat "$STUB_SERVERS")" ;;
-  'GET /key')
-    if [[ -s $STUB_KEYS ]]; then printf '%s\n200' "$(cat "$STUB_KEYS")"
-    else printf '%s\n404' '{"error":{"status":404,"code":"NOT_FOUND","message":"No keys found"}}'
-    fi ;;
-  'POST /boot/'*/rescue) printf '%s\n200' "$(cat "$STUB_RESCUE")" ;;
-  'DELETE /boot/'*/rescue) printf '{"rescue":{"active":false}}\n200' ;;
-  'POST /reset/'*) printf '{"reset":{"type":"hw"}}\n200' ;;
   'GET /vswitch') printf '%s\n200' "$(cat "$STUB_VSWITCHES")" ;;
   'GET /vswitch/'*) printf '%s\n200' "$(cat "$STUB_VSWITCH_DIR/${path##*/}.json")" ;;
   'POST /vswitch') printf '{"id":14,"name":"x","vlan":4003,"cancelled":false,"server":[],"subnet":[],"cloud_network":[]}\n201' ;;
@@ -114,13 +96,6 @@ EOF
 ]
 EOF
 
-  # Robot's key store has alice's key and an old one that isn't an admin's.
-  cat >"$STUB_KEYS" <<EOF
-[
-  {"key": {"name": "alice@example.com", "fingerprint": "$alice_fp", "type": "ED25519", "size": 256, "data": "x"}},
-  {"key": {"name": "old-laptop", "fingerprint": "00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff", "type": "RSA", "size": 4096, "data": "y"}}
-]
-EOF
   # Robot's vSwitches: public-ingress holds the new server (still connecting) and a
   # subnet, empty holds nothing, and old is cancelled.
   mkdir -p "$STUB_VSWITCH_DIR"
@@ -141,9 +116,6 @@ EOF
 EOF
   cat >"$STUB_VSWITCH_DIR/13.json" <<'EOF'
 {"id": 13, "name": "vswitch-old", "vlan": 4002, "cancelled": true, "server": [], "subnet": [], "cloud_network": []}
-EOF
-  cat >"$STUB_RESCUE" <<'EOF'
-{"rescue": {"server_ip": "203.0.113.11", "server_number": 202, "os": "linux", "active": true, "password": "rescue-pw-123", "authorized_key": [], "host_key": []}}
 EOF
 }
 
@@ -183,8 +155,8 @@ EOF
 }
 
 @test "retired host commands fail before reading credentials" {
-  for verb in probe name; do
-    run "$repo/autark8s-tools/bin/autark8s-robot" host "$verb"
+  for verb in probe name rescue; do
+    run "$repo/autark8s-tools/bin/autark8s-robot" host "$verb" 203.0.113.11
     [ "$status" -ne 0 ]
     [ ! -s "$log/sops" ]
   done
@@ -194,87 +166,6 @@ EOF
   run "$repo/autark8s-tools/bin/autark8s-robot" keys --apply
   [ "$status" -ne 0 ]
   [ ! -s "$log/sops" ]
-}
-
-# Robot holds every admin key, including Bob’s.
-store_every_admin_key() {
-  yq -i -o json ". += [{\"key\": {\"name\": \"bob@example.com\", \"fingerprint\": \"$bob_fp\"}}]" "$STUB_KEYS"
-}
-
-@test "host rescue turns the rescue system on with every admin key, and doesn't reset or show the password" {
-  store_every_admin_key
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
-  [ "$status" -eq 0 ]
-  grep -qF -- "--data-urlencode os=linux --data-urlencode authorized_key[]=$alice_fp --data-urlencode authorized_key[]=$bob_fp https://robot-ws.your-server.de/boot/202/rescue" "$log/curl-args"
-  if grep -q '/reset/' "$log/curl-args"; then
-    echo "reset without --reset"; return 1
-  fi
-  if [[ "$output" == *"rescue-pw-123"* ]]; then
-    echo "printed the rescue password"; return 1
-  fi
-  [[ "$output" == *"--reset"* ]]
-}
-
-@test "host rescue refuses while an admin key is missing from Robot, and names it" {
-  store_every_admin_key
-  yq -i -o json 'del(.[0])' "$STUB_KEYS"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"alice@example.com"*"autark8s hetzner keys --apply"* ]]
-  if grep -q '/boot/' "$log/curl-args"; then
-    echo "turned rescue on anyway"; return 1
-  fi
-}
-
-@test "host rescue --reset resets a new server after turning rescue on" {
-  store_every_admin_key
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11 --reset
-  [ "$status" -eq 0 ]
-  boot=$(grep -n '/boot/202/rescue$' "$log/curl-args" | cut -d: -f1)
-  reset=$(grep -n -- '--data-urlencode type=hw https://robot-ws.your-server.de/reset/202$' "$log/curl-args" | cut -d: -f1)
-  [ -n "$boot" ] && [ -n "$reset" ] && [ "$boot" -lt "$reset" ]
-}
-
-@test "host rescue --reset refuses a server with a host file unless --confirm names it" {
-  store_every_admin_key
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"--confirm host-1"* ]]
-  [ ! -e "$log/curl-args" ]
-
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset --confirm host-2
-  [ "$status" -ne 0 ]
-  [ ! -e "$log/curl-args" ]
-
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-1 --reset --confirm host-1
-  [ "$status" -eq 0 ]
-  grep -q '/boot/101/rescue$' "$log/curl-args"
-  grep -q '/reset/101$' "$log/curl-args"
-}
-
-@test "host rescue refuses a name that has no host file" {
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue host-nope-1
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"host-nope-1"* ]]
-  [ ! -e "$log/curl-args" ]
-}
-
-@test "host rescue --off turns the rescue system off" {
-  store_every_admin_key
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11 --off
-  [ "$status" -eq 0 ]
-  grep -q -- '-X DELETE https://robot-ws.your-server.de/boot/202/rescue$' "$log/curl-args"
-  if grep -q '/reset/' "$log/curl-args"; then
-    echo "reset with --off"; return 1
-  fi
-}
-
-@test "host rescue prints the host keys Robot returns, to check on the first SSH connection" {
-  store_every_admin_key
-  yq -i -o json '.rescue.host_key = ["ssh-ed25519 AAAAC3host root@rescue"]' "$STUB_RESCUE"
-  run "$repo/autark8s-tools/bin/autark8s-robot" host rescue 203.0.113.11
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"ssh-ed25519 AAAAC3host root@rescue"* ]]
 }
 
 # The new server (203.0.113.11, Robot 202) gets a host file, host-4.

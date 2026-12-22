@@ -1,49 +1,6 @@
 ---
 # Source: https://github.com/githubnext/agentics
 description: Daily CI optimization coach that analyzes GitHub Actions workflows for efficiency improvements and cost reduction opportunities
-on:
-  schedule: daily
-  workflow_dispatch:
-  permissions:
-    pull-requests: read
-  steps:
-    - id: check
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        MAX_OPEN_PRS=8
-        if [[ "$GITHUB_EVENT_NAME" != "schedule" ]]; then exit 0; fi
-        COUNT=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search 'in:title "[ci-coach]"' --json number --jq 'length')
-        [[ "$COUNT" -lt "$MAX_OPEN_PRS" ]]
-      # exits 0 if not scheduled or <MAX_OPEN_PRS open PRs, 1 if ≥MAX_OPEN_PRS
-
-if: needs.pre_activation.outputs.check_result == 'success'
-
-network:
-  allowed:
-    - defaults
-    - dotnet
-    - node
-    - python
-    - rust
-    - java
-
-permissions: read-all
-
-tracker-id: ci-coach-daily
-
-tools:
-  github:
-    toolsets: [default]
-  bash: true
-
-safe-outputs:
-  create-pull-request:
-    expires: 2d
-    protected-files: fallback-to-issue
-    title-prefix: "[ci-coach] "
-
-timeout-minutes: 30
 ---
 
 # CI Optimization Coach

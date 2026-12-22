@@ -1,0 +1,19 @@
+name: cleanup-pr-caches
+# Closing includes merging. PR caches cannot be restored by main or other PRs.
+# No checkout or PR code runs with this workflow's write-capable token.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] -- Fork cleanup needs write access; no PR code runs.
+    types: [closed]
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete the closed pull request's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh cache delete --all --ref "refs/pull/$PR/merge" --succeed-on-no-caches
