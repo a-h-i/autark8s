@@ -102,7 +102,7 @@ Work runs as a line, as [Politeia Katachi](https://github.com/a-h-i/claude-plugi
 A piece of work is in one of three states, and a message about it claims no more than its state:
 
 - **Verified:** its checks are green and its live proof ran.
-- **Accepted:** the maintainer has approved it and it is merged.
+- **Accepted:** it is merged, with the maintainer's approval unless it is minor.
 - **Validated:** the outcome it was built for has been seen.
 
 1. **Discover:** what is wanted and why is settled with the maintainer. `Status` is Shaping. It ends in the plan's `outline.md`, which says how we will know it worked, or in a line in `design/not-doing.md`.
@@ -112,8 +112,8 @@ A piece of work is in one of three states, and a message about it claims no more
 5. **Review:** one loop for every finding, whoever raised it.
    - A missing live proof is a finding.
    - Whoever built it answers each finding. A reply that says fixed names the check and its result at that commit.
-   - A finding that changes a decision goes to the maintainer.
-6. **Accept:** the maintainer sees what the iteration does, what failed and what was not checked, and approves it. The pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`. The issue closes as completed: Done.
+   - A finding that changes a decision reopens that decision before the work goes on.
+6. **Accept:** the maintainer sees what the iteration does, what failed and what was not checked, and approves it. A minor one, after which nothing an adopter runs or relies on behaves differently, can merge without that. The pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`. The issue closes as completed: Done.
 7. **Validate:** after the release, someone looks at what the outline said would show it worked. Until then the plan's `README.md` stays, with what is waiting to be seen. An outcome that did not happen goes back to Discover.
 8. **Improve:** what cost attention twice is built in at the highest place that can hold it: a check, a hook, then a page.
 
@@ -129,7 +129,7 @@ Through the web UI, an issue starts from one of three forms:
 - **Suggest an improvement:** a run needed something the docs or tools did not have.
 - **Propose a roadmap item:** an outcome to work toward. The maintainers settle its milestone and project fields.
 
-With `gh issue create --body-file`, the forms do not apply. The body has one of two shapes:
+Maintainers file with `gh issue create --body-file`, and the forms do not bind them. The body has one of two shapes:
 
 - **A problem** has four sections and states the problem only, not a solution:
   - `What happens today`, with `file:line`
