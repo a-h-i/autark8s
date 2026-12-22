@@ -11,8 +11,8 @@
 # untracked file. What changed is measured against the remote commit git gives,
 # or the merge base with origin/main (then main) for a new ref, using
 # `mise run --affected` in the checkout. When no safe base exists, when a shared
-# file (mise.toml, mise.lock, autark8s-tools/mise.toml, scripts/pre-push,
-# autark8s-tools/lib/) changed, or when checkout mise.toml differs from the
+# file (mise.toml, mise.lock, mise/adopter.toml, scripts/pre-push,
+# scripts/lib/) changed, or when checkout mise.toml differs from the
 # pushed commit, every task runs. Within check-platform, slow isolated checks
 # (tofu-test, ansible-lint, talos-validate) and unaffected formatters are also
 # skipped when none of their inputs changed. Each skipped task, check and
@@ -53,8 +53,8 @@ root=$(git rev-parse --show-toplevel) || {
   echo "not a git checkout" >&2
   exit 1
 }
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$root/autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$root/scripts/lib/lib.sh"
 
 # take_lock: holds the machine's hook lock in lock_fd, waiting while another hook holds it; without it, lock_fd is /dev/null.
 take_lock() {
@@ -166,7 +166,7 @@ select_tasks() {
     while IFS= read -r file; do
       [[ -n $file ]] || continue
       case $file in
-        mise.toml | mise.lock | autark8s-tools/mise.toml | scripts/pre-push | autark8s-tools/lib/*)
+        mise.toml | mise.lock | mise/adopter.toml | scripts/pre-push | scripts/lib/*)
           run_all "$file changed since ${base:0:12}"
           return 0
           ;;

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 
 	"filippo.io/age"
 
@@ -141,15 +142,11 @@ func (c *calls) run(_ string, name string, args ...string) error {
 
 func autark8s(t *testing.T, args ...string) {
 	t.Helper()
+	command(t, "test", args...)
+}
+func command(t *testing.T, build string, args ...string) {
+	t.Helper()
 	var out bytes.Buffer
-	build := "test"
-	if len(args) > 0 && args[0] == "init" {
-		for i, arg := range args[:len(args)-1] {
-			if arg == "--tools" && buildinfo.Parse(args[i+1]).Tag() != "" {
-				build = args[i+1]
-			}
-		}
-	}
 	c := cmd.NewWith(build, func(string) release.Verifier { return fakeVerifier{} })
 	c.SetOut(&out)
 	c.SetErr(&out)
@@ -181,7 +178,25 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		t.Setenv("GIT_"+k+"_EMAIL", "test@example.com")
 	}
 	root := t.TempDir()
-	autark8s(t, "init", "--tools", tools, root)
+	projectTag := tools
+	folder := ""
+	if strings.Contains(tools, "/") {
+		projectTag = pinned
+		folder = tools
+	}
+	command(t, projectTag, "init", root)
+	for path, file := range map[string]string{"mise.toml": "legacy-mise.toml.tmpl", "ansible/requirements.yml": "legacy-requirements.yml.tmpl"} {
+		data := map[string]string{"Release": projectTag, "Repository": release.Repository, "Folder": folder, "Collection": release.CollectionURL(projectTag)}
+		if folder != "" {
+			data["Collection"] = filepath.Join(folder, "..", "dist", "autark8s-host-0.0.0.tar.gz")
+		}
+		tmpl := template.Must(template.New(file).Delims("[[", "]]").ParseFiles(filepath.Join("testdata", file)))
+		var out bytes.Buffer
+		if err := tmpl.Execute(&out, data); err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, path, out.String())
+	}
 	if err := os.RemoveAll(filepath.Join(root, "dashboards")); err != nil {
 		t.Fatal(err)
 	}
@@ -203,10 +218,6 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		t.Fatal(err)
 	}
 	autark8s(t, "--project", root, "admin", "add", "ada", "--age", admin.Recipient().String())
-	projectTag := tools
-	if strings.Contains(tools, "/") {
-		projectTag = pinned
-	}
 	modules := "oci://ghcr.io/a-h-i/autark8s/tofu?tag=" + projectTag
 	if strings.Contains(tools, "/") {
 		modules = "../../../platform/tofu/modules"
@@ -1408,5 +1419,48 @@ func TestTheUpdateToV020MakesGitleaksScanTheSopsCreationRulesFile(t *testing.T) 
 		if files, err := s.Apply(update.Env{Root: root, From: "v0.1.1", Version: "v0.2.0"}); err != nil || len(files) > 0 {
 			t.Errorf("a second run changed %v, %v", files, err)
 		}
+	}
+}
+
+func TestArchiveVerificationFollowsDeployAloneEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"v0.1.2", "v0.2.0"} {
+		t.Run(endpoint, func(t *testing.T) {
+			root := newProject(t, "v0.1.1")
+			var checked []string
+			res, err := runUpdate(t, root, update.Options{
+				Releases:  releases("v0.1.1", "v0.1.2", "v0.2.0-rc.1", "v0.2.0-rc.2", "v0.2.0", "v0.2.1"),
+				Snapshots: update.Snapshots{endpoint: {DeployAlone: true}},
+				Verify:    fakeVerifier{tools: &checked},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if endpoint == "v0.1.2" {
+				want = []string{endpoint}
+			}
+			if !slices.Equal(checked, want) || !strings.Contains(res.out, endpoint+" must be deployed on its own") {
+				t.Fatalf("checked %v, output %s", checked, res.out)
+			}
+			if got := git(t, root, "log", "-1", "--format=%s"); got != "chore(deps): update autark8s to "+endpoint {
+				t.Error(got)
+			}
+			if strings.Contains(git(t, root, "log", "--format=%s"), "-rc.") {
+				t.Error("applied an intermediate candidate")
+			}
+		})
+	}
+}
+
+func TestArchiveMigrationPreservesAdjacentExemptions(t *testing.T) {
+	root := newProject(t, "v0.1.1")
+	text := strings.Replace(read(t, root, "mise.toml"), `["autark8s", "autark8s-tools"]`, `["autark8s", "autark8s-tools", "autark8s-tools"]`, 1)
+	write(t, root, "mise.toml", text)
+	git(t, root, "commit", "-qam", "exemptions")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, root, "mise.toml"); strings.Contains(got, "autark8s-tools") || !strings.Contains(got, `"autark8s"`) {
+		t.Fatal(got)
 	}
 }

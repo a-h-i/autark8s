@@ -11,18 +11,19 @@ setup() {
   export MISE_AUTO_INSTALL=false MISE_OFFLINE=true
   export MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_TASK_CACHE_DIR="$PWD/cache" MISE_NO_HOOKS=1
   cp "$repo/mise.toml" "$repo/mise.lock" .
-  mkdir -p autark8s-tools/bin scripts/diagrams ansible/ansible_collections/autark8s/host
-  cp "$repo/autark8s-tools/mise.toml" autark8s-tools/
+  mkdir -p mise/bin scripts/diagrams ansible/ansible_collections/autark8s/host
+  cp "$repo/mise/adopter.toml" mise/
+  printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
-  cat >autark8s-tools/bin/ansible-galaxy <<'STUB'
+  cat >mise/bin/ansible-galaxy <<'STUB'
 #!/bin/sh
 mkdir -p ansible/collections/new/ansible_collections
 STUB
-  printf '#!/bin/sh\nmkdir node_modules\n' >autark8s-tools/bin/npm
-  printf '#!/bin/sh\nexit 1\n' >autark8s-tools/bin/claude
-  printf '#!/bin/sh\ntest -d node_modules\n' >autark8s-tools/bin/go
-  printf '#!/bin/sh\ntest -d ../../../collections/ansible_collections\n' >autark8s-tools/bin/ansible-lint
-  chmod +x autark8s-tools/bin/*
+  printf '#!/bin/sh\nmkdir node_modules\n' >mise/bin/npm
+  printf '#!/bin/sh\nexit 1\n' >mise/bin/claude
+  printf '#!/bin/sh\ntest -d node_modules\n' >mise/bin/go
+  printf '#!/bin/sh\ntest -d ../../../collections/ansible_collections\n' >mise/bin/ansible-lint
+  chmod +x mise/bin/*
 }
 
 @test "setup installs both dependencies without invoking Claude" {
@@ -44,13 +45,13 @@ STUB
 
 @test "parallel checks and tests share one cold install" {
   export MISE_TASK_SKIP=check-fixture,schema-lint,lint-go,lint-shell,lint-workflows,test-go,test-python
-  printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >autark8s-tools/bin/npm
+  printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   for tool in go bats; do
-    cat >"autark8s-tools/bin/$tool" <<'STUB'
+    cat >"mise/bin/$tool" <<'STUB'
 #!/bin/sh
 test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch "${0##*/}.ran"
 STUB
-    chmod +x "autark8s-tools/bin/$tool"
+    chmod +x "mise/bin/$tool"
   done
   mise run pre-push
   [ -f go.ran ]

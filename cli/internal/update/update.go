@@ -261,13 +261,12 @@ func mirrorRefs(mirrors []pin) []mirrorRef {
 	return out
 }
 
-// verify checks every version before a file changes: the autark8s-tools archive of the last version, which
-// the branch's mise.toml ends on, by its build attestation, the platform's Kubernetes artifact and its modules by
-// their signature, and the digest each mirror's tag names, whether or not the cluster pins one, against the
-// verified digest. It returns the verified digests and the tag pin of each cluster on a mirror.
+// verify checks legacy endpoint packaging and every step's artifacts and mirrors before editing.
 func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
-	if err := o.Verify.Tools(last); err != nil {
-		return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+	if !usesAdopterList(last) {
+		if err := o.Verify.Tools(last); err != nil {
+			return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
+		}
 	}
 	digests := verified{Platform: map[string]string{}, Modules: map[string]string{}}
 	for _, v := range versions {
@@ -413,7 +412,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
-	for _, step := range append([]Step{pinStep{}}, o.Snapshots.For(v).Steps...) {
+	for _, step := range append([]Step{pinStep{owned: st.pending().Changed}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
 		var stop *Stop

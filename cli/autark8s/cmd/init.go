@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
@@ -18,6 +17,7 @@ import (
 )
 
 func initCommand(build buildinfo.Build) *cobra.Command {
+	var checkout string
 	cmd := &cobra.Command{
 		Use:   "init [directory]",
 		Short: "Make a folder an autark8s project",
@@ -28,23 +28,21 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			"- `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;\n" +
 			"- `dashboards/`, with the dashboards for this CLI release.\n\n" +
-			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it. A `--tools` release pin that differs from this CLI is refused; run the CLI for the requested release.",
-		Example: "  autark8s init infra\n  autark8s init --tools " + build.String(),
+			"The folder is created if it does not exist. A file already there is kept; a project file already there stops it.",
+		Example: "  autark8s init infra",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := "."
 			if len(args) == 1 {
 				dir = homepath.Expand(args[0])
 			}
-			from, err := flags.Tools(cmd)
-			if err != nil {
-				return err
-			}
-			if pinned := buildinfo.Parse(from.Release); pinned.Tag() != "" && pinned.Tag() != build.Tag() {
-				if build.Tag() == "" {
-					return fmt.Errorf("--tools %s does not match this CLI build; run the %s CLI", from.Release, from.Release)
+			from := project.Tools{Release: build.Tag()}
+			if from.Release == "" {
+				var err error
+				from, err = project.Checkout(dir, homepath.Expand(checkout))
+				if err != nil {
+					return err
 				}
-				return fmt.Errorf("--tools %s does not match this CLI release; run the %s CLI", from.Release, from.Release)
 			}
 			created, err := project.Init(dir, from)
 			if len(created) > 0 {
@@ -65,6 +63,9 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			return nil
 		},
 	}
-	flags.AddTools(cmd, build)
+	if build.Tag() == "" {
+		cmd.Flags().StringVar(&checkout, "checkout", "", "repository root for this development build (required)")
+		cmd.Example = "  autark8s init --checkout ../autark8s infra"
+	}
 	return cmd
 }

@@ -17,7 +17,7 @@ setup_file() {
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
-  source "$repo/autark8s-tools/lib/lib.sh"
+  source "$repo/scripts/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"
   cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$repo/fixture-projects/forgejo/trust" "$project/"

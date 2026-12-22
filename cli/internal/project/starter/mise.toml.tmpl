@@ -1,28 +1,20 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
 [[- if .Folder ]]
-include = ["[[ .Folder ]]/mise.toml"]
+include = [[ printf "[%q]" (printf "%s/mise/adopter.toml" .Folder) ]]
 
 [env]
-_.path = ["{{config_root}}/[[ .Folder ]]/bin"]
+AUTARK8S_PLATFORM = [[ printf "%q" (printf "{{config_root}}/%s/kubernetes" .Folder) ]]
 
 [tools]
 [[- else ]]
-# The tools the autark8s scripts run, as release [[ .Release ]] pins them. A pin in [tools] below wins.
-include = ["git::https://github.com/[[ .Repository ]].git//autark8s-tools/mise.toml?ref=[[ .Release ]]"]
+include = ["git::https://github.com/[[ .Repository ]].git//mise/adopter.toml?ref=[[ .Release ]]"]
 
-# The autark8s CLI and the autark8s scripts and checks: two archives of one release.
 [tool_alias]
 autark8s = "github:[[ .Repository ]]"
-autark8s-tools = "github:[[ .Repository ]]"
 
-# Keep both on the release the include above names.
 [tools.autark8s]
 version = "[[ .Release ]]"
 matching_regex = "^autark8s-[0-9]"
-
-[tools.autark8s-tools]
-version = "[[ .Release ]]"
-matching_regex = "^autark8s-tools-"
 
 [tools]
 [[- end ]]
@@ -36,7 +28,7 @@ task.output = "keep-order"
 lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
 [[- if not .Folder ]]
 # A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.
-minimum_release_age_excludes = ["autark8s", "autark8s-tools"]
+minimum_release_age_excludes = ["autark8s"]
 [[- end ]]
 
 # `mise run check`: the static checks and the admin key checks, in parallel.

@@ -177,7 +177,7 @@ tree_host() {
     mkdir -p "$bin"
     tree_env go -C "$tree/cli" build -o "$bin/autark8s" ./autark8s >&2 || vm_die "can't build the CLI of $tree"
   fi
-  tree_env bash -c 'PATH=$1/autark8s-tools/bin:$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
+  tree_env bash -c 'PATH=$2:$PATH exec "$2/autark8s" --project "$1" host "${@:3}"' _ "$tree" "$bin" "$@" </dev/null
 }
 
 # tree_connection: writes $HOST_VM_STATE/connection.yml, the variables that reach the VM's SSH through QEMU's port forward.

@@ -1,8 +1,5 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
-include = ["../../autark8s-tools/mise.toml"]
-
-[env]
-_.path = ["{{config_root}}/../../autark8s-tools/bin"]
+include = ["../../mise/adopter.toml"]
 
 [tools]
 prettier = "3.10.3"

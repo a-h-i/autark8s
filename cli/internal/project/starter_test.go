@@ -17,14 +17,14 @@ import (
 )
 
 func TestInitRendersATemplateForItsTools(t *testing.T) {
-	release, folder := Tools{Release: "v0.1.2"}, Tools{Folder: "../autark8s-tools"}
+	release, folder := Tools{Release: "v0.1.2"}, Tools{Folder: ".."}
 	for _, c := range []struct {
 		path  string
 		tools Tools
 		want  string
 	}{
 		{"mise.toml", release, "[tools.autark8s]\nversion = \"v0.1.2\""},
-		{"mise.toml", folder, `include = ["../autark8s-tools/mise.toml"]`},
+		{"mise.toml", folder, `include = ["../mise/adopter.toml"]`},
 		{"ansible/requirements.yml", release, "releases/download/v0.1.2/autark8s-host-0.1.2.tar.gz"},
 		{"ansible/requirements.yml", folder, "../dist/autark8s-host-0.0.0.tar.gz"},
 		{"AGENTS.md", release, "https://autark8s.org/docs/v0.1/"},
@@ -45,8 +45,8 @@ func TestMiseTomlExemptsTheReleasesOwnToolsFromMisesMinimumReleaseAge(t *testing
 		tools Tools
 		want  []string
 	}{
-		{Tools{Release: "v0.1.2"}, []string{"autark8s", "autark8s-tools"}},
-		{Tools{Folder: "../autark8s-tools"}, nil},
+		{Tools{Release: "v0.1.2"}, []string{"autark8s"}},
+		{Tools{Folder: ".."}, nil},
 	} {
 		dir := t.TempDir()
 		if _, err := Init(dir, c.tools); err != nil {

@@ -29,17 +29,17 @@ STUB
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
 }
 
-@test "writes a CLI archive per os and arch, the tools archive and the checksums" {
+@test "writes a CLI archive per os and arch, the collection and the checksums" {
   run "$repo/scripts/build-release" v0.1.0-rc.1 "$out"
   [ "$status" -eq 0 ]
   for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
     [ -f "$out/autark8s-0.1.0-rc.1-$t.tar.gz" ]
     [ "$(tar -tzf "$out/autark8s-0.1.0-rc.1-$t.tar.gz" | sed 's|/$||' | grep -v '^bin$')" = bin/autark8s ]
   done
-  [ -f "$out/autark8s-tools-0.1.0-rc.1.tar.gz" ]
+  [ ! -e "$out/autark8s-tools-0.1.0-rc.1.tar.gz" ]
   [ -f "$out/autark8s-host-0.1.0-rc.1.tar.gz" ]
   # shellcheck disable=SC2012 # the names are plain
-  [ "$(ls "$out" | wc -l)" -eq 7 ]
+  [ "$(ls "$out" | wc -l)" -eq 6 ]
 }
 
 @test "builds statically with the version and the cosign the tools pin set" {
@@ -48,7 +48,7 @@ STUB
   grep -q 'linux/arm64 CGO=0' "$seen"
   grep -q 'darwin/amd64 CGO=0' "$seen"
   grep -q -- '-X main.version=0.1.0-rc.1' "$seen"
-  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/autark8s-tools/mise.toml")
+  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/mise/adopter.toml")
   [ "$(grep -c -- "-X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign " "$seen")" -eq 4 ]
   grep -q ' ./autark8s$' "$seen"
 }
@@ -58,38 +58,11 @@ STUB
   tar -xzOf "$out/autark8s-1.2.3-darwin-arm64.tar.gz" bin/autark8s | grep -qx 'binary darwin arm64'
 }
 
-@test "the tools archive has bin, lib, share with the schemas, and mise.toml at its root" {
-  "$repo/scripts/build-release" v1.2.3 "$out"
-  list=$(tar -tzf "$out/autark8s-tools-1.2.3.tar.gz" | sed 's|^\./||')
-  for schema in host cluster vswitch project oidc; do
-    grep -qx "share/schemas/$schema.schema.json" <<<"$list"
-  done
-  grep -qx lib/lib.sh <<<"$list"
-  [[ "$list" != *lib/inventory* && "$list" != *embed.go* ]]
-  [[ "$list" != *bin/autark8s-robot* ]]
-  grep -qx bin/autark8s-hetzner-auction-watch <<<"$list"
-  sample=hetzner-auction-watch.example.toml
-  tar -xzf "$out/autark8s-tools-1.2.3.tar.gz" -C "$out" "share/$sample"
-  [ ! -L "$out/share/$sample" ]
-  cmp "$repo/cli/internal/hetzner/auction/$sample" "$out/share/$sample"
-  grep -qx share/hetzner-auction-watch.user.js <<<"$list"
-  grep -qx mise.toml <<<"$list"
-  if grep -q '^autark8s-tools' <<<"$list"; then
-    echo "archive is not rooted at the folder's contents"; return 1
-  fi
-}
-
 @test "SHA256SUMS verifies every asset" {
   "$repo/scripts/build-release" v1.2.3 "$out"
-  [ "$(wc -l <"$out/SHA256SUMS")" -eq 6 ]
+  [ "$(wc -l <"$out/SHA256SUMS")" -eq 5 ]
   cd "$out"
   if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
-}
-
-@test "two builds of one tag give identical tools archives" {
-  "$repo/scripts/build-release" v1.2.3 "$out"
-  "$repo/scripts/build-release" v1.2.3 "$out.2"
-  cmp "$out/autark8s-tools-1.2.3.tar.gz" "$out.2/autark8s-tools-1.2.3.tar.gz"
 }
 
 @test "a tag that is not vX.Y.Z or vX.Y.Z-rc.N exits 1 and writes nothing" {

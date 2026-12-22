@@ -317,3 +317,105 @@ func TestInterruptedLockOwnership(t *testing.T) {
 		}
 	}
 }
+
+const sidecarLock = `[[tools."pipx:ansible-core"]]
+version="2.22.1"
+uv={path=".mise/locks/pipx-ansible-core/2.22.1"}
+[[tools.prettier]]
+version="3.10.2"
+aube={path=".mise/locks/prettier/3.10.2"}
+`
+
+var sidecarFiles = []string{".mise/locks/pipx-ansible-core/2.22.1/pyproject.toml", ".mise/locks/pipx-ansible-core/2.22.1/uv.lock", ".mise/locks/prettier/3.10.2/package.json", ".mise/locks/prettier/3.10.2/aube-lock.yaml"}
+
+func writeSidecar(t *testing.T, root, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, path, text)
+}
+
+func sidecarRunner(t *testing.T) update.Runner {
+	return func(root, name string, args ...string) error {
+		if name != "mise" || !slices.Equal(args, []string{"lock"}) {
+			return nil
+		}
+		write(t, root, "mise.lock", sidecarLock)
+		path, err := filepath.EvalSymlinks(filepath.Join(root, "mise.lock"))
+		if err != nil {
+			return err
+		}
+		for _, file := range sidecarFiles {
+			writeSidecar(t, filepath.Dir(path), file, "generated")
+		}
+		return nil
+	}
+}
+
+func TestSidecarOwnership(t *testing.T) {
+	for _, action := range []string{"continue", "abort", "untracked", "ignored", "excluded", "failure"} {
+		t.Run(action, func(t *testing.T) {
+			root := newProject(t, pinned)
+			file := sidecarFiles[1]
+			old := ".mise/locks/pipx-ansible-core/2.20.0/uv.lock"
+			writeSidecar(t, root, old, "old")
+			writeSidecar(t, root, sidecarFiles[0], "tracked")
+			git(t, root, "add", old, sidecarFiles[0])
+			git(t, root, "commit", "-qm", "existing")
+			start := git(t, root, "rev-parse", "HEAD")
+			if action == "ignored" || action == "excluded" {
+				write(t, root, ".git/info/exclude", file+"\n")
+			}
+			if action == "untracked" || action == "ignored" {
+				writeSidecar(t, root, file, "mine")
+			}
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: sidecarRunner(t)}
+			switch action {
+			case "continue", "abort":
+				hook := filepath.Join(root, ".git/hooks/pre-commit")
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
+					t.Fatalf("commit error: %v", err)
+				}
+				if err := os.Remove(hook); err != nil {
+					t.Fatal(err)
+				}
+				if action == "abort" {
+					aborted(t, root, start, o)
+					if read(t, root, sidecarFiles[0]) != "tracked" {
+						t.Fatal("lost original")
+					}
+				} else {
+					continued(t, root, start, o, sidecarFiles...)
+				}
+			case "failure":
+				o.Run = func(dir, name string, args ...string) error {
+					if err := sidecarRunner(t)(dir, name, args...); err != nil {
+						return err
+					}
+					return errors.New("interrupted lock")
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "interrupted lock") {
+					t.Fatalf("lock error: %v", err)
+				}
+				aborted(t, root, start, o)
+			default:
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), file) {
+					t.Fatalf("unsafe sidecar: %v", err)
+				}
+				if _, err := runWith(t, root, o, update.Abort); err != nil {
+					t.Fatal(err)
+				}
+				if action != "excluded" && read(t, root, file) != "mine" {
+					t.Fatal("overwrote user file")
+				}
+			}
+			if read(t, root, old) != "old" {
+				t.Fatal("lost unrelated version")
+			}
+		})
+	}
+}

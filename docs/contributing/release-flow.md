@@ -14,15 +14,15 @@ Release versions are decoupled from GitHub milestones. Milestones track outcomes
 
 ## 1. What a release publishes
 
-| Part                    | Where it goes                                                                                                                       | Built by                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                       | `scripts/build-release`   |
-| The tools               | `autark8s-tools-<version>.tar.gz` on the GitHub release                                                                             | `scripts/build-release`   |
-| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`   |
-| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                  | `scripts/build-release`   |
-| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor | `scripts/publish-oci`     |
-| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                          | `scripts/publish-oci`     |
-| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                    | `scripts/prepare-release` |
+| Part                    | Where it goes                                                                                                                       | Built by                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                       | `scripts/build-release`                 |
+| Project tool pins       | `mise/adopter.toml` in the tagged source                                                                                            | The project includes this file directly |
+| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`                 |
+| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                  | `scripts/build-release`                 |
+| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor | `scripts/publish-oci`                   |
+| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                          | `scripts/publish-oci`                   |
+| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                    | `scripts/prepare-release`               |
 
 ## 2. The notes, and `scripts/prepare-release`
 
@@ -156,7 +156,7 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 | `host-vm`          | The upgrade test from the highest published full release below the tag to the tag. With no full release yet, it runs nothing.                                                                                                   |
 | `notes`            | Fails if the tag is not a version, or `docs/releases/vX.Y.Z.md` is missing.                                                                                                                                                     |
 | `build`            | Builds the release's archives and checksums from the tag.                                                                                                                                                                       |
-| `smoke`            | Uses what was built as an adopter would: the tools and the CLI in a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                  |
+| `smoke`            | Uses what was built as an adopter would: the CLI initializing a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                      |
 | `release`          | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
 | `website`          | Tells the website's repository that a release was published.                                                                                                                                                                    |
 | `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `macos`, `host-vm` and `install-vm` on it.                                                                         |

@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "mise": { "managerFilePatterns": ["/^mise\\/adopter\\.toml$/"] },
   "ignorePaths": ["**/node_modules/**", ".mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
@@ -334,9 +335,9 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A tool in autark8s-tools/mise.toml has no lockfile beside it: lock again the platform's and the fixture's, which include it",
+      "description": "A tool in mise/adopter.toml has no lockfile beside it: lock again the platform's and the fixture's, which include it",
       "matchManagers": ["mise"],
-      "matchFileNames": ["autark8s-tools/mise.toml"],
+      "matchFileNames": ["mise/adopter.toml"],
       "postUpgradeTasks": {
         "commands": [
           "mise trust mise.toml",
@@ -344,7 +345,13 @@
           "mise lock",
           "mise -C fixture-projects/forgejo lock"
         ],
-        "fileFilters": ["mise.lock", "fixture-projects/forgejo/mise.lock"],
+        "fileFilters": [
+          "mise.lock",
+          "fixture-projects/forgejo/mise.lock",
+          ".mise/locks/pipx-ansible-core/**",
+          "fixture-projects/forgejo/.mise/locks/pipx-ansible-core/**",
+          ".mise/locks/pipx-ansible-lint/**"
+        ],
         "executionMode": "branch"
       }
     },

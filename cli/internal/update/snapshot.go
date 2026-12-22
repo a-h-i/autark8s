@@ -56,9 +56,17 @@ type Snapshots map[string]Snapshot
 // and pins their modules on ghcr.io by digest.
 const signatureCheckRelease = "v0.1.0"
 
-// registered is the CLI's own registry. A version is added here, in the release that makes it.
+const adopterRelease = "v0.2.0"
+
+// Earlier candidates run their own verified CLI and never appear as intermediate steps.
+func usesAdopterList(tag string) bool {
+	v, err := parseVersion(tag)
+	boundary, _ := parseVersion(adopterRelease)
+	return err == nil && slices.Compare(v.nums[:], boundary.nums[:]) >= 0
+}
+
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
+	adopterRelease:        {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -242,10 +250,10 @@ func (s Snapshots) versions() []string {
 func Pseudo() Snapshot { return Snapshot{} }
 
 // pinStep moves every pin of the project to the version.
-type pinStep struct{}
+type pinStep struct{ owned []string }
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
-func (pinStep) Apply(env Env) ([]string, error) {
+func (s pinStep) Apply(env Env) ([]string, error) {
 	pins, err := readPins(env.Root)
 	if err != nil {
 		return nil, err
@@ -254,8 +262,8 @@ func (pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
-	err = env.Run(env.Root, "mise", "lock")
-	return append(changed, lockFile), err
+	locked, err := lockProject(env, s.owned)
+	return append(changed, locked...), err
 }
 
 // lockFile is the file mise lock writes.

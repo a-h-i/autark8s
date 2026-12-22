@@ -21,7 +21,8 @@ import (
 const miseFile = "mise.toml"
 
 const (
-	platformInclude = "autark8s.git//autark8s-tools/mise.toml"
+	platformInclude = "autark8s.git//"
+	adopterList     = "mise/adopter.toml"
 	toolsFolderTail = "autark8s-tools/mise.toml"
 )
 
@@ -91,17 +92,29 @@ func (s *pinSet) scanMise() error {
 		return fmt.Errorf("%s: %w", miseFile, err)
 	}
 	versions := map[string]bool{}
+	managed, legacy := false, false
 	s.scanMiseComment(doc)
 	for _, v := range strs {
 		switch {
-		case slices.Equal(v.path, []string{"include"}) && strings.Contains(v.value, platformInclude):
+		case slices.Equal(v.path, []string{"include"}) && isReleaseInclude(v.value):
+			if managed {
+				return fmt.Errorf("%s has competing autark8s includes", miseFile)
+			}
+			managed = true
+			legacy = strings.Contains(v.value, platformInclude+toolsFolderTail)
 			ref := release.QueryValue(v.value, "ref")
 			if ref == "" {
 				return fmt.Errorf("%s: the include %q has no ?ref=", miseFile, v.value)
 			}
 			s.add(pin{file: miseFile, name: "include", release: ref, start: v.start, end: v.end,
-				render: func(tag string, _ release.Digests) (string, error) { return release.SetQuery(v.value, "ref", tag) }})
-		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && strings.HasSuffix(v.value, toolsFolderTail):
+				render: func(tag string, _ release.Digests) (string, error) {
+					value := v.value
+					if usesAdopterList(tag) {
+						value = strings.Replace(value, platformInclude+toolsFolderTail, platformInclude+adopterList, 1)
+					}
+					return release.SetQuery(value, "ref", tag)
+				}})
+		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && (strings.HasSuffix(v.value, toolsFolderTail) || strings.HasSuffix(v.value, adopterList)):
 			s.add(pin{file: miseFile, name: "include " + v.value, folder: true})
 		case len(v.path) == 3 && v.path[0] == "tools" && v.path[2] == "version" && isPlatformTool(v.path[1]),
 			len(v.path) == 2 && v.path[0] == "tools" && isPlatformTool(v.path[1]):
@@ -110,7 +123,14 @@ func (s *pinSet) scanMise() error {
 				render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
 		}
 	}
-	for _, tool := range []string{"autark8s", "autark8s-tools"} {
+	if !managed && len(s.folders()) == 0 {
+		return fmt.Errorf("%s has no autark8s release include", miseFile)
+	}
+	required := []string{"autark8s"}
+	if legacy {
+		required = append(required, "autark8s-tools")
+	}
+	for _, tool := range required {
 		if !versions[tool] && len(s.folders()) == 0 {
 			return fmt.Errorf("%s pins no version of %s", miseFile, tool)
 		}
@@ -134,4 +154,9 @@ func (s *pinSet) scanMiseComment(doc []byte) {
 	}
 	s.add(pin{file: miseFile, name: "header comment", start: m[2], end: m[3],
 		render: func(tag string, _ release.Digests) (string, error) { return tag, nil }})
+}
+
+func isReleaseInclude(value string) bool {
+	path, _, _ := strings.Cut(value, "?")
+	return strings.HasSuffix(path, platformInclude+toolsFolderTail) || strings.HasSuffix(path, platformInclude+adopterList)
 }

@@ -95,14 +95,3 @@ func TestRootFailsOutsideAProject(t *testing.T) {
 		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 }
-
-func TestToolsAreAReleaseOrAFolder(t *testing.T) {
-	for value, want := range map[string]Tools{"v0.1.0": {Release: "v0.1.0"}, "v0.1.0-rc.2": {Release: "v0.1.0-rc.2"}, "../../autark8s-tools": {Folder: "../../autark8s-tools"}, "tools/": {Folder: "tools"}} {
-		if got, err := ParseTools(value); err != nil || got != want {
-			t.Errorf("%s: got %+v, %v", value, got, err)
-		}
-	}
-	if _, err := ParseTools(""); err == nil {
-		t.Error("no tools were accepted")
-	}
-}

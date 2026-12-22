@@ -154,6 +154,13 @@ func (s *pinSet) apply(tag string, digests release.Digests) ([]string, error) {
 			}
 			out = append(out[:p.start:p.start], append([]byte(text), out[p.end:]...)...)
 		}
+		if file == miseFile && usesAdopterList(tag) {
+			var err error
+			out, err = removeArchive(out)
+			if err != nil {
+				return changed, fmt.Errorf("%s: %w", file, err)
+			}
+		}
 		if string(out) == string(doc) {
 			continue
 		}

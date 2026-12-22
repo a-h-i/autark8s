@@ -44,6 +44,9 @@ func (fakeVerifier) Tools(string) error { return nil }
 // run executes the autark8s command with args, with fakeVerifier, and returns what it printed.
 func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	if len(args) > 0 && args[0] == "init" {
+		return runBuild(t, "v0.2.0", fakeVerifier{}, args...)
+	}
 	return runVerified(t, fakeVerifier{}, args...)
 }
 
@@ -1039,12 +1042,12 @@ func envOf(t *testing.T, root string) tool.Env {
 	return env
 }
 
-func TestInitRefusesAToolsReleaseDifferentFromTheCLI(t *testing.T) {
+func TestInitRefusesTools(t *testing.T) {
 	for _, c := range []struct {
 		name, build, message string
 	}{
-		{"release CLI", "v0.2.0", "run the v0.1.1 CLI"},
-		{"development CLI", "test", "does not match this CLI build; run the v0.1.1 CLI"},
+		{"release CLI", "v0.2.0", "unknown flag: --tools"},
+		{"development CLI", "test", "unknown flag: --tools"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()

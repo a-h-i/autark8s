@@ -10,14 +10,12 @@
 #
 #   autark8s-<version>-<os>-<arch>.tar.gz   the CLI, as bin/autark8s, for linux
 #                                           and darwin on amd64 and arm64
-#   autark8s-tools-<version>.tar.gz         bin/, lib/, share/ and mise.toml of
-#                                           autark8s-tools/
 #   autark8s-host-<version>.tar.gz          the host collection, at <version>
 #   SHA256SUMS                              the checksum of each archive
 #
 # An archive's files are sorted, owned by 0:0 and dated at the tag's commit (a
 # fixed date when git has no such tag), so two builds of one tag give the same
-# archive on one tar. The CLI runs the cosign autark8s-tools/mise.toml pins.
+# archive on one tar. The CLI runs the cosign mise/adopter.toml pins.
 # Needs go, tar and ansible-galaxy.
 set -euo pipefail
 
@@ -33,9 +31,9 @@ if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
 fi
 version=${tag#v}
 root=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$root/autark8s-tools/mise.toml")
+cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$root/mise/adopter.toml")
 [[ -n $cosign ]] || {
-  echo "build-release: autark8s-tools/mise.toml pins no cosign" >&2; exit 1
+  echo "build-release: mise/adopter.toml pins no cosign" >&2; exit 1
 }
 
 epoch=$(git -C "$root" log -1 --format=%ct "$tag^{commit}" 2>/dev/null || echo 946684800)
@@ -73,16 +71,6 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   chmod 755 "$stage/bin/autark8s"
   pack "$stage" "$out/autark8s-$version-${target//\//-}.tar.gz"
 done
-
-mkdir "$work/tools"
-cp -R "$root/autark8s-tools/bin" "$root/autark8s-tools/lib" "$root/autark8s-tools/share" \
-  "$root/autark8s-tools/mise.toml" "$work/tools/"
-sample=hetzner-auction-watch.example.toml
-rm "$work/tools/share/$sample"
-cp "$root/cli/internal/hetzner/auction/$sample" "$work/tools/share/"
-# Installed projects link to the bundled topology schemas.
-cp -R "$root/cli/internal/check/home/share/schemas" "$work/tools/share/"
-pack "$work/tools" "$out/autark8s-tools-$version.tar.gz"
 
 cp -R "$root/ansible/ansible_collections/autark8s/host" "$work/collection"
 sed "s/^version: .*/version: $version/" "$root/ansible/ansible_collections/autark8s/host/galaxy.yml" \

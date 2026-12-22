@@ -56,13 +56,13 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 ### BSD tools and bash 5
 
-- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [autark8s-tools/lib/lib.sh](../../autark8s-tools/lib/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
+- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [scripts/lib/lib.sh](../../scripts/lib/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
   - bash features are fine: `declare -A`, `mapfile`, `${x,,}`;
   - no `sed -i`: write to a temp file and copy it back. `paste -sd, -`, with the `-`. `base64 --decode`, not `-d`;
   - `stat -c %a` exists only in GNU: a test tries it first and falls back to `stat -f %Lp`;
   - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
   - `/var` is a symlink to `/private/var` on macOS, so a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
-- **`rg` and `fd` aren't in the shipped tools.** The root `mise.toml` pins them for contributors, but adopters don't have them, so code under `autark8s-tools/` can't use them. By default both skip hidden files and what `.gitignore`, `.ignore` and the user's global gitignore exclude:
+- **`rg` and `fd` aren't in the shipped tools.** The root `mise.toml` pins them for contributors, but adopters don't have them, so embedded project checks can't use them. By default both skip hidden files and what `.gitignore`, `.ignore` and the user's global gitignore exclude:
   - `rg --hidden` and `fd --hidden` (`-H`) include hidden files;
   - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
   - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
@@ -74,7 +74,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
 
 - `cmd | grep -q` under `pipefail` fails when `grep` exits early and `cmd` gets SIGPIPE. Read the output into a variable first.
 - An EXIT trap can't see a `local` variable once the function has returned. Make the variable global.
-- mise shims pick a tool version by the current folder, so a script run from a fixture loses the repo's pins. `autark8s-tools/lib/lib.sh` loads the repo's `mise env` first, and a test that moves `HOME` does the same.
+- mise shims pick a tool version by the current folder. Load the repository’s `mise env` before moving to a fixture or changing `HOME`.
 
 ## 3. OpenTofu module tests
 

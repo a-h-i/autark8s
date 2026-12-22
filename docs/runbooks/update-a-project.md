@@ -48,10 +48,12 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too.
    - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
+   - When moving off the tools archive, the updater switches the include to `mise/adopter.toml`, removes the archive alias, all its download options and its release-age exemption, then runs `mise lock`. Resolve conflicting release pins first. Review the lock and the remaining local overrides before merging.
+   - Each release commit includes the generated Ansible Core and Prettier dependency files referenced by `mise.lock`. If a required path is untracked, move your copy outside the project. If Git ignores the path, remove the ignore rule. Run `autark8s update --continue`, compare your saved copy with the generated file, then review the commit. To cancel, run `autark8s update --abort` before restoring your copy.
 
 3. **What it refuses,** before it makes the branch or changes a file:
    - uncommitted changes to tracked files, which it lists;
-   - a pin on a folder (`--tools <folder>`, or a cluster's modules at a path): the project follows that checkout and can't be updated;
+   - a pin on a folder (a development checkout, or a cluster's modules at a path): the project follows that checkout and can't be updated;
    - pins that name different releases: it lists each pin with its release. Make them name one, then run it again;
    - `--to` naming a release GitHub doesn't list, or an older one;
    - a release in the range that GitHub no longer lists: it names that release and the two it falls between.
@@ -109,7 +111,7 @@ Check: `mise run check`, then the release notes' own steps for each version.
 
 - **The platform's artifact,** of every version in the range: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/kubernetes:<version>` names, by the release workflow of `a-h-i/autark8s` run on that version's tag, at a commit GitHub shows on `main`, or on `release/vX.Y` for the version's own minor line. The digest written into each cluster's `OCIRepository` is the verified one.
 - **The platform's OpenTofu modules,** of every version in the range and of the release the project pins: the cosign signature on the digest `ghcr.io/a-h-i/autark8s/tofu:<version>` names, by the same workflow. A module `source` on `ghcr.io` is pinned by that digest alone, `?digest=sha256:…`: OpenTofu refuses a source with both `?tag=` and `?digest=`. A source by digest must be the verified digest of the release the project pins, or `update` refuses it and lists it. A project made before v0.1.0 has its sources by `?tag=`; v0.1.0's commit replaces each with the verified `?digest=`.
-- **The target's CLI,** before it runs, and **the `autark8s-tools` archive** of the version the branch ends on: their build attestation, by the same workflow.
+- **The target CLI** before it runs. The same workflow must attest its build. Updates ending on a release that ships a tools archive also verify that archive.
 - **A failed check** stops `update` with no branch made and every file as it was. It names the version, what failed and what cosign or GitHub said. No flag skips a check. A network that can't reach `ghcr.io` or `api.github.com` fails it too. Don't go on with a release whose signature or attestation is refused: ask the maintainers.
 - **A cluster on a mirror:** its `OCIRepository` has no `verify` block, so its Flux checks nothing. `update` reads the digest the mirror's tag names, and writes it only when it equals the verified one on `ghcr.io`; when they differ, or the mirror can't be read, it stops before any file changes. It warns at the start and at the end, naming the cluster and its artifact address: that cluster's Flux deploys each release unverified.
 - **Modules on a mirror** keep their `?tag=`. `update` checks the mirror's tag the same way, and warns that OpenTofu fetches that cluster's modules unverified.

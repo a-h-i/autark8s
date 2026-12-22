@@ -8,7 +8,7 @@ A project's `dashboards/` folder holds the platform dashboards for its pinned re
 
 Keep project dashboards under `dashboards/project/`. `autark8s update` only adds or merges known platform dashboard paths. It leaves an existing dashboard in place when adding files, merges platform changes into edited dashboards where possible, and stops with conflict markers when it cannot combine the edits. Resolve the conflict and continue the update.
 
-An init made with `--tools` must use the same release as the CLI. If the pins differ, run the CLI for the release you want to initialize.
+Run the CLI of the release you want to initialize. Its embedded dashboards match its release.
 
 ## Connect Grafana
 

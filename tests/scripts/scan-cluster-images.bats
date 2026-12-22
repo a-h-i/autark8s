@@ -104,11 +104,11 @@ findings() {
 listing_repo() {
   local d
   fake=$BATS_TEST_TMPDIR/repo
-  mkdir -p "$fake/scripts" "$fake/cli" "$fake/autark8s-tools/lib" "$fake/fixture-projects/forgejo/kubernetes" \
+  mkdir -p "$fake/scripts" "$fake/cli" "$fake/scripts/lib" "$fake/fixture-projects/forgejo/kubernetes" \
     "$fake/kubernetes/controllers/adi-bridge" "$fake/kubernetes/controllers/external-dns/provider/adi"
   cp "$repo/scripts/scan-cluster-images" "$fake/scripts/"
   echo '{}' >"$fake/renovate.json"
-  echo 'flux_clusters() { :; }' >"$fake/autark8s-tools/lib/lib.sh"
+  echo 'flux_clusters() { :; }' >"$fake/scripts/lib/lib.sh"
   # The fixture takes external-dns, a part the bridge's patch sits in, and an app.
   mkdir -p "$fake/kubernetes/apps/demo"
   printf '%s\n' '- ../autark8s/controllers/external-dns' '- ../autark8s/apps/demo' >"$fake/fixture-projects/forgejo/kubernetes/kustomization.yaml"

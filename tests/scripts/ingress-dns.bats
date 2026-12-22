@@ -16,7 +16,7 @@ setup_file() {
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
-  source "$repo/autark8s-tools/lib/lib.sh"
+  source "$repo/scripts/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   platform=$repo/kubernetes
   mkdir "$project"

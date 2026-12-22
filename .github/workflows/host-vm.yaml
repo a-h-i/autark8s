@@ -14,7 +14,7 @@ on:
     branches: [main, "release/**"]
     paths:
       - ansible/**
-      - autark8s-tools/lib/lib.sh
+      - scripts/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
       - cli/autark8s/*.go

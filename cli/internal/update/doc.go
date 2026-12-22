@@ -9,7 +9,7 @@
 // target's, once the Verifier has checked its archive's build attestation, and returns its result; a run marked by TargetRunEnv fails instead of
 // starting another. versionsBetween lists the versions from the pin to the target: the full
 // releases GitHub lists, and the target, which may be a release candidate. Before any file changes, verify
-// checks the autark8s-tools archive the update ends on and each version's Kubernetes artifact and modules through the Verifier (Sigstore runs cosign) and the digest of each mirror a
+// checks any required legacy archive and each version's Kubernetes artifact and modules through the Verifier (Sigstore runs cosign) and the digest of each mirror a
 // cluster pins against it, after checking that each module source by digest names the pinned release's; pinStep writes only verified digests. It makes the branch
 // deps/autark8s (freeBranch) and takes each version in turn: pinStep moves every pin through the keys of its file
 // (mise.toml, ansible/requirements.yml, each cluster's main.tf and OCIRepository), then Snapshots.For gives the version's

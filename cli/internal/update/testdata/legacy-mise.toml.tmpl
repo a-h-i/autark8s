@@ -1,0 +1,93 @@
+# The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
+[[- if .Folder ]]
+include = ["[[ .Folder ]]/mise.toml"]
+
+[env]
+_.path = ["{{config_root}}/[[ .Folder ]]/bin"]
+
+[tools]
+[[- else ]]
+# The tools the autark8s scripts run, as release [[ .Release ]] pins them. A pin in [tools] below wins.
+include = ["git::https://github.com/[[ .Repository ]].git//autark8s-tools/mise.toml?ref=[[ .Release ]]"]
+
+# The autark8s CLI and the autark8s scripts and checks: two archives of one release.
+[tool_alias]
+autark8s = "github:[[ .Repository ]]"
+autark8s-tools = "github:[[ .Repository ]]"
+
+# Keep both on the release the include above names.
+[tools.autark8s]
+version = "[[ .Release ]]"
+matching_regex = "^autark8s-[0-9]"
+
+[tools.autark8s-tools]
+version = "[[ .Release ]]"
+matching_regex = "^autark8s-tools-"
+
+[tools]
+[[- end ]]
+prettier = "3.10.2"
+
+[settings]
+# Tasks run in parallel print each task's output whole, in order, every line
+# prefixed with the task's name.
+task.output = "keep-order"
+# Platforms `mise lock` records download URLs and checksums for.
+lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
+[[- if not .Folder ]]
+# A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.
+minimum_release_age_excludes = ["autark8s", "autark8s-tools"]
+[[- end ]]
+
+# `mise run check`: the static checks and the admin key checks, in parallel.
+[tasks.check]
+description = "Run the checks in parallel"
+run = [{ tasks = ["autark8s-check", "autark8s-admin-checks"] }]
+
+[tasks.autark8s-check]
+description = "Run the static checks (autark8s check)"
+run = "autark8s check"
+
+# `mise run autark8s-admin-checks`: the admins' SSH and age keys, checked in parallel. Each check runs again only when autark8s.yaml changed.
+[tasks.autark8s-admin-checks]
+description = "Run the admin validity key checks"
+run = [{ tasks = ["autark8s-admin-check-ssh", "autark8s-admin-check-age"] }]
+
+[tasks.autark8s-admin-check-ssh]
+description = "Check the admins' SSH keys (autark8s admin check --ssh)"
+sources = ["autark8s.yaml"]
+run = "autark8s admin check --ssh"
+
+[tasks.autark8s-admin-check-age]
+description = "Check the admins' and clusters' age keys (autark8s admin check --age)"
+sources = ["autark8s.yaml"]
+run = "autark8s admin check --age"
+
+# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml, which `autark8s host` runs.
+[tasks.ansible-deps]
+description = "Install the Ansible collections into ansible/collections"
+run = "ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections"
+
+# `mise run format`: every formatter below, each on its `sources`.
+[tasks.format]
+description = "Format YAML, JSON and Markdown in place"
+depends = ["format-yaml", "format-json", "format-markdown"]
+
+# yq first: Prettier alone breaks a block text with an explicit indent when it moves the key.
+[tasks.format-yaml]
+description = "Format YAML: yq, then Prettier"
+sources = ["**/*.yaml", "**/*.yml", "!@gitignore", "!ansible/**", "!**/*.sops.*", "!.mise/locks/**"]
+run = [
+  "echo {{ task_source_files() | join(sep=' ') }} | xargs -n 1 -P 8 yq -i .",
+  "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}",
+]
+
+[tasks.format-json]
+description = "Format JSON with Prettier"
+sources = ["**/*.json", "!@gitignore", "!**/*.sops.*", "!.mise/locks/**"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
+
+[tasks.format-markdown]
+description = "Format Markdown with Prettier"
+sources = ["**/*.md", "!@gitignore"]
+run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"

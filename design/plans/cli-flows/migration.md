@@ -8,10 +8,10 @@ The [iteration table](README.md) tracks merged work and open reviews.
 
 The CLI now manages the macOS RAM disk ([#862](https://github.com/a-h-i/autark8s/pull/862)). The [Robot migration](design.md#7-hetzner-442) finished with [#954](https://github.com/a-h-i/autark8s/pull/954). `host verify` was removed without a replacement. `host pull` writes hardware changes. See the [vSwitch migration and recovery guide](../../../docs/procedures/hetzner-vswitch.md) for import, sync and cancellation.
 
-Two paths still depend on the archive on `main`.
+Both prerequisites have merged.
 
-- **[Hetzner auction](auction.md).** The Go commands and recorded replay have merged. Keep the Python watcher in the archive until step 3.
-- **[Ansible inventory](https://github.com/a-h-i/autark8s/pull/972).** [Iteration 9a](iterations/9a-ansible-inventory-scenarios.md) replaces `lib/inventory` with Go and removes `lib.sh` after its final consumer moves. Verify effective host variables, group membership, network agreement and SOPS handling with the pinned Ansible version. Exercise a host command without the archive.
+- **[Hetzner auction](auction.md).** The Go commands and recorded replay have merged. The Python watcher retires with the archive.
+- **[Ansible inventory](https://github.com/a-h-i/autark8s/pull/972).** [Iteration 9a](iterations/9a-ansible-inventory-scenarios.md) replaces `lib/inventory` with Go. Repository scripts keep the shared helpers and independent network comparator. Verify effective host variables, group membership, network agreement and SOPS handling with the pinned Ansible version. Exercise a host command without the archive.
 
 ## 2. Prepare the dependency move and prove Renovate coverage
 
@@ -25,10 +25,10 @@ Use [the agreed include](design.md#where-the-tools-come-from). Inventory each pi
 
 Ship sections 2 and 3 in one PR so the include, updater, Renovate, Python watcher removal and release builder switch together.
 
-- **New projects ([#791](https://github.com/a-h-i/autark8s/issues/791), [#764](https://github.com/a-h-i/autark8s/issues/764)).** Remove public `--tools`. Pin the running release's CLI, include, host collection and documentation. Propose a dev-only `--checkout` taking a repository root. Resolve paths from the invocation directory, validate the checkout and generate paths relative to the project. Test absolute and relative input, a separate destination, missing files, fixture and dev platform use. Run mise against the generated project.
+- **New projects ([#791](https://github.com/a-h-i/autark8s/issues/791), [#764](https://github.com/a-h-i/autark8s/issues/764)).** Remove public `--tools`. Pin the running release's CLI, include, host collection and documentation. Require a dev-only `--checkout` taking a repository root. Resolve paths from the invocation directory, validate the checkout and generate paths relative to the project. Test absolute and relative input, a separate destination, missing files, fixture and dev platform use. Run mise against the generated project.
 - **Upgrades ([#444](https://github.com/a-h-i/autark8s/issues/444)).** Recognise both include paths. The v0.2.0 step rewrites the release include and removes the obsolete archive alias, version and settings while preserving adopter overrides. Keep `--to`, folder refusal and mixed-pin checks. Verify archives for releases that publish them. Keep CLI, module and Kubernetes verification intact.
 - **Packaging.** Remove the Python watcher, its callers and script tests in the same change that removes archive production, signing, publication and installation. Keep the Go replay tests and tagged sample and userscript links working. Refresh generated documentation and release checks. Update the reference example when the new tag is available.
 
 ## Release proof
 
-The v0.1.0 and v0.1.1 updaters hand off to the target CLI before tools verification (`cli/internal/update/update.go`, lines 101–111 at both tags). Exercise that handoff from both versions, including an interrupted upgrade and resume. Compare with a fresh project. Run locked installation, Ansible dependency installation and `autark8s check` without the old archive. Confirm a subsequent update still moves the include and CLI together.
+The v0.1.0, v0.1.1 and v0.1.2 updaters hand off to the target CLI before tools verification (`cli/internal/update/update.go`, lines 101–111 at these tags). Exercise that handoff from all three versions, including an interrupted upgrade and resume. Compare with a fresh project. Run locked installation, Ansible dependency installation and `autark8s check` without the old archive. Confirm a subsequent update still moves the include and CLI together.

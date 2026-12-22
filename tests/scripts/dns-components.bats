@@ -19,7 +19,7 @@ setup_file() {
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  PATH=$BATS_FILE_TMPDIR/bin:$repo/autark8s-tools/bin:$PATH
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
   export AUTARK8S_PLATFORM=$repo/kubernetes HOME=$BATS_TEST_TMPDIR
   fx=$BATS_TEST_TMPDIR/project

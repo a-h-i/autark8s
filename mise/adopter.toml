@@ -1,8 +1,7 @@
-# The tools the autark8s scripts and checks run. A project includes this file from its mise.toml.
+# The tools the autark8s commands and checks run. A project includes this file from its mise.toml.
 min_version = "2026.12.5"
 
 [tools]
-# python runs autark8s-hetzner-auction-watch, which needs 3.11 or later.
 # uv installs the PyPI tools below with this Python, and records their
 # dependencies in .mise/locks/.
 python = "3.13.18"

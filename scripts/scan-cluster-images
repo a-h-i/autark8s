@@ -115,8 +115,8 @@ list() {
   go build -C "$repo/cli" -o "$work/bin/autark8s" ./autark8s
   export PATH=$work/bin:$PATH AUTARK8S_PLATFORM=$repo/kubernetes
   export REPO_ROOT=$repo/fixture-projects/forgejo AUTARK8S_PROJECT=$repo/fixture-projects/forgejo
-  # shellcheck source=../autark8s-tools/lib/lib.sh
-  source "$repo/autark8s-tools/lib/lib.sh"
+  # shellcheck source=lib/lib.sh
+  source "$repo/scripts/lib/lib.sh"
   cd "$REPO_ROOT"
   for part in "$repo"/kubernetes/{controllers,apps}/*/; do
     part=${part#"$repo/kubernetes/"}

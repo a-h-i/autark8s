@@ -24,3 +24,9 @@ For generated inventory, keep the temporary directory and let Go write `hosts.ya
 ## Hetzner auction support
 
 [Decision on #444](https://github.com/a-h-i/autark8s/issues/444#issuecomment-7898298677) (2026-12-21). Choosing a server is part of provisioning for Hetzner adopters. The quickstart already recommends the watcher and we maintain it. Shipping it separately would add setup work for adopters without removing that maintenance. Keep the feature in the CLI when the archive goes away.
+
+## Archive retirement
+
+The CLI pins its own release. Development init alone accepts an explicit repository root with `--checkout`. Releases from v0.2.0 use the shared adopter list. The updater compares each step’s full release number before locking and the actual branch endpoint before requesting a legacy archive. Earlier v0.2.0 candidates run their own verified CLI when targeted and never occur as intermediate steps. Migrating removes the complete obsolete tool definition even when customized. Conflicting live pins still block the update.
+
+Keep the Bash network comparator in repository helpers because it independently checks per-VM addresses. Keep the auction sample symlink and userscript at their tagged source paths so existing links work.

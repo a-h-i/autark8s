@@ -4,6 +4,10 @@ How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/):
 
 ## 1. The rules
 
+A release project includes `mise/adopter.toml` directly from its Git tag. The repository and Forgejo include the same file locally. Keep a project’s own tool overrides in its `mise.toml`. A clean install needs `mise.lock` and the dependency files it references under `.mise/locks/`.
+
+For a development project, build the CLI on PATH, run `mise run collection-build` in the checkout and pass its root to `autark8s init --checkout <root> <project>`. The generated project follows that checkout for tooling, the host collection and Kubernetes resources.
+
 | Rule                                         | Enforced by                                                                                               |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Everyone runs the same version of every tool | `mise install --locked`, which fails rather than resolve a version `mise.lock` doesn't have               |
