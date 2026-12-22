@@ -92,3 +92,19 @@ Checked on 2026-10-31 with OpenTofu 1.13.2, `dmacvicar/libvirt` 0.9.9 and `sider
 - **libvirt: `libvirt_network` attributes:** `name`, `autostart`, `bridge.{name,stp}`, `dns.enable`, `forward.mode`, `ips[].{address,prefix}` and `mtu.size`. V: https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/docs/resources/network.md
 - **libvirt: every `libvirt_network` attribute but `autostart` forces a replacement.** I: a replaced network leaves the attached VMs' taps off its new bridge until they restart. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/network_resource.go#L46-L70
 - **libvirt: a `libvirt_domain` update** stops the guest (ACPI shutdown, 30 s by default, then forced off). Only `name` and `type` replace the domain. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/domain_resource.go#L533-L556 and https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/codegen/policy/field_policy.go#L82-L100
+
+## Forgetting resources
+
+Checked on 2026-12-19 with OpenTofu 1.13.11.
+
+- **A `removed` block needs the provider configured.** With `hashicorp/azurerm` 4.0.0 and a root holding only `removed { from = azurerm_dns_zone.cluster; lifecycle { destroy = false } }`: with the resource absent from state, `tofu plan` says "No changes" with no `provider` block at all. With the resource in state and no `provider` block, it fails: "The attribute `subscription_id` is required, but no definition was found". With a `provider "azurerm"` block it configures the provider and reaches for credentials (it fell back to the Azure CLI). So forgetting by `removed` is not a state-only operation: the file's `provider` block and its credentials must stay until a plan holds no forget. L: a scratch root
+- **`tofu state rm` needs no provider and no credentials.** Tried on a local state holding `azurerm_dns_zone.cluster`, `azurerm_dns_a_record.app` with two `for_each` instances and a `terraform_data`, with a `provider "azurerm"` block, no `tofu init` and the provider not installed. L: a scratch root
+  - `tofu state list` lists every instance. `tofu state rm -dry-run <addresses>` prints `Would remove` for each and changes nothing.
+  - `tofu state rm` removes all instances of an address and leaves the other resources. With a local state it writes `terraform.tfstate.<time>.backup` beside it.
+  - An address the state doesn't hold, given beside one it holds, is skipped and the command exits 0. Given alone, it fails: "Invalid target address. No matching objects found".
+  - `tofu state pull` gives each instance's `attributes.id` with no provider. `tofu show -json` fails with "Failed to load plugin schemas" when the provider isn't installed.
+  - The state commands parse the root's configuration: a syntax error in any `.tf` file fails them.
+  - With the state encrypted by `TF_ENCRYPTION` (`pbkdf2`, `aes_gcm`), `tofu state pull` prints it decrypted and the backup beside a local state stays encrypted.
+  - An orphaned `data` source, in the state with no block left, is dropped by the next plan with no change listed.
+  - Not tried: a remote state backend, which needs `tofu init` and the backend's credentials.
+- **Deleting a file's resources while the state holds them destroys what they made.** Checked with a `terraform_data` resource. L: a scratch root
