@@ -150,7 +150,11 @@ func TestHetznerResetClear(t *testing.T) {
 }
 
 func TestHetznerResetIdentity(t *testing.T) {
-	for _, fault := range []string{"label", "unknown", "stale", "moved", "changed", "ambiguous", "conflict"} {
+	for fault, reason := range map[string]string{
+		"label": "unknown project host", "unknown": "no Robot server matches", "changed": "no Robot server matches",
+		"stale": "provider_id and Robot address disagree", "moved": "provider_id and Robot address disagree",
+		"ambiguous": "ambiguous address", "conflict": "multiple project hosts claim",
+	} {
 		t.Run(fault, func(t *testing.T) {
 			f := newResetFixture(t)
 			target := rescueIP
@@ -173,10 +177,8 @@ func TestHetznerResetIdentity(t *testing.T) {
 				f.host("second", rescueIP, 0)
 			}
 			out := f.runReset(target, false, "--apply")
-			if len(f.history) > 0 {
-				f.requestsExactly("GET /server")
-			}
-			keyReport(t, out, "host|server|provider|address|ambiguous|duplicate|project")
+			f.requestsExactly("GET /server")
+			keyReport(t, out, reason)
 		})
 	}
 }
