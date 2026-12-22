@@ -15,13 +15,16 @@ import (
 	"testing"
 )
 
-// fakeAnsible puts on PATH an autark8s-tools tree and an ansible-playbook that records its arguments, its
-// environment and its inventory folder; it returns the project's root and the folder the records are in.
+// fakeAnsible records playbook arguments, environment and inventory entries.
 func fakeAnsible(t *testing.T) (root, records string) {
 	t.Helper()
 	tools := t.TempDir()
 	records = t.TempDir()
-	write(t, filepath.Join(tools, "lib", "inventory"), "#!/bin/sh\necho '{}'\n", 0o755)
+	root = t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "", 0600)
+	for _, name := range []string{"a", "b"} {
+		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\n"+hostFields, 0600)
+	}
 	write(t, filepath.Join(tools, "bin", "ansible-playbook"), "#!/bin/sh\nprintf '%s\\n' \"$@\" >"+records+"/args\nenv >"+records+
 		"/env\nfor f in \"$ANSIBLE_INVENTORY\"/*; do printf '%s -> %s\\n' \"${f##*/}\" \"$(readlink \"$f\")\"; done >"+records+"/inventory\n", 0o755)
 	t.Setenv("PATH", filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -29,7 +32,7 @@ func fakeAnsible(t *testing.T) (root, records string) {
 		t.Setenv(v, "")
 		os.Unsetenv(v)
 	}
-	return t.TempDir(), records
+	return root, records
 }
 
 func write(t *testing.T, path, text string, mode os.FileMode) {
@@ -79,7 +82,7 @@ func TestRunSetsAnsiblesSettingsTheEnvironmentLeavesUnset(t *testing.T) {
 	env := lines(t, filepath.Join(records, "env"))
 	for _, want := range []string{
 		"ANSIBLE_REMOTE_USER=admin",
-		"ANSIBLE_INVENTORY_ENABLED=script",
+		"ANSIBLE_INVENTORY_ENABLED=yaml",
 		"ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED=True",
 		"ANSIBLE_COLLECTIONS_PATH=" + root + "/ansible:" + root + "/ansible/collections",
 		"ANSIBLE_VARS_ENABLED=host_group_vars,community.sops.sops",
@@ -93,7 +96,7 @@ func TestRunSetsAnsiblesSettingsTheEnvironmentLeavesUnset(t *testing.T) {
 	}
 }
 
-func TestRunsInventoryIsTheToolsScriptBesideTheProjectsVars(t *testing.T) {
+func TestStaticInventoryIsBesideTheProjectsVars(t *testing.T) {
 	root, records := fakeAnsible(t)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "x: y\n", 0o644)
 	if err := Run(context.Background(), envOf(t, root), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
@@ -101,16 +104,8 @@ func TestRunsInventoryIsTheToolsScriptBesideTheProjectsVars(t *testing.T) {
 	}
 	got := lines(t, filepath.Join(records, "inventory"))
 	slices.Sort(got)
-	if len(got) != 2 || !strings.HasPrefix(got[0], "host_vars -> "+root+"/ansible/inventory/host_vars") || !strings.HasSuffix(got[1], "/lib/inventory") || !strings.HasPrefix(got[1], "hosts -> ") {
+	if len(got) != 2 || !strings.HasPrefix(got[0], "host_vars -> "+root+"/ansible/inventory/host_vars") || got[1] != "hosts.yaml -> " {
 		t.Errorf("inventory folder %q", got)
-	}
-}
-
-func TestRunWithoutTheToolsSaysWhatToRun(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	err := Run(context.Background(), envOf(t, t.TempDir()), Play{Playbook: "host", Hosts: []string{"a"}}, &bytes.Buffer{}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "mise install") {
-		t.Errorf("got %v", err)
 	}
 }
 
@@ -122,4 +117,22 @@ func envOf(t *testing.T, root string) tool.Env {
 		t.Fatal(err)
 	}
 	return env
+}
+
+func TestCancellationCleansUpBeforeVariableWrites(t *testing.T) {
+	root, records := fakeAnsible(t)
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := Run(ctx, envOf(t, root), Play{Hosts: []string{"a"}, BeforeRun: func() error { t.Fatal("wrote variables"); return nil }}, nil, nil)
+	if err != context.Canceled {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+		t.Errorf("inventory remains %v %v", entries, err)
+	}
+	if _, err := os.Stat(filepath.Join(records, "args")); !os.IsNotExist(err) {
+		t.Error("playbook ran")
+	}
 }

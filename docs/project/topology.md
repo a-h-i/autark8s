@@ -91,13 +91,13 @@ A cluster file has no network settings: they come from the cluster's `id`, its `
 
 A pool holds what its nodes share. Each node also gets three labels: `autark8s.org/pool`, the pool's name; `topology.kubernetes.io/zone`, its host's name; and `topology.kubernetes.io/region`, its host's region ([labelling convention](../../design/labelling-convention.md)).
 
-| Field          | Meaning                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------- |
-| `role`         | `controlplane` or `worker`, for every node in the pool.                                                        |
-| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                        |
-| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`. |
-| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                    |
-| `nodes.<name>` | One entry per VM, described below. A VM name is unique across pools.                                           |
+| Field          | Meaning                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role`         | `controlplane` or `worker`, for every node in the pool.                                                                                                                         |
+| `labels`       | Optional. Kubernetes labels for every node in the pool.                                                                                                                         |
+| `taints`       | Optional. A list of `{key, value, effect}`, where `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.                                                                  |
+| `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
+| `nodes.<name>` | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
 
 A change to `taints` does not reach a node that is already running: Kubernetes lets a node set its taints only when it registers. After the apply, set the new taint on each node with `kubectl taint node <node> <key>=<value>:<effect>` and remove the old one with `kubectl taint node <node> <old key>-`. A node that is rebuilt registers with the new taints.
 

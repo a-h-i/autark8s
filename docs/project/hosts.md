@@ -17,10 +17,19 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 
 - Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing.
 - Every named host needs its host file, and the run is limited to those hosts.
-- A broken inventory, such as a host file that doesn't parse, fails the command before any host is reached.
-- Everything after `--` goes to `ansible-playbook` as it is, such as `--diff` or `-e name=value`.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
-- A host is named by its file in `topology/hosts/`. The inventory is built from [the topology](topology.md): there is no inventory file to keep.
+
+## Inventory and limits
+
+The CLI builds a private, temporary `hosts.yaml` from [the topology](topology.md) for each preview and apply. It checks every host, cluster and vSwitch, including files outside the limit. Each file must match its schema and name. Each cluster member needs a host file with an uplink MAC, each node must run on a member, and node names must be unique within the cluster. Fix the file and field named in an error before trying again. An invalid generated inventory stops the command before installation replaces passphrases.
+
+Generated inventory rejects physical hosts named `hosts` or `all`, even outside the limit. These names collide with Ansible groups. A host named `hosts` can make a play succeed without selecting any machines. A host named `all` can cause an error or silently drop another target. Rename the host, its topology file and references before running the play. The name `ungrouped` is allowed. This restriction does not apply to VM names or the standalone `topology-schema` check.
+
+The inventory includes all hosts. The CLI passes the requested names to Ansible as `--limit`. Project `ansible/inventory/group_vars` and `ansible/inventory/host_vars` stay in place. The temporary directory links to them so Ansible can load ordinary variables and the SOPS plugin can decrypt encrypted variables in memory. The CLI removes the directory when the playbook returns.
+
+- Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation and its checks. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.
+- The CLI sets `ANSIBLE_INVENTORY_ENABLED` to `yaml` for generated inventory and `script` for a custom source. These environment defaults take precedence over `ansible.cfg`. An explicit environment value wins. For generated inventory it must include `yaml`, `ansible.builtin.yaml` or `ansible.legacy.yaml`, for example `script,yaml`.
+- Everything after `--` goes to `ansible-playbook` unchanged. Extra variables such as `-e name=value` can override inventory values. A forwarded `-i` or `--limit` can change the targets Ansible uses without changing the CLI's generation checks.
 
 ## `host configure`
 

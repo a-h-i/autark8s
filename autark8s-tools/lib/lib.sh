@@ -28,22 +28,6 @@ print_header() {
     started { exit }' "$1"
 }
 
-# observability_remote_url <root>: the base URL hosts and clusters send to: observability.base_remote_url of the
-# project file, else https://observability.<dns.infra.zone> of it, else nothing.
-# Dies on a value that isn't https://<host>[/<path>] with no port, query or trailing slash.
-observability_remote_url() {
-  local root=$1 url zone
-  url=$(yq '.observability.base_remote_url // ""' "$root/autark8s.yaml") || die "can't read $root/autark8s.yaml"
-  if [[ -n $url ]]; then
-    [[ $url =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$ ]] \
-      || die "observability.base_remote_url in autark8s.yaml: $url isn't https://<host>[/<path>], with no port, query or trailing slash"
-    echo "$url"
-    return
-  fi
-  zone=$(yq '.dns.infra.zone // ""' "$root/autark8s.yaml") || die "can't read $root/autark8s.yaml"
-  [[ -z $zone ]] || echo "https://observability.$zone"
-}
-
 # tools_root: print the absolute path of the autark8s-tools tree this file belongs to.
 tools_root() {
   cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P
@@ -296,14 +280,6 @@ cluster_vlan() {
     [[ $f == "$file" || $(yq '.vlan // ""' "$f") != "$vlan" ]] || die "more than one vSwitch file has the vlan $vlan: ${file##*/} ${f##*/}"
   done
   echo "$vlan"
-}
-
-# cluster_addresses <cluster>: the cluster's address blocks in its vSwitch file, one JSON object per line, in file order.
-cluster_addresses() {
-  local cluster=${1:?cluster_addresses: cluster name required} file
-  file=$(cluster_vswitch_file "$cluster") || return 1
-  [[ -n $file ]] || return 0
-  C=$cluster yq -o=json -I=0 '.clusters[strenv(C)].addresses[]' "$file"
 }
 
 # cluster_bridge <cluster>: the host bridge the cluster's VMs attach to: br-vlan<vlan> on a vSwitch, else br-local-<id>.

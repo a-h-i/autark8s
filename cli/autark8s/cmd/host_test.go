@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,8 +17,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
-// hostProject is a project with the hosts' files, and on PATH an autark8s-tools tree whose ansible-playbook
-// records each run's arguments, one run per line; it returns the root and the record.
+// hostProject records playbook arguments for the requested project hosts.
 func hostProject(t *testing.T, hosts ...string) (root, runs string) {
 	t.Helper()
 	root = t.TempDir()
@@ -27,18 +25,12 @@ func hostProject(t *testing.T, hosts ...string) (root, runs string) {
 		t.Fatal(err)
 	}
 	for _, h := range hosts {
-		writeFile(t, filepath.Join(root, "topology", "hosts", h+".yaml"), "name: "+h+"\naddress: 192.0.2.1\n")
+		writeFile(t, filepath.Join(root, "topology", "hosts", h+".yaml"), "name: "+h+"\naddress: 192.0.2.1\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1}\n")
 	}
-	tools := t.TempDir()
 	runs = filepath.Join(t.TempDir(), "runs")
-	writeFile(t, filepath.Join(tools, "lib", "inventory"), "#!/bin/sh\necho '{}'\n")
-	writeFile(t, filepath.Join(tools, "bin", "ansible-playbook"), "#!/bin/sh\necho \"$*\" >>"+runs+"\necho ran\n")
-	for _, f := range []string{"lib/inventory", "bin/ansible-playbook"} {
-		if err := os.Chmod(filepath.Join(tools, f), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", filepath.Join(tools, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubTool(t, "ansible-playbook", "#!/bin/sh\necho \"$*\" >>"+runs+"\necho ran\n")
+	t.Setenv("ANSIBLE_INVENTORY", "")
+	t.Setenv("ANSIBLE_INVENTORY_ENABLED", "")
 	stubTool(t, "sops", sopsStub)
 	return root, runs
 }
@@ -264,31 +256,115 @@ func TestAFailedDryRunStopsBeforeAsking(t *testing.T) {
 	}
 }
 
-// The real ansible-playbook, with the repository's inventory and host collection, against a project whose host file
-// the inventory can't read.
 func TestABrokenInventoryFailsTheCommand(t *testing.T) {
-	for _, tool := range []string{"ansible-playbook", "yq"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is not installed")
-		}
+	root, runs := hostProject(t, "a")
+	writeFile(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\naddress: [192.0.2.1\n")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "update", "a")
+	if err == nil || !strings.Contains(err.Error(), "topology/hosts/a.yaml") || len(playbookRuns(t, runs)) != 0 {
+		t.Errorf("malformed inventory: %v", err)
 	}
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+}
+
+func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
+	for _, failure := range []string{"script", "auto", "ini", "YAML", "notyaml", "link", "tmp", "schema", "hosts", "all"} {
+		t.Run(failure, func(t *testing.T) {
+			collision := failure == "hosts" || failure == "all"
+			other := "b"
+			if collision {
+				other = failure
+			}
+			root, runs := hostProject(t, "a", other)
+			temp := t.TempDir()
+			t.Setenv("TMPDIR", temp)
+			path := filepath.Join(root, "ansible/inventory/host_vars/a.sops.yaml")
+			marker := filepath.Join(t.TempDir(), "called")
+			stubTool(t, "sops", "#!/bin/sh\ntouch "+marker+"\nexit 9\n")
+			switch failure {
+			case "link":
+				if err := os.MkdirAll(filepath.Join(root, "ansible/inventory"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("missing", filepath.Join(root, "ansible/inventory/group_vars")); err != nil {
+					t.Fatal(err)
+				}
+			case "tmp":
+				t.Setenv("TMPDIR", filepath.Join(temp, "absent"))
+			case "schema":
+				writeFile(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n")
+			case "script", "auto", "ini", "YAML", "notyaml":
+				t.Setenv("ANSIBLE_INVENTORY_ENABLED", failure)
+			}
+			for _, existing := range []bool{false, true} {
+				if existing {
+					writeFile(t, path, "luks_passphrase: ENC[fixture]\n")
+				}
+				_, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "--apply")
+				if err == nil || len(playbookRuns(t, runs)) > 0 {
+					t.Fatalf("bad setup reached playbook: %v", err)
+				}
+				if collision && (!strings.Contains(err.Error(), "topology/hosts/"+other+".yaml") || !strings.Contains(err.Error(), "Ansible group")) {
+					t.Errorf("missing group collision diagnostic: %v", err)
+				}
+				if _, err := os.Stat(marker); !os.IsNotExist(err) {
+					t.Error("SOPS ran")
+				}
+				if raw, err := os.ReadFile(path); existing && string(raw) != "luks_passphrase: ENC[fixture]\n" || !existing && !os.IsNotExist(err) {
+					t.Error("host vars changed")
+				}
+				if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+					t.Errorf("cleanup: %v %v", entries, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRebootForwardsPlaybookSourceAndLimit(t *testing.T) {
+	root, runs := hostProject(t, "a", "b")
+	_, err := runIn(t, noTerminal(), "--project", root, "host", "reboot", "b", "a", "--", "-i", "local.ini", "--limit", "b", "-e", "@vars.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	if _, err := run(t, "init", root); err != nil {
-		t.Fatal(err)
+	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.reboot --limit b,a --check -i local.ini --limit b -e @vars.yaml"}) {
+		t.Fatal(got)
 	}
-	writeFile(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "name: a\naddress: [192.0.2.1\n")
-	t.Setenv("PATH", filepath.Join(repo, "autark8s-tools", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("ANSIBLE_COLLECTIONS_PATH", filepath.Join(repo, "ansible")+":"+filepath.Join(repo, "ansible", "collections"))
-	t.Setenv("ANSIBLE_NOCOLOR", "1")
-	out, err := runIn(t, noTerminal(), "--project", root, "host", "update", "a")
-	if err == nil {
-		t.Fatalf("the command succeeded:\n%s", out)
-	}
-	if !strings.Contains(out, "inventory") {
-		t.Errorf("output does not name the inventory:\n%s", out)
+}
+
+func TestInstallRebuildsInventoryBeforeRotation(t *testing.T) {
+	for _, change := range []string{"192.0.2.2", "invalid"} {
+		t.Run(change, func(t *testing.T) {
+			root, runs := hostProject(t, "a")
+			path := filepath.Join(root, "topology/hosts/a.yaml")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(root, "changed"), strings.Replace(string(raw), "192.0.2.1", change, 1))
+			stubTool(t, "ansible-playbook", `#!/bin/sh
+set -eu
+echo "$*" >>"`+runs+`"
+case "$*" in
+	*--check*) cp "$AUTARK8S_PROJECT/changed" "$AUTARK8S_PROJECT/topology/hosts/a.yaml";;
+	*) test -f "$ANSIBLE_INVENTORY/host_vars/a.sops.yaml"
+	cat "$ANSIBLE_INVENTORY/hosts.yaml" >"$AUTARK8S_PROJECT/applied";;
+esac
+`)
+			_, err = runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "install", "a")
+			if change == "invalid" {
+				if err == nil || !strings.Contains(err.Error(), "address") || len(playbookRuns(t, runs)) != 1 {
+					t.Errorf("invalid apply: %v", err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "ansible/inventory/host_vars/a.sops.yaml")); !os.IsNotExist(err) {
+					t.Error("rotation preceded validation")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if applied, err := os.ReadFile(filepath.Join(root, "applied")); err != nil || !strings.Contains(string(applied), change) {
+				t.Errorf("apply used stale inventory: %v", err)
+			}
+		})
 	}
 }

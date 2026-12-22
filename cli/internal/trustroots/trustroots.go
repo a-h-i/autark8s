@@ -29,7 +29,24 @@ var (
 
 // Read gives the certificates of every file the project at root lists, in order, as PEM; nil when it lists none.
 func Read(root string) ([]byte, error) {
-	paths, err := listed(root)
+	s, err := project.ReadSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	return bundle(root, s.Trust.Roots, true)
+}
+
+// Inventory preserves certificate body lines and checks PEM syntax only.
+func Inventory(root string, roots any) (string, error) {
+	raw, err := bundle(root, roots, false)
+	return string(raw), err
+}
+
+func bundle(root string, roots any, verifyX509 bool) ([]byte, error) {
+	if roots == nil {
+		return nil, nil
+	}
+	paths, err := listed(roots)
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
@@ -40,9 +57,21 @@ func Read(root string) ([]byte, error) {
 	var out []byte
 	var problems []string
 	for _, p := range paths {
-		certs, fileProblems := readFile(root, resolvedRoot, p)
+		bodies, fileProblems := readFile(root, resolvedRoot, p)
 		problems = append(problems, fileProblems...)
-		for _, c := range certs {
+		for i, body := range bodies {
+			if !verifyX509 {
+				out = append(out, "-----BEGIN CERTIFICATE-----\n"+body+"-----END CERTIFICATE-----\n"...)
+				continue
+			}
+			c, err := base64.StdEncoding.DecodeString(body)
+			if err == nil {
+				_, err = x509.ParseCertificate(c)
+			}
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: block %d is not an X.509 certificate", p, i+1))
+				continue
+			}
 			out = append(out, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c})...)
 		}
 	}
@@ -53,12 +82,8 @@ func Read(root string) ([]byte, error) {
 }
 
 // listed are the paths trust.roots names, without repeats.
-func listed(root string) ([]string, error) {
-	s, err := project.ReadSettings(root)
-	if err != nil || s.Trust.Roots == nil {
-		return nil, err
-	}
-	list, isList := s.Trust.Roots.([]any)
+func listed(roots any) ([]string, error) {
+	list, isList := roots.([]any)
 	allPaths := isList
 	var paths []string
 	for _, v := range list {
@@ -76,8 +101,8 @@ func listed(root string) ([]string, error) {
 	return paths, nil
 }
 
-// readFile gives the DER of each certificate in the file at p, or the file's problems.
-func readFile(root, resolvedRoot, p string) ([][]byte, []string) {
+// readFile gives the cleaned body of each certificate in the file at p, or the file's problems.
+func readFile(root, resolvedRoot, p string) ([]string, []string) {
 	if filepath.IsAbs(p) || slices.Contains(strings.Split(p, "/"), "..") {
 		return nil, []string{p + " leaves the project: name it from the project's root, with no .. part"}
 	}
@@ -92,7 +117,7 @@ func readFile(root, resolvedRoot, p string) ([][]byte, []string) {
 	if !strings.HasPrefix(resolved, resolvedRoot+string(filepath.Separator)) {
 		return nil, []string{fmt.Sprintf("%s: resolves to %s, outside the project", p, resolved)}
 	}
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(resolved)
 	if err != nil {
 		return nil, []string{p + ": " + err.Error()}
 	}
@@ -100,22 +125,10 @@ func readFile(root, resolvedRoot, p string) ([][]byte, []string) {
 		return nil, []string{p + " is not a text file"}
 	}
 	bodies, problems := certificateBodies(string(raw))
-	var certs [][]byte
-	for i, body := range bodies {
-		der, err := base64.StdEncoding.DecodeString(body)
-		if err == nil {
-			_, err = x509.ParseCertificate(der)
-		}
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("block %d is not an X.509 certificate", i+1))
-			continue
-		}
-		certs = append(certs, der)
-	}
 	for i := range problems {
 		problems[i] = p + ": " + problems[i]
 	}
-	return certs, problems
+	return bodies, problems
 }
 
 // certificateBodies gives the base64 body of each block in text, or the text's problems in the trust-roots check's words.
@@ -142,17 +155,19 @@ func certificateBodies(text string) ([]string, []string) {
 			}
 		case open && end != nil:
 			open = false
-			b := body.String()
+			b := strings.ReplaceAll(body.String(), "\n", "")
 			switch {
 			case end[1] != kind:
 				problems = append(problems, fmt.Sprintf("block %d begins as %s but ends otherwise", blocks, kind))
 			case kind == "CERTIFICATE" && (len(b)%4 != 0 || !base64Body.MatchString(b)):
 				problems = append(problems, fmt.Sprintf("block %d is not base64", blocks))
 			case kind == "CERTIFICATE":
-				bodies = append(bodies, b)
+				bodies = append(bodies, body.String())
 			}
 		case open:
-			body.WriteString(strings.NewReplacer(" ", "", "\t", "").Replace(line))
+			if cleaned := strings.NewReplacer(" ", "", "\t", "").Replace(line); cleaned != "" {
+				body.WriteString(cleaned + "\n")
+			}
 		}
 	}
 	if open {

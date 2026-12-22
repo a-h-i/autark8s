@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The bash rules in autark8s-tools/lib/lib.sh, the inventory that calls them, and the cluster-vars.yaml
+# The bash rules in autark8s-tools/lib/lib.sh, the CLI inventory, and the cluster-vars.yaml
 # the autark8s CLI renders, derive the same network as the topology module, which is the authority:
 # every cluster's node network, bridge, VLAN and MTU, each VM's address and every control plane's way-out address. The module runs through the test-only
 # root tofu/tests/network over the topology/ of the fixture project, fixture-projects/forgejo, or of
@@ -68,15 +68,15 @@ network_rendered_lines() {
   done
 }
 
-# network_inventory_lines: the inventory's lines, from the tools' inventory script.
+# network_inventory_lines projects the CLI's public hosts.yaml without loading project variables.
 network_inventory_lines() {
   local out
-  out=$(AUTARK8S_PROJECT=$PWD "$REPO_ROOT/autark8s-tools/lib/inventory" --list) || {
-    echo "autark8s-tools/lib/inventory --list failed" >&2
-    return 1
-  }
-  yq -p json '
-    ._meta.hostvars | to_entries[] | .key as $h | .value.clusters[] | . as $c | (
+  # shellcheck source=../capture-inventory.sh
+  source "$REPO_ROOT/scripts/capture-inventory.sh" || return 1
+  out=$(capture_inventory "$AUTARK8S" "$PWD") || return 1
+  [[ -n $out ]] || return 1
+  yq -e '
+    .hosts.hosts | to_entries[] | .key as $h | .value.clusters[] | . as $c | (
       "cluster " + .name + " bridge " + .bridge,
       "cluster " + .name + " vlan " + ((.vlan // "none") | tostring),
       "cluster " + .name + " mtu " + (.mtu | tostring),
@@ -94,6 +94,7 @@ network_differ() {
 }
 
 check_network_agreement() {
+  set -o pipefail
   local work module lib rendered inventory bad=0
   [[ ! -d fixture-projects/forgejo/topology ]] || cd fixture-projects/forgejo || return 1
   compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
@@ -105,10 +106,14 @@ check_network_agreement() {
   rm -rf -- "$work"
   module=$(sort -u <<<"$module")
   lib=$(network_lib_lines | sort -u) || bad=1
-  inventory=$(network_inventory_lines | sort -u) || bad=1
+  if ! inventory=$(network_inventory_lines) || [[ -z $inventory ]]; then
+    echo "hosts.yaml: cannot read the generated inventory" >&2
+    return 1
+  fi
+  inventory=$(sort -u <<<"$inventory") || return 1
   network_differ autark8s-tools/lib/lib.sh "$(grep -vE '^cluster [^ ]+ cidr ' <<<"$module")" "$lib" && bad=1
   rendered=$(network_rendered_lines | sort -u)
   [[ -z $rendered ]] || { network_differ cluster-vars.yaml "$(grep -E '^cluster [^ ]+ cidr ' <<<"$module")" "$rendered" && bad=1; }
-  network_differ "autark8s-tools/lib/inventory" "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
+  network_differ hosts.yaml "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1
   return "$bad"
 }

@@ -11,7 +11,7 @@ The CLI now manages the macOS RAM disk ([#862](https://github.com/a-h-i/autark8s
 Two paths still depend on the archive on `main`.
 
 - **[Hetzner auction](auction.md).** The Go commands and recorded replay have merged. Keep the Python watcher in the archive until step 3.
-- **[Ansible inventory](https://github.com/a-h-i/autark8s/pull/972).** Iteration 9a replaces `lib/inventory` with Go and removes `lib.sh` after its final consumer moves. Verify effective host variables, group membership, network agreement and SOPS handling with the pinned Ansible version. Exercise a host command without the archive.
+- **[Ansible inventory](https://github.com/a-h-i/autark8s/pull/972).** [Iteration 9a](iterations/9a-ansible-inventory-scenarios.md) replaces `lib/inventory` with Go and removes `lib.sh` after its final consumer moves. Verify effective host variables, group membership, network agreement and SOPS handling with the pinned Ansible version. Exercise a host command without the archive.
 
 ## 2. Prepare the dependency move and prove Renovate coverage
 

@@ -8,6 +8,8 @@ Iterations 1–7 have merged. The [Robot migration](design.md#7-hetzner-442) is 
 
 Next, review the inventory change. The auction work is complete. Remove the Python watcher with the tools archive in [#444](https://github.com/a-h-i/autark8s/issues/444), alongside the dependency move, Renovate checks and upgrade tests.
 
+See the [9a inventory scenarios](iterations/9a-ansible-inventory-scenarios.md) for the review of [#972](https://github.com/a-h-i/autark8s/pull/972).
+
 | #   | Iteration                                     | Tracker                                              | Pull request                                                                                                                                               | State     |
 | --- | --------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | 1   | Conventions and the rename                    | [#436](https://github.com/a-h-i/autark8s/issues/436) | [#446](https://github.com/a-h-i/autark8s/pull/446)                                                                                                         | merged    |

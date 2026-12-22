@@ -7,7 +7,7 @@ The lowest layer: how nodes and pods get addresses and reach each other, how tra
 | Rule                                                                                                                                                           | Enforced by                        |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | A cluster's name and ID in its Cilium values are the ones in its topology file                                                                                 | The `cilium-cluster` check         |
-| The scripts and the inventory derive the same networks as the `topology` module                                                                                | The `network-agreement` check      |
+| The shell library and the Go inventory derive the same networks as the `topology` module                                                                       | The `network-agreement` check      |
 | Each address block of a cluster's vSwitch becomes one address pool, and only a Service labelled `autark8s.org/public-address: "true"` takes an address from it | The `lb-pools` check               |
 | Pod traffic leaves a node only encrypted                                                                                                                       | Cilium's WireGuard, in strict mode |
 

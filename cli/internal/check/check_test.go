@@ -7,6 +7,7 @@ package check
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ func TestAnInterruptedCheckLeavesNoToolRunningThatIgnoredSIGTERM(t *testing.T) {
 		}
 	}()
 
-	_, err := Run(ctx, tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{checks}, Only: []string{"stubborn"}})
+	_, err := Run(ctx, tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{checks}, Only: []string{"stubborn", "topology-schema"}})
 	if err == nil {
 		t.Error("an interrupted run passed")
 	}
@@ -71,4 +72,35 @@ func alive(pid int) bool {
 	}
 	_, after, _ := strings.Cut(string(stat), ") ")
 	return !strings.HasPrefix(after, "Z")
+}
+
+func TestTopologySchemaFileSelection(t *testing.T) {
+	for _, inGit := range []bool{false, true} {
+		t.Run(strconv.FormatBool(inGit), func(t *testing.T) {
+			root := t.TempDir()
+			if inGit {
+				for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+					t.Setenv(key, "")
+					os.Unsetenv(key)
+				}
+				if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dir := filepath.Join(root, "topology", "hosts")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "broken"), []byte("address: private-marker\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../../broken", filepath.Join(dir, "linked.yaml")); err != nil {
+				t.Fatal(err)
+			}
+			results, err := Run(t.Context(), tool.Plain(root), release.GitHub{}, Options{Only: []string{"topology-schema"}})
+			if err != nil || len(results) != 1 || results[0].Passed == inGit || inGit && !strings.Contains(results[0].Output, "linked.yaml") || strings.Contains(results[0].Output, "private-marker") {
+				t.Fatalf("checks: %v %v", results, err)
+			}
+		})
+	}
 }
