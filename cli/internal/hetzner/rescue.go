@@ -90,7 +90,7 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
 	hosts, err := identities(root)
 	if err != nil {
-		return robot{}, server{}, "", errors.New("invalid or unreadable project host records")
+		return robot{}, server{}, "", errors.New(printable(err.Error()))
 	}
 	r, servers, err := inventory(ctx, root)
 	if err != nil {
