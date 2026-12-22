@@ -1,6 +1,6 @@
 # Use the dev platform for a test or a proof
 
-How an agent or a person who changes autark8s (the CLI, the tools, a project's flow) runs commands against the dev platform's services, and posts the result. The dev platform is installed on the test rig and on the workstation; using it needs no root. [live-proofs.md](live-proofs.md) says when a change needs a run, and which run proves what. Changing `dev-platform/` itself, which needs root, is [Run its tests](../../dev-platform/README.md#run-its-tests) and [sharing the test rig](live-proofs.md#4-sharing-the-test-rig).
+For anyone who changes autark8s (the CLI, the tools, a project's flow): how to run commands against the dev platform's services, and post the result. The dev platform is installed on the test rig and on the workstation; using it needs no root. [live-proofs.md](live-proofs.md) says when a change needs a run, and which run proves what. Changing `dev-platform/` itself, which needs root, is [Run its tests](../../dev-platform/README.md#run-its-tests) and [sharing the test rig](live-proofs.md#4-sharing-the-test-rig).
 
 ## 1. Your own namespace
 
@@ -132,7 +132,7 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 
 ## 6. Why it is not in CI
 
-An agent or a person runs the end-to-end script by hand; no workflow does.
+The end-to-end script is run by hand; no workflow runs it.
 
 - **A hosted runner is too slow and too uneven.** On `ubuntu-latest` (4 vCPUs, 15 GiB) the dev platform's package installs in under half a minute and the services start in seconds, but a Talos control plane in a server is Ready after 161 to 1805 seconds, depending on the runner's CPU. A host install takes 355 to 626 seconds in the existing `install-vm` jobs, so a host and a one-node cluster, with `host configure` (about 210 seconds) and the waits, are estimated at 16 to 48 minutes, with no margin on a slow runner. Only 13 GiB are free, so a 16 GiB server does not fit; a server of 4 or 8 GiB does.
 - **The test rig and a workstation already run it,** and the result goes under `Proven live:` in the pull request.

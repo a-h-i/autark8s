@@ -19,7 +19,7 @@ func passphraseCommand() *cobra.Command {
 		Use:   "passphrase <host>",
 		Short: "Print a host's LUKS passphrase",
 		Long: "Prints `luks_passphrase` from `ansible/inventory/host_vars/<host>.sops.yaml`, for an operator at the host's console when `autark8s host unlock` can't reach it. " +
-			"**It prints a secret.** An agent never prints it: it pipes the output into the command that needs it.\n\n" +
+			"**It prints a secret.** Where a command needs it, pipe the output into that command.\n\n" +
 			"Every real `autark8s host install` replaces the passphrase. The one before it is in an earlier commit of the host's secrets file.",
 		Example: "  autark8s host passphrase host-1",
 		Args:    cobra.ExactArgs(1),

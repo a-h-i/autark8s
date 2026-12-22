@@ -34,7 +34,7 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 - The command, the result that means it worked, and where to look when it didn't.
 - No check that a script or playbook already makes.
 - No account of how the tool works: the code and the design docs hold that.
-- Written to the reader who runs it. What a coding agent may do is in the project's `AGENTS.md`, never in a page.
+- Written to the reader who runs it, whoever that is.
 
 ## Troubleshooting stands apart
 
