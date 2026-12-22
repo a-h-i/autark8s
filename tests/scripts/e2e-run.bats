@@ -719,7 +719,7 @@ STUB
     [[ $1 != "$failed_host" ]]
   }
   for failed_host in small-host small-host-2; do
-    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); failed_host=$failed_host; e2e_install_pair"
+    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); E2E_HOSTS=(small-host small-host-2); failed_host=$failed_host; e2e_install_pair"
     [ "$status" -eq 1 ]
   done
   failed_host=none

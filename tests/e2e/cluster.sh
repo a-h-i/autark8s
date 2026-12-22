@@ -41,8 +41,8 @@ e2e_push() {
 }
 
 e2e_nodes_ready() {
-  kubectl --request-timeout=30s get nodes -o json | jq -e '
-    ([.items[].metadata.name] | sort) == ["small-cp-1","small-worker-1"] and
+  kubectl --request-timeout=30s get nodes -o json | jq -e --argjson names "${E2E_NODES:-[\"small-cp-1\",\"small-worker-1\"]}" '
+    ([.items[].metadata.name] | sort) == ($names | sort) and
     all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))'
 }
 
