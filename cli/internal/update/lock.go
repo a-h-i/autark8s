@@ -6,7 +6,6 @@ package update
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -119,207 +118,103 @@ func ignoredOutput(root, file string) (bool, error) {
 	return false, fmt.Errorf("git check-ignore %s: %w", file, err)
 }
 
-func copySidecars(root, work string, raw []byte, owned []string) ([]string, error) {
-	files, err := sidecars(raw)
-	if err != nil {
-		return nil, err
+var managedDependency = regexp.MustCompile(`^\.mise/locks/(pipx-ansible-core/[0-9][0-9a-zA-Z.+_-]*/(pyproject\.toml|uv\.lock)|prettier/[0-9][0-9a-zA-Z.+_-]*/(package\.json|aube-lock\.yaml))$`)
+
+// mise prunes entire version directories, including files Git ignores.
+func protectDependencies(root string, owned []string) error {
+	dir := filepath.Join(root, ".mise")
+	if info, err := os.Lstat(dir); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("%s must be a directory before update --continue", dir)
 	}
-	var changed []string
-	for _, file := range files {
-		data, err := readLockFile(work, file)
+	return filepath.WalkDir(filepath.Join(dir, "locks"), func(path string, d os.DirEntry, err error) error {
+		if os.IsNotExist(err) {
+			return nil
+		}
 		if err != nil {
-			return changed, err
+			return err
 		}
-		if data == nil {
-			return changed, fmt.Errorf("mise did not generate %s: repair the lock and retry", file)
+		if d.IsDir() {
+			return nil
 		}
-		before, err := readLockFile(root, file)
+		file, err := filepath.Rel(root, path)
 		if err != nil {
-			return changed, err
+			return err
 		}
-		if err := checkOutput(root, file, before != nil, owned); err != nil {
-			return changed, err
+		file = filepath.ToSlash(file)
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file: move it aside before update --continue", file)
 		}
-		if bytes.Equal(data, before) {
-			continue
+		if err := checkOutput(root, file, true, owned); err != nil {
+			return err
 		}
-		path := filepath.Join(root, file)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return changed, err
+		if !managedDependency.MatchString(file) {
+			return fmt.Errorf("%s is outside the managed dependency files: move it aside before update --continue", file)
 		}
-		if err := writeAtomic(path, data); err != nil {
-			return changed, err
-		}
-		changed = append(changed, file)
-	}
-	return changed, nil
+		return nil
+	})
 }
 
-// mise writes and prunes dependency files beside the resolved lock target.
 func lockProject(env Env, st *state) ([]string, error) {
-	owned := st.Pending.Changed
+	p := st.Pending
+	if err := protectDependencies(env.Root, p.Changed); err != nil {
+		return nil, err
+	}
 	before, err := readLockFile(env.Root, lockFile)
 	if err != nil {
 		return nil, err
 	}
-	statePath, err := stateFile(env.Root)
+	tracked, err := gitFiles(env.Root, "ls-tree", "-r", "--name-only", "HEAD", "--", lockFile, ".mise/locks")
 	if err != nil {
 		return nil, err
 	}
-	work, err := os.MkdirTemp(filepath.Dir(statePath), "lock-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if st.Pending.Lock == nil {
-			os.RemoveAll(work)
-		}
-	}()
-	target := filepath.Join(work, lockFile)
-	if err := os.WriteFile(target, before, 0600); err != nil {
-		return nil, err
-	}
-	files, err := sidecars(before)
-	if err != nil {
-		return nil, err
-	}
-	for _, file := range files {
-		data, err := readLockFile(env.Root, file)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil {
-			continue
-		}
-		path := filepath.Join(work, file)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, data, 0600); err != nil {
+	if slices.Contains(tracked, lockFile) && slices.Contains(p.Changed, lockFile) {
+		if _, err := git(env.Root, "restore", "--source=HEAD", "--worktree", "--", lockFile); err != nil {
 			return nil, err
 		}
 	}
-	st.Pending.Lock = &lockRun{Directory: filepath.Base(work), Original: lockDigest(before)}
+	if before != nil && !slices.Contains(tracked, lockFile) {
+		if err := os.Remove(filepath.Join(env.Root, lockFile)); err != nil {
+			return nil, err
+		}
+	}
+	files := []string{lockFile}
+	for _, file := range tracked {
+		if managedDependency.MatchString(file) {
+			files = append(files, file)
+		}
+	}
+	p.Changed = unionOf(p.Changed, files)
 	if err := st.save(env.Root); err != nil {
 		return nil, err
 	}
-	runErr := runLock(env, work, before != nil)
-	if err := st.restoreLock(env.Root); err != nil {
-		return nil, errors.Join(runErr, err)
+	runErr := env.Run(env.Root, "mise", "lock")
+	raw, err := readLockFile(env.Root, lockFile)
+	if err != nil {
+		return files, errors.Join(runErr, err)
 	}
-	raw, err := readLockFile(work, lockFile)
-	if err == nil && len(bytes.TrimSpace(raw)) == 0 && runErr == nil {
-		err = errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue")
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return files, errors.Join(runErr, errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue"))
 	}
-	if err != nil || len(raw) == 0 {
-		return nil, errors.Join(runErr, err)
+	generated, err := sidecars(raw)
+	if err != nil {
+		return files, errors.Join(runErr, err)
 	}
-	if before != nil && !slices.Contains(owned, lockFile) {
-		tracked, err := gitFiles(env.Root, "ls-files", "--cached", "--", lockFile)
+	for _, file := range generated {
+		data, err := readLockFile(env.Root, file)
 		if err != nil {
-			return nil, err
+			return files, errors.Join(runErr, err)
 		}
-		if len(tracked) == 0 {
-			if runErr != nil || bytes.Equal(raw, before) {
-				return nil, runErr
-			}
-			ignored, err := ignoredOutput(env.Root, lockFile)
-			if err != nil {
-				return nil, err
-			}
-			if ignored {
-				return nil, errors.New("mise.lock is ignored: move it outside the project before update --continue; the replacement stays ignored")
-			}
-			return nil, errors.New("mise.lock is untracked: move it outside the project before update --continue; the replacement will be committed")
+		if data == nil {
+			return files, errors.Join(runErr, fmt.Errorf("mise did not generate %s: repair the lock and retry", file))
 		}
-	}
-	if runErr != nil {
-		if before == nil {
-			err = writeAtomic(filepath.Join(env.Root, lockFile), raw)
-			return []string{lockFile}, errors.Join(runErr, err)
+		if err := checkOutput(env.Root, file, false, nil); err != nil {
+			return files, errors.Join(runErr, err)
 		}
-		return nil, runErr
+		files = append(files, file)
 	}
-	changed, err := copySidecars(env.Root, work, raw, owned)
-	if err != nil {
-		return changed, err
-	}
-	if !bytes.Equal(raw, before) {
-		if err := writeAtomic(filepath.Join(env.Root, lockFile), raw); err != nil {
-			return changed, err
-		}
-	}
-	return append(changed, lockFile), nil
-}
-
-type lockRun struct {
-	Directory string
-	Original  string
-}
-
-func lockDigest(data []byte) string {
-	if data == nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
-func runLock(env Env, work string, exists bool) error {
-	path := filepath.Join(env.Root, lockFile)
-	if exists {
-		if err := os.Rename(path, filepath.Join(work, "original")); err != nil {
-			return err
-		}
-	}
-	if err := os.Symlink(filepath.Join(work, lockFile), path); err != nil {
-		return err
-	}
-	return env.Run(env.Root, "mise", "lock")
-}
-
-// A stopped lock run can be before the rename, inside mise, or already restored.
-func (st *state) restoreLock(root string) error {
-	statePath, err := stateFile(root)
-	if err != nil {
-		return err
-	}
-	run := st.Pending.Lock
-	if filepath.Base(run.Directory) != run.Directory || !strings.HasPrefix(run.Directory, "lock-") {
-		return errors.New("invalid mise.lock recovery directory")
-	}
-	base := filepath.Dir(statePath)
-	work := filepath.Join(base, run.Directory)
-	backup, err := readLockFile(base, run.Directory+"/original")
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(root, lockFile)
-	link, linkErr := os.Readlink(path)
-	if linkErr == nil && link != filepath.Join(work, lockFile) {
-		return fmt.Errorf("%s points outside this lock run: preserve the link and check the update state", path)
-	}
-	if backup != nil && lockDigest(backup) != run.Original {
-		return fmt.Errorf("%s/original changed: check the saved mise.lock before resuming", work)
-	}
-	missingBackup := backup == nil && run.Original != ""
-	occupied := linkErr != nil && !os.IsNotExist(linkErr)
-	if missingBackup || occupied {
-		current, err := readLockFile(root, lockFile)
-		if err != nil {
-			return err
-		}
-		if backup != nil || lockDigest(current) != run.Original {
-			return fmt.Errorf("%s changed during lock generation: check the saved original in %s", path, work)
-		}
-	} else if backup != nil {
-		if err := os.Rename(filepath.Join(work, "original"), path); err != nil {
-			return err
-		}
-	} else if linkErr == nil {
-		if err := os.Remove(path); err != nil {
-			return err
-		}
-	}
-	st.Pending.Lock = nil
-	return st.save(root)
+	return files, runErr
 }

@@ -313,7 +313,7 @@ func TestInterruptedLockOwnership(t *testing.T) {
 						t.Errorf("tracked = %t", tracked)
 					}
 				}
-				if ignored && (read(t, root, "mise.lock") != "existing" || read(t, root, "keep") != "user") {
+				if ignored && read(t, root, "keep") != "user" {
 					t.Error("ignored files changed")
 				}
 			})
@@ -345,12 +345,11 @@ func sidecarRunner(t *testing.T) update.Runner {
 			return nil
 		}
 		write(t, root, "mise.lock", sidecarLock)
-		path, err := filepath.EvalSymlinks(filepath.Join(root, "mise.lock"))
-		if err != nil {
+		if err := os.Remove(filepath.Join(root, ".mise/locks/pipx-ansible-core/2.20.0/uv.lock")); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		for _, file := range sidecarFiles {
-			writeSidecar(t, filepath.Dir(path), file, "generated")
+			writeSidecar(t, root, file, "generated")
 		}
 		return nil
 	}
@@ -420,7 +419,11 @@ func TestSidecarOwnership(t *testing.T) {
 					t.Fatal("overwrote user file")
 				}
 			}
-			if read(t, root, old) != "old" {
+			if action == "continue" {
+				if git(t, root, "ls-files", old) != "" {
+					t.Fatal("pruned file still committed")
+				}
+			} else if read(t, root, old) != "old" {
 				t.Fatal("lost unrelated version")
 			}
 		})
@@ -432,7 +435,9 @@ func TestLockProcessExit(t *testing.T) {
 	if root := os.Getenv("AUTARK8S_TEST_EXIT_ROOT"); root != "" {
 		o.Run = func(dir, name string, args ...string) error {
 			if name == "mise" && slices.Equal(args, []string{"lock"}) {
-				write(t, dir, "mise.lock", "partial")
+				if err := sidecarRunner(t)(dir, name, args...); err != nil {
+					return err
+				}
 				signal := os.Kill
 				if os.Getenv("AUTARK8S_TEST_INTERRUPT") == "interrupt" {
 					signal = os.Interrupt
@@ -459,9 +464,7 @@ func TestLockProcessExit(t *testing.T) {
 			}
 		}
 	}
-	for _, action := range []string{"replace", "tamper"} {
-		t.Run(action, func(t *testing.T) { checkInterruptedLock(t, o, os.Kill, "tracked", action) })
-	}
+
 }
 
 func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind, action string) {
@@ -477,7 +480,6 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 		}
 	}
 	start := git(t, root, "rev-parse", "HEAD")
-	before := git(t, root, "status", "--porcelain")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockProcessExit$")
 	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String())
 	out, err := cmd.CombinedOutput()
@@ -485,73 +487,40 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 		t.Fatalf("%v %s", err, out)
 	}
 	path := filepath.Join(root, "mise.lock")
-	if action == "tamper" {
-		target, err := os.Readlink(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		work := filepath.Dir(target)
-		write(t, work, "original", "substituted")
-		for _, entry := range []func(update.Options) error{update.Continue, update.Abort} {
-			if _, err := runWith(t, root, o, entry); err == nil || !strings.Contains(err.Error(), "original changed") {
-				t.Fatalf("expected backup refusal, got %v", err)
-			}
-			if got, _ := os.Readlink(path); got != target || read(t, work, "original") != "substituted" {
-				t.Fatal("changed lock or backup")
-			}
-		}
-		return
-	}
-	if action == "replace" {
-		other := t.TempDir()
-		write(t, other, "keep", "safe")
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		target := filepath.Join(other, "keep")
-		if err := os.Symlink(target, path); err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range []func(update.Options) error{update.Continue, update.Abort} {
-			if _, err := runWith(t, root, o, entry); err == nil {
-				t.Fatal("accepted foreign link")
-			}
-			if got, _ := os.Readlink(path); got != target || read(t, other, "keep") != "safe" {
-				t.Fatal("changed foreign link or target")
-			}
-		}
-		return
-	}
 	if action == "abort" {
 		if _, err := runWith(t, root, o, update.Abort); err != nil {
 			t.Fatal(err)
 		}
-		if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "status", "--porcelain") != before || git(t, root, "branch", "--list", "deps/*") != "" {
+		if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "status", "--porcelain", "--untracked-files=no") != "" || git(t, root, "branch", "--list", "deps/*") != "" {
 			t.Fatal("abort changed project")
 		}
 	} else {
 		next := o
 		next.Run = func(dir, name string, args ...string) error {
 			if name == "mise" && slices.Equal(args, []string{"lock"}) {
-				write(t, dir, "mise.lock", "complete")
+				return sidecarRunner(t)(dir, name, args...)
 			}
 			return nil
 		}
-		if kind == "ignored" || kind == "untracked" {
-			_, err := runWith(t, root, next, update.Continue)
-			if err == nil || !strings.Contains(err.Error(), "mise.lock is "+kind) || !strings.Contains(err.Error(), "move") || !strings.Contains(err.Error(), "--continue") {
-				t.Fatalf("expected %s refusal, got %v", kind, err)
-			}
-			if read(t, root, "mise.lock") != "original" || git(t, root, "ls-files", "mise.lock") != "" {
-				t.Fatal("changed local lock")
-			}
-			if err := os.Rename(path, filepath.Join(t.TempDir(), "saved")); err != nil {
-				t.Fatal(err)
+		continued(t, root, start, next, sidecarFiles...)
+	}
+	if action == "abort" {
+		for _, file := range sidecarFiles {
+			if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+				t.Fatal("left generated dependency")
 			}
 		}
-		continued(t, root, start, next, "mise.toml")
 	}
-	if action == "abort" && kind == "absent" {
+	if action == "abort" && kind == "ignored" {
+		if git(t, root, "ls-files", "mise.lock") != "" {
+			t.Fatal("ignored lock staged")
+		}
+		return
+	}
+	if action == "abort" && kind == "untracked" {
+		return
+	}
+	if action == "abort" && kind != "tracked" {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Fatal("left lock")
 		}
@@ -559,7 +528,7 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 	}
 	want := "original"
 	if action == "continue" {
-		want = "complete"
+		want = sidecarLock
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || read(t, root, "mise.lock") != want {
@@ -581,4 +550,38 @@ func TestEmptyLockStopsUpdate(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	aborted(t, root, start, o)
+}
+
+func TestLocalLockIsRegenerated(t *testing.T) {
+	for _, kind := range []string{"ignored", "untracked"} {
+		t.Run(kind, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			if kind == "ignored" {
+				write(t, root, ".git/info/exclude", "mise.lock\n")
+			}
+			write(t, root, "mise.lock", "private local contents")
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+				if name == "mise" && slices.Equal(args, []string{"lock"}) {
+					if _, err := os.Stat(filepath.Join(dir, "mise.lock")); !os.IsNotExist(err) {
+						t.Fatal("local data reached resolver")
+					}
+					write(t, dir, "mise.lock", "generated")
+				}
+				return nil
+			}}
+			if _, err := runUpdate(t, root, o); err != nil {
+				t.Fatal(err)
+			}
+			if read(t, root, "mise.lock") != "generated" {
+				t.Fatal("lock was not regenerated")
+			}
+			if kind == "ignored" {
+				if git(t, root, "ls-files", "mise.lock") != "" {
+					t.Fatal("ignored lock staged")
+				}
+			} else if git(t, root, "show", "HEAD:mise.lock") != "generated" {
+				t.Fatal("wrong committed lock")
+			}
+		})
+	}
 }

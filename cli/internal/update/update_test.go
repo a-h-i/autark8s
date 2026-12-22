@@ -139,7 +139,7 @@ func (c *calls) run(dir string, name string, args ...string) error {
 	c.list = append(c.list, strings.Join(append([]string{name}, args...), " "))
 	if name == "mise" && len(args) == 1 && args[0] == "lock" {
 		path := filepath.Join(dir, "mise.lock")
-		if info, err := os.Stat(path); err == nil && info.Size() == 0 {
+		if info, err := os.Stat(path); os.IsNotExist(err) || err == nil && info.Size() == 0 {
 			return os.WriteFile(path, []byte("# locked\n"), 0600)
 		}
 	}
