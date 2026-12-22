@@ -40,9 +40,9 @@
 #             It also prints whether sync's plan, with the old control plane reset and still in the topology, starts its VM again.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
-#     down       after the wipe etcd is Preparing, the API does not answer, and sync's dry run does not bootstrap a new etcd (talos_cluster
-#                is neither created nor replaced); it prints what the plan does
-#     recover    the API answers again after the recovery
+#     down       after the wipe etcd is Preparing and the API does not answer
+#     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
+#     recover    the API answers again after the recovery, and etcd has one member
 #     nodes      both nodes are Ready
 #     pods       every pod is Running or Completed, after Cilium is restarted
 #     flux       Flux reconciles apps again and every layer is Ready

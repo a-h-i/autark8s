@@ -3,7 +3,7 @@
 - **The goal:** a cluster with one control plane has the state of its last snapshot back: the API answers, every node is `Ready` and every Kustomization is `True`.
 - **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. Or: a step of another runbook that cannot be undone, such as [the old control plane's reset in a move](move-a-control-plane.md#3-the-old-control-plane-leaves), went wrong.
 
-A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. Everything made after the snapshot is lost, and the cluster is as it was at the snapshot: an app changed since it, a Secret rotated since it.
+A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. A change made after the snapshot is undone: an app changed since then, a Secret rotated since then.
 
 This page is for a cluster with one control plane, whose VM runs.
 
@@ -11,7 +11,7 @@ This page is for a cluster with one control plane, whose VM runs.
 
 ## 1. When to take a snapshot
 
-A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed.
+A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed. `$XDG_RUNTIME_DIR` is cleared when you log out: copy a snapshot that must last to a private place of your own before you do.
 
 - **Before each step that can lose etcd's data:** restarting or upgrading the control plane, and the point of no return of [moving a control plane](move-a-control-plane.md).
 - **After a change you cannot make again,** such as an app's data written into the cluster by hand.
@@ -29,7 +29,7 @@ talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapsho
 
 ## 2. Wipe etcd's data
 
-Skip this step when etcd is already `Preparing`: the next step shows it.
+Skip this step when `talosctl -n <ip> service etcd` already says `Preparing`.
 
 ```sh
 talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
@@ -42,10 +42,11 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
 
 ```sh
 talosctl -n <ip> service etcd
+autark8s cluster sync <cluster>
 ```
 
-- Expected: `STATE` is `Preparing`. The API does not answer.
-- Don't run `autark8s cluster bootstrap`, and apply no sync: [what sync does](#what-sync-does).
+- Expected: `STATE` is `Preparing`; repeat the command for a few minutes while the node starts. The API does not answer.
+- Expected: the sync's plan neither creates nor replaces `talos_cluster`. Apply nothing, and run no `autark8s cluster bootstrap`: [what sync does](#what-sync-does).
 
 ## 4. Recover
 
@@ -58,7 +59,7 @@ talosctl -n <ip> bootstrap --recover-from="$XDG_RUNTIME_DIR/autark8s/<cluster>/e
 
 ## 5. Restart Cilium
 
-Pods that were running keep the API's state they had before the loss. Without this step, the pods that reach the API through its Service address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
+After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts. Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
 
 ```sh
 talosctl -n <ip> etcd members
@@ -84,6 +85,6 @@ autark8s cluster sync <cluster>
 
 ## What sync does
 
-`autark8s cluster sync` bootstraps etcd through OpenTofu's `talos_cluster`, when that resource is created or replaced. With etcd down, and again after the recovery, its plan changes nothing: it never starts a recovery, and never bootstraps a second etcd over the one being restored.
+`autark8s cluster sync` bootstraps etcd through OpenTofu's `talos_cluster`, when that resource is created or replaced. With etcd down, its plan neither creates nor replaces `talos_cluster`, and after the recovery it changes nothing. Sync never starts a recovery, so it does not bootstrap a second etcd over the one being restored.
 
 If a plan shows `talos_cluster` created or replaced, don't apply it: it would bootstrap an empty etcd.

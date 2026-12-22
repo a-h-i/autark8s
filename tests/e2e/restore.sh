@@ -44,7 +44,6 @@ kubectl -n flux-system get kustomizations'
   e2e_restore_make before
   e2e_runbook "talosctl -n $R_CP_IP etcd snapshot \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\""
   e2e_adopter bash -c "test -s \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
-  [[ $(e2e_adopter printenv XDG_RUNTIME_DIR) == "$E2E_RUNS/cp-$E2E_NS" ]] || e2e_fail snapshot "the snapshot is not in the run's runtime folder"
   e2e_restore_make after
 }
 
@@ -66,6 +65,7 @@ e2e_restore_sync_down() {
   e2e_runbook "autark8s cluster sync $R_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
+  rg -q "^Plan: |^$R_CLUSTER matches its topology: nothing changed$" "$dry.plain" || e2e_fail bootstrap "sync printed neither a plan nor that the cluster matches its topology"
   if rg -q '^ *# [^ ]*talos_cluster\.this .*(replaced|created)' "$dry.plain"; then
     e2e_fail bootstrap "with etcd down, sync's plan bootstraps a new etcd (talos_cluster is created or replaced)"
   fi
@@ -84,6 +84,7 @@ e2e_restore_recover() {
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail api "the API does not answer within 5 minutes of the recovery"
   e2e_runbook "talosctl -n $R_CP_IP etcd members
 kubectl get nodes"
+  [[ $(e2e_adopter talosctl -n "$R_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$R_CP false" ]] || e2e_fail recover "etcd must have one member, $R_CP, after the recovery"
   if ! e2e_broken restore:pods; then
     e2e_runbook "kubectl -n kube-system rollout restart daemonset/cilium
 kubectl -n kube-system rollout status daemonset/cilium --timeout=10m"
@@ -99,19 +100,29 @@ e2e_judge_restore_nodes() {
   e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready after the recovery"
 }
 
-# Every pod runs, or has completed: those that cached the API's state before the recovery crash until Cilium routes to it again.
+# Every pod runs, or has completed.
 e2e_restore_pods_ready() {
   kubectl --request-timeout=30s get pods -A -o json | jq -e '
     all(.items[]; .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
 }
 
+# The restarts of every container, to tell a pod that stays up from one that is ready between two crashes.
+e2e_restore_restarts() {
+  kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+}
+
 e2e_judge_restore_pods() {
+  local restarts
   e2e_wait 600 e2e_restore_pods_ready || e2e_fail pods "a pod is not Running or Completed 10 minutes after the recovery"
+  restarts=$(e2e_restore_restarts)
+  sleep 60
+  [[ $(e2e_restore_restarts) == "$restarts" ]] && e2e_restore_pods_ready || e2e_fail pods "a pod restarted or stopped being ready in the minute after the pods were ready"
   e2e_runbook "kubectl get pods -A"
 }
 
 e2e_judge_restore_flux() {
-  e2e_runbook "flux reconcile kustomization apps"
+  e2e_runbook "flux reconcile kustomization apps
+kubectl -n flux-system get kustomizations"
   e2e_wait 600 e2e_layers_ready || e2e_fail flux "the Flux layers did not become Ready after the recovery"
   if e2e_broken restore:flux; then
     flux --timeout=5m suspend kustomization apps
@@ -122,9 +133,9 @@ e2e_judge_restore_flux() {
 # What existed at the snapshot is back, and what came after is gone.
 e2e_judge_restore_state() {
   kubectl --request-timeout=30s -n default get configmap "$R_BEFORE" >/dev/null 2>&1 || e2e_fail object "$R_BEFORE, made before the snapshot, is not back"
-  if kubectl --request-timeout=30s -n default get configmap "$R_AFTER" >/dev/null 2>&1; then
-    e2e_fail marker "$R_AFTER, made after the snapshot, is still there"
-  fi
+  local answer
+  answer=$(kubectl --request-timeout=30s -n default get configmap "$R_AFTER" 2>&1 || true)
+  [[ $answer == *NotFound* ]] || e2e_fail marker "$R_AFTER, made after the snapshot, is still there or could not be read"
 }
 
 # Only the Secret the run made from a value it knows is read.
