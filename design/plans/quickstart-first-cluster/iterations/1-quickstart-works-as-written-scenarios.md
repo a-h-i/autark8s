@@ -50,26 +50,28 @@ Scenario: the reader skips Alloy's writer
 ```text
 Scenario: the reader skips the worker
   Given a reader who did every step but the one that adds the worker
-  When they compare their nodes with the result the page shows
-  Then they see one node where the page shows two, and can tell which step they missed
+  When they bootstrap the cluster
+  Then the bootstrap stops with an error after about 10 minutes
+  And the page names the missing worker as the cause, and the way back: add it, sync the cluster, bootstrap again
+  And the second bootstrap succeeds
 ```
 
 ## How each is run
 
-No automated test covers these; iteration 3 adds one. Each is run by hand, and the commands and their output go under `Proven live:` in the pull request.
+No automated test covers these; iteration 3 adds one. Each but the last is run by hand, and the commands and their output go under `Proven live:` in the pull request.
 
 | Scenario          | Run                                                                                                                                                    |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | One server        | The dev platform, one 32 GiB server                                                                                                                    |
-| Two servers       | The dev platform, 16 GiB for the control plane's server and 32 GiB for the worker's, joined by a vSwitch                                               |
+| Two servers       | The dev platform, two 16 GiB servers joined by a vSwitch; the worker's has `reserve_mib` at 6144, as the default 8192 does not fit beside the worker   |
 | No telemetry      | Looked at in both runs: the layers, Alloy's pods and their restarts, and Alloy's service on each server                                                |
 | Too little memory | A throwaway project and `autark8s check`; the server's memory is typed in, and the check runs before `cluster sync` makes a VM, so no server is needed |
 | Writer skipped    | A throwaway project and `autark8s check`; no server is needed                                                                                          |
-| Worker skipped    | The page is read against a project without the worker; its one node is seen by stopping there in a one-server run                                      |
+| Worker skipped    | Not run live: the page is read against the bootstrap's code, which waits 10 minutes for the Flux Operator                                              |
 
 What stands in for the real thing:
 
-- **The release:** a signed candidate whose `cluster add` pins the digest, as v0.2.0 is not published before its tag.
+- **The release:** the platform built from the branch, in a local registry and pinned by digest. Flux checks no release signature there.
 - **The servers:** virtual ones, started from a Debian cloud image in place of the provider's rescue system.
 - **The accounts:** the dev platform's DNS, Git, S3 and sign-in services, in place of the reader's providers. Their addresses and credentials differ from the page's examples.
 - **Every other departure from the page is a finding.** The run lists each one.
@@ -78,6 +80,11 @@ What stands in for the real thing:
 
 - **Whether the page is clear to someone new to autark8s:** the maintainer reads it once from top to bottom.
 - **Whether adopters' first clusters sync:** seen after v0.2, from the issues they open.
+
+## Not shown
+
+- **The signed release:** only a candidate cut after both pull requests merge shows the page with the published, signed platform.
+- **The bootstrap without a worker, and the way back from it:** neither has been run live. The wait and its limit are read from the code.
 
 ## Not covered
 

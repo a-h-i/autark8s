@@ -24,3 +24,12 @@ Two servers of 16 GiB on a vSwitch, the control plane on one and the worker on t
 - **The cluster syncs,** with the same layers and releases Ready, and Alloy without a restart for 11 minutes.
 - **"More than one server" lacked nothing.**
 - **`mise lock` moves two tools:** mise installs `ansible-core` and `prettier`, which have dependencies of their own, in a folder named after the hash of the locked ones. Installed before the lock, they are missing after it. Locking first fails on a clean machine: `mise lock` needs `uv` installed to resolve `ansible-core`. Install, lock, install leaves none missing. Seen with mise 2026.12.12, with no tool on `PATH`.
+- **Without a worker the bootstrap itself stops:** it waits 10 minutes for the Flux Operator (`installFlux` in `cli/internal/bootstrap/install.go`), whose chart at 0.65.0 has no toleration for the control plane's taint. Run again once a node takes the pod, the same `helm upgrade --install` succeeds. Seen with that chart on a k3s control plane with stand-in nodes, not with the bootstrap itself.
+
+## The second two-server walk, 2026-12-22
+
+The page at one unchanged version, from a clean home, with the CLI of #1034 and `AUTARK8S_PLATFORM` unset; the artifact from a private registry, with `--digest`.
+
+- **The checks, the sync and the bootstrap work without the override,** and the same layers and releases are Ready. Alloy had no restart in 12 minutes.
+- **Servers not connected on the vSwitch make the sync hang** at the worker's `talos_machine`, with no hint of the cause. The walker's own set-up had failed to connect them; a second sync finished.
+- **Not covered:** `cluster add` reading the digest from `ghcr.io` for a cluster that is then bootstrapped.
