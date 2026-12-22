@@ -21,7 +21,7 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 ## 2. `cluster add` writes a cluster that syncs
 
 - **Outcome:** a cluster made by `cluster add` and bootstrapped without further edits has every Flux layer Ready.
-- **Holds:** a worker pool; `infra:alloy:write-remote` with a generated credential; the root's provider lock file; the quickstart without the steps iteration 1 added.
+- **Holds:** a worker pool; `infra:alloy:write-remote` with a generated credential; the root's provider lock file; the quickstart without the steps these replace.
 - **Shown by:** the same run, with the shorter page.
 - **Watch:** the observability cluster takes `write-local`, never both. With several hosts, which one gets the worker.
 
@@ -31,3 +31,12 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 - **Holds:** an end-to-end stage that starts from `init` and `cluster add`, not from a fixture project, and its line in the release runbook.
 - **Shown by:** the stage passing, and failing when a step is broken on purpose.
 - **Watch:** the fixture of the `cluster` stage has a worker and a writer already, which is why it never met either bug. With a cluster at hand, cordon its worker and see what a bootstrap leaves behind when its wait for the Flux Operator times out, or is stopped with Ctrl-C, and whether the next one recovers.
+
+## Patches of their own
+
+Each changes what adopters run, so each comes after v0.2.0 with its own scope and proof. None holds the iterations above.
+
+- **`host add` generates the hosts' `alloy_ingest_password`** when the project has none.
+- **`host unlock` waits** until the system's own SSH answers, as `host reboot` does.
+- **`host install` and `host add --read-hardware` warn** when the server reports no hardware virtualization. It never refuses: Linux hides `vmx` when the BIOS left it unlocked and the kernel was built without KVM for Intel (`arch/x86/kernel/cpu/feat_ctl.c`, 6.12), as a rescue system's may be. `--apply` answers it, like the install's other warnings.
+- **The ingest learns the generated passwords.** Open: a project names the cluster of the ingest freely and the CLI doesn't track where starter apps such as `app:lgtm` are; the ingest may not be on a cluster of autark8s; `ingest-htpasswd` may hold writers outside the project. A new writer also needs its alerts and its place in Grafana's tenant list.

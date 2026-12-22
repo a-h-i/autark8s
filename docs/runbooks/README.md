@@ -1,10 +1,12 @@
 # Runbooks
 
-One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. To create a project and your first cluster, start with [the quickstart](../quickstart.md); the runbooks assume it is done.
+One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. To create a project and your first cluster, start with [the quickstart](../quickstart.md); all but the first three below assume it is done.
 
 | Runbook                                                            | Goal                                                                                               |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | [set-up-a-workstation.md](set-up-a-workstation.md)                 | A person can work on the project's repository from their machine, with the access their role needs |
+| [try-on-your-own-machine.md](try-on-your-own-machine.md)           | The quickstart on your own Linux machine, with nothing rented                                      |
+| [start-with-several-servers.md](start-with-several-servers.md)     | A first cluster whose nodes run on two or more servers                                             |
 | [create-a-cluster.md](create-a-cluster.md)                         | A new cluster that Flux manages                                                                    |
 | [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md)           | An existing cluster has VMs on one more host                                                       |
 | [add-an-app.md](add-an-app.md)                                     | An app runs on a cluster, reachable by those who use it and by nothing else                        |

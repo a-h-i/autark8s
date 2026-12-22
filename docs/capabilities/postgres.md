@@ -25,7 +25,7 @@ Run production-grade Postgres clusters beside your apps: replicated, highly avai
 **You need:**
 
 - an S3-compatible object store, with a bucket for each database's backups (step 3);
-- room on the cluster's volumes for each instance, and, for failover to protect against a lost server, worker nodes on as many hosts as there are instances (step 2).
+- a data disk on the worker nodes, with room for each instance: `data_disks` in [the topology](../project/topology.md), and, for failover to protect against a lost server, worker nodes on as many hosts as there are instances (step 2).
 
 ## Caution: one instance per server
 
@@ -46,7 +46,7 @@ autark8s labels every node with its host's name, in `topology.kubernetes.io/zone
 autark8s cluster component add <cluster> infra:cloudnative-pg
 ```
 
-It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, and the volumes are on every cluster that `autark8s cluster add` made.
+It lists the operator in the cluster's `controllers` and its monitoring in `configs`. cert-manager, which the plugin needs, is on every cluster that `autark8s cluster add` made. The volumes need nodes with `data_disks`.
 
 ## 2. Declare an app's database
 

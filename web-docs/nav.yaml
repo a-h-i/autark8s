@@ -39,6 +39,8 @@ sections:
     index: docs/runbooks/README.md
     pages:
       - docs/runbooks/set-up-a-workstation.md
+      - docs/runbooks/try-on-your-own-machine.md
+      - docs/runbooks/start-with-several-servers.md
       - docs/runbooks/create-a-cluster.md
       - docs/runbooks/add-a-host-to-a-cluster.md
       - docs/runbooks/add-an-app.md

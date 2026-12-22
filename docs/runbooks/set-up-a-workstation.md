@@ -71,7 +71,16 @@ mise trust
 mise install --locked
 ```
 
-`--locked` installs only what `mise.lock` records, and checks each download against its checksum. [Quickstart](../quickstart.md#1-start-a-project) says what else the pinned tools give you.
+`--locked` installs only what `mise.lock` records, and checks each download against its checksum.
+
+**The CLI without mise:** get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`, and verify it with the GitHub CLI:
+
+```sh
+gh attestation verify autark8s-*-<os>-<arch>.tar.gz --repo a-h-i/autark8s \
+  --signer-workflow a-h-i/autark8s/.github/workflows/release.yaml --source-ref refs/tags/@AUTARK8S_TAG@
+```
+
+It exits with status 0; anything else, don't run it. The archive holds `bin/autark8s`: put it on your `PATH`.
 
 An admin who runs the host playbooks also installs the Ansible collections they use, pinned in `ansible/requirements.yml`:
 
@@ -87,6 +96,8 @@ mise run ansible-deps
    mkdir -p ~/.config/sops/age
    age-keygen -o ~/.config/sops/age/keys.txt
    ```
+
+   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile: sops looks elsewhere there.
 
 2. Send its public key, and your SSH public key, to an admin.
 3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin add`, which rewrites `.sops.yaml` and re-encrypts every secrets file to the new list.

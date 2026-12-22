@@ -40,6 +40,11 @@ A cluster has networks of its own, and its API and its public addresses reach th
 - **The rest follows the components your project takes:** the hosts their charts are fetched from, the registries of the images those charts run, and providers such as an ACME server and your DNS provider's API.
 - **To allow-list by name,** build the list from your project's manifests: `kustomize build` a cluster's layer for the chart sources and the policy hosts, and `helm template` each chart for the images it runs. Check the list again after each release or chart bump you take.
 
+## What your machine and your hosts reach outside
+
+- **The machine you run `autark8s` on** reaches `ghcr.io`, and `api.github.com` and `tuf-repo-cdn.sigstore.dev` to check a release's signature and that its tag is on `main` or its release branch. It also downloads the project's tools, OpenTofu's providers and the Ansible collections, from `github.com`, Ansible Galaxy and the tools' own sites.
+- **Hosts** reach their package sources: `rpm.autark8s.org`, `rpm.grafana.com`, and AlmaLinux's and EPEL's mirrors. dnf picks those mirrors from a list that changes, so they can't be allowed by name.
+
 ## Where to go next
 
 - [Topology](../project/topology.md): every field of the three files.
