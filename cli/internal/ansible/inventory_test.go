@@ -52,7 +52,7 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 		if err := nodes[i*2+1].Decode(&h); err != nil {
 			t.Fatal(err)
 		}
-		if h["provider_id"] != []any{15, "001", 1000.0, 16, "yes"}[i] {
+		if h["provider_id"] != []any{15, "001", 1000, 16, "yes"}[i] {
 			t.Errorf("provider %s: %#v", want, h["provider_id"])
 		}
 	}

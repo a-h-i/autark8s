@@ -123,7 +123,7 @@ func inventoryNode(value any) (*yaml.Node, error) {
 		node.Tag = "!!float"
 		node.Value = strconv.FormatFloat(v, 'f', -1, 64)
 		if !strings.Contains(node.Value, ".") {
-			node.Value += ".0"
+			node.Tag = "!!int"
 		}
 	default:
 		if err := node.Encode(value); err != nil {
