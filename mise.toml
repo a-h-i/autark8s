@@ -48,7 +48,7 @@ protoc-gen-go-grpc = "1.6.2"
 
 [tasks.check]
 description = "Run the checks in parallel"
-run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
+depends = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
@@ -268,7 +268,7 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
+depends = ["check", "test", "test-go", "test-python"]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

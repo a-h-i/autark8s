@@ -41,3 +41,18 @@ STUB
   mise run format-ansible
   [ ! -e scripts/diagrams/node_modules ]
 }
+
+@test "parallel checks and tests share one cold install" {
+  export MISE_TASK_SKIP=check-fixture,schema-lint,lint-go,lint-shell,lint-workflows,test-go,test-python
+  printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >autark8s-tools/bin/npm
+  for tool in go bats; do
+    cat >"autark8s-tools/bin/$tool" <<'STUB'
+#!/bin/sh
+test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch "${0##*/}.ran"
+STUB
+    chmod +x "autark8s-tools/bin/$tool"
+  done
+  mise run pre-push
+  [ -f go.ran ]
+  [ -f bats.ran ]
+}
