@@ -12,7 +12,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func syncCommand() *cobra.Command {
@@ -24,11 +23,7 @@ func syncCommand() *cobra.Command {
 		Example: "  autark8s secret sync\n  autark8s secret sync --check",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			env, err := tool.For(root)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
