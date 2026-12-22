@@ -3,7 +3,7 @@
 - **The goal:** an app runs on a cluster from this repo, reachable by the people or machines that use it, and by nothing else.
 - **Triggered by:** something new to run: a product of yours, or a third-party tool.
 
-Run every command from the repo root. Steps marked **(person)** create or handle a secret, so a person runs them.
+Run every command from the repo root.
 
 Two kinds of statement are on this page. A **rule** is enforced, by a check or by the cluster, and the step names what enforces it. A **convention** is how this repo's own apps are laid out: nothing checks it, and following it keeps your app readable beside the others.
 
@@ -171,7 +171,7 @@ Use `../../../apps/<app>` for your project-local base from step 3; for a single-
    autark8s secret new --k8s-secret <app>/<name> kubernetes/<cluster>/apps/<app>/<name>.sops.yaml <key>...
    ```
 
-   **(person)** Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
+   Fill each one in with the `sops edit <file>` command the script prints. **Rule:** the `sops-encrypted` check fails while a key has no value, so an unfilled secret can't be pushed.
 
 4. **Switch it on:** add `<app>` to `resources` in `kubernetes/<cluster>/apps/kustomization.yaml`.
 

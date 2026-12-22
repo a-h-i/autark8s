@@ -5,11 +5,11 @@
 
 Gives one writer its own tenant in the observability cluster, and sets the writer up to send to it. A tenant is usually a cluster, named after it (`ci`). Every host shares the tenant `hosts`, and the observability cluster writes to its own tenant, `observability`.
 
-Run every command from the repo root. Steps marked **(person)** create or encrypt secrets, so a person runs them.
+Run every command from the repo root.
 
 The tenant's name is always its username on the ingest hostname. It is also its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo. Choose it once. The username is not a secret; the password is.
 
-## 1. The password (person)
+## 1. The password
 
 One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once into a shell variable for the session:
 
@@ -21,8 +21,8 @@ read -r pw < <(openssl rand -hex 32)
 
 A tenant needs all of these. Without its Alertmanager config, a tenant falls back to the chart's receiver, which sends nothing, so its alerts are lost.
 
-1. **Its line in the ingest's password file (person):** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
-2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
+1. **Its line in the ingest's password file:** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
+2. **Its Slack webhook:** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
 3. **Its Alertmanager config:** `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`, copied from an existing cluster tenant (such as `ci.yaml` in `examples/reference/`) with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/<observability-cluster>/apps/lgtm/kustomization.yaml`.
 4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/<observability-cluster>/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from an existing cluster tenant (such as `ci`), with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
 5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces (Loki retains `{log_type="audit"}` streams for `8760h`, 1 year, across tenants): patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/<observability-cluster>/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
@@ -44,7 +44,7 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
 
    Every cluster created by `autark8s cluster add` already includes Alloy and its metrics, logs and audit signals. Add `infra:alloy:traces` too if the cluster accepts OpenTelemetry traces.
 
-2. **Its credential (person):** create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
+2. **Its credential:** create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
 
    ```sh
    autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password

@@ -28,10 +28,6 @@ SOPS encrypts a file's values to a list of recipients, and leaves its keys reada
 
 The tools that decrypt a secret to a file write it only under `autark8s/` in the runtime folder, which is in memory: `XDG_RUNTIME_DIR` on tmpfs on Linux; on macOS, a RAM disk, which `autark8s` makes when it needs one. A decrypted secret is then never written to a disk.
 
-## Steps marked (person)
-
-A runbook marks with **(person)** a step that creates or handles a secret, or changes an outside account. A person runs it, with their own key; a coding agent working in the project leaves it to them.
-
 ## Where to go next
 
 - [design/secrets.md](../../design/secrets.md): the rules, where each secret lives, and what can't be recovered.

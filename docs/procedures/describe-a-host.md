@@ -32,7 +32,7 @@ It reads the server over SSH and changes nothing there. It writes `topology/host
 
 **At Hetzner, through Robot**
 
-Create a Robot webservice user in Robot under "Settings", "Web service and app settings". Put its login in the project (person), with the `sops edit` command this prints:
+Create a Robot webservice user in Robot under "Settings", "Web service and app settings". Put its login in the project, with the `sops edit` command this prints:
 
 ```sh
 autark8s secret new accounts/hetzner-robot.sops.yaml username password
@@ -106,6 +106,6 @@ Other drives get a volume group each, or a `storage.arrays` entry with a volume 
 
 Check it: `autark8s check --only topology-schema --only host-capacity`.
 
-## 3. The passphrase (person)
+## 3. The passphrase
 
 Every host has one, even with nothing encrypted. `autark8s host add` gives the host a random `luks_passphrase`, in `ansible/inventory/host_vars/<host>.sops.yaml`, encrypted to the admins' age keys. A host file written another way gets one from `autark8s host install`, when it is applied. `host add` never replaces a passphrase; every real `host install` does ([install-a-host.md](install-a-host.md)). `autark8s host passphrase <host>` prints it. By hand, `sops edit ansible/inventory/host_vars/<host>.sops.yaml` with the one key `luks_passphrase`: one line of at least 20 characters. The install, `autark8s host configure` and `autark8s host unlock` all read it from there.

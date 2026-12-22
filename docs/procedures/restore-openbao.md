@@ -13,9 +13,9 @@ After a first start that failed half way, OpenBao stays sealed and has no admin,
   - the cluster's kubeconfig (`eval "$(autark8s cluster kubeconfig <cluster>)"`).
 - **Leaves:** OpenBao holding the snapshot's data, on all three replicas, and every `ExternalSecret` synced from it.
 
-1. **After a rebuild, keep the apps stopped** (person). A project whose apps generate secrets suspends `apps` through its cluster's `kustomization.yaml` before the rebuild, so no app starts with values the new OpenBao generated; see the reference project's README ([Rebuilding the cluster](../../examples/reference/README.md#rebuilding-the-cluster)). Revert that change after step 6.
+1. **After a rebuild, keep the apps stopped**. A project whose apps generate secrets suspends `apps` through its cluster's `kustomization.yaml` before the rebuild, so no app starts with values the new OpenBao generated; see the reference project's README ([Rebuilding the cluster](../../examples/reference/README.md#rebuilding-the-cluster)). Revert that change after step 6.
 
-2. **Pick the snapshot** (person). The endpoint and bucket are in `kubernetes/<cluster>/controllers/openbao/cluster.yaml`:
+2. **Pick the snapshot**. The endpoint and bucket are in `kubernetes/<cluster>/controllers/openbao/cluster.yaml`:
 
    ```sh
    aws s3 ls s3://<bucket>/openbao/ --endpoint-url <endpoint>
