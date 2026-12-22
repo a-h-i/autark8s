@@ -124,7 +124,8 @@ generated_dns() {
   autark8s admin add ada --age "$(age-keygen -y "$S/age.key")" >/dev/null
   yq -i '.dns.infra = {"zone": "infra.example.com", "provider": "main"} | .dns.providers.main = {"driver": "route53", "settings": {"region": "us-east-1"}, "credentials": "dns/main.sops.yaml"}' autark8s.yaml
   run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.infra.example.com \
-    --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 --modules "$repo/tofu/modules"
+    --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 --modules "$repo/tofu/modules" \
+    --digest "sha256:$(printf "ab%.0s" {1..32})"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }

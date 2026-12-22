@@ -7,6 +7,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -27,14 +28,19 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
-// fakeVerifier verifies every artifact as sha256:<version as hex>, but the versions in refuse.
+// fakeVerifier verifies every artifact as fakeDigest(version), but the versions in refuse.
 type fakeVerifier struct{ refuse map[string]string }
 
 func (f fakeVerifier) Artifact(_, version string) (string, error) {
 	if said, ok := f.refuse[version]; ok {
 		return "", errors.New(said)
 	}
-	return fmt.Sprintf("sha256:%x", version), nil
+	return fakeDigest(version), nil
+}
+
+// fakeDigest is the digest fakeVerifier gives the version.
+func fakeDigest(version string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(version)))
 }
 
 func (fakeVerifier) CLI(string, func(string) error) error { return errors.New("no CLI in tests") }
@@ -259,7 +265,7 @@ func TestClusterAddWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T) {
 func TestClusterAddPinsTheModulesOnGhcrByTheirVerifiedDigest(t *testing.T) {
 	root := clusterProject(t)
 	for cluster, c := range map[string]struct{ modules, at, pin string }{
-		"ghcr":   {"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//", fmt.Sprintf("?digest=sha256:%x", "v0.1.0")},
+		"ghcr":   {"oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=" + fakeDigest("v0.1.0")},
 		"digest": {"oci://ghcr.io/a-h-i/autark8s/tofu?digest=sha256:abc", "oci://ghcr.io/a-h-i/autark8s/tofu//", "?digest=sha256:abc"},
 		"mirror": {"oci://registry.example.com/autark8s/tofu?tag=v0.1.0", "oci://registry.example.com/autark8s/tofu//", "?tag=v0.1.0"},
 		"folder": {"../../../platform/tofu/modules", "../../../platform/tofu/modules/", ""},
@@ -349,8 +355,8 @@ func TestClusterAddRefusesAClusterThatExistsBeforeItVerifiesTheModules(t *testin
 func TestClusterAddTakesTheCLIsReleaseUnlessTheModulesAreGiven(t *testing.T) {
 	root := clusterProject(t)
 	for cluster, c := range map[string]struct{ version, modules, want string }{
-		"own":   {"0.2.0", "", fmt.Sprintf("oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:%x", "v0.2.0")},
-		"given": {"0.2.0", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", fmt.Sprintf("oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=sha256:%x", "v0.1.0")},
+		"own":   {"0.2.0", "", "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=" + fakeDigest("v0.2.0")},
+		"given": {"0.2.0", "oci://ghcr.io/a-h-i/autark8s/tofu?tag=v0.1.0", "oci://ghcr.io/a-h-i/autark8s/tofu//cluster?digest=" + fakeDigest("v0.1.0")},
 		"dev":   {"dev", "../modules", "../modules/cluster"},
 	} {
 		args := append([]string{"--project", root}, clusterArgs(cluster, "--tag", "v0.0.1")...)
