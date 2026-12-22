@@ -6,7 +6,7 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 
 ## 1. The v0.2 quickstart works as written
 
-- **Outcome:** the page's own commands lead to a synced cluster with v0.2.0 as it is.
+- **Outcome:** the page's own commands lead to a synced cluster with the CLI of v0.2.0, which has 1b's fix.
 - **Holds:** the worker pool as a step; Alloy's writer and its credential as a step; "More than one server"; the real memory minimum.
 - **Shown by:** the page followed on the dev platform, once with one server and once with two.
 - **Watch:** nothing in the CLI changes here; the one CLI fix it needs is 1b. A step the run needs and the page lacks is a finding, not something to work around.

@@ -267,7 +267,7 @@ From here, a push to `main` is a deploy.
 
 A cluster on several servers needs a private network between them, a [vSwitch](concepts/networks.md), and lists every server as a host. (A cluster on one server needs a vSwitch only for public addresses of its own.) Follow the same steps, with these changes:
 
-1. **Step 3, for each server:** `autark8s host add host-2 …`, its `storage` block, the install and the setup. The hosts' password for the ingest is set once for all of them.
+1. **Step 3, for each server:** `autark8s host add host-2 …`, its `storage` block, the install and the setup. The hosts' password for the ingest is set once for all of them. Each server needs the memory of its own VMs and the 8 GiB `host add` keeps: one with 16 GiB holds the control plane, but not the worker.
 2. **Step 4.2:** give `cluster add` each host: `--host host-1 --host host-2`. The control plane goes on the first.
 3. **Step 4.3:** put the worker on the other server, with `host: host-2`. Each further node is one more entry under a pool's `nodes`, with its own name and `ip_last_octet`.
 4. **Before step 4.5,** declare the vSwitch, add the cluster to it, and connect the servers in your provider's panel or API: steps 1 to 3 of [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md). At Hetzner, the CLI connects them ([Hetzner vSwitch](procedures/hetzner-vswitch.md)).

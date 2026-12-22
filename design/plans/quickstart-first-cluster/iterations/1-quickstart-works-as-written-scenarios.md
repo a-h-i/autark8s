@@ -2,7 +2,7 @@ Status: draft
 
 # The v0.2 quickstart works as written: scenarios
 
-"The reader" runs the page's commands in order and does only what the page or a page it links tells them to do. The page is judged with the CLI as it is.
+"The reader" runs the page's commands in order and does only what the page or a page it links tells them to do. The page is judged with the CLI of the release it ships in, whose `cluster add` pins the platform's release by digest.
 
 ## The first cluster
 
@@ -33,11 +33,11 @@ Scenario: nothing receives telemetry yet
 ## What stops a reader early
 
 ```text
-Scenario: a server with too little memory is found before it is installed
+Scenario: a server with too little memory is found before any VM is made
   Given a 16 GiB server, under the minimum the page states
-  When the reader describes the server and the cluster, and runs the project's checks
+  When the reader has written the cluster's file with both nodes, and runs the project's checks
   Then the capacity check fails and says how many MiB are missing
-  And nothing on the server has changed
+  And no VM has been made
 ```
 
 ```text
@@ -58,18 +58,18 @@ Scenario: the reader skips the worker
 
 No automated test covers these; iteration 3 adds one. Each is run by hand, and the commands and their output go under `Proven live:` in the pull request.
 
-| Scenario          | Run                                                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| One server        | The dev platform, one 32 GiB server                                                                               |
-| Two servers       | The dev platform, 16 GiB for the control plane's server and 32 GiB for the worker's, joined by a vSwitch          |
-| No telemetry      | Looked at in both runs: the layers, Alloy's pods and their restarts, and Alloy's service on each server           |
-| Too little memory | A throwaway project and `autark8s check`; the server's memory is typed in, so no server is needed                 |
-| Writer skipped    | A throwaway project and `autark8s check`; no server is needed                                                     |
-| Worker skipped    | The page is read against a project without the worker; its one node is seen by stopping there in a one-server run |
+| Scenario          | Run                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One server        | The dev platform, one 32 GiB server                                                                                                                    |
+| Two servers       | The dev platform, 16 GiB for the control plane's server and 32 GiB for the worker's, joined by a vSwitch                                               |
+| No telemetry      | Looked at in both runs: the layers, Alloy's pods and their restarts, and Alloy's service on each server                                                |
+| Too little memory | A throwaway project and `autark8s check`; the server's memory is typed in, and the check runs before `cluster sync` makes a VM, so no server is needed |
+| Writer skipped    | A throwaway project and `autark8s check`; no server is needed                                                                                          |
+| Worker skipped    | The page is read against a project without the worker; its one node is seen by stopping there in a one-server run                                      |
 
 What stands in for the real thing:
 
-- **The release:** a signed candidate, as v0.2.0 is not published before its tag.
+- **The release:** a signed candidate whose `cluster add` pins the digest, as v0.2.0 is not published before its tag.
 - **The servers:** virtual ones, started from a Debian cloud image in place of the provider's rescue system.
 - **The accounts:** the dev platform's DNS, Git, S3 and sign-in services, in place of the reader's providers. Their addresses and credentials differ from the page's examples.
 - **Every other departure from the page is a finding.** The run lists each one.
