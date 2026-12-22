@@ -270,3 +270,50 @@ func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *te
 		t.Errorf("values.yaml after the update:\n%s", got)
 	}
 }
+
+func TestInterruptedLockOwnership(t *testing.T) {
+	for _, ignored := range []bool{false, true} {
+		for _, action := range []string{"abort", "continue"} {
+			label := "new"
+			if ignored {
+				label = "ignored"
+			}
+			t.Run(label+"/"+action, func(t *testing.T) {
+				root := newProject(t, pinned, "a")
+				if ignored {
+					write(t, root, ".git/info/exclude", "mise.lock\nkeep\n")
+					write(t, root, "mise.lock", "existing")
+					write(t, root, "keep", "user")
+				}
+				start := git(t, root, "rev-parse", "HEAD")
+				o := update.Options{Releases: releases(pinned, "v0.0.3")}
+				o.Run = func(dir, name string, args ...string) error {
+					if name == "mise" && slices.Equal(args, []string{"lock"}) && !ignored {
+						write(t, dir, "mise.lock", "new")
+					}
+					return errors.New("lock failed")
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "lock failed") {
+					t.Fatalf("lock error: %v", err)
+				}
+				o.Run = nil
+				if action == "abort" {
+					aborted(t, root, start, o)
+					if !ignored {
+						if _, err := os.Stat(filepath.Join(root, "mise.lock")); !os.IsNotExist(err) {
+							t.Errorf("lock after abort: %v", err)
+						}
+					}
+				} else {
+					continued(t, root, start, o, "mise.toml")
+					if tracked := git(t, root, "ls-files", "mise.lock") != ""; tracked == ignored {
+						t.Errorf("tracked = %t", tracked)
+					}
+				}
+				if ignored && (read(t, root, "mise.lock") != "existing" || read(t, root, "keep") != "user") {
+					t.Error("ignored files changed")
+				}
+			})
+		}
+	}
+}

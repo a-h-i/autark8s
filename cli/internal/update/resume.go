@@ -190,8 +190,12 @@ func (o Options) abortState(st *state) error {
 		return fmt.Errorf("these tracked files differ from HEAD and no step of the stopped version changed them, so --abort would discard your changes; commit, stash or undo them first:\n%s", strings.Join(others, "\n"))
 	}
 	var created []string
-	for _, f := range stageable(o.Root, p.Changed) {
-		if _, err := git(o.Root, "ls-files", "--error-unmatch", f); err != nil && !slices.Contains(p.UntrackedBefore, f) {
+	untracked, err := projectFiles(o.Root, p.Changed, false)
+	if err != nil {
+		return err
+	}
+	for _, f := range untracked {
+		if !slices.Contains(p.UntrackedBefore, f) {
 			created = append(created, f)
 		}
 	}
