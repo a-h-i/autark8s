@@ -57,7 +57,7 @@ e2e_move_api() {
 
 # The proxy's config on a host names the servers of the cluster's backend and, with a backup, the other host.
 e2e_move_proxy_servers() {
-  e2e_host_ssh "grep -E '^ *server ' /etc/haproxy/haproxy.cfg" | awk '{ print $2, ($4 == "backup" ? "backup" : "") }' | sort -u
+  e2e_host_ssh "grep -E '^ *server ' /etc/haproxy/haproxy.cfg" | awk '{ print $2 ($4 == "backup" ? " backup" : "") }' | sort -u
 }
 
 e2e_move_before() {
@@ -140,11 +140,9 @@ $M_NEW false" ]] || e2e_fail joined "etcd must have two members, $M_OLD and $M_N
     rg -q "$M_OLD_IP.*$M_NEW_IP|$M_NEW_IP.*$M_OLD_IP" <<<"$hosts" || e2e_fail joined "$ip does not list both control planes for $M_API"
   done
   e2e_select_host "$M_OLD_HOST"
-  [[ $(e2e_move_proxy_servers) == "$M_OLD 
-$M_NEW_HOST backup" ]] || e2e_fail joined "the proxy on $M_OLD_HOST must have $M_OLD as its server and $M_NEW_HOST as a backup"
+  [[ $(e2e_move_proxy_servers) == "$M_OLD"$'\n'"$M_NEW_HOST backup" ]] || e2e_fail joined "the proxy on $M_OLD_HOST must have $M_OLD as its server and $M_NEW_HOST as a backup"
   e2e_select_host "$M_NEW_HOST"
-  [[ $(e2e_move_proxy_servers) == "$M_NEW 
-$M_OLD_HOST backup" ]] || e2e_fail joined "the proxy on $M_NEW_HOST must have $M_NEW as its server and $M_OLD_HOST as a backup"
+  [[ $(e2e_move_proxy_servers) == "$M_NEW"$'\n'"$M_OLD_HOST backup" ]] || e2e_fail joined "the proxy on $M_NEW_HOST must have $M_NEW as its server and $M_OLD_HOST as a backup"
   e2e_move_api joined "$M_OLD_ADDR" "$M_NEW_ADDR"
 }
 
@@ -213,7 +211,7 @@ e2e_move_proxies_after() {
   [[ $(e2e_host_ssh 'systemctl is-active haproxy; test -e /etc/haproxy/haproxy.cfg && echo config' || true) == inactive ]] \
     || e2e_fail proxies "$M_OLD_HOST still runs HAProxy or keeps its config"
   e2e_select_host "$M_NEW_HOST"
-  [[ $(e2e_move_proxy_servers) == "$M_NEW " ]] || e2e_fail proxies "the proxy on $M_NEW_HOST must have only $M_NEW as its server"
+  [[ $(e2e_move_proxy_servers) == "$M_NEW" ]] || e2e_fail proxies "the proxy on $M_NEW_HOST must have only $M_NEW as its server"
   if e2e_broken move:api; then
     e2e_host_ssh systemctl stop haproxy
   fi
