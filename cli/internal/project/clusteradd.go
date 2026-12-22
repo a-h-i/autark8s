@@ -65,7 +65,7 @@ type Entailed interface {
 // OpenTofu root and Kubernetes folder; its age key, Talos secrets, state passphrase and Flux deploy key, encrypted;
 // the skeletons of the credentials a person fills in; and what entail plans from the topology. It sets the cluster's
 // age key, and the default state backend when the project has none, in the project file, and rewrites .sops.yaml.
-// Modules on ghcr.io by ?tag=, and the platform's Kubernetes artifact there, are pinned to the digest verify gives. It writes all of it or nothing.
+// Modules on ghcr.io by ?tag=, and a release at release.PlatformArtifact, are pinned to the digest verify gives. It writes all of it or nothing.
 func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
 	root := env.Root()
 	name := c.Topology.Name
@@ -162,10 +162,13 @@ func byDigest(modules string, verify ArtifactVerifier) (string, error) {
 	return release.ModuleByDigest(digest), nil
 }
 
-// platformDigest returns the verified digest of k's release when it is release.PlatformArtifact with no digest given, else k's own.
+// platformDigest returns the digest k gives, else the verified one of its release at release.PlatformArtifact. It refuses any other artifact without one.
 func platformDigest(k KubernetesFolder, verify ArtifactVerifier) (string, error) {
-	if k.Digest != "" || k.Artifact != release.PlatformArtifact {
+	if k.Digest != "" {
 		return k.Digest, nil
+	}
+	if k.Artifact != release.PlatformArtifact {
+		return "", fmt.Errorf("%s is not %s: give its release's digest with --digest", k.Artifact, release.PlatformArtifact)
 	}
 	digest, err := verify.Artifact(release.PlatformArtifact, k.Tag)
 	if err != nil {

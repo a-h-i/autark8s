@@ -1,8 +1,8 @@
 component: Fixed
 kind: cluster
 body: |-
-  Without `--digest` it wrote the release's tag alone, which `autark8s check` and `autark8s cluster bootstrap` refuse with "pins no release by digest". A release on a mirror still needs `--digest`.
+  Before, `autark8s add cluster:kubernetes` wrote the release's tag alone unless given `--digest`, and the checks and the bootstrap then refused the cluster with "pins no release by digest". `cluster add` reads the digest and verifies its signature. For a mirror or a fork it asks for `--digest`.
 time: 2026-12-22T17:00:00.000000000+00:00
 custom:
   Title: |-
-    `autark8s cluster add` pins the platform's Kubernetes release by its verified digest.
+    A new cluster pins the platform's Kubernetes release by its verified digest.

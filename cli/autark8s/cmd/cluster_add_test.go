@@ -101,16 +101,25 @@ func TestClusterAddPinsThePlatformReleaseByItsVerifiedDigest(t *testing.T) {
 			}
 		})
 	}
-	t.Run("a mirror is left to the caller", func(t *testing.T) {
-		root := clusterProject(t)
-		args := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1", "--artifact", "oci://registry.example.com/mirror/kubernetes")...)
-		if _, err := run(t, args...); err != nil {
-			t.Fatal(err)
-		}
-		if got := entry(root); strings.Contains(got, "digest:") {
-			t.Errorf("a mirror's release is pinned to a digest nobody read there:\n%s", got)
-		}
-	})
+}
+
+func TestClusterAddFromAnotherArtifactWithoutItsDigestWritesNothing(t *testing.T) {
+	for name, artifact := range map[string]string{
+		"a mirror": "oci://registry.example.com/mirror/kubernetes",
+		"a fork":   "oci://ghcr.io/example-org/autark8s/kubernetes",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterProject(t)
+			before := projectTree(t, root)
+			_, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1", "--artifact", artifact)...)...)
+			if err == nil || !strings.Contains(err.Error(), "--digest") {
+				t.Fatalf("got %v, want --digest named", err)
+			}
+			if !maps.Equal(before, projectTree(t, root)) {
+				t.Error("a refused run changed the project")
+			}
+		})
+	}
 }
 
 func TestClusterAddWithAPlatformReleaseThatDoesNotVerifyWritesNothing(t *testing.T) {

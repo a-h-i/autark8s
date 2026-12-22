@@ -252,7 +252,7 @@ func TestClusterAddWarnsOnlyWhenItCannotVerifyTheArtifact(t *testing.T) {
 		"ci":   {"oci://ghcr.io/a-h-i/autark8s/kubernetes", false},
 		"prod": {"oci://registry.example.com/autark8s/kubernetes", true},
 	} {
-		out, err := run(t, append([]string{"--project", root}, clusterArgs(cluster, "--modules", "../m", "--artifact", c.artifact, "--tag", "v0.0.1")...)...)
+		out, err := run(t, append([]string{"--project", root}, clusterArgs(cluster, "--modules", "../m", "--artifact", c.artifact, "--tag", "v0.0.1", "--digest", fakeDigest("v0.0.1"))...)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,8 +397,8 @@ func TestClusterAddTakesTheCLIsReleaseOfThePlatformUnlessTheFlagsGiveAnother(t *
 	}{
 		"own":        {"0.2.0", nil, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.2.0", ""},
 		"other-tag":  {"0.2.0", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
-		"mirror":     {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--tag", "v0.1.0"}, "oci://registry.example.com/k\n  ref:\n    tag: v0.1.0", ""},
-		"mirror-own": {"0.2.0", []string{"--artifact", "oci://registry.example.com/k"}, "oci://registry.example.com/k\n  ref:\n    tag: v0.2.0", ""},
+		"mirror":     {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--tag", "v0.1.0", "--digest", fakeDigest("v0.1.0")}, "oci://registry.example.com/k\n  ref:\n    tag: v0.1.0", ""},
+		"mirror-own": {"0.2.0", []string{"--artifact", "oci://registry.example.com/k", "--digest", fakeDigest("v0.2.0")}, "oci://registry.example.com/k\n  ref:\n    tag: v0.2.0", ""},
 		"dev":        {"dev", nil, "", "not a release: pass --tag"},
 		"dev-tag":    {"dev", []string{"--tag", "v0.1.0"}, "oci://ghcr.io/a-h-i/autark8s/kubernetes\n  ref:\n    tag: v0.1.0", ""},
 	} {
