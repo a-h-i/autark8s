@@ -15,7 +15,7 @@ func Command() *cobra.Command {
 	var path string
 	cmd := &cobra.Command{Use: "auction", Short: "Compare Hetzner Server Auction offers and watch for deals"}
 	cmd.PersistentFlags().StringVar(&path, "config", "", "auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)")
-	cmd.AddCommand(listCommand(&path), watchCommand(&path))
+	cmd.AddCommand(initCommand(&path), listCommand(&path), watchCommand(&path))
 	return cmd
 }
 

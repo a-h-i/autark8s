@@ -802,8 +802,47 @@ Compare Hetzner Server Auction offers and watch for deals
 **SEE ALSO**
 
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
+* [autark8s hetzner auction init](#autark8s-hetzner-auction-init)	 - Create a sample auction config offline
 * [autark8s hetzner auction list](#autark8s-hetzner-auction-list)	 - Rank public auction listings by big memory value
 * [autark8s hetzner auction watch](#autark8s-hetzner-auction-watch)	 - Watch public auction offers and alert on matching servers
+
+## autark8s hetzner auction init
+
+Create a sample auction config offline
+
+**Synopsis**
+
+Write the bundled sample to the config file used by `list` and `watch`. Create missing directories and never overwrite an existing file. No project or network is needed.
+
+Review the settings before starting `watch`. The sample enables the optional userscript, which can press Order.
+
+```text
+autark8s hetzner auction init [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction init
+  autark8s hetzner auction init --config auction.toml
+```
+
+**Options**
+
+```text
+  -h, --help   help for init
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
 
 ## autark8s hetzner auction list
 

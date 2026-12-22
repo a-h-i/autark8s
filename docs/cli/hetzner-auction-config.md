@@ -1,8 +1,8 @@
 # Hetzner auction settings
 
-`autark8s hetzner auction list` and `watch` read the same `config.toml`. Follow the [auction guide](autark8s-hetzner-auction-watch.md) for setup or start with the [sample TOML](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/autark8s-tools/share/hetzner-auction-watch.example.toml).
+`autark8s hetzner auction list` and `watch` read the same `config.toml`. Follow the [auction guide](autark8s-hetzner-auction-watch.md) for setup or start with the [sample TOML](https://raw.githubusercontent.com/a-h-i/autark8s/@AUTARK8S_TAG@/cli/internal/hetzner/auction/hetzner-auction-watch.example.toml).
 
-Save the file at `~/.config/hetzner-auction-watch/config.toml`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/hetzner-auction-watch/config.toml` instead. Use `--config FILE` to try another file.
+Run `autark8s hetzner auction init` offline to create the sample without overwriting an existing file. Review it at `~/.config/hetzner-auction-watch/config.toml`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/hetzner-auction-watch/config.toml` instead. Use the same `--config FILE` for `init`, `list` and `watch` to choose another path.
 
 All five sections are required. Only `alert.cpus` is optional. Numbers can be integers or decimals. Prices are monthly amounts in euros, including one IPv4 address and excluding VAT and setup fees.
 

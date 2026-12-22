@@ -6,6 +6,7 @@
 package auction
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -35,17 +36,34 @@ func xdg(key, fallback string) (string, error) {
 	return filepath.Join(root, directory), nil
 }
 
-func loadConfig(path string) (config, error) {
-	if path == "" {
-		dir, err := xdg("XDG_CONFIG_HOME", ".config")
-		if err != nil {
-			return config{}, err
-		}
-		path = filepath.Join(dir, "config.toml")
+func configPath(path string) (string, error) {
+	if path != "" {
+		return path, nil
+	}
+	dir, err := xdg("XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.toml"), nil
+}
+
+func loadConfig(file string) (config, error) {
+	path, err := configPath(file)
+	if err != nil {
+		return config{}, err
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return config{}, fmt.Errorf("%w (copy hetzner-auction-watch.example.toml from https://autark8s.org/docs/latest/cli/autark8s-hetzner-auction-watch/ or use --config)", err)
+		if !errors.Is(err, os.ErrNotExist) {
+			return config{}, err
+		}
+		hint := "run autark8s hetzner auction init"
+		if file != "" {
+			hint += " with the same --config path"
+		} else {
+			hint += " or use --config"
+		}
+		return config{}, fmt.Errorf("%w (%s). See hetzner-auction-watch.example.toml at https://autark8s.org/docs/latest/cli/autark8s-hetzner-auction-watch/", err, hint)
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))

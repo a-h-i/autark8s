@@ -6,7 +6,13 @@ The Python command `autark8s-hetzner-auction-watch` still works. Replace it with
 
 ## Get started
 
-Save the [sample config](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/autark8s-tools/share/hetzner-auction-watch.example.toml) as `~/.config/hetzner-auction-watch/config.toml`. If you set `XDG_CONFIG_HOME`, use `$XDG_CONFIG_HOME/hetzner-auction-watch/config.toml` instead.
+Create the sample config offline. This prints the path and stops without starting the watcher. It never replaces an existing file.
+
+```sh
+autark8s hetzner auction init
+```
+
+Review `~/.config/hetzner-auction-watch/config.toml` or `$XDG_CONFIG_HOME/hetzner-auction-watch/config.toml` if you set `XDG_CONFIG_HOME`. To choose another path, pass the same `--config FILE` to `init`, `list` and `watch`. You can also download the [sample config](https://raw.githubusercontent.com/a-h-i/autark8s/@AUTARK8S_TAG@/cli/internal/hetzner/auction/hetzner-auction-watch.example.toml) directly.
 
 The [auction settings reference](hetzner-auction-config.md) explains every TOML key and both scores. The sample alerts on EPYC or Threadripper servers in Falkenstein or Nuremberg with at least 128 GB of RAM for up to €400 a month. Set `order = "none"` under `[alert]` for CPU search pages and sound without an Order request.
 
