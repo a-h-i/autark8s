@@ -69,7 +69,7 @@ The API follows the control planes by itself ([api-proxy.md](../../design/networ
    ```
 
    - It holds the cluster's Secrets, so it stays under `$XDG_RUNTIME_DIR`.
-   - It is the only way back after step 3.
+   - It is what a restore of etcd would start from. No page covers that restore yet.
 
 ## 3. The old control plane leaves
 
@@ -77,7 +77,7 @@ The point of no return.
 
 1. `talosctl -n <old ip> reset --wait=false`
    - It drains the node, leaves etcd, wipes the disk and shuts the VM off.
-   - Expected: `talosctl -n <new ip> etcd members` shows one member, and `ssh root@<old-host> virsh domstate <old>` says `shut off`. In the run that took about 80 seconds.
+   - Expected: `talosctl -n <new ip> etcd members` shows one member, and `ssh root@<old-host> virsh domstate <old>` says `shut off`. This takes about 80 seconds.
    - Meanwhile `<old-host>`'s proxy has no healthy server of its own, and passes connections to `<new-host>`.
 2. `kubectl delete node <old>`
 3. **Don't start the VM again,** and run no `cluster sync` before step 4 that you would apply: its plan sets the VM running again (`running = false -> true`), and its config ISO is still attached.
