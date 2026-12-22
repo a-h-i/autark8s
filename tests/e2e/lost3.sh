@@ -14,7 +14,7 @@ e2e_lost3_names() {
   L_KEEP=(small-cp-1 small-cp-2) L_KEEP_IPS=(10.32.1.10 10.32.1.12)
   L_ADDRS=("$(e2e_host_address 4)" "$(e2e_host_address 5)" "$(e2e_host_address 6)")
   export M_OLD=$L_DEAD M_OLD_HOST=$L_DEAD_HOST M_OLD_IP=$L_DEAD_IP M_NEW=$L_NEW M_NEW_HOST=$L_DEAD_HOST
-  export M_NEW_OCTET=14 M_NEW_MEM_MIB=6144
+  export M_NEW_OCTET=14 M_NEW_MEM_MIB=6144 M_NEW_IP=$L_NEW_IP M_NEW_ADDR=${L_ADDRS[2]} M_AFTER_ADDRS=${L_ADDRS[*]}
 }
 
 # The members etcd lists to control plane small-cp-1 are exactly these hostnames, every one a voting member.
@@ -52,7 +52,10 @@ e2e_lost3_destroy() {
 for pool in \$(virsh pool-list --all --name); do
   for vol in \$(virsh vol-list \$pool | awk 'NR > 2 && /$L_DEAD/ { print \$1 }'); do virsh vol-delete \$vol --pool \$pool; done
 done
-lvs --noheadings -o lv_name | grep -c $L_DEAD || true"
+true"
+  local left
+  left=$(e2e_host_ssh "virsh list --all --name; for pool in \$(virsh pool-list --all --name); do virsh vol-list \$pool | awk 'NR > 2 { print \$1 }'; done; lvs --noheadings -o lv_name" | rg "$L_DEAD" || true)
+  [[ -z $left ]] || e2e_fail loss "$L_DEAD_HOST still has: $left"
 }
 
 e2e_lost3_loss() {
@@ -65,7 +68,7 @@ talosctl -n ${L_KEEP_IPS[0]},${L_KEEP_IPS[1]} etcd status
 kubectl get nodes"
   e2e_lost3_members_are "${L_KEEP[@]}" "$L_DEAD" || e2e_fail loss "etcd must still list three members, the dead one among them"
   e2e_move_api loss "${L_ADDRS[@]}"
-  e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get node "$L_DEAD" -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}") != True ]]' \
+  e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get node "$L_DEAD" -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}") =~ ^(False|Unknown)$ ]]' \
     || e2e_fail loss "$L_DEAD is still Ready after the loss"
 }
 
@@ -78,18 +81,16 @@ e2e_lost3_sync_dead() {
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry" || status=$?
   cat "$dry"
   e2e_plain "$dry"
-  if ((status != 0)); then
-    e2e_say "finding: with $L_DEAD lost and in the topology, sync's dry run fails: $(tail -n 3 "$dry.plain" | tr '\n' ' ' | cut -c1-300)"
-    return
-  fi
+  ((status == 0)) || e2e_fail bootstrap "with $L_DEAD lost, sync's dry run fails: $(tail -n 3 "$dry.plain" | tr '\n' ' ' | cut -c1-300)"
+  rg -q '^Plan: |nothing changed' "$dry.plain" || e2e_fail bootstrap "with $L_DEAD lost, sync printed no plan"
   rg -n '^Plan:|^dns: |will be (created|updated|destroyed|replaced)|must be replaced' "$dry.plain" || true
   ! rg -q 'talos_cluster\.this (is tainted, so it |)(must|will) be (replaced|created)' "$dry.plain" || e2e_fail bootstrap "with $L_DEAD lost, sync's plan bootstraps a new etcd (talos_cluster is created or replaced)"
-  if rg -q "libvirt_domain\.this will be (created|updated)" "$dry.plain"; then
-    e2e_say "finding: with $L_DEAD lost and in the topology, sync's plan would make or change a VM:"
-    rg "libvirt_domain\.this will be" "$dry.plain" || true
+  if rg -q "vm\[\"$L_DEAD\"\]\.libvirt_domain\.this (will be (created|updated)|must be replaced)" "$dry.plain"; then
+    e2e_say "finding: with $L_DEAD lost and in the topology, sync's plan would make its VM again"
   else
-    e2e_say "finding: with $L_DEAD lost and in the topology, sync's plan makes no VM"
+    e2e_say "finding: with $L_DEAD lost and in the topology, sync's plan does not make its VM"
   fi
+  rg "libvirt_domain\.this (will be|must be)" "$dry.plain" | rg -v "vm\[\"$L_DEAD\"\]" | sed 's/^/e2e: finding: another domain in that plan: /' || true
   e2e_say "finding: sync's plan, with $L_DEAD lost: $(rg '^Plan:|nothing changed' "$dry.plain" | head -n 1)"
 }
 
@@ -101,6 +102,7 @@ e2e_lost3_remove_member() {
     e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members
 talosctl -n ${L_KEEP_IPS[0]} etcd remove-member $id"
   fi
+  e2e_wait 60 e2e_lost3_members_are "${L_KEEP[@]}" || e2e_fail member "etcd must list only ${L_KEEP[*]} after the removal"
   e2e_runbook "kubectl delete node $L_DEAD"
   e2e_move_api member "${L_ADDRS[@]}"
 }
@@ -123,10 +125,7 @@ e2e_lost3_replace() {
   rg -q "talos_machine\.this\[\"$L_DEAD\"\] will be destroyed" "$dry.plain" || e2e_fail replace "the plan does not destroy $L_DEAD's Talos machine"
   ! rg -q '^dns: would ' "$dry.plain" || e2e_fail replace "the plan changes DNS, and the host of the control plane stays the same"
   e2e_move_no_replace "$dry" replace
-  if ! e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"; then
-    e2e_say "finding: the first apply failed while $L_NEW was booting; applying again"
-    e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"
-  fi
+  e2e_move3_apply_join
   e2e_runbook "autark8s host configure $L_DEAD_HOST --apply"
 }
 
@@ -140,7 +139,7 @@ kubectl wait node/$L_NEW --for=condition=Ready --timeout=5m
 talosctl -n ${L_KEEP_IPS[0]},$M_WORKER_IP,${L_KEEP_IPS[1]},$L_NEW_IP get statichosts"
   e2e_wait 300 e2e_move_new_pods_ready || e2e_fail joined "$L_NEW's API server, controller manager and scheduler are not Ready"
   for ip in "${L_KEEP_IPS[0]}" "$M_WORKER_IP" "${L_KEEP_IPS[1]}" "$L_NEW_IP"; do
-    hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API")
+    hosts=$(e2e_adopter talosctl -n "$ip" get statichosts "$M_API" | awk 'NR > 1 { $1 = ""; print }')
     for addr in "${L_KEEP_IPS[@]}" "$L_NEW_IP"; do
       rg -q "$addr" <<<"$hosts" || e2e_fail joined "$ip does not list $addr for $M_API"
     done
@@ -168,18 +167,18 @@ e2e_judge_lost3_nodes() {
     || e2e_fail nodes "the nodes must be small-cp-1, small-cp-2, $L_NEW and small-worker-1, all Ready"
 }
 
-# #1027: the worker's Cilium agent has a backend for the API's Service address at each control plane that is there, and at no other.
+# The worker's Cilium agent has a backend for the API's Service address at each control plane that is there, and at no other.
 e2e_judge_lost3_cilium() {
-  local agent services backends want
+  local agent services backends want L_BREAK_BACKEND=''
   agent=$(kubectl --request-timeout=30s -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=small-worker-1 -o name)
   [[ -n $agent ]] || e2e_fail cilium "no Cilium agent runs on small-worker-1"
   if e2e_broken lost3:cilium; then
-    kubectl --request-timeout=30s -n kube-system delete "$agent" --wait=false
+    L_BREAK_BACKEND=$L_DEAD_IP
   fi
   services=$(kubectl --request-timeout=30s -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg service list) \
     || e2e_fail cilium "the worker's Cilium agent does not answer"
-  backends=$(awk '/^[0-9]+ / { found = ($2 == "10.96.0.1:443/TCP") } found && /=>/ { for (i = 1; i <= NF; i++) if ($i ~ /:6443\/TCP$/) { sub(/:6443\/TCP$/, "", $i); print $i } }' <<<"$services" | sort | paste -sd,)
-  want=$(kubectl --request-timeout=30s get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' | sort | paste -sd,)
+  backends=$(awk '/^[0-9]+ / { found = ($2 == "10.96.0.1:443/TCP") } found && /=>/ && /\(active\)/ { for (i = 1; i <= NF; i++) if ($i ~ /:6443\/TCP$/) { sub(/:6443\/TCP$/, "", $i); print $i } }' <<<"$services" | sort | paste -sd,)
+  want=$(printf '%s\n' "${L_KEEP_IPS[@]}" "$L_NEW_IP" ${L_BREAK_BACKEND:+"$L_BREAK_BACKEND"} | sort | paste -sd,)
   e2e_say "finding: the worker's Cilium has backends $backends for 10.96.0.1:443"
   [[ -n $want && $backends == "$want" ]] || e2e_fail cilium "the worker's Cilium has backends [$backends] for 10.96.0.1:443, and the control planes are [$want]"
 }
@@ -203,10 +202,10 @@ e2e_lost3_stage() {
   e2e_step lost-before "$E2E_WORK/lost-before.log" e2e_lost3_before
   e2e_step lost-loss "$E2E_WORK/lost-loss.log" e2e_lost3_loss
   e2e_step lost-sync "$E2E_WORK/lost-sync.log" e2e_lost3_sync_dead
-  cat "$E2E_WORK/lost-sync.log" >&2
   e2e_step lost-member "$E2E_WORK/lost-member.log" e2e_lost3_remove_member
   e2e_step lost-replace "$E2E_WORK/lost-replace.log" e2e_lost3_replace
   e2e_step lost-joined "$E2E_WORK/lost-joined.log" e2e_lost3_joined
   e2e_step lost-final "$E2E_WORK/lost-final.log" e2e_lost3_final
+  rg 'finding:' "$E2E_WORK"/lost-*.log >&2 || true
   e2e_say "lost3: every step passed"
 }

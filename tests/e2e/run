@@ -64,7 +64,7 @@
 #     flux       every Flux layer is Ready
 #     settled    a sync after the replacement changes nothing
 #     gone       the host has no VM or volume of the lost control plane
-#     cilium     the worker's Cilium agent has a backend for the API's Service address
+#     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
 #     down       after the wipe etcd is Preparing and the API does not answer

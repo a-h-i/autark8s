@@ -622,6 +622,20 @@ STUB
   done
 }
 
+@test "lost3 accepts its nine breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in loss bootstrap member nodes pods flux settled gone cilium; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"lost3 stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" lost3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
 @test "restore accepts its ten breaks and refuses the cluster and host breaks" {
   require_cluster_tools
   for step in down bootstrap recover nodes pods flux object marker secret sync; do
