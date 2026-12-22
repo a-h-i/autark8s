@@ -325,6 +325,12 @@ func (r robot) confirmed(ctx context.Context, id int, name string) bool {
 	return err == nil && n.Name == name && *n.Cancelled
 }
 
+// alreadyCancelled accepts the documented 409 and the 404 that Robot sends.
+func alreadyCancelled(err error) bool {
+	var refused rejection
+	return errors.As(err, &refused) && (refused.is(http.StatusConflict, "CONFLICT") || refused.is(http.StatusNotFound, "NOT_FOUND"))
+}
+
 func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
 	d, err := project.ReadSwitch(root, name)
 	if err != nil {
@@ -365,10 +371,12 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 	if err := d.Prepare(); err != nil {
 		return err
 	}
-	if err := r.request(ctx, http.MethodDelete, switchPath(d.ID), strings.NewReader("cancellation_date=now"), nil); err != nil {
+	err = r.request(ctx, http.MethodDelete, switchPath(d.ID), strings.NewReader("cancellation_date=now"), nil)
+	cancelled := (err == nil || alreadyCancelled(err)) && r.confirmed(ctx, d.ID, name)
+	if err != nil && !cancelled {
 		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
 	}
-	if !r.confirmed(ctx, d.ID, name) {
+	if !cancelled {
 		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", d.ID, d.Path)
 	}
 	if err := d.Remove(); err != nil {

@@ -187,7 +187,7 @@ func (r robot) writeRescue(ctx context.Context, method, path string, body io.Rea
 func writeFailure(action string, err error) error {
 	var refused rejection
 	if errors.As(err, &refused) {
-		if refused.manualReset {
+		if refused.is(http.StatusConflict, "RESET_MANUAL_ACTIVE") {
 			return fmt.Errorf("%s refused: %w. A manual reset is active and may still reboot the server", action, err)
 		}
 		return fmt.Errorf("%s refused: %w", action, err)

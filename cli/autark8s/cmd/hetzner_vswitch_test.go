@@ -143,7 +143,7 @@ func TestSwitchDeletionDuringProcessing(t *testing.T) {
 				impact := []string{"Warning.*202.*" + state, "404.*ready", "4012", "192.0.2.0", "Cancel blue ID 42 immediately", switchFile}
 				keyReport(t, f.invoke(true, false, nil, deleteBlue), impact...)
 				if refused {
-					f.fault = "conflict"
+					f.fault = "already cancelled"
 				} else {
 					f.afterWrite = func() { f.detail = strings.Replace(f.detail, "false", "true", 1) }
 				}
