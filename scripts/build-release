@@ -77,6 +77,9 @@ done
 mkdir "$work/tools"
 cp -R "$root/autark8s-tools/bin" "$root/autark8s-tools/lib" "$root/autark8s-tools/share" \
   "$root/autark8s-tools/mise.toml" "$work/tools/"
+sample=hetzner-auction-watch.example.toml
+rm "$work/tools/share/$sample"
+cp "$root/cli/internal/hetzner/auction/$sample" "$work/tools/share/"
 # Installed projects link to the bundled topology schemas.
 cp -R "$root/cli/internal/check/home/share/schemas" "$work/tools/share/"
 pack "$work/tools" "$out/autark8s-tools-$version.tar.gz"
