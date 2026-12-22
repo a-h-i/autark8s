@@ -6,11 +6,13 @@ By the end you have two virtual machines on your server, one control plane and o
 
 ## What you need
 
-- **A dedicated server you can erase,** not a VPS, as it will run virtual machines of its own: `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root` with your key.
+- **A server you can erase,** that can run virtual machines: `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root` with your key. A dedicated server can. A VPS needs nested virtualization, which many don't have, and we haven't tried one yet.
 - **A Linux or macOS machine to work from,** with git, bash 5 and [mise](https://mise.jdx.dev/installing-mise.html), activated in your shell. mise installs the other tools.
 - **An empty Git repository,** on GitHub or any host that offers SSH.
 - **An S3-compatible bucket** and its access key. It remembers what was built.
 - **A domain** you can add one DNS record to.
+
+No server to spare? [Try it on your own Linux machine](runbooks/try-on-your-own-machine.md), which stands in for the server, the repository, the bucket and the domain.
 
 This guide calls the server `host-1`, the cluster `demo` and the domain `example.com`. Put your own domain in its place.
 
@@ -137,7 +139,7 @@ Nothing has touched the server yet.
 
 > **This erases every drive in the server.** `install`, `configure` and `reboot` each show what they would do, and ask first, so run the commands one at a time.
 
-This takes about five minutes:
+This takes about ten minutes:
 
 ```sh
 mise run ansible-deps
@@ -156,7 +158,7 @@ The server waits for that passphrase whenever it starts. Unlock it:
 autark8s host unlock host-1
 ```
 
-Give it a minute to finish starting. Then set it up to run virtual machines:
+Then set it up to run virtual machines. It works for a minute or two before it asks, and takes about five in all. If it can't connect, the server is still starting: try again in a minute.
 
 ```sh
 autark8s host configure host-1
@@ -182,15 +184,15 @@ Then start Flux, the part that keeps the cluster in line with your repository. T
 autark8s cluster bootstrap demo
 ```
 
-Watch it work:
+See how far it is:
 
 ```sh
 eval "$(autark8s cluster kubeconfig demo)"
 kubectl get nodes
-kubectl -n flux-system get kustomizations --watch
+kubectl -n flux-system get kustomizations
 ```
 
-If `kubectl` doesn't know `kustomizations` yet, try again in a minute. When every line says `True` under `READY`, your cluster is up. Press Ctrl-C to stop watching.
+Run the last command again until all five lines say `True` under `READY`, which takes about five minutes. If `kubectl` doesn't know `kustomizations` at first, Flux is still starting. Then your cluster is up.
 
 ## 6. Push a change
 
@@ -203,7 +205,7 @@ metadata:
   name: hello
 ```
 
-In `kubernetes/demo/apps/kustomization.yaml`, change `resources: []` to `resources: [hello.yaml]`. Then push, and watch `hello` arrive:
+In `kubernetes/demo/apps/kustomization.yaml`, change `resources: []` to `resources: [hello.yaml]`. Then push, and watch `hello` arrive within a minute or two. Press Ctrl-C to stop watching:
 
 ```sh
 git add -A && git commit -m "Add hello" && git push
