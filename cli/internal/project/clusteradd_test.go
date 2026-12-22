@@ -54,7 +54,7 @@ func clusterProject(t *testing.T) string {
 func newCluster(name string, state *S3State) NewCluster {
 	c := goodCluster()
 	c.Name, c.APIHostname = name, "k8s."+name+".infra.example.com"
-	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0"}}
+	n := NewCluster{Topology: c, Tofu: TofuRoot{Modules: "../modules"}, Kubernetes: KubernetesFolder{Artifact: "oci://ghcr.io/a-h-i/autark8s/kubernetes", Tag: "v0.1.0", Digest: "sha256:" + strings.Repeat("ab", 32)}}
 	n.Tofu.State.S3 = state
 	return n
 }
@@ -93,7 +93,7 @@ func (s stubEntailed) Paths() []string { return s.paths }
 
 func (s stubEntailed) Write(context.Context, tool.Env) error { return s.write() }
 
-// noVerifier is for modules that need no verification.
+// noVerifier is for artifacts that need no verification.
 type noVerifier struct{}
 
 func (noVerifier) Artifact(string, string) (string, error) {

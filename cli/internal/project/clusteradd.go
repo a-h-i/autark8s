@@ -49,8 +49,8 @@ type ClusterAdded struct {
 	StateDefault bool
 }
 
-// ModuleVerifier gives the digest of a release's artifact once its signature verifies.
-type ModuleVerifier interface {
+// ArtifactVerifier gives the digest of a release's artifact once its signature verifies.
+type ArtifactVerifier interface {
 	Artifact(artifact, version string) (string, error)
 }
 
@@ -65,8 +65,8 @@ type Entailed interface {
 // OpenTofu root and Kubernetes folder; its age key, Talos secrets, state passphrase and Flux deploy key, encrypted;
 // the skeletons of the credentials a person fills in; and what entail plans from the topology. It sets the cluster's
 // age key, and the default state backend when the project has none, in the project file, and rewrites .sops.yaml.
-// Modules on ghcr.io by ?tag= are pinned to the digest verify gives. It writes all of it or nothing.
-func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
+// Modules on ghcr.io by ?tag=, and a release at release.PlatformArtifact, are pinned to the digest verify gives. It writes all of it or nothing.
+func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ArtifactVerifier, entail func() (Entailed, error)) (ClusterAdded, error) {
 	root := env.Root()
 	name := c.Topology.Name
 	settings, err := ReadSettings(root)
@@ -84,6 +84,9 @@ func AddCluster(ctx context.Context, env tool.Env, c NewCluster, verify ModuleVe
 		c.Tofu.State = *settings.State.Default
 	}
 	if c.Tofu.Modules, err = byDigest(c.Tofu.Modules, verify); err != nil {
+		return ClusterAdded{}, err
+	}
+	if c.Kubernetes.Digest, err = platformDigest(c.Kubernetes, verify); err != nil {
 		return ClusterAdded{}, err
 	}
 	plain, err := clusterFiles(root, c)
@@ -147,7 +150,7 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 }
 
 // byDigest returns modules by the verified digest of its release when it is release.ModuleArtifact by ?tag=, else as given.
-func byDigest(modules string, verify ModuleVerifier) (string, error) {
+func byDigest(modules string, verify ArtifactVerifier) (string, error) {
 	tag, ok := release.ModuleTag(modules)
 	if !ok {
 		return modules, nil
@@ -157,6 +160,21 @@ func byDigest(modules string, verify ModuleVerifier) (string, error) {
 		return "", fmt.Errorf("the modules of %s are not verified: %w", tag, err)
 	}
 	return release.ModuleByDigest(digest), nil
+}
+
+// platformDigest returns the digest k gives, else the verified one of its release at release.PlatformArtifact. It refuses any other artifact without one.
+func platformDigest(k KubernetesFolder, verify ArtifactVerifier) (string, error) {
+	if k.Digest != "" {
+		return k.Digest, nil
+	}
+	if k.Artifact != release.PlatformArtifact {
+		return "", fmt.Errorf("%s is not %s: give its release's digest with --digest", k.Artifact, release.PlatformArtifact)
+	}
+	digest, err := verify.Artifact(release.PlatformArtifact, k.Tag)
+	if err != nil {
+		return "", fmt.Errorf("the platform's Kubernetes artifact of %s is not verified: %w", k.Tag, err)
+	}
+	return digest, nil
 }
 
 // clusterRoots are the file and folders a cluster's parts live in.

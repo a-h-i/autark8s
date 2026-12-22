@@ -240,6 +240,11 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		autark8s(t, k...)
 		main := "tofu/clusters/" + c + "/main.tf"
 		write(t, root, main, strings.ReplaceAll(read(t, root, main), "?digest="+moduleDigestOf(projectTag), "?tag="+projectTag))
+		if i > 0 {
+			// Only the first cluster pins its platform release by digest.
+			entry := "kubernetes/" + c + "/" + c + ".autark8s.yaml"
+			write(t, root, entry, strings.Replace(read(t, root, entry), "    digest: "+digestOf(projectTag)+"\n", "", 1))
+		}
 	}
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "init")
