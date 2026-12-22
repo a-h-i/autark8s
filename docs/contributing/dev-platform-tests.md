@@ -87,12 +87,66 @@ Each judgement has a break, a step that fails with a message that names it.
 | `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane as one whose etcd member the disk holds.     | Leaves the old control plane in the topology. |
 | `gone`    | The old host has no VM, volume or logical volume of the old control plane.                                                               | Leaves a volume named after it.               |
 | `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                                                    | Changes the worker's vCPUs in the topology.   |
+| `replace` | No plan replaces `talos_cluster`, a tainted one included.                                                                                | Taints `talos_cluster` in the state.          |
 
-It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup), the DNS records (only the new host's address), and that no plan replaces `talos_cluster`.
+It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup) and the DNS records (only the new host's address).
 
 With the old control plane reset and still in the topology, it reads sync's dry run and prints a `finding:` line saying whether the plan starts the VM again. It applies nothing.
 
 The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
+
+### The `move3` stage
+
+`tests/e2e/run move3` moves one control plane of a cluster with three, by the commands of [the same runbook](../runbooks/move-a-control-plane.md): the new control plane joins on a fourth host and the old one leaves, so etcd keeps three voting members throughout. It needs what `cluster` needs, plus 42 GiB of available memory (the run refuses below that) and 48 GiB of free disk. Allow about 56 minutes: the four installs in parallel and their setup take about 20, the cluster about 8 more, the move about 28, of which 12 are the host changes of step 2 and 12 those of step 4 with the wait for the API name's TTL.
+
+The run works on a copy of [fixture-projects/small](../../fixture-projects/small/) that [three.sh](../../tests/e2e/three.sh) turns into three control planes, so the fixture's secrets are the only secrets and no second cluster name exists. The fixture itself keeps one control plane, and `scripts/check-fixture` does not see the three. Four servers are made:
+
+| Host           | Server         | Runs                                                           |
+| -------------- | -------------- | -------------------------------------------------------------- |
+| `small-host`   | 8 GiB, 64 GiB  | `small-cp-1`, 6144 MiB: the control plane that leaves          |
+| `small-host-2` | 16 GiB, 96 GiB | `small-cp-2`, 5120 MiB, and the worker                         |
+| `small-host-3` | 8 GiB, 64 GiB  | `small-cp-3`, 6144 MiB                                         |
+| `small-host-4` | 8 GiB, 64 GiB  | nothing until the move: `small-cp-4`, 6144 MiB, its first node |
+
+`small-host-4` is installed and set up with the others, and joins the cluster in the join step's commit: its entry in `hosts` and the new control plane go in together, and the plan makes the host's network and Talos ISO. A background sampler asks each control plane for its etcd status every few seconds from before the join to the end, and the `quorum` judgement reads what it saw: it sees a member that stops answering for about 30 seconds or more: a sample below three is taken again once, 2 seconds later, and only the second counts.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break` | What passes                                                                                                    | What the break changes                        |
+| --------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `newhost` | The fourth host, which ran no node of the cluster, runs the new control plane after the change that adds both. | Stops the new control plane's VM.             |
+| `quorum`  | Every sample found three voting members answering.                                                             | Suspends a control plane for 45 seconds.      |
+| `etcd`    | etcd has three voting members, the three remaining control planes, and each answers.                           | Suspends a control plane.                     |
+| `nodes`   | The nodes are the three control planes and the worker, all Ready.                                              | Pauses the worker VM.                         |
+| `pods`    | Every pod is ready, and stays so for a minute with no container restarting.                                    | Starts a pod that cannot pull its image.      |
+| `flux`    | Every Flux layer is Ready.                                                                                     | Suspends the apps layer.                      |
+| `api`     | The API answers through its name and at each remaining host's address after the old control plane left.        | Stops HAProxy on the new host.                |
+| `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane.                   | Leaves the old control plane in the topology. |
+| `gone`    | The old host has no VM or volume of the old control plane.                                                     | Leaves a volume named after it.               |
+| `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                          | Changes the worker's vCPUs in the topology.   |
+| `replace` | No plan replaces `talos_cluster`, a tainted one included (the `move` stage has the same break).                | Taints `talos_cluster` in the state.          |
+
+It also judges, without a break of its own: the join (four voting members at one raft index, the new node's control plane pods Ready, every control plane's address in each node's static hosts, each host's proxy with its own control plane and the other hosts as backups) and the DNS records (the three remaining hosts' addresses).
+
+With the old control plane reset and still in the topology, it prints the same `finding:` line as `move`. The first apply of the join fails with `connection refused` when the new VM boots slowly; the stage then waits a minute, applies again and prints a `finding:` at the end of the run.
+
+### The `lost3` stage
+
+`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-lost-control-plane.md). It destroys one control plane's VM and its volumes, checks that the API answers and etcd lists three members of which two answer, records what a sync plans while the member is lost, removes the member from etcd, and replaces the control plane on the same host in one commit. It needs what `cluster` needs, plus 34 GiB of available memory and 48 GiB of free disk, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts.
+
+| `--break`   | What passes                                                                                             | What the break changes                           |
+| ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `loss`      | After the loss etcd lists three members and two answer, and the API answers at each host.               | Leaves the VM in place.                          |
+| `bootstrap` | The plan with the member lost creates and replaces no `talos_cluster`.                                  | Taints `talos_cluster` before the plan.          |
+| `member`    | After the removal etcd lists two members.                                                               | Skips the removal.                               |
+| `nodes`     | The nodes are the two old control planes, the new one and the worker, all Ready.                        | Pauses the worker VM.                            |
+| `pods`      | Every pod is ready, and stays so for a minute with no container restarting.                             | Starts a pod that cannot pull its image.         |
+| `flux`      | Every Flux layer is Ready.                                                                              | Suspends the apps layer.                         |
+| `settled`   | A sync after the replacement changes nothing.                                                           | Changes the worker's vCPUs in the topology.      |
+| `gone`      | The host has no VM or volume of the lost control plane.                                                 | Leaves a volume named after it.                  |
+| `cilium`    | The worker's Cilium has a backend for the API's Service address at each control plane, and at no other. | Expects a backend at the lost control plane too. |
+
+The stage prints what a sync plans while the member is lost: the plan makes the lost VM's domain and volumes again and replaces its config ISO, and does not touch `talos_cluster` or any Talos machine.
 
 ### The `restore` stage
 

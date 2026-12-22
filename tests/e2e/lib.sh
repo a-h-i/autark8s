@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move or restore), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3 or restore), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -306,6 +306,7 @@ e2e_judge_issuer() {
 # drive and CPUs; the run's throwaway admin key; the namespace's resolver; the run's own HOME, with ssh wrappers, since OpenSSH takes
 # `~` from the password file; and in e2e_judge_vms the libvirt URI's knownhosts and keyfile, and the host's other keys in known_hosts.
 # Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST_NAME (the host's name in the project), E2E_HOST_ADDRESS, E2E_HOST_FILE.
+E2E_HOSTS=(small-host small-host-2)
 E2E_HOST_NAME=small-host
 E2E_HOST_FILE=topology/hosts/$E2E_HOST_NAME.yaml
 E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-26624}
@@ -340,7 +341,7 @@ e2e_host_preflight() {
   [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
   [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
-  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move || $E2E_STAGE == restore ]]; then
+  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore ]]; then
     e2e_need_tools mise flux kubectl
     e2e_need_tools system getent
     [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
@@ -387,7 +388,7 @@ CONFIG
     printf 'cd %q || exit 1\n' "$E2E_PROJECT"
     printf 'exec env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u GIT_SSH -u GIT_SSH_COMMAND HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
       "$E2E_HOME" "$E2E_WORK/ssh-bin$suffix:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
-    if [[ ${E2E_STAGE:-} == cluster || ${E2E_STAGE:-} == move || ${E2E_STAGE:-} == restore ]]; then
+    if [[ ${E2E_STAGE:-} == cluster || ${E2E_STAGE:-} == move* || ${E2E_STAGE:-} == lost3 || ${E2E_STAGE:-} == restore ]]; then
       printf '  XDG_RUNTIME_DIR=%q ' "$E2E_RUNS/cp-$E2E_NS"
     fi
     printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
@@ -613,20 +614,24 @@ e2e_libvirt() {
 
 e2e_judge_vms() {
   local name log=$E2E_WORK/vms-plan.log
-  for name in small-host small-host-2; do
+  for name in "${E2E_HOSTS[@]}"; do
     e2e_select_host "$name"
     e2e_libvirt
   done
   e2e_adopter autark8s tofu clusters/small -- plan -input=false -no-color >"$log" 2>&1 \
-    || e2e_fail vms "the libvirt provider does not reach both hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
+    || e2e_fail vms "the libvirt provider does not reach the cluster's hosts: $(grep -A3 '^Error' "$log" | tr '\n' ' ' | cut -c1-300)"
   grep -qE '^Plan: |^No changes' "$log" || e2e_fail vms "tofu plan of the cluster printed no plan (log $log)"
   e2e_say "vms: the libvirt provider reaches the host and plans the cluster, and the volume groups exist"
 }
 
 # What --keep prints for a host.
 e2e_host_kept() {
+  local name
   if [[ -n ${E2E_GATEWAY:-} ]]; then
-    e2e_say "small-host-2: ssh -F $E2E_HOME/.ssh/config root@$(e2e_host_address 5)"
+    for name in "${E2E_HOSTS[@]:1}"; do
+      e2e_select_host "$name"
+      e2e_say "$name: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
+    done
     e2e_select_host small-host
   fi
   e2e_say "the host: ssh -F $E2E_HOME/.ssh/config root@$E2E_HOST_ADDRESS"
@@ -635,16 +640,18 @@ e2e_host_kept() {
     "$E2E_NS" "${E2E_WORK:?}" "${E2E_RUNS:?}/cp-$E2E_NS" "$E2E_RUNS/$E2E_NS.kept" >&2
 }
 
+# The host's address is four above the gateway for the first host, five for the second, and so on; the second runs the worker.
 e2e_select_host() {
+  local i
   E2E_HOST_NAME=$1
   E2E_HOST_FILE=topology/hosts/$1.yaml
-  if [[ $1 == small-host ]]; then
-    E2E_HOST_ADDRESS=$(e2e_host_address)
-    E2E_DESCRIPTION=host
-  else
-    E2E_HOST_ADDRESS=$(e2e_host_address 5)
-    E2E_DESCRIPTION=worker
-  fi
+  E2E_DESCRIPTION=host
+  [[ $1 != small-host-2 ]] || E2E_DESCRIPTION=worker
+  E2E_HOST_ADDRESS=''
+  for i in "${!E2E_HOSTS[@]}"; do
+    [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))
+  done
+  [[ -n $E2E_HOST_ADDRESS ]] || e2e_fail host "$1 is not a host of this run"
 }
 
 e2e_switch() {
@@ -685,15 +692,16 @@ e2e_install_host() {
   e2e_judge_trust_host
 }
 
-# Both installations share the step's process group.
+# Every installation shares the step's process group.
 e2e_install_pair() {
-  local first second
-  e2e_install_host small-host &
-  first=$!
-  e2e_install_host small-host-2 &
-  second=$!
-  wait "$first"
-  wait "$second"
+  local name pids=() pid
+  for name in "${E2E_HOSTS[@]}"; do
+    e2e_install_host "$name" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid"
+  done
 }
 
 e2e_host_stage() {
@@ -701,7 +709,7 @@ e2e_host_stage() {
   export E2E_ON_KEEP=e2e_host_kept
   e2e_host_home
   e2e_step host-project "$E2E_WORK/host-project.log" e2e_host_project
-  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move || $E2E_STAGE == restore ]]; then
+  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore ]]; then
     e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
   fi
   e2e_step servers "$E2E_WORK/servers.log" e2e_servers
@@ -714,7 +722,7 @@ e2e_host_stage() {
 e2e_servers() {
   local name
   e2e_switch
-  for name in small-host small-host-2; do
+  for name in "${E2E_HOSTS[@]}"; do
     e2e_select_host "$name"
     e2e_host_server
     e2e_host_describe

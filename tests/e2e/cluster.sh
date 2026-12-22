@@ -41,8 +41,8 @@ e2e_push() {
 }
 
 e2e_nodes_ready() {
-  kubectl --request-timeout=30s get nodes -o json | jq -e '
-    ([.items[].metadata.name] | sort) == ["small-cp-1","small-worker-1"] and
+  kubectl --request-timeout=30s get nodes -o json | jq -e --argjson names "${E2E_NODES:-[\"small-cp-1\",\"small-worker-1\"]}" '
+    ([.items[].metadata.name] | sort) == ($names | sort) and
     all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))'
 }
 
@@ -53,7 +53,7 @@ e2e_judge_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready"
+  e2e_nodes_ready || e2e_fail nodes "every node must be Ready"
 }
 
 e2e_layers_ready() {
