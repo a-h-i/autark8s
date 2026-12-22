@@ -2322,6 +2322,16 @@ web_docs_alert() {
   [[ "$output" == *"docs/bad.md:3: fenced code block has no language tag"* ]]
 }
 
+@test "docs-fences fails when it can't read a page, naming each" {
+  mkdir -p "$fx/docs"
+  printf '# t\n' | tee "$fx/docs/closed.md" >"$fx/docs/shut.md"
+  chmod 000 "$fx/docs/closed.md" "$fx/docs/shut.md"
+  [[ ! -r $fx/docs/closed.md ]] || skip "this user reads every file"
+  run autark8s_check --root "$fx" --only docs-fences
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docs/closed.md"* && "$output" == *"docs/shut.md"* ]]
+}
+
 # cli_docs_tree: the CLI's module and the page it generates in the fixture.
 cli_docs_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
