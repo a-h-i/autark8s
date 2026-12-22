@@ -350,6 +350,8 @@
           "fixture-projects/forgejo/mise.lock",
           ".mise/locks/pipx-ansible-core/**",
           "fixture-projects/forgejo/.mise/locks/pipx-ansible-core/**",
+          ".mise/locks/prettier/**",
+          "fixture-projects/forgejo/.mise/locks/prettier/**",
           ".mise/locks/pipx-ansible-lint/**"
         ],
         "executionMode": "branch"

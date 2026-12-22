@@ -3,9 +3,13 @@ kind: cli
 body: |-
   Projects now include the release’s `mise/adopter.toml` directly. `autark8s update` removes the `autark8s-tools` alias, its full tool definition including custom download options, and its release-age exemption before locking. Conflicting release pins still stop the update.
 
-  The Python auction watcher and the tools archive are no longer distributed. The CLI uses your existing auction config and history.
+  Updates commit the Ansible Core and Prettier dependency files named by `mise.lock`. You manage dependency files for any other pipx or npm tools you add.
+
+  The Python auction watcher and the tools archive are no longer distributed. The CLI uses your existing auction config and history. The removed `autark8s-tools/lib/lib.sh` has no replacement library.
 custom:
   Title: |-
     The CLI replaces the tools archive and pins its own release at initialization.
   Action: |-
     Replace `autark8s init --tools <tag>` with `mise exec autark8s@<tag> -- autark8s init`. For an existing project, run `autark8s update` and review the changed pins and lock. Replace `autark8s-hetzner-auction-watch` with `autark8s hetzner auction watch`. Use `autark8s hetzner auction init` for a new config and `autark8s hetzner auction list` to compare offers.
+
+    Replace any calls to the removed shell helpers. If the update would overwrite an ignored or untracked lock file, move your copy outside the project before running `autark8s update --continue`. A replacement `mise.lock` stays ignored if your rules exclude it. Otherwise the updater commits it. Remove ignore rules for required Ansible Core and Prettier dependency files. If your custom tool versions change, regenerate and commit their dependency files separately.

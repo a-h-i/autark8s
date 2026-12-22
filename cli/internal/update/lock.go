@@ -90,19 +90,33 @@ func checkOutput(root, file string, exists bool, owned []string) error {
 	if slices.Contains(tracked, file) {
 		return nil
 	}
-	if exists && !slices.Contains(owned, file) {
-		return fmt.Errorf("%s is untracked: move it aside before update --continue", file)
+	ignored, err := ignoredOutput(root, file)
+	if err != nil {
+		return err
 	}
-	// check-ignore rejects --literal-pathspecs. Only validated sidecar names reach it.
-	err = exec.Command("git", "-C", root, "check-ignore", "-q", "--", file).Run()
-	if err == nil {
+	if ignored {
+		if exists && !slices.Contains(owned, file) {
+			return fmt.Errorf("%s is ignored: move it outside the project and remove the ignore rule before update --continue", file)
+		}
 		return fmt.Errorf("%s is ignored: remove the ignore rule before update --continue", file)
+	}
+	if exists && !slices.Contains(owned, file) {
+		return fmt.Errorf("%s is untracked: move it outside the project before update --continue", file)
+	}
+	return nil
+}
+
+// Git check-ignore rejects literal pathspecs, so only validated lock paths reach it.
+func ignoredOutput(root, file string) (bool, error) {
+	err := exec.Command("git", "-C", root, "check-ignore", "-q", "--", file).Run()
+	if err == nil {
+		return true, nil
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return nil
+		return false, nil
 	}
-	return fmt.Errorf("git check-ignore %s: %w", file, err)
+	return false, fmt.Errorf("git check-ignore %s: %w", file, err)
 }
 
 func copySidecars(root, work string, raw []byte, owned []string) ([]string, error) {
@@ -209,7 +223,14 @@ func lockProject(env Env, st *state) ([]string, error) {
 			if runErr != nil || bytes.Equal(raw, before) {
 				return nil, runErr
 			}
-			return nil, fmt.Errorf("mise.lock is untracked: move it aside before update --continue")
+			ignored, err := ignoredOutput(env.Root, lockFile)
+			if err != nil {
+				return nil, err
+			}
+			if ignored {
+				return nil, errors.New("mise.lock is ignored: move it outside the project before update --continue; the replacement stays ignored")
+			}
+			return nil, errors.New("mise.lock is untracked: move it outside the project before update --continue; the replacement will be committed")
 		}
 	}
 	if runErr != nil {
