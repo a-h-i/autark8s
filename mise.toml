@@ -48,12 +48,11 @@ protoc-gen-go-grpc = "1.6.2"
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = ["setup"]
-run = [{ tasks = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"] }]
+depends = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
-depends = ["setup"]
+depends = ["ansible-deps", "diagrams-deps"]
 run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
 
 [tasks.check-fixture]
@@ -98,7 +97,7 @@ run = "scripts/scan-cluster-images"
 
 [tasks.diagrams]
 description = "Generate the README's architecture diagrams"
-depends = ["setup"]
+depends = ["diagrams-deps"]
 dir = "scripts/diagrams"
 run = "go run . --root ../.."
 
@@ -135,7 +134,7 @@ run = "buf generate"
 # `mise run test [file...]`: the script tests, or the files named, one test per CPU at a time.
 [tasks.test]
 description = "Run the script tests in parallel (bats tests/scripts)"
-depends = ["setup"]
+depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
 
@@ -220,7 +219,7 @@ run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 # ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
 [tasks.format-ansible]
 description = "Format the Ansible YAML with ansible-lint"
-depends = ["setup"]
+depends = ["ansible-deps"]
 sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
 dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
 env = { ANSIBLE_COLLECTIONS_PATH = "{{ config_root }}/ansible:{{ config_root }}/ansible/collections" }
@@ -232,10 +231,10 @@ description = "Build the host collection's tarball into dist/"
 run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force"
 
 # `mise run setup`: what the checkout needs besides its tools, one task each.
-# The `mise install` and entering hooks run it, and each task that reads what it installs depends on it.
+# The `mise install` and entering hooks run it, and tasks depend on the parts they read.
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
-depends = ["ansible-deps", "diagrams-deps", "agent-plugins"]
+depends = ["ansible-deps", "diagrams-deps"]
 
 # `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
 # Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
@@ -255,15 +254,6 @@ run = [
 ]
 
 # `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
-# `mise run agent-plugins`: the Claude Code plugins .claude/settings.json enables, where `claude` is installed.
-[tasks.agent-plugins]
-description = "Install the Claude Code plugins the project enables, when claude is installed"
-run = """
-command -v claude >/dev/null || exit 0
-claude plugin marketplace add a-h-i/claude-plugins --scope project >/dev/null
-for plugin in flow groundwork ui; do claude plugin install "$plugin@ahi" --scope project >/dev/null; done
-"""
-
 [tasks.diagrams-deps]
 description = "Install the npm packages the diagram generator reads"
 dir = "scripts/diagrams"
@@ -278,16 +268,15 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["setup"]
-run = [{ tasks = ["check", "test", "test-go", "test-python"] }]
+depends = ["check", "test", "test-go", "test-python"]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook
 # is moved to <hook>.old.
 # Entering the repo and `mise install` both run `setup`, once no tool is missing; entering, only when the collections or the npm packages are missing or older than their pins.
-# In CI only the tasks that depend on `setup` run it: most jobs need none of it.
+# In CI each task installs its own dependencies.
 [hooks]
-enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ] && [ -d scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package-lock.json -nt scripts/diagrams/node_modules ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
+enter = '"$MISE_PROJECT_ROOT/scripts/pre-commit" --install && "$MISE_PROJECT_ROOT/scripts/pre-push" --install && { { [ -d ansible/collections/ansible_collections ] && ! [ ansible/requirements.yml -nt ansible/collections/ansible_collections ] && [ -d scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package.json -nt scripts/diagrams/node_modules ] && ! [ scripts/diagrams/package-lock.json -nt scripts/diagrams/node_modules ]; } || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup; }'
 postinstall = '[ -n "${CI:-}" ] || ! mise install --dry-run-code >/dev/null 2>&1 || mise run setup'
 
 [settings]

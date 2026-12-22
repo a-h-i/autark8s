@@ -14,8 +14,6 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    env:
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,13 +25,9 @@ jobs:
           version: 2026.12.11
           cache: false
           install_args: --locked
-      # mise's task cache, from which `setup`, which the checks and the tests
-      # depend on, restores the Ansible collections.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /tmp/mise-tasks
-          key: mise-tasks-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
-      # The static checks and the script tests, in parallel. The Go tests run in
-      # the go-unit workflow, the Python unit tests in the python-unit workflow.
+      - id: dependencies
+        uses: ./.github/actions/cache-dependencies
       - name: Static checks and script tests
+        env:
+          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
         run: "mise run check ::: test"

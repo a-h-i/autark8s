@@ -14,11 +14,13 @@ rules:
   self-repository:
     ignore:
       - autark8s-dev-pkg-check.yaml
+      - check.yaml
       - ci.yaml
       - deb-publish.yaml
       - host-pkg-check.yaml
       - host-vm-nightly.yaml
       - libvirt-exporter-pkg-check.yaml
+      - macos.yaml
       - release.yaml
       - rpm-publish.yaml
       - selinux-pkg-check.yaml
