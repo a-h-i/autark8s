@@ -616,3 +616,64 @@ func TestTrackedCustomDependencies(t *testing.T) {
 		t.Fatal("wrong custom dependency commit")
 	}
 }
+
+// ownTool is a mise lock that writes the dependency file of the project's own pipx tool, and fails while *fail is set.
+func ownTool(t *testing.T, file string, fail *bool) update.Runner {
+	return func(dir, name string, args ...string) error {
+		if name != "mise" || !slices.Equal(args, []string{"lock"}) {
+			return nil
+		}
+		write(t, dir, file, "generated")
+		write(t, dir, "mise.lock", "generated")
+		if *fail {
+			*fail = false
+			return errors.New("network")
+		}
+		return nil
+	}
+}
+
+func TestAnUpdateCommitsTheDependencyFilesOfTheProjectsOwnTools(t *testing.T) {
+	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
+	root := newProject(t, pinned, "a")
+	fail := false
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Run: ownTool(t, file, &fail)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, commit := range []string{"HEAD~1", "HEAD"} {
+		if got := git(t, root, "show", commit+":"+file); got != "generated" {
+			t.Errorf("%s holds %q for %s", commit, got, file)
+		}
+	}
+	if left := git(t, root, "status", "--porcelain"); left != "" {
+		t.Errorf("left uncommitted:\n%s", left)
+	}
+}
+
+func TestAFailedLockLeavesTheProjectsOwnDependencyFilesToContinueOrAbort(t *testing.T) {
+	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
+	for _, action := range []string{"continue", "abort"} {
+		t.Run(action, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			start := git(t, root, "rev-parse", "HEAD")
+			fail := true
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: ownTool(t, file, &fail)}
+			if _, err := runUpdate(t, root, o); err == nil {
+				t.Fatal("the failed lock did not stop the update")
+			}
+			if action == "abort" {
+				aborted(t, root, start, o)
+				if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+					t.Errorf("abort left %s: %v", file, err)
+				}
+				return
+			}
+			if res, err := runWith(t, root, o, update.Continue); err != nil {
+				t.Fatalf("continue: %v\n%s", err, res.out)
+			}
+			if got := git(t, root, "show", "HEAD:"+file); got != "generated" {
+				t.Errorf("the commit holds %q for %s", got, file)
+			}
+		})
+	}
+}

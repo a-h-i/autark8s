@@ -113,7 +113,7 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 			return err
 		}
 		for _, file := range files {
-			if managedDependency.MatchString(file) && !slices.Contains(p.UntrackedBefore, file) {
+			if !slices.Contains(p.UntrackedBefore, file) {
 				if _, err := readLockFile(o.Root, file); err != nil {
 					return err
 				}

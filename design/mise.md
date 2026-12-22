@@ -4,9 +4,15 @@ How the repo pins the tools it runs, and why with [mise](https://mise.jdx.dev/):
 
 ## 1. The rules
 
-The CLI owns the versions of the tools it runs. They are in one file, [mise.toml.tmpl](../cli/internal/project/starter/mise.toml.tmpl), built into the CLI: `autark8s init` writes it as the project's `mise.toml`, and `autark8s update` sets the same pins in a project that has one. The release's versions win over a project's own, so every project on a release runs the tools the release was tested with. A project adds its own tools beside them. A clean install needs `mise.lock` and the dependency files it references under `.mise/locks/`.
+The CLI carries the versions of the tools it runs, in one file built into it: [mise/autark8s.toml](../cli/internal/project/starter/mise/autark8s.toml).
 
-This repository's [mise.toml](../mise.toml) pins the same tools at the same versions, beside those only its contributors run, and so does the Forgejo fixture. The `tool-pins` check holds the three alike, and Renovate moves a shared tool in all of them in one pull request. The template is a TOML file as it stands, with its conditions behind `#`, so Renovate reads it as any `mise.toml`.
+- **In a project the file is `.mise/autark8s.toml`,** which the project's `mise.toml` includes. `autark8s init` writes both, and `autark8s update` writes the file whole at each release, so a project on a release runs the tools the release was tested with.
+- **A project's own `mise.toml` wins.** A tool pinned in its `[tools]` replaces the release's definition of that tool, whole. `autark8s update` leaves such a pin and names it at each update. The project's own tools go there too.
+- **A file of its own, not pins written into `mise.toml`:** the update overwrites one file instead of editing the project's, a tool a release drops leaves with it, and a project can hold one tool back, as [upgrading Talos](../docs/procedures/upgrade-talos.md) needs.
+- **An explicit `include`, not one of mise's `conf.d` folders:** mise writes a second `mise.lock` beside a `conf.d` file, and one lock for an include.
+- **A clean install needs** `.mise/autark8s.toml`, `mise.lock` and the dependency files it references under `.mise/locks/`, all tracked.
+
+This repository's [mise.toml](../mise.toml) pins the same tools at the same versions, beside those only its contributors run, and so does the Forgejo fixture. The `tool-pins` check holds the three alike, and Renovate moves a shared tool in all of them in one pull request.
 
 For a development project, build the CLI on PATH, run `mise run collection-build` in the checkout and pass its root to `autark8s init --checkout <root> <project>`. The generated project follows that checkout for tooling, the host collection and Kubernetes resources.
 
@@ -25,7 +31,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 
 ## 3. Working with it
 
-- **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. A tool projects run is changed in the template and in the Forgejo fixture and its lock too. Renovate opens the same change as a pull request.
+- **A version is changed in two files:** edit it in [mise.toml](../mise.toml), run `mise lock`, and commit both. A tool projects run is changed in the CLI's `mise/autark8s.toml` and in the Forgejo fixture and its lock too. Renovate opens the same change as a pull request.
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
 - **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
 - **mise's own version is pinned where it is installed for you:** in the workflows.

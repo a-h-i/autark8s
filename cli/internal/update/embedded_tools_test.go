@@ -5,7 +5,7 @@
 package update_test
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,9 +16,8 @@ import (
 )
 
 type miseConfig struct {
-	Include    []string
-	MinVersion any `toml:"min_version"`
-	Tools      map[string]any
+	Include []string
+	Tools   map[string]any
 }
 
 func parseMise(t *testing.T, text string) miseConfig {
@@ -40,94 +39,127 @@ func embeddedProject(t *testing.T, head, tail string) string {
 	return root
 }
 
-func TestAnUpdateSetsItsOwnToolPinsHoweverTheProjectWroteThem(t *testing.T) {
-	starter, err := project.MiseFile(project.Tools{Release: "v0.2.1"})
+const pinsInclude = `include = [".mise/autark8s.toml"]`
+
+func TestAnUpdateWritesThePinsFileAndIncludesItWhateverTheProjectWrote(t *testing.T) {
+	pins, err := project.Pins()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := parseMise(t, string(starter))
 	for name, c := range map[string]struct {
 		head, tail string
+		include    []string
 		kept       []string
 	}{
-		"plain versions": {
-			tail: "\n[tools]\n# ask Mona\npython = '3.10.1' # for us\nmine = \"1\"\n",
-			kept: []string{"# ask Mona\npython = \"3.13.18\" # for us\nmine = \"1\"\n"},
+		"no include": {
+			tail:    "\n[tools]\n# ask Mona\npython = '3.10.1' # for us\nmine = \"1\"\n",
+			include: []string{project.PinsPath},
+			kept:    []string{pinsInclude + "\n\n[tools.autark8s]", "# ask Mona\npython = '3.10.1' # for us\nmine = \"1\"\n"},
 		},
-		"several versions": {tail: "\n[tools]\npython = [\"3.10.1\", \"3.11\"]\nmine = [\"1\", \"2\"]\n", kept: []string{"mine = [\"1\", \"2\"]\n"}},
-		"options in a table": {
-			tail: "\n[tools.python]\nversion = \"3.10.1\"\nvirtualenv = \".venv\"\n\n[tools.mine]\nversion = \"1\"\nbin = \"m\"\n",
-			kept: []string{"[tools.mine]\nversion = \"1\"\nbin = \"m\"\n"},
-		},
-		"an inline table":   {tail: "\n[tools]\npython = { version = \"3.10.1\" }\nmine = { version = \"1\" }\n", kept: []string{"mine = { version = \"1\" }\n"}},
-		"dotted options":    {tail: "\n[tools]\npython.version = \"3.10.1\"\nmine.version = \"1\"\n", kept: []string{"mine.version = \"1\"\n"}},
-		"keys at the top":   {head: "tools.python = \"3.10.1\"\ntools.mine = \"1\"\n\n", kept: []string{"tools.mine = \"1\"\n"}},
-		"no tools table":    {tail: "\n[tools.mine]\nversion = \"1\"\n\n[settings]\njobs = 2\n", kept: []string{"[tools.mine]\nversion = \"1\"\n\n[settings]\njobs = 2\n"}},
-		"no final newline":  {tail: "\n[tools.mine]\nversion = \"1\"", kept: []string{"[tools.mine]\nversion = \"1\"\n"}},
-		"its own minimum":   {head: "# ours\nmin_version = \"2030.1.0\" # note\n\n", tail: "\n[tools]\nmine = \"1\"\n", kept: []string{"# ours\nmin_version = \"2026.12.5\" # note\n"}},
-		"a table of minima": {head: "min_version = { hard = \"2025.1.0\" }\n\n", tail: "\n[tools]\nmine = \"1\"\n"},
-		"an asset of its own": {
-			tail: "\n[tools]\nmine = \"1\"\n\n[tools.\"github:grafana/loki\"]\nversion = \"v2.9.0\"\n\n[tools.\"github:grafana/loki\".platforms]\nlinux-x64 = { asset_pattern = \"x\" }\n\n# Ours.\n[settings]\njobs = 2\n",
-			kept: []string{"# Ours.\n[settings]\njobs = 2\n"},
+		"keys at the top": {
+			head:    "# ours\nmin_version = \"2030.1.0\" # note\n\n",
+			include: []string{project.PinsPath},
+			kept:    []string{"# ours\nmin_version = \"2030.1.0\" # note\n" + pinsInclude + "\n"},
 		},
 		"includes of its own": {
-			head: "include = [\n  # shared by our projects\n  \"./shared.toml\",\n  \"git::https://github.com/a-h-i/autark8s.git//mise/adopter.toml?ref=v0.2.0\",\n  \"./last.toml\",\n]\n\n",
-			tail: "\n[tools]\nmine = \"1\"\n",
-			kept: []string{"include = [\n  # shared by our projects\n  \"./shared.toml\",\n  \"./last.toml\",\n]\n"},
+			head:    "include = [\n  # shared by our projects\n  \"./shared.toml\",\n  \"./last.toml\",\n]\n\n",
+			include: []string{project.PinsPath, "./shared.toml", "./last.toml"},
+			kept:    []string{"  # shared by our projects\n  \"./shared.toml\",\n  \"./last.toml\",\n]\n"},
 		},
+		"the release's include among its own": {
+			head:    "include = [\n  \"./shared.toml\",\n  \"git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.2.0\",\n  \"./last.toml\",\n]\n\n",
+			tail:    "\n[tools.autark8s-tools]\nversion = \"v0.2.0\"\n\n[tools]\nprettier = \"3.10.2\"\nmine = \"1\"\n",
+			include: []string{"./shared.toml", project.PinsPath, "./last.toml"},
+			kept:    []string{"[tools]\nmine = \"1\"\n"},
+		},
+		"the pins file already included": {
+			head:    "include = [\"./shared.toml\", \".mise/autark8s.toml\"]\n\n",
+			include: []string{"./shared.toml", project.PinsPath},
+			kept:    []string{"include = [\"./shared.toml\", \".mise/autark8s.toml\"]\n"},
+		},
+		"no final newline": {tail: "\n[tools.mine]\nversion = \"1\"", include: []string{project.PinsPath}, kept: []string{"[tools.mine]\nversion = \"1\""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := embeddedProject(t, c.head, c.tail)
-			mine := parseMise(t, read(t, root, "mise.toml")).Tools["mine"]
 			var inputs []string
 			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}); err != nil {
 				t.Fatal(err)
 			}
-			got := parseMise(t, inputs[0])
-			if got.MinVersion != want.MinVersion {
-				t.Errorf("min_version %v, want %v", got.MinVersion, want.MinVersion)
-			}
-			for tool, definition := range want.Tools {
-				if tool != "autark8s" && !reflect.DeepEqual(got.Tools[tool], definition) {
-					t.Errorf("%s is %v, want %v", tool, got.Tools[tool], definition)
-				}
-			}
-			if !reflect.DeepEqual(got.Tools["mine"], mine) {
-				t.Errorf("the project's own tool is %v, want %v", got.Tools["mine"], mine)
+			if got := parseMise(t, inputs[0]).Include; !slices.Equal(got, c.include) {
+				t.Errorf("include %v, want %v", got, c.include)
 			}
 			for _, kept := range c.kept {
 				if !strings.Contains(inputs[0], kept) {
 					t.Errorf("lost %q in\n%s", kept, inputs[0])
 				}
 			}
-			if strings.Contains(inputs[0], "autark8s.git//") {
-				t.Errorf("still includes the platform's list:\n%s", inputs[0])
+			if got := git(t, root, "show", "HEAD:"+project.PinsPath); got != strings.TrimSpace(string(pins)) {
+				t.Errorf("the commit's pins file is not the CLI's:\n%s", got)
 			}
 		})
 	}
 }
 
-func TestAnUpdateStopsOnToolsInOneInlineTable(t *testing.T) {
-	root := newProject(t, "v0.1.1")
-	write(t, root, "ansible/requirements.yml", strings.ReplaceAll(read(t, root, "ansible/requirements.yml"), "0.1.1", "0.2.0"))
-	write(t, root, "mise.toml", "tools = { autark8s = \"v0.2.0\", mine = \"1\" }\n")
-	git(t, root, "commit", "-qam", "inline tools")
-	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
-	if err == nil || !strings.Contains(err.Error(), "[tools] table") || !strings.Contains(res.out, "--continue") {
-		t.Fatalf("got %v\n%s", err, res.out)
+func TestAnUpdateReplacesAChangedPinsFile(t *testing.T) {
+	root := embeddedProject(t, pinsInclude+"\n\n", "")
+	write(t, root, project.PinsPath, "[tools]\npython = \"3.10.1\"\n")
+	git(t, root, "add", project.PinsPath)
+	git(t, root, "commit", "-qm", "an edited pins file")
+	before := read(t, root, "mise.toml")
+	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err != nil {
+		t.Fatal(err)
 	}
-	if len(res.calls.list) > 0 {
-		t.Errorf("ran %v", res.calls.list)
+	pins, _ := project.Pins()
+	if got := read(t, root, project.PinsPath); got != string(pins) {
+		t.Errorf("the pins file is not the CLI's:\n%s", got)
+	}
+	if got, want := read(t, root, "mise.toml"), strings.ReplaceAll(before, "v0.2.0", "v0.2.1"); got != want {
+		t.Errorf("mise.toml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestAnUpdateNamesTheReleasesToolsTheProjectPinsItself(t *testing.T) {
+	root := embeddedProject(t, "", "\n[tools]\nkubectl = \"1.30.0\"\nmine = \"1\"\n\n[tools.python]\nversion = \"3.10.1\"\n")
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "mise.toml pins kubectl, python itself"; !strings.Contains(res.out, want) {
+		t.Errorf("no %q in:\n%s", want, res.out)
+	}
+	if got := read(t, root, "mise.toml"); !strings.Contains(got, "kubectl = \"1.30.0\"") {
+		t.Errorf("the project's own pin is gone:\n%s", got)
+	}
+}
+
+func TestAnUpdateStopsOnAnIncludeItCannotExtend(t *testing.T) {
+	for name, head := range map[string]string{"is not a list": "include = \"./shared.toml\"\n\n", "is an empty list": "include = []\n\n"} {
+		t.Run(name, func(t *testing.T) {
+			root := embeddedProject(t, head, "")
+			res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
+			if err == nil || !strings.Contains(err.Error(), "include "+name) || !strings.Contains(res.out, "--continue") {
+				t.Fatalf("got %v\n%s", err, res.out)
+			}
+			if len(res.calls.list) > 0 {
+				t.Errorf("ran %v", res.calls.list)
+			}
+		})
+	}
+}
+
+func TestAnUpdateStopsOnAnIgnoredPinsFile(t *testing.T) {
+	root := embeddedProject(t, "", "")
+	write(t, root, ".gitignore", read(t, root, ".gitignore")+"\n.mise/\n")
+	git(t, root, "commit", "-qam", "ignore .mise")
+	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
+	if err == nil || !strings.Contains(err.Error(), ".mise/autark8s.toml is ignored") {
+		t.Fatalf("got %v", err)
 	}
 }
 
 func TestUpdateRefusesAProjectOnACheckoutsFolder(t *testing.T) {
 	root := newProject(t, "v0.1.1")
-	mise, err := project.MiseFile(project.Tools{Folder: ".."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, root, "mise.toml", string(mise))
+	write(t, root, "mise.toml", pinsInclude+"\n\n[env]\nAUTARK8S_PLATFORM = \"{{config_root}}/../kubernetes\"\n")
 	collection := "../dist/autark8s-host-0.0.0.tar.gz"
 	write(t, root, "ansible/requirements.yml", "collections:\n  - name: "+collection+"\n    type: file\n")
 	git(t, root, "commit", "-qam", "a folder")

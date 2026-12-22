@@ -42,8 +42,8 @@ type Step interface {
 // Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
 // steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
-	// EmbeddedTools writes the CLI's own tool pins into mise.toml, in place of the release's include and the tools archive,
-	// before the tools are locked, at this version and every later one.
+	// EmbeddedTools writes the CLI's file of tool pins into the project, in place of the release's include and the tools
+	// archive, before the tools are locked, at this version and every later one.
 	EmbeddedTools bool
 	Steps         []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
@@ -232,7 +232,6 @@ func (s Snapshots) For(tag string) Snapshot {
 }
 
 // embedsTools says whether the snapshot of the tag's release, or of an earlier one, puts the CLI's tool pins in the project.
-// Candidates that still shipped the archive run their own CLI, and an update takes a candidate only as its target.
 func (s Snapshots) embedsTools(tag string) bool {
 	at, err := parseVersion(tag)
 	if err != nil {
@@ -259,7 +258,7 @@ func (s Snapshots) versions() []string {
 // Pseudo is the snapshot of a version with none of its own: it only moves the pins.
 func Pseudo() Snapshot { return Snapshot{} }
 
-// pinStep moves every pin of the project to the version, and sets the CLI's tool pins when the version embeds them.
+// pinStep moves every pin of the project to the version, and writes the CLI's tool pins when the version embeds them.
 type pinStep struct {
 	st            *state
 	embeddedTools bool
@@ -276,7 +275,7 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 		return changed, err
 	}
 	if s.embeddedTools {
-		written, err := useEmbeddedTools(env.Root, env.Version)
+		written, err := useEmbeddedTools(env)
 		changed = unionOf(changed, written)
 		if err != nil {
 			return changed, err

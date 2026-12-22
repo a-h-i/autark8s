@@ -2801,9 +2801,9 @@ adi_module() {
 # tool_pins_tree: the starter, this repository's mise.toml and the Forgejo fixture's in the fixture.
 tool_pins_tree() {
   export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
-  starter=cli/internal/project/starter/mise.toml.tmpl
+  starter=cli/internal/project/starter/mise/autark8s.toml
   mkdir -p "$fx/${starter%/*}" "$fx/fixture-projects/forgejo"
-  printf 'min_version = "1"\n#[[- if .Folder ]]\n[tools.autark8s]\nversion = "[[ .Release ]]"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
+  printf 'min_version = "1"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
   printf 'min_version = "1"\n[tools]\nbats = "9"\njq = "2"\nyq = { bin = "l", version = "3" }\n' | tee "$fx/mise.toml" >"$fx/fixture-projects/forgejo/mise.toml"
 }
 

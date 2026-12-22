@@ -87,8 +87,12 @@ func removeEntries(doc []byte, gone func(path []string, value *unstable.Node) bo
 	if err := parser.Error(); err != nil {
 		return nil, err
 	}
-	for _, cut := range slices.Backward(cuts) {
+	for i, cut := range slices.Backward(cuts) {
 		start, end := int(cut.Offset), int(cut.Offset+cut.Length)
+		if i > 0 {
+			// The item before, cut too, has taken the comma between them.
+			start = max(start, int(cuts[i-1].Offset+cuts[i-1].Length))
+		}
 		lineStart, stop := bytes.LastIndexByte(doc[:start], '\n')+1, lineEnd(doc, end)
 		if len(bytes.TrimSpace(doc[lineStart:start])) == 0 && len(bytes.TrimSpace(doc[end:stop])) == 0 {
 			start, end = lineStart, min(stop+1, len(doc))
@@ -118,7 +122,7 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 			}
 			child := slices.Concat(path, keyPath(kv))
 			if gone(child, kv.Value()) {
-				cuts = append(cuts, listItem(doc, kv.Raw, true))
+				cuts = append(cuts, listItem(doc, kv.Raw))
 			} else {
 				cuts = append(cuts, nestedCuts(doc, child, kv.Value(), gone)...)
 			}
@@ -126,25 +130,25 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 	case unstable.Array:
 		for it := n.Children(); it.Next(); {
 			if v := it.Node(); gone(path, v) {
-				cuts = append(cuts, listItem(doc, v.Raw, slices.Equal(path, []string{"include"})))
+				cuts = append(cuts, listItem(doc, v.Raw))
 			}
 		}
 	}
 	return cuts
 }
 
-// listItem widens an item's range to the comma after it, or to the one before it when it is the last and commaBefore is set.
-func listItem(doc []byte, r unstable.Range, commaBefore bool) unstable.Range {
+// listItem widens an item's range to the comma after it, or to the one before it when it is the last.
+func listItem(doc []byte, r unstable.Range) unstable.Range {
 	end := int(r.Offset + r.Length)
 	next := bytes.TrimLeft(doc[end:], " \t")
 	if len(next) > 0 && next[0] == ',' {
 		r.Length = uint32(len(doc)-len(next)+1) - r.Offset
-	} else if commaBefore {
-		prev := bytes.TrimRight(doc[:r.Offset], " \t")
-		if len(prev) > 0 && prev[len(prev)-1] == ',' {
-			r.Offset = uint32(len(prev) - 1)
-			r.Length = uint32(end) - r.Offset
-		}
+		return r
+	}
+	prev := bytes.TrimRight(doc[:r.Offset], " \t")
+	if len(prev) > 0 && prev[len(prev)-1] == ',' {
+		r.Offset = uint32(len(prev) - 1)
+		r.Length = uint32(end) - r.Offset
 	}
 	return r
 }

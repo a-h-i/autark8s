@@ -261,7 +261,9 @@ func mirrorRefs(mirrors []pin) []mirrorRef {
 	return out
 }
 
-// verify checks legacy endpoint packaging and every step's artifacts and mirrors before editing.
+// verify checks every version before a file changes: the autark8s-tools archive of the last version, when that
+// release ships one, the platform's Kubernetes artifact and its modules by their signature, and the digest each
+// mirror's tag names against the verified digest. It returns the verified digests and the tag pin of each cluster on a mirror.
 func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
 	if !o.Snapshots.embedsTools(last) {
 		if err := o.Verify.Tools(last); err != nil {

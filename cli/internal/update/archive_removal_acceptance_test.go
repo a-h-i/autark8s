@@ -22,6 +22,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -40,11 +41,36 @@ func archiveCommand(t *testing.T, build string, args ...string) (string, error) 
 	return output.String(), err
 }
 
+// archiveMise is the project's mise configuration as mise reads it: mise.toml over the pins file it includes.
 func archiveMise(t *testing.T, root string) map[string]any {
 	t.Helper()
-	var config map[string]any
+	var config, pins map[string]any
 	if err := toml.Unmarshal([]byte(read(t, root, "mise.toml")), &config); err != nil {
 		t.Fatal(err)
+	}
+	includes, _ := config["include"].([]any)
+	at := slices.Index(includes, any(project.PinsPath))
+	if at < 0 {
+		return config
+	}
+	if config["include"] = slices.Delete(includes, at, at+1); len(includes) == 1 {
+		delete(config, "include")
+	}
+	if err := toml.Unmarshal([]byte(read(t, root, project.PinsPath)), &pins); err != nil {
+		t.Fatal(err)
+	}
+	tools, _ := config["tools"].(map[string]any)
+	if tools == nil {
+		tools = map[string]any{}
+		config["tools"] = tools
+	}
+	for tool, pin := range pins["tools"].(map[string]any) {
+		if _, own := tools[tool]; !own {
+			tools[tool] = pin
+		}
+	}
+	if _, own := config["min_version"]; !own {
+		config["min_version"] = pins["min_version"]
 	}
 	return config
 }
@@ -510,22 +536,6 @@ func TestArchiveAcceptanceDefinitions(t *testing.T) {
 	}
 }
 
-func TestArchiveAcceptanceDevFlags(t *testing.T) {
-	for _, c := range []struct{ verb, flag string }{{"init", "--tools"}, {"update", "--checkout"}} {
-		root := t.TempDir()
-		args := []string{"--project", root, c.verb, c.flag, t.TempDir()}
-		if c.verb == "init" {
-			args = []string{"init", c.flag, t.TempDir(), root}
-		}
-		if _, err := archiveCommand(t, "dev", args...); err == nil || !strings.Contains(err.Error(), "unknown flag: "+c.flag) {
-			t.Errorf("%s %s: %v", c.verb, c.flag, err)
-		}
-		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
-			t.Error("wrote destination")
-		}
-	}
-}
-
 func TestArchiveAcceptanceIgnoredLock(t *testing.T) {
 	root := archiveProject(t, "v0.1.2", false, false)
 	write(t, root, ".gitignore", "mise.lock\n")
@@ -572,6 +582,7 @@ func archiveMiseControl(t *testing.T, project string, releaseBuild bool) {
 		return
 	}
 	write(t, dir, "mise.toml", input)
+	write(t, dir, ".mise/autark8s.toml", read(t, project, ".mise/autark8s.toml"))
 	if err := os.WriteFile(filepath.Join(dir, "autark8s"), []byte("#!/bin/sh\necho local-dev-cli\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -640,10 +651,12 @@ func applyStarterExpectation(t *testing.T, config map[string]any, tag string) {
 	tools := config["tools"].(map[string]any)
 	delete(tools, "autark8s-tools")
 	for key, definition := range starter["tools"].(map[string]any) {
-		tools[key] = definition
+		if _, own := tools[key]; !own || key == "autark8s" {
+			tools[key] = definition
+		}
 	}
-	if minimum, ok := starter["min_version"]; ok {
-		config["min_version"] = minimum
+	if _, own := config["min_version"]; !own {
+		config["min_version"] = starter["min_version"]
 	}
 	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
 }
@@ -704,8 +717,11 @@ func TestArchiveAcceptanceStandaloneUpdate(t *testing.T) {
 			t.Error("dropped local tool")
 		}
 		for key, want := range expected {
+			if own, held := map[string]string{"prettier": "2.8.8", "python": "3.10.1"}[key]; held {
+				want = own
+			}
 			if !reflect.DeepEqual(actual[key], want) {
-				t.Errorf("wrong managed definition for %s", key)
+				t.Errorf("wrong definition for %s", key)
 			}
 		}
 		locked = true

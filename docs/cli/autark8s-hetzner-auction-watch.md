@@ -2,7 +2,7 @@
 
 Use `autark8s hetzner auction` to find [auction servers](https://www.hetzner.com/sb/) that fit your budget and workload. You can start before creating a project or signing in to Robot.
 
-The Python command `autark8s-hetzner-auction-watch` still works. Replace it with `autark8s hetzner auction watch` and keep your flags, config and history. Run one watcher at a time.
+`autark8s hetzner auction watch` takes the flags, config and history of the Python command `autark8s-hetzner-auction-watch`, which releases before v0.2.0 shipped. Run one watcher at a time.
 
 ## Get started
 

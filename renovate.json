@@ -1,8 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "mise": { "managerFilePatterns": ["/^cli/internal/project/starter/mise\\.toml\\.tmpl$/"] },
-  "ignorePaths": ["**/node_modules/**", ".mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
+  "mise": { "managerFilePatterns": ["/^cli/internal/project/starter/mise/autark8s\\.toml$/"] },
+  "ignorePaths": ["**/node_modules/**", "**/.mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "osvVulnerabilityAlerts": true,
@@ -335,11 +335,11 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise.toml.tmpl and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",
+      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise/autark8s.toml and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",
       "matchManagers": ["mise"],
       "matchFileNames": [
         "mise.toml",
-        "cli/internal/project/starter/mise.toml.tmpl",
+        "cli/internal/project/starter/mise/autark8s.toml",
         "fixture-projects/forgejo/mise.toml"
       ],
       "postUpgradeTasks": {

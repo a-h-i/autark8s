@@ -11,49 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/pelletier/go-toml/v2"
 )
-
-type lockVersion struct {
-	Version  string
-	UV, Aube struct{ Path string }
-}
-
-var lockVersionName = regexp.MustCompile(`^[0-9][0-9a-zA-Z.+_-]*$`)
-
-func sidecars(raw []byte) ([]string, error) {
-	if !bytes.Contains(raw, []byte(".mise/locks/")) {
-		return nil, nil
-	}
-	var lock struct{ Tools map[string][]lockVersion }
-	if err := toml.Unmarshal(raw, &lock); err != nil {
-		return nil, fmt.Errorf("read mise.lock: %w", err)
-	}
-	var files []string
-	for _, tool := range []string{"pipx:ansible-core", "prettier"} {
-		for _, record := range lock.Tools[tool] {
-			dir, names := record.UV.Path, []string{"pyproject.toml", "uv.lock"}
-			if tool == "prettier" {
-				dir, names = record.Aube.Path, []string{"package.json", "aube-lock.yaml"}
-			}
-			if dir == "" {
-				continue
-			}
-			expected := ".mise/locks/" + strings.ReplaceAll(tool, ":", "-") + "/" + record.Version
-			if !lockVersionName.MatchString(record.Version) || dir != expected {
-				return nil, fmt.Errorf("unexpected sidecar %q for %s: repair mise.lock before retrying", dir, tool)
-			}
-			for _, name := range names {
-				files = append(files, dir+"/"+name)
-			}
-		}
-	}
-	return files, nil
-}
 
 // Reject symlinks in any component before opening a project lock file.
 func readLockFile(root, file string) ([]byte, error) {
@@ -117,8 +77,6 @@ func ignoredOutput(root, file string) (bool, error) {
 	}
 	return false, fmt.Errorf("git check-ignore %s: %w", file, err)
 }
-
-var managedDependency = regexp.MustCompile(`^\.mise/locks/(pipx-ansible-core/[0-9][0-9a-zA-Z.+_-]*/(pyproject\.toml|uv\.lock)|prettier/[0-9][0-9a-zA-Z.+_-]*/(package\.json|aube-lock\.yaml))$`)
 
 // mise prunes entire version directories, including files Git ignores.
 func protectDependencies(root string, owned []string) error {
@@ -190,29 +148,19 @@ func lockProject(env Env, st *state) ([]string, error) {
 	if err != nil {
 		return files, errors.Join(runErr, err)
 	}
+	if runErr != nil {
+		return files, runErr
+	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return files, errors.Join(runErr, errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue"))
+		return files, errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue")
 	}
-	generated, err := sidecars(raw)
+	hidden, err := gitFiles(env.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", ".mise/locks")
 	if err != nil {
-		return files, errors.Join(runErr, err)
+		return files, err
 	}
-	for _, file := range generated {
-		data, err := readLockFile(env.Root, file)
-		if err != nil {
-			return files, errors.Join(runErr, err)
-		}
-		if data == nil {
-			return files, errors.Join(runErr, fmt.Errorf("mise did not generate %s: repair the lock and retry", file))
-		}
-		if err := checkOutput(env.Root, file, false, nil); err != nil {
-			return files, errors.Join(runErr, err)
-		}
-		files = append(files, file)
+	if len(hidden) > 0 {
+		return files, fmt.Errorf("%s is ignored: remove the ignore rule before update --continue", hidden[0])
 	}
-	if runErr == nil {
-		// A partial output from a previous attempt may no longer be selected.
-		p.Changed = slices.DeleteFunc(p.Changed, func(file string) bool { return managedDependency.MatchString(file) && !slices.Contains(files, file) })
-	}
-	return files, runErr
+	written, err := gitFiles(env.Root, "ls-files", "--others", "--exclude-standard", "--", ".mise/locks")
+	return append(files, written...), err
 }

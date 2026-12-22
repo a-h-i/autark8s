@@ -9,7 +9,6 @@ import (
 	"embed"
 	"errors"
 	"path/filepath"
-	"regexp"
 	"text/template"
 )
 
@@ -23,10 +22,12 @@ type starterFile struct {
 	template bool
 }
 
-var miseStarter = starterFile{"mise.toml.tmpl", "mise.toml", true}
+// PinsPath is the project's file of the tools the CLI runs, which mise.toml includes.
+const PinsPath = ".mise/autark8s.toml"
 
 var starterFiles = []starterFile{
-	miseStarter,
+	{"mise.toml.tmpl", "mise.toml", true},
+	{"mise/autark8s.toml", PinsPath, false},
 	{"ansible/requirements.yml.tmpl", "ansible/requirements.yml", true},
 	{"AGENTS.md.tmpl", "AGENTS.md", true},
 	{"gitignore", ".gitignore", false},
@@ -56,18 +57,15 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 	return err == nil, err
 }
 
-// MiseFile returns the mise.toml Init writes for tools, which holds the pins of the tools the CLI runs.
-func MiseFile(tools Tools) ([]byte, error) { return miseStarter.render(tools) }
-
-// commentedAction is a template action behind a #, which keeps mise.toml.tmpl a TOML file Renovate reads.
-var commentedAction = regexp.MustCompile(`(?m)^#\[\[`)
+// Pins returns the file of the tools the CLI runs, at this release's versions.
+func Pins() ([]byte, error) { return starter.ReadFile("starter/mise/autark8s.toml") }
 
 func (f starterFile) render(tools Tools) ([]byte, error) {
 	raw, err := starter.ReadFile("starter/" + f.source)
 	if err != nil || !f.template {
 		return raw, err
 	}
-	tmpl, err := template.New(f.source).Delims("[[", "]]").Parse(commentedAction.ReplaceAllString(string(raw), "[["))
+	tmpl, err := template.New(f.source).Delims("[[", "]]").Parse(string(raw))
 	if err != nil {
 		return nil, err
 	}

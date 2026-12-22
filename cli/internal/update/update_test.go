@@ -203,6 +203,10 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 		}
 		write(t, root, path, out.String())
 	}
+	// A project of a release with the archive has no pins file.
+	if err := os.RemoveAll(filepath.Join(root, ".mise")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(filepath.Join(root, "dashboards")); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +287,11 @@ func read(t *testing.T, root, file string) string {
 
 func write(t *testing.T, root, file, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o644); err != nil {
+	path := filepath.Join(root, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1508,13 +1516,13 @@ func TestTheSnapshotThatEmbedsTheToolsDecidesTheLayoutOfEachRelease(t *testing.T
 		t.Fatalf("locked %d times, want 4", len(inputs))
 	}
 	for i, tag := range []string{"v0.1.2", "v0.2.0"} {
-		if in := inputs[i]; !strings.Contains(in, "autark8s-tools/mise.toml?ref="+tag) || !strings.Contains(in, "[tools.autark8s-tools]") || strings.Contains(in, "talosctl") {
+		if in := inputs[i]; !strings.Contains(in, "autark8s-tools/mise.toml?ref="+tag) || !strings.Contains(in, "[tools.autark8s-tools]") || strings.Contains(in, pinsInclude) {
 			t.Errorf("%s does not lock the archive's layout:\n%s", tag, in)
 		}
 	}
 	for i, tag := range []string{"v0.3.0", "v0.3.1"} {
-		if in := inputs[i+2]; strings.Contains(in, "include") || strings.Contains(in, "autark8s-tools") || !strings.Contains(in, "\ntalosctl = ") || !strings.Contains(in, `version = "`+tag+`"`) {
-			t.Errorf("%s does not lock the CLI's own pins:\n%s", tag, in)
+		if in := inputs[i+2]; !strings.Contains(in, pinsInclude) || strings.Contains(in, "autark8s-tools") || !strings.Contains(in, `version = "`+tag+`"`) {
+			t.Errorf("%s does not lock the CLI's pins file:\n%s", tag, in)
 		}
 	}
 }
@@ -1618,7 +1626,7 @@ func TestTheMoveToEmbeddedToolsRemovesTheArchivesCommentsHoweverTheyAreWritten(t
 			switch c.above {
 			case "":
 			case "include":
-				want = strings.Replace(want, "\nmin_version", "\n"+c.kept+"min_version", 1)
+				want = strings.Replace(want, "\ninclude", "\n"+c.kept+"include", 1)
 			case tools:
 				want = strings.Replace(want, "\n\n[tools]\n", "\n"+c.kept+"\n[tools]\n", 1)
 			default:

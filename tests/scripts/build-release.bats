@@ -48,7 +48,7 @@ STUB
   grep -q 'linux/arm64 CGO=0' "$seen"
   grep -q 'darwin/amd64 CGO=0' "$seen"
   grep -q -- '-X main.version=0.1.0-rc.1' "$seen"
-  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/cli/internal/project/starter/mise.toml.tmpl")
+  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/cli/internal/project/starter/mise/autark8s.toml")
   [ "$(grep -c -- "-X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign " "$seen")" -eq 4 ]
   grep -q ' ./autark8s$' "$seen"
 }
@@ -63,6 +63,12 @@ STUB
   [ "$(wc -l <"$out/SHA256SUMS")" -eq 5 ]
   cd "$out"
   if command -v sha256sum >/dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
+}
+
+@test "two builds of one tag give identical CLI archives" {
+  "$repo/scripts/build-release" v1.2.3 "$out"
+  "$repo/scripts/build-release" v1.2.3 "$out.2"
+  cmp "$out/autark8s-1.2.3-linux-amd64.tar.gz" "$out.2/autark8s-1.2.3-linux-amd64.tar.gz"
 }
 
 @test "a tag that is not vX.Y.Z or vX.Y.Z-rc.N exits 1 and writes nothing" {
