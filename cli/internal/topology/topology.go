@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/netip"
 	"os"
@@ -72,21 +73,17 @@ type Entry struct {
 
 // EntryFiles lists the entry files under kubernetes/ in the project at root, by path; a file not named after its folder is not one.
 func EntryFiles(root string) ([]Entry, error) {
-	files, err := filepath.Glob(EntryFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), EntryFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
 	var entries []Entry
 	for _, f := range files {
 		cluster := filepath.Base(filepath.Dir(f))
-		if f != EntryFile(root, cluster) {
+		if f != EntryFile("", cluster) {
 			continue
 		}
-		rel, err := filepath.Rel(root, f)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, Entry{Cluster: cluster, Path: filepath.ToSlash(rel)})
+		entries = append(entries, Entry{Cluster: cluster, Path: f})
 	}
 	return entries, nil
 }
@@ -197,7 +194,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
 func Clusters(root string) ([]string, error) {
-	files, err := filepath.Glob(ClusterFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), ClusterFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
@@ -346,12 +343,13 @@ func AddressBlocks(root, cluster string) ([]AddressBlock, error) {
 
 // VSwitches reads the vSwitch files of the project at root, sorted by file name.
 func VSwitches(root string) ([]VSwitch, error) {
-	paths, err := filepath.Glob(VSwitchFile(root, "*"))
+	files, err := fs.Glob(os.DirFS(root), VSwitchFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
-	switches := make([]VSwitch, 0, len(paths))
-	for _, path := range paths {
+	switches := make([]VSwitch, 0, len(files))
+	for _, f := range files {
+		path := filepath.Join(root, f)
 		var file struct {
 			ProviderID int    `yaml:"provider_id"`
 			Name       string `yaml:"name"`

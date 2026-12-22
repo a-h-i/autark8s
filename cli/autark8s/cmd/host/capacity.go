@@ -15,7 +15,6 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/internal/capacity"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func capacityCommand() *cobra.Command {
@@ -30,11 +29,7 @@ func capacityCommand() *cobra.Command {
 		Example: "  autark8s host capacity",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			env, err := tool.For(root)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}

@@ -14,7 +14,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func addCommand() *cobra.Command {
@@ -34,14 +33,11 @@ func addCommand() *cobra.Command {
 			"  autark8s host add epyc-7502 --address 198.51.100.13 --region fsn1.hetzner --cpus 64 --memory-mib 262144",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
-			env, err := tool.For(root)
-			if err != nil {
-				return err
-			}
+			root := env.Root()
 			var name string
 			if len(args) > 0 {
 				name = args[0]

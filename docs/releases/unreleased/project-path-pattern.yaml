@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  In a project at a path such as `infra[1]`, commands missed the project's clusters and vSwitches or read those of a neighbouring `infra1`, and `autark8s update` could edit the neighbour's files. `autark8s check --checks` had the same problem with the folder it is given.
+custom:
+  Title: |-
+    The commands no longer read a project path that contains `[`, `*` or `?` as a pattern.

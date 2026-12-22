@@ -13,7 +13,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 func newCommand() *cobra.Command {
@@ -29,11 +28,7 @@ func newCommand() *cobra.Command {
 			"  autark8s secret new dns/main.sops.yaml access_key_id secret_access_key",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			env, err := tool.For(root)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
@@ -42,8 +37,8 @@ func newCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			report.Created(cmd.OutOrStdout(), root, file)
-			fmt.Fprintf(cmd.OutOrStdout(), "fill in its values with: mise exec -- sops edit %s\n", filepath.ToSlash(report.Path(root, file)))
+			report.Created(cmd.OutOrStdout(), env.Root(), file)
+			fmt.Fprintf(cmd.OutOrStdout(), "fill in its values with: mise exec -- sops edit %s\n", filepath.ToSlash(report.Path(env.Root(), file)))
 			return nil
 		},
 	}

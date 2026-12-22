@@ -9,6 +9,7 @@ package update
 import (
 	"bytes"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,13 +26,13 @@ type ClusterResolvers struct{}
 
 // Apply edits each cluster file whose dns holds the resolvers, and refuses one whose dns holds anything else beside them.
 func (ClusterResolvers) Apply(env Env) ([]string, error) {
-	files, err := filepath.Glob(topology.ClusterFile(env.Root, "*"))
+	files, err := fs.Glob(os.DirFS(env.Root), topology.ClusterFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
-	for _, f := range files {
-		rel := filepath.ToSlash(filepath.Join("topology", "clusters", filepath.Base(f)))
+	for _, rel := range files {
+		f := filepath.Join(env.Root, rel)
 		doc, err := os.ReadFile(f)
 		if err != nil {
 			return changed, err

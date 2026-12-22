@@ -19,7 +19,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
-	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // stateFlags are the flags of the S3 state backend, with their prompts.
@@ -53,14 +52,11 @@ func addCommand(build buildinfo.Build, verify func(root string) release.Verifier
 			"    --state-s3-bucket example-tofu-state --state-s3-endpoint https://s3.region-1.example.com --state-s3-region region-1",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			root, err := flags.ProjectRoot(cmd)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}
-			env, err := tool.For(root)
-			if err != nil {
-				return err
-			}
+			root := env.Root()
 			if len(args) > 0 {
 				c.Topology.Name = args[0]
 			}

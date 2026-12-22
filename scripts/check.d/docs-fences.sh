@@ -7,8 +7,10 @@
 # highlights it instead of rendering plain text.
 check_docs_fences() {
   local bad=0 out
-  out=$(check_files | grep -E '^(docs|design)/.*\.md$' | while IFS= read -r file; do
-    python3 - "$REPO_ROOT/$file" "$file" <<'PY'
+  out=$(check_files | grep -E '^(docs|design)/.*\.md$' | {
+    unread=0
+    while IFS= read -r file; do
+      python3 - "$REPO_ROOT/$file" "$file" <<'PY' || unread=1
 import re, sys
 
 path, name = sys.argv[1], sys.argv[2]
@@ -32,7 +34,9 @@ for i, line in enumerate(lines, 1):
     elif ticks[0] == fence_char and len(ticks) >= fence_len and rest == '':
         in_fence = False
 PY
-  done)
+    done
+    exit "$unread"
+  }) || bad=1
   if [[ -n $out ]]; then
     printf '%s\n' "$out"
     bad=1

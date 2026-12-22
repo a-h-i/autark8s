@@ -32,11 +32,7 @@ func setCommand() *cobra.Command {
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
-			root, err := flags.ProjectRoot(cmd)
-			if err != nil {
-				return err
-			}
-			env, err := tool.For(root)
+			env, err := flags.ProjectEnv(cmd)
 			if err != nil {
 				return err
 			}

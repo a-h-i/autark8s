@@ -193,3 +193,22 @@ func TestProjectFoldersAreBuiltFromTheRootAndTakenApartAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestAProjectPathIsNotReadAsAPattern(t *testing.T) {
+	parent := t.TempDir()
+	root, sibling := filepath.Join(parent, "project[1]"), filepath.Join(parent, "project1")
+	for _, dir := range []struct{ root, name string }{{root, "ours"}, {sibling, "theirs"}} {
+		write(t, ClusterFile(dir.root, dir.name), "name: "+dir.name+"\n")
+		write(t, EntryFile(dir.root, dir.name), "")
+		write(t, VSwitchFile(dir.root, dir.name), "name: "+dir.name+"\n")
+	}
+	if clusters, err := Clusters(root); err != nil || !slices.Equal(clusters, []string{"ours"}) {
+		t.Errorf("clusters %v, %v", clusters, err)
+	}
+	if entries, err := EntryFiles(root); err != nil || !slices.Equal(entries, []Entry{{Cluster: "ours", Path: "kubernetes/ours/ours.autark8s.yaml"}}) {
+		t.Errorf("entry files %v, %v", entries, err)
+	}
+	if switches, err := VSwitches(root); err != nil || len(switches) != 1 || switches[0].Path != VSwitchFile(root, "ours") {
+		t.Errorf("vSwitches %v, %v", switches, err)
+	}
+}
