@@ -77,7 +77,7 @@ done
 mkdir "$work/tools"
 cp -R "$root/autark8s-tools/bin" "$root/autark8s-tools/lib" "$root/autark8s-tools/share" \
   "$root/autark8s-tools/mise.toml" "$work/tools/"
-# autark8s-robot links a topology file it writes to its schema here.
+# Installed projects link to the bundled topology schemas.
 cp -R "$root/cli/internal/check/home/share/schemas" "$work/tools/share/"
 pack "$work/tools" "$out/autark8s-tools-$version.tar.gz"
 

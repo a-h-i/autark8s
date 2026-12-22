@@ -373,6 +373,7 @@ func TestSyncWithoutAnInfraProviderNamesTheRecordsToMake(t *testing.T) {
 
 func TestOpenRefusesADriverThatIsNotInstalled(t *testing.T) {
 	w := newWorld(t)
+	t.Setenv("PATH", t.TempDir())
 	w.dns.Providers["main"] = project.DNSProvider{Driver: "azure", Credentials: "dns/main.sops.yaml"}
 	_, err := w.sync(t, false)
 	if err == nil || !strings.Contains(err.Error(), "dns.providers.main: autark8s-dns-azure is not installed: pin it in mise.toml") {

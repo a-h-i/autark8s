@@ -117,7 +117,7 @@ A change to `taints` does not reach a node that is already running: Kubernetes l
 
 ## `vswitches/<name>.yaml`: one per vSwitch
 
-A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch.
+A vSwitch is a provider's private layer-2 network between servers, reached on a VLAN of each server's uplink. Hetzner calls it a vSwitch. See the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for binding, membership and routing table changes.
 
 | Field                       | Meaning                                                                                                                                                                                                   |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

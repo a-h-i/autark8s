@@ -14,6 +14,8 @@ Run every command from the repo root. `<cluster>` is the cluster and `<host>` th
 
 ## 2. The vSwitch
 
+At Hetzner, see the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) for declaration and import.
+
 A cluster on two hosts must be in a vSwitch file: the topology module refuses it otherwise, so this comes before step 3.
 
 - **The cluster is already on a vSwitch:** nothing to do here. Step 5 connects the new host to it.
@@ -36,7 +38,7 @@ One commit, on `main`, not pushed until step 9: a push deploys the Kubernetes pa
 
 ## 5. The vSwitch connection
 
-[put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 3: `sync --apply` adds the new server, and `status` shows every server of the cluster `ready`, with Robot's firewall off for each.
+[put-a-cluster-on-a-vswitch.md](../procedures/put-a-cluster-on-a-vswitch.md), step 3. Connect the new host with your provider. At Hetzner, use the [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) to preview additions and removals, apply and verify readiness.
 
 ## 6. The setup
 

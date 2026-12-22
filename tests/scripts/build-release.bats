@@ -62,7 +62,10 @@ STUB
   "$repo/scripts/build-release" v1.2.3 "$out"
   list=$(tar -tzf "$out/autark8s-tools-1.2.3.tar.gz" | sed 's|^\./||')
   grep -qx share/schemas/host.schema.json <<<"$list"
-  grep -qx bin/autark8s-robot <<<"$list"
+  [[ "$list" != *bin/autark8s-robot* ]]
+  grep -qx bin/autark8s-hetzner-auction-watch <<<"$list"
+  grep -qx share/hetzner-auction-watch.example.toml <<<"$list"
+  grep -qx share/hetzner-auction-watch.user.js <<<"$list"
   grep -qx mise.toml <<<"$list"
   if grep -q '^autark8s-tools' <<<"$list"; then
     echo "archive is not rooted at the folder's contents"; return 1

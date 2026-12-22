@@ -26,7 +26,7 @@ func checkCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Run the static checks on the project's files",
-		Long: "Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, with what a failed check found. It changes nothing, and needs no age key and no cluster. " +
+		Long: "Runs every check on the project's files, in parallel, and prints `PASS` or `FAIL` for each, in name order, then each failed check's name with what it found, and a summary line. It changes nothing, and needs no age key and no cluster. " +
 			"Each cluster on Flux is checked with the platform's files of the release it pins, verified and pulled once into `~/.cache/autark8s/`.\n\n" +
 			"`--only` runs only the named checks; `--skip` then leaves the named ones out. A check is a file `<name>.sh` that defines `check_<name>` (`-` becomes `_`); `--checks` adds those of a folder.",
 		Example: "  autark8s check\n  autark8s check --only topology-schema --only host-capacity",
@@ -55,20 +55,24 @@ func checkCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var failed []string
+			var failed []check.Result
 			for _, r := range results {
 				if r.Passed {
 					fmt.Fprintln(cmd.OutOrStdout(), "PASS "+r.Name)
 					continue
 				}
-				failed = append(failed, r.Name)
+				failed = append(failed, r)
 				fmt.Fprintln(cmd.OutOrStdout(), "FAIL "+r.Name)
+			}
+			var names []string
+			for _, r := range failed {
+				names = append(names, r.Name)
 				if r.Output != "" {
-					fmt.Fprintln(cmd.OutOrStdout(), "  "+strings.ReplaceAll(r.Output, "\n", "\n  "))
+					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(r.Output, "\n", "\n  "))
 				}
 			}
 			if len(failed) > 0 {
-				return fmt.Errorf("%d of %d checks failed: %s", len(failed), len(results), strings.Join(failed, ", "))
+				return fmt.Errorf("%d of %d checks failed: %s", len(failed), len(results), strings.Join(names, ", "))
 			}
 			return nil
 		},

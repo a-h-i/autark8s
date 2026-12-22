@@ -15,6 +15,6 @@ import (
 // Command returns the Hetzner commands.
 func Command() *cobra.Command {
 	cmd := &cobra.Command{Use: "hetzner", Short: "Manage Hetzner Robot resources and browse the Server Auction"}
-	cmd.AddCommand(host.Command(), keysCommand(), auction.Command())
+	cmd.AddCommand(host.Command(), keysCommand(), switchCommand(), auction.Command())
 	return cmd
 }

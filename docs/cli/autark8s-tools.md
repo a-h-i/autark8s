@@ -4,40 +4,6 @@ The commands that come with autark8s beside the `autark8s` command. `autark8s in
 
 ## Hosts
 
-### autark8s-robot
-
-```sh
-autark8s-robot vswitch list
-autark8s-robot vswitch status <vswitch>
-autark8s-robot vswitch pull <vswitch> [--force]
-autark8s-robot vswitch sync <vswitch> [--apply]
-autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
-autark8s-robot vswitch add|remove <vswitch> <host>...
-autark8s-robot vswitch delete <vswitch> --confirm <vswitch>
-```
-
-Works on Hetzner Robot through its webservice
-(https://robot.hetzner.com/doc/webservice/en.html), with the credentials in
-`accounts/hetzner-robot.sops.yaml`. A host is named by its file in `topology/hosts/`, a
-vSwitch by its Robot name.
-
-- `vswitch list`: every vSwitch in Robot: VLAN, whether it is cancelled, subnets,
-  and its servers by host file name.
-- `vswitch status`: each server on the vSwitch, with Robot's status for it.
-- `vswitch pull`: writes `topology/vswitches/<vswitch>.yaml` with what Robot owns:
-  `provider_id`, `vlan` and `subnets`. Refuses an existing file
-  without `--force`, which replaces those three and keeps the rest.
-- `vswitch sync`: pulls into the existing file, then makes the vSwitch's servers
-  the hosts of the file's clusters. Without `--apply`, it shows
-  the changes and makes none.
-- `vswitch create`: a vSwitch with this name and VLAN; refuses a name or VLAN an
-  active vSwitch has.
-- `vswitch add`, `vswitch remove`: connects or disconnects the hosts in one call; skips hosts
-  already on it, or not on it.
-- `vswitch delete`: cancels the vSwitch now; needs `--confirm <its name>`.
-
-The credentials are decrypted into memory only, and reach `curl` on stdin.
-
 ### autark8s-hetzner-auction-watch
 
 Watch the Hetzner Server Auction for servers that are good value by your own measure.

@@ -12,18 +12,7 @@ Run every command from the repo root. `<cluster>` is the cluster, `<id>` its ID,
 
 <!-- tabs -->
 
-**At Hetzner**
-
-For a new one:
-
-```sh
-autark8s-robot vswitch create <vswitch> --vlan <4000-4091>
-autark8s-robot vswitch pull <vswitch>
-```
-
-`pull` writes `topology/vswitches/<vswitch>.yaml` with what Robot owns: its ID, its VLAN and its subnets. A public subnet is ordered in Robot; `pull --force` reads it into the file afterwards.
-
-**Elsewhere**
+**Your provider**
 
 Create the private network in the provider's panel or API, on a VLAN from 4000 to 4091, then write its file:
 
@@ -32,6 +21,10 @@ autark8s vswitch add <vswitch> --vlan <vlan>
 ```
 
 When the provider routes a public subnet to it, add the subnet under `subnets` in the file, with its gateway.
+
+**At Hetzner**
+
+Use the [Hetzner guide](hetzner-vswitch.md) to declare a new network locally or import an existing one. Attach the cluster before syncing. An explicit empty cluster map disconnects all servers on apply.
 
 <!-- /tabs -->
 
@@ -54,19 +47,13 @@ For a cluster with public addresses, run `autark8s cluster sync <cluster> --file
 
 <!-- tabs -->
 
-**At Hetzner**
-
-```sh
-autark8s-robot vswitch sync <vswitch>            # shows the changes
-autark8s-robot vswitch sync <vswitch> --apply    # makes the vSwitch's servers the hosts of its clusters
-autark8s-robot vswitch status <vswitch>
-```
-
-`status` shows every server `ready`; Robot takes a minute or two to connect one. In Robot, the firewall must be off for each server: it applies to vSwitch packets too.
-
-**Elsewhere**
+**Your provider**
 
 In the provider's panel or API, connect each host of the vSwitch's clusters to the private network, on the uplink in its host file. A provider firewall must pass the VLAN's packets.
+
+**At Hetzner**
+
+[Preview membership and apply](hetzner-vswitch.md#review-membership-and-apply). Review every removal, including unmanaged servers. Check readiness with `autark8s hetzner vswitch status <vswitch>`. Robot's firewall applies to vSwitch traffic too. Verify that it is off for each server.
 
 <!-- /tabs -->
 

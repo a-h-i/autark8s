@@ -143,7 +143,9 @@ jobs:
           project=$(mktemp -d)
           cd "$project"
           tar -xzf "$RUNNER_TEMP/assets/autark8s-tools-$version.tar.gz"
-          test -x bin/autark8s-robot
+          test ! -e bin/autark8s-robot
+          test -x bin/autark8s-hetzner-auction-watch
+          test -f share/schemas/vswitch.schema.json
           mkdir cli
           tar -xzf "$RUNNER_TEMP/assets/autark8s-$version-linux-amd64.tar.gz" -C cli
           cli/bin/autark8s --version | grep -F "$version"
