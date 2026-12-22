@@ -1,9 +1,0 @@
-# The v0.1 DNS manifests' settings. DNS_DOMAIN and ACME_EMAIL are not set here: `autark8s cluster sync` writes them to each
-# cluster's cluster-vars.yaml from dns.infra.zone and dns.acme_email in autark8s.yaml.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: dns-vars
-  namespace: flux-system
-data:
-  AWS_REGION: us-east-1
