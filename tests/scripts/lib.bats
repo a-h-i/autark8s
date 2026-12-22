@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Unit tests for autark8s-tools/lib/lib.sh.
+# Unit tests for scripts/lib/lib.sh.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -43,7 +43,7 @@ node_pools:
       solo-cp-1: { host: h1, ip_last_octet: 10 }
 EOF
   printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
-  source "$repo/autark8s-tools/lib/lib.sh"
+  source "$repo/scripts/lib/lib.sh"
 }
 
 @test "project_root finds autark8s.yaml in the working folder" {
@@ -106,14 +106,14 @@ EOF
 }
 
 @test "project_root refuses a missing HOME" {
-  HOME=$BATS_TEST_TMPDIR/nonexistent run bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
+  HOME=$BATS_TEST_TMPDIR/nonexistent run bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
   [ "$status" -eq 1 ]
   [ "$output" = "HOME is not set to an existing folder: set it, or set AUTARK8S_PROJECT" ]
 }
 
 @test "AUTARK8S_PROJECT works without a HOME" {
   touch "$fx/autark8s.yaml"
-  run env -u HOME AUTARK8S_PROJECT="$fx" bash -c 'source "$1"; project_root' _ "$repo/autark8s-tools/lib/lib.sh"
+  run env -u HOME AUTARK8S_PROJECT="$fx" bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
   [ "$status" -eq 0 ]
   [ "$output" = "$fx" ]
 }
@@ -137,7 +137,7 @@ EOF
     [ -x "$b" ] && [ "$("$b" -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] && old=$b
   done
   [ -n "$old" ] || skip "no bash older than 5 here"
-  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$repo/autark8s-tools/lib/lib.sh"
+  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$repo/scripts/lib/lib.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"need bash 5 or later"*"install bash 5: brew install bash"* ]]
   [[ "$output" != *sourced* ]]
@@ -241,10 +241,6 @@ EOF
   [ "$status" -eq 1 ]
 }
 
-@test "tools_root is the absolute path of the tree lib.sh sits in" {
-  [ "$(tools_root)" = "$repo/autark8s-tools" ]
-}
-
 @test "cluster_dir is the cluster's folder, relative to the project root" {
   [ "$(cluster_dir ci)" = kubernetes/ci ]
 }
@@ -263,27 +259,6 @@ EOF
 
 @test "settings_dir is the folder of the settings every cluster shares" {
   [ "$(settings_dir)" = kubernetes/settings ]
-}
-
-@test "print_header prints the comment block after the licence, up to the first line that isn't a comment" {
-  cat >"$BATS_TEST_TMPDIR/tool" <<'TOOL'
-#!/usr/bin/env bash
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-# Usage: tool <thing>
-#
-# Does `one` thing to <thing>.
-#
-# - `--flag`: a flag
-set -euo pipefail
-# shellcheck disable=SC2034
-x=1
-TOOL
-  run print_header "$BATS_TEST_TMPDIR/tool"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'Usage: tool <thing>\n\nDoes `one` thing to <thing>.\n\n- `--flag`: a flag')" ]
 }
 
 # platform_fixture: cluster p pins a release by digest; flux and a BSD mv, which has no -T, go first on PATH.

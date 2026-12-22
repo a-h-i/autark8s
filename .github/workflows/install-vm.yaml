@@ -14,7 +14,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
       - ansible/requirements.yml
-      - autark8s-tools/lib/lib.sh
+      - scripts/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
       - cli/autark8s/*.go

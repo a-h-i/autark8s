@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Shared helpers for the autark8s-tools scripts. Source this file; don't run it.
+# Shared helpers for the repository scripts. Source this file; don't run it.
 # It sets no shell options: each script sets its own.
 
 # The scripts need bash 5 or later. macOS's /bin/bash is 3.2; Homebrew's is
@@ -18,19 +18,6 @@ fi
 die() {
   printf '%s\n' "$*" >&2
   exit 1
-}
-
-# print_header <file>: print a tool's header, the comments after its licence up to the first line that isn't one, without the leading "# ".
-print_header() {
-  awk 'NR == 1 || /^# (This Source Code Form|License, v\. 2\.0|file, You can obtain)/ { next }
-    !started && /^$/ { next }
-    /^#/ { started = 1; sub(/^# ?/, ""); print; next }
-    started { exit }' "$1"
-}
-
-# tools_root: print the absolute path of the autark8s-tools tree this file belongs to.
-tools_root() {
-  cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P
 }
 
 # project_root: print the project's absolute path: AUTARK8S_PROJECT, else the nearest

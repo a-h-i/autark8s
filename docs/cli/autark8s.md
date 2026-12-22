@@ -10,7 +10,7 @@ Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches
 
 A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project` starts the search in another folder.
 
-`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, so `mise install` gives everyone on the project the same versions.
+`autark8s init` pins this command in the project's `mise.toml` and the tools it runs in `.mise/autark8s.toml`, so `mise install` gives everyone on the project the same versions.
 
 **Examples**
 
@@ -293,7 +293,7 @@ autark8s cluster add <name> [flags]
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
       --insecure                    the platform's registry has no TLS
       --kubernetes-version string   the Kubernetes version (default "v1.37.3")
-      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io
+      --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io (default "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@")
       --state-s3-bucket string      the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)
       --state-s3-endpoint string    the https URL of the bucket's S3 endpoint
       --state-s3-region string      the bucket's region
@@ -1787,13 +1787,13 @@ Make a folder an autark8s project
 Makes the folder a git repository if it is not in one, and writes:
 
 - `autark8s.yaml`, which marks it as a project's root;
-- `mise.toml`, with the autark8s tools;
+- `mise.toml`, which pins this command, and `.mise/autark8s.toml`, which pins the tools it runs;
 - `AGENTS.md`, the rules for coding agents working in the project;
 - `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;
 - `dashboards/`, with the dashboards for this CLI release.
 
-The folder is created if it does not exist. A file already there is kept; a project file already there stops it. A `--tools` release pin that differs from this CLI is refused; run the CLI for the requested release.
+The folder is created if it does not exist. A file already there is kept; a project file already there stops it.
 
 ```text
 autark8s init [directory] [flags]
@@ -1803,14 +1803,12 @@ autark8s init [directory] [flags]
 
 ```text
   autark8s init infra
-  autark8s init --tools @AUTARK8S_TAG@
 ```
 
 **Options**
 
 ```text
-  -h, --help           help for init
-      --tools string   the autark8s tools to pin: a release's tag, or a folder that holds the tree (default "@AUTARK8S_TAG@")
+  -h, --help   help for init
 ```
 
 **Options inherited from parent commands**
@@ -2079,9 +2077,9 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 Moving to a newer minor line, it skips a patch release of an older line made on that line's branch `release/vX.Y`: a fix lands on `main` first, so the newer line already holds it.
 
-Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 
-Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It verifies the build attestation of the `autark8s-tools` archive it moves to the same way. A check that fails stops the update before it changes anything; no flag skips one.
+Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It also verifies the tools archive when the update ends on a release that requires one. A check that fails stops the update before it changes anything; no flag skips one.
 
 When this is not the CLI of the release it moves to, it downloads that release's CLI, verifies its build attestation with `cosign` against the same workflow, and runs it from a temporary folder, removed once it exits, to do the update. A CLI that fails the check is not run.
 

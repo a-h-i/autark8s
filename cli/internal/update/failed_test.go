@@ -7,10 +7,13 @@ package update_test
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -268,5 +271,409 @@ func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *te
 	}
 	if got := read(t, root, "values.yaml"); got != valuesTheirs {
 		t.Errorf("values.yaml after the update:\n%s", got)
+	}
+}
+
+func TestInterruptedLockOwnership(t *testing.T) {
+	for _, ignored := range []bool{false, true} {
+		for _, action := range []string{"abort", "continue"} {
+			label := "new"
+			if ignored {
+				label = "ignored"
+			}
+			t.Run(label+"/"+action, func(t *testing.T) {
+				root := newProject(t, pinned, "a")
+				if ignored {
+					write(t, root, ".git/info/exclude", "mise.lock\nkeep\n")
+					write(t, root, "mise.lock", "existing")
+					write(t, root, "keep", "user")
+				}
+				start := git(t, root, "rev-parse", "HEAD")
+				o := update.Options{Releases: releases(pinned, "v0.0.3")}
+				o.Run = func(dir, name string, args ...string) error {
+					if name == "mise" && slices.Equal(args, []string{"lock"}) && !ignored {
+						write(t, dir, "mise.lock", "new")
+					}
+					return errors.New("lock failed")
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "lock failed") {
+					t.Fatalf("lock error: %v", err)
+				}
+				o.Run = nil
+				if action == "abort" {
+					aborted(t, root, start, o)
+					if !ignored {
+						if _, err := os.Stat(filepath.Join(root, "mise.lock")); !os.IsNotExist(err) {
+							t.Errorf("lock after abort: %v", err)
+						}
+					}
+				} else {
+					continued(t, root, start, o, "mise.toml")
+					if tracked := git(t, root, "ls-files", "mise.lock") != ""; tracked == ignored {
+						t.Errorf("tracked = %t", tracked)
+					}
+				}
+				if ignored && read(t, root, "keep") != "user" {
+					t.Error("ignored files changed")
+				}
+			})
+		}
+	}
+}
+
+const sidecarLock = `[[tools."pipx:ansible-core"]]
+version="2.22.1"
+uv={path=".mise/locks/pipx-ansible-core/2.22.1"}
+[[tools.prettier]]
+version="3.10.2"
+aube={path=".mise/locks/prettier/3.10.2"}
+`
+
+var sidecarFiles = []string{".mise/locks/pipx-ansible-core/2.22.1/pyproject.toml", ".mise/locks/pipx-ansible-core/2.22.1/uv.lock", ".mise/locks/prettier/3.10.2/package.json", ".mise/locks/prettier/3.10.2/aube-lock.yaml"}
+
+func writeSidecar(t *testing.T, root, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, path, text)
+}
+
+func sidecarRunner(t *testing.T) update.Runner {
+	return func(root, name string, args ...string) error {
+		if name != "mise" || !slices.Equal(args, []string{"lock"}) {
+			return nil
+		}
+		write(t, root, "mise.lock", sidecarLock)
+		if err := os.Remove(filepath.Join(root, ".mise/locks/pipx-ansible-core/2.20.0/uv.lock")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		for _, file := range sidecarFiles {
+			writeSidecar(t, root, file, "generated")
+		}
+		return nil
+	}
+}
+
+func TestSidecarOwnership(t *testing.T) {
+	for _, action := range []string{"continue", "abort", "untracked", "ignored", "excluded", "failure"} {
+		t.Run(action, func(t *testing.T) {
+			root := newProject(t, pinned)
+			file := sidecarFiles[1]
+			old := ".mise/locks/pipx-ansible-core/2.20.0/uv.lock"
+			writeSidecar(t, root, old, "old")
+			writeSidecar(t, root, sidecarFiles[0], "tracked")
+			git(t, root, "add", old, sidecarFiles[0])
+			git(t, root, "commit", "-qm", "existing")
+			start := git(t, root, "rev-parse", "HEAD")
+			if action == "ignored" || action == "excluded" {
+				write(t, root, ".git/info/exclude", file+"\n")
+			}
+			if action == "untracked" || action == "ignored" {
+				writeSidecar(t, root, file, "mine")
+			}
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: sidecarRunner(t)}
+			switch action {
+			case "continue", "abort":
+				hook := filepath.Join(root, ".git/hooks/pre-commit")
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "git commit") {
+					t.Fatalf("commit error: %v", err)
+				}
+				if err := os.Remove(hook); err != nil {
+					t.Fatal(err)
+				}
+				if action == "abort" {
+					aborted(t, root, start, o)
+					if read(t, root, sidecarFiles[0]) != "tracked" {
+						t.Fatal("lost original")
+					}
+				} else {
+					continued(t, root, start, o, sidecarFiles...)
+				}
+			case "failure":
+				o.Run = func(dir, name string, args ...string) error {
+					if err := sidecarRunner(t)(dir, name, args...); err != nil {
+						return err
+					}
+					return errors.New("interrupted lock")
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "interrupted lock") {
+					t.Fatalf("lock error: %v", err)
+				}
+				aborted(t, root, start, o)
+			default:
+				reason := action
+				if action == "excluded" {
+					reason = "ignored"
+				}
+				if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), file+" is "+reason) || !strings.Contains(err.Error(), "--continue") {
+					t.Fatalf("unsafe sidecar: %v", err)
+				}
+				if _, err := runWith(t, root, o, update.Abort); err != nil {
+					t.Fatal(err)
+				}
+				if action != "excluded" && read(t, root, file) != "mine" {
+					t.Fatal("overwrote user file")
+				}
+			}
+			if action == "continue" {
+				if git(t, root, "ls-files", old) != "" {
+					t.Fatal("pruned file still committed")
+				}
+			} else if read(t, root, old) != "old" {
+				t.Fatal("lost unrelated version")
+			}
+		})
+	}
+}
+
+func TestLockProcessExit(t *testing.T) {
+	o := update.Options{Releases: releases(pinned, "v0.0.3")}
+	if root := os.Getenv("AUTARK8S_TEST_EXIT_ROOT"); root != "" {
+		o.Run = func(dir, name string, args ...string) error {
+			if name == "mise" && slices.Equal(args, []string{"lock"}) {
+				if os.Getenv("AUTARK8S_TEST_EARLY") == "early" {
+					writeSidecar(t, dir, sidecarFiles[0], "partial")
+				} else if err := sidecarRunner(t)(dir, name, args...); err != nil {
+					return err
+				}
+				signal := os.Kill
+				if os.Getenv("AUTARK8S_TEST_INTERRUPT") == "interrupt" {
+					signal = os.Interrupt
+				}
+				self, err := os.FindProcess(os.Getpid())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := self.Signal(signal); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+				t.Fatal("signal did not interrupt update")
+			}
+			return errors.New("unexpected command")
+		}
+		_, err := runUpdate(t, root, o)
+		t.Fatal(err)
+	}
+	for _, signal := range []os.Signal{os.Interrupt, os.Kill} {
+		for _, kind := range []string{"tracked", "ignored", "untracked", "absent", "early"} {
+			for _, action := range []string{"continue", "abort"} {
+				t.Run(signal.String()+"/"+kind+"/"+action, func(t *testing.T) { checkInterruptedLock(t, o, signal, kind, action) })
+			}
+		}
+	}
+
+}
+
+func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind, action string) {
+	t.Helper()
+	root := newProject(t, pinned, "a")
+	if kind != "absent" && kind != "early" {
+		write(t, root, "mise.lock", "original")
+		if kind == "tracked" {
+			git(t, root, "add", "mise.lock")
+			git(t, root, "commit", "-m", "original")
+		} else if kind == "ignored" {
+			write(t, root, ".git/info/exclude", "mise.lock\n")
+		}
+	}
+	start := git(t, root, "rev-parse", "HEAD")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLockProcessExit$")
+	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String(), "AUTARK8S_TEST_EARLY="+kind)
+	out, err := cmd.CombinedOutput()
+	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != signal {
+		t.Fatalf("%v %s", err, out)
+	}
+	path := filepath.Join(root, "mise.lock")
+	if action == "abort" {
+		if _, err := runWith(t, root, o, update.Abort); err != nil {
+			t.Fatal(err)
+		}
+		if git(t, root, "rev-parse", "HEAD") != start || git(t, root, "status", "--porcelain", "--untracked-files=no") != "" || git(t, root, "branch", "--list", "deps/*") != "" {
+			t.Fatal("abort changed project")
+		}
+	} else {
+		next := o
+		next.Run = func(dir, name string, args ...string) error {
+			if name == "mise" && slices.Equal(args, []string{"lock"}) {
+				return sidecarRunner(t)(dir, name, args...)
+			}
+			return nil
+		}
+		continued(t, root, start, next, sidecarFiles...)
+	}
+	if action == "abort" {
+		for _, file := range sidecarFiles {
+			if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+				t.Fatal("left generated dependency")
+			}
+		}
+	}
+	if action == "abort" && kind == "ignored" {
+		if git(t, root, "ls-files", "mise.lock") != "" {
+			t.Fatal("ignored lock staged")
+		}
+		return
+	}
+	if action == "abort" && kind == "untracked" {
+		return
+	}
+	if action == "abort" && kind != "tracked" {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("left lock")
+		}
+		return
+	}
+	want := "original"
+	if action == "continue" {
+		want = sidecarLock
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || read(t, root, "mise.lock") != want {
+		t.Fatalf("want regular %s lock, got %v %v", want, info, err)
+	}
+	if action == "continue" && (git(t, root, "ls-files", "mise.lock") != "") != (kind != "ignored") {
+		t.Fatal("wrong committed lock ownership")
+	}
+}
+
+func TestEmptyLockStopsUpdate(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+		write(t, dir, "mise.lock", "")
+		return nil
+	}}
+	if _, err := runUpdate(t, root, o); err == nil || !strings.Contains(err.Error(), "empty mise.lock") {
+		t.Fatalf("got %v", err)
+	}
+	aborted(t, root, start, o)
+}
+
+func TestLocalLockIsRegenerated(t *testing.T) {
+	for _, kind := range []string{"ignored", "untracked"} {
+		t.Run(kind, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			if kind == "ignored" {
+				write(t, root, ".git/info/exclude", "mise.lock\n")
+			}
+			write(t, root, "mise.lock", "private local contents")
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+				if name == "mise" && slices.Equal(args, []string{"lock"}) {
+					if _, err := os.Stat(filepath.Join(dir, "mise.lock")); !os.IsNotExist(err) {
+						t.Fatal("local data reached resolver")
+					}
+					write(t, dir, "mise.lock", "generated")
+				}
+				return nil
+			}}
+			if _, err := runUpdate(t, root, o); err != nil {
+				t.Fatal(err)
+			}
+			if read(t, root, "mise.lock") != "generated" {
+				t.Fatal("lock was not regenerated")
+			}
+			if kind == "ignored" {
+				if git(t, root, "ls-files", "mise.lock") != "" {
+					t.Fatal("ignored lock staged")
+				}
+			} else if git(t, root, "show", "HEAD:mise.lock") != "generated" {
+				t.Fatal("wrong committed lock")
+			}
+		})
+	}
+}
+
+func TestTrackedCustomDependencies(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	removed := ".mise/locks/pipx-foo/1.0/uv.lock"
+	regenerated := ".mise/locks/custom/2.0/package.json"
+	unchanged := ".mise/locks/custom/2.0/aube-lock.yaml"
+	for _, file := range []string{removed, regenerated, unchanged} {
+		writeSidecar(t, root, file, "before")
+	}
+	git(t, root, "add", removed, regenerated, unchanged)
+	git(t, root, "commit", "-qm", "custom dependencies")
+	write(t, root, "unrelated", "mine")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+		if name == "mise" && slices.Equal(args, []string{"lock"}) {
+			if err := os.Remove(filepath.Join(dir, removed)); err != nil {
+				return err
+			}
+			write(t, dir, regenerated, "after")
+			write(t, dir, "mise.lock", "generated")
+		}
+		return nil
+	}}
+	if _, err := runUpdate(t, root, o); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, root, "ls-files", removed, "unrelated") != "" || git(t, root, "show", "HEAD:"+regenerated) != "after" || git(t, root, "show", "HEAD:"+unchanged) != "before" || read(t, root, "unrelated") != "mine" {
+		t.Fatal("wrong custom dependency commit")
+	}
+}
+
+// ownTool is a mise lock that writes the dependency file of the project's own pipx tool, and fails while *fail is set.
+func ownTool(t *testing.T, file string, fail *bool) update.Runner {
+	return func(dir, name string, args ...string) error {
+		if name != "mise" || !slices.Equal(args, []string{"lock"}) {
+			return nil
+		}
+		write(t, dir, file, "generated")
+		write(t, dir, "mise.lock", "generated")
+		if *fail {
+			*fail = false
+			return errors.New("network")
+		}
+		return nil
+	}
+}
+
+func TestAnUpdateCommitsTheDependencyFilesOfTheProjectsOwnTools(t *testing.T) {
+	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
+	root := newProject(t, pinned, "a")
+	fail := false
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Run: ownTool(t, file, &fail)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, commit := range []string{"HEAD~1", "HEAD"} {
+		if got := git(t, root, "show", commit+":"+file); got != "generated" {
+			t.Errorf("%s holds %q for %s", commit, got, file)
+		}
+	}
+	if left := git(t, root, "status", "--porcelain"); left != "" {
+		t.Errorf("left uncommitted:\n%s", left)
+	}
+}
+
+func TestAFailedLockLeavesTheProjectsOwnDependencyFilesToContinueOrAbort(t *testing.T) {
+	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
+	for _, action := range []string{"continue", "abort"} {
+		t.Run(action, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			start := git(t, root, "rev-parse", "HEAD")
+			fail := true
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: ownTool(t, file, &fail)}
+			if _, err := runUpdate(t, root, o); err == nil {
+				t.Fatal("the failed lock did not stop the update")
+			}
+			if action == "abort" {
+				aborted(t, root, start, o)
+				if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+					t.Errorf("abort left %s: %v", file, err)
+				}
+				return
+			}
+			if res, err := runWith(t, root, o, update.Continue); err != nil {
+				t.Fatalf("continue: %v\n%s", err, res.out)
+			}
+			if got := git(t, root, "show", "HEAD:"+file); got != "generated" {
+				t.Errorf("the commit holds %q for %s", got, file)
+			}
+		})
 	}
 }

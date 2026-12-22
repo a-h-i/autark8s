@@ -12,7 +12,7 @@ on:
       - cli/**
       - fixture-projects/small/**
       - scripts/**
-      - autark8s-tools/**
+      - scripts/lib/**
       - tests/**
       - mise.toml
       - mise.lock

@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The bash rules in autark8s-tools/lib/lib.sh, the CLI inventory, and the cluster-vars.yaml
+# The bash rules in scripts/lib/lib.sh, the CLI inventory, and the cluster-vars.yaml
 # the autark8s CLI renders, derive the same network as the topology module, which is the authority:
 # every cluster's node network, bridge, VLAN and MTU, each VM's address and every control plane's way-out address. The module runs through the test-only
 # root tofu/tests/network over the topology/ of the fixture project, fixture-projects/forgejo, or of
@@ -33,7 +33,7 @@ network_module_lines() {
 # network_lib_lines: the same lines from the lib.sh functions, in a subshell
 # that sources the checked tree's lib.sh. A function that fails gives FAILED.
 network_lib_lines() (
-  source "$REPO_ROOT/autark8s-tools/lib/lib.sh" || exit 1
+  source "$REPO_ROOT/scripts/lib/lib.sh" || exit 1
   export AUTARK8S_PROJECT=$PWD
   # value <function> <args>...: the function's output, or FAILED with its message on stderr.
   value() {
@@ -41,7 +41,7 @@ network_lib_lines() (
     if v=$("$@" 2>&1); then
       echo "$v"
     else
-      echo "autark8s-tools/lib/lib.sh: $* failed: $v" >&2
+      echo "scripts/lib/lib.sh: $* failed: $v" >&2
       echo FAILED
     fi
   }
@@ -111,7 +111,7 @@ check_network_agreement() {
     return 1
   fi
   inventory=$(sort -u <<<"$inventory") || return 1
-  network_differ autark8s-tools/lib/lib.sh "$(grep -vE '^cluster [^ ]+ cidr ' <<<"$module")" "$lib" && bad=1
+  network_differ scripts/lib/lib.sh "$(grep -vE '^cluster [^ ]+ cidr ' <<<"$module")" "$lib" && bad=1
   rendered=$(network_rendered_lines | sort -u)
   [[ -z $rendered ]] || { network_differ cluster-vars.yaml "$(grep -E '^cluster [^ ]+ cidr ' <<<"$module")" "$rendered" && bad=1; }
   network_differ hosts.yaml "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1

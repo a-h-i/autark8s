@@ -92,8 +92,8 @@ Every command follows these rules:
 
 ### Where the tools come from
 
-- A project's `mise.toml` keeps its `include` of the release's tool list, `mise/adopter.toml` in this repository at the release's tag, so `mise lock` covers every tool `autark8s` runs.
-- The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves out of the `autark8s-tools/` folder.
+- The CLI carries the versions of the tools it runs, in the starter's `mise/autark8s.toml`. `init` and `update` write it to the project's `.mise/autark8s.toml`, which `mise.toml` includes, so `mise lock` covers every tool `autark8s` runs. A tool the project pins in its own `[tools]` wins.
+- The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves into the CLI.
 - `autark8s` puts the project's mise-pinned tools on its PATH when it runs them, as `lib.sh` does today.
 - `autark8s check` embeds shell checks from `cli/internal/check/home/check.d/`. Iteration 9a registers the Go topology check alongside them. Both kinds use the same discovery, selection and reporting rules.
 

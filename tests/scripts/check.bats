@@ -21,7 +21,7 @@ setup() {
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   # The pre-push hook exports this to scope its formatters; a test sets it itself.
   unset AUTARK8S_FORMAT_TASKS
-  PATH=$BATS_FILE_TMPDIR/bin:$repo/autark8s-tools/bin:$PATH
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
   platform=$BATS_FILE_TMPDIR/platform
   export AUTARK8S_PLATFORM=$platform
@@ -802,9 +802,9 @@ sed_file() {
 network_tree() {
   mkdir -p "$fx/scripts"
   cp "$repo/scripts/capture-inventory.sh" "$fx/scripts/"
-  mkdir -p "$fx/autark8s-tools" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+  mkdir -p "$fx/scripts/lib" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp -R "$repo/autark8s-tools/." "$fx/autark8s-tools/"
+  cp -R "$repo/scripts/lib/." "$fx/scripts/lib/"
   printf "{}\n" >"$fx/autark8s.yaml"
   cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
@@ -853,11 +853,11 @@ autark8s_vars() {
 
 # network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
 network_break() {
-  local f=$fx/${2:-autark8s-tools/lib/lib.sh}
+  local f=$fx/${2:-scripts/lib/lib.sh}
   cp "$f" "$BATS_TEST_TMPDIR/broken.orig"
   sed_file "$1" "$f"
   if cmp -s "$f" "$BATS_TEST_TMPDIR/broken.orig"; then
-    echo "the sed expression changed nothing in ${2:-autark8s-tools/lib/lib.sh}: $1"
+    echo "the sed expression changed nothing in ${2:-scripts/lib/lib.sh}: $1"
     return 1
   fi
 }
@@ -880,8 +880,8 @@ network_break() {
   run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
-  [[ "$output" == *"autark8s-tools/lib/lib.sh: cluster a bridge br-local-5"* ]]
-  [[ "$output" == *"autark8s-tools/lib/lib.sh: cluster b bridge br-local-6"* ]]
+  [[ "$output" == *"scripts/lib/lib.sh: cluster a bridge br-local-5"* ]]
+  [[ "$output" == *"scripts/lib/lib.sh: cluster b bridge br-local-6"* ]]
   [[ "$output" != *"hosts.yaml disagrees"* ]]
   if [[ "$output" == *"cluster c bridge"* ]]; then
     echo "only the bridge lines of a and b should differ"
@@ -912,7 +912,7 @@ network_break() {
   run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
-  [[ "$output" == *"autark8s-tools/lib/lib.sh: controlplane_out a h2 10.34.5.10"* ]]
+  [[ "$output" == *"scripts/lib/lib.sh: controlplane_out a h2 10.34.5.10"* ]]
   if [[ "$output" == *" bridge "* || "$output" == *" ip "* || "$output" == *" cidr "* ]]; then
     echo "only the controlplane_out lines should differ"
     return 1
@@ -966,7 +966,7 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
   [[ "$output" == *"hosts.yaml: controlplane_out a h1 10.33.5.10"* ]]
-  if [[ "$output" == *"autark8s-tools/lib/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
+  if [[ "$output" == *"scripts/lib/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
     echo "only the inventory's controlplane_out lines should differ"
     return 1
   fi
@@ -2452,42 +2452,6 @@ adi_proto_tree() {
   [[ "$output" == *"adi/proto: buf failed"*"adi.proto:"* ]]
 }
 
-# tools_docs_tree: the tools, their generator and the page it writes in the fixture.
-tools_docs_tree() {
-  cp -R "$repo/autark8s-tools" "$fx/autark8s-tools"
-  mkdir -p "$fx/scripts" "$fx/docs/cli"
-  cp "$repo/scripts/tools-docs" "$fx/scripts/"
-  "$fx/scripts/tools-docs" >"$fx/docs/cli/autark8s-tools.md"
-}
-
-@test "tools-docs passes for a tree with no generator, and when the page is what the generator writes" {
-  run autark8s_check --root "$fx" --only tools-docs
-  [ "$status" -eq 0 ]
-  tools_docs_tree
-  run autark8s_check --root "$fx" --only tools-docs
-  [ "$status" -eq 0 ] || {
-    echo "$output"; return 1
-  }
-}
-
-@test "tools-docs fails when the page differs from the generator's output, and names mise run tools-docs" {
-  tools_docs_tree
-  sed 's/^## Hosts$/## Machines/' "$fx/docs/cli/autark8s-tools.md" >"$fx/page.md"
-  mv "$fx/page.md" "$fx/docs/cli/autark8s-tools.md"
-  run autark8s_check --root "$fx" --only tools-docs
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"docs/cli/autark8s-tools.md: not what scripts/tools-docs writes; run 'mise run tools-docs'"* ]]
-}
-
-@test "tools-docs fails when the generator fails, and shows why" {
-  tools_docs_tree
-  printf '#!/usr/bin/env bash\n# a\n# b\n# c\n\n# Usage: autark8s-new\n#\n# New.\ntrue\n' >"$fx/autark8s-tools/bin/autark8s-new"
-  run autark8s_check --root "$fx" --only tools-docs
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"scripts/tools-docs: the generator failed"* ]]
-  [[ "$output" == *"autark8s-new"* ]]
-}
-
 # playbook_docs_tree: the generator and a one-role collection in the fixture, with the pages generated.
 playbook_docs_tree() {
   export GOMODCACHE=$DIAGRAMS_GOMODCACHE GOCACHE=$DIAGRAMS_GOCACHE
@@ -2832,4 +2796,34 @@ adi_module() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"run 'scripts/dashboard-assets'"* ]]
   [[ "$output" == *"capacity.json"* ]]
+}
+
+# tool_pins_tree: the starter, this repository's mise.toml and the Forgejo fixture's in the fixture.
+tool_pins_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  starter=cli/internal/project/starter/mise/autark8s.toml
+  mkdir -p "$fx/${starter%/*}" "$fx/fixture-projects/forgejo"
+  printf 'min_version = "1"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
+  printf 'min_version = "1"\n[tools]\nbats = "9"\njq = "2"\nyq = { bin = "l", version = "3" }\n' | tee "$fx/mise.toml" >"$fx/fixture-projects/forgejo/mise.toml"
+}
+
+@test "tool-pins passes for a tree with no starter, and when the projects' tools are pinned alike" {
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ]
+  tool_pins_tree
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names each tool the repository or the fixture pins otherwise, or not at all" {
+  tool_pins_tree
+  sed -i.bak 's/jq = "2"/jq = "1"/' "$fx/mise.toml"
+  sed -i.bak '/^yq/d' "$fx/fixture-projects/forgejo/mise.toml"
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: jq is not \"2\", as $starter pins it"* ]]
+  [[ "$output" == *"fixture-projects/forgejo/mise.toml: yq is not "*"\"version\": \"3\""* ]]
+  [[ "$output" != *bats* ]]
 }

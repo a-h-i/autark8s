@@ -12,7 +12,6 @@ FROM ghcr.io/jdx/mise:2026.12.14-debian@sha256:a323a0b3e5dd11d9ac5c7002277136b5f
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \
-  --mount=type=bind,source=autark8s-tools/mise.toml,target=/src/autark8s-tools/mise.toml \
   mise trust && CI=1 mise install --locked go && mv "$(mise where go)" /usr/local/go
 
 FROM release-${RELEASE}

@@ -12,9 +12,9 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   co=$BATS_TEST_TMPDIR/checkout
-  mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$co/docs/releases/unreleased"
+  mkdir -p "$co/scripts" "$co/scripts/lib" "$co/docs/releases/unreleased"
   cp "$repo/scripts/prepare-release" "$co/scripts/"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$co/autark8s-tools/lib/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cp "$repo/.changie.yaml" "$repo/.prettierrc.yaml" "$repo/.editorconfig" "$co/"
   cat >"$co/scripts/outdated" <<'STUB'
 #!/usr/bin/env bash

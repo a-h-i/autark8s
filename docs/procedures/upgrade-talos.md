@@ -2,7 +2,7 @@
 
 Upgrades a cluster's nodes to a newer Talos release, one node at a time.
 
-- **Needs:** the cluster running, every node Ready, and the new version merged to `main`: `talos_version` in `topology/clusters/<cluster>.yaml`. `talosctl` comes from the pinned platform release; to use another version, pin it in `[tools]` of `mise.toml` (which overrides the include).
+- **Needs:** the cluster running, every node Ready, and the new version merged to `main`: `talos_version` in `topology/clusters/<cluster>.yaml`. `talosctl` comes from the pinned platform release; to use another version, pin it in `[tools]` of `mise.toml`, which wins over the release's pin in `.mise/autark8s.toml`, and remove the pin afterwards.
 - **Leaves:** every node on the new Talos, Ready and schedulable, and each host's install ISO on the new version.
 
 Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-target`: `-parallelism=1` can still drain two workers at once, which leaves their pods nowhere to go.

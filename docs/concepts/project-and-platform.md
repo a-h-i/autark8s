@@ -13,7 +13,7 @@ autark8s comes in two parts: your project, which you own and change, and the pla
 
 The parts autark8s releases, each under the release's tag, such as `@AUTARK8S_TAG@`:
 
-- **The `autark8s` CLI and the `autark8s-*` tools,** which mise installs from the release's archives.
+- **The `autark8s` CLI,** which mise installs from the release's archive, and which carries the versions of the tools it runs.
 - **The host collection,** the Ansible playbooks and roles that install and set up a host.
 - **The OpenTofu modules,** which create a cluster's VMs and boot Talos on them.
 - **The Kubernetes artifact,** the platform's manifests, which Flux applies to each cluster with your own files on top.
@@ -22,7 +22,7 @@ The parts autark8s releases, each under the release's tag, such as `@AUTARK8S_TA
 
 A pin is the place in your project that names the release a part comes from:
 
-- `mise.toml`: the CLI and the tools.
+- `mise.toml`: the CLI and your own tools; `.mise/autark8s.toml`: the release's tools, which `autark8s update` writes.
 - `ansible/requirements.yml`: the host collection.
 - Each cluster's OpenTofu root: the modules' `source`.
 - Each cluster's `OCIRepository`: the Kubernetes artifact.

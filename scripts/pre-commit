@@ -24,8 +24,8 @@ root=$(git rev-parse --show-toplevel) || {
   echo "not a git checkout" >&2
   exit 1
 }
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$root/autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$root/scripts/lib/lib.sh"
 
 if [[ ${1:-} == --install ]]; then
   hook=$(cd -- "$root" && git rev-parse --path-format=absolute --git-path hooks/pre-commit) || die "not a git checkout: $root"

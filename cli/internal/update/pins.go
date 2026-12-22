@@ -44,6 +44,8 @@ type pinSet struct {
 	root  string
 	files map[string][]byte
 	pins  []pin
+	// missing are the platform tools mise.toml has no version of, which only a project on a folder may lack.
+	missing []string
 }
 
 // readPins finds every pin of the project at root, each through the keys of the file that holds it.
@@ -53,6 +55,9 @@ func readPins(root string) (*pinSet, error) {
 		if err := scan(s); err != nil {
 			return nil, err
 		}
+	}
+	if len(s.missing) > 0 && len(s.folders()) == 0 {
+		return nil, fmt.Errorf("%s pins no version of %s", miseFile, strings.Join(s.missing, " and "))
 	}
 	return s, nil
 }

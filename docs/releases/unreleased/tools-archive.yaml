@@ -1,0 +1,17 @@
+component: Breaking
+kind: cli
+body: |-
+  The CLI now carries the versions of the tools it runs. `autark8s init` and every `autark8s update` write them, with mise’s `min_version`, to `.mise/autark8s.toml`, which `mise.toml` includes in place of the platform’s Git `include`. The file is replaced whole at each update. A tool you pin in `[tools]` of `mise.toml` wins over the release’s pin, and the update names each such pin.
+
+  `autark8s update` removes the `autark8s-tools` alias, its full tool definition including custom download options, and its release-age exemption before locking. It also removes the `prettier` pin earlier releases wrote in `[tools]`. Conflicting release pins still stop the update.
+
+  Updates commit every dependency file mise writes, changes or removes under `.mise/locks/`, for the release’s tools and your own.
+
+  The Python auction watcher and the tools archive are no longer distributed. The CLI uses your existing auction config and history. The sample and optional userscript now live together in `cli/internal/hetzner/auction/` in tagged source. The removed `autark8s-tools/lib/lib.sh` has no replacement library.
+custom:
+  Title: |-
+    The CLI replaces the tools archive and pins its own release at initialization.
+  Action: |-
+    Replace `autark8s init --tools <tag>` with `mise exec github:a-h-i/autark8s@<tag> -- autark8s init`. For an existing project, run `autark8s update` and review the new `.mise/autark8s.toml`, `mise.toml` and lock. Don’t edit `.mise/autark8s.toml`: to hold a tool at another version, pin it in `[tools]` of `mise.toml`, and pin `prettier` there again if you held it. Replace `autark8s-hetzner-auction-watch` with `autark8s hetzner auction watch`. Use `autark8s hetzner auction init` for a new config and `autark8s hetzner auction list` to compare offers.
+
+    Replace any calls to the removed shell helpers. The updater regenerates untracked `mise.lock` in place. Move reported local dependency files outside `.mise/locks/` before running `autark8s update --continue`. A replacement `mise.lock` stays ignored if your rules exclude it. Otherwise the updater commits it. Remove ignore rules that cover `.mise/autark8s.toml` or files under `.mise/locks/`.

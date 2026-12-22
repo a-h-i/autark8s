@@ -1,7 +1,7 @@
 component: Added
 kind: cli
 body: |-
-  Run `autark8s hetzner auction list` to compare public offers without opening tabs or recording history. Use `autark8s hetzner auction watch` for alerts or add `--once` for one check. The Python watcher still works. Both use the same config and history.
+  Run `autark8s hetzner auction list` to compare public offers without opening tabs or recording history. Use `autark8s hetzner auction watch` for alerts or add `--once` for one check. The CLI reads the existing config and history.
 
   With the optional userscript, alerts can press Order. You must confirm any purchase yourself in Robot.
 custom:

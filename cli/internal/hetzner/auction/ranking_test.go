@@ -22,7 +22,7 @@ func read(t testing.TB, path string) []byte {
 
 func sample(t *testing.T) config {
 	t.Helper()
-	c, err := parseConfig(read(t, "../../../../autark8s-tools/share/hetzner-auction-watch.example.toml"))
+	c, err := parseConfig(read(t, "hetzner-auction-watch.example.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

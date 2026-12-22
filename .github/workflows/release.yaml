@@ -137,28 +137,22 @@ jobs:
         with:
           name: release-assets
           path: ${{ runner.temp }}/assets
-      - name: The tools archive and the CLI work in a fresh project
+      - name: The CLI works in a fresh project
         run: |
           version=${TAG#v}
           project=$(mktemp -d)
           cd "$project"
-          tar -xzf "$RUNNER_TEMP/assets/autark8s-tools-$version.tar.gz"
-          test ! -e bin/autark8s-robot
-          test -x bin/autark8s-hetzner-auction-watch
-          test -f share/schemas/vswitch.schema.json
           mkdir cli
           tar -xzf "$RUNNER_TEMP/assets/autark8s-$version-linux-amd64.tar.gz" -C cli
           cli/bin/autark8s --version | grep -F "$version"
-          mkdir work
-          git -C work init --quiet
+          cli/bin/autark8s init work
           echo hello > work/README.md
           cli/bin/autark8s check --root work --only conflict-markers
       - name: The collection installs from its release URL, with the ansible-core the tools pin
         run: |
           version=${TAG#v}
-          tools=$(mktemp -d)
-          tar -xzf "$RUNNER_TEMP/assets/autark8s-tools-$version.tar.gz" -C "$tools" mise.toml
-          core=$(sed -n 's/^"pipx:ansible-core" = "\(.*\)"$/\1/p' "$tools/mise.toml")
+          core=$(sed -n 's/^"pipx:ansible-core" = "\(.*\)"$/\1/p' cli/internal/project/starter/mise/autark8s.toml)
+          [ -n "$core" ] || { echo "cli/internal/project/starter/mise/autark8s.toml pins no ansible-core" >&2; exit 1; }
           python3 -m http.server --bind 127.0.0.1 --directory "$RUNNER_TEMP/assets" 8000 &
           for _ in $(seq 20); do curl -fsI http://127.0.0.1:8000/ >/dev/null && break; sleep 0.5; done
           project=$(mktemp -d)

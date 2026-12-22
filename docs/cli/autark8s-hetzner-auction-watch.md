@@ -2,7 +2,7 @@
 
 Use `autark8s hetzner auction` to find [auction servers](https://www.hetzner.com/sb/) that fit your budget and workload. You can start before creating a project or signing in to Robot.
 
-The Python command `autark8s-hetzner-auction-watch` still works. Replace it with `autark8s hetzner auction watch` and keep your flags, config and history. Run one watcher at a time.
+`autark8s hetzner auction watch` takes the flags, config and history of the Python command `autark8s-hetzner-auction-watch`, which releases before v0.2.0 shipped. Run one watcher at a time.
 
 ## Get started
 
@@ -42,7 +42,7 @@ The watcher checks every minute. Each `HIT` opens a page filtered by CPU, best v
 
 ## Open Robot’s confirmation page
 
-Install the [userscript](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/autark8s-tools/share/hetzner-auction-watch.user.js) in Tampermonkey, set `order = "userscript"` and keep a Robot tab open. On a hit, the script presses **Order** for that listing. **You still have to confirm the purchase in Robot.**
+Install the [userscript](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/cli/internal/hetzner/auction/hetzner-auction-watch.user.js) in Tampermonkey, set `order = "userscript"` and keep a Robot tab open. On a hit, the script presses **Order** for that listing. **You still have to confirm the purchase in Robot.**
 
 To try one listing, replace `ID` with its number. **This command ignores the entire config, including `--config FILE` and `order = "none"`.** With the userscript installed, it sends the same request as pressing **Order**. The Go command exits with status 1 if the browser opener fails.
 

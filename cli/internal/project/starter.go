@@ -22,8 +22,12 @@ type starterFile struct {
 	template bool
 }
 
+// PinsPath is the project's file of the tools the CLI runs, which mise.toml includes.
+const PinsPath = ".mise/autark8s.toml"
+
 var starterFiles = []starterFile{
 	{"mise.toml.tmpl", "mise.toml", true},
+	{"mise/autark8s.toml", PinsPath, false},
 	{"ansible/requirements.yml.tmpl", "ansible/requirements.yml", true},
 	{"AGENTS.md.tmpl", "AGENTS.md", true},
 	{"gitignore", ".gitignore", false},
@@ -52,6 +56,9 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// Pins returns the file of the tools the CLI runs, at this release's versions.
+func Pins() ([]byte, error) { return starter.ReadFile("starter/mise/autark8s.toml") }
 
 func (f starterFile) render(tools Tools) ([]byte, error) {
 	raw, err := starter.ReadFile("starter/" + f.source)

@@ -13,9 +13,9 @@ setup() {
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   seen=$BATS_TEST_TMPDIR/seen
   jq=$(command -v jq)
-  mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$co/scripts" "$co/scripts/lib" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/pre-commit" "$co/scripts/"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$co/autark8s-tools/lib/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com

@@ -2,7 +2,7 @@
 
 Projects used for testing the autark8s platform. The checks and tests of this repository run on them.
 
-- **They follow the tree, not a release.** A fixture takes the OpenTofu modules from `tofu/modules/`, the host collection from `ansible/`, the tools from `autark8s-tools/` and the Kubernetes bases from `kubernetes/`, all of this checkout. A change to the platform is tested here before it is released.
+- **They follow the tree, not a release.** A fixture takes the OpenTofu modules from `tofu/modules/`, the host collection from `ansible/` and the Kubernetes bases from `kubernetes/`, all of this checkout. `forgejo` pins the tools `autark8s init` pins, at the same versions (the `tool-pins` check). A change to the platform is tested here before it is released.
 - **A change to the platform that a project must follow is made here in the same change:** a renamed setting, a new required file, a moved path.
 - **They are not examples, and are not kept in step with [examples/](../examples/).** An example shows a project on a published release; a fixture holds whatever a test needs.
 - **Loops over fixtures may read `forgejo` alone.** `scripts/scan-cluster-images`, `tests/talos/validate.sh`, the allowed commands in `scripts/outdated`, `scripts/check.d/network-agreement.sh` and the CLI's bootstrap tests read `forgejo` only, so they ignore `small`: it is not rendered, scanned or bootstrapped, and the checks that matter to it run through `scripts/check-fixture --fixture small`. `scripts/update-reference` is for `examples/` only.

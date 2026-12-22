@@ -2,7 +2,6 @@
 *
 !mise.toml
 !mise.lock
-!autark8s-tools/mise.toml
 !adi
 adi/bridge
 adi/drivers

@@ -16,9 +16,9 @@ setup() {
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   seen=$BATS_TEST_TMPDIR/seen
-  mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$co/scripts" "$co/scripts/lib" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/pre-push" "$co/scripts/"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$co/autark8s-tools/lib/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com
@@ -401,7 +401,7 @@ STUB
 }
 
 @test "runs all tasks as pre-push when a global trigger file changed" {
-  for file in mise.toml mise.lock autark8s-tools/mise.toml scripts/pre-push autark8s-tools/lib/lib.sh; do
+  for file in mise.toml mise.lock scripts/pre-push scripts/lib/lib.sh; do
     git -C "$co" checkout -q "$head"
     git -C "$co" branch -f main "$head"
     mkdir -p "$co/$(dirname "$file")"

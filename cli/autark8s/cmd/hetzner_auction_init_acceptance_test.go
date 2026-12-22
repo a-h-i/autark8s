@@ -18,7 +18,7 @@ func auctionInitAbsent(t *testing.T, path string) {
 }
 
 func TestAuctionInitCreatesSample(t *testing.T) {
-	sample := auctionRead(t, "../../../autark8s-tools/share/hetzner-auction-watch.example.toml")
+	sample := auctionRead(t, "../../internal/hetzner/auction/hetzner-auction-watch.example.toml")
 	for _, where := range []string{"xdg", "home", "custom"} {
 		t.Run(where, func(t *testing.T) {
 			a := newAuction(t, "")

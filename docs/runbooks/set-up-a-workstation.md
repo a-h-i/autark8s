@@ -144,4 +144,4 @@ Run the one for your role. It prints a header per group, then one `OK` or `FAIL`
 ## Day to day
 
 - **The checks:** `mise run check` runs `autark8s check` on the project and checks the admins' keys, in parallel. Run it before you push.
-- **To change a tool version,** edit `mise.toml`, run `mise lock`, and commit both files. `mise lock` records each tool for Linux and macOS, on x64 and arm64.
+- **To change a tool version,** pin the tool in `[tools]` of `mise.toml`, run `mise lock`, and commit what changed. A pin there wins over the release's in `.mise/autark8s.toml`, which `autark8s update` writes. `mise lock` records each tool for Linux and macOS, on x64 and arm64.

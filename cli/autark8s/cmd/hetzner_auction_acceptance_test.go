@@ -240,7 +240,7 @@ func auctionRanking(t *testing.T, out string, ids ...string) {
 }
 
 func TestAuctionListSample(t *testing.T) {
-	sample := auctionRead(t, filepath.Join("../../../autark8s-tools/share", "hetzner-auction-watch.example.toml"))
+	sample := auctionRead(t, filepath.Join("../../internal/hetzner/auction", "hetzner-auction-watch.example.toml"))
 	a := newAuction(t, sample)
 	a.body = auctionFeed(auctionRow(3132443, "AMD EPYC 7502", 128, "FSN1-DC8", 135.3), auctionRow(3136349, "AMD EPYC 7502", 256, "NBG1-DC3", 135.3), auctionRow(3133473, "AMD EPYC 7502", 256, "HEL1-DC1", 85), auctionRow(3132539, "AMD EPYC 7502", 32, "FSN1-DC8", 85), auctionRow(3137672, "AMD EPYC Mystery", 128, "FSN1-DC8", 85))
 	out := a.execute("", 1, "list")

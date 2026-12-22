@@ -3,7 +3,7 @@
 collections:
 [[- if .Folder ]]
   # The platform's own, from the tarball `mise run collection-build` writes in the platform's checkout.
-  - name: [[ .Collection ]]
+  - name: [[ printf "%q" .Collection ]]
     type: file
 [[- else ]]
   # The platform's own, from its release.

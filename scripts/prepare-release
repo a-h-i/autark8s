@@ -17,8 +17,8 @@
 # uncommitted changes outside docs/releases/, and commits and tags nothing: it prints the commands that do, which
 # leave out ADI's notes in docs/releases/adi/.
 set -euo pipefail
-# shellcheck source=../autark8s-tools/lib/lib.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../autark8s-tools/lib/lib.sh"
+# shellcheck source=lib/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/lib.sh"
 
 here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 root=$(dirname -- "$here")

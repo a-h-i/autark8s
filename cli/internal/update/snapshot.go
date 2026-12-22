@@ -39,10 +39,13 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
-// Snapshot is what it takes to reach a version beyond moving the pins: its steps, run in order after
-// pinStep, and whether the version ends an update.
+// Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
+// steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
-	Steps []Step
+	// EmbeddedTools writes the CLI's file of tool pins into the project, in place of the release's include and the tools
+	// archive, before the tools are locked, at this version and every later one.
+	EmbeddedTools bool
+	Steps         []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -56,9 +59,8 @@ type Snapshots map[string]Snapshot
 // and pins their modules on ghcr.io by digest.
 const signatureCheckRelease = "v0.1.0"
 
-// registered is the CLI's own registry. A version is added here, in the release that makes it.
 var registered = Snapshots{
-	"v0.2.0":              {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
+	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -229,6 +231,21 @@ func (s Snapshots) For(tag string) Snapshot {
 	return Pseudo()
 }
 
+// embedsTools says whether the snapshot of the tag's release, or of an earlier one, puts the CLI's tool pins in the project.
+func (s Snapshots) embedsTools(tag string) bool {
+	at, err := parseVersion(tag)
+	if err != nil {
+		return false
+	}
+	for name, snap := range s {
+		since, err := parseVersion(name)
+		if err == nil && snap.EmbeddedTools && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // versions lists the versions that have a snapshot.
 func (s Snapshots) versions() []string {
 	out := make([]string, 0, len(s))
@@ -241,11 +258,14 @@ func (s Snapshots) versions() []string {
 // Pseudo is the snapshot of a version with none of its own: it only moves the pins.
 func Pseudo() Snapshot { return Snapshot{} }
 
-// pinStep moves every pin of the project to the version.
-type pinStep struct{}
+// pinStep moves every pin of the project to the version, and writes the CLI's tool pins when the version embeds them.
+type pinStep struct {
+	st            *state
+	embeddedTools bool
+}
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
-func (pinStep) Apply(env Env) ([]string, error) {
+func (s pinStep) Apply(env Env) ([]string, error) {
 	pins, err := readPins(env.Root)
 	if err != nil {
 		return nil, err
@@ -254,8 +274,16 @@ func (pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
-	err = env.Run(env.Root, "mise", "lock")
-	return append(changed, lockFile), err
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
+	if s.embeddedTools {
+		written, err := useEmbeddedTools(env, s.st.Pending.Changed)
+		changed = unionOf(changed, written)
+		if err != nil {
+			return changed, err
+		}
+	}
+	locked, err := lockProject(env, s.st)
+	return append(changed, locked...), err
 }
 
 // lockFile is the file mise lock writes.

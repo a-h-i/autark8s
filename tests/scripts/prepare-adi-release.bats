@@ -10,9 +10,9 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   co=$BATS_TEST_TMPDIR/checkout
-  mkdir -p "$co/scripts" "$co/autark8s-tools/lib" "$co/docs/releases/adi" "$co/adi/bridge" "$co/adi/drivers/rfc2136"
+  mkdir -p "$co/scripts" "$co/scripts/lib" "$co/docs/releases/adi" "$co/adi/bridge" "$co/adi/drivers/rfc2136"
   cp "$repo/scripts/prepare-adi-release" "$co/scripts/"
-  cp "$repo/autark8s-tools/lib/lib.sh" "$co/autark8s-tools/lib/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cp "$repo/docs/releases/adi/changie.yaml" "$co/docs/releases/adi/"
   cp "$repo/.prettierrc.yaml" "$repo/.editorconfig" "$co/"
   touch "$co/adi/bridge/go.mod" "$co/adi/drivers/rfc2136/go.mod"

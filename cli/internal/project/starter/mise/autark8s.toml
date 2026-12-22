@@ -1,10 +1,10 @@
-# The tools the autark8s scripts and checks run. A project includes this file from its mise.toml.
+# The tools the autark8s CLI runs, at the versions its release was tested with.
+# `autark8s init` and `autark8s update` write this file whole: a change here is lost at the next update.
+# To run another version of a tool, pin it in [tools] of mise.toml, which wins over this file.
 min_version = "2026.12.5"
 
 [tools]
-# python runs autark8s-hetzner-auction-watch, which needs 3.11 or later.
-# uv installs the PyPI tools below with this Python, and records their
-# dependencies in .mise/locks/.
+# uv installs ansible-core with this Python, and records its dependencies in .mise/locks/.
 python = "3.13.18"
 uv = "0.14.0"
 # ansible-core runs the playbooks (autark8s host).
@@ -18,13 +18,13 @@ sops = "3.13.3"
 age = "1.4.0"
 # yq reads YAML and JSON in the scripts and the checks.
 yq = "4.55.1"
-# jv validates the topology files against share/schemas/ (the topology-schema check).
+# jv validates the topology files against their schemas (the topology-schema check).
 "aqua:santhosh-tekuri/jsonschema" = "6.0.3"
 # gitleaks scans for secrets (the gitleaks check).
 gitleaks = "8.30.1"
 # editorconfig-checker checks every file against .editorconfig (the editorconfig check).
 editorconfig-checker = "4.1.0"
-# cosign verifies the platform's Kubernetes artifact before it is used (autark8s cluster bootstrap, platform_dir).
+# cosign verifies the platform's Kubernetes artifact before it is used (autark8s cluster bootstrap).
 cosign = "3.1.7"
 # flux envsubst renders the security policies the way Flux does (autark8s cluster bootstrap).
 flux2 = "2.10.2"
@@ -47,6 +47,8 @@ flux-operator = "0.65.0"
 "aqua:prometheus/prometheus" = "3.17.0"
 # amtool checks the Alertmanager configs (the alertmanager-config check).
 "aqua:prometheus/alertmanager" = "0.35.1"
+# prettier formats YAML, JSON and Markdown (the format tasks).
+prettier = "3.10.3"
 
 # lokitool checks the rules Loki's ruler runs (the alert-rules check). It has the version of the Loki chart's app.
 [tools."github:grafana/loki"]
