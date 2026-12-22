@@ -26,3 +26,8 @@
 - **Decided (maintainer, 2026-12-22):** the page gives only the facts a step needs, with a few links at the end. Several servers have a page of their own.
 - **Why:** a page full of links and detail says that autark8s is hard to run, which it is not.
 - **Rejected:** a DNS provider in the first run. It needs a driver, its pin and credentials; one record made by hand is enough for the API's name.
+
+### Generated monitoring passwords come before their hashes
+
+- **Decided (maintainer, 2026-12-22):** iteration 2 generates the hosts' and the cluster's password; filling in the ingest's hashes is an iteration of its own.
+- **Why:** a first project has no ingest yet, so generating alone already takes a step out of the quickstart. The hashes need to know where the ingest is, which the CLI doesn't.
