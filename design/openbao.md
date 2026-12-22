@@ -4,21 +4,23 @@ An optional secret store, for secrets that should be generated in the cluster, e
 
 ## 1. The rules
 
-| Rule                                                                              | Enforced by                                                                          |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A namespace reads and writes only `secret/<namespace>/…`                          | The policy `namespace-store`, templated on the signed-in service account's namespace |
-| Only a service account named `openbao-store` signs in for a namespace             | The Kubernetes auth role `namespace-store`                                           |
-| No root token and no recovery keys exist                                          | OpenBao's self-initialisation, which revokes its root token when it is done          |
-| Only the operators' `admin` role changes OpenBao after its first start            | The OIDC role `admin`, bound to that role in the provider's groups claim             |
-| Only external-secrets, the replicas themselves and the snapshot job reach OpenBao | The policies in `kubernetes/controllers/openbao/policies/`, under default deny       |
-| The replicas sit on different nodes                                               | The chart's required pod anti-affinity                                               |
+| Rule                                                                                                       | Enforced by                                                                          |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A namespace reads and writes only `secret/<namespace>/…`                                                   | The policy `namespace-store`, templated on the signed-in service account's namespace |
+| Only a service account named `openbao-store` signs in for a namespace                                      | The Kubernetes auth role `namespace-store`                                           |
+| No root token and no recovery keys exist                                                                   | OpenBao's self-initialisation, which revokes its root token when it is done          |
+| Only the operators' `admin` role changes OpenBao after its first start                                     | The OIDC role `admin`, bound to that role in the provider's groups claim             |
+| Among pods, only external-secrets and those in `openbao` (the replicas and the snapshot job) reach OpenBao | The policies in `kubernetes/controllers/openbao/policies/`, under default deny       |
+| The replicas sit on different nodes                                                                        | The chart's required pod anti-affinity                                               |
+
+A node's own host reaches the replica on it whatever the policies say (Cilium's host firewall is off), which is how Alloy scrapes metrics on `:8200`.
 
 ## 2. Unseal
 
 - **The `kmip` seal.** A KMS that speaks KMIP holds the key that wraps OpenBao's root key. Every replica unseals itself at start, with no person involved.
   - KMIP is a protocol, so the platform names no vendor. The cluster's own folder names the KMS.
   - The key is created and activated at the KMS first; OpenBao won't create it.
-- **What a cluster supplies,** in `kubernetes/<cluster>/controllers/openbao/` (the component's starter writes it):
+- **What a cluster supplies,** in `kubernetes/<cluster>/controllers/openbao/` (the starter writes `cluster.yaml`, `egress.yaml`, and `kustomization.yaml`; you create the three `.sops.yaml` files):
 
   | File                            | Holds                                                                                                                         |
   | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -48,7 +50,7 @@ OpenBao sets itself up from `kubernetes/controllers/openbao/initialize/initializ
   - **If `openbao-0` is rebuilt after losing its volume, start it only while `openbao-1` and `openbao-2` are Running,** so it finds them initialised and joins them. A peer that is Pending has no record and counts as absent, so `openbao-0` would build a Raft cluster of its own.
 - **It never runs again.** A change to `initialize.hcl` does nothing on a running cluster; an admin makes the same change by hand (§4). The file describes a new cluster's starting state.
 - **Check `openbao-0`'s log after the first start.** OpenBao logs `beginning post-unseal configuration` when it starts the requests, and prints no line when they finish; a failure logs `failed to initialize` with the request that failed, and the server exits.
-- **A failure stops it half way.** OpenBao keeps a marker of the unfinished run, and from then on refuses to unseal (`self-initialization failed: refusing to unseal`), so the replicas stay sealed and `OpenBaoSealed` fires. There is no root token and no admin to repair it. The way back: delete the three volume claims and their pods, fix the cause, and let OpenBao start again. With data worth keeping, then restore a snapshot (`docs/procedures/restore-openbao.md`, whose steps have not been run against a cluster).
+- **A failure stops it half way.** OpenBao keeps a marker of the unfinished run, and from then on refuses to unseal (`self-initialization failed: refusing to unseal`), so the replicas stay sealed and `OpenBaoSealed` fires. There is no root token and no admin to repair it. The way back: delete the three volume claims and their pods, fix the cause, and let OpenBao start again. With data worth keeping, then restore a snapshot (§6).
 
 ## 4. Admins
 
@@ -89,5 +91,5 @@ In `kubernetes/configs/openbao/`, from every replica's metrics (one PodMonitor) 
 
 ## 8. Choices
 
-- **Plain HTTP between pods.** Cilium already encrypts traffic between nodes ([cni.md](networking/cni.md)), and only the policies of §1 admit anyone.
+- **Plain HTTP between pods.** Cilium already encrypts traffic between nodes ([cni.md](networking/cni.md)), and only the policies of §1 admit other pods.
 - **The chart's own monitor and snapshot agent are not used.** The monitor scrapes the active replica alone, so a sealed standby would go unseen. The agent takes neither a region nor this layout of the ConfigMap, and restarts a failed run in place.

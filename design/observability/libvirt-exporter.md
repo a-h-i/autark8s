@@ -25,15 +25,14 @@ What the sizes mean depends on the pool's type. A host has two:
 
 ### `libvirt_storage_pool_capacity_bytes`
 
-- **`logical`:** the volume group's size. It is slightly under the `size_gib` in the host file, because LVM keeps a little for its own metadata.
-- **`dir`:** the size of the filesystem the directory is on. For `images` that is the root filesystem, whose size is about `storage.system.root_gib`.
+- **`logical`:** slightly under `size_gib` in the host file, because LVM reserves metadata overhead.
+- **`dir` (`images`):** the root filesystem, roughly `storage.system.root_gib`.
 - It changes only when the host's storage does.
 
 ### `libvirt_storage_pool_available_bytes`
 
-- **`logical`:** the volume group's free space, which is what is left to give to a new VM disk on that host. This is the number to read before adding a VM or growing a disk.
-- **`dir`:** the filesystem's free space, lagging like its allocation.
-- `available / capacity` is the pool's free share.
+- **`logical`:** check this before adding a VM or growing a disk.
+- **`dir` (`images`):** lags like its allocation.
 
 ### `libvirt_storage_pool_state`
 
@@ -65,16 +64,13 @@ Alloy drops these before they leave the host (`prometheus.relabel "libvirt"` in 
 
 Every one of them repeats something already sent:
 
-| Metric                                                       | What it is                                                                                                                    | Use instead                                                                       |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `libvirt_domain_vcpu_delay_seconds_total`                    | The time a vCPU's thread waited in the host's run queue. libvirt exposes the same time to the VM as steal time.               | The node's `node_cpu_seconds_total{mode="steal"}`, in the cluster's own metrics   |
-| `libvirt_domain_vcpu_wait_seconds_total`                     | The same wait from another kernel counter, which needs scheduler statistics turned on. It reads 0 on every vCPU without them. | The same                                                                          |
-| `libvirt_domain_vcpu_time_seconds_total`                     | The host CPU time a vCPU's thread used.                                                                                       | `container_cpu_usage_seconds_total{vm="<name>"}`, the whole VM's cost to its host |
-| `libvirt_domain_vcpu_state`                                  | 1 for a running vCPU.                                                                                                         | `libvirt_domain_info_state`                                                       |
-| `libvirt_domain_vcpu_current`, `libvirt_domain_vcpu_maximum` | How many vCPUs the VM has.                                                                                                    | The topology                                                                      |
-
-- **Delay and steal are the same number:** totals since boot, read at the same moment, agree closely.
-- **A VM costs its host more CPU than the node reports as busy:** the cgroup metric shows the host's side of that.
+| Metric                                                       | What it is                                                                                                                                        | Use instead                                                                                                                    |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `libvirt_domain_vcpu_delay_seconds_total`                    | The time a vCPU's thread waited in the host's run queue. libvirt exposes the same time to the VM as steal time (totals since boot agree closely). | The node's `node_cpu_seconds_total{mode="steal"}`, in the cluster's own metrics                                                |
+| `libvirt_domain_vcpu_wait_seconds_total`                     | The same wait from another kernel counter, which needs scheduler statistics turned on. It reads 0 on every vCPU without them.                     | The same                                                                                                                       |
+| `libvirt_domain_vcpu_time_seconds_total`                     | The host CPU time a vCPU's thread used.                                                                                                           | `container_cpu_usage_seconds_total{vm="<name>"}`, the whole VM's cost to its host, which is more than the node reports as busy |
+| `libvirt_domain_vcpu_state`                                  | 1 for a running vCPU.                                                                                                                             | `libvirt_domain_info_state`                                                                                                    |
+| `libvirt_domain_vcpu_current`, `libvirt_domain_vcpu_maximum` | How many vCPUs the VM has.                                                                                                                        | The topology                                                                                                                   |
 
 ### `libvirt_domain_job_info_*` and `libvirt_domain_openstack_info`
 
