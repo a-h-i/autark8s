@@ -1,16 +1,17 @@
-# A config for autark8s-hetzner-auction-watch. Copy it to
+# For autark8s hetzner auction list and watch, and the Python watcher
+# autark8s-hetzner-auction-watch. Copy this file to
 # ~/.config/hetzner-auction-watch/config.toml, or name it with --config, and
 # make the baselines and the alert rule your own.
-# docs/cli/autark8s-hetzner-auction-watch.md explains every key.
-# Prices are EUR per month with one IPv4 address, without VAT.
+# docs/cli/hetzner-auction-config.md explains every key.
+# Prices are EUR per month with one IPv4 address, without VAT or setup fees.
 
-# Which listings are scored, and shown by --once.
+# list shows all scored listings. watch --once shows the top ten.
 [listings]
 # Datacenter name prefixes: FSN is Falkenstein, NBG Nuremberg, HEL Helsinki.
 datacenters = ["FSN", "NBG"]
 min_ram_gb = 64
 
-# Which scored listings alert.
+# Which listings trigger alerts.
 [alert]
 # Parts of the CPU name, any case. Leave the key out for any CPU.
 cpus = ["epyc", "threadripper"]
@@ -18,8 +19,9 @@ min_ram_gb = 128
 max_price = 400
 # Alert when the big memory value is at least 100% minus this.
 threshold = 0.15
-# "userscript": the opened page asks the userscript to press Order.
-# "none": alert only.
+# "userscript" asks the browser script to press Order. You confirm in Robot.
+# "none" still opens a CPU search and sounds an alert.
+# An explicit --open-order ID ignores the entire config, including "none".
 order = "userscript"
 
 # The server that scores 100% on big memory value: here an EPYC 7502 with

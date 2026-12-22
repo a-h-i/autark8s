@@ -1,0 +1,316 @@
+{
+  "run": {
+    "result": "end-of-trace",
+    "stdout": [
+      "NEW CPU Intel Xeon E3-1271V3, no PassMark scores (add them to [passmark] in the config): #3137672 32 GB, FSN1-DC14, 139.70 EUR/month",
+      "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 132.70 EUR/month, big memory 196%, fast cores 78%",
+      "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+      "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+      "HIT #3137672 Intel Xeon E3-1271V3 32 GB DDR3, 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD, FSN1-DC14: 139.70 EUR/month, no PassMark scores yet",
+      "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+      "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 85.70 EUR/month, big memory 101%, fast cores 81%",
+      "HIT #3132539 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%"
+    ],
+    "stderr": [],
+    "events": [
+      ["listener-stub", 47615],
+      ["feed", 53],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Xeon%20E3-1271V3#auction-watch-order=3137672"],
+      ["sound", "hit", 5],
+      ["feed", 54],
+      ["feed", 55],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+      ["sound", "hit", 5],
+      ["feed", 56],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+      ["sound", "hit", 5],
+      ["feed", 57],
+      ["feed", 58],
+      ["feed", 59],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132539"],
+      ["sound", "hit", 5]
+    ]
+  },
+  "records": [
+    {
+      "seen": "2026-12-21T02:29:08",
+      "id": 3132443,
+      "cpu": "Intel Core i7-6700",
+      "ram": 32,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC8",
+      "nvme": [],
+      "sata": [500, 500],
+      "hdd": [],
+      "gpu": false,
+      "price": 86.7
+    },
+    {
+      "seen": "2026-12-21T02:29:08",
+      "id": 3133473,
+      "cpu": "Intel Core i7-6700",
+      "ram": 32,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC8",
+      "nvme": [],
+      "sata": [512, 512],
+      "hdd": [],
+      "gpu": false,
+      "price": 86.7
+    },
+    {
+      "seen": "2026-12-21T02:29:08",
+      "id": 3136349,
+      "cpu": "Intel Core i5-12500",
+      "ram": 64,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC3",
+      "nvme": [512, 512],
+      "sata": [],
+      "hdd": [],
+      "gpu": false,
+      "price": 132.7
+    },
+    {
+      "seen": "2026-12-21T02:29:08",
+      "id": 3137672,
+      "cpu": "Intel Xeon E3-1271V3",
+      "ram": 32,
+      "ddr": 3,
+      "ecc": true,
+      "dc": "FSN1-DC14",
+      "nvme": [],
+      "sata": [],
+      "hdd": [10000, 10000, 10000, 10000],
+      "gpu": false,
+      "price": 139.7
+    },
+    {
+      "seen": "2026-12-21T02:31:08",
+      "id": 3136349,
+      "cpu": "Intel Core i5-12500",
+      "ram": 64,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC3",
+      "nvme": [512, 512],
+      "sata": [],
+      "hdd": [],
+      "gpu": false,
+      "price": 131.7
+    },
+    {
+      "seen": "2026-12-21T02:32:08",
+      "id": 3132443,
+      "cpu": "Intel Core i7-6700",
+      "ram": 32,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC8",
+      "nvme": [],
+      "sata": [500, 500],
+      "hdd": [],
+      "gpu": false,
+      "price": 85.7
+    },
+    {
+      "seen": "2026-12-21T02:35:08",
+      "id": 3132539,
+      "cpu": "Intel Core i7-6700",
+      "ram": 32,
+      "ddr": 4,
+      "ecc": false,
+      "dc": "FSN1-DC8",
+      "nvme": [],
+      "sata": [500, 500],
+      "hdd": [],
+      "gpu": false,
+      "price": 86.7
+    }
+  ],
+  "log": [
+    "2026-12-21 02:29:08 ok servers=4 tries=1 feed_stamp=02:29:02 seen 6.6s after stamp",
+    "2026-12-21 02:29:08 NEW CPU Intel Xeon E3-1271V3",
+    "2026-12-21 02:31:08 ok servers=4 tries=2 feed_stamp=02:31:04 seen 4.6s after stamp",
+    "2026-12-21 02:32:08 ok servers=4 tries=1 feed_stamp=02:32:07 seen 1.6s after stamp",
+    "2026-12-21 02:33:08 ok servers=3 tries=1 feed_stamp=02:33:03 seen 5.6s after stamp",
+    "2026-12-21 02:35:08 ok servers=3 tries=2 feed_stamp=02:35:05 seen 3.2s after stamp"
+  ],
+  "restart": {
+    "result": "end-of-trace",
+    "stdout": [
+      "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+      "HIT #3132539 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+      "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%"
+    ],
+    "stderr": [],
+    "events": [
+      ["listener-stub", 47615],
+      ["feed", 59],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132539"],
+      ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+      ["sound", "hit", 5]
+    ]
+  },
+  "once": [
+    {
+      "result": 0,
+      "stdout": [
+        "NEW CPU Intel Xeon E3-1271V3, no PassMark scores (add them to [passmark] in the config): #3137672 32 GB, FSN1-DC14, 139.70 EUR/month",
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 132.70 EUR/month, big memory 196%, fast cores 78%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3137672 Intel Xeon E3-1271V3 32 GB DDR3, 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD, FSN1-DC14: 139.70 EUR/month, no PassMark scores yet",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 132.70 EUR: big memory 196%, fast cores 78%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 53],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Xeon%20E3-1271V3#auction-watch-order=3137672"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "NEW CPU Intel Xeon E3-1271V3, no PassMark scores (add them to [passmark] in the config): #3137672 32 GB, FSN1-DC14, 139.70 EUR/month",
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 132.70 EUR/month, big memory 196%, fast cores 78%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3137672 Intel Xeon E3-1271V3 32 GB DDR3, 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD, FSN1-DC14: 139.70 EUR/month, no PassMark scores yet",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 132.70 EUR: big memory 196%, fast cores 78%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 54],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Xeon%20E3-1271V3#auction-watch-order=3137672"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "NEW CPU Intel Xeon E3-1271V3, no PassMark scores (add them to [passmark] in the config): #3137672 32 GB, FSN1-DC14, 139.70 EUR/month",
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3137672 Intel Xeon E3-1271V3 32 GB DDR3, 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD, FSN1-DC14: 139.70 EUR/month, no PassMark scores yet",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 131.70 EUR: big memory 197%, fast cores 79%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 55],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Xeon%20E3-1271V3#auction-watch-order=3137672"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "NEW CPU Intel Xeon E3-1271V3, no PassMark scores (add them to [passmark] in the config): #3137672 32 GB, FSN1-DC14, 139.70 EUR/month",
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 85.70 EUR/month, big memory 101%, fast cores 81%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3137672 Intel Xeon E3-1271V3 32 GB DDR3, 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD + 10 TB Enterprise HDD, FSN1-DC14: 139.70 EUR/month, no PassMark scores yet",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 131.70 EUR: big memory 197%, fast cores 79%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 85.70 EUR: big memory 101%, fast cores 81%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 56],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Xeon%20E3-1271V3#auction-watch-order=3137672"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 85.70 EUR/month, big memory 101%, fast cores 81%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 131.70 EUR: big memory 197%, fast cores 79%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 85.70 EUR: big memory 101%, fast cores 81%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 57],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+        "HIT #3132443 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 85.70 EUR/month, big memory 101%, fast cores 81%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 131.70 EUR: big memory 197%, fast cores 79%",
+        "  #3132443 Intel Core i7-6700 32 GB DDR4, 85.70 EUR: big memory 101%, fast cores 81%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 58],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132443"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["sound", "hit", 5]
+      ]
+    },
+    {
+      "result": 0,
+      "stdout": [
+        "HIT #3136349 Intel Core i5-12500 64 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC3: 131.70 EUR/month, big memory 197%, fast cores 79%",
+        "HIT #3132539 Intel Core i7-6700 32 GB DDR4, 500 GB SSD + 500 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "HIT #3133473 Intel Core i7-6700 32 GB DDR4, 512 GB SSD + 512 GB SSD, FSN1-DC8: 86.70 EUR/month, big memory 100%, fast cores 80%",
+        "3 scored listings in FSN with 32 GB or more; core or xeon with 32 GB or more up to 140 EUR alerts at 85% big memory. Best big memory value:",
+        "  #3136349 Intel Core i5-12500 64 GB DDR4, 131.70 EUR: big memory 197%, fast cores 79%",
+        "  #3132539 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%",
+        "  #3133473 Intel Core i7-6700 32 GB DDR4, 86.70 EUR: big memory 100%, fast cores 80%"
+      ],
+      "stderr": [],
+      "events": [
+        ["feed", 59],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i5-12500#auction-watch-order=3136349"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3132539"],
+        ["browser", "https://www.hetzner.com/sb/?freetext=Core%20i7-6700#auction-watch-order=3133473"],
+        ["sound", "hit", 5]
+      ]
+    }
+  ]
+}

@@ -230,17 +230,17 @@ From here, a push to `main` is a deploy.
 
 ## Where to go next
 
-| You want                                               | Read                                                                      |
-| ------------------------------------------------------ | ------------------------------------------------------------------------- |
-| Understand every file in your project repo             | [Project](project/README.md)                                              |
-| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](capabilities/dns-and-certificates.md)              |
-| Dashboards, logs, traces and alerts for every cluster  | [Observability](capabilities/observability.md)                            |
-| Replicated PostgreSQL clusters beside your apps        | [Postgres](capabilities/postgres.md)                                      |
-| GitHub Actions runners on your own hardware            | [CI runners](capabilities/ci-runners.md)                                  |
-| Automatic deploys when container images are pushed     | [Image automation](capabilities/image-automation.md)                      |
-| Trust an internal or private CA across hosts and pods  | [Trusted roots](capabilities/trusted-roots.md)                            |
-| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)             |
-| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                                   |
-| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md)     |
-| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                              |
-| A server to rent, when you use Hetzner                 | [`autark8s-hetzner-auction-watch`](cli/autark8s-hetzner-auction-watch.md) |
+| You want                                               | Read                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Understand every file in your project repo             | [Project](project/README.md)                                             |
+| HTTPS for your apps, with DNS records and certificates | [DNS and certificates](capabilities/dns-and-certificates.md)             |
+| Dashboards, logs, traces and alerts for every cluster  | [Observability](capabilities/observability.md)                           |
+| Replicated PostgreSQL clusters beside your apps        | [Postgres](capabilities/postgres.md)                                     |
+| GitHub Actions runners on your own hardware            | [CI runners](capabilities/ci-runners.md)                                 |
+| Automatic deploys when container images are pushed     | [Image automation](capabilities/image-automation.md)                     |
+| Trust an internal or private CA across hosts and pods  | [Trusted roots](capabilities/trusted-roots.md)                           |
+| People signing in with your identity provider          | [Talos](project/talos.md#oidcyaml-sign-in-to-the-api-servers)            |
+| Your first app                                         | [Adding an app](runbooks/add-an-app.md)                                  |
+| One more cluster, host or admin                        | [Runbooks](runbooks/README.md) and [procedures](procedures/README.md)    |
+| To find out what is wrong                              | [Troubleshooting](troubleshooting/README.md)                             |
+| A server to rent, when you use Hetzner                 | [`autark8s hetzner auction list`](cli/autark8s-hetzner-auction-watch.md) |
