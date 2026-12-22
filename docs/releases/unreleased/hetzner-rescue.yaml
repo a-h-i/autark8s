@@ -1,7 +1,9 @@
 component: Breaking
 kind: cli
 body: |-
-  Preview even in a terminal. Activation needs every configured admin SSH key in Robot. A hardware reset stops all workloads and runs only after Robot confirms the server, Linux rescue and exact keys. Check Robot after uncertain results and verify boot through the console. Use `--last` alone to inspect historical boot time and host fingerprints without changing Robot. History does not establish the running system or SSH trust.
+  Preview even in a terminal. Activation needs every configured admin SSH key in Robot. A hardware reset stops all workloads. Rescue requests one only after Robot confirms the server, Linux rescue and exact keys. Check Robot after uncertain results and verify boot through the console. Use `--last` alone to inspect historical boot time and host fingerprints without changing Robot. History does not establish the running system or SSH trust.
+
+  To leave rescue, preview `autark8s hetzner host reset <ip|name>` and add `--apply` to request a hardware reset. It refuses pending or uncertain boot settings and leaves them unchanged. Verify boot and unlock separately.
 custom:
   Title: |-
     The Robot script no longer provides `host rescue`.

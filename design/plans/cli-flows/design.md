@@ -173,6 +173,8 @@ The order they are built in, and the rules each one follows.
 
 `hetzner host rescue` previews changes without `--apply`, even in a terminal. The separate `--last` read reports historical activation evidence without checking admin keys or establishing current state or SSH trust. A hardware reset can stop every workload. Require explicit `--reset --apply` and Robot confirmation of the selected number, IPv4, active Linux rescue and exact admin fingerprints. Never retry a write automatically.
 
+`hetzner host reset` uses the same server identity checks and hardware reset confirmation. It leaves boot settings alone. Preview and apply both refuse pending or uncertain Robot boot modes. Only `--apply` can request a reset after a fresh check. Acceptance establishes neither disk boot nor unlock.
+
 - **7a:** [Host list and status](iterations/7a-hetzner-host-reads.md) use strict workstation key checks. Unknown or changed keys give unreachable without retry.
 - **7b:** [Host creation and Robot names](iterations/7b-hetzner-host-add-name-scenarios.md) share the hardware reader and check identities before renaming.
 - **7c:** [Admin SSH keys](iterations/7c-hetzner-keys-scenarios.md) are compared by fingerprint. Apply adds missing keys and stops at the first unconfirmed addition.

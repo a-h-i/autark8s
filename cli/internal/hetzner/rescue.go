@@ -204,19 +204,9 @@ func (r robot) activate(ctx context.Context, out io.Writer, s server, path strin
 	if !reset {
 		return nil
 	}
-	var reply struct {
-		Reset struct {
-			IP     string `json:"server_ip"`
-			Number *int   `json:"server_number"`
-			Type   string `json:"type"`
-		} `json:"reset"`
+	if err := r.hardwareReset(ctx, out, s); err != nil {
+		return err
 	}
-	err = r.writeRescue(ctx, http.MethodPost, fmt.Sprintf("/reset/%d", s.Number), strings.NewReader("type=hw"), &reply)
-	a := reply.Reset
-	if err != nil || a.IP != s.IP || a.Type != "hw" || a.Number != nil && *a.Number != s.Number {
-		return writeFailure("Hardware reset", err)
-	}
-	fmt.Fprintln(out, "Hardware reset accepted. Boot unverified.")
 	fmt.Fprintf(out, "Inspect the last activation: autark8s hetzner host rescue %s --last\n", s.IP)
 	return nil
 }

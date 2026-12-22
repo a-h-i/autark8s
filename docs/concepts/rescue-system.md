@@ -33,6 +33,19 @@ The provider's panel or API, with your SSH key for root. Without a rescue system
 
 <!-- /tabs -->
 
+## Leaving rescue at Hetzner
+
+Save your work first. A hardware reset immediately stops all workloads. Preview with the project host name or main IPv4 and check the server number, address and pending boot settings.
+
+```sh
+autark8s hetzner host reset <ip|name>
+autark8s hetzner host reset <ip|name> --apply
+```
+
+Even in a terminal, only `--apply` requests a reset. It reads the settings again. Both commands refuse pending rescue, Linux, VNC or Windows installation, or boot settings Robot cannot confirm. Inspect Robot before proceeding. The command never cancels a boot setting, uses SSH or unlocks the host.
+
+Clear Robot settings do not establish that the disks can boot. Settings can change after the check. If the reply is lost, check Robot and the console before considering another reset. Verify boot through the console and unlock encrypted disks separately.
+
 ## Its host key
 
 A rescue system can have a different SSH key from the installed system. Verify the current fingerprint independently through the provider's console. Hardware discovery uses your SSH client's configured known hosts. The [install](../procedures/install-a-host.md#1-a-system-to-start-from) looks specifically in `~/.ssh/known_hosts` under `<ip>` for port 22 or `[<ip>]:<port>` otherwise. With the verified rescue key there, install normally. Setting `install_accept_new_host_key=true` bypasses that lookup and trusts the first key presented for the run.
