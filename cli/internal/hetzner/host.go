@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -81,8 +82,21 @@ func List(ctx context.Context, root string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	const row = "%-10s %-16s %-8s %-16s %-11s %-13s %-20s %-18s %s\n"
-	fmt.Fprintf(out, row, "STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
+	robotWidth, hostWidth := 20, 18
+	for _, s := range servers {
+		robotWidth = max(robotWidth, utf8.RuneCountInString(s.Name))
+		hostWidth = max(hostWidth, utf8.RuneCountInString(hosts[s.IP].Name))
+	}
+	for _, h := range hosts {
+		if strings.HasSuffix(h.Region, ".hetzner") {
+			hostWidth = max(hostWidth, utf8.RuneCountInString(h.Name))
+		}
+	}
+	row := func(state, ip, number, product, dc, payment, robotName, hostName, system string) {
+		fmt.Fprintf(out, "%-10s %-16s %-8s %-16s %-11s %-13s %-*s %-*s %s\n",
+			state, ip, number, product, dc, payment, robotWidth, robotName, hostWidth, hostName, system)
+	}
+	row("STATE", "IP", "NUMBER", "PRODUCT", "DC", "LAST-PAYMENT", "ROBOT-NAME", "HOST-FILE", "SYSTEM")
 	for _, s := range servers {
 		h, known := hosts[s.IP]
 		state, current := "new", "-"
@@ -97,12 +111,12 @@ func List(ctx context.Context, root string, out io.Writer) error {
 		} else if !*s.Cancelled {
 			current = system(ctx, root, s.IP)
 		}
-		fmt.Fprintf(out, row, state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
+		row(state, cmp.Or(s.IP, "-"), strconv.Itoa(s.Number), s.Product, s.DC, cmp.Or(s.Paid, "-"), cmp.Or(s.Name, "-"), cmp.Or(h.Name, "-"), current)
 		delete(hosts, s.IP)
 	}
 	for _, ip := range addresses {
 		if h := hosts[ip]; strings.HasSuffix(h.Region, ".hetzner") {
-			fmt.Fprintf(out, row, "gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
+			row("gone", ip, "-", "-", "-", "-", "-", h.Name, "-")
 		}
 	}
 	return nil
