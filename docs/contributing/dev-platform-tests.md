@@ -30,7 +30,7 @@ autark8s-dev namespace rm <name>
 
 - **Use it for** a change to the host collection, the install, the CLI's `host` commands or `trust.roots` on a host. It takes about 25 minutes, the installs about 13 of them; for the services alone, run `services`. A role's tasks alone are shown by `mise run host-vm`, the install playbook's by `mise run install-vm`.
 - **It judges** four things, each with a `--break` that fails it: `install` (the host answers as AlmaLinux with the SSH key the install recorded, and its volume groups exist, on LUKS where the host file says so), `configure` (a second run changes nothing; the break stops a service), `trust` (the host reaches the namespace's S3 service over HTTPS, the certificate checked against the root `trust.roots` gave it; the break names another root, and the run must fail with curl's untrusted-certificate exit) and `vms` (the libvirt provider reaches both hosts by each host file's `libvirt_uri` in a `tofu plan` of the cluster, and the volume groups exist; the break stops libvirt's daemons).
-- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 26 GiB of available memory and 32 GiB of free disk. The servers take 8 and 16 GiB, with 2 GiB left for the workstation. The dev platform offers only 4, 8, 16 and 32 GiB. The second host needs room for an 8 GiB worker plus the host reserve, so it takes 16 GiB. It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
+- **It needs** the repo's tools (`mise install`), `ssh-keyscan` and `openssl`, 26 GiB of available memory and 32 GiB of free disk. The servers take 8 and 16 GiB, with 2 GiB left for the workstation. The dev platform offers only 4, 8, 16 and 32 GiB. The second host needs room for an 8 GiB worker and the `move` stage's 5 GiB control plane plus the host reserve, so it takes 16 GiB and a 96 GiB drive (a sparse file: it takes disk only as the guest writes). It refuses, saying what to do, without them, with a dev platform too old to make the server, and in a session without the group. It downloads Debian's cloud image once into `~/.cache/autark8s-e2e/`.
 - The dev platform's `vswitch create` and `vswitch attach` stand in for the provider's private network. Both hosts join VLAN 4000. The cluster plan connects to both libvirt providers, so the host stage installs both servers even when it stops at the plan.
 - **Its namespace sits in a documentation range,** a /28 of one of the three, the range the fixture's host address is in and a cluster's namespace needs ([dev-platform/README.md](../../dev-platform/README.md)); a run beside a kept one takes another.
 - **It stands in for** what a real host and an adopter's machine differ in, in the copy and never in the fixture: the server's own hardware replaces the host file's stand-in drive and CPUs, the project's admin key is the run's throwaway key, the host's resolver is the namespace's, and the adopter's `HOME` is a folder of the run's, so the install's `known_hosts` line stays out of your `~/.ssh`. Two faults of the platform are stood in for in `vms`: the libvirt provider reads `known_hosts` from the password-file home, so the copy's `libvirt_uri` names the run's file and key (`?knownhosts=`, `&keyfile=`); and the install records only the host's ED25519 key while the provider negotiates others, so the run adds the host's other keys.
@@ -68,6 +68,30 @@ Each judgement has a break. For example, `tests/e2e/run cluster --break commit` 
 | `bundle`  | A pod reaches S3 using `autark8s-trust-roots` and gets curl exit 60 without it.   | Uses the public roots for both requests.        |
 
 Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval` command to use its kubeconfig, then `kubectl get nodes` or `flux get kustomizations -A`. Follow the printed cleanup command when finished. Without `--keep`, even an interrupted run removes the namespace with both servers, their VMs and the vSwitch, the project copy and the run's private runtime files.
+
+### The `move` stage
+
+`tests/e2e/run move` runs `cluster`, then moves the small cluster's control plane from the first host to the second, which runs the worker, by the commands of [the runbook](../runbooks/move-a-control-plane.md). It needs what `cluster` needs. Allow about 50 minutes: the cluster stage takes about 29, the move about 21, of which 10 are the host changes of step 2, 8 the host changes and the wait for the API name's TTL of step 4, and 1.5 the reset.
+
+The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. In the copy only, the new control plane has 5120 MiB, so that it fits beside the worker on the 16 GiB server.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break` | What passes                                                                                                                              | What the break changes                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `etcd`    | After the reset, etcd has one member, the new control plane.                                                                             | Skips the reset.                              |
+| `nodes`   | The nodes are the new control plane and the worker, both Ready.                                                                          | Pauses the worker VM.                         |
+| `flux`    | Every Flux layer is Ready.                                                                                                               | Suspends the apps layer.                      |
+| `api`     | The API answers through its name after the old control plane left the topology, and at each host's address after the join and the reset. | Stops HAProxy on the new host.                |
+| `disk`    | Before it asks, sync lists the old control plane's system disk and names that control plane as one whose etcd member the disk holds.     | Leaves the old control plane in the topology. |
+| `gone`    | The old host has no VM, volume or logical volume of the old control plane.                                                               | Leaves a volume named after it.               |
+| `settled` | A `cluster sync` after the move prints `small matches its topology: nothing changed`.                                                    | Changes the worker's vCPUs in the topology.   |
+
+It also judges, without a break of its own: the join (two voting members at one raft index, the new node's control plane pods Ready, both addresses in each node's static hosts, the proxy on the new host with the old host as a backup), the DNS records (only the new host's address), and that no plan replaces `talos_cluster`.
+
+With the old control plane reset and still in the topology, it reads sync's dry run and prints a `finding:` line saying whether the plan starts the VM again. It applies nothing.
+
+The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
 
 ## 3. A session older than its group
 
