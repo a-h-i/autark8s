@@ -14,15 +14,15 @@ Release versions are decoupled from GitHub milestones. Milestones track outcomes
 
 ## 1. What a release publishes
 
-| Part                    | Where it goes                                                                                                                       | Built by                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                       | `scripts/build-release`   |
-| Project tool pins       | Inside the CLI: the starter's `mise.toml`, which `autark8s init` and `autark8s update` write into a project                         | `scripts/build-release`   |
-| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`   |
-| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                  | `scripts/build-release`   |
-| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor | `scripts/publish-oci`     |
-| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                          | `scripts/publish-oci`     |
-| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                    | `scripts/prepare-release` |
+| Part                    | Where it goes                                                                                                                              | Built by                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| The `autark8s` CLI      | `autark8s-<version>-<os>-<arch>.tar.gz` on the GitHub release                                                                              | `scripts/build-release`   |
+| Project tool pins       | Inside the CLI: the starter's `mise/autark8s.toml`, which `autark8s init` and `autark8s update` write to a project's `.mise/autark8s.toml` | `scripts/build-release`   |
+| The host collection     | `autark8s-host-<version>.tar.gz` on the GitHub release                                                                                     | `scripts/build-release`   |
+| The checksums           | `SHA256SUMS` on the GitHub release                                                                                                         | `scripts/build-release`   |
+| The Kubernetes artifact | `ghcr.io/a-h-i/autark8s/kubernetes:<tag>`, a Flux artifact of `kubernetes/`, its links to `docs/latest/` pointed at the tag's minor        | `scripts/publish-oci`     |
+| The OpenTofu modules    | `ghcr.io/a-h-i/autark8s/tofu:<tag>`, one module package of `tofu/modules/`                                                                 | `scripts/publish-oci`     |
+| The notes               | The GitHub release's description, from `docs/releases/vX.Y.Z.md`                                                                           | `scripts/prepare-release` |
 
 ## 2. The notes, and `scripts/prepare-release`
 
@@ -236,8 +236,8 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
   - **A patch's step is written on `main` first,** in the next minor's snapshot, in the same pull request as the fix. The release branch carries a copy, registered under the patch's version; only an update to that patch runs it, with the patch's own CLI, built on the branch.
   - **Every such step works whether or not the patch was applied:** `AddFile`, `SignatureCheck`, `MiseSetting`, or a `Merge`, which finds the file already equal or stops. Never a step that assumes the patch ran.
   - **A patch marked `DeployAlone` gives the next minor the same mark.**
-- **A change of tool layout** is a field of the snapshot, not a step, because it must land before `mise lock` runs. `EmbeddedTools: true` writes the pins of the CLI's starter into `mise.toml`, whatever versions the project had, and removes the platform's `include` and the tools archive. Later versions inherit it, so every update sets the pins again, and `update` verifies the archive only when the version it ends on still ships one. One CLI holds one set of pins: an update that takes several such versions gives each commit the target's.
-- **A tool the starter no longer pins** stays in projects as their own. A snapshot step removes it, when it must go.
+- **A change of tool layout** is a field of the snapshot, not a step, because it must land before `mise lock` runs. `EmbeddedTools: true` writes the CLI's pins file to `.mise/autark8s.toml`, makes `mise.toml` include it in place of the platform's `include`, and removes the tools archive. Later versions inherit it, so every update writes the file again, and `update` verifies the archive only when the version it ends on still ships one. One CLI holds one set of pins: an update that takes several such versions gives each commit the target's.
+- **A tool the pins file no longer holds** leaves a project with the next update. A tool the project pins in its own `mise.toml` stays.
 - **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
 - **Content a snapshot carries is frozen with it,** and ships with a test that compares it to what `autark8s init` or `autark8s cluster component add` writes at that release: a file, or the block in a cluster's `OCIRepository`. A pull request that changes such a template also changes the unreleased snapshot, or the test fails. Once the version is released, remove the comparison: the templates on `main` move on, and the snapshot does not.
 - **A step can't run live before its release exists:** `update` refuses a target that GitHub does not list (`chooseTarget` in `cli/internal/update/update.go`). Its tests prove it until then, and the pull request that adds it puts the live run on the release's checklist issue ([Cutting a release](cut-a-release.md#1-while-you-work)): `autark8s update` on a throwaway project made at the last release, on the first candidate. The `reference-update` job does not stand in for it when `examples/reference` already has the change.

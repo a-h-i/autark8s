@@ -10,10 +10,8 @@ The design's decisions are in [design.md](design.md); this file keeps the altern
 - **`init` writing GitHub's keys into the project:** rejected. A rotation of GitHub's keys would break every project until each is edited; the release's copy stays current.
 - **A state backend as a `backend:` field beside flat fields:** rejected. Which fields are valid would depend on another field's value.
 - **State only per cluster, with no project default:** rejected. Most projects use one bucket, and every cluster would ask again.
-- **The tool list embedded in the CLI, or the CLI checking the tools' versions itself:** rejected. The first rebuilds what mise does; the second loses `mise.lock`.
+- **The CLI installing the tools or checking their versions itself:** rejected. The first rebuilds what mise does; the second loses `mise.lock`.
 - **The scripts kept as scripts the CLI runs:** rejected. Their dependencies, flags and errors stay separate from the CLI's.
-
-- **Inlining the dependency pins in every project:** rejected. A release-pinned include lets the updater move one reference while preserving project overrides.
 
 ## Host unlock and inventory
 

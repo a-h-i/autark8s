@@ -22,7 +22,6 @@ const miseFile = "mise.toml"
 
 const (
 	platformInclude = "autark8s.git//"
-	tagToolsTail    = "mise/adopter.toml"
 	toolsFolderTail = "autark8s-tools/mise.toml"
 )
 
@@ -109,7 +108,7 @@ func (s *pinSet) scanMise() error {
 				render: func(tag string, _ release.Digests) (string, error) {
 					return release.SetQuery(v.value, "ref", tag)
 				}})
-		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && (strings.HasSuffix(v.value, toolsFolderTail) || strings.HasSuffix(v.value, tagToolsTail)):
+		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && strings.HasSuffix(v.value, toolsFolderTail):
 			s.add(pin{file: miseFile, name: "include " + v.value, folder: true})
 		case len(v.path) == 3 && v.path[0] == "tools" && v.path[2] == "version" && isPlatformTool(v.path[1]),
 			len(v.path) == 2 && v.path[0] == "tools" && isPlatformTool(v.path[1]):
@@ -150,5 +149,5 @@ func (s *pinSet) scanMiseComment(doc []byte) {
 
 func isReleaseInclude(value string) bool {
 	path, _, _ := strings.Cut(value, "?")
-	return strings.HasSuffix(path, platformInclude+toolsFolderTail) || strings.HasSuffix(path, platformInclude+tagToolsTail)
+	return strings.HasSuffix(path, platformInclude+toolsFolderTail)
 }

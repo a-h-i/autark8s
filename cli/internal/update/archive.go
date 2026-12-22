@@ -87,12 +87,8 @@ func removeEntries(doc []byte, gone func(path []string, value *unstable.Node) bo
 	if err := parser.Error(); err != nil {
 		return nil, err
 	}
-	for i, cut := range slices.Backward(cuts) {
+	for _, cut := range slices.Backward(cuts) {
 		start, end := int(cut.Offset), int(cut.Offset+cut.Length)
-		if i > 0 {
-			// The item before, cut too, has taken the comma between them.
-			start = max(start, int(cuts[i-1].Offset+cuts[i-1].Length))
-		}
 		lineStart, stop := bytes.LastIndexByte(doc[:start], '\n')+1, lineEnd(doc, end)
 		if len(bytes.TrimSpace(doc[lineStart:start])) == 0 && len(bytes.TrimSpace(doc[end:stop])) == 0 {
 			start, end = lineStart, min(stop+1, len(doc))
@@ -112,7 +108,8 @@ func wholeLines(doc []byte, r unstable.Range) unstable.Range {
 
 // nestedCuts finds what gone picks inside a value: the keys of its inline tables and the elements of its arrays.
 func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string, *unstable.Node) bool) []unstable.Range {
-	var cuts []unstable.Range
+	var cuts, items []unstable.Range
+	var picked []bool
 	switch n.Kind {
 	case unstable.InlineTable:
 		for it := n.Children(); it.Next(); {
@@ -121,34 +118,41 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 				continue
 			}
 			child := slices.Concat(path, keyPath(kv))
-			if gone(child, kv.Value()) {
-				cuts = append(cuts, listItem(doc, kv.Raw))
-			} else {
+			items, picked = append(items, kv.Raw), append(picked, gone(child, kv.Value()))
+			if !picked[len(picked)-1] {
 				cuts = append(cuts, nestedCuts(doc, child, kv.Value(), gone)...)
 			}
 		}
 	case unstable.Array:
 		for it := n.Children(); it.Next(); {
-			if v := it.Node(); gone(path, v) {
-				cuts = append(cuts, listItem(doc, v.Raw))
-			}
+			v := it.Node()
+			items, picked = append(items, v.Raw), append(picked, gone(path, v))
 		}
 	}
-	return cuts
+	return append(cuts, listCuts(doc, items, picked)...)
 }
 
-// listItem widens an item's range to the comma after it, or to the one before it when it is the last.
-func listItem(doc []byte, r unstable.Range) unstable.Range {
-	end := int(r.Offset + r.Length)
-	next := bytes.TrimLeft(doc[end:], " \t")
-	if len(next) > 0 && next[0] == ',' {
-		r.Length = uint32(len(doc)-len(next)+1) - r.Offset
-		return r
+// listCuts cuts the picked items of a list, each with the comma after it; the picked items that end the list go as
+// one cut, from the comma before them.
+func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Range {
+	tail := len(items)
+	for tail > 0 && picked[tail-1] {
+		tail--
 	}
-	prev := bytes.TrimRight(doc[:r.Offset], " \t")
-	if len(prev) > 0 && prev[len(prev)-1] == ',' {
-		r.Offset = uint32(len(prev) - 1)
-		r.Length = uint32(end) - r.Offset
+	var cuts []unstable.Range
+	for i, r := range items[:tail] {
+		if !picked[i] {
+			continue
+		}
+		rest := bytes.TrimLeft(doc[r.Offset+r.Length:], " \t")
+		cuts = append(cuts, unstable.Range{Offset: r.Offset, Length: uint32(len(doc)-len(rest)+1) - r.Offset})
 	}
-	return r
+	if tail == len(items) {
+		return cuts
+	}
+	start, last := int(items[tail].Offset), items[len(items)-1]
+	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && len(before) > 0 && before[len(before)-1] == ',' {
+		start = len(before) - 1
+	}
+	return append(cuts, unstable.Range{Offset: uint32(start), Length: last.Offset + last.Length - uint32(start)})
 }

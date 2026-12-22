@@ -274,14 +274,15 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
+	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 	if s.embeddedTools {
-		written, err := useEmbeddedTools(env)
+		written, err := useEmbeddedTools(env, s.st.Pending.Changed)
 		changed = unionOf(changed, written)
+		s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 		if err != nil {
 			return changed, err
 		}
 	}
-	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 	locked, err := lockProject(env, s.st)
 	return append(changed, locked...), err
 }

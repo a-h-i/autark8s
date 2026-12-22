@@ -557,19 +557,6 @@ func TestArchiveAcceptanceIgnoredLock(t *testing.T) {
 	}
 }
 
-func TestArchiveAcceptanceCheckoutPin(t *testing.T) {
-	root := archiveProject(t, "v0.1.2", false, false)
-	text := "include = [\"../checkout/mise/adopter.toml\"]\n[tools]\npython = \"3.13.9\"\n"
-	write(t, root, "mise.toml", text)
-	git(t, root, "commit", "-qam", "folder pin")
-	start := git(t, root, "rev-parse", "HEAD")
-	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.2", "v0.2.0"), Snapshots: update.Registered()})
-	if err == nil || (!strings.Contains(err.Error(), "folder") && !strings.Contains(err.Error(), "checkout") && !strings.Contains(err.Error(), "mise/adopter.toml")) || len(res.calls.list) > 0 {
-		t.Errorf("expected folder refusal, got %v %v", err, res.calls.list)
-	}
-	unchanged(t, root, start)
-}
-
 func archiveMiseControl(t *testing.T, project string, releaseBuild bool) {
 	t.Helper()
 	mise, err := exec.LookPath("mise")
@@ -659,23 +646,6 @@ func applyStarterExpectation(t *testing.T, config map[string]any, tag string) {
 		config["min_version"] = starter["min_version"]
 	}
 	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
-}
-
-func TestArchiveAcceptanceAdopterInclude(t *testing.T) {
-	const from = "v0.2.0-rc.3"
-	root := archiveProject(t, from, false, true)
-	config := archiveMise(t, root)
-	config["include"] = []any{"./shared.toml", archiveRepo + "mise/adopter.toml?ref=" + from}
-	delete(config["tool_alias"].(map[string]any), "autark8s-tools")
-	delete(config["tools"].(map[string]any), "autark8s-tools")
-	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
-	raw, err := toml.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, root, "mise.toml", "# local override\n"+string(raw))
-	git(t, root, "commit", "-qam", "adopter include fixture")
-	archiveUpgrade(t, root, from, "v0.2.0", false)
 }
 
 func TestArchiveAcceptanceStandaloneUpdate(t *testing.T) {

@@ -23,7 +23,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 		Short: "Make a folder an autark8s project",
 		Long: "Makes the folder a git repository if it is not in one, and writes:\n\n" +
 			"- `" + project.File + "`, which marks it as a project's root;\n" +
-			"- `mise.toml`, with the autark8s tools;\n" +
+			"- `mise.toml`, which pins this command, and `.mise/autark8s.toml`, which pins the tools it runs;\n" +
 			"- `AGENTS.md`, the rules for coding agents working in the project;\n" +
 			"- `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;\n" +

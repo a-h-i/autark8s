@@ -26,13 +26,13 @@ var includePath = []string{"include"}
 
 // useEmbeddedTools writes the pins file and includes it from mise.toml, in place of what older releases wrote there.
 // It returns the files it changed, and tells the person which of the release's tools mise.toml pins itself.
-func useEmbeddedTools(env Env) ([]string, error) {
+func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	pins, err := project.Pins()
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
-	if err := writePins(env.Root, pins); err != nil {
+	if err := writePins(env.Root, pins, owned); err != nil {
 		return nil, err
 	} else if dirty, err := gitFiles(env.Root, "status", "--porcelain", "--untracked-files=all", "--", project.PinsPath); err != nil {
 		return nil, err
@@ -57,14 +57,15 @@ func useEmbeddedTools(env Env) ([]string, error) {
 	return changed, reportOwnPins(env, out, pins)
 }
 
-// writePins writes the pins file, which Git must not ignore: a clone without it can't install the tools.
-func writePins(root string, pins []byte) error {
-	ignored, err := ignoredOutput(root, project.PinsPath)
+// writePins writes the pins file over a tracked one or one of this update, listed in owned. Git must not ignore it:
+// a clone without it can't install the tools.
+func writePins(root string, pins []byte, owned []string) error {
+	old, err := readLockFile(root, project.PinsPath)
 	if err != nil {
 		return err
 	}
-	if ignored {
-		return fmt.Errorf("%s is ignored: remove the ignore rule before update --continue", project.PinsPath)
+	if err := checkOutput(root, project.PinsPath, old != nil, owned); err != nil {
+		return err
 	}
 	path := filepath.Join(root, project.PinsPath)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

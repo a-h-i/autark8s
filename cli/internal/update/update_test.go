@@ -1481,7 +1481,7 @@ func TestArchiveMigrationPreservesAdjacentExemptions(t *testing.T) {
 	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered()}); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, root, "mise.toml"); strings.Contains(got, "autark8s-tools") || !strings.Contains(got, `"autark8s"`) {
+	if got := read(t, root, "mise.toml"); !strings.Contains(got, `minimum_release_age_excludes = ["autark8s"]`+"\n") {
 		t.Fatal(got)
 	}
 }

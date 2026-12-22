@@ -5,6 +5,8 @@
 package update_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -142,6 +144,50 @@ func TestAnUpdateStopsOnAnIncludeItCannotExtend(t *testing.T) {
 			}
 			if len(res.calls.list) > 0 {
 				t.Errorf("ran %v", res.calls.list)
+			}
+		})
+	}
+}
+
+func TestAnUpdateGoesOnOnceTheIncludeIsFixed(t *testing.T) {
+	root := embeddedProject(t, "include = \"./shared.toml\"\n\n", "")
+	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}
+	if _, err := runUpdate(t, root, o); err == nil {
+		t.Fatal("the update did not stop")
+	}
+	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), `include = "./shared.toml"`, `include = ["./shared.toml"]`, 1))
+	if res, err := runWith(t, root, o, update.Continue); err != nil {
+		t.Fatalf("continue: %v\n%s", err, res.out)
+	}
+	if left := git(t, root, "status", "--porcelain"); left != "" {
+		t.Errorf("left uncommitted:\n%s", left)
+	}
+	if got := parseMise(t, git(t, root, "show", "HEAD:mise.toml")).Include; !slices.Equal(got, []string{project.PinsPath, "./shared.toml"}) {
+		t.Errorf("include %v", got)
+	}
+}
+
+func TestAnUpdateKeepsAPinsFileThatIsNotItsOwn(t *testing.T) {
+	for name, place := range map[string]func(t *testing.T, root string){
+		"untracked": func(t *testing.T, root string) { write(t, root, project.PinsPath, "mine\n") },
+		"a link": func(t *testing.T, root string) {
+			write(t, root, "elsewhere.toml", "mine\n")
+			if err := os.MkdirAll(filepath.Join(root, ".mise"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, "elsewhere.toml"), filepath.Join(root, project.PinsPath)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := embeddedProject(t, "", "")
+			place(t, root)
+			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err == nil || !strings.Contains(err.Error(), "autark8s.toml") {
+				t.Fatalf("got %v", err)
+			}
+			if got := read(t, root, project.PinsPath); got != "mine\n" {
+				t.Errorf("the file is now:\n%s", got)
 			}
 		})
 	}

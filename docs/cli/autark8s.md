@@ -10,7 +10,7 @@ Creates an autark8s project and adds its parts to it: hosts, clusters, vSwitches
 
 A command works on the nearest folder, from the working folder upwards, that holds `autark8s.yaml`. `--project` starts the search in another folder.
 
-`autark8s init` pins this command and the autark8s tools in the project's `mise.toml`, so `mise install` gives everyone on the project the same versions.
+`autark8s init` pins this command in the project's `mise.toml` and the tools it runs in `.mise/autark8s.toml`, so `mise install` gives everyone on the project the same versions.
 
 **Examples**
 
@@ -1787,7 +1787,7 @@ Make a folder an autark8s project
 Makes the folder a git repository if it is not in one, and writes:
 
 - `autark8s.yaml`, which marks it as a project's root;
-- `mise.toml`, with the autark8s tools;
+- `mise.toml`, which pins this command, and `.mise/autark8s.toml`, which pins the tools it runs;
 - `AGENTS.md`, the rules for coding agents working in the project;
 - `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;
 - `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;
@@ -2077,7 +2077,7 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 Moving to a newer minor line, it skips a patch release of an older line made on that line's branch `release/vX.Y`: a fix lands on `main` first, so the newer line already holds it.
 
-Each commit moves every pin of the release: `mise.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 
 Before it makes the branch, it verifies each release's Kubernetes artifact and OpenTofu modules on `ghcr.io` with `cosign`: signed by the release workflow of a-h-i/autark8s, run on the release's tag at a commit on `main`, or on `release/vX.Y` for the release's own minor line; a release on any other branch is refused. It pins the digest it verified. For a cluster whose artifact is on a mirror, the digest the mirror's tag names must be the same, whether or not the cluster pins one; the cluster gets a warning: its Flux deploys the release unverified. The modules on `ghcr.io` are pinned by `?digest=` alone, as OpenTofu takes no tag with a digest: a source by digest must name the modules of the release the project pins, verified the same way, or `update` refuses it. A cluster whose modules are on a mirror keeps its `?tag=`, checked like a mirror of the Kubernetes artifact, and gets a warning: OpenTofu fetches them unverified. It also verifies the tools archive when the update ends on a release that requires one. A check that fails stops the update before it changes anything; no flag skips one.
 
