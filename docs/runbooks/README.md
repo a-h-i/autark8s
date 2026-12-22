@@ -11,5 +11,6 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [add-an-observability-tenant.md](add-an-observability-tenant.md) | A writer sends its metrics and logs to its own tenant in the observability cluster                 |
 | [update-a-project.md](update-a-project.md)                       | The project, its clusters and its hosts run a newer release of autark8s                            |
 | [move-a-cluster-off-dns-tf.md](move-a-cluster-off-dns-tf.md)     | A cluster's DNS is made by `cluster sync`, with no `dns.tf` and no zone recreated                  |
+| [move-a-control-plane.md](move-a-control-plane.md)               | A cluster with one control plane has it on another host, and the old VM is gone                    |
 
-> **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, moving a control plane to another host, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
+> **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.

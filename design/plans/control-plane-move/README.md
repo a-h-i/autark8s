@@ -18,7 +18,7 @@ Each is one pull request, and gets its scenarios approved before it is built.
 
 | #   | Outcome                                                                                  | State   |
 | --- | ---------------------------------------------------------------------------------------- | ------- |
-| 1   | The move runs on the dev platform on a cluster with one control plane; runbook published | planned |
+| 1   | The move runs on the dev platform on a cluster with one control plane; runbook published | built   |
 | 2   | The move runs on a cluster with three control planes, and the runbook covers it          | planned |
 | 3   | `cluster sync` refuses the two mistakes the runbook warns about                          | planned |
 | 4   | The runbook's checks are one `autark8s cluster prove` command                            | planned |
@@ -67,9 +67,18 @@ For any number of control planes.
 - The rest of #184: retiring a host, the wipe, the provider's cancellation.
 - A cluster with two control planes, or more than three.
 
+## What iteration 1 showed
+
+Run: `tests/e2e/run move`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-move-stage). The move needed no product change.
+
+- **`talos_cluster` changes in place** when the control plane is added and when the old one leaves. No plan replaced it.
+- **A sync between the reset and the topology edit starts the old VM again:** its plan changes `libvirt_domain` `running` from `false` to `true`. What the VM then does was not run.
+- **The old control plane's system disk leaves through sync alone.** Before it asks, sync lists the disk and names the control plane.
+- **For iteration 3:** a control plane that was reset and is still in the topology shows as a `libvirt_domain` plan with `running = false -> true`, for a node that `kubectl get nodes` no longer lists and etcd no longer has as a member. A control plane being added has no domain yet, so its plan is a create, not a start. Sync already reads the cluster for TopoLVM volumes.
+- **`autark8s cluster kubeconfig` and `cluster talosconfig` wait for the reset control plane while it is in the topology,** and fail (`dial tcp <old ip>:50000: no route to host`): the runbook says to keep one shell from step 1.
+- **The API proxy** can be seen from the workstation, through each host's address (`curl --resolve`) and `ssh`: both proxies answer after the join and after the reset, the old host's proxy stops and loses its config after the old control plane leaves, and the new host's has only the new control plane.
+- **The two-server stage has room for a second control plane** at 5120 MiB with a 96 GiB drive on the second server; at 6144 MiB and 64 GiB `host-capacity` fails. The stage grew by about 21 minutes.
+
 ## Not known
 
 - How many servers and how much memory the three-control-plane stage needs. The two-server stage needs 26 GiB.
-- Whether the two-server stage leaves room for a second control plane beside the worker.
-- How long a stage adds to the cluster stage's 35 minutes.
-- Whether the API proxy's hand-over can be judged from inside a namespace.
