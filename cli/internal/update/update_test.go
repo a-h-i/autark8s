@@ -1562,22 +1562,24 @@ func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(
 	}{
 		"as init wrote them":            {},
 		"a wrapped header":              {above: "include", comment: "# The tools the autark8s scripts\n# run, as release v0.1.1 pins\n# them. A pin in [tools] below\n# wins.\n"},
-		"an edited header":              {above: "include", comment: "# Tools for the autark8s scripts and checks (v0.1.1)\n"},
+		"an edited header":              {above: "include", comment: "# Tools for the autark8s scripts and checks, as release v0.1.1 pins them\n"},
 		"a wrapped alias comment":       {above: alias, comment: "# The autark8s\n# CLI and the autark8s scripts and checks:\n# two archives of one release.\n"},
 		"an edited alias comment":       {above: alias, comment: "#The CLI and the scripts ship as separate archives\n"},
-		"a blank line below":            {above: alias, comment: "# The CLI comes as one of two archives.\n\n", kept: "\n"},
+		"a blank line below":            {above: alias, comment: "# The CLI and the scripts are two archives.\n\n", kept: "\n"},
 		"an edited pin comment":         {above: pins, comment: "# keep both of these at the version\n# of the include\n"},
-		"a name of the archive":         {above: pins, comment: "# autark8s-tools must match.\n"},
-		"a note on the line above":      {above: pins, comment: "# Ask Mona before a bump\n# Keep both on the release the include above names.\n", kept: "# Ask Mona before a bump\n"},
-		"a note on the line below":      {above: pins, comment: "# Keep both on the release the include above names.\n# ask Mona before a bump\n", kept: "# ask Mona before a bump\n"},
-		"a note in the same line":       {above: pins, comment: "# Keep both on one release. Ask Mona before a bump.\n", kept: "# Ask Mona before a bump.\n"},
-		"a comment in the archive's":    {above: tools, comment: tools + "# our mirror\n"},
+		"a note on the line above":      {above: pins, comment: "# ask Mona before a bump\n# Keep both on the release the include above names.\n", kept: "# ask Mona before a bump\n"},
+		"a note on the line below":      {above: pins, comment: "# Keep both on the release the include above names\n# ask Mona\n", kept: "# ask Mona\n"},
 		"a comment on a removed line":   {above: tools, comment: tools + "bin = \"x\" # our mirror\n"},
-		"unrelated: aliases":            {above: alias, comment: "# Where our own scripts  come from.\n", kept: "# Where our own scripts  come from.\n"},
-		"unrelated: a similar name":     {above: alias, comment: "# autark8s-tools-local is ours.\n", kept: "# autark8s-tools-local is ours.\n"},
-		"unrelated: two people":         {above: pins, comment: "# Reviewed by both Mona and Sam.\n", kept: "# Reviewed by both Mona and Sam.\n"},
-		"unrelated: another entry's":    {above: "[tools]\n", comment: "# The autark8s backups keep both archives of a release.\n", kept: "# The autark8s backups keep both archives of a release.\n"},
-		"unrelated: files of a release": {above: "include", comment: "# Both files pin the same python version.\n", kept: "# Both files pin the same python version.\n"},
+		"kept: rollback":                {above: pins, comment: "# Keep both versions for rollback.\n", kept: "# Keep both versions for rollback.\n"},
+		"kept: rollback, wrapped":       {above: pins, comment: "# Keep both versions of the release\n# until the include moves.\n", kept: "# Keep both versions of the release\n# until the include moves.\n"},
+		"kept: a note in the same line": {above: pins, comment: "# Keep both on the release the include above names. Ask Mona before a bump.\n", kept: "# Keep both on the release the include above names. Ask Mona before a bump.\n"},
+		"kept: the archive's name":      {above: pins, comment: "# Do not add autark8s-tools again.\n", kept: "# Do not add autark8s-tools again.\n"},
+		"kept: the project's scripts":   {above: pins, comment: "# Our autark8s scripts pin their tools here.\n", kept: "# Our autark8s scripts pin their tools here.\n"},
+		"kept: the project's archives":  {above: alias, comment: "# The autark8s CLI comes from our release archives.\n", kept: "# The autark8s CLI comes from our release archives.\n"},
+		"kept: aliases":                 {above: alias, comment: "# Where our own scripts  come from.\n", kept: "# Where our own scripts  come from.\n"},
+		"kept: another include":         {above: "include", comment: "# Both files pin the same python version.\n", kept: "# Both files pin the same python version.\n"},
+		"kept: another entry":           {above: "[tools]\n", comment: "# Keep both on the release the include above names.\n", kept: "# Keep both on the release the include above names.\n"},
+		"kept: in the archive's table":  {above: tools, comment: tools + "# our mirror\n", kept: "# our mirror\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newProject(t, "v0.1.1")
@@ -1589,7 +1591,7 @@ func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(
 				}
 				clean = strings.Replace(clean, comment, "", 1)
 			}
-			before, want := project, clean
+			before := project
 			if c.above != "" {
 				if old := starter[c.above]; old != "" {
 					before = strings.Replace(before, old, c.comment, 1)
@@ -1598,7 +1600,6 @@ func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(
 				} else {
 					before = strings.Replace(before, "\n"+c.above, "\n"+c.comment+c.above, 1)
 				}
-				want = strings.Replace(want, "\n"+c.above, "\n"+c.kept+c.above, 1)
 			}
 			migrated := func(content string) string {
 				t.Helper()
@@ -1612,9 +1613,43 @@ func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(
 				git(t, root, "checkout", "-q", "-")
 				return inputs[0]
 			}
-			if got, want := migrated(before), migrated(want); got != want {
+			got, want := migrated(before), migrated(clean)
+			switch c.above {
+			case "":
+			case tools:
+				want = strings.Replace(want, "\n\n[tools]\n", "\n"+c.kept+"\n[tools]\n", 1)
+			default:
+				want = strings.Replace(want, "\n"+c.above, "\n"+c.kept+c.above, 1)
+			}
+			if got != want {
 				t.Errorf("from\n%s\ngot\n%s\nwant\n%s", before, got, want)
 			}
 		})
+	}
+}
+
+func TestAnAdoptersNotesStayThroughRepeatedUpgrades(t *testing.T) {
+	const starter, note = "# Keep both on the release the include above names.\n", "# Keep both versions for rollback.\n"
+	root := newProject(t, "v0.1.1")
+	mise := read(t, root, "mise.toml")
+	if strings.Count(mise, starter) != 1 {
+		t.Fatalf("the project's mise.toml has no %q", starter)
+	}
+	write(t, root, "mise.toml", strings.Replace(mise, starter, note+starter, 1))
+	git(t, root, "commit", "-qam", "a note")
+	from := "v0.1.1"
+	for _, to := range []string{"v0.2.0-rc.3", "v0.2.0-rc.4", "v0.2.0", "v0.2.1"} {
+		before := read(t, root, "mise.toml")
+		if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0-rc.3", "v0.2.0-rc.4", "v0.2.0", "v0.2.1"), To: to, Snapshots: update.Registered()}); err != nil {
+			t.Fatal(err)
+		}
+		got := read(t, root, "mise.toml")
+		if !strings.Contains(got, "\n"+note+"[tools.autark8s]\n") || strings.Contains(got, starter) {
+			t.Errorf("%s has the wrong comments:\n%s", to, got)
+		}
+		if want := strings.ReplaceAll(before, from, to); from != "v0.1.1" && got != want {
+			t.Errorf("%s changed more than the pins:\n%s\nwant\n%s", to, got, want)
+		}
+		from = to
 	}
 }
