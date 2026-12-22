@@ -11,7 +11,7 @@ The tenant's name is always its username on the ingest hostname. It is also its 
 
 ## 1. The password (person)
 
-One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once and hand it to both commands in step 2.1 and step 3 without printing it: keep it in a shell variable for the session.
+One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once into a shell variable for the session:
 
 ```sh
 read -r pw < <(openssl rand -hex 32)
@@ -21,11 +21,11 @@ read -r pw < <(openssl rand -hex 32)
 
 A tenant needs all of these. Without its Alertmanager config, a tenant falls back to the chart's receiver, which sends nothing, so its alerts are lost.
 
-1. **Its line in the ingest's password file (person):** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/observability/apps/lgtm/ingest-htpasswd.sops.yaml` opens it; add the line that `htpasswd -sbn <tenant> "$pw"` prints under `.htpasswd`. The whole file is encrypted, usernames included.
-2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/observability/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
-3. **Its Alertmanager config:** `kubernetes/observability/apps/lgtm/alertmanager/<tenant>.yaml`, copied from `ci.yaml` with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/observability/apps/lgtm/kustomization.yaml`.
-4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/observability/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from `ci`'s, with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
-5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces: patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/observability/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
+1. **Its line in the ingest's password file (person):** the file holds one `<tenant>:{SHA}…` line per tenant, and Envoy Gateway reads only `{SHA}` hashes. `sops edit kubernetes/<observability-cluster>/apps/lgtm/ingest-htpasswd.sops.yaml` opens it (`observability` in `examples/reference/`); add the line that `htpasswd -s -n <tenant>` prints under `.htpasswd` (entering the password when prompted keeps it out of process arguments). The whole file is encrypted, usernames included.
+2. **Its Slack webhook (person):** create an incoming webhook of its own, in the channel its alerts go to. Then `sops edit kubernetes/<observability-cluster>/apps/lgtm/alertmanager-slack.sops.yaml`, and add the URL under the key `<tenant>`.
+3. **Its Alertmanager config:** `kubernetes/<observability-cluster>/apps/lgtm/alertmanager/<tenant>.yaml`, copied from an existing cluster tenant (such as `ci.yaml` in `examples/reference/`) with the tenant's name in the comment, in `api_url_file` and in `title`. Add the file to `alertmanager-configs` in `kubernetes/<observability-cluster>/apps/lgtm/kustomization.yaml`.
+4. **Grafana's tenant list:** add the tenant to `OBSERVABILITY_CLUSTER_TENANTS` in `kubernetes/<observability-cluster>/apps/lgtm/grafana-patch.yaml`, separated by `|`. The `(clusters)` data sources and Tempo's query only the tenants listed there. In the same file, copy the tenant's entries under `alertmanagers.yaml` and `mimir-rules.yaml` from an existing cluster tenant (such as `ci`), with the tenant's name in `name`, `uid` and `httpHeaderValue1`.
+5. **Its retention,** only where it differs from 30 days of logs and metrics and 14 days of traces (Loki retains `{log_type="audit"}` streams for `8760h`, 1 year, across tenants): patch the `mimir`, `loki`, or `tempo` `HelmRelease` in `kubernetes/<observability-cluster>/apps/lgtm/kustomization.yaml` (as [Observability](../capabilities/observability.md#how-it-works) shows for `max_global_series_per_user`).
    - **Mimir:** `spec.values.runtimeConfig.overrides.<tenant>.compactor_blocks_retention_period` (default `30d`).
    - **Loki:** `spec.values.loki.runtimeConfig.overrides.<tenant>.retention_period` (default `720h`, 30 days).
    - **Tempo:** `spec.values.tempo.per_tenant_overrides.<tenant>.compaction.block_retention` (default `336h`, 14 days via `spec.values.tempo.retention`). A Tempo per-tenant block replaces `overrides.defaults` wholesale for that tenant, so also include `metrics_generator.processors: [service-graphs, span-metrics]` in the tenant's entry.
@@ -52,7 +52,7 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
 
    Fill it in with the `sops edit` command it prints, setting `username` to `<tenant>` and `password` to the password from step 1.
 
-**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure` installs Alloy on every host ([install-a-host.md](../procedures/install-a-host.md)).
+**A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure <host>...` installs Alloy on the hosts you name (it dry-runs first; pass `--apply` outside a terminal) ([install-a-host.md](../procedures/install-a-host.md)).
 
 ## 4. Check, commit and push
 

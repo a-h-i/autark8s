@@ -16,7 +16,7 @@ The name joins _autarkeia_, Greek for self-sufficiency, with k8s; say it aw-TAR-
 
 Managed Kubernetes trades away your margins, data residency, and exit path. Building bare-metal Kubernetes yourself trades away months of platform engineering—and every upgrade after it. autark8s gives you the third option: an opinionated, tested platform you run on rented or owned bare-metal servers, with no cloud control plane and no management cluster sitting above your workloads.
 
-![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux, with the supporting services listed beneath. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
+![Four layers and their components. Host: AlmaLinux, libvirt and KVM, LVM and LUKS, nftables, Alloy, applied by Ansible. Node: Talos Linux and Kubernetes, applied by OpenTofu. Cluster services: Cilium, Envoy Gateway, cert-manager, external-dns, ADI bridge, TopoLVM, CloudNativePG, Alloy, OpenBao, external-secrets, applied by Flux. Apps: your workloads, the LGTM stack, Forgejo, CI runners, Zot registry, BuildKit, Radar, Valkey, applied by Flux.](design/assets/architecture-layers.svg)
 
 ## Evaluate without hardware
 
@@ -35,7 +35,6 @@ You don't need bare-metal servers to inspect how a project works:
 - **You state the facts; the rest follows.** Your hosts, clusters, and settings are files you write, checked by a strict schema. What follows from them is derived, and what changes a live system shows its dry run first ([the project model](https://autark8s.org/docs/latest/architecture/the-project-model/)).
 - **The way out stays open.** A project is plain files for standard tools: Ansible, OpenTofu, Talos, Flux, and Kubernetes manifests. Nothing in it needs a service of ours to keep running.
 - **Tested, and updated when you choose.** Tested statically, on VMs in CI, and on real servers. Each release documents its changes, and you decide when to take it.
-- **Not everything is flexible.** The core is tested deeply, so it is not made swappable: every swappable component would multiply what has to be tested.
 
 ## What autark8s decides, and what stays yours
 
@@ -70,6 +69,9 @@ Read the versioned adopter documentation at **[autark8s.org/docs](https://autark
 - **[Runbooks](https://autark8s.org/docs/latest/runbooks/):** one per day-2 goal, such as adding a host, cluster, or app.
 - **[Procedures](https://autark8s.org/docs/latest/procedures/):** steps several runbooks share, such as installing a host or upgrading Talos.
 - **[Troubleshooting](https://autark8s.org/docs/latest/troubleshooting/):** what healthy looks like, how to check it, and the causes seen.
+- **[Concepts](https://autark8s.org/docs/latest/concepts/):** terms the other pages use, explained briefly.
+- **[CLI](https://autark8s.org/docs/latest/cli/):** command references for `autark8s` and the tools.
+- **[Playbooks](https://autark8s.org/docs/latest/playbooks/):** reference pages for each host playbook.
 - **[Architecture](https://autark8s.org/docs/latest/architecture/):** how each part works, and why.
 
 ## Contributing
