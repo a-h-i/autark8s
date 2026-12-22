@@ -108,11 +108,7 @@ func (s *pinSet) scanMise() error {
 			}
 			s.add(pin{file: miseFile, name: "include", release: ref, start: v.start, end: v.end,
 				render: func(tag string, _ release.Digests) (string, error) {
-					value := v.value
-					if usesAdopterList(tag) {
-						value = strings.Replace(value, platformInclude+toolsFolderTail, platformInclude+adopterList, 1)
-					}
-					return release.SetQuery(value, "ref", tag)
+					return release.SetQuery(v.value, "ref", tag)
 				}})
 		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && (strings.HasSuffix(v.value, toolsFolderTail) || strings.HasSuffix(v.value, adopterList)):
 			s.add(pin{file: miseFile, name: "include " + v.value, folder: true})

@@ -263,7 +263,7 @@ func mirrorRefs(mirrors []pin) []mirrorRef {
 
 // verify checks legacy endpoint packaging and every step's artifacts and mirrors before editing.
 func (o Options) verify(last string, versions []string, pins *pinSet) (verified, []pin, error) {
-	if !usesAdopterList(last) {
+	if !o.Snapshots.adopterList(last) {
 		if err := o.Verify.Tools(last); err != nil {
 			return verified{}, nil, fmt.Errorf("%s: autark8s-tools is not verified: %w", last, err)
 		}
@@ -412,7 +412,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
-	for _, step := range append([]Step{pinStep{st: st}}, o.Snapshots.For(v).Steps...) {
+	for _, step := range append([]Step{pinStep{st: st, adopterList: o.Snapshots.adopterList(v)}}, o.Snapshots.For(v).Steps...) {
 		files, err := step.Apply(env)
 		changed = append(changed, files...)
 		var stop *Stop

@@ -1436,9 +1436,13 @@ func TestArchiveVerificationFollowsDeployAloneEndpoint(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			root := newProject(t, "v0.1.1")
 			var checked []string
+			snapshots := update.Snapshots{"v0.2.0": {AdopterList: true}}
+			alone := snapshots[endpoint]
+			alone.DeployAlone = true
+			snapshots[endpoint] = alone
 			res, err := runUpdate(t, root, update.Options{
 				Releases:  releases("v0.1.1", "v0.1.2", "v0.2.0-rc.1", "v0.2.0-rc.2", "v0.2.0", "v0.2.1"),
-				Snapshots: update.Snapshots{endpoint: {DeployAlone: true}},
+				Snapshots: snapshots,
 				Verify:    fakeVerifier{tools: &checked},
 			})
 			if err != nil {
@@ -1466,10 +1470,151 @@ func TestArchiveMigrationPreservesAdjacentExemptions(t *testing.T) {
 	text := strings.Replace(read(t, root, "mise.toml"), `["autark8s", "autark8s-tools"]`, `["autark8s", "autark8s-tools", "autark8s-tools"]`, 1)
 	write(t, root, "mise.toml", text)
 	git(t, root, "commit", "-qam", "exemptions")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0")}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered()}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, root, "mise.toml"); strings.Contains(got, "autark8s-tools") || !strings.Contains(got, `"autark8s"`) {
 		t.Fatal(got)
+	}
+}
+
+// lockInputs returns a runner that keeps mise.toml as each `mise lock` reads it.
+func lockInputs(t *testing.T, root string, inputs *[]string) update.Runner {
+	return func(_, name string, args ...string) error {
+		if name == "mise" && slices.Equal(args, []string{"lock"}) {
+			*inputs = append(*inputs, read(t, root, "mise.toml"))
+			write(t, root, "mise.lock", fmt.Sprintf("lock %d\n", len(*inputs)))
+		}
+		return nil
+	}
+}
+
+func TestTheSnapshotThatMovesToTheAdopterListDecidesTheLayoutOfEachRelease(t *testing.T) {
+	root := newProject(t, "v0.1.1")
+	var inputs, checked []string
+	_, err := runUpdate(t, root, update.Options{
+		Releases:  releases("v0.1.1", "v0.1.2", "v0.2.0", "v0.3.0", "v0.3.1"),
+		Snapshots: update.Snapshots{"v0.3.0": {AdopterList: true}},
+		Verify:    fakeVerifier{tools: &checked},
+		Run:       lockInputs(t, root, &inputs),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checked) > 0 {
+		t.Errorf("checked the archive of %v", checked)
+	}
+	want := []string{"autark8s-tools/mise.toml?ref=v0.1.2", "autark8s-tools/mise.toml?ref=v0.2.0", "mise/adopter.toml?ref=v0.3.0", "mise/adopter.toml?ref=v0.3.1"}
+	if len(inputs) != len(want) {
+		t.Fatalf("locked %d times, want %d", len(inputs), len(want))
+	}
+	for i, include := range want {
+		if !strings.Contains(inputs[i], include) {
+			t.Errorf("lock %d does not include %s:\n%s", i+1, include, inputs[i])
+		}
+		if hasArchive, wantArchive := strings.Contains(inputs[i], "[tools.autark8s-tools]"), i < 2; hasArchive != wantArchive {
+			t.Errorf("lock %d: archive pinned %v, want %v", i+1, hasArchive, wantArchive)
+		}
+	}
+}
+
+func TestAPatchAfterTheAdopterListRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *testing.T) {
+	root := newProject(t, "v0.1.1")
+	updateWith := func(releases fakeReleases) string {
+		t.Helper()
+		var inputs, checked []string
+		_, err := runUpdate(t, root, update.Options{Releases: releases, Snapshots: update.Registered(), Verify: fakeVerifier{tools: &checked}, Run: lockInputs(t, root, &inputs)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(inputs) != 1 || len(checked) > 0 {
+			t.Fatalf("locked %d times and checked the archive of %v", len(inputs), checked)
+		}
+		return inputs[0]
+	}
+	updateWith(releases("v0.1.1", "v0.2.0"))
+
+	const note = "# Our autark8s scripts pin their tools here."
+	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), "[tools.autark8s]", note+"\n[tools.autark8s]", 1))
+	git(t, root, "commit", "-qam", "a new comment")
+	if got := updateWith(releases("v0.2.0", "v0.2.1")); !strings.Contains(got, note+"\n[tools.autark8s]") {
+		t.Errorf("v0.2.1 removed a comment written after the move:\n%s", got)
+	}
+
+	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), "[tools]\n", "[tools]\nautark8s-tools = \"v0.2.1\"\n", 1))
+	git(t, root, "commit", "-qam", "the archive again")
+	if got := updateWith(releases("v0.2.1", "v0.2.2")); strings.Contains(got, "autark8s-tools") {
+		t.Errorf("v0.2.2 locks the retired archive:\n%s", got)
+	}
+}
+
+func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(t *testing.T) {
+	const tools, alias, pins = "[tools.autark8s-tools]\n", "[tool_alias]\n", "[tools.autark8s]\n"
+	starter := map[string]string{
+		"include": "# The tools the autark8s scripts run, as release v0.1.1 pins them. A pin in [tools] below wins.\n",
+		alias:     "# The autark8s CLI and the autark8s scripts and checks: two archives of one release.\n",
+		pins:      "# Keep both on the release the include above names.\n",
+	}
+	for name, c := range map[string]struct {
+		above, comment string
+		// kept is what remains of comment, whole lines.
+		kept string
+	}{
+		"as init wrote them":            {},
+		"a wrapped header":              {above: "include", comment: "# The tools the autark8s scripts\n# run, as release v0.1.1 pins\n# them. A pin in [tools] below\n# wins.\n"},
+		"an edited header":              {above: "include", comment: "# Tools for the autark8s scripts and checks (v0.1.1)\n"},
+		"a wrapped alias comment":       {above: alias, comment: "# The autark8s\n# CLI and the autark8s scripts and checks:\n# two archives of one release.\n"},
+		"an edited alias comment":       {above: alias, comment: "#The CLI and the scripts ship as separate archives\n"},
+		"a blank line below":            {above: alias, comment: "# The CLI comes as one of two archives.\n\n", kept: "\n"},
+		"an edited pin comment":         {above: pins, comment: "# keep both of these at the version\n# of the include\n"},
+		"a name of the archive":         {above: pins, comment: "# autark8s-tools must match.\n"},
+		"a note on the line above":      {above: pins, comment: "# Ask Mona before a bump\n# Keep both on the release the include above names.\n", kept: "# Ask Mona before a bump\n"},
+		"a note on the line below":      {above: pins, comment: "# Keep both on the release the include above names.\n# ask Mona before a bump\n", kept: "# ask Mona before a bump\n"},
+		"a note in the same line":       {above: pins, comment: "# Keep both on one release. Ask Mona before a bump.\n", kept: "# Ask Mona before a bump.\n"},
+		"a comment in the archive's":    {above: tools, comment: tools + "# our mirror\n"},
+		"a comment on a removed line":   {above: tools, comment: tools + "bin = \"x\" # our mirror\n"},
+		"unrelated: aliases":            {above: alias, comment: "# Where our own scripts  come from.\n", kept: "# Where our own scripts  come from.\n"},
+		"unrelated: a similar name":     {above: alias, comment: "# autark8s-tools-local is ours.\n", kept: "# autark8s-tools-local is ours.\n"},
+		"unrelated: two people":         {above: pins, comment: "# Reviewed by both Mona and Sam.\n", kept: "# Reviewed by both Mona and Sam.\n"},
+		"unrelated: another entry's":    {above: "[tools]\n", comment: "# The autark8s backups keep both archives of a release.\n", kept: "# The autark8s backups keep both archives of a release.\n"},
+		"unrelated: files of a release": {above: "include", comment: "# Both files pin the same python version.\n", kept: "# Both files pin the same python version.\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newProject(t, "v0.1.1")
+			project := read(t, root, "mise.toml")
+			clean := project
+			for _, comment := range starter {
+				if strings.Count(clean, comment) != 1 {
+					t.Fatalf("the project's mise.toml has no %q", comment)
+				}
+				clean = strings.Replace(clean, comment, "", 1)
+			}
+			before, want := project, clean
+			if c.above != "" {
+				if old := starter[c.above]; old != "" {
+					before = strings.Replace(before, old, c.comment, 1)
+				} else if c.above == tools {
+					before = strings.Replace(before, tools, c.comment, 1)
+				} else {
+					before = strings.Replace(before, "\n"+c.above, "\n"+c.comment+c.above, 1)
+				}
+				want = strings.Replace(want, "\n"+c.above, "\n"+c.kept+c.above, 1)
+			}
+			migrated := func(content string) string {
+				t.Helper()
+				write(t, root, "mise.toml", content)
+				git(t, root, "commit", "-q", "--allow-empty", "-am", "the project's mise.toml")
+				var inputs []string
+				o := update.Options{Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered(), Run: lockInputs(t, root, &inputs)}
+				if _, err := runUpdate(t, root, o); err != nil {
+					t.Fatal(err)
+				}
+				git(t, root, "checkout", "-q", "-")
+				return inputs[0]
+			}
+			if got, want := migrated(before), migrated(want); got != want {
+				t.Errorf("from\n%s\ngot\n%s\nwant\n%s", before, got, want)
+			}
+		})
 	}
 }

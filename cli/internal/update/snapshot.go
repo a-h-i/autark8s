@@ -39,10 +39,12 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
-// Snapshot is what it takes to reach a version beyond moving the pins: its steps, run in order after
-// pinStep, and whether the version ends an update.
+// Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
+// steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
-	Steps []Step
+	// AdopterList moves mise.toml from the tools archive to mise/adopter.toml before the tools are locked, at this version and every later one.
+	AdopterList bool
+	Steps       []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -56,17 +58,8 @@ type Snapshots map[string]Snapshot
 // and pins their modules on ghcr.io by digest.
 const signatureCheckRelease = "v0.1.0"
 
-const adopterRelease = "v0.2.0"
-
-// Earlier candidates run their own verified CLI and never appear as intermediate steps.
-func usesAdopterList(tag string) bool {
-	v, err := parseVersion(tag)
-	boundary, _ := parseVersion(adopterRelease)
-	return err == nil && slices.Compare(v.nums[:], boundary.nums[:]) >= 0
-}
-
 var registered = Snapshots{
-	adopterRelease:        {Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
+	"v0.2.0":              {AdopterList: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -237,6 +230,22 @@ func (s Snapshots) For(tag string) Snapshot {
 	return Pseudo()
 }
 
+// adopterList says whether the snapshot of the tag's release, or of an earlier one, moved projects to mise/adopter.toml.
+// Candidates that still shipped the archive run their own CLI, and an update takes a candidate only as its target.
+func (s Snapshots) adopterList(tag string) bool {
+	at, err := parseVersion(tag)
+	if err != nil {
+		return false
+	}
+	for name, snap := range s {
+		since, err := parseVersion(name)
+		if err == nil && snap.AdopterList && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // versions lists the versions that have a snapshot.
 func (s Snapshots) versions() []string {
 	out := make([]string, 0, len(s))
@@ -249,8 +258,11 @@ func (s Snapshots) versions() []string {
 // Pseudo is the snapshot of a version with none of its own: it only moves the pins.
 func Pseudo() Snapshot { return Snapshot{} }
 
-// pinStep moves every pin of the project to the version.
-type pinStep struct{ st *state }
+// pinStep moves every pin of the project to the version, and mise.toml to the adopter list when the version uses it.
+type pinStep struct {
+	st          *state
+	adopterList bool
+}
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
 func (s pinStep) Apply(env Env) ([]string, error) {
@@ -261,6 +273,13 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	changed, err := pins.apply(env.Version, env.Digests)
 	if err != nil {
 		return changed, err
+	}
+	if s.adopterList {
+		switched, err := useAdopterList(env.Root)
+		changed = unionOf(changed, switched)
+		if err != nil {
+			return changed, err
+		}
 	}
 	s.st.Pending.Changed = unionOf(s.st.Pending.Changed, changed)
 	locked, err := lockProject(env, s.st)
