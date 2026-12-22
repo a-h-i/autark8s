@@ -85,10 +85,10 @@ e2e_move_proxy_new() {
   e2e_runbook "autark8s host configure $M_OLD_HOST --apply"
 }
 
-# A plan that replaces talos_cluster would bootstrap a second etcd: the runbook says to answer no. A tainted resource reads "is tainted, so must be replaced".
+# A plan that replaces talos_cluster would bootstrap a second etcd: the runbook says to answer no. A tainted resource reads "is tainted, so it must be replaced".
 e2e_move_no_replace() {
   e2e_plain "$1"
-  ! rg -q 'talos_cluster\.this (is tainted, so )?(must|will) be replaced' "$1.plain" || e2e_fail "$2" "the plan replaces talos_cluster"
+  ! rg -q 'talos_cluster\.this (is tainted, so it |)(must|will) be replaced' "$1.plain" || e2e_fail "$2" "the plan replaces talos_cluster"
   rg -q 'talos_cluster\.this will be updated in-place' "$1.plain" || e2e_fail "$2" "the plan does not change talos_cluster in place"
 }
 
