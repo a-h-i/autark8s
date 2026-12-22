@@ -121,7 +121,7 @@ e2e_lost3_replace() {
   rg -q "talos_machine\.this\[\"$L_NEW\"\] will be created" "$dry.plain" || e2e_fail replace "the plan does not create $L_NEW's Talos machine"
   rg -q "module\.host\[\"$L_DEAD_HOST\"\]\.module\.vm\[\"$L_NEW\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail replace "the plan does not create $L_NEW's domain"
   rg -q "talos_machine\.this\[\"$L_DEAD\"\] will be destroyed" "$dry.plain" || e2e_fail replace "the plan does not destroy $L_DEAD's Talos machine"
-  rg -q '^dns: ' "$dry.plain" && e2e_fail replace "the plan changes DNS, and the host of the control plane stays the same"
+  ! rg -q '^dns: would ' "$dry.plain" || e2e_fail replace "the plan changes DNS, and the host of the control plane stays the same"
   e2e_move_no_replace "$dry" replace
   if ! e2e_runbook "autark8s cluster sync $M_CLUSTER --apply"; then
     e2e_say "finding: the first apply failed while $L_NEW was booting; applying again"
@@ -168,18 +168,20 @@ e2e_judge_lost3_nodes() {
     || e2e_fail nodes "the nodes must be small-cp-1, small-cp-2, $L_NEW and small-worker-1, all Ready"
 }
 
-# #1027: the worker's Cilium agent has the API's Service address, with a backend for each control plane that is there.
+# #1027: the worker's Cilium agent has a backend for the API's Service address at each control plane that is there, and at no other.
 e2e_judge_lost3_cilium() {
-  local agent services
+  local agent services backends want
   agent=$(kubectl --request-timeout=30s -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=small-worker-1 -o name)
   [[ -n $agent ]] || e2e_fail cilium "no Cilium agent runs on small-worker-1"
   if e2e_broken lost3:cilium; then
-    kubectl --request-timeout=30s -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg service delete "$(kubectl --request-timeout=30s -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg service list | awk '$2 == "10.96.0.1:443/TCP" { print $1 }')"
+    kubectl --request-timeout=30s -n kube-system delete "$agent" --wait=false
   fi
-  services=$(kubectl --request-timeout=30s -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg service list)
-  rg -n '10\.96\.0\.1:443' <<<"$services" || true
-  rg -q '10\.96\.0\.1:443/TCP' <<<"$services" || e2e_fail cilium "the worker's Cilium has no service for 10.96.0.1:443"
-  awk '$2 == "10.96.0.1:443/TCP" { found = 1 } found && $0 ~ /=>/ { n++ } END { exit !(n >= 1) }' <<<"$services" || e2e_fail cilium "the worker's Cilium has no backend for 10.96.0.1:443"
+  services=$(kubectl --request-timeout=30s -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg service list) \
+    || e2e_fail cilium "the worker's Cilium agent does not answer"
+  backends=$(awk '/^[0-9]+ / { found = ($2 == "10.96.0.1:443/TCP") } found && /=>/ { for (i = 1; i <= NF; i++) if ($i ~ /:6443\/TCP$/) { sub(/:6443\/TCP$/, "", $i); print $i } }' <<<"$services" | sort | paste -sd,)
+  want=$(kubectl --request-timeout=30s get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' | sort | paste -sd,)
+  e2e_say "finding: the worker's Cilium has backends $backends for 10.96.0.1:443"
+  [[ -n $want && $backends == "$want" ]] || e2e_fail cilium "the worker's Cilium has backends [$backends] for 10.96.0.1:443, and the control planes are [$want]"
 }
 
 e2e_lost3_final() {
