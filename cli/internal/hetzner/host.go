@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -44,6 +45,19 @@ func readHost(path string) (host, error) {
 		return h, fmt.Errorf("invalid host file %s", path)
 	}
 	return h, nil
+}
+
+// shown is s with what a terminal would act on in Robot's text replaced.
+func shown(s server) server {
+	for _, text := range []*string{&s.Name, &s.Product, &s.DC, &s.Status, &s.Paid} {
+		*text = strings.Map(func(r rune) rune {
+			if unicode.IsPrint(r) {
+				return r
+			}
+			return '?'
+		}, *text)
+	}
+	return s
 }
 
 func system(ctx context.Context, root, ip string) string {
@@ -81,6 +95,9 @@ func List(ctx context.Context, root string, out io.Writer) error {
 	_, servers, err := inventory(ctx, root)
 	if err != nil {
 		return err
+	}
+	for i, s := range servers {
+		servers[i] = shown(s)
 	}
 	robotWidth, hostWidth := 20, 18
 	for _, s := range servers {
@@ -142,6 +159,7 @@ func Status(ctx context.Context, root, name string, noSSH bool, out io.Writer) e
 		if !h.matches(s) {
 			continue
 		}
+		s = shown(s)
 		if s.IP == "" {
 			return fmt.Errorf("Robot server %d for %s has no IPv4 address", s.Number, name)
 		}
