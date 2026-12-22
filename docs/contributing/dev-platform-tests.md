@@ -94,6 +94,29 @@ With the old control plane reset and still in the topology, it reads sync's dry 
 
 The etcd snapshot stays in the run's runtime folder and goes with it, unless `--keep`.
 
+### The `restore` stage
+
+`tests/e2e/run restore` runs `cluster`, takes an etcd snapshot, wipes the small cluster's only control plane's etcd data, and restores it by the commands of [the runbook](../runbooks/restore-etcd-from-a-snapshot.md). It needs what `cluster` needs. Allow about 36 minutes: the cluster stage takes about 30, the restore about 5, of which 1 is the wipe, 1 the recovery with the Cilium restart and 2.5 the wait for the pods.
+
+The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. Before the snapshot it makes a ConfigMap and a Secret from a value it knows; after it, a second ConfigMap, the marker.
+
+Each judgement has a break, a step that fails with a message that names it.
+
+| `--break`   | What passes                                                                                                       | What the break changes                      |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `down`      | After the wipe, etcd is `Preparing` and the API does not answer.                                                  | Skips the wipe.                             |
+| `bootstrap` | With etcd down, sync's dry run neither creates nor replaces `talos_cluster`; the run prints what the plan does.   | Taints `talos_cluster` in the state.        |
+| `recover`   | The API answers after the recovery.                                                                               | Skips the recovery.                         |
+| `nodes`     | Both nodes are Ready.                                                                                             | Pauses the worker VM.                       |
+| `pods`      | Within 10 minutes of the Cilium restart, every pod is Running or Completed.                                       | Skips the Cilium restart.                   |
+| `flux`      | Flux reconciles `apps` again and every layer is Ready.                                                            | Suspends the apps layer.                    |
+| `object`    | The ConfigMap made before the snapshot is back.                                                                   | Makes it after the snapshot.                |
+| `marker`    | The ConfigMap made after the snapshot is gone.                                                                    | Makes it before the snapshot.               |
+| `secret`    | The Secret made before the snapshot, from a value the run knows, decrypts to that value. No other Secret is read. | Makes it after the snapshot.                |
+| `sync`      | A `cluster sync` after the restore prints `small matches its topology: nothing changed`.                          | Changes the worker's vCPUs in the topology. |
+
+The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.

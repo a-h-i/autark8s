@@ -17,18 +17,6 @@ e2e_move_names() {
   M_SNAPSHOT=etcd-before-move.snapshot
 }
 
-# e2e_runbook <commands>: prints the commands, then runs them as the adopter in the project's root, with the kubeconfig and talosconfig
-# of the shell that ran step 1 (KUBECONFIG and TALOSCONFIG).
-e2e_runbook() {
-  printf '$ %s\n' "$1"
-  e2e_adopter bash -euo pipefail -c "$1"
-}
-
-# <file>.plain: what a sync printed, with the colours of OpenTofu's plan taken off.
-e2e_move_plain() {
-  sed 's/\x1b\[[0-9;]*m//g' "$1" >"$1.plain"
-}
-
 # "<hostname> <learner>" for each member etcd lists to the node at the address.
 e2e_move_members() {
   e2e_adopter talosctl -n "$1" etcd members | awk 'NR > 1 { print $3, $NF }' | sort
@@ -97,7 +85,7 @@ e2e_move_proxy_new() {
 
 # A plan that replaces talos_cluster would bootstrap a second etcd: the runbook says to answer no.
 e2e_move_no_replace() {
-  e2e_move_plain "$1"
+  e2e_plain "$1"
   ! rg -q 'talos_cluster\.this (must|will) be replaced' "$1.plain" || e2e_fail "$2" "the plan replaces talos_cluster"
   rg -q 'talos_cluster\.this will be updated in-place' "$1.plain" || e2e_fail "$2" "the plan does not change talos_cluster in place"
 }
@@ -109,7 +97,7 @@ e2e_move_join() {
   local dry=$E2E_WORK/sync-join.log
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
   cat "$dry"
-  e2e_move_plain "$dry"
+  e2e_plain "$dry"
   rg -q "would change $M_API A .*$M_NEW_ADDR" "$dry.plain" || e2e_fail join "the DNS plan does not add $M_NEW_HOST's address to the API name"
   rg -q "module\.cluster\.module\.talos_cluster\.talos_machine\.this\[\"$M_NEW\"\] will be created" "$dry.plain" || e2e_fail join "the plan does not create $M_NEW's Talos machine"
   rg -q "module\.host\[\"$M_NEW_HOST\"\]\.module\.vm\[\"$M_NEW\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail join "the plan does not create $M_NEW's domain"
@@ -172,7 +160,7 @@ kubectl delete node $M_OLD"
 e2e_move_hazard() {
   local dry=$E2E_WORK/sync-hazard.log
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
-  e2e_move_plain "$dry"
+  e2e_plain "$dry"
   rg -n 'libvirt_domain\.this will be|running +=|^Plan:' "$dry.plain" || true
   if awk -v header="module.host[\"$M_OLD_HOST\"].module.vm[\"$M_OLD\"].libvirt_domain.this will be updated in-place" '
     /^  # / { inside = index($0, header) > 0 }
@@ -192,7 +180,7 @@ e2e_move_leave() {
   local dry=$E2E_WORK/sync-leave.log
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
   cat "$dry"
-  e2e_move_plain "$dry"
+  e2e_plain "$dry"
   rg -q "^ +$M_OLD's system disk on $M_OLD_HOST$" "$dry.plain" || e2e_fail disk "sync's dry run does not list $M_OLD's system disk among the volumes it deletes"
   rg -q "^$M_OLD is a control plane: its etcd member is lost" "$dry.plain" || e2e_fail disk "sync's dry run does not name $M_OLD as a control plane whose etcd member the disk holds"
   rg -q "would change $M_API A $M_NEW_ADDR in .*, from " "$dry.plain" || e2e_fail leave "the DNS plan does not leave $M_NEW_HOST's address alone in the API name"
@@ -268,7 +256,7 @@ e2e_judge_move_settled() {
     yq -i '.node_pools.worker.nodes.small-worker-1.vcpu = 3' "$E2E_PROJECT/$M_TOPOLOGY"
   fi
   e2e_runbook "autark8s cluster sync $M_CLUSTER" | tee "$E2E_WORK/sync-settled.log"
-  e2e_move_plain "$E2E_WORK/sync-settled.log"
+  e2e_plain "$E2E_WORK/sync-settled.log"
   rg -q "^$M_CLUSTER matches its topology: nothing changed$" "$E2E_WORK/sync-settled.log.plain" || e2e_fail settled "a sync after the move changes something"
 }
 

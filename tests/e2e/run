@@ -7,6 +7,7 @@
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled]
+#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -37,6 +38,19 @@
 #     gone      the old host has no VM or volume of the old control plane
 #     settled   a sync after the move changes nothing
 #             It also prints whether sync's plan, with the old control plane reset and still in the topology, starts its VM again.
+#   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
+#             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
+#     down       after the wipe etcd is Preparing and the API does not answer
+#     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
+#     recover    the API answers again after the recovery, and etcd has one member
+#     nodes      both nodes are Ready
+#     pods       every pod is Running or Completed, after Cilium is restarted
+#     flux       Flux reconciles apps again and every layer is Ready
+#     object     a ConfigMap made before the snapshot is back
+#     marker     a ConfigMap made after the snapshot is gone
+#     secret     a Secret made before the snapshot decrypts to the value the run gave it
+#     sync       a sync after the restore changes nothing
+#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
 # Only a published release can prove the release identity.
@@ -55,13 +69,15 @@ source "$here/lib.sh"
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
-       tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled]"
+       tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled]
+       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
   cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
   move) breaks='etcd|nodes|flux|api|disk|gone|settled' range=documentation ;;
+  restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -157,7 +173,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster || $E2E_STAGE == move ]]; then
+if [[ $E2E_STAGE == cluster || $E2E_STAGE == move || $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
   e2e_cluster_stage
@@ -166,4 +182,9 @@ if [[ $E2E_STAGE == move ]]; then
   # shellcheck source=tests/e2e/move.sh
   source "$here/move.sh"
   e2e_move_stage
+fi
+if [[ $E2E_STAGE == restore ]]; then
+  # shellcheck source=tests/e2e/restore.sh
+  source "$here/restore.sh"
+  e2e_restore_stage
 fi
