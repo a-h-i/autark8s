@@ -108,9 +108,9 @@ Checked on 2026-10-31 with talosctl v1.14.4 (`talosctl gen config --config-patch
   - A privileged pod with `hostPID` still reaches the host's LVM with `nsenter -m -u -i -n -p -t 1`, as TopoLVM's lvmd does. V: observed on a test cluster, Talos v1.14.4, TopoLVM 0.42.0
 - **Where the CAs moved:** the Kubernetes CA is in `KubeAPIServerCAConfig.issuingCA.cert` (plain PEM, not base64), and the secretbox key in `KubeEtcdEncryptionConfig`. The OS CA stays in v1alpha1 `machine.ca`. V: talosctl v1.14.4
 
-## A private root on a node (v1.14.7, tried 2026-12-17 and 2026-12-18)
+## A private root on a node
 
-Tried with Talos v1.14.7 and Kubernetes v1.37.3 in Docker (`talosctl cluster create docker`), a throwaway root, and an HTTPS issuer with a certificate from it, named by the authenticator the platform's Talos patch renders, with no `certificateAuthority`. **L.** Not tried: a node in a VM; a control plane of three, one replaced at a time; whether the `talos_machine` resource's apply restarts anything.
+Checked 2026-12-17 and 2026-12-18. Tried with Talos v1.14.7 and Kubernetes v1.37.3 in Docker (`talosctl cluster create docker`), a throwaway root, and an HTTPS issuer with a certificate from it, named by the authenticator the platform's Talos patch renders, with no `certificateAuthority`. **L.** Not tried: a node in a VM; a control plane of three, one replaced at a time; whether the `talos_machine` resource's apply restarts anything.
 
 - **The API server's pod mounts the node's `/etc/ssl/certs`,** read-only. Without the root it logged `x509: certificate signed by unknown authority` for the issuer every 10 seconds, and an image pull from the issuer's address failed the same way.
 - **A trusted roots document adds to the node's roots** (118 certificates became 119). Started with the document, the first API server reached the issuer with no error and no restart.

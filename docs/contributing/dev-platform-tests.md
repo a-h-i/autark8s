@@ -22,7 +22,8 @@ autark8s-dev namespace rm <name>
 - The runner uses Python 3 for deadlines. Each timed step has 40 minutes. On timeout the runner stops the whole process group and performs the usual cleanup.
 - A failing step prints `FAIL <step>: <why>` and exits 1. `--break <step>` makes one fail on purpose, to show that the judgement can.
 - The namespace and the copy of [fixture-projects/small](../../fixture-projects/small/) are removed on every exit; `--keep` leaves both. The script names the namespaces of earlier runs that have no live process.
-- It starts no VM, needs no root and prints no credential.
+- It starts no VM, needs no root and prints no credential, so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and repairs nothing.
+- No root is committed: the script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time. The root is the user's, shared by every namespace of theirs.
 
 ### The `host` stage
 
@@ -110,8 +111,6 @@ Under `Proven live:` in the pull request: the command, where it ran, and its out
 
 An agent or a person runs the end-to-end script by hand; no workflow does.
 
-- **A hosted runner is too slow and too uneven.** On `ubuntu-latest` (4 vCPUs, 15 GiB) the dev platform's package installs in under half a minute and the services start in seconds, but a Talos control plane in a server is Ready after 161 to 1805 seconds, depending on the runner's CPU. A host install takes 355 to 626 seconds in the existing `install-vm` jobs, so a host and a one-node cluster add up to 16 to 48 minutes, with no margin on a slow runner. Only 13 GiB are free, so a 16 GiB server does not fit; a server of 4 or 8 GiB does.
+- **A hosted runner is too slow and too uneven.** On `ubuntu-latest` (4 vCPUs, 15 GiB) the dev platform's package installs in under half a minute and the services start in seconds, but a Talos control plane in a server is Ready after 161 to 1805 seconds, depending on the runner's CPU. A host install takes 355 to 626 seconds in the existing `install-vm` jobs, so a host and a one-node cluster, with `host configure` (about 210 seconds) and the waits, are estimated at 16 to 48 minutes, with no margin on a slow runner. Only 13 GiB are free, so a 16 GiB server does not fit; a server of 4 or 8 GiB does.
 - **The test rig and a workstation already run it,** and the result goes under `Proven live:` in the pull request.
 - **Not done, for now:** a hosted-runner job for the `services` stage alone, the test rig as a self-hosted runner, and the `forgejo` fixture for the script (four hosts and three clusters, which no runner holds).
-- **The script needs no root and prints no credential,** so it runs on a workstation with the published package as on the rig. It refuses a machine that is not ready, and does not repair it.
-- **No root is committed.** The script writes the file the copy's `trust.roots` names from `autark8s-dev ca show` at run time: the root is the user's, shared by every namespace of theirs.

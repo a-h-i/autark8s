@@ -4,7 +4,7 @@ What differs between Fedora, AlmaLinux, Debian and Ubuntu for the dev platform's
 
 ## Network and kernel
 
-- **The reverse-path filter's default differs.** Fedora sets `rp_filter` 2 (loose); AlmaLinux sets `default` and `*` to 1 (strict, `/usr/lib/sysctl.d/50-redhat.conf`), so a new network namespace, which takes the workstation's IPv4 defaults, dropped a server's reply that came back by another interface; a namespace therefore sets its own filter loose. Ubuntu's procps (`55-network-security.conf`) sets `net.ipv4.conf.all.rp_filter=2`, which wins over each link's strict filter. A new link's filter is also loosened by udev on Fedora a moment after it appears.
+- **The reverse-path filter's default differs.** Fedora sets `default` and `*` to 2 (loose) and leaves `all` at 0; AlmaLinux sets `default` and `*` to 1 (strict, `/usr/lib/sysctl.d/50-redhat.conf`), so a new network namespace, which takes the workstation's IPv4 defaults, dropped a server's reply that came back by another interface; a namespace therefore sets its own filter loose. Ubuntu's procps (`55-network-security.conf`) sets `net.ipv4.conf.all.rp_filter=2`, which wins over each link's strict filter. A new link's filter is also loosened by udev on Fedora a moment after it appears.
 - **`/dev/kvm` is open to everyone on Fedora and AlmaLinux;** on Debian and Ubuntu to the group `kvm`.
 - **Ubuntu restricts unprivileged user namespaces** (`kernel.apparmor_restrict_unprivileged_userns=1`) but ships profiles that allow them for `podman`, `crun` and `pasta`; a plain `unshare --user` is denied `CAP_SYS_ADMIN` in the new namespace.
 - **`nft` and the other tools in `/usr/sbin` are not on a user's `PATH`** on Debian and Ubuntu.
