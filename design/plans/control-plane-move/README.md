@@ -57,14 +57,14 @@ For any number of control planes.
 
 ## Recovery cases
 
-Each case is proven by one run. All are planned.
+Each case is proven by one run.
 
 | Case                                                                                                  | Run     |
 | ----------------------------------------------------------------------------------------------------- | ------- |
 | One control plane lost, with a snapshot (VM made again from the project)                              | planned |
 | One control plane lost, without a snapshot                                                            | planned |
 | Three control planes, a rolling move                                                                  | run     |
-| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | planned |
+| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run     |
 | Three control planes, quorum lost                                                                     | planned |
 
 ## Limits
@@ -102,3 +102,11 @@ Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-pl
 - **The first apply of the join once failed** (`connection refused` to the new node's port 50000, while its VM booted): the second apply made the Talos machine. One run in three.
 - **`kubectl` through the API name answered `Unauthorized` on 12 of 30 calls** after a control plane had been suspended for 45 seconds by a `--break`: its clock was six minutes behind the host's and rejected a client certificate issued a minute before. It cleared when Talos set the clock.
 - **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so it must be replaced`, which the stage's check used to miss (the plan says `is tainted, so it must be replaced`).
+
+The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-lost-control-plane.md):
+
+- **No product change was needed.** With the member's VM and volumes destroyed the API kept answering and etcd listed three members, two answering.
+- **A sync while the member is lost** plans 4 to add, 2 to change and 1 to destroy: the lost VM's domain, config volume and system volume again and its config ISO replaced. It plans no change to `talos_cluster` or to any Talos machine, and no bootstrap. Applying it would only start an unconfigured VM; the runbook says not to.
+- **Replacing is the move's steps from a member that is already gone**, without the reset: the member leaves etcd by `remove-member`, then one commit takes the old control plane out and the new one in on the same host. The page says so and does not repeat the move's steps.
+- **#1027 did not appear:** after the replacement the worker's Cilium listed the API's Service address with a backend at each of the three control planes.
+- **Quorum lost** was not run.
