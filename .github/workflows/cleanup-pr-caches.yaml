@@ -1,13 +1,14 @@
 name: cleanup-pr-caches
 # Closing includes merging. PR caches cannot be restored by main or other PRs.
-# No checkout or PR code runs with this workflow's write-capable token.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] -- Fork cleanup needs write access; no PR code runs.
+  pull_request:
     types: [closed]
 permissions:
   actions: write
 jobs:
   cleanup:
+    # A fork's pull request gets a read-only token, which cannot delete caches.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
