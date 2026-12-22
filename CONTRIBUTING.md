@@ -130,13 +130,13 @@ A piece of work is in one of three states, and a message about it claims no more
 
 An agent merges its own pull request only where something other than its own judgement holds the risk. Everything else waits for the maintainer.
 
-| Pull request                                                                                                           | Merged by                                                       | Its skill                      |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
-| A CI-only dependency bump                                                                                              | the Renovate round                                              | `.agents/skills/renovate-prs/` |
-| Internal pages only                                                                                                    | the docs board                                                  | `.agents/skills/docs-board/`   |
-| A refactor that keeps behaviour                                                                                        | the code board                                                  | `.agents/skills/code-board/`   |
-| A minor change: it changes no command, flag, file format or default, nothing a host or a cluster runs, and no decision | the session that made it                                        |                                |
-| Any other iteration, fix, runtime bump or adopter page, a release, and anything not named above                        | the maintainer, or an agent once the maintainer has approved it |                                |
+| Pull request                                                                                                                            | Merged by                                                       | Its skill                      |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
+| A CI-only dependency bump                                                                                                               | the Renovate round                                              | `.agents/skills/renovate-prs/` |
+| Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
+| A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
+| A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
+| Any other iteration, fix, runtime bump or adopter page, a release, and anything not named above                                         | the maintainer, or an agent once the maintainer has approved it |                                |
 
 Every merge by an agent meets all of these:
 
