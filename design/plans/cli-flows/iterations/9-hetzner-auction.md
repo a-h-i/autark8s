@@ -45,4 +45,8 @@ Propagate cancellation through HTTP, waits and desktop commands. Close the liste
 
 ## Remaining gates
 
-Before landing, integrate current main and regenerate the CLI reference. Verify native macOS browser and audio behaviour, including all five plays within the sound budget, before retiring Python. Keep the existing watcher, tests and both share files during coexistence. At cutover, change the Added note to Breaking with migration instructions. Archive removal remains separate.
+Main through #945 is integrated and the CLI reference was regenerated. Check for drift before landing and repeat integration and generation as needed.
+
+The macOS waiver supersedes the earlier requirement to verify native browser and audio behaviour before retiring Python. The integrated CLI cross-built for Darwin on amd64 and arm64. Native testing remains optional and unverified, including whether all five sounds play within the time limit.
+
+Keep the existing watcher, tests and both share files during coexistence. At cutover, change the Added note to Breaking with migration instructions. Archive removal remains separate.

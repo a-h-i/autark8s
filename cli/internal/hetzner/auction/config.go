@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 )
 
 const directory = "hetzner-auction-watch"
@@ -165,7 +166,13 @@ func parseConfig(data []byte) (config, error) {
 		return c, fmt.Errorf("passmark must be a table of CPU score pairs")
 	}
 	c.marks = make(map[string]marks)
-	for cpu, value := range table {
+	models, err := passmarkModels(data, table)
+	if err != nil {
+		return c, err
+	}
+	for _, cpu := range models {
+		value := table[cpu]
+		delete(table, cpu)
 		pair, _ := value.([]any)
 		if len(pair) != 2 {
 			return c, fmt.Errorf("passmark.%s needs CPU Mark and single thread", cpu)
@@ -175,11 +182,60 @@ func parseConfig(data []byte) (config, error) {
 		if !a || !b {
 			return c, fmt.Errorf("passmark.%s requires two finite scores", cpu)
 		}
-		key := cpuKey(cpu)
-		if _, exists := c.marks[key]; exists {
-			return c, fmt.Errorf("duplicate passmark model %s", cpu)
-		}
-		c.marks[key] = marks{mark, single}
+		c.marks[cpuKey(cpu)] = marks{mark, single}
+	}
+	if len(table) != 0 {
+		return c, fmt.Errorf("incomplete passmark table")
 	}
 	return c, nil
+}
+
+// Only aliases need source order, which the decoded TOML map loses.
+func passmarkModels(data []byte, table map[string]any) ([]string, error) {
+	models := make([]string, 0, len(table))
+	seen := make(map[string]bool)
+	for model := range table {
+		key := cpuKey(model)
+		if seen[key] {
+			return orderedModels(data)
+		}
+		seen[key] = true
+		models = append(models, model)
+	}
+	return models, nil
+}
+
+func orderedModels(data []byte) ([]string, error) {
+	var parser unstable.Parser
+	parser.Reset(data)
+	var models []string
+	var table []string
+	for parser.NextExpression() {
+		n := parser.Expression()
+		switch n.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			table = keyPath(n)
+		case unstable.KeyValue:
+			path := append(table, keyPath(n)...)
+			if path[0] != "passmark" {
+				continue
+			}
+			if len(path) == 2 {
+				models = append(models, path[1])
+			} else if len(path) == 1 && n.Value().Kind == unstable.InlineTable {
+				for it := n.Value().Children(); it.Next(); {
+					models = append(models, keyPath(it.Node())[0])
+				}
+			}
+		}
+	}
+	return models, parser.Error()
+}
+
+func keyPath(n *unstable.Node) []string {
+	var path []string
+	for it := n.Key(); it.Next(); {
+		path = append(path, string(it.Node().Data))
+	}
+	return path
 }

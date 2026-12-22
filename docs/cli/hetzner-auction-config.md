@@ -85,7 +85,7 @@ DDR5 gets the full score. At `1.25`, a server with DDR4 that would score 100% ge
 
 ## Add CPU scores
 
-Add one line per model using the full auction name in quotes and its [PassMark](https://www.cpubenchmark.net/) scores. Model lookup ignores case and whitespace.
+Add one line per model using the full auction name in quotes and its [PassMark](https://www.cpubenchmark.net/) scores. Model lookup ignores case and whitespace. If several spellings match, the last entry wins.
 
 ```toml
 [passmark]

@@ -114,7 +114,9 @@ func FuzzFeed(f *testing.F) {
 }
 
 func FuzzConfig(f *testing.F) {
-	f.Add(read(f, "testdata/replay/replay.toml"))
+	data := read(f, "testdata/replay/replay.toml")
+	f.Add(data)
+	f.Add(append(data, []byte("\n'INTEL  Core I7-6700' = [5000, 1000]")...))
 	f.Add([]byte("[alert]\nthreshold=nan"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		c, err := parseConfig(b)
@@ -153,5 +155,43 @@ func TestSampleFilters(t *testing.T) {
 	}
 	if got.scored[2].Fast < 1.17 || c.hit(got.scored[2]) || !c.hit(got.scored[0]) || !c.hit(got.scored[1]) || c.hit(got.unknown[0]) || !c.hit(got.unknown[1]) {
 		t.Fatal(got)
+	}
+}
+
+func TestPassmarkAliases(t *testing.T) {
+	base, _, _ := strings.Cut(string(read(t, "testdata/replay/replay.toml")), "[passmark]")
+	rows, err := decodeFeed(read(t, "testdata/replay/53.json"))
+	if err != nil || len(rows) == 0 || rows[0].ID != 3132443 {
+		t.Fatalf("frame 53: %v, %v", rows, err)
+	}
+	const high = `"Intel Core i7-6700" = [10000, 2000]`
+	const low = `'INTEL  Core I7-6700' = [5000, 1000]`
+	for _, tc := range []struct {
+		name, table string
+		big, fast   float64
+		hit         bool
+	}{
+		{"lower last", "[passmark]\n" + high + "\n" + low, .5, .4, false},
+		{"higher last", "[passmark]\n" + low + "\n" + high, 1, .8, true},
+		{"equal", "[passmark]\n" + high + "\n" + strings.ToUpper(high), 1, .8, true},
+		{"inline", "passmark = {" + low + ", " + high + "}", 1, .8, true},
+		{"unrelated table", "[passmark]\n" + low + "\n" + high + "\n[other]\npassmark.extra = [1, 2]", 1, .8, true},
+		{"dotted escaped", "passmark." + high + "\n" + `"passmark"."Intel\u0020CORE i7-6700" = [5000, 1000]`, .5, .4, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := parseConfig([]byte(tc.table + "\n" + base))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := c.score(rows[0])
+			if v.Big != tc.big || v.Fast != tc.fast || c.hit(v) != tc.hit {
+				t.Fatalf("Big %v Fast %v hit %v", v.Big, v.Fast, c.hit(v))
+			}
+		})
+	}
+	for _, first := range []string{high, `"intelcorei7-6700" = [true, 1]`, `"intelcorei7-6700" = [1]`} {
+		if _, err := parseConfig([]byte(base + "[passmark]\n" + first + "\n" + high)); err == nil {
+			t.Errorf("accepted duplicate or invalid first pair %s", first)
+		}
 	}
 }
