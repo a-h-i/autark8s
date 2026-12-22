@@ -168,3 +168,22 @@ These are facts about `dockerd` (Docker Engine v29.9.3, published 2026-11-03), a
   - V: https://github.com/containerd/containerd/blob/v2.4.2/docs/hosts.md and V (code): https://github.com/moby/moby/blob/docker-v29.9.3/go.mod#L31
 - **Classic store and other registries:** without the containerd store, a pull from `ghcr.io` or `mcr.microsoft.com` goes to that registry only; there is no per-registry mirror setting. V (code): https://github.com/moby/moby/blob/docker-v29.9.3/daemon/pkg/registry/service_v2.go#L45-L60
 - **Pulling by Zot's own address instead** (`zot:5000/ghcr.io/...`) over HTTP needs `insecure-registries: ["zot:5000"]` (a host or a CIDR). Only `127.0.0.0/8` is insecure by default. V: https://github.com/docker/cli/blob/v29.9.3/docs/reference/dockerd.md#insecure-registries
+
+## As a registry for the dev platform (v2.1.24, tried 2026-12-16)
+
+Tried by hand on Fedora in rootless Podman with a throwaway CA, against CNCF distribution 3.1.4. Both ran rootless with a read-only root and no capabilities, on one port, serving a chain of three from files. **L.**
+
+|                | zot    | zot-minimal | distribution |
+| -------------- | ------ | ----------- | ------------ |
+| Image          | 253 MB | 111 MB      | 53 MB        |
+| Memory at rest | 53 MB  | 28 MB       | 11 MB        |
+
+- **zot serves a new certificate within seconds,** with no restart, when the file is written inside its folder; a file moved in from another folder keeps its SELinux label and is refused. distribution needs a restart.
+- **zot has users who read and users who write,** from an `htpasswd` file and its access rules, from its first start; in distribution every user of the file pushes and deletes. With no default access zot answers only its health paths without a credential. Its profiles (`/v2/_zot/pprof/`) are part of the binary and closed to everyone when the configuration names no `adminPolicy`.
+- **The platform's artifact** (two artifacts a release, pushed with `flux push artifact` and `oras push` and signed keyless with cosign as referrers) pushed to it and was pulled and verified by Flux's source-controller 1.10.3 on a `kind` cluster, with a credential and the CA given to the `OCIRepository`.
+- **Mirroring:** one zot serves `docker.io`, `ghcr.io`, `quay.io` and `registry.k8s.io`, each under its own path, on demand, with no upstream credential; a warm image came in under 2 seconds, about 4 with the upstream out of reach, and containerd on a `kind` node pulled through it. It needs the full image. A rule per mirror's path keeps a push out of it while pulls still fill it. distribution's mirror takes one upstream each, and ends at its start when that upstream cannot be reached.
+- **A deleted tag's space comes back by itself** within zot's own interval; distribution needs its `garbage-collect` command run.
+- **Each mirror needs a store of its own** (`subPaths`) for its `gcDelay` to be 30 days: zot drops an index none of whose platforms was pulled, as after a lookup of a tag, at the age of `gcDelay`, whatever the retention says. **L (as built)**.
+- **An upstream that goes silent** holds a pull for over four minutes before zot serves what it holds; `manifestCheckTimeout` bounds it. At 10 seconds a first pull failed from a round trip of about a second on; at 30 seconds it works at two seconds and fails at three. **L (as built).**
+- **It has no limit on the total size,** only on one repository's size and on the count of repositories (`maxRepoBytes`, `maxRepos`; not tried).
+- **Not tried:** a Talos node; image automation against it; a workstation that is truly offline.
