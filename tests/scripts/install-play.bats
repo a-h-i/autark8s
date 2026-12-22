@@ -85,9 +85,9 @@ EOF
   chmod +x "$stubs"/*
   export PATH=$stubs:$PATH
 
-  # The play must never call autark8s-robot: this one records a call and fails.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' >"$stubs/autark8s-robot"
-  chmod +x "$stubs/autark8s-robot"
+  # The install play runs independently of the CLI.
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$STUB_LOG/robot"\nexit 1\n' >"$stubs/autark8s"
+  chmod +x "$stubs/autark8s"
 
   # The scenario stub answers each observation command exactly as the play sends it, and refuses anything else.
   export STUB_SERVER=$BATS_TEST_TMPDIR/server
@@ -353,7 +353,7 @@ play() {
   cd - >/dev/null
 }
 
-# untouched: no ssh connection was attempted, and autark8s-robot was never called.
+# untouched: no ssh connection was attempted, and autark8s was never called.
 untouched() {
   if [ -s "$log/ssh" ]; then
     echo "ssh was called:"
@@ -383,7 +383,7 @@ refused_no_host() {
   untouched
 }
 
-# nothing_destructive: no task of the jump started, nothing was sent to the server, and autark8s-robot was never called.
+# nothing_destructive: no task of the jump started, nothing was sent to the server, and autark8s was never called.
 nothing_destructive() {
   if [[ $output == *"TASK [autark8s.host.install : Refuse to jump without this run's guard verdict]"* ]]; then
     echo "a task past the guard ran:"

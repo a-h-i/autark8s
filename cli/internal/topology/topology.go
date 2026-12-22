@@ -311,10 +311,12 @@ func ReadHost(root, host string) (Host, error) {
 
 // VSwitch is what the commands read from a vSwitch's topology file.
 type VSwitch struct {
-	Name     string
-	VLAN     int
-	Clusters map[string]bool // the clusters on it
-	Blocks   map[string][]AddressBlock
+	Path       string
+	ProviderID int
+	Name       string
+	VLAN       int
+	Clusters   map[string]bool // the clusters on it
+	Blocks     map[string][]AddressBlock
 }
 
 // AddressBlock is a block of public addresses a cluster may hand out.
@@ -351,16 +353,17 @@ func VSwitches(root string) ([]VSwitch, error) {
 	switches := make([]VSwitch, 0, len(paths))
 	for _, path := range paths {
 		var file struct {
-			Name     string `yaml:"name"`
-			VLAN     int    `yaml:"vlan"`
-			Clusters map[string]struct {
+			ProviderID int    `yaml:"provider_id"`
+			Name       string `yaml:"name"`
+			VLAN       int    `yaml:"vlan"`
+			Clusters   map[string]struct {
 				Addresses []AddressBlock `yaml:"addresses"`
 			} `yaml:"clusters"`
 		}
 		if err := read(path, &file); err != nil {
 			return nil, err
 		}
-		v := VSwitch{Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
+		v := VSwitch{Path: path, ProviderID: file.ProviderID, Name: file.Name, VLAN: file.VLAN, Clusters: make(map[string]bool, len(file.Clusters)), Blocks: make(map[string][]AddressBlock, len(file.Clusters))}
 		for c, on := range file.Clusters {
 			v.Clusters[c], v.Blocks[c] = true, on.Addresses
 		}

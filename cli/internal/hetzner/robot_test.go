@@ -68,3 +68,27 @@ func TestRobotKeyErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchResponseEvidence(t *testing.T) {
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		body         string
+		ok           bool
+	}{
+		{"POST", "/vswitch", 201, "{}", true}, {"POST", "/vswitch", 200, "{}", true}, {"POST", "/vswitch", 202, "{}", false},
+		{"DELETE", "/vswitch/42", 204, "", true}, {"DELETE", "/vswitch/42", 200, "", true}, {"DELETE", "/vswitch/42", 200, "{}", false}, {"POST", "/vswitch/42/server", 202, "", false},
+	} {
+		http.DefaultTransport = robotReply{tc.status, tc.body}
+		var target any
+		if tc.path == "/vswitch" {
+			target = &struct{}{}
+		}
+		err := (robot{}).request(t.Context(), tc.method, tc.path, nil, target)
+		if (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

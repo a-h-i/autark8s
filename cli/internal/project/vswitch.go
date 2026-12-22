@@ -26,6 +26,8 @@ const (
 
 // VSwitch is what a vSwitch's starter topology file is written from.
 type VSwitch struct {
+	ID       int
+	Subnets  []Subnet
 	Name     string
 	VLAN     int // 0 takes the lowest VLAN no vSwitch has.
 	Clusters []string
@@ -67,6 +69,12 @@ func AddVSwitch(root string, v VSwitch) (string, error) {
 	}
 	vlans := map[int]string{}
 	for _, other := range others {
+		if v.ID != 0 && other.Name == v.Name {
+			return "", fmt.Errorf("%s already exists", v.Name)
+		}
+		if v.ID != 0 && other.ProviderID == v.ID {
+			return "", fmt.Errorf("provider_id %d already belongs to %s", v.ID, other.Name)
+		}
 		vlans[other.VLAN] = other.Name
 		for _, c := range v.Clusters {
 			if other.Clusters[c] {

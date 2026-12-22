@@ -779,6 +779,7 @@ Manage Hetzner Robot resources
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
 * [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
 * [autark8s hetzner keys](#autark8s-hetzner-keys)	 - Preview missing admin SSH keys in Robot
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
 
 ## autark8s hetzner host
 
@@ -1030,6 +1031,170 @@ autark8s hetzner keys [flags]
 **SEE ALSO**
 
 * [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+
+## autark8s hetzner vswitch
+
+Inspect and reconcile Hetzner vSwitches
+
+**Options**
+
+```text
+  -h, --help   help for vswitch
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+* [autark8s hetzner vswitch delete](#autark8s-hetzner-vswitch-delete)	 - Preview immediate cancellation and local cleanup
+* [autark8s hetzner vswitch list](#autark8s-hetzner-vswitch-list)	 - List Robot vSwitch IDs, VLANs and cancellation states
+* [autark8s hetzner vswitch status](#autark8s-hetzner-vswitch-status)	 - Inspect subnets and server readiness by name
+* [autark8s hetzner vswitch sync](#autark8s-hetzner-vswitch-sync)	 - Preview creation, local refresh and exact membership
+
+## autark8s hetzner vswitch delete
+
+Preview immediate cancellation and local cleanup
+
+**Synopsis**
+
+Requires an active Robot binding and no cluster references. Apply cancels immediately and removes only the unchanged declaration after confirmation. Verify uncertain outcomes in Robot before retrying.
+
+```text
+autark8s hetzner vswitch delete <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch delete ingress
+  autark8s hetzner vswitch delete ingress --apply
+```
+
+**Options**
+
+```text
+      --apply   cancel immediately and remove the unchanged declaration after confirmation
+  -h, --help    help for delete
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch list
+
+List Robot vSwitch IDs, VLANs and cancellation states
+
+**Synopsis**
+
+Read the complete Robot vSwitch list, including cancelled predecessors. No local declarations are required.
+
+```text
+autark8s hetzner vswitch list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch status
+
+Inspect subnets and server readiness by name
+
+**Synopsis**
+
+Show the bound Robot network or resolve one active name without a declaration. In-process servers may be joining or leaving.
+
+```text
+autark8s hetzner vswitch status <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch status blue
+```
+
+**Options**
+
+```text
+  -h, --help   help for status
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner vswitch sync
+
+Preview creation, local refresh and exact membership
+
+**Synopsis**
+
+Apply saves confirmed Robot fields, then queues additions before removals without waiting for readiness. All extra servers are removed, even unmanaged ones. An empty cluster map disconnects everyone. Check status after applying.
+
+```text
+autark8s hetzner vswitch sync <name> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner vswitch sync blue
+  autark8s hetzner vswitch sync blue --apply
+```
+
+**Options**
+
+```text
+      --apply   apply the displayed changes without prompting
+  -h, --help    help for sync
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
 
 ## autark8s host
 
@@ -1848,7 +2013,7 @@ Add a vSwitch's starter file to the topology
 
 **Synopsis**
 
-Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Edit it to add the subnets and each cluster's addresses.
+Writes `topology/vswitches/<name>.yaml` with the clusters on it and no public addresses. Use --hetzner to import ID, VLAN and subnets from Robot without changing membership.
 
 ```text
 autark8s vswitch add <name> [flags]
@@ -1865,6 +2030,7 @@ autark8s vswitch add <name> [flags]
 ```text
       --cluster strings   a cluster whose nodes are on the vSwitch; repeat it
   -h, --help              help for add
+      --hetzner           import an existing Robot vSwitch by name
       --vlan int          the vSwitch's VLAN ID, 4000 to 4091 (default: the lowest no vSwitch has)
 ```
 
