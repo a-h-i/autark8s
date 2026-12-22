@@ -8,7 +8,7 @@ Status: approved (date not recorded)
 
 ### Noun first
 
-Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what can be done to one thing, as a flow reads. The project is the root noun: its verbs sit at the top.
+The target tree includes the proposed `host sync` and project `sync` from [iteration 8](#8-host-and-project-sync-443). Every command is `autark8s <noun> <verb>`. `autark8s <noun> --help` lists what can be done to one thing, as a flow reads. The project is the root noun: its verbs sit at the top.
 
 ```text
 autark8s
@@ -19,7 +19,7 @@ autark8s
   vswitch    add
   cluster    add | sync | bootstrap | kubeconfig | talosconfig | tofu | patch | component | prove
   secret     new | sync
-  hetzner    host … | vswitch … | keys | auction list | auction watch
+  hetzner    host … | vswitch … | keys | auction init | auction list | auction watch
 ```
 
 - **No colon command shapes.** `add cluster:talos`, `admin add:age` and the like go. A component's id keeps its colon (`infra:topolvm`): it is a value, not a command.
@@ -95,7 +95,7 @@ Every command follows these rules:
 - A project's `mise.toml` keeps its `include` of the release's tool list, `mise/adopter.toml` in this repository at the release's tag, so `mise lock` covers every tool `autark8s` runs.
 - The `autark8s-tools` archive goes: once the scripts are commands it has nothing to deliver. The tool list moves out of the `autark8s-tools/` folder.
 - `autark8s` puts the project's mise-pinned tools on its PATH when it runs them, as `lib.sh` does today.
-- `autark8s check` embeds the checks of `autark8s-tools/lib/check.d/` and runs them as scripts, as `host pull` embeds `hardware.sh`.
+- `autark8s check` embeds shell checks from `cli/internal/check/home/check.d/`. Iteration 9a registers the Go topology check alongside them. Both kinds use the same discovery, selection and reporting rules.
 
 ### Secrets
 
@@ -188,6 +188,10 @@ The order they are built in, and the rules each one follows.
 - **Done when:** Set when it is designed.
 
 ### 9. The archive goes ([#444](https://github.com/a-h-i/autark8s/issues/444))
+
+[Iteration 9a](https://github.com/a-h-i/autark8s/pull/972) generates `hosts.yaml` in the temporary Ansible inventory directory. The CLI validates topology before rotating install passphrases or starting a playbook. An explicit `ANSIBLE_INVENTORY` bypasses generation and retains project host selection. There is no public inventory command.
+
+The [auction commands](auction.md) can ship independently of inventory. The [migration sequence](migration.md) covers the remaining Python removal, dependency pins, Renovate and upgrade tests.
 
 - **Holds:** `autark8s-tools/bin/` and `lib/` gone; the [auction iteration](auction.md) complete; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
 - **Done when:** A project made by `init` has no `autark8s-tools` download; a project made at v0.1.0 updates to one that installs and passes `autark8s check`; no runbook, procedure or the quickstart names an `autark8s-*` script.
