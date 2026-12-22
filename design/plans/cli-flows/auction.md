@@ -1,18 +1,20 @@
 # Hetzner auction in Go
 
-Status: draft
+Status: approved 2026-12-22
 
 This [migration](migration.md) iteration ships before the tools archive disappears. It implements the [auction decision](decisions.md#hetzner-auction-support) in a separate PR.
 
 ## Commands and compatibility
 
-Run all three commands outside a project.
+Run all three commands outside a project. The [acceptance scenarios](iterations/9-auction-scenarios.md) cover configuration, alerts, failures and the browser boundary.
 
 - `autark8s hetzner auction list` reads one feed and prints ranked results without writing history, playing sounds, opening pages or starting a listener.
 - `autark8s hetzner auction watch --once` replaces the Python command's `--once`, including alerts and recording sightings.
 - `autark8s hetzner auction watch` follows the feed until cancelled. Keep the optional userscript, its loopback sign-in protocol and the single-listing order-page diagnostic. Purchase confirmation remains manual.
 
-Keep the existing TOML keys, config and state paths, JSONL history, configuration overrides and sample configuration. Document command replacements in the quickstart, guide and breaking changes.
+The explicit `watch --open-order ID` diagnostic skips configuration, including `order = "none"`, as in Python. Explain before the example that the userscript can send an order request. Ordinary alerts with ordering disabled open only the CPU search.
+
+Keep the existing TOML keys, config and state paths, JSONL history, configuration overrides and sample configuration. Link the sample and userscript at the documentation release tag. Update the existing guide, quickstart and breaking changes with the new commands.
 
 ## Implementation
 
@@ -29,10 +31,10 @@ The loop owns feed freshness, retry timing, alerts and sign-in reminders. Supply
 ## Prove the port
 
 - **Before implementation**, map the 21 scenarios in `tests/scripts/hetzner-auction-watch.bats` to behaviour tests. Run Python against the recorded sequence and save its observable results. Demonstrate that the new tests catch a broken implementation.
-- **Offline integration test.** Serve the sequence from a local HTTP server with the recorded headers. Advance a fake clock through the original intervals in one continuous watcher session. Use temporary state and intercept sound and browser actions. Check exact ordered hits, target URLs, unknown CPU warnings and JSONL records. A qualifying server alerts on first sight, stays quiet at the same or higher price and alerts again below its previous alert price. Restart against the same history and check that sightings stay unique. CI needs neither Hetzner access nor wall-clock waits.
+- **Offline integration test.** Serve the sequence from a local HTTP server with the recorded headers. Advance a fake clock through the original intervals in one continuous watcher session. Use temporary state and intercept sound and browser actions. Check exact ordered hits, target URLs, unknown CPU warnings and JSONL records. A qualifying server alerts on first sight, stays quiet at the same price and alerts again below its previous alert price. Restart against the same history and check that sightings stay unique. CI needs neither Hetzner access nor wall-clock waits.
 - **Compare implementations.** Replay identical inputs through Python and Go before removing Python. Compare IDs, scores, tie order, notifications, persisted records and failures. Normalise incidental timestamps and paths. Review every discrepancy. Keep the replay and expected outcomes runnable in Go alone.
 - **Independent checks.** Calculate both baseline scores by hand. Test DDR adjustments, IPv4 pricing, exact thresholds, price caps, RAM floors and unknown CPUs with and without a family filter. Increasing price lowers both scores. Increasing RAM raises the memory score.
-- **Separate synthetic cases.** Exercise stale timestamps around the 30-second freshness boundary, malformed feeds, outages and recovery, failed history writes, cancellation, sign-in expiry and disabled ordering. Check that history failures leave alerts working. Fuzz feed and config decoding and run Go's race detector.
-- **Live proof.** Compare both implementations on the same fresh feed stream with notifications intercepted. Separately verify sound, browser and optional userscript behaviour on Linux and macOS. Never confirm an order.
+- **Separate synthetic cases.** Check price increases, previously alerted prices after a rise, local timestamps outside UTC and sightings outside the listing filters. Exercise stale timestamps around the 30-second freshness boundary, malformed feeds, outages and recovery, failed history writes, cancellation, sign-in expiry and disabled ordering. Check that history failures leave alerts working. Fuzz feed and config decoding and run Go's race detector.
+- **Live proof.** Compare both implementations on the same fresh feed stream with notifications intercepted. Separately verify sound, browser and optional userscript behaviour on Linux. Native macOS testing is optional and remains unverified. The integrated CLI cross-built for Darwin on amd64 and arm64. Never confirm an order.
 
 Retire the Python entry point only when every original scenario is accounted for, replay differences are explained and approved, existing config and history work unchanged, and the resilience, race and live checks pass. Record the evidence in the implementation PR.

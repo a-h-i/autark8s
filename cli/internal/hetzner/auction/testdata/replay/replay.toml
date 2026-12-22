@@ -1,0 +1,20 @@
+[listings]
+datacenters = ["FSN"]
+min_ram_gb = 32
+[alert]
+cpus = ["core", "xeon"]
+min_ram_gb = 32
+max_price = 140
+threshold = 0.15
+order = "userscript"
+[baseline.big_memory]
+cpu_mark = 10000
+ram_gb = 32
+price = 86.7
+[baseline.fast_cores]
+single_thread = 2000
+price = 86.7
+ddr5_bonus = 1.25
+[passmark]
+"Intel Core i7-6700" = [10000, 2000]
+"Intel Core i5-12500" = [15000, 3000]

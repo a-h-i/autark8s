@@ -100,7 +100,9 @@ sections:
     pages:
       - docs/cli/autark8s.md
       - page: docs/cli/autark8s-hetzner-auction-watch.md
-        label: autark8s-hetzner-auction-watch
+        label: autark8s hetzner auction
+      - page: docs/cli/hetzner-auction-config.md
+        label: Hetzner auction settings
       - glob: docs/cli/*.md
   - label: Playbooks
     route: playbooks

@@ -8,12 +8,13 @@ package hetzner
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/hetzner/auction"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/hetzner/host"
 )
 
 // Command returns the Hetzner commands.
 func Command() *cobra.Command {
-	cmd := &cobra.Command{Use: "hetzner", Short: "Manage Hetzner Robot resources"}
-	cmd.AddCommand(host.Command(), keysCommand(), switchCommand())
+	cmd := &cobra.Command{Use: "hetzner", Short: "Manage Hetzner Robot resources and browse the Server Auction"}
+	cmd.AddCommand(host.Command(), keysCommand(), switchCommand(), auction.Command())
 	return cmd
 }
