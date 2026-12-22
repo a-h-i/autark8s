@@ -26,6 +26,7 @@ STUB
   touch -t 202601010000 "$co/ansible/requirements.yml"
   touch -t 202601020000 "$co/ansible/collections/ansible_collections"
   touch -t 202601010000 "$co/scripts/diagrams/package-lock.json"
+  touch -t 202601010000 "$co/scripts/diagrams/package.json"
   touch -t 202601020000 "$co/scripts/diagrams/node_modules"
 }
 
@@ -88,4 +89,10 @@ enter() {
   if grep -q '^run' "$calls"; then
     echo "ran setup"; return 1
   fi
+}
+
+@test "entering runs setup when package.json is newer than node_modules" {
+  touch -t 202601030000 "$co/scripts/diagrams/package.json"
+  run enter
+  [[ "$output" == *"setup ran"* ]]
 }

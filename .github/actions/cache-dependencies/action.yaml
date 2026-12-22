@@ -1,0 +1,29 @@
+name: Cache dependencies
+description: Restore the Ansible collections and diagram packages and skip their installs on exact hits
+outputs:
+  skip:
+    description: Dependency tasks restored from cache
+    value: ${{ steps.tasks.outputs.skip }}
+runs:
+  using: composite
+  steps:
+    - id: ansible
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ansible/collections/ansible_collections
+        key: ansible-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ansible/requirements.yml') }}
+    - id: diagrams
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: scripts/diagrams/node_modules
+        key: diagrams-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/diagrams/package.json', 'scripts/diagrams/package-lock.json') }}
+    - id: tasks
+      shell: bash
+      env:
+        ANSIBLE_HIT: ${{ steps.ansible.outputs.cache-hit }}
+        DIAGRAMS_HIT: ${{ steps.diagrams.outputs.cache-hit }}
+      run: |
+        skip=''
+        if [[ $ANSIBLE_HIT == true ]]; then skip+=${skip:+,}ansible-deps; fi
+        if [[ $DIAGRAMS_HIT == true ]]; then skip+=${skip:+,}diagrams-deps; fi
+        echo "skip=$skip" >> "$GITHUB_OUTPUT"
