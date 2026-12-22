@@ -30,6 +30,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-tags: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('**/go.mod', '**/go.sum', 'mise.toml', 'mise.lock') }}
+          restore-keys: |
+            go-${{ runner.os }}-
       # The tests run tools of mise.toml besides go; --locked fails the job when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
