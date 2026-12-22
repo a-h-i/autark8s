@@ -70,6 +70,7 @@ sections:
       - docs/troubleshooting/host-network.md
       - docs/troubleshooting/host-selinux.md
       - docs/troubleshooting/api-unreachable.md
+      - docs/troubleshooting/control-plane-failed.md
       - docs/troubleshooting/cross-vswitch-connectivity.md
       - docs/troubleshooting/public-address-not-answering.md
       - docs/troubleshooting/pod-cant-reach.md

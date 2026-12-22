@@ -7,6 +7,10 @@ The API follows the control planes by itself ([api-proxy.md](../../design/networ
 
 `<cluster>` is the cluster, `<old>` and `<new>` the two control planes, `<old-host>` and `<new-host>` their hosts. Run every command from the project's root, in one shell.
 
+**The move rolls:** a new control plane joins, then the old one leaves. A cluster with one control plane runs two for the length of the move. Losing either then stops etcd, but the data stays on a live member; removing the old one first takes the API down for certain and leaves the state in one snapshot file. A cluster with three control planes keeps its quorum throughout ([how many to run](../project/topology.md#node_poolspool)).
+
+A cluster that cannot run a second control plane at all takes a snapshot, removes the old control plane and follows [the recovery](../troubleshooting/control-plane-failed.md). That has not been run.
+
 **Do it in one sitting.** From step 2 to step 3 etcd has two members, and losing either stops it. Don't reboot or update either host meanwhile.
 
 ## 1. Before

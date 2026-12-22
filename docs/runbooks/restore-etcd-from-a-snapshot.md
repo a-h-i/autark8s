@@ -1,7 +1,7 @@
 # Restoring a cluster's etcd from a snapshot
 
 - **The goal:** a cluster with one control plane has the state of its last snapshot back: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. This page was run on a cluster with one control plane that had a snapshot of itself. A restore after [a move](move-a-control-plane.md)'s reset of the old control plane has not been run: that snapshot comes from a cluster with two etcd members, and the node that took it is reset.
+- **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. Not sure which case you are in, or the VM is lost: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on a cluster with one control plane that had a snapshot of itself. A restore after [a move](move-a-control-plane.md)'s reset of the old control plane has not been run: that snapshot comes from a cluster with two etcd members, and the node that took it is reset.
 
 A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. A change made after the snapshot is undone: an app changed since then, a Secret rotated since then.
 

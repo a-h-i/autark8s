@@ -44,6 +44,10 @@ None of these has been seen on a running host; move one up to "Causes seen" when
 - **SELinux denies a bind or a connection:** `ausearch -m AVC -c haproxy` shows it. `semanage port -l | grep http_port_t` must list 6443, 50000 and 8405; the role labels them.
 - **`kubectl` reports `EOF` on one address and the others work:** that host has no healthy control plane and no healthy backup. Check its servers above, and the other hosts' proxies.
 
+## When the control plane is gone
+
+When the proxies are healthy and every server is down because the control plane's etcd doesn't run or its VM is gone, the cause is not the proxy: [a control plane has failed](control-plane-failed.md).
+
 ## Reaching a control plane past the proxy
 
 When no proxy passes connections on, a host still reaches the control planes it runs at their way-out addresses, and Talos admits the host there. From your workstation, with a kubeconfig you fetched earlier (an admin kubeconfig lasts 12 hours) or the sign-in one, `autark8s cluster kubeconfig ci --oidc`:

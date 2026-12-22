@@ -24,6 +24,7 @@ Run these commands from your workstation, with `eval "$(autark8s cluster kubecon
 | Page                                                               | When                                                                                                           |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | [api-unreachable.md](api-unreachable.md)                           | `kubectl` or `talosctl` at a cluster's API name times out, gets `EOF`, or is refused                           |
+| [control-plane-failed.md](control-plane-failed.md)                 | A control plane's etcd doesn't run, or its VM is gone: which case it is, and where it leads                    |
 | [cross-vswitch-connectivity.md](cross-vswitch-connectivity.md)     | VMs can't reach each other across the vSwitch, or can't reach the internet                                     |
 | [public-address-not-answering.md](public-address-not-answering.md) | A cluster's public address times out or resets from outside                                                    |
 | [pod-cant-reach.md](pod-cant-reach.md)                             | A pod's connection to a pod, a Service or a host outside times out or is refused                               |

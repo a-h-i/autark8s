@@ -15,7 +15,17 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
 
-2. **Check what would block a drain:**
+2. **Take a snapshot** of etcd, which holds every Secret: keep it where only you read it, and remove it when it is no longer needed.
+
+   ```sh
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+   talosctl -n <control plane ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+   ```
+
+   - Expected: the snapshot saved, with its size and key count.
+   - To restore from it: [restore-etcd-from-a-snapshot.md](../runbooks/restore-etcd-from-a-snapshot.md).
+
+3. **Check what would block a drain:**
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -29,7 +39,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    For those, suspend Flux (`flux suspend kustomization --all -n flux-system`, and `flux suspend helmrelease <name> -n <namespace>` for a chart's own objects), then delete the budget or webhook, or turn the PDB off. The pods stop while their node reboots.
 
-3. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
+4. **Replace the ISOs, then upgrade one node at a time,** the control plane first:
 
    ```sh
    autark8s cluster tofu <cluster> -- apply -target='module.host["<host>"].libvirt_volume.talos_iso'
@@ -38,7 +48,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    Before the next node, wait until every node is schedulable and every pod is ready again: `kubectl get nodes -o wide`, `kubectl get pods -A`.
 
-4. **Resume Flux,** if step 2 suspended it. It puts back what was deleted.
+5. **Resume Flux,** if step 3 suspended it. It puts back what was deleted.
 
 It worked when every node shows the new version in `OS-IMAGE` and none shows `SchedulingDisabled`.
 
