@@ -11,7 +11,7 @@ A project is your own repository ([a project and the platform](concepts/project-
   | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                     |
   | -------- | -------------------------------------------------------------------------------------------- |
   | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                 |
-  | Memory   | 32 GiB: 14 GiB for the two VMs, and the 8 GiB `host add` keeps for the host                  |
+  | Memory   | 32 GiB: the two VMs take 14 GiB, and `host add` keeps 8 GiB for the host                     |
   | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)        |
   | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts |
 
@@ -220,9 +220,12 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 4. Check, commit and push:
 
    ```sh
+   tofu -chdir=tofu/clusters/<cluster> init -backend=false
    mise run check
    git add -A && git commit -m "Add the <cluster> cluster" && git push
    ```
+
+   `tofu init` writes the root's `.terraform.lock.hcl`, which pins the providers' checksums and which the check needs. Commit it.
 
 ## 6. Build the cluster
 
@@ -250,8 +253,11 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
+   kubectl get nodes
    kubectl -n flux-system get kustomizations
    ```
+
+   Two nodes are `Ready`, `<cluster>-cp-1` and `<cluster>-worker-1`. With the control plane alone, Flux's pods stay `Pending`: add the worker of step 4.3, then run `autark8s cluster sync <cluster>` again.
 
    `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, `repo.url` in `autark8s.yaml` is wrong, or the Git host has new SSH keys: `autark8s repo host-keys` shows the difference.
 

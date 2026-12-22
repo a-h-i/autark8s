@@ -1,0 +1,88 @@
+Status: draft
+
+# The v0.2 quickstart works as written: scenarios
+
+"The reader" runs the page's commands in order and does only what the page or a page it links tells them to do. The page is judged with the CLI as it is.
+
+## The first cluster
+
+```text
+Scenario: one server becomes a synced cluster
+  Given one server with enough memory, and an empty folder
+  When the reader follows the page from the first command to the last
+  Then the cluster has one control plane and one worker, both Ready
+  And every Flux layer is Ready
+```
+
+```text
+Scenario: two servers become a synced cluster
+  Given two servers joined by the provider's private network
+  When the reader follows the page, with what it says to do differently for more than one server
+  Then the control plane runs on one server and the worker on the other, both Ready
+  And every Flux layer is Ready
+```
+
+```text
+Scenario: nothing receives telemetry yet
+  Given a project with no observability cluster
+  When the reader finishes the page
+  Then Alloy runs on the servers and on both nodes without restarting
+  And its failed sends keep no Flux layer from being Ready
+```
+
+## What stops a reader early
+
+```text
+Scenario: a server with too little memory is found before it is installed
+  Given a 16 GiB server, under the minimum the page states
+  When the reader describes the server and the cluster, and runs the project's checks
+  Then the capacity check fails and says how many MiB are missing
+  And nothing on the server has changed
+```
+
+```text
+Scenario: the reader skips Alloy's writer
+  Given a reader who did every step but the one that adds the writer
+  When they run the project's checks, where the page says to
+  Then the Alloy check fails, before the cluster is made
+```
+
+```text
+Scenario: the reader skips the worker
+  Given a reader who did every step but the one that adds the worker
+  When they compare their nodes with the result the page shows
+  Then they see one node where the page shows two, and can tell which step they missed
+```
+
+## How each is run
+
+No automated test covers these; iteration 3 adds one. Each is run by hand, and the commands and their output go under `Proven live:` in the pull request.
+
+| Scenario          | Run                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| One server        | The dev platform, one 32 GiB server                                                                               |
+| Two servers       | The dev platform, 16 GiB for the control plane's server and 32 GiB for the worker's, joined by a vSwitch          |
+| No telemetry      | Looked at in both runs: the layers, Alloy's pods and their restarts, and Alloy's service on each server           |
+| Too little memory | A throwaway project and `autark8s check`; the server's memory is typed in, so no server is needed                 |
+| Writer skipped    | A throwaway project and `autark8s check`; no server is needed                                                     |
+| Worker skipped    | The page is read against a project without the worker; its one node is seen by stopping there in a one-server run |
+
+What stands in for the real thing:
+
+- **The release:** a signed candidate, as v0.2.0 is not published before its tag.
+- **The servers:** virtual ones, started from a Debian cloud image in place of the provider's rescue system.
+- **The accounts:** the dev platform's DNS, Git, S3 and sign-in services, in place of the reader's providers. Their addresses and credentials differ from the page's examples.
+- **Every other departure from the page is a finding.** The run lists each one.
+
+## What only a person can judge
+
+- **Whether the page is clear to someone new to autark8s:** the maintainer reads it once from top to bottom.
+- **Whether adopters' first clusters sync:** seen after v0.2, from the issues they open.
+
+## Not covered
+
+- **A server of exactly the minimum memory, running:** the dev platform has 16 and 32 GiB and nothing between. Only the capacity check's arithmetic shows it.
+- **Real hardware and a provider's own steps:** the rescue system, the private network's order form, public DNS and GitHub.
+- **Three servers or more, and three control planes:** two servers already show what changes.
+- **A cluster that syncs without the added steps, or a check for a missing worker:** both change the CLI, in iteration 2 or later.
+- **Building the observability cluster:** it has [its own page](../../../../docs/capabilities/observability.md).
