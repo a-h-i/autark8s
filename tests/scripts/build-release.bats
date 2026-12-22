@@ -61,7 +61,11 @@ STUB
 @test "the tools archive has bin, lib, share with the schemas, and mise.toml at its root" {
   "$repo/scripts/build-release" v1.2.3 "$out"
   list=$(tar -tzf "$out/autark8s-tools-1.2.3.tar.gz" | sed 's|^\./||')
-  grep -qx share/schemas/host.schema.json <<<"$list"
+  for schema in host cluster vswitch project oidc; do
+    grep -qx "share/schemas/$schema.schema.json" <<<"$list"
+  done
+  grep -qx lib/lib.sh <<<"$list"
+  [[ "$list" != *lib/inventory* && "$list" != *embed.go* ]]
   [[ "$list" != *bin/autark8s-robot* ]]
   grep -qx bin/autark8s-hetzner-auction-watch <<<"$list"
   grep -qx share/hetzner-auction-watch.example.toml <<<"$list"

@@ -5,6 +5,10 @@
 
 # Tests for ansible/ansible_collections/autark8s/host/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios.
 
+setup_file() {
+  go build -C "$BATS_TEST_DIRNAME/../../cli" -o "$BATS_FILE_TMPDIR/autark8s" ./autark8s
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
   gfx=$repo/tests/scripts/fixtures/install-guard
@@ -24,7 +28,8 @@ setup() {
     mv "$f.new" "$f"
     yq -i '.hosts |= unique' "$f"
   done
-  ln -s "$repo/autark8s-tools" "$fx/autark8s-tools"
+  # shellcheck source=../../scripts/capture-inventory.sh
+  source "$repo/scripts/capture-inventory.sh"
   K=$(yq '.admins[].ssh_key' "$repo/fixture-projects/forgejo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
@@ -46,7 +51,7 @@ setup() {
   export ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-tmp
   unset ANSIBLE_CONFIG ANSIBLE_LOG_PATH
   mkdir -p "$fx/inventory"
-  ln -s "$repo/autark8s-tools/lib/inventory" "$fx/inventory/hosts"
+  export ANSIBLE_INVENTORY_ENABLED=yaml ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED=True
   ln -s "$fx/ansible/inventory/host_vars" "$fx/inventory/host_vars"
   ln -s "$fx/ansible/inventory/group_vars" "$fx/inventory/group_vars"
   export ANSIBLE_INVENTORY=$fx/inventory ANSIBLE_COLLECTIONS_PATH=$fx/ansible:$fx/ansible/collections
@@ -349,6 +354,7 @@ snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | 
 # play <args>...: runs the real install playbook of the fixture's collection.
 play() {
   cd "$fx/ansible" || return
+  capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
   run ansible-playbook autark8s.host.install -e "install_tree=$tree_url" "$@"
   cd - >/dev/null
 }
@@ -1293,6 +1299,7 @@ EOF
   for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "warnings": [], "targets": []}, "install_kickstart_problems": []}' \
     '{"install_verdict": {"ok": true, "warnings": ["1 VM runs"], "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": []}' \
     '{"install_verdict": {"ok": true, "warnings": [], "targets": [{"id": "a", "device": "/dev/a"}]}}'; do
+    capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
     run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
     [ "$status" -ne 0 ] || {
       echo "jumped with $vars"; return 1

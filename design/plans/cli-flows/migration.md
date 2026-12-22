@@ -9,7 +9,7 @@ Status: draft
 - **Robot hardware comparison ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Retire `autark8s-robot host verify` without a replacement. Keep `autark8s host pull` as a write operation.
 - **Hetzner ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Replace script create with `autark8s vswitch add` followed by `autark8s hetzner vswitch sync`. Import instead of pull with `vswitch add --hetzner`. Bound sync replaces forced pull and manual server changes after topology edits. Preview sync and delete before adding `--apply`. See [migration and recovery](../../../docs/procedures/hetzner-vswitch.md). The auction watcher stays in the tools archive.
 - **[Hetzner auction](auction.md).** Ship the Go commands in a dedicated iteration. Prove compatibility against a recorded auction sequence before retiring the Python watcher.
-- **Ansible inventory.** Move inventory generation under CLI ownership. Preserve host variables, groups and the network agreement check. Compare against fixtures and exercise a host command with no tools archive on PATH. Keep decrypted data in memory. Remove `lib.sh` after its last consumer moves.
+- **Ansible inventory.** Iteration 9a moves inventory generation under CLI ownership. Preserve host variables, groups and the network agreement check. Compare against fixtures and exercise a host command with no tools archive on PATH. Keep decrypted data in memory. Remove `lib.sh` after its last consumer moves.
 
 ## 2. Prepare the dependency move and prove Renovate coverage
 
