@@ -72,7 +72,10 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 
 var emptyKeyStore = errors.New("Robot has no keys")
 
-type rejection struct{ error }
+type rejection struct {
+	error
+	manualReset bool
+}
 
 var unavailable = errors.New("Robot rescue unavailable")
 
@@ -117,19 +120,20 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 			if method == http.MethodGet && path == "/key" && resp.StatusCode == 404 && failure.Error.Status == 404 && code == "NOT_FOUND" {
 				return emptyKeyStore
 			}
-			if resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
+			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
 			switch code {
 			case "UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
 				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
+				"BOOT_ACTIVATION_FAILED", "BOOT_DEACTIVATION_FAILED", "RESET_NOT_AVAILABLE", "RESET_MANUAL_ACTIVE", "RESET_FAILED",
 				"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":
 				status += " (" + code + ")"
 			}
 		}
 		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			return rejection{err}
+			return rejection{error: err, manualReset: resp.StatusCode == http.StatusConflict && failure.Error.Code == "RESET_MANUAL_ACTIVE"}
 		}
 		return err
 	}

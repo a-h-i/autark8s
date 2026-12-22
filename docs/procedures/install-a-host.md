@@ -36,10 +36,11 @@ To start from a rescue system instead:
 **At Hetzner**
 
 ```sh
-autark8s-robot host rescue <host> --reset --confirm <host>
+autark8s hetzner host rescue <host> --reset
+autark8s hetzner host rescue <host> --reset --apply
 ```
 
-It boots the rescue system with the admins' keys. `--confirm` is needed because the host has a host file: the reset stops whatever runs on it.
+Check the server number and address before applying. The hardware reset stops all workloads. Check Robot after any uncertain result and verify [rescue boot](../concepts/rescue-system.md) through the console before continuing.
 
 **Anywhere else**
 
@@ -51,7 +52,7 @@ The server's host key:
 
 - When your `~/.ssh/known_hosts` holds a key for `<ip>` (`[<ip>]:<port>` when SSH listens on another port than 22), the install checks the server against it before it sends anything, and stops when the server answers with another key.
 - It reads only that file and that name, not `/etc/ssh/ssh_known_hosts`, the files or the host names your `~/.ssh/config` sets, or `@cert-authority` lines: a key held only there is not checked.
-- A rescue system or network boot can have its own key. Verify its fingerprint independently, for example through the provider's console, and put the current key in the entry above. Run the normal install command.
+- A rescue system or network boot can have its own key. At Hetzner, `autark8s hetzner host rescue <host> --last` shows historical fingerprints. Verify its fingerprint independently, for example through the provider's console, and put the current key in the entry above. Run the normal install command.
 - Without a matching entry, the install trusts the first key presented for this run. The override `-- -e install_accept_new_host_key=true` skips the lookup even when a key is saved, so a different key can pass unchecked on first contact. Leave it off when installing from a verified rescue system.
 - A host that may be compromised is installed from a rescue system: an install from its running system trusts that system, which prepares the jump into the installer and could keep the passphrase.
 
