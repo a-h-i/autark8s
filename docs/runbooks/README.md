@@ -5,6 +5,7 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | Runbook                                                            | Goal                                                                                               |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | [set-up-a-workstation.md](set-up-a-workstation.md)                 | A person can work on the project's repository from their machine, with the access their role needs |
+| [try-on-your-own-machine.md](try-on-your-own-machine.md)           | The quickstart on your own Linux machine, with nothing rented                                      |
 | [start-with-several-servers.md](start-with-several-servers.md)     | A first cluster whose nodes run on two or more servers                                             |
 | [create-a-cluster.md](create-a-cluster.md)                         | A new cluster that Flux manages                                                                    |
 | [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md)           | An existing cluster has VMs on one more host                                                       |
