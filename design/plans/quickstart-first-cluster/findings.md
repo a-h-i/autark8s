@@ -16,3 +16,11 @@ The page followed on the dev platform: one server of 32 GiB with 4 cores, `reser
 - **Alloy stays Ready with no ingest to reach:** three pods, no restart in 13 minutes. A longer time was not looked at. It keeps `write-remote` as what `cluster add` writes in iteration 2.
 - **An 8192 MiB worker is enough for the base:** requests take 4760 of 6343 MiB allocatable.
 - **The page lacked** the branch `main` and its upstream for the first push, a second `mise install` after `mise lock`, the version of the `rfc2136` driver, and what `kubectl` says before Flux's types exist.
+
+## The two-server walk, 2026-12-22
+
+Two servers of 16 GiB on a vSwitch, the control plane on one and the worker on the other. The worker's had `reserve_mib` at 6144, as the workstation had no room for a 32 GiB server.
+
+- **The cluster syncs,** with the same layers and releases Ready, and Alloy without a restart for 11 minutes.
+- **"More than one server" lacked nothing.**
+- **`mise lock` moves two tools:** mise installs `ansible-core` and `prettier`, which have dependencies of their own, in a folder named after the hash of the locked ones. Installed before the lock, they are missing after it. Locking first fails on a clean machine: `mise lock` needs `uv` installed to resolve `ansible-core`. Install, lock, install leaves none missing. Seen with mise 2026.12.12, with no tool on `PATH`.
