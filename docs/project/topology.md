@@ -99,6 +99,8 @@ A pool holds what its nodes share. Each node also gets three labels: `autark8s.o
 | `max_pods`     | Optional. Overrides the cluster's `max_pods` for this pool.                                                                                                                     |
 | `nodes.<name>` | One entry per VM, described below. The topology-schema check and generated inventory reject repeated VM names across pools in one cluster. Different clusters can reuse a name. |
 
+**How many control planes:** run three, each on its own host, for a cluster whose API must survive the loss of a host. A move, or a lost member, then never costs etcd its quorum: a lost member is replaced, with no restore. With one, losing it stops the cluster's API, and its state is only as good as the last snapshot ([restore-etcd-from-a-snapshot.md](../runbooks/restore-etcd-from-a-snapshot.md)). Two is worse than one: losing either stops etcd.
+
 A change to `taints` does not reach a node that is already running: Kubernetes lets a node set its taints only when it registers. After the apply, set the new taint on each node with `kubectl taint node <node> <key>=<value>:<effect>` and remove the old one with `kubectl taint node <node> <old key>-`. A node that is rebuilt registers with the new taints.
 
 ### `node_pools.<pool>.nodes.<name>`

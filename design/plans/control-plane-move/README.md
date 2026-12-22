@@ -55,6 +55,18 @@ For any number of control planes.
 - The runbook's check blocks shrink to that command.
 - The command's name is settled before it is built: an adopter's scripts will carry it.
 
+## Recovery cases
+
+Each case is proven by one run. All are planned.
+
+| Case                                                                                                  | Run     |
+| ----------------------------------------------------------------------------------------------------- | ------- |
+| One control plane lost, with a snapshot (VM made again from the project)                              | planned |
+| One control plane lost, without a snapshot                                                            | planned |
+| Three control planes, a rolling move                                                                  | planned |
+| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | planned |
+| Three control planes, quorum lost                                                                     | planned |
+
 ## Limits
 
 - The dev platform only. No real cluster or host: a move on an adopter's cluster is theirs.
