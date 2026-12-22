@@ -1,0 +1,22 @@
+# Decisions
+
+### The page before the CLI
+
+- **Decided (maintainer, 2026-12-22):** iteration 1 goes in before the v0.2.0 tag; #639, #418 and #149 come as patches and do not block it.
+- **Why:** the docs of a release are built from its tag.
+
+### The smallest cluster
+
+- **Decided (maintainer, 2026-12-22):** one control plane and one worker.
+- **Rejected:** one control plane that takes workloads: control planes stay free of them.
+
+### The writer `cluster add` gives a cluster
+
+- **Decided (maintainer, 2026-12-22):** `write-remote`, with a generated credential.
+- **Why:** the quickstart already has hosts and clusters send to an ingest that is built later.
+- **Rejected:** no Alloy until a writer is chosen: new clusters would have no telemetry by default. Reopen when Alloy does not stay Ready without an ingest to reach.
+
+### What closes #149
+
+- **Decided (maintainer, 2026-12-22):** a run started by hand before each release.
+- **Rejected:** a CI job: [the dev platform is not for CI](../../dev-platform.md#1-what-it-is-for).

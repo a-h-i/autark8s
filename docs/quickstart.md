@@ -1,6 +1,6 @@
 # Quickstart
 
-From an empty folder to a first cluster that [Flux](concepts/flux-and-the-three-layers.md) keeps in line with your repository. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Capabilities pages add what a cluster can do beyond the base.
+From an empty folder to a first cluster that [Flux](concepts/flux-and-the-three-layers.md) keeps in line with your repository. The path below uses one server, for one control plane and one worker; [More than one server](#more-than-one-server) says what changes with two or more. Each step is short, and names the page that has the details. The Project pages describe each folder of a project, and the Capabilities pages add what a cluster can do beyond the base.
 
 A project is your own repository ([a project and the platform](concepts/project-and-platform.md)). It holds what is yours: the hosts, the clusters, the settings and the secrets. The platform's parts arrive by version: the `autark8s` CLI and tools, the host collection for Ansible, the [OpenTofu](concepts/opentofu-roots-and-state.md) modules, and the Kubernetes artifact Flux applies. [examples/reference/](../examples/reference/README.md) is a whole project to read beside this page.
 
@@ -8,12 +8,12 @@ A project is your own repository ([a project and the platform](concepts/project-
 
 - **One or more bare-metal servers** you can reinstall, meeting [what the install needs](procedures/install-a-host.md#1-a-system-to-start-from):
 
-  | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                        |
-  | -------- | ----------------------------------------------------------------------------------------------- |
-  | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                    |
-  | Memory   | 32 GiB RAM with default VM sizes (16 GiB works if you lower `reserve_mib` and size VMs tightly) |
-  | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)           |
-  | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts    |
+  | Resource | Minimum for a first cluster (1 control plane + 1 worker)                                     |
+  | -------- | -------------------------------------------------------------------------------------------- |
+  | CPU      | `x86_64` with hardware virtualization (KVM) and at least 4 cores / 8 threads                 |
+  | Memory   | 32 GiB: the two VMs take 14 GiB, and `host add` keeps 8 GiB for the host                     |
+  | Storage  | One SSD/NVMe drive of at least 120 GiB (erased during install; two drives for RAID 1)        |
+  | Network  | Public IPv4 address and root SSH access; a private VLAN (vSwitch) if spanning multiple hosts |
 
   A [host](concepts/hosts-clusters-and-nodes.md) runs AlmaLinux 10, which the install playbook puts on it from whatever Linux it runs.
 
@@ -57,15 +57,16 @@ A project is your own repository ([a project and the platform](concepts/project-
    ```sh
    autark8s init my-infra
    cd my-infra
-   mise trust && mise install && mise lock
+   mise trust && mise install && mise lock && mise install
    ```
 
-   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` and `.mise/autark8s.toml` (the CLI and the tools of its release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files. To start on a different release, run that release’s CLI. `mise install` installs the CLI and its dependencies.
+   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` and `.mise/autark8s.toml` (the CLI and the tools of its release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files. To start on a different release, run that release’s CLI. `mise install` installs the CLI and its dependencies, and `mise lock` records each tool's checksum. The second `mise install` is needed: mise keeps a locked `ansible-core` or `prettier` apart from an unlocked one.
 
 3. Set your domain, `dns.infra.zone`, and the certificates' contact address, `dns.acme_email`, in `autark8s.yaml`. `autark8s cluster sync` writes them to each cluster as `DNS_DOMAIN` and `ACME_EMAIL`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([Project settings](project/settings.md#observabilitybase_remote_url)).
-4. Name the project's repository, which every cluster's Flux syncs from:
+4. Name the project's repository, which every cluster's Flux syncs from, on the branch `main`:
 
    ```sh
+   git branch -M main
    git remote add origin <the repository's SSH URL>
    autark8s repo set
    ```
@@ -111,7 +112,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    autark8s host add host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
-   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Edit it to split `cpus.exclusive` (for control-plane VMs) and add a `storage` block—for a single drive whose `hardware.drives[].id` is `<drive-id>`, the minimal layout is:
+   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Leave every CPU shared for this cluster ([Hosts](../design/hosts.md#5-cores) says when to split off `cpus.exclusive`), and add a `storage` block—for a single drive whose `hardware.drives[].id` is `<drive-id>`, the minimal layout is:
 
    ```yaml
    storage:
@@ -151,13 +152,32 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    The API's name is below `<cluster>.<dns.infra.zone>`, the zone you set in step 1.3. In a terminal, `cluster add` asks for what you leave out. The first cluster's bucket becomes the project's default, `state.default` in `autark8s.yaml`, so the next cluster needs no `--state-s3-*` flags.
 
-   The cluster starts with one control-plane node on the first host. Control-plane nodes carry Kubernetes's standard control-plane taint, so workloads will not schedule until you add at least one worker pool in `topology/clusters/<cluster>.yaml` (for example, a `workers` pool with `role: worker` and a VM on `host-1`, plus any `data_disks` for stateful storage; see [Topology](project/topology.md#node_poolspool)). A cluster on several hosts, or with public addresses, also needs a [vSwitch](concepts/networks.md): [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md).
-
    `cluster add` makes the cluster's age key, which lets it decrypt its own secrets and nobody else's, its [Talos](concepts/talos-linux.md) secrets, the passphrase that encrypts its OpenTofu state, and its Flux deploy key, each encrypted to the admins. Commit them: **a lost passphrase loses the state**. It takes the CLI's own release of the modules and the platform; `--modules` and `--tag` pick another. [Talos](project/talos.md) and [OpenTofu](project/opentofu.md) describe the folders.
 
-3. Fill in the credentials it left empty, the bucket's in `backend.sops.yaml`, with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)). A store that needs no keys needs no `backend.sops.yaml`: delete it. `mise run check` fails on a value left empty.
+3. Add a worker. `cluster add` writes one control-plane node, and Kubernetes keeps ordinary workloads, Flux among them, off control planes: without a worker the cluster never syncs. In `topology/clusters/<cluster>.yaml`, add the pool `workers` under `node_pools`, after `controlplane`:
 
-4. Run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
+   ```yaml
+   node_pools:
+     # controlplane: stays as cluster add wrote it
+     workers:
+       role: worker
+       nodes:
+         <cluster>-worker-1:
+           host: host-1
+           vcpu: 4
+           cpu_pool: shared
+           cpu_shares: 1024
+           memory_mib: 8192
+           storage_pool: vms
+           system_disk_gib: 20
+           ip_last_octet: 11
+   ```
+
+   `storage_pool` is a volume group of the host's file. Volumes for stateful apps need `data_disks` on the worker too ([Topology](project/topology.md#node_poolspoolnodesname)).
+
+4. Fill in the credentials it left empty, the bucket's in `backend.sops.yaml`, with the `sops edit` command it prints ([the credentials](project/opentofu.md#the-credentials)). A store that needs no keys needs no `backend.sops.yaml`: delete it. `mise run check` fails on a value left empty.
+
+5. Run the host's setup again: now that the cluster lists the host, it makes the cluster's bridge and, for a control plane, the API proxy the apply in step 6 goes through:
 
    ```sh
    autark8s host configure host-1
@@ -173,27 +193,40 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
 
    Every cluster gets Cilium, cert-manager, metrics and Alloy.
 
-2. Add the optional parts the cluster needs:
+2. Say where the cluster sends its metrics and logs. Alloy doesn't start without a writer, and Flux then never finishes, so this step is needed before you have an observability cluster too:
+
+   ```sh
+   autark8s cluster component add <cluster> infra:alloy:write-remote
+   autark8s secret new --k8s-secret alloy/alloy-ingest \
+     kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml username password
+   sops edit kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml
+   ```
+
+   `username` is the cluster's name, and `password` a random one, such as `openssl rand -hex 32` prints. The observability cluster takes the same pair [once you build it](capabilities/observability.md#6-what-sends-to-the-ingest). The observability cluster itself takes `infra:alloy:write-local` instead.
+
+3. Add the optional parts the cluster needs:
 
    ```sh
    autark8s cluster component add <cluster> <component>
    ```
 
-   | To get                                              | Add                                                                                                                                                                                                          |
-   | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-   | Shared Envoy Gateway for HTTPS routes               | `infra:envoy-gateway`, and state `dns.providers` in `autark8s.yaml`: `cluster sync` writes external-dns and cert-manager's issuer through ADI ([DNS and certificates](capabilities/dns-and-certificates.md)) |
-   | Metrics and logs sent to your observability cluster | `infra:alloy:write-remote`                                                                                                                                                                                   |
-   | Postgres                                            | `infra:cloudnative-pg`                                                                                                                                                                                       |
-   | A secret store, with a path per namespace           | `infra:external-secrets`, then `infra:openbao`                                                                                                                                                               |
+   | To get                                    | Add                                                                                                                                                                                                          |
+   | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | Shared Envoy Gateway for HTTPS routes     | `infra:envoy-gateway`, and state `dns.providers` in `autark8s.yaml`: `cluster sync` writes external-dns and cert-manager's issuer through ADI ([DNS and certificates](capabilities/dns-and-certificates.md)) |
+   | Postgres                                  | `infra:cloudnative-pg`                                                                                                                                                                                       |
+   | A secret store, with a path per namespace | `infra:external-secrets`, then `infra:openbao`                                                                                                                                                               |
 
    `autark8s cluster component add --help` lists them all. Each prints the secrets it needs and the values to change. [Kubernetes](project/kubernetes.md) explains the folder.
 
-3. Check, commit and push:
+4. Check, commit and push:
 
    ```sh
+   tofu -chdir=tofu/clusters/<cluster> init -backend=false
    mise run check
-   git add -A && git commit -m "Add the <cluster> cluster" && git push
+   git add -A && git commit -m "Add the <cluster> cluster" && git push -u origin main
    ```
+
+   `tofu init` writes the root's `.terraform.lock.hcl`, which pins the providers' checksums and which the check needs. Commit it.
 
 ## 6. Build the cluster
 
@@ -215,18 +248,34 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
    autark8s cluster bootstrap <cluster>
    ```
 
-   It shows what it would do and asks. On your yes it installs Cilium, applies the cluster-wide network policies, then installs Flux with the deploy key, the Git host's keys and the cluster's age key. A second run changes nothing. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains the order.
+   It shows what it would do and asks. On your yes it installs Cilium, applies the cluster-wide network policies, then installs Flux with the deploy key, the Git host's keys and the cluster's age key. A second run changes nothing. Without a worker it stops after 10 minutes at the Flux Operator, which has no node to run on: do step 4.3, run `autark8s cluster sync <cluster>`, then the bootstrap again. [design/bootstrap.md](../design/bootstrap.md#3-the-order-and-why) explains the order.
 
 3. Watch Flux take over:
 
    ```sh
    eval "$(autark8s cluster kubeconfig <cluster>)"
+   kubectl get nodes
    kubectl -n flux-system get kustomizations
    ```
+
+   For the first minute or two `kubectl` may answer that it doesn't know the type `kustomizations`: Flux is still installing it, so run it again. Two nodes are `Ready`, `<cluster>-cp-1` and `<cluster>-worker-1`.
 
    `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, `repo.url` in `autark8s.yaml` is wrong, or the Git host has new SSH keys: `autark8s repo host-keys` shows the difference.
 
 From here, a push to `main` is a deploy.
+
+## More than one server
+
+A cluster on several servers needs a private network between them, a [vSwitch](concepts/networks.md), and lists every server as a host. (A cluster on one server needs a vSwitch only for public addresses of its own.) Follow the same steps, with these changes:
+
+1. **Step 3, for each server:** `autark8s host add host-2 …`, its `storage` block, the install and the setup. The hosts' password for the ingest is set once for all of them. Each server needs the memory of its own VMs and the 8 GiB `host add` keeps: one with 16 GiB holds the control plane, but not the worker.
+2. **Step 4.2:** give `cluster add` each host: `--host host-1 --host host-2`. The control plane goes on the first.
+3. **Step 4.3:** put the worker on the other server, with `host: host-2`. Each further node is one more entry under a pool's `nodes`, with its own name and `ip_last_octet`.
+4. **Before step 4.5,** declare the vSwitch, add the cluster to it, and connect the servers in your provider's panel or API: steps 1 to 3 of [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md). At Hetzner, the CLI connects them ([Hetzner vSwitch](procedures/hetzner-vswitch.md)).
+5. **Step 4.5, for each server:** `autark8s host configure host-1`, then `host-2`.
+6. **Step 6:** if the sync stays at `talos_machine` for several minutes for a worker on another server, check that the servers are connected on the vSwitch and that no firewall blocks its VLAN, then run the sync again.
+
+With three servers, run three control planes, one on each, so that the API survives the loss of a server ([how many control planes](project/topology.md#node_poolspool)). To add a server to a cluster that already runs, follow [adding a host to a cluster](runbooks/add-a-host-to-a-cluster.md).
 
 ## Where to go next
 
