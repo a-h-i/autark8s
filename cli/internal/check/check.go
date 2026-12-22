@@ -129,16 +129,16 @@ func checks(folders []string) (map[string]entry, error) {
 		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 			return nil, fmt.Errorf("no such directory: %s", folder)
 		}
-		found, err := filepath.Glob(filepath.Join(folder, "*.sh"))
+		dir, err := filepath.Abs(folder)
 		if err != nil {
 			return nil, err
 		}
-		for _, path := range found {
-			abs, err := filepath.Abs(path)
-			if err != nil {
-				return nil, err
-			}
-			if err := add(strings.TrimSuffix(filepath.Base(path), ".sh"), entry{origin: abs}); err != nil {
+		found, err := fs.Glob(os.DirFS(dir), "*.sh")
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range found {
+			if err := add(strings.TrimSuffix(name, ".sh"), entry{origin: filepath.Join(dir, name)}); err != nil {
 				return nil, err
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -218,12 +219,13 @@ func (b *Bootstrap) build(ctx context.Context, folder string, vars []string) ([]
 
 // substitutions are the variables Flux substitutes, as KEY=value: cluster-vars and the settings of kubernetes/settings.
 func substitutions(root, cluster string) ([]string, error) {
-	files, err := filepath.Glob(filepath.Join(root, "kubernetes", "settings", "*-vars.yaml"))
+	files, err := fs.Glob(os.DirFS(root), "kubernetes/settings/*-vars.yaml")
 	if err != nil {
 		return nil, err
 	}
 	var vars []string
-	for _, file := range append([]string{filepath.Join(root, "kubernetes", cluster, "cluster-vars.yaml")}, files...) {
+	for _, file := range append([]string{filepath.Join("kubernetes", cluster, "cluster-vars.yaml")}, files...) {
+		file = filepath.Join(root, file)
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			return nil, err
