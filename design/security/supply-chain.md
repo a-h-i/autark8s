@@ -34,9 +34,9 @@ The packages on `rpm.autark8s.org` and `deb.autark8s.org` belong to no release. 
 - **The module artifact is verified when it is pinned, not when OpenTofu fetches it.** OpenTofu checks the content against the digest in the `source`, not the signature. A digest written by hand, without `autark8s update`, is checked by nothing else.
 - **A mirror of the modules is not checked by OpenTofu.** Its `source` keeps its tag. `autark8s update` checks that the mirror's tag names the digest it verified on `ghcr.io`, and warns that OpenTofu fetches the modules unverified.
 - **The tag's signature is checked by the tagged commit's own workflow.** The keys and the script come from `main`, but the step that runs them is in the commit's `release.yaml`. It holds while that workflow on `main` and the release branches keeps the step.
-- **mise can't tell the release workflow from another.** It checks a release's GitHub attestation, which names only the repository, so `autark8s update` checks the build attestation of the CLI and the tools itself, with `cosign`, against the release workflow.
+- **mise can't tell the release workflow from another.** It checks a release's GitHub attestation, which names only the repository, so `autark8s update` checks the build attestation of the CLI itself, with `cosign`, against the release workflow.
   - **`update` checks its own downloads, not what mise installs.** The `mise install` it runs at the end downloads the tools again, checked only by mise.
-  - **mise's day-long wait is skipped for both tools on every install,** not only in an update: `minimum_release_age_excludes` in `mise.toml`.
+  - **mise's day-long wait is skipped for the CLI on every install,** not only in an update: `minimum_release_age_excludes` in `mise.toml`.
   - **The first update of an older project** is started by hand, and only mise checks it ([the runbook](../../docs/runbooks/update-a-project.md#1-the-first-update-of-an-older-project)).
 - **The projects autark8s runs are trusted as their publishers serve them,** over HTTPS: Talos from its Image Factory, and the charts and images of every component.
 - **The checks trust GitHub and Sigstore.** The tag ruleset, the build attestations and the certificates depend on both.

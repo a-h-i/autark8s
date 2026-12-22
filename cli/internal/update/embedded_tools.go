@@ -31,14 +31,10 @@ func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var changed []string
 	if err := writePins(env.Root, pins, owned); err != nil {
 		return nil, err
-	} else if dirty, err := gitFiles(env.Root, "status", "--porcelain", "--untracked-files=all", "--", project.PinsPath); err != nil {
-		return nil, err
-	} else if len(dirty) > 0 {
-		changed = append(changed, project.PinsPath)
 	}
+	changed := []string{project.PinsPath}
 	path := filepath.Join(env.Root, miseFile)
 	doc, err := os.ReadFile(path)
 	if err != nil {
@@ -57,14 +53,14 @@ func useEmbeddedTools(env Env, owned []string) ([]string, error) {
 	return changed, reportOwnPins(env, out, pins)
 }
 
-// writePins writes the pins file over a tracked one or one of this update, listed in owned. Git must not ignore it:
-// a clone without it can't install the tools.
+// writePins writes the pins file over a tracked one, one of this update, listed in owned, or one with the same
+// content. Git must not ignore it: a clone without it can't install the tools.
 func writePins(root string, pins []byte, owned []string) error {
 	old, err := readLockFile(root, project.PinsPath)
 	if err != nil {
 		return err
 	}
-	if err := checkOutput(root, project.PinsPath, old != nil, owned); err != nil {
+	if err := checkOutput(root, project.PinsPath, old != nil && !bytes.Equal(old, pins), owned); err != nil {
 		return err
 	}
 	path := filepath.Join(root, project.PinsPath)

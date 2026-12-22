@@ -55,9 +55,9 @@ func checkOutput(root, file string, exists bool, owned []string) error {
 	}
 	if ignored {
 		if exists && !slices.Contains(owned, file) {
-			return fmt.Errorf("%s is ignored: move it outside the project and remove the ignore rule before update --continue", file)
+			return fmt.Errorf("%s is ignored: move it outside the project and remove the ignore rule before update --continue, and commit that edit after the update", file)
 		}
-		return fmt.Errorf("%s is ignored: remove the ignore rule before update --continue", file)
+		return fmt.Errorf("%s is ignored: remove the ignore rule before update --continue, and commit that edit after the update", file)
 	}
 	if exists && !slices.Contains(owned, file) {
 		return fmt.Errorf("%s is untracked: move it outside the project before update --continue", file)
@@ -159,7 +159,7 @@ func lockProject(env Env, st *state) ([]string, error) {
 		return files, err
 	}
 	if len(hidden) > 0 {
-		return files, fmt.Errorf("%s is ignored: remove the ignore rule before update --continue", hidden[0])
+		return files, fmt.Errorf("%s is ignored: remove the ignore rule before update --continue, and commit that edit after the update", hidden[0])
 	}
 	written, err := gitFiles(env.Root, "ls-files", "--others", "--exclude-standard", "--", ".mise/locks")
 	return append(files, written...), err

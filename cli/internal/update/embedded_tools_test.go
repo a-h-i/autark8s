@@ -179,6 +179,17 @@ func TestAnUpdateKeepsAPinsFileThatIsNotItsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"a tracked link": func(t *testing.T, root string) {
+			write(t, root, "elsewhere.toml", "mine\n")
+			if err := os.MkdirAll(filepath.Join(root, ".mise"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(root, "elsewhere.toml"), filepath.Join(root, project.PinsPath)); err != nil {
+				t.Fatal(err)
+			}
+			git(t, root, "add", "elsewhere.toml", project.PinsPath)
+			git(t, root, "commit", "-qm", "a link")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := embeddedProject(t, "", "")

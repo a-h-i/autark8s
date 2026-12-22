@@ -259,7 +259,7 @@ func archiveExpected(t *testing.T, root, tag string) map[string]any {
 }
 
 func TestArchiveAcceptanceUpdate(t *testing.T) {
-	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.2.0-rc.1", "v0.2.0-rc.2"} {
+	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.2.0-rc.1", "v0.2.0-rc.2"} {
 		for _, target := range []string{"v0.2.0", "v0.2.0-rc.3"} {
 			t.Run(from+" to "+target, func(t *testing.T) {
 				root := archiveProject(t, from, false, target == "v0.2.0")
@@ -424,7 +424,7 @@ func TestArchiveAcceptanceAlreadyMigrated(t *testing.T) {
 }
 
 func TestArchiveAcceptanceSimulatedHandoff(t *testing.T) {
-	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.2.0-rc.1"} {
+	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.2.0-rc.1"} {
 		t.Run(from, func(t *testing.T) {
 			root := archiveProject(t, from, false, false)
 			start := git(t, root, "rev-parse", "HEAD")
