@@ -27,7 +27,7 @@
 - **Why:** a page full of links and detail says that autark8s is hard to run, which it is not.
 - **Rejected:** a DNS provider in the first run. It needs a driver, its pin and credentials; one record made by hand is enough for the API's name.
 
-### Generated monitoring passwords come before their hashes
+### What goes into v0.2.0
 
-- **Decided (maintainer, 2026-12-22):** iteration 2 generates the hosts' and the cluster's password; filling in the ingest's hashes is an iteration of its own.
-- **Why:** a first project has no ingest yet, so generating alone already takes a step out of the quickstart. The hashes need to know where the ingest is, which the CLI doesn't.
+- **Decided (maintainer, 2026-12-22):** polish that is small and needs no long verification goes in before the tag: the quickstart, its review, the dev platform page, the runbooks' wording. New functionality, or a change to a system that has to be verified, is a patch with its own scope.
+- **Why:** v0.2.0 is the release autark8s is presented with.
