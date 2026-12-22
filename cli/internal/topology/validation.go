@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,6 +60,15 @@ func SchemaFile(path string) bool {
 
 // Validate returns the checked document for a project-relative path.
 func Validate(path string, raw []byte) (map[string]any, error) {
+	return validate(path, raw, false)
+}
+
+// ValidateInventory requires one document per topology file.
+func ValidateInventory(path string, raw []byte) (map[string]any, error) {
+	return validate(path, raw, true)
+}
+
+func validate(path string, raw []byte, single bool) (map[string]any, error) {
 	if !SchemaFile(path) {
 		return nil, fmt.Errorf("%s: no schema", path)
 	}
@@ -66,8 +77,12 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var value any
-	if yaml.Unmarshal(raw, &value) != nil {
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(&value); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("%s: invalid YAML", path)
+	}
+	if single && decoder.Decode(new(yaml.Node)) != io.EOF {
+		return nil, fmt.Errorf("%s: expected one YAML document", path)
 	}
 	if err := s.Validate(value); err != nil {
 		var lines []string
@@ -78,6 +93,19 @@ func Validate(path string, raw []byte) (map[string]any, error) {
 	doc := value.(map[string]any)
 	if file := filepath.Base(path); path != "autark8s.yaml" && doc["name"] != strings.TrimSuffix(file, ".yaml") {
 		return nil, fmt.Errorf("%s: name is %s, but the file is %s", path, doc["name"], file)
+	}
+	if filepath.Dir(path) == "topology/clusters" {
+		pools := doc["node_pools"].(map[string]any)
+		owners := map[string]string{}
+		for _, pool := range slices.Sorted(maps.Keys(pools)) {
+			nodes := pools[pool].(map[string]any)["nodes"].(map[string]any)
+			for _, name := range slices.Sorted(maps.Keys(nodes)) {
+				if first, ok := owners[name]; ok {
+					return nil, fmt.Errorf("%s: duplicate node %s in node_pools %s and %s", path, name, first, pool)
+				}
+				owners[name] = pool
+			}
+		}
 	}
 	return doc, nil
 }

@@ -17,3 +17,19 @@ func TestInvalidProjectValuesArePrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeNamesAreUniqueWithinOneCluster(t *testing.T) {
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, host: a"
+	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n"
+	cluster += "  first: {role: controlplane, nodes: {primary: {ip_last_octet: 10, " + node + "}}}\n"
+	cluster += "  second: {role: worker, nodes: {primary: {ip_last_octet: 11, " + node + "}}}\n"
+	if _, err := Validate("topology/clusters/blue.yaml", []byte(cluster)); err == nil || !strings.Contains(err.Error(), "blue") || !strings.Contains(err.Error(), "duplicate node primary") {
+		t.Fatal(err)
+	}
+	valid := strings.Replace(cluster, "primary:", "other:", 1)
+	for _, name := range []string{"blue", "green"} {
+		if _, err := Validate("topology/clusters/"+name+".yaml", []byte(strings.Replace(valid, "name: blue", "name: "+name, 1))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

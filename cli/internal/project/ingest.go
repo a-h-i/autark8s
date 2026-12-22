@@ -18,11 +18,8 @@ func IngestURL(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if url := s.Observability.BaseRemoteURL; url != "" {
-		if !ingestURL.MatchString(url) {
-			return "", fmt.Errorf("observability.base_remote_url in %s: %s isn't https://<host>[/<path>], with no port, query or trailing slash", File, url)
-		}
-		return url, nil
+	if s.Observability.BaseRemoteURL != "" {
+		return OptionalIngestURL(s.Observability.BaseRemoteURL, "")
 	}
 	d, err := ReadDNS(root)
 	if err != nil {
@@ -31,5 +28,19 @@ func IngestURL(root string) (string, error) {
 	if d.Infra.Zone == "" {
 		return "", fmt.Errorf("set observability.base_remote_url or dns.infra.zone in %s", File)
 	}
-	return "https://observability." + d.Infra.Zone, nil
+	return OptionalIngestURL("", d.Infra.Zone)
+}
+
+// OptionalIngestURL returns an empty URL for hosts without an ingest destination.
+func OptionalIngestURL(url, zone string) (string, error) {
+	if url != "" {
+		if !ingestURL.MatchString(url) {
+			return "", fmt.Errorf("observability.base_remote_url in %s must be https://<host>[/<path>], with no port, query or trailing slash", File)
+		}
+		return url, nil
+	}
+	if zone == "" {
+		return "", nil
+	}
+	return "https://observability." + zone, nil
 }
