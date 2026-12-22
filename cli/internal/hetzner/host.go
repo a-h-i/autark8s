@@ -47,15 +47,20 @@ func readHost(path string) (host, error) {
 	return h, nil
 }
 
-// shown is s with what a terminal would act on in Robot's text replaced.
+// printable is text with what a terminal would act on replaced.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, text)
+}
+
+// shown is s with its text made printable.
 func shown(s server) server {
 	for _, text := range []*string{&s.Name, &s.Product, &s.DC, &s.Status, &s.Paid} {
-		*text = strings.Map(func(r rune) rune {
-			if unicode.IsPrint(r) {
-				return r
-			}
-			return '?'
-		}, *text)
+		*text = printable(*text)
 	}
 	return s
 }
