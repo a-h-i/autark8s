@@ -79,7 +79,8 @@ func TestSwitchResponseEvidence(t *testing.T) {
 		ok           bool
 	}{
 		{"POST", "/vswitch", 201, "{}", true}, {"POST", "/vswitch", 200, "{}", true}, {"POST", "/vswitch", 202, "{}", false},
-		{"DELETE", "/vswitch/42", 204, "", true}, {"DELETE", "/vswitch/42", 200, "", true}, {"DELETE", "/vswitch/42", 200, "{}", false}, {"POST", "/vswitch/42/server", 202, "", false},
+		{"DELETE", "/vswitch/42", 204, "", true}, {"DELETE", "/vswitch/42", 200, "", true}, {"DELETE", "/vswitch/42", 200, "{}", false}, {"DELETE", "/vswitch/42", 201, "", false},
+		{"POST", "/vswitch/42/server", 201, "", true}, {"POST", "/vswitch/42/server", 201, "{}", false}, {"POST", "/vswitch/42/server", 202, "", false},
 	} {
 		http.DefaultTransport = robotReply{tc.status, tc.body}
 		var target any
