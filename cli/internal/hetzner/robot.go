@@ -13,6 +13,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +39,9 @@ type server struct {
 
 func accountRobot(ctx context.Context, root string) (robot, error) {
 	const account = "accounts/hetzner-robot.sops.yaml"
+	if info, err := os.Stat(filepath.Join(root, account)); err != nil || !info.Mode().IsRegular() {
+		return robot{}, errors.New("missing Robot credentials in " + account)
+	}
 	env, err := tool.For(root)
 	if err != nil {
 		return robot{}, err
@@ -52,22 +58,27 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 	if err != nil {
 		return robot{}, nil, err
 	}
+	servers, err := r.servers(ctx)
+	return r, servers, err
+}
+
+func (r robot) servers(ctx context.Context) ([]server, error) {
 	var rows []struct{ Server server }
 	if err := r.get(ctx, "/server", &rows); err != nil {
-		return robot{}, nil, err
+		return nil, err
 	}
 	if rows == nil {
-		return robot{}, nil, errors.New("missing Robot inventory")
+		return nil, errors.New("missing Robot inventory")
 	}
 	servers := make([]server, len(rows))
 	for i, row := range rows {
 		s := row.Server
 		if s.Number <= 0 || s.Cancelled == nil || (s.IP != "" && topology.CheckIPv4(s.IP) != nil) {
-			return robot{}, nil, errors.New("invalid Robot server")
+			return nil, errors.New("invalid Robot server")
 		}
 		servers[i] = s
 	}
-	return r, servers, nil
+	return servers, nil
 }
 
 var emptyKeyStore = errors.New("Robot has no keys")
@@ -89,7 +100,7 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	if err != nil {
 		return err
 	}
-	if method == http.MethodPost {
+	if method == http.MethodPost || method == http.MethodDelete {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.SetBasicAuth(r.user, r.password)
@@ -107,6 +118,15 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	if method == http.MethodPost && path == "/key" {
 		want = http.StatusCreated
 	}
+	if method == http.MethodPost && path == "/vswitch" && resp.StatusCode == http.StatusCreated {
+		want = http.StatusCreated
+	}
+	if target == nil && (resp.StatusCode == 200 || resp.StatusCode == 204) {
+		if len(body) != 0 {
+			return fmt.Errorf("unexpected Robot response for %s", path)
+		}
+		return nil
+	}
 	if resp.StatusCode != want {
 		var failure struct {
 			Error struct {
@@ -117,14 +137,23 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 		if json.Unmarshal(body, &failure) == nil {
 			code := failure.Error.Code
-			if method == http.MethodGet && path == "/key" && resp.StatusCode == 404 && failure.Error.Status == 404 && code == "NOT_FOUND" {
-				return emptyKeyStore
+			if method == http.MethodGet && resp.StatusCode == 404 && failure.Error.Status == 404 && code == "NOT_FOUND" {
+				switch path {
+				case "/key":
+					return emptyKeyStore
+				case "/vswitch":
+					return emptySwitchList
+				}
+				if id, err := strconv.Atoi(strings.TrimPrefix(path, "/vswitch/")); err == nil && id > 0 && path == switchPath(id) {
+					return missingSwitch
+				}
 			}
 			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
 			switch code {
-			case "UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
+			case "VSWITCH_IN_PROCESS", "CONFLICT", "VSWITCH_LIMIT_REACHED", "VSWITCH_NOT_AVAILABLE", "VSWITCH_VLAN_NOT_UNIQUE", "VSWITCH_SERVER_LIMIT_REACHED", "VSWITCH_PER_SERVER_LIMIT_REACHED",
+				"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED", "SERVER_NOT_FOUND",
 				"BOOT_NOT_AVAILABLE", "RESCUE_NOT_AVAILABLE", "NOT_FOUND",
 				"BOOT_ACTIVATION_FAILED", "BOOT_DEACTIVATION_FAILED", "RESET_NOT_AVAILABLE", "RESET_MANUAL_ACTIVE", "RESET_FAILED",
 				"KEY_ALREADY_EXISTS", "KEY_CREATE_FAILED", "INVALID_INPUT", "INTERNAL_ERROR", "SERVICE_UNAVAILABLE":

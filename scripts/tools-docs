@@ -5,12 +5,8 @@
 
 # Usage: scripts/tools-docs [--bin DIR]
 #
-# Writes `docs/cli/autark8s-tools.md`, the reference of the tools in `autark8s-tools/bin/`, to
-# stdout: one section per group below, and per tool its usage lines and the rest of its header.
-# `--bin DIR` reads the tools from `DIR` instead.
-#
-# Fails, naming the tool, when a tool in the folder is in no group, a group names a tool the
-# folder lacks, or a header has no `# Usage:` line.
+# Writes the installed tools reference using the auction watcher docstring.
+# Every installed command must be listed.
 set -euo pipefail
 repo=$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=../autark8s-tools/lib/lib.sh
@@ -30,32 +26,20 @@ done
 
 # The page's groups, in order: a "## " line names a group, the lines after it are its tools.
 groups='## Hosts
-autark8s-robot
 autark8s-hetzner-auction-watch'
 
 listed=$(grep -v '^## ' <<<"$groups" | sort)
-present=$(for f in "$bin"/autark8s-*; do [[ -f $f ]] && printf '%s\n' "${f##*/}"; done | sort)
+present=$(for f in "$bin"/autark8s-*; do if [[ -f $f ]]; then printf '%s\n' "${f##*/}"; fi; done | sort)
 missing=$(comm -13 <(printf "%s\n" "$listed") <(printf "%s\n" "$present"))
 [[ -z $missing ]] || die "in $bin but in no group of scripts/tools-docs: $(tr '\n' ' ' <<<"$missing")"
 gone=$(comm -23 <(printf "%s\n" "$listed") <(printf "%s\n" "$present"))
 [[ -z $gone ]] || die "in a group of scripts/tools-docs but not in $bin: $(tr '\n' ' ' <<<"$gone")"
 
-# tool <name>: the tool's section: its usage lines in a sh block, then the rest of its header.
 tool() {
-  local name=$1 header
+  local name=$1
   printf '\n### %s\n\n' "$name"
-  if [[ $name == autark8s-hetzner-auction-watch ]]; then
-    sed -n '/^"""/{s/^"""//;p;q;}' "$bin/$name"
-    printf '\nIts guide: [%s](%s.md).\n' "$name" "$name"
-    return
-  fi
-  header=$(print_header "$bin/$name")
-  [[ $header == "Usage: "* ]] || die "$name: its header has no '# Usage:' line first"
-  [[ -z $(sed -n '/^Usage: /d; p; q' <<<"$header") ]] || die "$name: its header needs a '#' line after its '# Usage:' lines"
-  printf '```sh\n'
-  sed -n '/^Usage: /!q; s/^Usage: //p' <<<"$header"
-  printf '```\n\n'
-  sed '1,/^$/d' <<<"$header"
+  sed -n '/^"""/{s/^"""//;p;q;}' "$bin/$name"
+  printf '\nIts guide: [%s](%s.md).\n' "$name" "$name"
 }
 
 page() {

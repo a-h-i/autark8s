@@ -1,10 +1,10 @@
 # VMs can't reach each other across the vSwitch, or can't reach the internet
 
-Clusters on a vSwitch have nodes on several hosts. Their traffic crosses Hetzner's vSwitch on a VLAN, at MTU 1400, between the hosts' `br-vlan<vlan>` bridges. The examples use VLAN 4000 and the node network `10.32.1.0/24` of `observability`. The hosts have no address in it, so they don't answer a ping there; each host is `10.33.1.1` on its own way-out network. Check each host by itself first: [host-network.md](host-network.md).
+Clusters on a vSwitch have nodes on several hosts. Their traffic crosses the private network on a VLAN, at MTU 1400, between the hosts' `br-vlan<vlan>` bridges. The examples use VLAN 4000 and the node network `10.32.1.0/24` of `observability`. The hosts have no address in it, so they don't answer a ping there; each host is `10.33.1.1` on its own way-out network. Check each host by itself first: [host-network.md](host-network.md).
 
 ## Healthy
 
-- `autark8s-robot vswitch status <vswitch>` shows every host `ready`.
+- Check membership with your provider. At Hetzner, `autark8s hetzner vswitch status <vswitch>` should show every host `ready`.
 - **Node to node,** across the hosts: `kubectl -n kube-system exec ds/cilium -- cilium-health status` lists every node reachable. A throwaway namespace on the bridge (below) tests the network before any VM exists.
 - **VMs:** `ip link show master br-vlan4000` lists the VMs' `vnet*` taps at `mtu 1400`, beside `vlan4000`.
 
@@ -36,7 +36,7 @@ It lists only `vlan4000` and the VMs' taps. Don't end a test's processes with `p
 
 ## Causes seen
 
-- **A host isn't `ready` on the vSwitch:** `autark8s-robot vswitch sync <vswitch>` shows what Robot lacks; `--apply` adds it.
+- **A host isn't `ready` on the vSwitch:** check provider status. The [Hetzner vSwitch guide](../procedures/hetzner-vswitch.md) covers pending work and exact membership. Applying sync can also disconnect servers.
 - **Large packets fail and small ones pass:** an interface on the path isn't at MTU 1400. Check the bridge, the VLAN port and the VM's node NIC.
-- **Nothing passes although both hosts look right:** Robot's firewall for a server also applies to its vSwitch packets. It must be off.
+- **Nothing passes although both hosts look right:** at Hetzner, Robot's firewall for a server also applies to its vSwitch packets. It must be off.
 - **A VM reaches the other host's VMs and not the internet:** the host's firewall. `nft list table inet autark8s` shows the forward rule for `br-out-*` and the masquerade for `10.33.0.0/16`; `bridge link show master br-out-<id>` lists the VM's way-out tap.

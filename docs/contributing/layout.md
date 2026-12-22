@@ -82,7 +82,7 @@ All layers except `flux-system` set `prune: true` and `postBuild.substituteFrom`
 | Logic a play runs on the machine that starts it            | `ansible/ansible_collections/autark8s/host/plugins/`: a filter, or an action plugin when it acts                  | its tests in the collection's `tests/unit/plugins/`                                                                                       |
 | A command of the CLI                                       | `cli/autark8s/cmd/`: a file, or a folder for a command with subcommands                                           | what it does in `cli/internal/`, with tests ([cli/README.md](../../cli/README.md))                                                        |
 | A DNS driver                                               | `adi/drivers/<driver>/`, with its command in `cmd/autark8s-dns-<driver>/`                                         | the conformance test run on it, and its module in the `lint-go` and `test-go` tasks of `mise.toml` ([adi/README.md](../../adi/README.md)) |
-| A script a project runs                                    | `autark8s-tools/bin/autark8s-<name>`, with a header in the format of [§4](#4-a-tools-header)                      | `tests/scripts/<name>.bats`, and its group in `scripts/tools-docs`                                                                        |
+| A script a project runs                                    | `autark8s-tools/bin/autark8s-<name>`, listed in the [tools reference](#4-the-installed-tools-reference)           | `tests/scripts/<name>.bats`, and its group in `scripts/tools-docs`                                                                        |
 | A check                                                    | `cli/internal/check/home/check.d/<name>.sh` when a project's files need it, else `scripts/check.d/<name>.sh`      | its tests in `tests/scripts/check.bats` ([test guide](test-writing-guide.md#4-writing-a-check))                                           |
 | A pinned tool                                              | `mise.toml`, then `mise lock`                                                                                     | a Renovate rule in `renovate.json` when Renovate does not find it by itself                                                               |
 | A label key under `autark8s.org/`                          | where it is set                                                                                                   | its row in [labelling-convention.md](../../design/labelling-convention.md)                                                                |
@@ -99,22 +99,6 @@ A play calls `autark8s` only for a command a person also types and the CLI owns,
 
 A direct `ssh` call, one the platform runs itself rather than through Ansible, turns connection sharing off: `-o ControlMaster=no -o ControlPath=none`, before any other option. A session the operator's ssh config keeps open checks no host key of its own, so it can reach the system it was opened to after the machine behind the address has changed. In the CLI, `cli/internal/openssh` builds these options.
 
-## 4. A tool's header
+## 4. The installed tools reference
 
-Every tool in `autark8s-tools/bin/` opens, after its licence and a blank line, with a header that says what it does and how to call it. The tool's `--help` prints it, and the website's reference of the tools is built from it, so it reads as plain text in a terminal and as Markdown on a page.
-
-```sh
-# Usage: autark8s-robot vswitch list
-# Usage: autark8s-robot vswitch status <vswitch>
-#
-# Works on Hetzner Robot through its webservice, with the credentials in
-# `accounts/hetzner-robot.sops.yaml`.
-#
-# - `vswitch list`: every vSwitch in Robot.
-# - `vswitch status`: show the servers on a vSwitch.
-```
-
-- **Usage first:** one or more `# Usage:` lines, one per form of the command.
-- **Then a `#` line, then Markdown** to the end of the comment block: paragraphs split by a `#` line, lists as `- ` with continuation lines indented two spaces, and paths, commands, variables and values in backticks.
-- **No columns lined up with spaces:** an option, a file or a subcommand is a `- ` item, its name in backticks, then a colon.
-- **The header ends at the first line that isn't a comment.** Comments after it, such as `# shellcheck` directives, are not part of it.
+`scripts/tools-docs` checks the commands in `autark8s-tools/bin/` against its list. It reads the first line of the auction watcher's docstring and links its guide. Run `mise run tools-docs` to update the reference.

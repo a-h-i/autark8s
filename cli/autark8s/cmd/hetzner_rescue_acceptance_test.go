@@ -11,7 +11,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -434,62 +433,6 @@ func TestHetznerRescueTerminalSafety(t *testing.T) {
 		t.Error("trust changed")
 	}
 	checkRescueOutput(t, out+fmt.Sprint(err))
-}
-
-func TestHetznerRescueScript(t *testing.T) {
-	script, err := filepath.Abs("../../../autark8s-tools/bin/autark8s-robot")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := readyRescue(t)
-	log := filepath.Join(t.TempDir(), "requests")
-	t.Setenv("ROBOT_LOG", log)
-	t.Setenv("ROBOT_KEYS", f.list())
-	stubTool(t, "curl", `#!/usr/bin/env bash
-cat >/dev/null
-printf '%s\n' "${*: -1}" >>"$ROBOT_LOG"
-case "${*: -1}" in
- */server) printf '[{"server":{"server_number":101,"server_ip":"198.51.100.10","server_name":"","cancelled":false,"status":"ready"}}]\n200' ;;
- */key) printf '%s\n200' "$ROBOT_KEYS" ;;
- */vswitch) printf '[]\n200' ;;
- *) exit 1 ;;
-esac
-`)
-	for _, args := range [][]string{{"--help"}, {"host", "rescue", rescueIP}, {"vswitch", "list"}} {
-		t.Run(args[0], func(t *testing.T) {
-			writeFile(t, log, "")
-			before, trust := projectTree(t, f.root), projectTree(t, f.trust)
-			raw, err := exec.Command(script, args...).CombinedOutput()
-			requests, e := os.ReadFile(log)
-			if e != nil {
-				t.Fatal(e)
-			}
-			ssh, e := os.ReadFile(f.log)
-			if e != nil {
-				t.Fatal(e)
-			}
-			if len(ssh) != 0 || !maps.Equal(before, projectTree(t, f.root)) || !maps.Equal(trust, projectTree(t, f.trust)) {
-				t.Error("script used SSH or changed project or trust")
-			}
-			out := string(raw)
-			switch args[0] {
-			case "--help":
-				keyReport(t, out, "vswitch list", "vswitch sync")
-				if strings.Contains(strings.ToLower(out), "host rescue") {
-					t.Error("script advertises rescue")
-				}
-			case "host":
-				if err == nil || len(requests) > 0 {
-					t.Error("script accepted rescue or contacted Robot")
-				}
-				keyReport(t, out, "usage|unknown|removed|autark8s hetzner host rescue")
-			case "vswitch":
-				if err != nil || string(requests) != "https://robot-ws.your-server.de/vswitch\n" {
-					t.Fatalf("vSwitch list failed: %v %s", err, out)
-				}
-			}
-		})
-	}
 }
 
 func checkRescueOutput(t *testing.T, out string) {

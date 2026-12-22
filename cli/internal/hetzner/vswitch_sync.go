@@ -1,0 +1,379 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package hetzner
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+)
+
+type switchInputs map[string][]byte
+
+func (files switchInputs) read(path string, target any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(target); err != nil || dec.Decode(new(yaml.Node)) != io.EOF {
+		return fmt.Errorf("%s: invalid topology YAML", path)
+	}
+	files[path] = data
+	return nil
+}
+
+func (files switchInputs) check() error {
+	for path, raw := range files {
+		current, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(raw, current) {
+			return fmt.Errorf("%s changed, preview again", path)
+		}
+	}
+	return nil
+}
+
+func (files switchInputs) desired(root string, d *project.Declaration, servers []server) (map[int]string, error) {
+	hosts := map[string]bool{}
+	for _, c := range slices.Sorted(maps.Keys(d.Clusters)) {
+		var cluster struct {
+			Name  string
+			Hosts []yaml.Node
+		}
+		if err := files.read(topology.ClusterFile(root, c), &cluster); err != nil {
+			return nil, err
+		}
+		if cluster.Name != c || len(cluster.Hosts) == 0 {
+			return nil, fmt.Errorf("cluster %s: invalid name or empty hosts", c)
+		}
+		seen := map[string]bool{}
+		for _, h := range cluster.Hosts {
+			if h.Tag != "!!str" || project.CheckHostName(h.Value) != nil || seen[h.Value] {
+				return nil, fmt.Errorf("cluster %s: invalid or duplicate host %q", c, h.Value)
+			}
+			seen[h.Value] = true
+			hosts[h.Value] = true
+		}
+	}
+	wanted := map[int]string{}
+	for _, name := range slices.Sorted(maps.Keys(hosts)) {
+		var h identity
+		if err := files.read(topology.HostFile(root, name), &h); err != nil {
+			return nil, err
+		}
+		id, err := h.number()
+		if err != nil || id == 0 || h.Name != name || topology.CheckIPv4(h.Address) != nil {
+			return nil, fmt.Errorf("%s requires matching name, provider_id and IPv4 address", name)
+		}
+		s, err := matchServer(servers, h.Address, id)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if s.Number != id || s.Cancelled == nil || *s.Cancelled {
+			return nil, fmt.Errorf("%s: no active Robot server %d at %s", name, id, h.Address)
+		}
+		if other := wanted[id]; other != "" {
+			return nil, fmt.Errorf("%s and %s both identify server %d", other, name, id)
+		}
+		wanted[id] = name
+	}
+	return wanted, nil
+}
+
+type membership struct {
+	add, remove []int
+	pending     bool
+}
+
+func differences(out io.Writer, n network, servers []server, wanted map[int]string) (membership, error) {
+	var diff membership
+	inventory := map[int]string{}
+	ips := map[string]int{}
+	for _, s := range servers {
+		if _, seen := inventory[s.Number]; seen || s.IP != "" && ips[s.IP] != 0 {
+			return diff, fmt.Errorf("ambiguous Robot server %d or address %s", s.Number, s.IP)
+		}
+		inventory[s.Number] = s.IP
+		ips[s.IP] = s.Number
+	}
+	for _, m := range n.Server {
+		if inventory[m.Number] != m.IP {
+			return diff, fmt.Errorf("server %d address %s disagrees with Robot inventory", m.Number, m.IP)
+		}
+		switch m.Status {
+		case "in process":
+			fmt.Fprintf(out, "Pending server %d %s (in process)\n", m.Number, m.IP)
+			diff.pending = true
+		case "failed":
+			return diff, fmt.Errorf("server %d failed, check Robot status before syncing", m.Number)
+		case "ready":
+			if wanted[m.Number] == "" {
+				diff.remove = append(diff.remove, m.Number)
+			} else {
+				fmt.Fprintf(out, "Keep server %d %s\n", m.Number, m.IP)
+			}
+		}
+		delete(wanted, m.Number)
+	}
+	diff.add = slices.Sorted(maps.Keys(wanted))
+	slices.Sort(diff.remove)
+	return diff, nil
+}
+
+func reportBatch(out io.Writer, action, result string, ids []int) {
+	for _, id := range ids {
+		if result == "" {
+			fmt.Fprintf(out, "%s server %d\n", action, id)
+		} else {
+			fmt.Fprintf(out, "%s server %d %s\n", action, id, result)
+		}
+	}
+}
+
+func outcome(err error) string {
+	if err == nil {
+		return "queued"
+	}
+	var rejected rejection
+	if errors.As(err, &rejected) {
+		return "refused"
+	}
+	return "uncertain"
+}
+
+func (r robot) changeMembers(ctx context.Context, id int, method string, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	form := url.Values{}
+	for _, number := range ids {
+		form.Add("server[]", strconv.Itoa(number))
+	}
+	return r.request(ctx, method, switchPath(id)+"/server", strings.NewReader(form.Encode()), nil)
+}
+
+func (r robot) submit(ctx context.Context, out io.Writer, id int, diff membership) error {
+	err := r.changeMembers(ctx, id, http.MethodPost, diff.add)
+	reportBatch(out, "Add", outcome(err), diff.add)
+	if err != nil {
+		reportBatch(out, "Remove", "unattempted", diff.remove)
+		return err
+	}
+	err = r.changeMembers(ctx, id, http.MethodDelete, diff.remove)
+	reportBatch(out, "Remove", outcome(err), diff.remove)
+	return err
+}
+
+func (r robot) create(ctx context.Context, d *project.Declaration, rows []summary) (int, error) {
+	form := url.Values{"name": {d.Name}, "vlan": {strconv.Itoa(d.VLAN)}}
+	var n network
+	if err := r.request(ctx, http.MethodPost, "/vswitch", strings.NewReader(form.Encode()), &n); err != nil {
+		return 0, fmt.Errorf("creation %s: %w", outcome(err), err)
+	}
+	if err := n.validate(); err != nil {
+		return 0, err
+	}
+	if n.Name != d.Name || n.VLAN != d.VLAN || *n.Cancelled || len(n.Server) != 0 || len(n.Subnet) != 0 {
+		return 0, fmt.Errorf("unexpected created vSwitch details for ID %d", n.ID)
+	}
+	for _, s := range rows {
+		if s.ID == n.ID {
+			return 0, fmt.Errorf("Robot reused ID %d", n.ID)
+		}
+	}
+	return n.ID, nil
+}
+
+func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
+	d, err := project.ReadSwitch(root, name)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if d.ID == 0 && d.VLAN == 0 {
+		return fmt.Errorf("%s needs a vlan before creation", name)
+	}
+	r, err := accountRobot(ctx, root)
+	if err != nil {
+		return err
+	}
+	rows, err := r.switches(ctx, false)
+	if err != nil {
+		return err
+	}
+	n := network{}
+	create := d.ID == 0
+	if create {
+		for _, s := range rows {
+			if !*s.Cancelled && (s.Name == name || s.VLAN == d.VLAN) {
+				return fmt.Errorf("%s: Robot ID %d already exists with this name or VLAN, verify status and repair the binding or import explicitly", name, s.ID)
+			}
+		}
+		n.Name, n.VLAN = name, d.VLAN
+	} else {
+		n, err = r.resolve(ctx, rows, name, d.ID)
+		if err != nil {
+			return err
+		}
+	}
+	if err := d.CheckConflicts(root, n.ID, n.VLAN); err != nil {
+		return err
+	}
+	var servers []server
+	if len(d.Clusters) > 0 || len(n.Server) > 0 {
+		servers, err = r.servers(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	files := switchInputs{}
+	wanted, err := files.desired(root, d, servers)
+	if err != nil {
+		return err
+	}
+	if create {
+		fmt.Fprintf(out, "Create %s VLAN %d and save confirmed provider_id in %s\n", name, n.VLAN, d.Path)
+	} else {
+		n.summary.print(out)
+	}
+	diff, err := differences(out, n, servers, wanted)
+	if err != nil {
+		return err
+	}
+	changed, err := d.Refresh(out, n.VLAN, n.Subnet)
+	if err != nil {
+		return err
+	}
+	if len(d.Clusters) == 0 && len(n.Server) > 0 {
+		fmt.Fprintln(out, "Warning: explicit empty clusters will disconnect all servers")
+	}
+	reportBatch(out, "Add", "", diff.add)
+	reportBatch(out, "Remove", "", diff.remove)
+	changes := create || changed || len(diff.add)+len(diff.remove) > 0
+	check := "autark8s hetzner vswitch status " + name
+	if diff.pending {
+		fmt.Fprintln(out, "Check readiness with", check)
+		if changes {
+			return errors.New("pending work, changes outstanding, rerun when ready")
+		}
+		return nil
+	}
+	if !changes {
+		fmt.Fprintln(out, "No changes")
+		return nil
+	}
+	if !apply {
+		return nil
+	}
+	if err := files.check(); err != nil {
+		return err
+	}
+	if err := d.Prepare(); err != nil {
+		return err
+	}
+	if create {
+		n.ID, err = r.create(ctx, d, rows)
+		if err != nil {
+			return fmt.Errorf("%w, verify Robot with list and status before retrying %s", err, d.Path)
+		}
+		if err := d.CheckConflicts(root, n.ID, n.VLAN); err != nil {
+			return fmt.Errorf("%w, verify created ID %d manually", err, n.ID)
+		}
+		fmt.Fprintf(out, "Created %s ID %d\n", name, n.ID)
+	}
+	if create || changed {
+		if err := d.Save(n.ID); err != nil {
+			return fmt.Errorf("Robot ID %d, cannot save %s, verify binding manually before retry: %w", n.ID, d.Path, err)
+		}
+	}
+	if len(diff.add)+len(diff.remove) == 0 {
+		return nil
+	}
+	if err := files.check(); err != nil {
+		return err
+	}
+	err = r.submit(ctx, out, n.ID, diff)
+	fmt.Fprintln(out, "Check readiness with", check)
+	if err != nil {
+		return fmt.Errorf("%w, verify in Robot and rerun after ready", err)
+	}
+	return nil
+}
+
+func (r robot) confirmed(ctx context.Context, id int, name string) bool {
+	n, err := r.detail(ctx, id)
+	if err == missingSwitch {
+		rows, err := r.switches(ctx, true)
+		return err == nil && !slices.ContainsFunc(rows, func(s summary) bool { return s.ID == id })
+	}
+	return err == nil && n.Name == name && *n.Cancelled
+}
+
+func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply bool) error {
+	d, err := project.ReadSwitch(root, name)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if d.ID == 0 {
+		return fmt.Errorf("%s lacks a provider_id binding", name)
+	}
+	if len(d.Clusters) != 0 {
+		return fmt.Errorf("%s still has cluster references", name)
+	}
+	if err := d.CheckConflicts(root, d.ID, 0); err != nil {
+		return err
+	}
+	r, err := accountRobot(ctx, root)
+	if err != nil {
+		return err
+	}
+	rows, err := r.switches(ctx, false)
+	if err != nil {
+		return err
+	}
+	n, err := r.resolve(ctx, rows, name, d.ID)
+	if err != nil {
+		return err
+	}
+	n.print(out)
+	for _, m := range n.Server {
+		if m.Status != "ready" {
+			fmt.Fprintf(out, "Warning: server %d reports %s. Immediate cancellation includes this server.\n", m.Number, m.Status)
+		}
+	}
+	fmt.Fprintf(out, "Cancel %s ID %d immediately and delete %s after confirmation\n", name, d.ID, d.Path)
+	if !apply {
+		return nil
+	}
+	if err := d.Prepare(); err != nil {
+		return err
+	}
+	if err := r.request(ctx, http.MethodDelete, switchPath(d.ID), strings.NewReader("cancellation_date=now"), nil); err != nil {
+		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
+	}
+	if !r.confirmed(ctx, d.ID, name) {
+		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", d.ID, d.Path)
+	}
+	if err := d.Remove(); err != nil {
+		return fmt.Errorf("cancelled ID %d, review %s manually: %w", d.ID, d.Path, err)
+	}
+	fmt.Fprintf(out, "Cancelled ID %d and removed %s\n", d.ID, d.Path)
+	return nil
+}
