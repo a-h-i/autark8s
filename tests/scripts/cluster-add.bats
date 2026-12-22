@@ -54,8 +54,12 @@ fill() {
   [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]
   fill tofu/clusters/web/backend.sops.yaml "" access_key_id secret_access_key
   autark8s cluster component add web infra:alloy:write-remote >/dev/null
-  autark8s secret new --k8s-secret alloy/alloy-ingest kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml username password >/dev/null
-  fill kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml '["stringData"]' username password
+  local ingest=kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml
+  autark8s secret new --k8s-secret alloy/alloy-ingest "$ingest" username password >/dev/null
+  run autark8s check --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$ingest: stringData.username is empty: fill it in with sops edit $ingest"* ]]
+  fill "$ingest" '["stringData"]' username password
   run autark8s check --skip tofu-validate
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
