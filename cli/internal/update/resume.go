@@ -104,14 +104,19 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 		return err
 	}
 	if p := st.Pending; p != nil && slices.Contains(p.Changed, lockFile) {
-		raw, err := readLockFile(o.Root, lockFile)
+		if _, err := readLockFile(o.Root, lockFile); err != nil {
+			return err
+		}
+		// Mise can create dependency files before writing the main lock.
+		files, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard", "--", ".mise/locks")
 		if err != nil {
 			return err
 		}
-		// Only resolved dependency files absent before this version can be new outputs.
-		files, _ := sidecars(raw)
 		for _, file := range files {
-			if !slices.Contains(p.UntrackedBefore, file) {
+			if managedDependency.MatchString(file) && !slices.Contains(p.UntrackedBefore, file) {
+				if _, err := readLockFile(o.Root, file); err != nil {
+					return err
+				}
 				p.Changed = unionOf(p.Changed, []string{file})
 			}
 		}

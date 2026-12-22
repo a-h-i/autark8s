@@ -435,7 +435,9 @@ func TestLockProcessExit(t *testing.T) {
 	if root := os.Getenv("AUTARK8S_TEST_EXIT_ROOT"); root != "" {
 		o.Run = func(dir, name string, args ...string) error {
 			if name == "mise" && slices.Equal(args, []string{"lock"}) {
-				if err := sidecarRunner(t)(dir, name, args...); err != nil {
+				if os.Getenv("AUTARK8S_TEST_EARLY") == "early" {
+					writeSidecar(t, dir, sidecarFiles[0], "partial")
+				} else if err := sidecarRunner(t)(dir, name, args...); err != nil {
 					return err
 				}
 				signal := os.Kill
@@ -458,7 +460,7 @@ func TestLockProcessExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, signal := range []os.Signal{os.Interrupt, os.Kill} {
-		for _, kind := range []string{"tracked", "ignored", "untracked", "absent"} {
+		for _, kind := range []string{"tracked", "ignored", "untracked", "absent", "early"} {
 			for _, action := range []string{"continue", "abort"} {
 				t.Run(signal.String()+"/"+kind+"/"+action, func(t *testing.T) { checkInterruptedLock(t, o, signal, kind, action) })
 			}
@@ -470,7 +472,7 @@ func TestLockProcessExit(t *testing.T) {
 func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind, action string) {
 	t.Helper()
 	root := newProject(t, pinned, "a")
-	if kind != "absent" {
+	if kind != "absent" && kind != "early" {
 		write(t, root, "mise.lock", "original")
 		if kind == "tracked" {
 			git(t, root, "add", "mise.lock")
@@ -481,7 +483,7 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 	}
 	start := git(t, root, "rev-parse", "HEAD")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockProcessExit$")
-	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String())
+	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String(), "AUTARK8S_TEST_EARLY="+kind)
 	out, err := cmd.CombinedOutput()
 	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != signal {
 		t.Fatalf("%v %s", err, out)
@@ -583,5 +585,34 @@ func TestLocalLockIsRegenerated(t *testing.T) {
 				t.Fatal("wrong committed lock")
 			}
 		})
+	}
+}
+
+func TestTrackedCustomDependencies(t *testing.T) {
+	root := newProject(t, pinned, "a")
+	removed := ".mise/locks/pipx-foo/1.0/uv.lock"
+	regenerated := ".mise/locks/custom/2.0/package.json"
+	unchanged := ".mise/locks/custom/2.0/aube-lock.yaml"
+	for _, file := range []string{removed, regenerated, unchanged} {
+		writeSidecar(t, root, file, "before")
+	}
+	git(t, root, "add", removed, regenerated, unchanged)
+	git(t, root, "commit", "-qm", "custom dependencies")
+	write(t, root, "unrelated", "mine")
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
+		if name == "mise" && slices.Equal(args, []string{"lock"}) {
+			if err := os.Remove(filepath.Join(dir, removed)); err != nil {
+				return err
+			}
+			write(t, dir, regenerated, "after")
+			write(t, dir, "mise.lock", "generated")
+		}
+		return nil
+	}}
+	if _, err := runUpdate(t, root, o); err != nil {
+		t.Fatal(err)
+	}
+	if git(t, root, "ls-files", removed, "unrelated") != "" || git(t, root, "show", "HEAD:"+regenerated) != "after" || git(t, root, "show", "HEAD:"+unchanged) != "before" || read(t, root, "unrelated") != "mine" {
+		t.Fatal("wrong custom dependency commit")
 	}
 }

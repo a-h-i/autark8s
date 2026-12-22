@@ -148,13 +148,7 @@ func protectDependencies(root string, owned []string) error {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("%s is not a regular file: move it aside before update --continue", file)
 		}
-		if err := checkOutput(root, file, true, owned); err != nil {
-			return err
-		}
-		if !managedDependency.MatchString(file) {
-			return fmt.Errorf("%s is outside the managed dependency files: move it aside before update --continue", file)
-		}
-		return nil
+		return checkOutput(root, file, true, owned)
 	})
 }
 
@@ -183,7 +177,7 @@ func lockProject(env Env, st *state) ([]string, error) {
 	}
 	files := []string{lockFile}
 	for _, file := range tracked {
-		if managedDependency.MatchString(file) {
+		if strings.HasPrefix(file, ".mise/locks/") {
 			files = append(files, file)
 		}
 	}
@@ -215,6 +209,10 @@ func lockProject(env Env, st *state) ([]string, error) {
 			return files, errors.Join(runErr, err)
 		}
 		files = append(files, file)
+	}
+	if runErr == nil {
+		// A partial output from a previous attempt may no longer be selected.
+		p.Changed = slices.DeleteFunc(p.Changed, func(file string) bool { return managedDependency.MatchString(file) && !slices.Contains(files, file) })
 	}
 	return files, runErr
 }
