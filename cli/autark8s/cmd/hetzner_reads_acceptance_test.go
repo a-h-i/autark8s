@@ -31,6 +31,7 @@ type robotReads struct {
 	t                         *testing.T
 	root, log                 string
 	unauthorized, unavailable bool
+	noServers                 bool
 	rescueID                  int
 }
 
@@ -46,6 +47,9 @@ func (f *robotReads) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.unauthorized {
 			f.servedAuthError = true
 			code, body = 401, `{"error":{"status":401,"code":"UNAUTHORIZED","message":"Unauthorized"}}`
+		}
+		if f.noServers {
+			code, body = 404, `{"error":{"status":404,"code":"SERVER_NOT_FOUND","message":"No server found"}}`
 		}
 	case f.rescueID != 0 && r.URL.Path == fmt.Sprintf("/boot/%d/rescue", f.rescueID):
 		body = fmt.Sprintf(`{"rescue":{"server_number":%d,"active":%t,"password":"fixture-rescue-password"}}`, f.rescueID, f.rescueID == 202)
@@ -188,6 +192,24 @@ func TestHetznerReadsList(t *testing.T) {
 			t.Errorf("want %v, got %v", want, fields)
 		}
 	}
+}
+
+func TestHetznerReadsNoServers(t *testing.T) {
+	f := newRobotReads(t)
+	f.noServers = true
+	out, err := run(t, "hetzner", "host", "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyReport(t, out, `gone +198\.51\.100\.10 .*host-1`)
+	if regexp.MustCompile(`(?m)^(new|known|cancelled) `).MatchString(out) {
+		t.Errorf("listed a server from an empty account: %s", out)
+	}
+	_, err = run(t, "hetzner", "host", "status", "host-1")
+	if err == nil {
+		t.Fatal("found a server in an empty account")
+	}
+	keyReport(t, err.Error(), "no matching Robot server for host-1")
 }
 
 func TestHetznerReadsStatus(t *testing.T) {

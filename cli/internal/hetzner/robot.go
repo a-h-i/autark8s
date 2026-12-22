@@ -64,7 +64,11 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 
 func (r robot) servers(ctx context.Context) ([]server, error) {
 	var rows []struct{ Server server }
-	if err := r.get(ctx, "/server", &rows); err != nil {
+	err := r.get(ctx, "/server", &rows)
+	if err == noServers {
+		return []server{}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	if rows == nil {
@@ -85,8 +89,13 @@ var emptyKeyStore = errors.New("Robot has no keys")
 
 type rejection struct {
 	error
-	manualReset bool
+	status int
+	code   string
 }
+
+func (r rejection) is(status int, code string) bool { return r.status == status && r.code == code }
+
+var noServers = errors.New("Robot has no servers")
 
 var unavailable = errors.New("Robot rescue unavailable")
 
@@ -149,6 +158,9 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 					return missingSwitch
 				}
 			}
+			if method == http.MethodGet && path == "/server" && resp.StatusCode == http.StatusNotFound && code == "SERVER_NOT_FOUND" {
+				return noServers
+			}
 			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
@@ -163,7 +175,7 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 		}
 		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			return rejection{error: err, manualReset: resp.StatusCode == http.StatusConflict && failure.Error.Code == "RESET_MANUAL_ACTIVE"}
+			return rejection{error: err, status: resp.StatusCode, code: failure.Error.Code}
 		}
 		return err
 	}

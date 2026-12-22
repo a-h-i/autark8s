@@ -31,6 +31,7 @@ const ciBlue = boundBlue + "clusters: {ci: {addresses: []}}\n"
 
 type switchRobot struct {
 	*robotNames
+	replies                robotReplies
 	catalog, detail, fault string
 	writes                 []string
 	reads                  int
@@ -39,7 +40,7 @@ type switchRobot struct {
 }
 
 func newSwitchRobot(t *testing.T) *switchRobot {
-	f := &switchRobot{robotNames: newRobotNames(t)}
+	f := &switchRobot{robotNames: newRobotNames(t), replies: pickRobotReplies(t)}
 	t.Setenv("AUTARK8S_PROJECT", f.root)
 	http.DefaultTransport = f
 	for i, s := range f.servers[:3] {
@@ -149,13 +150,20 @@ func (f *switchRobot) RoundTrip(r *http.Request) (*http.Response, error) {
 	if f.fault == "lost" {
 		return nil, io.ErrUnexpectedEOF
 	}
-	if f.fault == "conflict" {
+	if f.fault == "already cancelled" {
+		if f.replies == observedReplies {
+			return reply(404, `{"error":{"status":404,"code":"NOT_FOUND","message":"raw-sentinel"}}`)
+		}
 		return reply(409, `{"error":{"status":409,"code":"CONFLICT","message":"raw-sentinel"}}`)
 	}
-	if f.fault == "busy" {
+	repeatedAdd := f.replies == observedReplies && r.Method+" "+path == "POST /vswitch/42/server"
+	if f.fault == "busy" && !repeatedAdd {
 		return reply(409, `{"error":{"status":409,"code":"VSWITCH_IN_PROCESS","message":"raw-sentinel"}}`)
 	}
 	if path == "/vswitch" {
+		if f.replies == observedReplies {
+			return reply(http.StatusOK, f.detail)
+		}
 		return reply(http.StatusCreated, f.detail)
 	}
 	if r.Method == http.MethodPost {
@@ -561,6 +569,10 @@ func TestHetznerVSwitchRefresh(t *testing.T) {
 }
 
 func TestHetznerVSwitchCreate(t *testing.T) {
+	eachRobotReplies(t, testVSwitchCreate)
+}
+
+func testVSwitchCreate(t *testing.T, _ robotReplies) {
 	for _, mode := range []string{"empty", "members", "lost", "unconfirmed"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newSwitchRobot(t)
@@ -605,7 +617,7 @@ func TestHetznerVSwitchCreate(t *testing.T) {
 }
 
 func TestHetznerVSwitchCancel(t *testing.T) {
-	for _, mode := range []string{"success", "lost", "conflict", "edited"} {
+	for _, mode := range []string{"success", "lost", "edited"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newSwitchRobot(t)
 			f.network(42, 4012, f.members(0, 4), switchSubnet(0))
@@ -616,7 +628,7 @@ func TestHetznerVSwitchCancel(t *testing.T) {
 				if blueContent(t) != emptyBlue {
 					t.Fatal("file changed before cancellation reply")
 				}
-				if mode == "success" || mode == "edited" || mode == "lost" || mode == "conflict" {
+				if mode == "success" || mode == "edited" || mode == "lost" {
 					f.catalog = strings.ReplaceAll(f.catalog, "false", "true")
 					f.detail = strings.ReplaceAll(f.detail, "false", "true")
 				}
@@ -632,9 +644,6 @@ func TestHetznerVSwitchCancel(t *testing.T) {
 			switch mode {
 			case "lost":
 				keyReport(t, out, "uncertain|unknown|confirm|verify|check")
-				return
-			case "conflict":
-				keyReport(t, out, "409|refus|fail|conflict|already")
 				return
 			case "edited":
 				keyReport(t, out, "42", "cancel", switchFile, "manual|review|verify|check|inspect")
@@ -657,6 +666,27 @@ func TestHetznerVSwitchCancel(t *testing.T) {
 			keyReport(t, blueContent(t), "provider_id: 43")
 		})
 	}
+}
+
+func TestHetznerVSwitchAlreadyCancelled(t *testing.T) {
+	eachRobotReplies(t, func(t *testing.T, replies robotReplies) {
+		f := newSwitchRobot(t)
+		writeFile(t, switchFile, emptyBlue)
+		f.fault = "already cancelled"
+		f.afterWrite = func() {
+			f.catalog = "[" + switchSummary(42, 4012, true) + "]"
+			f.detail = strings.ReplaceAll(f.detail, "false", "true")
+			if replies == observedReplies {
+				f.catalog = "[]"
+				f.detail = ""
+			}
+		}
+		out := f.invoke(true, true, []string{"cancel cancellation_date=now"}, cancelBlue)
+		keyReport(t, out, "cancelled ID 42 and removed .*"+switchFile)
+		if _, err := os.Stat(switchFile); !os.IsNotExist(err) {
+			t.Fatal("confirmed cancellation left local file")
+		}
+	})
 }
 
 func TestHetznerVSwitchExplicitVLAN(t *testing.T) {
@@ -699,22 +729,46 @@ func TestHetznerVSwitchCreateReusedID(t *testing.T) {
 	}
 }
 
-func TestHetznerVSwitchAdditionFailure(t *testing.T) {
-	for _, fault := range []string{"busy", "lost"} {
-		t.Run(fault, func(t *testing.T) {
-			f := newSwitchRobot(t)
-			f.network(42, 4012, f.members(1, 3, 4), "")
-			writeFile(t, switchFile, sharedBlue)
-			f.fault = fault
-			out := f.invoke(false, false, []string{addBatch}, applyBlue)
-			batchReport(t, out, "unattempted", removedServers...)
-			if fault == "lost" {
-				batchReport(t, out, "uncertain", addedServers...)
-			} else {
-				batchReport(t, out, "refused", addedServers...)
-			}
-		})
-	}
+func TestHetznerVSwitchAdditionLost(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, f.members(1, 3, 4), "")
+	writeFile(t, switchFile, sharedBlue)
+	f.fault = "lost"
+	out := f.invoke(false, false, []string{addBatch}, applyBlue)
+	batchReport(t, out, "unattempted", removedServers...)
+	batchReport(t, out, "uncertain", addedServers...)
+}
+
+func TestHetznerVSwitchAdditionInProcess(t *testing.T) {
+	eachRobotReplies(t, func(t *testing.T, replies robotReplies) {
+		f := newSwitchRobot(t)
+		f.network(42, 4012, f.members(1, 3, 4), "")
+		writeFile(t, switchFile, sharedBlue)
+		f.fault = "busy"
+		if replies == observedReplies {
+			out := f.invoke(false, false, []string{addBatch, removeBatch}, applyBlue)
+			batchReport(t, out, "queued", addedServers...)
+			batchReport(t, out, "refused", removedServers...)
+			return
+		}
+		out := f.invoke(false, false, []string{addBatch}, applyBlue)
+		batchReport(t, out, "refused", addedServers...)
+		batchReport(t, out, "unattempted", removedServers...)
+	})
+}
+
+// The live Robot's first read after a removal still lists the server as ready.
+func TestHetznerVSwitchStaleRemoval(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.network(42, 4012, f.members(3, 4), "")
+	batchReport(t, f.invoke(true, false, []string{removeBatch}, applyBlue), "queued", removedServers...)
+	f.fault = "busy"
+	stale := f.invoke(false, false, []string{removeBatch}, applyBlue)
+	batchReport(t, stale, "refused", removedServers...)
+	keyReport(t, stale, "rerun after ready")
+	f.network(42, 4012, strings.ReplaceAll(f.members(3, 4), "ready", "in process"), "")
+	keyReport(t, f.invoke(true, false, nil, applyBlue), "in process")
 }
 
 func TestHetznerVSwitchMemberState(t *testing.T) {

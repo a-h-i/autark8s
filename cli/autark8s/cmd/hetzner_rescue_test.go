@@ -154,9 +154,10 @@ func TestRescueOffInvalidAdmin(t *testing.T) {
 
 func TestRescueHostKeyDisplay(t *testing.T) {
 	f := readyRescue(t)
-	f.activation["host_key"] = []string{f.admins[0].data + " raw-sentinel", "SHA256:" + strings.Repeat("x", 42) + "!", "SHA256:" + strings.Repeat("b", 44)}
+	valid := "SHA256:" + strings.Repeat("a", 43)
+	f.activation["host_key"] = []string{valid, f.admins[0].data + " raw-sentinel", "SHA256:" + strings.Repeat("x", 42) + "!", "SHA256:" + strings.Repeat("b", 44)}
 	out := f.invoke(true, rescueIP, "--apply")
-	keyReport(t, out, "SHA256:", "unsupported")
+	keyReport(t, out, "independently: "+valid, "(?s)(independently: SHA256:.*){2}", "unsupported")
 	if strings.Contains(out, "xxxx") || strings.Contains(out, "bbbb") || strings.Contains(out, f.admins[0].data) {
 		t.Error("unvalidated host key display")
 	}

@@ -58,11 +58,19 @@ func readyRescue(t *testing.T) *rescueRobot {
 	b := makeRobotKey(t, "ben", "rsa", 2048)
 	f := rescueProject(t, a, b)
 	f.stored = append(f.stored, makeRobotKey(t, "ben", "ed25519", 256))
-	// Robot documents arrays but only shows empty examples. Both populated forms are fixture assumptions.
+	// Robot documents neither array's entries. The live one wraps each key and lists no host keys yet.
 	f.activation = map[string]any{"server_number": 101, "server_ip": rescueIP, "os": "linux", "active": true,
-		"authorized_key": []string{b.fp, a.fp}, "host_key": []string{"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "SHA256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbA"},
+		"authorized_key": rescueKeyEntries(b.fp, a.fp), "host_key": []any{},
 		"password": "fixture-rescue-password", "extra": "raw-sentinel\x1b[31m"}
 	return f
+}
+
+func rescueKeyEntries(fingerprints ...string) []any {
+	var entries []any
+	for _, fp := range fingerprints {
+		entries = append(entries, map[string]any{"key": map[string]any{"name": "raw-sentinel", "fingerprint": fp, "type": "ED25519", "size": 256, "created_at": "2026-01-15 04:17:26"}})
+	}
+	return entries
 }
 
 func (f *rescueRobot) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -99,7 +107,7 @@ func (f *rescueRobot) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		got := r.PostForm["authorized_key[]"]
 		if f.reverseKeys && len(got) == 2 {
-			f.activation["authorized_key"] = []string{got[1], got[0]}
+			f.activation["authorized_key"] = rescueKeyEntries(got[1], got[0])
 		}
 		slices.Sort(got)
 		slices.Sort(want)
@@ -362,12 +370,7 @@ func TestHetznerRescueActivation(t *testing.T) {
 			}
 			out := f.invoke(f.failAt == "", args...)
 			f.expect(writes...)
-			for _, key := range f.activation["host_key"].([]string) {
-				if !strings.Contains(out, key) {
-					t.Error("rescue host fingerprint missing")
-				}
-			}
-			keyReport(t, out, "rescue", "activated|enabled|active|scheduled|armed|set up|configured")
+			keyReport(t, out, "rescue", "host keys missing.*verify through the console", "activated|enabled|active|scheduled|armed|set up|configured")
 			switch mode {
 			case "enable":
 				keyReport(t, out, "next boot|next reboot|next restart")
@@ -387,7 +390,7 @@ func TestHetznerRescueUnsafeActivation(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			f := readyRescue(t)
 			a := f.activation
-			keys := a["authorized_key"].([]string)
+			keys := a["authorized_key"].([]any)
 			switch fault {
 			case "rejected", "lost":
 				f.failAt = activateRescue
@@ -401,13 +404,13 @@ func TestHetznerRescueUnsafeActivation(t *testing.T) {
 			case "wrong os":
 				a["os"] = "freebsd"
 			case "empty":
-				a["authorized_key"] = []string{}
+				a["authorized_key"] = []any{}
 			case "missing":
 				a["authorized_key"] = keys[:1]
 			case "extra":
-				a["authorized_key"] = append(keys, f.stored[2].fp)
+				a["authorized_key"] = append(keys, rescueKeyEntries(f.stored[2].fp)...)
 			case "substitution":
-				a["authorized_key"] = []string{keys[0], f.stored[2].fp}
+				a["authorized_key"] = append(keys[:1], rescueKeyEntries(f.stored[2].fp)...)
 			default:
 				delete(a, strings.TrimPrefix(fault, "absent "))
 			}

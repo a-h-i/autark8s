@@ -23,6 +23,7 @@ const lastBootTime = "2026-01-15 04:17:26"
 
 type lastRescueFixture struct {
 	*rescueRobot
+	boot   string
 	record map[string]any
 	keys   []map[string]any
 	fault  string
@@ -45,7 +46,12 @@ func newLastRescue(t *testing.T) *lastRescueFixture {
 		f.keys = append(f.keys, key)
 		rows = append(rows, map[string]any{"key": key})
 	}
-	f.record = map[string]any{"server_number": 101, "server_ip": rescueIP, "os": "linux", "boot_time": lastBootTime, "active": false, "password": nil, "authorized_key": []string{}, "host_key": rows}
+	f.record = map[string]any{"server_number": 101, "server_ip": rescueIP, "os": "linux", "active": false, "password": nil, "authorized_key": []string{}, "host_key": rows}
+	f.boot = "unavailable"
+	if pickRobotReplies(t) == observedReplies {
+		f.boot = lastBootTime
+		f.record["boot_time"] = lastBootTime
+	}
 	http.DefaultTransport = f
 	return f
 }
@@ -123,6 +129,10 @@ func checkLastFingerprints(t *testing.T, out string) {
 }
 
 func TestHetznerRescueLastHistory(t *testing.T) {
+	eachRobotReplies(t, testRescueLastHistory)
+}
+
+func testRescueLastHistory(t *testing.T, replies robotReplies) {
 	for _, target := range []string{rescueIP, "node"} {
 		t.Run(target, func(t *testing.T) {
 			f := newLastRescue(t)
@@ -131,7 +141,10 @@ func TestHetznerRescueLastHistory(t *testing.T) {
 				f.cancelled = true
 			}
 			out := f.read(target, true)
-			keyReport(t, out, "last .*rescue|rescue.*last|historical", "101", regexp.QuoteMeta(rescueIP), "linux", lastBootTime)
+			keyReport(t, out, "last .*rescue|rescue.*last|historical", "101", regexp.QuoteMeta(rescueIP), "linux", "boot time: "+f.boot)
+			if replies == documentedReplies && regexp.MustCompile(`\d{4}-\d\d-\d\d`).MatchString(out) {
+				t.Error("invented boot time")
+			}
 			if regexp.MustCompile("(?i)" + lastBootTime + ` *(Z|UTC|GMT|[+-][0-9])|currently (running|booted)|trust established|host keys? (verified|trusted)`).MatchString(out) {
 				t.Error("unsupported timezone, boot or trust claim")
 			}
@@ -141,7 +154,7 @@ func TestHetznerRescueLastHistory(t *testing.T) {
 }
 
 func TestHetznerRescueLastUnavailable(t *testing.T) {
-	for _, field := range []string{"boot_time", "host_key", "empty keys"} {
+	for _, field := range []string{"host_key", "empty keys"} {
 		t.Run(field, func(t *testing.T) {
 			f := newLastRescue(t)
 			if field == "empty keys" {
@@ -151,17 +164,9 @@ func TestHetznerRescueLastUnavailable(t *testing.T) {
 			}
 			out := f.read(rescueIP, true)
 			missing := "unavailable|not (available|reported|provided|returned|recorded)|unknown|none|no "
-			if field == "boot_time" {
-				keyReport(t, out, "boot.*("+missing+")|("+missing+").*boot")
-				if regexp.MustCompile(`\d{4}-\d\d-\d\d`).MatchString(out) {
-					t.Error("invented boot time")
-				}
-				checkLastFingerprints(t, out)
-			} else {
-				keyReport(t, out, lastBootTime, "(key|fingerprint).*("+missing+")|("+missing+").*(key|fingerprint)")
-				if strings.Contains(out, "SHA256:") {
-					t.Error("invented host fingerprint")
-				}
+			keyReport(t, out, "boot time: "+f.boot, "(key|fingerprint).*("+missing+")|("+missing+").*(key|fingerprint)")
+			if strings.Contains(out, "SHA256:") {
+				t.Error("invented host fingerprint")
 			}
 		})
 	}
