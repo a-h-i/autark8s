@@ -24,7 +24,7 @@ Two servers of 16 GiB on a vSwitch, the control plane on one and the worker on t
 - **The cluster syncs,** with the same layers and releases Ready, and Alloy without a restart for 11 minutes.
 - **"More than one server" lacked nothing.**
 - **`mise lock` moves two tools:** mise installs `ansible-core` and `prettier`, which have dependencies of their own, in a folder named after the hash of the locked ones. Installed before the lock, they are missing after it. Locking first fails on a clean machine: `mise lock` needs `uv` installed to resolve `ansible-core`. Install, lock, install leaves none missing. Seen with mise 2026.12.12, with no tool on `PATH`.
-- **Without a worker the bootstrap itself stops:** it waits 10 minutes for the Flux Operator (`installFlux` in `cli/internal/bootstrap/install.go`), whose chart at 0.65.0 has no toleration for the control plane's taint. Run again once a node takes the pod, the same `helm upgrade --install` succeeds. Seen with that chart on a k3s control plane with stand-in nodes and the pod's readiness set by hand: it shows that helm retries, not that the operator starts. A helm killed during the wait leaves `pending-install`, which refuses the next run; what Ctrl-C leaves was not looked at.
+- **Without a worker the bootstrap itself stops:** it waits 10 minutes for the Flux Operator (`installFlux` in `cli/internal/bootstrap/install.go`), whose chart at 0.65.0 has no toleration for the control plane's taint. Run again once a node takes the pod, the same `helm upgrade --install` succeeds. Seen with that chart on a k3s control plane with stand-in nodes and the pod's readiness set by hand: it shows that helm retries, not that the operator starts. A release at `pending-install` refuses the next run; that state was set by hand, and what a killed helm or Ctrl-C leaves was not looked at.
 
 ## The second two-server walk, 2026-12-22
 
@@ -33,3 +33,12 @@ The page at one unchanged version, from a clean home, with the CLI of #1034 and 
 - **The checks, the sync and the bootstrap work without the override,** and the same layers and releases are Ready. Alloy had no restart in 12 minutes.
 - **Servers not connected on the vSwitch make the sync hang** at the worker's `talos_machine`, with no hint of the cause. The walker's own set-up had failed to connect them; a second sync finished.
 - **Not covered:** `cluster add` reading the digest from `ghcr.io` for a cluster that is then bootstrapped.
+
+## The short page, and a published release
+
+Two runs on the dev platform on 2026-12-22, each with one server of 32 GiB and the prompts answered on a terminal.
+
+- **The page works as written:** `init` to every layer Ready took 26 minutes, and 21 in the second run, nearly all of it waiting. A pushed namespace arrived in 81 and 66 seconds.
+- **Flux takes a published release:** in the second run the modules, the collection and the artifact were those of v0.2.0-rc.2, with the digest `cluster add` found by itself. The OCIRepository was Ready and `SourceVerified`; a copy with another signer was refused. The CLI was built from the branch, as rc.2's writes no digest.
+- **What it takes:** the server's QEMU peaked at 16.9 GiB of memory and 11 GiB of disk, the tools at 4.1 GiB of disk.
+- **Not shown:** installing the dev platform's package, `sops edit`, a real server, a real DNS provider, macOS.
