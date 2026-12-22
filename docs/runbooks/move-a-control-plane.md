@@ -69,7 +69,7 @@ The API follows the control planes by itself ([api-proxy.md](../../design/networ
    ```
 
    - It holds the cluster's Secrets, so it stays under `$XDG_RUNTIME_DIR`.
-   - It is what a restore of etcd would start from. No page covers that restore yet.
+   - It is what [restoring etcd](restore-etcd-from-a-snapshot.md) starts from, if step 3 goes wrong.
 
 ## 3. The old control plane leaves
 

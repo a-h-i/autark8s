@@ -1,0 +1,89 @@
+# Restoring a cluster's etcd from a snapshot
+
+- **The goal:** a cluster with one control plane has the state of its last snapshot back: the API answers, every node is `Ready` and every Kustomization is `True`.
+- **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. Or: a step of another runbook that cannot be undone, such as [the old control plane's reset in a move](move-a-control-plane.md#3-the-old-control-plane-leaves), went wrong.
+
+A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. Everything made after the snapshot is lost, and the cluster is as it was at the snapshot: an app changed since it, a Secret rotated since it.
+
+This page is for a cluster with one control plane, whose VM runs.
+
+`<cluster>` is the cluster and `<ip>` its control plane's address. Run every command from the project's root, in one shell.
+
+## 1. When to take a snapshot
+
+A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed.
+
+- **Before each step that can lose etcd's data:** restarting or upgrading the control plane, and the point of no return of [moving a control plane](move-a-control-plane.md).
+- **After a change you cannot make again,** such as an app's data written into the cluster by hand.
+
+```sh
+eval "$(autark8s cluster kubeconfig <cluster>)"
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <ip> etcd members
+kubectl -n flux-system get kustomizations
+talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+```
+
+- Expected: one member with `LEARNER` `false`, every Kustomization `True`, and the snapshot saved with its size and key count.
+- A restore needs the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
+
+## 2. Wipe etcd's data
+
+Skip this step when etcd is already `Preparing`: the next step shows it.
+
+```sh
+talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
+```
+
+- It wipes the partition that holds etcd's data and nothing else: the machine config and the node's identity stay. The node reboots.
+- Expected: the command ends after about a minute.
+
+## 3. Check that etcd waits
+
+```sh
+talosctl -n <ip> service etcd
+```
+
+- Expected: `STATE` is `Preparing`. The API does not answer.
+- Don't run `autark8s cluster bootstrap`, and apply no sync: [what sync does](#what-sync-does).
+
+## 4. Recover
+
+```sh
+talosctl -n <ip> bootstrap --recover-from="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+```
+
+- Expected: it prints the snapshot's hash, revision and key count. The API answers within a minute or two: `kubectl get --raw /readyz` prints `ok`.
+- The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
+
+## 5. Restart Cilium
+
+Pods that were running keep the API's state they had before the loss. Without this step, the pods that reach the API through its Service address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
+
+```sh
+talosctl -n <ip> etcd members
+kubectl get nodes
+kubectl -n kube-system rollout restart daemonset/cilium
+kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+```
+
+- Expected: one member; every node `Ready`; the rollout finishes within a few minutes.
+- The pods that crashed come back by themselves, after a restart delay of up to five minutes.
+
+## 6. Check
+
+```sh
+kubectl get pods -A
+flux reconcile kustomization apps
+kubectl -n flux-system get kustomizations
+autark8s cluster sync <cluster>
+```
+
+- Expected: within ten minutes every pod is `Running` or `Completed`; `flux reconcile` ends with an applied revision; every Kustomization is `True`; sync ends with `<cluster> matches its topology: nothing changed`.
+- Remove the snapshot when it is no longer needed.
+
+## What sync does
+
+`autark8s cluster sync` bootstraps etcd through OpenTofu's `talos_cluster`, when that resource is created or replaced. With etcd down, and again after the recovery, its plan changes nothing: it never starts a recovery, and never bootstraps a second etcd over the one being restored.
+
+If a plan shows `talos_cluster` created or replaced, don't apply it: it would bootstrap an empty etcd.

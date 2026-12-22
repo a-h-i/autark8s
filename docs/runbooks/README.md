@@ -2,15 +2,16 @@
 
 One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. To create a project and your first cluster, start with [the quickstart](../quickstart.md); the runbooks assume it is done.
 
-| Runbook                                                          | Goal                                                                                               |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [set-up-a-workstation.md](set-up-a-workstation.md)               | A person can work on the project's repository from their machine, with the access their role needs |
-| [create-a-cluster.md](create-a-cluster.md)                       | A new cluster that Flux manages                                                                    |
-| [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md)         | An existing cluster has VMs on one more host                                                       |
-| [add-an-app.md](add-an-app.md)                                   | An app runs on a cluster, reachable by those who use it and by nothing else                        |
-| [add-an-observability-tenant.md](add-an-observability-tenant.md) | A writer sends its metrics and logs to its own tenant in the observability cluster                 |
-| [update-a-project.md](update-a-project.md)                       | The project, its clusters and its hosts run a newer release of autark8s                            |
-| [move-a-cluster-off-dns-tf.md](move-a-cluster-off-dns-tf.md)     | A cluster's DNS is made by `cluster sync`, with no `dns.tf` and no zone recreated                  |
-| [move-a-control-plane.md](move-a-control-plane.md)               | A cluster with one control plane has it on another host, and the old VM is gone                    |
+| Runbook                                                            | Goal                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| [set-up-a-workstation.md](set-up-a-workstation.md)                 | A person can work on the project's repository from their machine, with the access their role needs |
+| [create-a-cluster.md](create-a-cluster.md)                         | A new cluster that Flux manages                                                                    |
+| [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md)           | An existing cluster has VMs on one more host                                                       |
+| [add-an-app.md](add-an-app.md)                                     | An app runs on a cluster, reachable by those who use it and by nothing else                        |
+| [add-an-observability-tenant.md](add-an-observability-tenant.md)   | A writer sends its metrics and logs to its own tenant in the observability cluster                 |
+| [update-a-project.md](update-a-project.md)                         | The project, its clusters and its hosts run a newer release of autark8s                            |
+| [move-a-cluster-off-dns-tf.md](move-a-cluster-off-dns-tf.md)       | A cluster's DNS is made by `cluster sync`, with no `dns.tf` and no zone recreated                  |
+| [move-a-control-plane.md](move-a-control-plane.md)                 | A cluster with one control plane has it on another host, and the old VM is gone                    |
+| [restore-etcd-from-a-snapshot.md](restore-etcd-from-a-snapshot.md) | A cluster with one control plane has the state of its last snapshot back                           |
 
 > **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.

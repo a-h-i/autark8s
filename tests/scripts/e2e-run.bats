@@ -593,6 +593,34 @@ STUB
   [ "$status" -eq 1 ]
 }
 
+@test "restore accepts its ten breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in down bootstrap recover nodes pods flux object marker secret sync; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" restore --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"restore stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" restore --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "the restore reads etcd's service state from talosctl's output, and a node whose etcd runs is not Preparing" {
+  source "$repo/tests/e2e/restore.sh"
+  R_CP_IP=10.32.1.10
+  e2e_adopter() {
+    printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $state" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'
+  }
+  state=Preparing
+  [ "$(e2e_restore_etcd_state)" = Preparing ]
+  state=Running
+  [ "$(e2e_restore_etcd_state)" = Running ]
+}
+
 @test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {
   source "$repo/tests/e2e/move.sh"
   e2e_adopter() {
