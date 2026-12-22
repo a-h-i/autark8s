@@ -1,7 +1,7 @@
 # 9a · Go Ansible inventory (#444)
 
 Plan at `aea3f42a`. [Migration](../migration.md). Both files in the coordinator's
-`9a-frozen.ueTDWY` passed SHA256SUMS. The approved scenarios and override policy
+`9a-frozen.Pv1BLk` passed SHA256SUMS. The approved scenarios and override policy
 in `work/444-inventory-acceptance.md` plus the approved schema and registry
 scope in `work/444-9a-schema.md` and `work/444-9a-shared.md` govern. Independent review and a fresh
 handoff come before implementation. The lead supplies the unchanged scenarios
@@ -204,8 +204,13 @@ subprocess, secret reader, project write or new adopter interface.
   Check presence before computing. Test each independently outside a valid
   limit, including a renamed a alongside b where Ansible could silently run
   b alone. Name the input and cause without contents. Run matching custom
-  source bypass controls. Keep literal all, hosts and
-  ungrouped names. Test selection of each with another host present.
+  source bypass controls. Reject exact physical host names `all` and `hosts` anywhere
+  in generated inventory before rotation or launch. Report the file, name,
+  Ansible group collision and remedy. Keep `ungrouped`, VM names, custom
+  inventory and standalone validation unchanged. Pinned Ansible 2.22.1
+  with a limit of `x` and a host named `hosts` returned success with zero
+  targets for the hosts group. A host named `all` made that limit fail.
+  Test unrelated selections and unchanged encrypted files.
 
 ## 3. Prepare each play before launch (scenarios 1–5 and overrides)
 
@@ -394,7 +399,7 @@ Run from repository root with pinned dependencies already installed. Commands
 use the coordinator’s ignored work directory as $work.
 
 ```sh
-f="$work/9a-frozen.ueTDWY"
+f="$work/9a-frozen.Pv1BLk"
 (cd "$f" && sha256sum -c SHA256SUMS)
 cmp "$f/inventory_acceptance_test.go" cli/autark8s/cmd/inventory_acceptance_test.go
 cmp "$f/9a-ansible-inventory-scenarios.md" design/plans/cli-flows/iterations/9a-ansible-inventory-scenarios.md
@@ -413,7 +418,7 @@ git diff --check
 
 ## Review gates
 
-Use the verified ueTDWY pack for this review. Repeat its manifest check
+Use the verified Pv1BLk pack for this review. Repeat its manifest check
 and compare both transferred files without editing either. Wait for
 independent review and a new implementation handoff.
 

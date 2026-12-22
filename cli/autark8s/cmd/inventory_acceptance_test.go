@@ -653,3 +653,94 @@ func TestInventoryAcceptanceNodeNames(t *testing.T) {
 		})
 	}
 }
+
+func TestInventoryAcceptanceGroupNames(t *testing.T) {
+	host := func(t *testing.T, name string) inventoryFixture {
+		t.Helper()
+		f := inventoryCheckFixture(t)
+		writeFile(t, filepath.Join(f.root, "topology/hosts", name+".yaml"), strings.Replace(inventoryHostAB, "name: ab", "name: "+name, 1))
+		if err := os.Remove(filepath.Join(f.root, "topology/hosts/ab.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for _, name := range []string{"hosts", "all"} {
+		t.Run(name, func(t *testing.T) {
+			for _, verb := range []string{"configure", "install"} {
+				t.Run(verb, func(t *testing.T) {
+					f := host(t, name)
+					args := []string{verb, "a"}
+					path := filepath.Join(f.root, "ansible/inventory/host_vars/a.sops.yaml")
+					const encrypted = "luks_passphrase: ENC[fixture]\n"
+					if verb == "install" {
+						args = append(args, "--apply")
+						writeFile(t, path, encrypted)
+					}
+					out, err := f.run(t, args...)
+					if len(playbookRuns(t, filepath.Join(f.record, "runs"))) != 0 {
+						t.Error("launched playbook with Ansible group collision")
+					}
+					if verb == "install" {
+						if raw, e := os.ReadFile(path); e != nil || string(raw) != encrypted {
+							t.Error("passphrase changed before rejection")
+						}
+					}
+					if err == nil {
+						t.Fatal("accepted physical host named " + name)
+					}
+					diagnostic := strings.ToLower(out + "\n" + err.Error())
+					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !strings.Contains(diagnostic, "group") {
+						t.Errorf("expected host %s and Ansible group collision", name)
+					}
+				})
+			}
+			t.Run("schema", func(t *testing.T) {
+				f := host(t, name)
+				out, err := run(t, "--project", f.root, "check", "--root", f.root, "--only", "topology-schema")
+				if err != nil || out != "PASS topology-schema\n" {
+					t.Errorf("schema rejected %s: %v %s", name, err, out)
+				}
+			})
+			t.Run("custom", func(t *testing.T) {
+				f := host(t, name)
+				custom := filepath.Join(f.root, "custom")
+				writeFile(t, custom, "[custom]\na\nremoteonly\n")
+				t.Setenv("ANSIBLE_INVENTORY", custom)
+				t.Setenv("ANSIBLE_INVENTORY_ENABLED", "ini")
+				if _, err := f.run(t, "configure", "remoteonly"); err == nil || !strings.Contains(err.Error(), "topology/hosts/remoteonly.yaml") {
+					t.Errorf("missing project host refusal: %v", err)
+				}
+				if _, err := f.run(t, "configure", "a"); err != nil {
+					t.Fatal(err)
+				}
+				f.check(t, "autark8s.host.host --limit a --check", "ini")
+			})
+			t.Run("VM", func(t *testing.T) {
+				f := newInventoryFixture(t)
+				writeFile(t, filepath.Join(f.root, "topology/hosts/ab.yaml"), inventoryUplinkAB)
+				writeFile(t, filepath.Join(f.root, "topology/clusters/blue.yaml"), strings.Replace(inventoryBlue, "primary:", name+":", 1))
+				if _, err := f.run(t, "configure", "ab"); err != nil {
+					t.Fatal(err)
+				}
+				f.check(t, "autark8s.host.host --limit ab --check", "yaml")
+				f.compare(t, "hosts:\n"+
+					"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+					"  ab: {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: '02:00:00:00:00:02', resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: [{name: blue, bridge: br-local-3, vlan: null, mtu: 1400, api_hostname: api.blue.example.org, controlplanes: [{name: "+name+", out_ip: 10.33.3.10}], api_peers: []}]}\n"+
+					"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
+			})
+		})
+	}
+	for _, name := range []string{"ungrouped", "hosts-east", "alloy"} {
+		t.Run(name, func(t *testing.T) {
+			f := host(t, name)
+			if _, err := f.run(t, "configure", name); err != nil {
+				t.Fatal(err)
+			}
+			f.check(t, "autark8s.host.host --limit "+name+" --check", "yaml")
+			f.compare(t, "hosts:\n"+
+				"  a: {ansible_host: 192.0.2.1, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+				"  "+name+": {ansible_host: 192.0.2.2, provider_id: null, storage: {}, hardware_drives: [], uplink_mac: null, resolvers_servers: [9.9.9.9, 149.112.112.112], clusters: []}\n"+
+				"vars: {admin_ssh_keys: [], trust_roots_pem: \"\"}\n")
+		})
+	}
+}

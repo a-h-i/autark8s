@@ -266,9 +266,14 @@ func TestABrokenInventoryFailsTheCommand(t *testing.T) {
 }
 
 func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
-	for _, failure := range []string{"script", "auto", "ini", "YAML", "notyaml", "link", "tmp", "schema"} {
+	for _, failure := range []string{"script", "auto", "ini", "YAML", "notyaml", "link", "tmp", "schema", "hosts", "all"} {
 		t.Run(failure, func(t *testing.T) {
-			root, runs := hostProject(t, "a", "b")
+			collision := failure == "hosts" || failure == "all"
+			other := "b"
+			if collision {
+				other = failure
+			}
+			root, runs := hostProject(t, "a", other)
 			temp := t.TempDir()
 			t.Setenv("TMPDIR", temp)
 			path := filepath.Join(root, "ansible/inventory/host_vars/a.sops.yaml")
@@ -286,7 +291,7 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 				t.Setenv("TMPDIR", filepath.Join(temp, "absent"))
 			case "schema":
 				writeFile(t, filepath.Join(root, "topology/hosts/b.yaml"), "name: b\n")
-			default:
+			case "script", "auto", "ini", "YAML", "notyaml":
 				t.Setenv("ANSIBLE_INVENTORY_ENABLED", failure)
 			}
 			for _, existing := range []bool{false, true} {
@@ -296,6 +301,9 @@ func TestInstallPreflightBeforeWritingHostVars(t *testing.T) {
 				_, err := runIn(t, noTerminal(), "--project", root, "host", "install", "a", "--apply")
 				if err == nil || len(playbookRuns(t, runs)) > 0 {
 					t.Fatalf("bad setup reached playbook: %v", err)
+				}
+				if collision && (!strings.Contains(err.Error(), "topology/hosts/"+other+".yaml") || !strings.Contains(err.Error(), "Ansible group")) {
+					t.Errorf("missing group collision diagnostic: %v", err)
 				}
 				if _, err := os.Stat(marker); !os.IsNotExist(err) {
 					t.Error("SOPS ran")

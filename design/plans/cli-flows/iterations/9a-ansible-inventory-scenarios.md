@@ -43,7 +43,11 @@ Given I select a valid host outside the affected cluster, when I run a host comm
 - A control plane lacks the octet needed for its way-out IP. Identify the node and missing `ip_last_octet`.
 - A host file declares a different name from its filename. Identify the file and conflicting name.
 
-Given any of these errors and a nonempty `ANSIBLE_INVENTORY`, when I select a valid project host, then the playbook uses the custom source and requested limit. When I select a host present only in that source, the CLI still refuses the missing project host before launch. These checks introduce no reserved names or unrelated settings validation.
+Given any of these errors and a nonempty `ANSIBLE_INVENTORY`, when I select a valid project host, then the playbook uses the custom source and requested limit. When I select a host present only in that source, the CLI still refuses the missing project host before launch. Unrelated project settings stay outside inventory validation.
+
+Given a physical host named exactly `hosts` or `all`, when I configure another valid host or apply an install, then generated inventory names the offending host and explains the Ansible group collision before passphrase rotation or playbook launch. The standalone topology check still passes. An explicit custom source bypasses this restriction while retaining project host selection and limits.
+
+Given a physical host named `ungrouped`, `hosts-east` or `alloy`, or a VM named `hosts` or `all`, when I generate inventory, then it succeeds with the original names.
 
 Given two pools in cluster `blue` both define node `primary`, when I configure another host or apply an install, then generated inventory identifies the duplicate node and cluster before any passphrase rotation or playbook launch. The standalone `topology-schema` check reports the same duplicate node and cluster. An explicit inventory source still bypasses generation.
 

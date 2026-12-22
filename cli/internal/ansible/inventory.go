@@ -27,6 +27,11 @@ func inventory(root string, selected []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, name := range []string{"all", "hosts"} {
+		if hosts[name] != nil {
+			return nil, fmt.Errorf("topology/hosts/%s.yaml: host %q conflicts with an Ansible group and can change target selection; rename the host and update its references", name, name)
+		}
+	}
 	for _, name := range selected {
 		if hosts[name] == nil {
 			return nil, fmt.Errorf("missing topology/hosts/%s.yaml", name)

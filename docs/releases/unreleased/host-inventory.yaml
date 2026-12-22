@@ -1,11 +1,11 @@
 component: Breaking
 kind: host
 body: |-
-  Host playbooks use a temporary YAML inventory. Every host, cluster and vSwitch must match its schema and filename, even outside the limit. Each cluster member needs a host file and uplink MAC. Nodes must belong to member hosts and have unique names within each cluster. The CLI validates again before applying and before replacing install passphrases. Hosts, clusters and peers now use byte order, which can change ordering under some locales.
+  Host playbooks use a temporary YAML inventory. Every host, cluster and vSwitch must match its schema and filename, even outside the limit. Generated inventory rejects physical hosts named `hosts` or `all` because Ansible group collisions can silently omit targets. Each cluster member needs a host file and uplink MAC. Nodes must belong to member hosts and have unique names within each cluster. The CLI validates again before applying and before replacing install passphrases. Hosts, clusters and peers now use byte order, which can change ordering under some locales.
 
   A nonempty `ANSIBLE_INVENTORY` bypasses generation and retains the script plugin default. Requested hosts still need project files.
 custom:
   Title: |-
     The CLI builds Ansible inventory and retires `lib/inventory`.
   Action: |-
-    run `autark8s check --only topology-schema` and correct the reported files. Use the matching CLI and tools release. Replace direct script calls with `autark8s host` playbook commands. Unset `ANSIBLE_INVENTORY_ENABLED` or include `yaml` for generated inventory.
+    run `autark8s check --only topology-schema` and correct the reported files. Separately rename any physical host named `hosts` or `all`, its file and references. The standalone schema check allows these names. Use the matching CLI and tools release. Replace direct script calls with `autark8s host` playbook commands. Unset `ANSIBLE_INVENTORY_ENABLED` or include `yaml` for generated inventory.
