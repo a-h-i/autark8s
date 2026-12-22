@@ -14,7 +14,6 @@ on:
       - scripts/**
       - mise/adopter.toml
       - scripts/lib/**
-      - autark8s-tools/share/**
       - tests/**
       - mise.toml
       - mise.lock

@@ -5,7 +5,7 @@ body: |-
 
   Updates commit the Ansible Core and Prettier dependency files named by `mise.lock`. Updates also commit changes and removals of tracked dependency files for custom tools.
 
-  The Python auction watcher and the tools archive are no longer distributed. The CLI uses your existing auction config and history. The removed `autark8s-tools/lib/lib.sh` has no replacement library.
+  The Python auction watcher and the tools archive are no longer distributed. The CLI uses your existing auction config and history. The sample and optional userscript now live together in `cli/internal/hetzner/auction/` in tagged source. The removed `autark8s-tools/lib/lib.sh` has no replacement library.
 custom:
   Title: |-
     The CLI replaces the tools archive and pins its own release at initialization.

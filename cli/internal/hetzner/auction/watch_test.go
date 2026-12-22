@@ -350,7 +350,7 @@ func TestSampleWatch(t *testing.T) {
 		}
 		return 0, `{"server":[` + strings.Join(rows, ",") + "]}"
 	}
-	err := s.Run(t.Context(), Options{Once: true, Config: "../../../../autark8s-tools/share/hetzner-auction-watch.example.toml"})
+	err := s.Run(t.Context(), Options{Once: true, Config: "hetzner-auction-watch.example.toml"})
 	if err != nil {
 		t.Fatal(err)
 	}

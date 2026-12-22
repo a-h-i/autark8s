@@ -2,7 +2,7 @@
 
 The auction work is complete. [List and watch](https://github.com/a-h-i/autark8s/pull/952) and [offline configuration](https://github.com/a-h-i/autark8s/pull/967) have merged.
 
-The [auction decision](decisions.md#hetzner-auction-support) keeps the Go commands in the CLI. The Go commands use the same config and history. The sample and userscript remain available in tagged source.
+The [auction decision](decisions.md#hetzner-auction-support) keeps the Go commands in the CLI. The Go commands use the same config and history. The sample and userscript live together in `cli/internal/hetzner/auction/` in tagged source.
 
 ## Commands and compatibility
 

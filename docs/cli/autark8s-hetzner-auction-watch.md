@@ -42,7 +42,7 @@ The watcher checks every minute. Each `HIT` opens a page filtered by CPU, best v
 
 ## Open Robot’s confirmation page
 
-Install the [userscript](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/autark8s-tools/share/hetzner-auction-watch.user.js) in Tampermonkey, set `order = "userscript"` and keep a Robot tab open. On a hit, the script presses **Order** for that listing. **You still have to confirm the purchase in Robot.**
+Install the [userscript](https://github.com/a-h-i/autark8s/blob/@AUTARK8S_TAG@/cli/internal/hetzner/auction/hetzner-auction-watch.user.js) in Tampermonkey, set `order = "userscript"` and keep a Robot tab open. On a hit, the script presses **Order** for that listing. **You still have to confirm the purchase in Robot.**
 
 To try one listing, replace `ID` with its number. **This command ignores the entire config, including `--config FILE` and `order = "none"`.** With the userscript installed, it sends the same request as pressing **Order**. The Go command exits with status 1 if the browser opener fails.
 

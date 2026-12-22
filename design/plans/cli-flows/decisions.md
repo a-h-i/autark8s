@@ -29,4 +29,4 @@ For generated inventory, keep the temporary directory and let Go write `hosts.ya
 
 The CLI pins its own release. Development init alone accepts an explicit repository root with `--checkout`. Releases from v0.2.0 use the shared adopter list. The updater compares each step’s full release number before locking and the actual branch endpoint before requesting a legacy archive. Earlier v0.2.0 candidates run their own verified CLI when targeted and never occur as intermediate steps. Migrating removes the complete obsolete tool definition even when customized. Conflicting live pins still block the update.
 
-Keep the Bash network comparator in repository helpers because it independently checks per-VM addresses. Keep the auction sample symlink and userscript at their tagged source paths so existing links work.
+Keep the Bash network comparator in repository helpers because it independently checks per-VM addresses. Keep the sample and userscript together in `cli/internal/hetzner/auction/`. Documentation links use release tags, so older links still resolve in the original releases.
