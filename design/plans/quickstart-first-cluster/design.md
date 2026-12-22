@@ -30,4 +30,4 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 - **Outcome:** a quickstart that stops working is seen before the tag.
 - **Holds:** an end-to-end stage that starts from `init` and `cluster add`, not from a fixture project, and its line in the release runbook.
 - **Shown by:** the stage passing, and failing when a step is broken on purpose.
-- **Watch:** the fixture of the `cluster` stage has a worker and a writer already, which is why it never met either bug.
+- **Watch:** the fixture of the `cluster` stage has a worker and a writer already, which is why it never met either bug. With a cluster at hand, cordon its worker and see what a bootstrap leaves behind when its wait for the Flux Operator times out, or is stopped with Ctrl-C, and whether the next one recovers.

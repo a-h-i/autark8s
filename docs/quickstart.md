@@ -112,7 +112,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    autark8s host add host-1 --address <public IPv4> --region <region> --read-hardware
    ```
 
-   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Leave every CPU shared for this cluster ([Topology](project/topology.md) says when to split off `cpus.exclusive`), and add a `storage` block—for a single drive whose `hardware.drives[].id` is `<drive-id>`, the minimal layout is:
+   `--region` is a name of your choosing for where the server is, such as `fsn1.hetzner`; the nodes on the host get it as `topology.kubernetes.io/region`. The command reads the server over SSH as `root` and writes `topology/hosts/host-1.yaml` with its memory, its drives and every CPU shared, and no storage. Leave every CPU shared for this cluster ([Hosts](../design/hosts.md#5-cores) says when to split off `cpus.exclusive`), and add a `storage` block—for a single drive whose `hardware.drives[].id` is `<drive-id>`, the minimal layout is:
 
    ```yaml
    storage:
@@ -273,7 +273,7 @@ A cluster on several servers needs a private network between them, a [vSwitch](c
 3. **Step 4.3:** put the worker on the other server, with `host: host-2`. Each further node is one more entry under a pool's `nodes`, with its own name and `ip_last_octet`.
 4. **Before step 4.5,** declare the vSwitch, add the cluster to it, and connect the servers in your provider's panel or API: steps 1 to 3 of [putting a cluster on a vSwitch](procedures/put-a-cluster-on-a-vswitch.md). At Hetzner, the CLI connects them ([Hetzner vSwitch](procedures/hetzner-vswitch.md)).
 5. **Step 4.5, for each server:** `autark8s host configure host-1`, then `host-2`.
-6. **Step 6:** if the sync stays at `talos_machine` for a worker on another server, the servers are not connected on the vSwitch.
+6. **Step 6:** if the sync stays at `talos_machine` for several minutes for a worker on another server, check that the servers are connected on the vSwitch and that no firewall blocks its VLAN, then run the sync again.
 
 With three servers, run three control planes, one on each, so that the API survives the loss of a server ([how many control planes](project/topology.md#node_poolspool)). To add a server to a cluster that already runs, follow [adding a host to a cluster](runbooks/add-a-host-to-a-cluster.md).
 
