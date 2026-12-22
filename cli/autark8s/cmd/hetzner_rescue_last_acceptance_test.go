@@ -181,7 +181,11 @@ func TestHetznerRescueLastFlags(t *testing.T) {
 }
 
 func TestHetznerRescueLastIdentity(t *testing.T) {
-	for _, fault := range []string{"label", "stale", "moved", "ambiguous", "conflict", "changed"} {
+	for fault, reason := range map[string]string{
+		"label": "unknown project host", "changed": "no Robot server matches",
+		"stale": "provider_id and Robot address disagree", "moved": "provider_id and Robot address disagree",
+		"ambiguous": "ambiguous address", "conflict": "multiple project hosts claim",
+	} {
 		t.Run(fault, func(t *testing.T) {
 			f := newLastRescue(t)
 			target := rescueIP
@@ -202,9 +206,9 @@ func TestHetznerRescueLastIdentity(t *testing.T) {
 				f.host("second", rescueIP, 0)
 			}
 			out := f.invoke(false, target, "--last")
-			keyReport(t, out, "host|server|provider|address|ambiguous|duplicate|project")
-			if len(f.history) > 0 && !slices.Equal(f.history, []string{"GET /server"}) {
-				t.Error("looked up history for unresolved target")
+			keyReport(t, out, reason)
+			if !slices.Equal(f.history, []string{"GET /server"}) {
+				t.Errorf("requests %v, want only the server list", f.history)
 			}
 			noLastFingerprints(t, out)
 		})

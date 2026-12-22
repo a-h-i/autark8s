@@ -287,13 +287,13 @@ func TestHetznerVSwitchRefusal(t *testing.T) {
 		{"missing local", applyBlue, "", "", "missing|not found|no such|declare"},
 		{"no VLAN", applyBlue, "name: blue\nclusters: {}\n", "[]", "vlan"},
 		{"no adoption", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "", "exist|bind|provider_id|import"},
-		{"malformed inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{", "invalid|decode|json|unexpected|parse"},
-		{"incomplete inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{}]", "invalid|missing|incomplete|id"},
+		{"malformed inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{", "invalid Robot response for /vswitch"},
+		{"incomplete inventory", applyBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "[{}]", "invalid or duplicate Robot vSwitch identity"},
 		{"unbound delete", cancelBlue, "name: blue\nvlan: 4012\nclusters: {}\n", "", "bound|provider_id|binding"},
 		{"in use", cancelBlue, ciBlue, "", "cluster|ci"},
-		{"missing clusters", applyBlue, boundBlue, "", "cluster"},
-		{"null clusters", applyBlue, boundBlue + "clusters: null\n", "", "cluster"},
-		{"wrong clusters", applyBlue, boundBlue + "clusters: [ci]\n", "", "cluster|yaml|map"},
+		{"missing clusters", applyBlue, boundBlue, "", "clusters must be an explicit map"},
+		{"null clusters", applyBlue, boundBlue + "clusters: null\n", "", "nulls, aliases and merges are unsafe"},
+		{"wrong clusters", applyBlue, boundBlue + "clusters: [ci]\n", "", "cannot unmarshal !!seq"},
 		{"unknown cluster", applyBlue, boundBlue + "clusters: {absent: {addresses: []}}\n", "", "absent"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
