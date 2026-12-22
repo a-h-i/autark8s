@@ -8,7 +8,7 @@ A plan, not a description of the repo: nothing here is built yet.
 
 **Guided by:** [the project model](../../the-project-model.md): a version is something you state; what it entails follows from it; the upgrade is what acts.
 
-**State:** not started. It is picked up after [the CLI plan](../cli-flows/README.md) is done and the [dev platform](../dev-platform/README.md) runs a cluster end to end. Spikes on the dev platform come first (below); the design is written from their findings.
+**State:** not started. It is picked up after [the CLI plan](../cli-flows/README.md) is done and the [dev platform](../../dev-platform.md) runs a cluster end to end. Spikes on the dev platform come first (below); the design is written from their findings.
 
 ## How versions work today
 

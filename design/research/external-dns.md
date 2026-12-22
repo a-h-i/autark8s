@@ -54,3 +54,11 @@ Checked on 2026-12-19 for the platform's v0.1 `controllers/external-dns`: chart 
 - **The TXT name is `<type>-<name>`.** The registry's name mapper (`ToTXTName`) prepends `<type>-` to a name's first label when the prefix and suffix hold no `%{record_type}`: `api.ci.example.com` gets `a-api.ci.example.com`, AAAA `aaaa-<name>`, CNAME `cname-<name>`, and the apex `ci.example.com` gets `a-ci.example.com`. It writes only that form; the bare `<name>` TXT is read only, for records made before v0.12.0. V (code): `registry/mapper/mapper.go` and `registry/txt/registry.go` at the tag of chart 1.24.0, https://github.com/kubernetes-sigs/external-dns/tree/external-dns-helm-chart-1.24.0
 - **The value is** `heritage=external-dns,external-dns/owner=<txtOwnerId>,external-dns/resource=<source>`. V (code): same files
 - **A wildcard keeps its star:** `*.apps.ci.example.com` gets `a-*.apps.ci.example.com`, since no replacement is set. BIND takes that name: a kind run against BIND saw this version write `a-*.apps.live.adi-main.test.` beside the wildcard's A record. ADI refuses a star that is not a name's first label, in every driver, so sync could not delete it. Whether Azure DNS and Route 53 take the name is not tried. V: observed in a kind run on 2026-12-19, not kept in the repo; sync's test fixture holds the name (`cli/internal/dns/ownership_test.go:29`)
+
+## The RFC 2136 provider (v0.24.0, chart 1.24.0, checked 2026-12-10)
+
+Tried in a `kind` cluster against BIND 9.20 taking TSIG updates, outside Flux.
+
+- **It is `provider.name: rfc2136`,** with the server, port, zone, key name and algorithm as flags. The TSIG secret comes from a Secret through `EXTERNAL_DNS_RFC2136_TSIG_SECRET`. The port has no default. **L.**
+- **`policy: sync` needs `--rfc2136-axfr`,** so the DNS server must allow zone transfers to the key, not only updates. Without `--rfc2136-min-ttl` records have TTL 0. **L.**
+- **One Ingress got its record** and deleting it removed the record. **L.**

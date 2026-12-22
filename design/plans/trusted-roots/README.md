@@ -22,4 +22,4 @@
 | [design.md](design.md)       | The design, and each iteration's scope and Done when         |
 | [decisions.md](decisions.md) | The decisions in force, and the alternatives rejected        |
 
-The facts were looked up for the dev platform and stay with it, in its [findings.md](../dev-platform/findings.md): "Which parts of autark8s need a private root", "Which callers add a root, and which replace their roots" and "A node's trusted roots reach the API server on Talos, tried".
+The facts were looked up for the dev platform and are in the research pages: [how each tool takes a private CA](../../research/private-ca-callers.md), [a private root on a Talos node](../../research/talos.md#a-private-root-on-a-node) and [how TLS clients treat a private root](../../research/trust-stores.md).

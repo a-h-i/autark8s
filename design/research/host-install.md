@@ -85,3 +85,11 @@ What Anaconda, kickstart, kexec, UEFI boot entries and QEMU's firmware do, as fa
 
 - **A task delegated to `localhost` is not pipelined by `[ssh_connection] pipelining`.** The `local` connection reads `pipelining` from `[connection]`, `ANSIBLE_PIPELINING` or the variable `ansible_pipelining`. Without it, Ansible writes the module, arguments included, to a file under `~/.ansible/tmp` and deletes it after the task; `-vvvv` shows the `PUT ... AnsiballZ_command.py`. With `ansible_pipelining: true` in the task's `vars`, the module goes down a pipe. L (ansible-core 2.22).
 - **`ANSIBLE_HOST_KEY_CHECKING=False` outranks options in `ansible_ssh_common_args`:** the ssh plugin puts `-o StrictHostKeyChecking=no` ahead of them, and ssh takes the first value. The variables `ansible_host_key_checking` and `ansible_ssh_host_key_checking` outrank the environment. L: a stub `ssh` that records its arguments.
+
+## Installing a host on a dev platform server (2026-12-12 and 2026-12-13)
+
+`v0.1.0-rc.2` and `rc.4` on one dev platform server (8 CPUs, 16 GiB, two 60 GiB NVMe drives, the Debian 13 cloud image). **L.**
+
+- **The install runs from the installed Debian by kexec,** with no rescue system. The interface name and the address stay the same from Debian through the installer to AlmaLinux. The cloud-init seed does nothing after the install: AlmaLinux has no cloud-init. The Debian 13 cloud image names its uplink `enp0s2`.
+- **OpenSSH ignores `HOME`:** a trial that sets `HOME` aside still offers the user's keys and writes the user's `known_hosts`. A trial's `ssh` needs `-F /dev/null`, its own key and its own `UserKnownHostsFile`.
+- **The host came back** after a reboot from inside, a reset and a stop and start, each time with the same pools, volume groups and firewall.
