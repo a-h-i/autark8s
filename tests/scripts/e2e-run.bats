@@ -577,9 +577,9 @@ STUB
   [ "$status" -eq 1 ]
 }
 
-@test "move accepts its seven breaks and refuses the cluster and host breaks" {
+@test "move accepts its eight breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in etcd nodes flux api disk gone settled; do
+  for step in etcd nodes flux api disk gone settled replace; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" move --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"move stage needs DNS, registry and OIDC users"* ]]
@@ -591,6 +591,35 @@ STUB
   done
   run rg -q "namespace create" "$STUB_LOG"
   [ "$status" -eq 1 ]
+}
+
+@test "move3 accepts its eleven breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in quorum etcd nodes pods flux api disk gone settled replace newhost; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" move3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"move3 stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" move3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
+@test "a plan that replaces or taints talos_cluster is refused, and an in-place change passes" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/move.sh"
+  plan() { printf '%s\n' "  # module.cluster.module.talos_cluster.talos_cluster.this $1" >"$BATS_TEST_TMPDIR/plan"; }
+  plan "will be updated in-place"
+  run e2e_move_no_replace "$BATS_TEST_TMPDIR/plan" join
+  [ "$status" -eq 0 ]
+  for change in "is tainted, so it must be replaced" "must be replaced" "will be replaced"; do
+    plan "$change"
+    run e2e_move_no_replace "$BATS_TEST_TMPDIR/plan" join
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"the plan replaces talos_cluster"* ]]
+  done
 }
 
 @test "restore accepts its ten breaks and refuses the cluster and host breaks" {
@@ -719,7 +748,7 @@ STUB
     [[ $1 != "$failed_host" ]]
   }
   for failed_host in small-host small-host-2; do
-    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); failed_host=$failed_host; e2e_install_pair"
+    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); E2E_HOSTS=(small-host small-host-2); failed_host=$failed_host; e2e_install_pair"
     [ "$status" -eq 1 ]
   done
   failed_host=none

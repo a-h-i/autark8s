@@ -6,7 +6,8 @@
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
-#        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled]
+#        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
+#        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
@@ -37,7 +38,21 @@
 #     disk      before it asks, sync lists the old control plane's system disk and names that control plane
 #     gone      the old host has no VM or volume of the old control plane
 #     settled   a sync after the move changes nothing
+#     replace   no plan replaces talos_cluster, a tainted one included
 #             It also prints whether sync's plan, with the old control plane reset and still in the topology, starts its VM again.
+#   move3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), then moves one to a fourth host by the
+#             commands of docs/runbooks/move-a-control-plane.md: the new control plane joins, then the old one leaves, and judges:
+#     newhost   the fourth host, which runs no node of the cluster before, runs the new control plane in the change that adds the host
+#     quorum    etcd has three voting members that answer at every sample, from before the join to the end
+#     etcd      etcd has three voting members, all of them answering
+#     nodes     the nodes are the three control planes and the worker, all Ready
+#     pods      every pod is ready, and stays so for a minute with no container restarting
+#     flux      every Flux layer is Ready
+#     api       the API answers through its name and at each remaining host's address after the old control plane's leaving
+#     disk      before it asks, sync lists the old control plane's system disk and names that control plane
+#     gone      the old host has no VM or volume of the old control plane
+#     settled   a sync after the move changes nothing
+#     replace   no plan replaces talos_cluster, a tainted one included
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
 #     down       after the wipe etcd is Preparing and the API does not answer
@@ -61,6 +76,7 @@
 # Needs the dev platform installed, your session in its group ("A session older than its group" in
 # docs/contributing/dev-platform-tests.md), and the repo's tools (mise). It prepares nothing: a machine that is not ready is refused.
 set -euo pipefail
+caller_memory=${E2E_HOST_MEMORY_MIB:-} caller_disk=${E2E_HOST_DISK_GIB:-}
 here=$(cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
 E2E_ROOT=$(cd -- "$here/../.." && pwd -P)
 # shellcheck source=tests/e2e/lib.sh
@@ -69,14 +85,19 @@ source "$here/lib.sh"
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
-       tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled]
+       tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
+       tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
   cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
-  move) breaks='etcd|nodes|flux|api|disk|gone|settled' range=documentation ;;
+  move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
+  move3)
+    breaks='quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
   restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
@@ -110,6 +131,7 @@ cleanup() {
   trap - EXIT
   set +e
   e2e_stop_step
+  [[ -z ${E2E_POLLER:-} ]] || kill "$E2E_POLLER" 2>/dev/null
   rm -f "$E2E_RUNS/$E2E_NS.pid"
   if [[ $status -ne 0 && -n $E2E_WORK ]]; then
     e2e_keep_logs || e2e_say "could not keep logs for $E2E_NS"
@@ -164,6 +186,12 @@ export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
 export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
 export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
+if [[ $E2E_STAGE == move3 ]]; then
+  # shellcheck source=tests/e2e/three.sh
+  source "$here/three.sh"
+  e2e_three_names
+  e2e_step three "$E2E_WORK/three.log" e2e_three_project
+fi
 
 for step in trust state repository issuer; do
   e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
@@ -173,7 +201,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster || $E2E_STAGE == move || $E2E_STAGE == restore ]]; then
+if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
   e2e_cluster_stage
@@ -182,6 +210,13 @@ if [[ $E2E_STAGE == move ]]; then
   # shellcheck source=tests/e2e/move.sh
   source "$here/move.sh"
   e2e_move_stage
+fi
+if [[ $E2E_STAGE == move3 ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  # shellcheck source=tests/e2e/move3.sh
+  source "$here/move3.sh"
+  e2e_move3_stage
 fi
 if [[ $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/restore.sh
