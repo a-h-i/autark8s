@@ -121,7 +121,8 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 	if method == http.MethodPost && path == "/vswitch" && resp.StatusCode == http.StatusCreated {
 		want = http.StatusCreated
 	}
-	if target == nil && (resp.StatusCode == 200 || resp.StatusCode == 204) {
+	created := method == http.MethodPost && resp.StatusCode == http.StatusCreated
+	if target == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || created) {
 		if len(body) != 0 {
 			return fmt.Errorf("unexpected Robot response for %s", path)
 		}

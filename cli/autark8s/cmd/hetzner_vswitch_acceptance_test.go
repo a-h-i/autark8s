@@ -158,6 +158,9 @@ func (f *switchRobot) RoundTrip(r *http.Request) (*http.Response, error) {
 	if path == "/vswitch" {
 		return reply(http.StatusCreated, f.detail)
 	}
+	if r.Method == http.MethodPost {
+		return reply(http.StatusCreated, "")
+	}
 	return reply(200, "")
 }
 
