@@ -8,6 +8,7 @@
 # exclusive threads, host b with no storage block, so its images pool's size is unknown.
 
 setup() {
+  unset NO_COLOR
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return
@@ -108,8 +109,10 @@ on_terminal() {
 }
 
 @test "host-capacity shows no colour when NO_COLOR is set, or when its output isn't a terminal" {
-  [ "$(NO_COLOR=1 on_terminal | grep -c $'\033')" -eq 0 ]
-  [ "$(autark8s host capacity | grep -c $'\033')" -eq 0 ]
+  NO_COLOR=1 run on_terminal
+  [[ "$output" == *"150%"* && "$output" != *$'\033'* ]]
+  run autark8s host capacity
+  [[ "$output" == *"150%"* && "$output" != *$'\033'* ]]
 }
 
 @test "host-capacity leaves out a pool a host lacks, and shows the images pool of a host without a storage block as unknown" {
