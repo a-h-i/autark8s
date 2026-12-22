@@ -1,7 +1,6 @@
 ---
 # Source: https://github.com/githubnext/agentics
 description: Daily CI optimization coach that analyzes GitHub Actions workflows for efficiency improvements and cost reduction opportunities
-
 ---
 
 # CI Optimization Coach
