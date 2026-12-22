@@ -42,9 +42,10 @@ type Step interface {
 // Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
 // steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
-	// AdopterList moves mise.toml from the tools archive to mise/adopter.toml before the tools are locked, at this version and every later one.
-	AdopterList bool
-	Steps       []Step
+	// EmbeddedTools writes the CLI's own tool pins into mise.toml, in place of the release's include and the tools archive,
+	// before the tools are locked, at this version and every later one.
+	EmbeddedTools bool
+	Steps         []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -59,7 +60,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.2.0":              {AdopterList: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
+	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
@@ -230,16 +231,16 @@ func (s Snapshots) For(tag string) Snapshot {
 	return Pseudo()
 }
 
-// adopterList says whether the snapshot of the tag's release, or of an earlier one, moved projects to mise/adopter.toml.
+// embedsTools says whether the snapshot of the tag's release, or of an earlier one, puts the CLI's tool pins in the project.
 // Candidates that still shipped the archive run their own CLI, and an update takes a candidate only as its target.
-func (s Snapshots) adopterList(tag string) bool {
+func (s Snapshots) embedsTools(tag string) bool {
 	at, err := parseVersion(tag)
 	if err != nil {
 		return false
 	}
 	for name, snap := range s {
 		since, err := parseVersion(name)
-		if err == nil && snap.AdopterList && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
+		if err == nil && snap.EmbeddedTools && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
 			return true
 		}
 	}
@@ -258,10 +259,10 @@ func (s Snapshots) versions() []string {
 // Pseudo is the snapshot of a version with none of its own: it only moves the pins.
 func Pseudo() Snapshot { return Snapshot{} }
 
-// pinStep moves every pin of the project to the version, and mise.toml to the adopter list when the version uses it.
+// pinStep moves every pin of the project to the version, and sets the CLI's tool pins when the version embeds them.
 type pinStep struct {
-	st          *state
-	adopterList bool
+	st            *state
+	embeddedTools bool
 }
 
 // Apply edits each pin through the keys of its file, then locks the tools, even when no pin moved.
@@ -274,9 +275,9 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	if err != nil {
 		return changed, err
 	}
-	if s.adopterList {
-		switched, err := useAdopterList(env.Root)
-		changed = unionOf(changed, switched)
+	if s.embeddedTools {
+		written, err := useEmbeddedTools(env.Root, env.Version)
+		changed = unionOf(changed, written)
 		if err != nil {
 			return changed, err
 		}

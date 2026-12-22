@@ -9,6 +9,7 @@ import (
 	"embed"
 	"errors"
 	"path/filepath"
+	"regexp"
 	"text/template"
 )
 
@@ -22,8 +23,10 @@ type starterFile struct {
 	template bool
 }
 
+var miseStarter = starterFile{"mise.toml.tmpl", "mise.toml", true}
+
 var starterFiles = []starterFile{
-	{"mise.toml.tmpl", "mise.toml", true},
+	miseStarter,
 	{"ansible/requirements.yml.tmpl", "ansible/requirements.yml", true},
 	{"AGENTS.md.tmpl", "AGENTS.md", true},
 	{"gitignore", ".gitignore", false},
@@ -53,12 +56,18 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 	return err == nil, err
 }
 
+// MiseFile returns the mise.toml Init writes for tools, which holds the pins of the tools the CLI runs.
+func MiseFile(tools Tools) ([]byte, error) { return miseStarter.render(tools) }
+
+// commentedAction is a template action behind a #, which keeps mise.toml.tmpl a TOML file Renovate reads.
+var commentedAction = regexp.MustCompile(`(?m)^#\[\[`)
+
 func (f starterFile) render(tools Tools) ([]byte, error) {
 	raw, err := starter.ReadFile("starter/" + f.source)
 	if err != nil || !f.template {
 		return raw, err
 	}
-	tmpl, err := template.New(f.source).Delims("[[", "]]").Parse(string(raw))
+	tmpl, err := template.New(f.source).Delims("[[", "]]").Parse(commentedAction.ReplaceAllString(string(raw), "[["))
 	if err != nil {
 		return nil, err
 	}

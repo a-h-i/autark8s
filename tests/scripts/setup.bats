@@ -12,7 +12,6 @@ setup() {
   export MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_TASK_CACHE_DIR="$PWD/cache" MISE_NO_HOOKS=1
   cp "$repo/mise.toml" "$repo/mise.lock" .
   mkdir -p mise/bin scripts/diagrams ansible/ansible_collections/autark8s/host
-  cp "$repo/mise/adopter.toml" mise/
   printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
   cat >mise/bin/ansible-galaxy <<'STUB'

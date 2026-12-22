@@ -11,10 +11,9 @@ setup() {
   real_mise=$(type -P mise) || skip "mise is not installed"
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   calls=$BATS_TEST_TMPDIR/calls
-  mkdir -p "$co/scripts" "$co/mise" "$BATS_TEST_TMPDIR/bin" "$co/ansible/collections/ansible_collections" \
+  mkdir -p "$co/scripts" "$BATS_TEST_TMPDIR/bin" "$co/ansible/collections/ansible_collections" \
     "$co/scripts/diagrams/node_modules"
   cp "$repo/mise.toml" "$repo/mise.lock" "$co/"
-  cp "$repo/mise/adopter.toml" "$co/mise/"
   printf '#!/bin/sh\n' | tee "$co/scripts/pre-commit" >"$co/scripts/pre-push"
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh

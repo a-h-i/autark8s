@@ -1,7 +1,9 @@
 component: Breaking
 kind: cli
 body: |-
-  Projects now include the release’s `mise/adopter.toml` directly. `autark8s update` removes the `autark8s-tools` alias, its full tool definition including custom download options, and its release-age exemption before locking. Conflicting release pins still stop the update.
+  The CLI now carries the versions of the tools it runs. `autark8s init` writes them into the project’s `mise.toml`, with no `include` of the platform. Every `autark8s update` sets them, and mise’s `min_version`, to the release’s own, even where you changed them. Your own tools, includes, settings and tasks stay.
+
+  `autark8s update` removes the platform’s `include`, the `autark8s-tools` alias, its full tool definition including custom download options, and its release-age exemption before locking. Conflicting release pins still stop the update.
 
   Updates commit the Ansible Core and Prettier dependency files named by `mise.lock`. Updates also commit changes and removals of tracked dependency files for custom tools.
 
@@ -10,6 +12,6 @@ custom:
   Title: |-
     The CLI replaces the tools archive and pins its own release at initialization.
   Action: |-
-    Replace `autark8s init --tools <tag>` with `mise exec autark8s@<tag> -- autark8s init`. For an existing project, run `autark8s update` and review the changed pins and lock. Replace `autark8s-hetzner-auction-watch` with `autark8s hetzner auction watch`. Use `autark8s hetzner auction init` for a new config and `autark8s hetzner auction list` to compare offers.
+    Replace `autark8s init --tools <tag>` with `mise exec autark8s@<tag> -- autark8s init`. For an existing project, run `autark8s update` and review the changed pins and lock. A version you hold back for a tool the CLI runs is replaced on each update, with any options you gave that tool. Replace `autark8s-hetzner-auction-watch` with `autark8s hetzner auction watch`. Use `autark8s hetzner auction init` for a new config and `autark8s hetzner auction list` to compare offers.
 
     Replace any calls to the removed shell helpers. The updater regenerates untracked `mise.lock` in place. Move reported local dependency files outside `.mise/locks/` before running `autark8s update --continue`. A replacement `mise.lock` stays ignored if your rules exclude it. Otherwise the updater commits it. Remove ignore rules for required Ansible Core and Prettier dependency files. Review and commit any new dependency files for custom tools separately.

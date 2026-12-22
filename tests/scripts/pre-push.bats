@@ -401,7 +401,7 @@ STUB
 }
 
 @test "runs all tasks as pre-push when a global trigger file changed" {
-  for file in mise.toml mise.lock mise/adopter.toml scripts/pre-push scripts/lib/lib.sh; do
+  for file in mise.toml mise.lock scripts/pre-push scripts/lib/lib.sh; do
     git -C "$co" checkout -q "$head"
     git -C "$co" branch -f main "$head"
     mkdir -p "$co/$(dirname "$file")"

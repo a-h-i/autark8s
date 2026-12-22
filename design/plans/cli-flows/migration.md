@@ -18,7 +18,7 @@ Both prerequisites have merged.
 Use [the agreed include](design.md#where-the-tools-come-from). Inventory each pin against CLI calls, embedded checks, project tasks and transitive installation needs. Start with the 23 current entries. Record a reason for each removal or move to the repository's own tools.
 
 - Switch the root and Forgejo includes, build image contexts and ignore files, dev platform, hooks, release builder and cosign version stamp together. Keep historical release references valid.
-- Check the pinned Renovate version in `scripts/outdated` with local extraction before and after the move. Ensure the mise manager discovers `mise/adopter.toml` explicitly if needed. Compare **every retained pin** with extracted package name, datasource and version, including pipx, aqua and GitHub entries. Resolve skipped or unsupported entries before merging.
+- Check the pinned Renovate version in `scripts/outdated` with local extraction before and after the move. Ensure the mise manager discovers `cli/internal/project/starter/mise.toml.tmpl` explicitly. Compare **every retained pin** with extracted package name, datasource and version, including pipx, aqua and GitHub entries. Resolve skipped or unsupported entries before merging.
 - Change the post-upgrade file match in `renovate.json`. Preserve existing grouping and approval rules. Exercise a sample upgrade locally, including the lock commands and file filters. Check both root and Forgejo locks, any affected Python locks and a second clean lock run.
 
 ## 3. Switch new and existing projects together

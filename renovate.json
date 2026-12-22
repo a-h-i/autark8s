@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "mise": { "managerFilePatterns": ["/^mise\\/adopter\\.toml$/"] },
+  "mise": { "managerFilePatterns": ["/^cli/internal/project/starter/mise\\.toml\\.tmpl$/"] },
   "ignorePaths": ["**/node_modules/**", ".mise/locks/**", "tests/scripts/**", "tofu/**/tests/**"],
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
@@ -335,9 +335,13 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A tool in mise/adopter.toml has no lockfile beside it: lock again the platform's and the fixture's, which include it",
+      "description": "A tool projects run has the same pin in mise.toml, in the starter's mise.toml.tmpl and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",
       "matchManagers": ["mise"],
-      "matchFileNames": ["mise/adopter.toml"],
+      "matchFileNames": [
+        "mise.toml",
+        "cli/internal/project/starter/mise.toml.tmpl",
+        "fixture-projects/forgejo/mise.toml"
+      ],
       "postUpgradeTasks": {
         "commands": [
           "mise trust mise.toml",
@@ -356,6 +360,12 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "The example project's tools come with autark8s's releases: no pull request",
+      "matchManagers": ["mise"],
+      "matchFileNames": ["examples/**"],
+      "enabled": false
     },
     {
       "description": "The example project takes autark8s's releases by the release workflow's autark8s update, the fixture project pins this repository's folders: no pull request",

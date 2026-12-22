@@ -2797,3 +2797,33 @@ adi_module() {
   [[ "$output" == *"run 'scripts/dashboard-assets'"* ]]
   [[ "$output" == *"capacity.json"* ]]
 }
+
+# tool_pins_tree: the starter, this repository's mise.toml and the Forgejo fixture's in the fixture.
+tool_pins_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  starter=cli/internal/project/starter/mise.toml.tmpl
+  mkdir -p "$fx/${starter%/*}" "$fx/fixture-projects/forgejo"
+  printf 'min_version = "1"\n#[[- if .Folder ]]\n[tools.autark8s]\nversion = "[[ .Release ]]"\n[tools]\njq = "2"\n[tools.yq]\nversion = "3"\nbin = "l"\n' >"$fx/$starter"
+  printf 'min_version = "1"\n[tools]\nbats = "9"\njq = "2"\nyq = { bin = "l", version = "3" }\n' | tee "$fx/mise.toml" >"$fx/fixture-projects/forgejo/mise.toml"
+}
+
+@test "tool-pins passes for a tree with no starter, and when the projects' tools are pinned alike" {
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ]
+  tool_pins_tree
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "tool-pins names each tool the repository or the fixture pins otherwise, or not at all" {
+  tool_pins_tree
+  sed -i.bak 's/jq = "2"/jq = "1"/' "$fx/mise.toml"
+  sed -i.bak '/^yq/d' "$fx/fixture-projects/forgejo/mise.toml"
+  run autark8s_check --root "$fx" --only tool-pins
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise.toml: jq is not \"2\", as $starter pins it"* ]]
+  [[ "$output" == *"fixture-projects/forgejo/mise.toml: yq is not "*"\"version\": \"3\""* ]]
+  [[ "$output" != *bats* ]]
+}

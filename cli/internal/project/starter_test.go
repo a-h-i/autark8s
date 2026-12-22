@@ -24,7 +24,7 @@ func TestInitRendersATemplateForItsTools(t *testing.T) {
 		want  string
 	}{
 		{"mise.toml", release, "[tools.autark8s]\nversion = \"v0.1.2\""},
-		{"mise.toml", folder, `include = ["../mise/adopter.toml"]`},
+		{"mise.toml", folder, `AUTARK8S_PLATFORM = "{{config_root}}/../kubernetes"`},
 		{"ansible/requirements.yml", release, "releases/download/v0.1.2/autark8s-host-0.1.2.tar.gz"},
 		{"ansible/requirements.yml", folder, "../dist/autark8s-host-0.0.0.tar.gz"},
 		{"AGENTS.md", release, "https://autark8s.org/docs/v0.1/"},

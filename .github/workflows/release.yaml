@@ -151,7 +151,7 @@ jobs:
       - name: The collection installs from its release URL, with the ansible-core the tools pin
         run: |
           version=${TAG#v}
-          core=$(sed -n 's/^"pipx:ansible-core" = "\(.*\)"$/\1/p' mise/adopter.toml)
+          core=$(sed -n 's/^"pipx:ansible-core" = "\(.*\)"$/\1/p' cli/internal/project/starter/mise.toml.tmpl)
           python3 -m http.server --bind 127.0.0.1 --directory "$RUNNER_TEMP/assets" 8000 &
           for _ in $(seq 20); do curl -fsI http://127.0.0.1:8000/ >/dev/null && break; sleep 0.5; done
           project=$(mktemp -d)

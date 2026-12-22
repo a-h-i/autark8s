@@ -9,7 +9,7 @@ The platform that adopters run hosts and clusters with. A project is the adopter
 - `kubernetes/`: the platform's manifests, published as an OCI artifact; a project's clusters list the parts they take.
 - `tofu/modules/`: the OpenTofu modules that create the VMs, which run Talos Linux, and bootstrap each cluster.
 - `ansible/ansible_collections/autark8s/host/`: the host collection, which installs the hosts and sets them up to run VMs.
-- `mise/adopter.toml` and `cli/` provide the shared tool pins and the `autark8s` command.
+- `cli/`: the `autark8s` command, which carries the project's starter files and the versions of the tools a project runs.
 
 A change reaches an adopter only through a release they move to. Nothing here runs a cluster.
 

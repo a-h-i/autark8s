@@ -7,7 +7,6 @@ ARG VERSION=dev TARGETOS TARGETARCH
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \
-  --mount=type=bind,source=mise/adopter.toml,target=/src/mise/adopter.toml \
   mise trust && CI=1 mise install --locked go && ln -s "$(mise where go)" /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/adi/drivers/route53

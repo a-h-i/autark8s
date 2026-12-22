@@ -48,7 +48,7 @@ STUB
   grep -q 'linux/arm64 CGO=0' "$seen"
   grep -q 'darwin/amd64 CGO=0' "$seen"
   grep -q -- '-X main.version=0.1.0-rc.1' "$seen"
-  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/mise/adopter.toml")
+  cosign=$(sed -n 's/^cosign = "\(.*\)"$/\1/p' "$repo/cli/internal/project/starter/mise.toml.tmpl")
   [ "$(grep -c -- "-X github.com/a-h-i/autark8s/cli/internal/release.CosignVersion=$cosign " "$seen")" -eq 4 ]
   grep -q ' ./autark8s$' "$seen"
 }

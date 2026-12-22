@@ -12,7 +12,6 @@ on:
       - cli/**
       - fixture-projects/small/**
       - scripts/**
-      - mise/adopter.toml
       - scripts/lib/**
       - tests/**
       - mise.toml

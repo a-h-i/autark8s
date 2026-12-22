@@ -1436,7 +1436,7 @@ func TestArchiveVerificationFollowsDeployAloneEndpoint(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			root := newProject(t, "v0.1.1")
 			var checked []string
-			snapshots := update.Snapshots{"v0.2.0": {AdopterList: true}}
+			snapshots := update.Snapshots{"v0.2.0": {EmbeddedTools: true}}
 			alone := snapshots[endpoint]
 			alone.DeployAlone = true
 			snapshots[endpoint] = alone
@@ -1489,12 +1489,12 @@ func lockInputs(t *testing.T, root string, inputs *[]string) update.Runner {
 	}
 }
 
-func TestTheSnapshotThatMovesToTheAdopterListDecidesTheLayoutOfEachRelease(t *testing.T) {
+func TestTheSnapshotThatEmbedsTheToolsDecidesTheLayoutOfEachRelease(t *testing.T) {
 	root := newProject(t, "v0.1.1")
 	var inputs, checked []string
 	_, err := runUpdate(t, root, update.Options{
 		Releases:  releases("v0.1.1", "v0.1.2", "v0.2.0", "v0.3.0", "v0.3.1"),
-		Snapshots: update.Snapshots{"v0.3.0": {AdopterList: true}},
+		Snapshots: update.Snapshots{"v0.3.0": {EmbeddedTools: true}},
 		Verify:    fakeVerifier{tools: &checked},
 		Run:       lockInputs(t, root, &inputs),
 	})
@@ -1504,21 +1504,22 @@ func TestTheSnapshotThatMovesToTheAdopterListDecidesTheLayoutOfEachRelease(t *te
 	if len(checked) > 0 {
 		t.Errorf("checked the archive of %v", checked)
 	}
-	want := []string{"autark8s-tools/mise.toml?ref=v0.1.2", "autark8s-tools/mise.toml?ref=v0.2.0", "mise/adopter.toml?ref=v0.3.0", "mise/adopter.toml?ref=v0.3.1"}
-	if len(inputs) != len(want) {
-		t.Fatalf("locked %d times, want %d", len(inputs), len(want))
+	if len(inputs) != 4 {
+		t.Fatalf("locked %d times, want 4", len(inputs))
 	}
-	for i, include := range want {
-		if !strings.Contains(inputs[i], include) {
-			t.Errorf("lock %d does not include %s:\n%s", i+1, include, inputs[i])
+	for i, tag := range []string{"v0.1.2", "v0.2.0"} {
+		if in := inputs[i]; !strings.Contains(in, "autark8s-tools/mise.toml?ref="+tag) || !strings.Contains(in, "[tools.autark8s-tools]") || strings.Contains(in, "talosctl") {
+			t.Errorf("%s does not lock the archive's layout:\n%s", tag, in)
 		}
-		if hasArchive, wantArchive := strings.Contains(inputs[i], "[tools.autark8s-tools]"), i < 2; hasArchive != wantArchive {
-			t.Errorf("lock %d: archive pinned %v, want %v", i+1, hasArchive, wantArchive)
+	}
+	for i, tag := range []string{"v0.3.0", "v0.3.1"} {
+		if in := inputs[i+2]; strings.Contains(in, "include") || strings.Contains(in, "autark8s-tools") || !strings.Contains(in, "\ntalosctl = ") || !strings.Contains(in, `version = "`+tag+`"`) {
+			t.Errorf("%s does not lock the CLI's own pins:\n%s", tag, in)
 		}
 	}
 }
 
-func TestAPatchAfterTheAdopterListRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *testing.T) {
+func TestAPatchAfterTheMoveRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *testing.T) {
 	root := newProject(t, "v0.1.1")
 	updateWith := func(releases fakeReleases) string {
 		t.Helper()
@@ -1548,7 +1549,7 @@ func TestAPatchAfterTheAdopterListRemovesAnArchivePinAddedAgainAndKeepsNewCommen
 	}
 }
 
-func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(t *testing.T) {
+func TestTheMoveToEmbeddedToolsRemovesTheArchivesCommentsHoweverTheyAreWritten(t *testing.T) {
 	const tools, alias, pins = "[tools.autark8s-tools]\n", "[tool_alias]\n", "[tools.autark8s]\n"
 	starter := map[string]string{
 		"include": "# The tools the autark8s scripts run, as release v0.1.1 pins them. A pin in [tools] below wins.\n",
@@ -1616,6 +1617,8 @@ func TestTheMoveToTheAdopterListRemovesTheArchivesCommentsHoweverTheyAreWritten(
 			got, want := migrated(before), migrated(clean)
 			switch c.above {
 			case "":
+			case "include":
+				want = strings.Replace(want, "\nmin_version", "\n"+c.kept+"min_version", 1)
 			case tools:
 				want = strings.Replace(want, "\n\n[tools]\n", "\n"+c.kept+"\n[tools]\n", 1)
 			default:

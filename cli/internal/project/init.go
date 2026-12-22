@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/release"
@@ -30,6 +31,12 @@ func (t Tools) Collection() string {
 		return filepath.ToSlash(filepath.Join(t.Folder, "dist", "autark8s-host-0.0.0.tar.gz"))
 	}
 	return release.CollectionURL(t.Release)
+}
+
+// FolderText is Folder as the content of a quoted TOML string.
+func (t Tools) FolderText() string {
+	quoted := strconv.Quote(t.Folder)
+	return quoted[1 : len(quoted)-1]
 }
 
 // Repository is the platform's repository, for the starter files that name it.
@@ -56,7 +63,7 @@ func Checkout(dir, root string) (Tools, error) {
 	if err != nil {
 		return Tools{}, err
 	}
-	for _, name := range []string{"mise/adopter.toml", "ansible/ansible_collections/autark8s/host/galaxy.yml", "kubernetes/cluster/kustomization.yaml"} {
+	for _, name := range []string{"ansible/ansible_collections/autark8s/host/galaxy.yml", "kubernetes/cluster/kustomization.yaml"} {
 		info, err := os.Stat(filepath.Join(root, name))
 		if err != nil {
 			return Tools{}, fmt.Errorf("--checkout: %w", err)

@@ -58,9 +58,7 @@ func TestArchiveAcceptanceInit(t *testing.T) {
 				t.Fatal(err)
 			}
 			config := archiveMise(t, root)
-			if !reflect.DeepEqual(config["include"], []any{archiveRepo + "mise/adopter.toml?ref=" + tag}) {
-				t.Errorf("release include %v", config["include"])
-			}
+			requireEmbeddedTools(t, config)
 			if strings.Contains(read(t, root, "mise.toml"), "autark8s-tools") {
 				t.Error("starter still refers to archive")
 			}
@@ -75,7 +73,7 @@ func TestArchiveAcceptanceInit(t *testing.T) {
 			if !strings.Contains(read(t, root, "AGENTS.md"), "https://autark8s.org/docs/v0.2/") {
 				t.Error("wrong documentation line")
 			}
-			t.Run("local override", func(t *testing.T) { archiveMiseControl(t, root, config["include"].([]any)[0].(string), true) })
+			archiveMiseControl(t, root, true)
 			if read(t, root, "keep") != "local" {
 				t.Error("overwrote unrelated file")
 			}
@@ -128,19 +126,17 @@ func TestArchiveAcceptanceCheckout(t *testing.T) {
 				t.Fatal(err)
 			}
 			config := archiveMise(t, dest)
-			includes, ok := config["include"].([]any)
-			if !ok || len(includes) != 1 {
-				t.Fatalf("includes %v", includes)
-			}
-			include := includes[0].(string)
-			resolved, err := filepath.EvalSymlinks(filepath.Join(dest, include))
-			if filepath.IsAbs(include) || err != nil || resolved != filepath.Join(repo, "mise/adopter.toml") {
-				t.Errorf("invalid local include %s: %v", include, err)
+			requireEmbeddedTools(t, config)
+			env, _ := config["env"].(map[string]any)
+			platform, _ := env["AUTARK8S_PLATFORM"].(string)
+			resolved, err := filepath.EvalSymlinks(filepath.Join(dest, strings.TrimPrefix(platform, "{{config_root}}/")))
+			if !strings.HasPrefix(platform, "{{config_root}}/") || err != nil || resolved != filepath.Join(repo, "kubernetes") {
+				t.Errorf("invalid local platform %s: %v", platform, err)
 			}
 			if _, ok := config["tools"].(map[string]any)["autark8s"]; ok {
 				t.Error("dev CLI shadowed by release pin")
 			}
-			t.Run("development PATH", func(t *testing.T) { archiveMiseControl(t, dest, include, false) })
+			archiveMiseControl(t, dest, false)
 			var req struct{ Collections []struct{ Name, Type string } }
 			if err := yaml.Unmarshal([]byte(read(t, dest, "ansible/requirements.yml")), &req); err != nil || len(req.Collections) == 0 {
 				t.Fatalf("invalid collection requirements: %v", err)
@@ -160,7 +156,7 @@ func TestArchiveAcceptanceCheckout(t *testing.T) {
 		t.Run(label, func(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "project")
 			_, err := archiveCommand(t, "dev", append(append([]string{"init"}, args...), dest)...)
-			if err == nil || (!strings.Contains(err.Error(), "checkout") && !strings.Contains(err.Error(), "adopter.toml")) || strings.Contains(err.Error(), "unknown flag") {
+			if err == nil || !strings.Contains(err.Error(), "checkout") || strings.Contains(err.Error(), "unknown flag") {
 				t.Errorf("expected actionable checkout refusal, got %v", err)
 			}
 			if files, err := os.ReadDir(dest); (err != nil && !os.IsNotExist(err)) || len(files) > 0 {
@@ -232,12 +228,7 @@ func archiveProject(t *testing.T, from string, mixed, tracked bool) string {
 func archiveExpected(t *testing.T, root, tag string) map[string]any {
 	t.Helper()
 	config := archiveMise(t, root)
-	config["include"] = []any{"./shared.toml", archiveRepo + "mise/adopter.toml?ref=" + tag}
-	delete(config["tool_alias"].(map[string]any), "autark8s-tools")
-	tools := config["tools"].(map[string]any)
-	delete(tools, "autark8s-tools")
-	tools["autark8s"].(map[string]any)["version"] = tag
-	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
+	applyStarterExpectation(t, config, tag)
 	return config
 }
 
@@ -316,7 +307,7 @@ func archiveUpgrade(t *testing.T, root, from, target string, explicit bool) {
 	}
 	starter := archiveMise(t, fresh)
 	got := archiveMise(t, root)
-	if !reflect.DeepEqual(starter["include"], got["include"].([]any)[1:]) || !reflect.DeepEqual(starter["tools"].(map[string]any)["autark8s"], got["tools"].(map[string]any)["autark8s"]) || !reflect.DeepEqual(starter["tool_alias"].(map[string]any)["autark8s"], got["tool_alias"].(map[string]any)["autark8s"]) {
+	if starter["include"] != nil || !reflect.DeepEqual(got["include"], []any{"./shared.toml"}) || !reflect.DeepEqual(starter["tools"].(map[string]any)["autark8s"], got["tools"].(map[string]any)["autark8s"]) || !reflect.DeepEqual(starter["tool_alias"].(map[string]any)["autark8s"], got["tool_alias"].(map[string]any)["autark8s"]) {
 		t.Error("managed pins differ from fresh init")
 	}
 	if git(t, root, "show", "HEAD:mise.lock") != "locked "+target || git(t, root, "status", "--porcelain") != "" {
@@ -386,6 +377,15 @@ func TestArchiveAcceptanceAlreadyMigrated(t *testing.T) {
 			}
 			root := archiveProject(t, from, false, true)
 			config := archiveExpected(t, root, from)
+			tools := config["tools"].(map[string]any)
+			tools["python"] = "3.10.1"
+			tools["prettier"] = "2.8.8"
+			tools["pipx:ansible-core"] = "2.17.0"
+			if loki, ok := tools["github:grafana/loki"].(map[string]any); ok {
+				loki["version"] = "v2.9.0"
+			}
+			tools["my-local-tool"] = map[string]any{"version": "1.0.0", "bin": "private-tool"}
+
 			raw, err := toml.Marshal(config)
 			if err != nil {
 				t.Fatal(err)
@@ -456,10 +456,7 @@ func TestArchiveAcceptanceEveryLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		if i >= 2 {
-			want["include"] = []any{"./shared.toml", archiveRepo + "mise/adopter.toml?ref=" + tag}
-			delete(want["tool_alias"].(map[string]any), "autark8s-tools")
-			delete(want["tools"].(map[string]any), "autark8s-tools")
-			want["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
+			applyStarterExpectation(t, want, tag)
 		}
 		if !reflect.DeepEqual(inputs[i], want) {
 			t.Errorf("lock %d for %s has wrong pins or overrides: %v", i+1, tag, inputs[i])
@@ -563,7 +560,7 @@ func TestArchiveAcceptanceCheckoutPin(t *testing.T) {
 	unchanged(t, root, start)
 }
 
-func archiveMiseControl(t *testing.T, project, include string, override bool) {
+func archiveMiseControl(t *testing.T, project string, releaseBuild bool) {
 	t.Helper()
 	mise, err := exec.LookPath("mise")
 	if err != nil {
@@ -571,20 +568,15 @@ func archiveMiseControl(t *testing.T, project, include string, override bool) {
 	}
 	dir := t.TempDir()
 	input := read(t, project, "mise.toml")
-	if strings.Count(input, include) != 1 {
-		t.Fatal("missing or duplicate release include")
+	if archiveMise(t, project)["include"] != nil {
+		return
 	}
-	text := strings.Replace(input, include, "./shared.toml", 1)
-	if override {
-		text = strings.Replace(text, "[tools]\n", "[tools]\npython = \"3.13.9\"\n", 1)
-	}
-	write(t, dir, "mise.toml", text)
-	write(t, dir, "shared.toml", "[tools]\npython = \"3.13.18\"\n")
+	write(t, dir, "mise.toml", input)
 	if err := os.WriteFile(filepath.Join(dir, "autark8s"), []byte("#!/bin/sh\necho local-dev-cli\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"exec", "--", "autark8s", "--version"}
-	if override {
+	if releaseBuild {
 		args = []string{"ls", "--current", "--json", "python"}
 	}
 	command := exec.Command(mise, args...)
@@ -594,12 +586,136 @@ func archiveMiseControl(t *testing.T, project, include string, override bool) {
 	if err != nil {
 		t.Fatalf("mise %v: %v", args, err)
 	}
-	if override {
+	if releaseBuild {
 		var tools []struct{ Version string }
-		if json.Unmarshal(raw, &tools) != nil || len(tools) != 1 || tools[0].Version != "3.13.9" {
-			t.Errorf("override did not win: %s", raw)
+		expected := archiveMise(t, project)["tools"].(map[string]any)["python"]
+		if table, ok := expected.(map[string]any); ok {
+			expected = table["version"]
+		}
+		if json.Unmarshal(raw, &tools) != nil || len(tools) != 1 || tools[0].Version != expected {
+			t.Errorf("mise did not resolve embedded Python: %s", raw)
 		}
 	} else if strings.TrimSpace(string(raw)) != "local-dev-cli" {
 		t.Error("development CLI not selected")
+	}
+}
+
+func requireEmbeddedTools(t *testing.T, config map[string]any) {
+	t.Helper()
+	if _, present := config["include"]; present {
+		t.Errorf("starter still depends on an external include: %v", config["include"])
+	}
+	tools := config["tools"].(map[string]any)
+	for _, key := range strings.Fields("python uv pipx:ansible-core opentofu talosctl sops age yq aqua:santhosh-tekuri/jsonschema gitleaks editorconfig-checker cosign flux2 kubectl kubelogin helm kustomize kubeconform flux-operator aqua:grafana/alloy aqua:prometheus/prometheus aqua:prometheus/alertmanager prettier") {
+		v := tools[key]
+		if table, ok := v.(map[string]any); ok {
+			v = table["version"]
+		}
+		if pin, ok := v.(string); !ok || pin == "" || pin == "latest" {
+			t.Errorf("missing explicit starter pin for %s", key)
+		}
+	}
+	loki, _ := tools["github:grafana/loki"].(map[string]any)
+	platforms, _ := loki["platforms"].(map[string]any)
+	version, _ := loki["version"].(string)
+	if version == "" || loki["bin"] != "lokitool" || len(platforms) != 6 {
+		t.Error("missing Loki version, executable or platform mappings")
+	}
+	for _, key := range []string{"go", "bats", "pipx:ansible-lint", "shfmt", "actionlint"} {
+		if _, ok := tools[key]; ok {
+			t.Errorf("developer dependency %s leaked into starter", key)
+		}
+	}
+}
+
+func applyStarterExpectation(t *testing.T, config map[string]any, tag string) {
+	t.Helper()
+	fresh := t.TempDir()
+	if _, err := archiveCommand(t, tag, "init", fresh); err != nil {
+		t.Fatal(err)
+	}
+	starter := archiveMise(t, fresh)
+	config["include"] = []any{"./shared.toml"}
+	delete(config["tool_alias"].(map[string]any), "autark8s-tools")
+	tools := config["tools"].(map[string]any)
+	delete(tools, "autark8s-tools")
+	for key, definition := range starter["tools"].(map[string]any) {
+		tools[key] = definition
+	}
+	if minimum, ok := starter["min_version"]; ok {
+		config["min_version"] = minimum
+	}
+	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
+}
+
+func TestArchiveAcceptanceAdopterInclude(t *testing.T) {
+	const from = "v0.2.0-rc.3"
+	root := archiveProject(t, from, false, true)
+	config := archiveMise(t, root)
+	config["include"] = []any{"./shared.toml", archiveRepo + "mise/adopter.toml?ref=" + from}
+	delete(config["tool_alias"].(map[string]any), "autark8s-tools")
+	delete(config["tools"].(map[string]any), "autark8s-tools")
+	config["settings"].(map[string]any)["minimum_release_age_excludes"] = []any{"autark8s-tools-local", "autark8s", "other"}
+	raw, err := toml.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "mise.toml", "# local override\n"+string(raw))
+	git(t, root, "commit", "-qam", "adopter include fixture")
+	archiveUpgrade(t, root, from, "v0.2.0", false)
+}
+
+func TestArchiveAcceptanceStandaloneUpdate(t *testing.T) {
+	const from, target = "v0.2.0", "v0.2.1"
+	root := archiveProject(t, from, false, true)
+	fresh := t.TempDir()
+	if _, err := archiveCommand(t, target, "init", fresh); err != nil {
+		t.Fatal(err)
+	}
+	expected := archiveMise(t, fresh)["tools"].(map[string]any)
+	source := t.TempDir()
+	if _, err := archiveCommand(t, from, "init", source); err != nil {
+		t.Fatal(err)
+	}
+	config := archiveMise(t, source)
+	delete(config, "include")
+	tools := config["tools"].(map[string]any)
+	tools["autark8s-tools-local"] = "1.2.3"
+	tools["prettier"] = "2.8.8"
+	tools["python"] = "3.10.1"
+	raw, err := toml.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "mise.toml", string(raw))
+	git(t, root, "commit", "-qam", "standalone pins")
+	options := update.Options{Releases: releases(from, target), Snapshots: update.Registered()}
+	locked := false
+	options.Run = func(dir, name string, args ...string) error {
+		if dir != root || name != "mise" || !slices.Equal(args, []string{"lock"}) {
+			return errors.New("unexpected command")
+		}
+		got := archiveMise(t, dir)
+		if _, ok := got["include"]; ok {
+			t.Error("introduced a platform include")
+		}
+		actual := got["tools"].(map[string]any)
+		if actual["autark8s-tools-local"] != "1.2.3" {
+			t.Error("dropped local tool")
+		}
+		for key, want := range expected {
+			if !reflect.DeepEqual(actual[key], want) {
+				t.Errorf("wrong managed definition for %s", key)
+			}
+		}
+		locked = true
+		write(t, dir, "mise.lock", "standalone\n")
+		return nil
+	}
+	if res, err := runUpdate(t, root, options); err != nil {
+		t.Fatalf("update: %v %s", err, res.out)
+	}
+	if !locked || git(t, root, "show", "HEAD:mise.lock") != "standalone" {
+		t.Error("missing standalone lock")
 	}
 }

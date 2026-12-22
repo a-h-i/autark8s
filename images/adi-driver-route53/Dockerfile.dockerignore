@@ -2,7 +2,6 @@
 *
 !mise.toml
 !mise.lock
-!mise/adopter.toml
 !adi
 adi/bridge
 adi/drivers
