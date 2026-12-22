@@ -9,7 +9,7 @@ The `web-docs` check keeps it true. It runs with `autark8s check`, and it fails 
 ## Where pages come from
 
 - Pages are Markdown files under `docs/` and `design/`.
-- A page that exists only on the website goes under `web-docs/`. It follows the same rules as a page in `docs/`.
+- A page that exists only on the website goes under `web-docs/`. It follows the same rules as a page in `docs/`, though `web-docs` and `docs-fences` currently scan only `docs/` and `design/`.
 - A page's default label is its first `#` heading.
 - The release notes in `docs/releases/` are not pages: `nav.yaml` excludes them. Each is its GitHub release's description, and the website's releases page links to those.
 

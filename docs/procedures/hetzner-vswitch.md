@@ -1,6 +1,6 @@
 # Manage a Hetzner vSwitch
 
-These examples have been exercised with a simulated Robot account. Live provider behavior still needs verification.
+Inventory, status, import and empty vSwitch create/delete have been exercised against Robot. Membership changes, busy responses (`409 VSWITCH_IN_PROCESS`), empty `201` POST replies and name reuse are tested against fixtures only and still need live verification.
 
 Work from the project root. Robot commands use the project's `accounts/hetzner-robot.sops.yaml`. Keep one writer for the topology and the network during each operation. Ordinary [private networking](put-a-cluster-on-a-vswitch.md) works offline from Robot.
 
@@ -36,13 +36,13 @@ autark8s hetzner vswitch sync blue --apply
 autark8s hetzner vswitch status blue
 ```
 
-The preview makes no changes. Apply reads both sides again without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, ci uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
+The preview makes no changes. Running `--apply` reads both sides fresh once (it does not use a saved plan), prints the preview, checks that local files did not change during the run, and applies without prompting. It saves the confirmed local fields, then requests exactly the union of the clusters' hosts. For example, ci uses A and B, prod uses B and C, and Robot has B, D and E. One batch adds A and C. As soon as Robot accepts it, another removes D and E, even if E is unmanaged. B stays. **Replacements may still be connecting when removals start.** For continuity, add the new hosts first, sync and verify readiness before removing old hosts from the topology and syncing again.
 
 Queued means accepted. Check status until all wanted servers show `ready` and the others disappear. After full acceptance no second sync is needed. Robot limits each write endpoint to 100 requests per hour.
 
 - If adding fails, removals stay unattempted. A refused batch or a lost response gives no proof of individual changes. Check Robot and status before a new preview.
 - If Robot refuses removals with `409 VSWITCH_IN_PROCESS`, additions already queued stay queued. Check status and rerun sync once ready. The command exits unsuccessfully and never retries on its own.
-- An `in process` server gives no direction. Pending work alone succeeds. If other changes remain, sync holds them and exits unsuccessfully. Inspect failed or unknown states in Robot before proceeding.
+- Robot's `in process` status does not say whether a server is being added or removed. Pending work alone succeeds. If other changes remain, sync holds them and exits unsuccessfully. Inspect failed or unknown states in Robot before proceeding.
 - If creation is uncertain or the local save failed, list networks and verify the exact ID, name and VLAN in Robot. Preserve the existing file. Reconcile its `provider_id` manually only after checking its identity, clusters and assignments. A bound file never follows another network of the same name. For a stale binding inspect the old ID and any replacement before repairing the file. Preview again before applying.
 
 ## Refresh public subnets
@@ -51,7 +51,7 @@ Order the subnet in Robot, then use the same sync preview and apply. Review memb
 
 IPv4 routing tables start at 210. With A, B, C and D in order, removing unused B moves C from 212 to 211 and D from 213 to 212. IPv6 entries do not count. Review each CIDR warning. Reapply the node configuration for every affected cluster with `autark8s cluster sync <cluster>`, review its plan before confirming and [check connectivity](../troubleshooting/cross-vswitch-connectivity.md). Verify public replies with `autark8s cluster prove public-reply <cluster> <hostname>`.
 
-## Cancel and recreate ingress
+## Cancel and recreate a vSwitch
 
 Move workloads and address assignments first. Remove cluster references from the declaration, leaving `clusters: {}`. Check that its ID still belongs to active ingress. Cancellation affects all listed servers and subnets immediately.
 
@@ -83,4 +83,4 @@ Verify the new ID differs from 42 and all other predecessors.
 
 ## Moving from autark8s-robot
 
-Replace `vswitch create` with local declaration and sync. Replace `pull` with import and `pull --force` with normal bound sync. Replace manual add/remove commands with topology edits and reviewed sync. Use the new list and status commands above. Replace typed `--confirm` with the delete preview and explicit `--apply`.
+Replace `vswitch create` with local declaration and sync. Replace `pull` with import. There is no local-only `pull --force`: bound `sync --apply` refreshes `vlan` and `subnets` and also reconciles server membership (adding missing hosts and removing extra or unmanaged servers), so review the preview first. Replace manual add/remove commands with topology edits and reviewed sync. Use the new list and status commands above. Replace typed `--confirm` with the delete preview and explicit `--apply`.
