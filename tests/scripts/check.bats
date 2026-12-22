@@ -169,6 +169,19 @@ autark8s_check() {
   [[ "$output" == *"PASS editorconfig"* ]]
 }
 
+@test "editorconfig prints no skipped lines, on a pass or a fail" {
+  printf 'module x\n' >"$fx/go.mod"
+  printf 'ok\n' >"$fx/ok.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS editorconfig" ]
+  printf 'a \n' >"$fx/bad.txt"
+  run autark8s_check --root "$fx" --only editorconfig
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad.txt"*"trailing whitespace"* ]]
+  [[ "$output" != *"skipped:"* ]]
+}
+
 @test "editorconfig with the default config names a file called -v.txt" {
   printf 'a \n' >"$fx/-v.txt"
   run autark8s_check --root "$fx" --only editorconfig
@@ -744,8 +757,9 @@ two_checks() {
   [ "$status" -eq 1 ]
   [ "${lines[0]}" = "PASS alpha" ]
   [ "${lines[1]}" = "FAIL beta" ]
-  [ "${lines[2]}" = "  bad/file" ]
-  [[ "${lines[3]}" == *"1 of 2 checks failed: beta" ]]
+  [ "${lines[2]}" = "beta:" ]
+  [ "${lines[3]}" = "  bad/file" ]
+  [[ "${lines[4]}" == *"1 of 2 checks failed: beta" ]]
 }
 
 @test "--checks adds the checks of a folder" {
