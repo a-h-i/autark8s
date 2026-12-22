@@ -104,3 +104,26 @@ func TestTopologySchemaFileSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestAChecksFolderIsNotReadAsAPattern(t *testing.T) {
+	parent := t.TempDir()
+	folder := filepath.Join(parent, "checks[1]")
+	for _, script := range []string{filepath.Join(folder, "ours.sh"), filepath.Join(parent, "checks1", "theirs.sh")} {
+		if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(script, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := checks([]string{folder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(folder, "ours.sh"); files["ours"].origin != want {
+		t.Errorf("ours is from %q, want %q", files["ours"].origin, want)
+	}
+	if _, ok := files["theirs"]; ok {
+		t.Error("a check of another folder is registered")
+	}
+}

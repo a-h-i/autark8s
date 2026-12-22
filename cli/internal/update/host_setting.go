@@ -8,6 +8,7 @@ package update
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -20,13 +21,13 @@ type RenameHostSetting struct{ From, To string }
 
 // Apply edits each host file that has the key, and refuses one that has both keys.
 func (s RenameHostSetting) Apply(env Env) ([]string, error) {
-	files, err := filepath.Glob(topology.HostFile(env.Root, "*"))
+	files, err := fs.Glob(os.DirFS(env.Root), topology.HostFile("", "*"))
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
-	for _, f := range files {
-		rel := filepath.ToSlash(filepath.Join(topology.HostsDir(""), filepath.Base(f)))
+	for _, rel := range files {
+		f := filepath.Join(env.Root, rel)
 		doc, err := os.ReadFile(f)
 		if err != nil {
 			return changed, err

@@ -9,6 +9,8 @@ package update
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -22,12 +24,11 @@ import (
 
 // scanTofu reads each cluster's modules: the source of the platform's cluster and cluster-host.
 func (s *pinSet) scanTofu() error {
-	files, err := filepath.Glob(filepath.Join(topology.TofuDir(s.root, "*"), "main.tf"))
+	files, err := fs.Glob(os.DirFS(s.root), filepath.Join(topology.TofuDir("", "*"), "main.tf"))
 	if err != nil {
 		return err
 	}
-	for _, f := range files {
-		rel := filepath.ToSlash(filepath.Join(topology.TofuDir("", filepath.Base(filepath.Dir(f))), "main.tf"))
+	for _, rel := range files {
 		doc, err := s.read(rel)
 		if err != nil {
 			return err
