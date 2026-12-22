@@ -144,3 +144,36 @@ func TestClusterMembershipAndDuplicateNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAPIPeersInHostNameByteOrder(t *testing.T) {
+	hosts := object{}
+	for name, address := range map[string]string{"ab": "192.0.2.1", "a-c": "192.0.2.2", "z": "192.0.2.3"} {
+		hosts[name] = object{"ansible_host": address, "uplink_mac": "02:00:00:00:00:01", "clusters": []any{}}
+	}
+	nodes := object{
+		"cp1": object{"host": "ab", "ip_last_octet": 10},
+		"cp2": object{"host": "a-c", "ip_last_octet": 11},
+		"cp3": object{"host": "z", "ip_last_octet": 12},
+	}
+	cluster := object{
+		"name": "blue", "id": 7, "hosts": []any{"ab", "a-c", "z"},
+		"node_pools": object{"cp": object{"role": "controlplane", "nodes": nodes}},
+	}
+	if err := addCluster(hosts, cluster, nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]string{
+		"ab":  {"a-c", "z"},
+		"a-c": {"ab", "z"},
+		"z":   {"a-c", "ab"},
+	} {
+		entry := hosts[name].(object)["clusters"].([]any)[0].(object)
+		var got []string
+		for _, peer := range entry["api_peers"].([]any) {
+			got = append(got, peer.(object)["name"].(string))
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s peers = %v, want %v", name, got, want)
+		}
+	}
+}
