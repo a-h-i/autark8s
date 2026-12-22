@@ -2,7 +2,7 @@
 
 Reads a server's hardware over SSH and writes what the repo needs to install it as a [host](../concepts/hosts-clusters-and-nodes.md).
 
-- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#1-start-a-project), section 2).
+- **Needs:** the server running a Linux, any distribution, that you reach over SSH as `root` with your key, and its main IPv4 address on the NIC that carries its default route. A provider's image, an installed system or a [rescue system](../concepts/rescue-system.md) all do. The project has an admin with an age key, which the host's passphrase is encrypted to ([the quickstart](../quickstart.md#1-start-a-project), step 1).
 - **Leaves:** `topology/hosts/<host>.yaml` with a `storage` block, the host's passphrase, and the server's key trusted by your SSH client.
 
 Run every command from the repo root. `<host>` is the host's name, `<ip>` its main IPv4 address and `<region>` where it is, such as `fsn1.hetzner`.

@@ -97,6 +97,8 @@ mise run ansible-deps
    age-keygen -o ~/.config/sops/age/keys.txt
    ```
 
+   On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile: sops looks elsewhere there.
+
 2. Send its public key, and your SSH public key, to an admin.
 3. The admin adds them as [adding an admin](../procedures/add-an-admin.md) says: both keys under `admins` in `autark8s.yaml` with `autark8s admin add`, which rewrites `.sops.yaml` and re-encrypts every secrets file to the new list.
 

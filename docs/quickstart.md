@@ -2,12 +2,12 @@
 
 Turn one server into a small Kubernetes cluster that you run from a Git repository: change a file, push, and the cluster follows. You write a few short files, and `autark8s` does the rest.
 
-By the end you have two virtual machines on your server, one control plane and one worker, with networking, certificates and metrics in place, ready for your first app.
+By the end you have two virtual machines on your server, one control plane and one worker, joined in a cluster that follows your repository and is ready for your first app.
 
 ## What you need
 
-- **A server you can erase:** `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root`.
-- **A Linux or macOS machine to work from,** with git, bash 5 and [mise](https://mise.jdx.dev/installing-mise.html), which installs every other tool.
+- **A dedicated server you can erase,** not a VPS, as it will run virtual machines of its own: `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root` with your key.
+- **A Linux or macOS machine to work from,** with git, bash 5 and [mise](https://mise.jdx.dev/installing-mise.html), activated in your shell. mise installs the other tools.
 - **An empty Git repository,** on GitHub or any host that offers SSH.
 - **An S3-compatible bucket** and its access key. It remembers what was built.
 - **A domain** you can add one DNS record to.
@@ -35,17 +35,18 @@ git remote add origin <your repository's SSH URL>
 autark8s repo set
 ```
 
-Secrets are stored in the repository too, encrypted so that only you can read them. Make your key, and add it with your SSH key:
+Secrets are stored in the repository too, encrypted, so that only you and the cluster that needs them can read them. Make your key, and add it with the SSH key you log in to the server with:
 
 ```sh
 mkdir -p ~/.config/sops/age
 age-keygen -o ~/.config/sops/age/keys.txt
-autark8s admin add <your name> --age <the age1... key it printed> --ssh ~/.ssh/id_ed25519.pub
+autark8s admin add <your name> --ssh ~/.ssh/id_ed25519.pub \
+  --age "$(age-keygen -y ~/.config/sops/age/keys.txt)"
 ```
 
-Keep a backup of `keys.txt`: without it, nobody can read the project's secrets.
+Keep a backup of `keys.txt`: without it, nobody can read the project's secrets. On macOS, also add `export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt` to your shell's profile, and open a new terminal.
 
-Check your machine. Anything missing is named, with how to fix it:
+Check your machine. Every line should say `OK`; one that doesn't says how to fix it:
 
 ```sh
 autark8s doctor admin
@@ -59,20 +60,13 @@ Let `autark8s` read the server's hardware. The region is any name for where the 
 autark8s host add host-1 --address <server IPv4> --region home --read-hardware
 ```
 
-It writes `topology/hosts/host-1.yaml`. At the end of that file, say how to use the drive. `<drive-id>` is the `id` listed under `hardware.drives`:
+It writes `topology/hosts/host-1.yaml`, which lists the server's drives under `hardware.drives`. Pick one, and add this at the end of the file, with the drive's `id` as `<drive-id>`:
 
 ```yaml
 storage:
   system: { on: <drive-id>, boot_gib: 1, root_gib: 40, encrypted: true, fs: xfs }
   volume_groups:
     vms: { on: <drive-id>, encrypted: true }
-```
-
-Servers can send their metrics to a monitoring cluster, which you may add later. They need a password for it now, and any random one will do. `openssl rand -hex 32` prints one to paste in:
-
-```sh
-autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
-sops edit ansible/inventory/group_vars/hosts.sops.yaml
 ```
 
 ## 3. Describe the cluster
@@ -111,7 +105,14 @@ sops edit ansible/inventory/group_vars/hosts.sops.yaml
            ip_last_octet: 11
    ```
 
-4. Give the cluster its own login for the monitoring cluster, with `demo` as `username` and another random `password`:
+4. Set two passwords for monitoring. The server and the cluster can send their metrics to a monitoring cluster, which you may add later. Until then any random values do, and `openssl rand -hex 32` prints one. For the server:
+
+   ```sh
+   autark8s secret new ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+   sops edit ansible/inventory/group_vars/hosts.sops.yaml
+   ```
+
+   For the cluster, where `username` is `demo`:
 
    ```sh
    autark8s cluster component add demo infra:alloy:write-remote
@@ -120,12 +121,11 @@ sops edit ansible/inventory/group_vars/hosts.sops.yaml
    sops edit kubernetes/demo/controllers/alloy/alloy-ingest.sops.yaml
    ```
 
-5. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address.
+5. At your DNS provider, add an `A` record for `k8s.demo.example.com` with the server's IPv4 address. Make it a plain record, not a proxied one.
 
-6. Check everything, and push it:
+6. Pin what OpenTofu uses to create the virtual machines, check everything, and push it. Every check should say `PASS`:
 
    ```sh
-   autark8s cluster sync demo --files-only
    tofu -chdir=tofu/clusters/demo init -backend=false
    mise run check
    git add -A && git commit -m "Describe the server and the cluster" && git push -u origin main
@@ -135,18 +135,32 @@ Nothing has touched the server yet.
 
 ## 4. Install the server
 
-> **This erases every drive in the server.** `host install` lists them and asks first.
+> **This erases every drive in the server.** `install`, `configure` and `reboot` each show what they would do, and ask first, so run the commands one at a time.
+
+This takes about five minutes:
 
 ```sh
 mise run ansible-deps
 autark8s host install host-1
-autark8s host unlock host-1
-autark8s host pull host-1
-autark8s host configure host-1
-autark8s host reboot host-1
 ```
 
-The server's drives are encrypted, so it waits to be unlocked when it starts. `host unlock` does that, and `host reboot` includes it.
+The server's drives are now encrypted, so it waits to be unlocked when it starts:
+
+```sh
+autark8s host unlock host-1
+```
+
+Give it a minute to finish starting. Then set it up to run virtual machines:
+
+```sh
+autark8s host configure host-1
+```
+
+Last, restart it once, to see that it comes back. This unlocks it for you:
+
+```sh
+autark8s host reboot host-1
+```
 
 The install made a new passphrase for the drives. Save it, encrypted, with the rest:
 
@@ -162,7 +176,7 @@ Create the virtual machines. The command shows its plan, and asks before it chan
 autark8s cluster sync demo
 ```
 
-Then start Flux, the part that keeps the cluster in line with your repository:
+Then start Flux, the part that keeps the cluster in line with your repository. This asks first too:
 
 ```sh
 autark8s cluster bootstrap demo
@@ -176,14 +190,32 @@ kubectl get nodes
 kubectl -n flux-system get kustomizations --watch
 ```
 
-If `kubectl` doesn't know `kustomizations` yet, try again in a minute. When every line says `True` under `READY`, your cluster is up.
+If `kubectl` doesn't know `kustomizations` yet, try again in a minute. When every line says `True` under `READY`, your cluster is up. Press Ctrl-C to stop watching.
 
-From here, a push to `main` is a deploy.
+## 6. Push a change
+
+Give the cluster something new. Write `kubernetes/demo/apps/hello.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello
+```
+
+In `kubernetes/demo/apps/kustomization.yaml`, change `resources: []` to `resources: [hello.yaml]`. Then push, and watch `hello` arrive:
+
+```sh
+git add -A && git commit -m "Add hello" && git push
+kubectl get namespaces --watch
+```
+
+That is how you run it from here: a push to `main` changes what the cluster runs. You have a server with encrypted drives and a firewall, a cluster whose pods reach only what you allow, and secrets that are safe to keep in Git.
 
 ## Next steps
 
 - [Run your first app](runbooks/add-an-app.md).
-- [Give your apps names and HTTPS certificates](capabilities/dns-and-certificates.md).
+- [Give your apps names and HTTPS certificates](capabilities/dns-and-certificates.md), with public addresses from your provider.
 - [Use more than one server](runbooks/start-with-several-servers.md).
 - [See what else you can switch on](capabilities/README.md), such as Postgres, dashboards and CI runners.
 

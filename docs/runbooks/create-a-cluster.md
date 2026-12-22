@@ -3,7 +3,7 @@
 - **The goal:** a new cluster that Flux manages.
 - **Triggered by:** a new environment or workload that needs a cluster of its own.
 
-This is one more cluster in a repo that is already your own: the keys, the state bucket, the DNS zone and the settings Flux syncs from are set up as [the quickstart](../quickstart.md) says (sections 2, 4 and 5), and `autark8s doctor admin` passes. The facts the steps below share with it are there; this page is the order in which a new cluster uses them.
+This is one more cluster in a repo that is already your own: the keys, the state bucket, the DNS zone and the settings Flux syncs from are set up as [the quickstart](../quickstart.md) says (steps 1 and 3), and `autark8s doctor admin` passes. This page is the order in which a new cluster uses them.
 
 Run every command from the repo root. Steps marked **(person)** create or decrypt [secrets](../concepts/secrets.md), or change an outside account, so a person runs them.
 
