@@ -252,7 +252,7 @@ wait_for_call() {
 
 @test "hears the userscript on 127.0.0.1, and takes only signed-in or signed-out" {
   write_feed "$(server 1 'AMD EPYC 7502P' 128 FSN1-DC5 175)"
-  port=$((47700 + RANDOM % 1000))
+  port=$((27700 + RANDOM % 1000))
   "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
   for _ in $(seq 50); do
@@ -347,7 +347,7 @@ wait_for_call() {
 @test "with order none, nothing listens for the userscript" {
   write_config 'cpus = ["epyc"]' none
   write_feed "$(server 1 'Intel Xeon W-2295' 128 FSN1-DC5 120)"
-  port=$((48700 + RANDOM % 1000))
+  port=$((28700 + RANDOM % 1000))
   "$repo/autark8s-tools/bin/autark8s-hetzner-auction-watch" --feed "file://$feed" --config "$config" --sign-in-port "$port" 3>&- &
   pid=$!
   for _ in $(seq 50); do
