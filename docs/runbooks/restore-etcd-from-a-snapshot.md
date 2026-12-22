@@ -1,7 +1,7 @@
 # Restoring a cluster's etcd from a snapshot
 
 - **The goal:** a cluster with one control plane has the state of its last snapshot back: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. Or: a step of another runbook that cannot be undone, such as [the old control plane's reset in a move](move-a-control-plane.md#3-the-old-control-plane-leaves), went wrong.
+- **Triggered by:** the control plane's etcd data is lost or broken and etcd does not start, while the VM, its disk and its Talos config are fine. This page was run on a cluster with one control plane that had a snapshot of itself. A restore after [a move](move-a-control-plane.md)'s reset of the old control plane has not been run: that snapshot comes from a cluster with two etcd members, and the node that took it is reset.
 
 A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. A change made after the snapshot is undone: an app changed since then, a Secret rotated since then.
 
@@ -13,7 +13,7 @@ This page is for a cluster with one control plane, whose VM runs.
 
 A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed. `$XDG_RUNTIME_DIR` is cleared when you log out: copy a snapshot that must last to a private place of your own before you do.
 
-- **Before each step that can lose etcd's data:** restarting or upgrading the control plane, and the point of no return of [moving a control plane](move-a-control-plane.md).
+- **Before each step that can lose etcd's data:** restarting or upgrading the control plane, and before [moving a control plane](move-a-control-plane.md). What a restore after the move's reset needs has not been run.
 - **After a change you cannot make again,** such as an app's data written into the cluster by hand.
 
 ```sh
