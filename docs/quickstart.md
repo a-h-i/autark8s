@@ -2,7 +2,7 @@
 
 Turn one server into a small Kubernetes cluster that you run from a Git repository: change a file, push, and the cluster follows. You write a few short files, and `autark8s` does the rest.
 
-By the end you have two virtual machines on your server, one control plane and one worker, joined in a cluster that follows your repository and is ready for your first app.
+By the end you have two virtual machines on your server, one control plane and one worker, joined in a cluster that follows your repository and is ready for your first app. It is a setup to try autark8s with, not one for production: everything runs on one server.
 
 ## What you need
 
