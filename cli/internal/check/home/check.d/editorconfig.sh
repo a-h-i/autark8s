@@ -15,8 +15,7 @@ check_editorconfig() {
     editorconfig_with_default "$files"
     return
   }
-  # NUL-separated: BSD xargs, on macOS, has no -d.
-  tr '\n' '\0' <<<"$files" | xargs -0 editorconfig-checker -no-color -disable-indent-size
+  editorconfig_run "$files"
 }
 
 # editorconfig-checker reads .editorconfig only above the files, so they are linked into a folder that holds the default.
@@ -31,6 +30,16 @@ editorconfig_with_default() {
       mkdir -p -- "$farm/$(dirname -- "$f")" && ln -s -- "$REPO_ROOT/$f" "$farm/$f" || exit 1
     done <<<"$1"
     cd -- "$farm" || exit 1
-    tr '\n' '\0' <<<"$1" | xargs -0 editorconfig-checker -no-color -disable-indent-size
+    editorconfig_run "$1"
   )
+}
+
+# editorconfig-checker prints a "skipped:" line for each named file its default excludes cover (lock files, go.mod); those lines are dropped, and its status kept.
+editorconfig_run() {
+  local out status
+  # NUL-separated: BSD xargs, on macOS, has no -d.
+  out=$(tr '\n' '\0' <<<"$1" | xargs -0 editorconfig-checker -no-color -disable-indent-size)
+  status=$?
+  [[ -z $out ]] || printf '%s\n' "$out" | sed '/^skipped: /d'
+  return "$status"
 }
