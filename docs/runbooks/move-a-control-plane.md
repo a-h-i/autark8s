@@ -11,7 +11,7 @@ The API follows the control planes by itself ([api-proxy.md](../../design/networ
 
 ## 1. Before
 
-- The new host already runs a node of the cluster. Otherwise: [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md).
+- The new host is already one of the cluster's hosts (in its `hosts`, on its vSwitch, configured) and runs a node of the cluster. The steps below don't set a host up for the cluster, and this is the only case that was run. Otherwise: [add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md) first.
 - The new host has room for the new control plane beside what it runs. The `host-capacity` check in step 2 names what is over, in memory or in the volume group.
 - Check the cluster:
 

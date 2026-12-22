@@ -34,6 +34,7 @@ Each is one pull request, and gets its scenarios approved before it is built.
 
 - The same stage on a cluster with three control planes, run on a machine with the memory for it. It needs a fixture with three control planes: a new one, or the small one with a setting, chosen when the iteration is planned.
 - It judges what iteration 1 judges, and that etcd never had fewer than three voting members answering.
+- The run also covers a new host that joins the cluster with the control plane as its first node. The runbook's prerequisite that the new host already runs a node is then dropped, or kept with the reason the run gives.
 - The runbook says what differs, written from the run: etcd keeps quorum throughout, so the "one sitting" rule and the point of no return change.
 - **How the page shows the two cases** is decided here, when the differences are known: a tab group for the steps that differ ([documentation-guide.md](../../../docs/contributing/documentation-guide.md), "tabs"), if a reader follows more easily than through one long page with sections that don't apply. A collapsed note, which the website build doesn't have yet, is a follow-up of its own if tabs don't fit.
 
@@ -81,4 +82,5 @@ Run: `tests/e2e/run move`, [the stage's page](../../../docs/contributing/dev-pla
 
 ## Not known
 
+- Whether a host and a control plane can be added in one change, with the control plane as the host's first node.
 - How many servers and how much memory the three-control-plane stage needs. The two-server stage needs 26 GiB.
