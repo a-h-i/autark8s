@@ -1,15 +1,17 @@
 # Finishing the CLI migration
 
-Status: draft
+The [iteration table](README.md) tracks merged work and open reviews.
 
 [CLI flows](design.md) iterations 6, 7 and 9 cover the remaining scripts and packaging. This sequence leaves host and project sync (#443) on its own track. Each change includes its callers, behaviour tests, documentation and breaking release notes.
 
 ## 1. Retire the remaining scripts
 
-- **Robot hardware comparison ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Retire `autark8s-robot host verify` without a replacement. Keep `autark8s host pull` as a write operation.
-- **Hetzner ([#442](https://github.com/a-h-i/autark8s/issues/442)).** Replace script create with `autark8s vswitch add` followed by `autark8s hetzner vswitch sync`. Import instead of pull with `vswitch add --hetzner`. Bound sync replaces forced pull and manual server changes after topology edits. Preview sync and delete before adding `--apply`. See [migration and recovery](../../../docs/procedures/hetzner-vswitch.md). The auction watcher stays in the tools archive.
-- **[Hetzner auction](auction.md).** Ship the Go commands in a dedicated iteration. Prove compatibility against a recorded auction sequence before retiring the Python watcher.
-- **Ansible inventory.** Iteration 9a moves inventory generation under CLI ownership. Preserve host variables, groups and the network agreement check. Compare against fixtures and exercise a host command with no tools archive on PATH. Keep decrypted data in memory. Remove `lib.sh` after its last consumer moves.
+The CLI now manages the macOS RAM disk ([#862](https://github.com/a-h-i/autark8s/pull/862)). The [Robot migration](design.md#7-hetzner-442) finished with [#954](https://github.com/a-h-i/autark8s/pull/954). `host verify` was removed without a replacement. `host pull` writes hardware changes. See the [vSwitch migration and recovery guide](../../../docs/procedures/hetzner-vswitch.md) for import, sync and cancellation.
+
+Two paths still depend on the archive on `main`.
+
+- **[Hetzner auction](auction.md).** The Go commands and recorded replay have merged. Keep the Python watcher in the archive until step 3.
+- **[Ansible inventory](https://github.com/a-h-i/autark8s/pull/972).** [Iteration 9a](iterations/9a-ansible-inventory-scenarios.md) replaces `lib/inventory` with Go and removes `lib.sh` after its final consumer moves. Verify effective host variables, group membership, network agreement and SOPS handling with the pinned Ansible version. Exercise a host command without the archive.
 
 ## 2. Prepare the dependency move and prove Renovate coverage
 
@@ -21,11 +23,11 @@ Use [the agreed include](design.md#where-the-tools-come-from). Inventory each pi
 
 ## 3. Switch new and existing projects together
 
-Ship sections 2 and 3 in one PR so the include, updater, Renovate and release builder switch together.
+Ship sections 2 and 3 in one PR so the include, updater, Renovate, Python watcher removal and release builder switch together.
 
 - **New projects ([#791](https://github.com/a-h-i/autark8s/issues/791), [#764](https://github.com/a-h-i/autark8s/issues/764)).** Remove public `--tools`. Pin the running release's CLI, include, host collection and documentation. Propose a dev-only `--checkout` taking a repository root. Resolve paths from the invocation directory, validate the checkout and generate paths relative to the project. Test absolute and relative input, a separate destination, missing files, fixture and dev platform use. Run mise against the generated project.
 - **Upgrades ([#444](https://github.com/a-h-i/autark8s/issues/444)).** Recognise both include paths. The v0.2.0 step rewrites the release include and removes the obsolete archive alias, version and settings while preserving adopter overrides. Keep `--to`, folder refusal and mixed-pin checks. Verify archives for releases that publish them. Keep CLI, module and Kubernetes verification intact.
-- **Packaging.** Remove archive production, signing, publication and installation together. Refresh generated documentation and release checks. Update the reference example when the new tag is available.
+- **Packaging.** Remove the Python watcher, its callers and script tests in the same change that removes archive production, signing, publication and installation. Keep the Go replay tests and tagged sample and userscript links working. Refresh generated documentation and release checks. Update the reference example when the new tag is available.
 
 ## Release proof
 

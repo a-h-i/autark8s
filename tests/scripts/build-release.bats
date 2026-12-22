@@ -68,7 +68,10 @@ STUB
   [[ "$list" != *lib/inventory* && "$list" != *embed.go* ]]
   [[ "$list" != *bin/autark8s-robot* ]]
   grep -qx bin/autark8s-hetzner-auction-watch <<<"$list"
-  grep -qx share/hetzner-auction-watch.example.toml <<<"$list"
+  sample=hetzner-auction-watch.example.toml
+  tar -xzf "$out/autark8s-tools-1.2.3.tar.gz" -C "$out" "share/$sample"
+  [ ! -L "$out/share/$sample" ]
+  cmp "$repo/cli/internal/hetzner/auction/$sample" "$out/share/$sample"
   grep -qx share/hetzner-auction-watch.user.js <<<"$list"
   grep -qx mise.toml <<<"$list"
   if grep -q '^autark8s-tools' <<<"$list"; then

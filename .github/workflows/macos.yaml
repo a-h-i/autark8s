@@ -7,6 +7,8 @@ on:
   push:
     branches: [main, "release/**"]
     paths: &paths
+      - .github/actions/cache-dependencies/**
+      - ansible/requirements.yml
       - cli/**
       - fixture-projects/small/**
       - scripts/**
@@ -34,8 +36,6 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,11 +53,8 @@ jobs:
         run: |
           if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
           bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
-      # mise's task cache, as in the check workflow. Its entries are for one operating system.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /tmp/mise-tasks
-          key: mise-tasks-macos-${{ hashFiles('mise.toml', 'mise.lock', 'ansible/requirements.yml', 'scripts/diagrams/package-lock.json') }}
+      - id: dependencies
+        uses: ./.github/actions/cache-dependencies
       - name: Create and reuse the CLI RAM disk with the small fixture
         shell: bash
         run: |
@@ -88,11 +85,12 @@ jobs:
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: |
-          mise run setup
-          mise run --continue-on-error check-platform ::: check-fixture ::: test
+        env:
+          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
+        run: "mise run --continue-on-error check-platform ::: check-fixture ::: test"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
+          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
           TESTS: ${{ inputs.tests }}
         run: mise run test "tests/scripts/$TESTS"

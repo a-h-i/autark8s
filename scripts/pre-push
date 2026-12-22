@@ -37,7 +37,7 @@
 # its reference project.
 #
 # The copy gets the dependencies its own files pin: the tasks that read them
-# run `setup` there, which restores them from mise's cache or installs them.
+# restore them from mise's cache or install them there.
 # ANSIBLE_COLLECTIONS_PATH names other Ansible collections, and the copy then
 # gets none. The kubeconform schemas are the checkout's, and OpenTofu's
 # providers are cached in the main checkout's .cache/tofu-providers, which

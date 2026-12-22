@@ -8,9 +8,10 @@ A machine for autark8s itself needs what a project's `repo` role needs ([setting
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
 - **The dependencies that are not tools:** `mise run setup` installs the Ansible collections that `ansible-lint` and the tests read, into `ansible/collections/`, and the npm package [`@autark8s/brand`](https://www.npmjs.com/package/@autark8s/brand), the diagrams' colours, into `scripts/diagrams/node_modules/`.
-  - `mise install` runs it, and so does entering the repo in a shell with `mise activate`, when one of them is missing or older than its pins. The tasks that read them, such as `check`, `test`, `format` and `diagrams`, depend on it, so a checkout where neither happened works too.
+  - `mise install` runs it, and so does entering the repo in a shell with `mise activate`, when one of them is missing or older than its pins. Each task installs what it reads even without either hook. For example, `format-ansible` needs only the collections and `diagrams` needs only the npm packages.
   - mise's [task cache](https://mise.jdx.dev/tasks/caching.html) keeps what it installed: another checkout with the same pins, `mise.toml` and tool versions gets a copy in under a second, with no download.
-  - To add a dependency, give it a task in [mise.toml](mise.toml) like `ansible-deps`, with its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`, and name the task in the `depends` of `setup`.
+  - The Linux and macOS checks cache the two directories separately by operating system, architecture and dependency files. On an exact hit, `MISE_TASK_SKIP` skips the corresponding install.
+  - To add a dependency, give it a task in [mise.toml](mise.toml) like `ansible-deps`, with its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`, and add it to `depends` in `setup` and each task that reads it.
 - **The hooks:** entering the repo in a shell with `mise activate` installs the pre-commit and pre-push hooks. A different existing hook is moved to `<hook>.old`.
   - The pre-commit hook refuses a commit whose staged files `mise run format` would change, or that lacks a file it generates from them, such as a playbook's reference page, and writes them.
   - The `format` check fails CI and the pre-push hook on any file `mise run format` would change, so a commit made without the hook doesn't get through.

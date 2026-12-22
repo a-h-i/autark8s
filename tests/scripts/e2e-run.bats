@@ -577,6 +577,61 @@ STUB
   [ "$status" -eq 1 ]
 }
 
+@test "move accepts its seven breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in etcd nodes flux api disk gone settled; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" move --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"move stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" move --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {
+  source "$repo/tests/e2e/move.sh"
+  e2e_adopter() {
+    if [[ $5 == members ]]; then
+      printf '%s\n' \
+        'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER' \
+        '10.32.1.10   3fb11b8a133dd306   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false' \
+        '10.32.1.10   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   true'
+    else
+      printf '%s\n' \
+        'NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS' \
+        '10.32.1.12   3fb11b8a133dd306   41 MB     17 MB (41.75%)   5d0d12a43b2d2c28   8231         2           8231                 false     3.7.4      3.7.0     ' \
+        '10.32.1.10   5d0d12a43b2d2c28   41 MB   17 MB (41.76%)   5d0d12a43b2d2c28   8230   2   8230   true   3.7.4   3.7.0     '
+    fi
+  }
+  [ "$(e2e_move_members 10.32.1.10)" = "small-cp-1 true
+small-cp-2 false" ]
+  [ "$(e2e_move_raft_indexes 10.32.1.10,10.32.1.12)" = "8231
+8230" ]
+}
+
+@test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
+  source "$repo/tests/e2e/move.sh"
+  header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
+  e2e_adopter() {
+    printf '%s\n' "$header"
+    [[ -z $first ]] || echo "10.32.1.12   3fb11b8a133dd306   41 MB   17 MB (41.75%)   5d0d12a43b2d2c28   $first   2   $first   false   3.7.4   3.7.0     "
+    [[ -z $second ]] || echo "10.32.1.10   5d0d12a43b2d2c28   41 MB   17 MB (41.76%)   5d0d12a43b2d2c28   $second   2   $second   false   3.7.4   3.7.0     "
+  }
+  first=8231 second=8233
+  e2e_move_raft_close 10.32.1.10,10.32.1.12
+  first=8231 second=
+  run e2e_move_raft_close 10.32.1.10,10.32.1.12
+  [ "$status" -ne 0 ]
+  first=8231 second=9000
+  run e2e_move_raft_close 10.32.1.10,10.32.1.12
+  [ "$status" -ne 0 ]
+}
+
 @test "the two servers have different addresses and a switch in the same namespace" {
   source "$repo/tests/e2e/lib.sh"
   E2E_GATEWAY=192.0.2.17/28 E2E_NS=e2e-x-123456 E2E_WORK=$BATS_TEST_TMPDIR

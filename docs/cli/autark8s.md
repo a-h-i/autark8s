@@ -33,7 +33,7 @@ A command works on the nearest folder, from the working folder upwards, that hol
 * [autark8s check](#autark8s-check)	 - Run the static checks on the project's files
 * [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
 * [autark8s doctor](#autark8s-doctor)	 - Check that this workstation is ready to work on the project
-* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
 * [autark8s init](#autark8s-init)	 - Make a folder an autark8s project
 * [autark8s repo](#autark8s-repo)	 - Say where the project's repository is, and which SSH host keys its Git host has
@@ -760,7 +760,7 @@ autark8s doctor [repo|admin] [flags]
 
 ## autark8s hetzner
 
-Manage Hetzner Robot resources
+Manage Hetzner Robot resources and browse the Server Auction
 
 **Options**
 
@@ -777,9 +777,148 @@ Manage Hetzner Robot resources
 **SEE ALSO**
 
 * [autark8s](#autark8s)	 - Create and maintain autark8s projects
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
 * [autark8s hetzner host](#autark8s-hetzner-host)	 - Inspect, name, rescue and reset dedicated servers
 * [autark8s hetzner keys](#autark8s-hetzner-keys)	 - Preview missing admin SSH keys in Robot
 * [autark8s hetzner vswitch](#autark8s-hetzner-vswitch)	 - Inspect and reconcile Hetzner vSwitches
+
+## autark8s hetzner auction
+
+Compare Hetzner Server Auction offers and watch for deals
+
+**Options**
+
+```text
+      --config string   auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+  -h, --help            help for auction
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
+* [autark8s hetzner auction init](#autark8s-hetzner-auction-init)	 - Create a sample auction config offline
+* [autark8s hetzner auction list](#autark8s-hetzner-auction-list)	 - Rank public auction listings by big memory value
+* [autark8s hetzner auction watch](#autark8s-hetzner-auction-watch)	 - Watch public auction offers and alert on matching servers
+
+## autark8s hetzner auction init
+
+Create a sample auction config offline
+
+**Synopsis**
+
+Write the bundled sample to the config file used by `list` and `watch`. Create missing directories and never overwrite an existing file. No project or network is needed.
+
+Review the settings before starting `watch`. The sample enables the optional userscript, which can press Order.
+
+```text
+autark8s hetzner auction init [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction init
+  autark8s hetzner auction init --config auction.toml
+```
+
+**Options**
+
+```text
+  -h, --help   help for init
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
+
+## autark8s hetzner auction list
+
+Rank public auction listings by big memory value
+
+**Synopsis**
+
+Read one public feed and show all scored offers in the configured datacenters above or at the RAM minimum. Prices include one IPv4 address and exclude VAT and setup. No project or credentials are needed. This writes no history, opens no pages and plays no sounds.
+
+```text
+autark8s hetzner auction list [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction list
+```
+
+**Options**
+
+```text
+  -h, --help   help for list
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
+
+## autark8s hetzner auction watch
+
+Watch public auction offers and alert on matching servers
+
+**Synopsis**
+
+Watch until Ctrl+C, or check once and show the ten best scored listings. No project or credentials are needed. Record sightings and logs under $XDG_STATE_HOME/hetzner-auction-watch (default ~/.local/state/hetzner-auction-watch). Hits open browser tabs and play a sound.
+
+In userscript mode the optional userscript can press Order and report Robot sign-in status to 127.0.0.1:47615 during continuous watch. The --open-order diagnostic skips config even with ordering disabled and can trigger the same Order request. You must confirm any purchase yourself in Robot.
+
+```text
+autark8s hetzner auction watch [flags]
+```
+
+**Examples**
+
+```text
+  autark8s hetzner auction watch --once
+  autark8s hetzner auction watch
+```
+
+**Options**
+
+```text
+  -h, --help                help for watch
+      --once                check one feed and exit
+      --open-order string   open one listing by ID, ignoring config and allowing the userscript to press Order
+      --threshold float     fraction below the big memory baseline to accept (default from config)
+```
+
+**Options inherited from parent commands**
+
+```text
+      --config string    auction TOML file (default $XDG_CONFIG_HOME/hetzner-auction-watch/config.toml or ~/.config/hetzner-auction-watch/config.toml)
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s hetzner auction](#autark8s-hetzner-auction)	 - Compare Hetzner Server Auction offers and watch for deals
 
 ## autark8s hetzner host
 
@@ -799,7 +938,7 @@ Inspect, name, rescue and reset dedicated servers
 
 **SEE ALSO**
 
-* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s hetzner host list](#autark8s-hetzner-host-list)	 - Compare Robot servers with project hosts
 * [autark8s hetzner host name](#autark8s-hetzner-host-name)	 - Preview Robot display names for Hetzner hosts
 * [autark8s hetzner host rescue](#autark8s-hetzner-host-rescue)	 - Preview Linux rescue, cancel it or inspect the last activation
@@ -1030,7 +1169,7 @@ autark8s hetzner keys [flags]
 
 **SEE ALSO**
 
-* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 
 ## autark8s hetzner vswitch
 
@@ -1050,7 +1189,7 @@ Inspect and reconcile Hetzner vSwitches
 
 **SEE ALSO**
 
-* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources
+* [autark8s hetzner](#autark8s-hetzner)	 - Manage Hetzner Robot resources and browse the Server Auction
 * [autark8s hetzner vswitch delete](#autark8s-hetzner-vswitch-delete)	 - Preview immediate cancellation and local cleanup
 * [autark8s hetzner vswitch list](#autark8s-hetzner-vswitch-list)	 - List Robot vSwitch IDs, VLANs and cancellation states
 * [autark8s hetzner vswitch status](#autark8s-hetzner-vswitch-status)	 - Inspect subnets and server readiness by name

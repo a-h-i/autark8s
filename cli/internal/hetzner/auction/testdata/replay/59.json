@@ -1,0 +1,192 @@
+{
+  "server": [
+    {
+      "Id": 3132539,
+      "Hardware": {
+        "CPU": { "Name": "Intel Core i7-6700", "CoreCount": 1 },
+        "RAM": { "RealSize": 16384, "Size": 32, "SizeUnit": "GB", "Amount": 2, "ecc": false },
+        "Storage": {
+          "RealSize": 1000,
+          "Size": 500,
+          "SizeUnit": "GB",
+          "Amount": 2,
+          "Disks": ["500 GB SSD", "500 GB SSD"],
+          "Details": { "nvme": [], "sata": [500, 500], "hdd": [], "general": [500] }
+        }
+      },
+      "Prices": {
+        "monthly": { "EUR": 85, "USD": 95 },
+        "hourly": { "EUR": 0.1362, "USD": 0.1522 },
+        "setup": { "EUR": 0, "USD": 0 },
+        "fixed": false
+      },
+      "IPPrices": { "monthly": { "EUR": 1.7, "USD": 1.9 }, "hourly": { "EUR": 0.0027, "USD": 0.003 }, "Amount": 1 },
+      "Details": {
+        "Description": [
+          "IPv4",
+          "iNIC",
+          "SSD",
+          "INIC",
+          "Intel Core i7-6700",
+          "2x RAM 16384 MB DDR4",
+          "2x SSD SATA 500 GB",
+          "NIC 1 Gbit - Intel I219-LM"
+        ],
+        "Information": ["2 x RAM 16384 MB DDR4", "2 x SSD SATA 500 GB", "NIC 1 Gbit - Intel I219-LM"],
+        "Specials": ["IPv4", "iNIC"],
+        "Traffic": "unlimited",
+        "Bandwidth": 1000,
+        "OS": ["Rescue system"],
+        "Datacenter": { "Name": "FSN1-DC8", "Datacenter": "#FSN1-DC8" }
+      },
+      "Timer": { "ReduceNext": 10324, "ReduceNextHr": "02 h 52 m", "ReduceNextTimestamp": 1797830829 }
+    },
+    {
+      "Id": 3133473,
+      "Hardware": {
+        "CPU": { "Name": "Intel Core i7-6700", "CoreCount": 1 },
+        "RAM": { "RealSize": 16384, "Size": 32, "SizeUnit": "GB", "Amount": 2, "ecc": false },
+        "Storage": {
+          "RealSize": 1024,
+          "Size": 512,
+          "SizeUnit": "GB",
+          "Amount": 2,
+          "Disks": ["512 GB SSD", "512 GB SSD"],
+          "Details": { "nvme": [], "sata": [512, 512], "hdd": [], "general": [512] }
+        }
+      },
+      "Prices": {
+        "monthly": { "EUR": 85, "USD": 95 },
+        "hourly": { "EUR": 0.1362, "USD": 0.1522 },
+        "setup": { "EUR": 0, "USD": 0 },
+        "fixed": false
+      },
+      "IPPrices": { "monthly": { "EUR": 1.7, "USD": 1.9 }, "hourly": { "EUR": 0.0027, "USD": 0.003 }, "Amount": 1 },
+      "Details": {
+        "Description": [
+          "IPv4",
+          "iNIC",
+          "SSD",
+          "INIC",
+          "Intel Core i7-6700",
+          "2x RAM 16384 MB DDR4",
+          "2x SSD SATA 512 GB",
+          "NIC 1 Gbit - Intel I219-LM"
+        ],
+        "Information": ["2 x RAM 16384 MB DDR4", "2 x SSD SATA 512 GB", "NIC 1 Gbit - Intel I219-LM"],
+        "Specials": ["IPv4", "iNIC"],
+        "Traffic": "unlimited",
+        "Bandwidth": 1000,
+        "OS": ["Rescue system"],
+        "Datacenter": { "Name": "FSN1-DC8", "Datacenter": "#FSN1-DC8" }
+      },
+      "Timer": { "ReduceNext": 53756, "ReduceNextHr": "14 h 55 m", "ReduceNextTimestamp": 1797874261 }
+    },
+    {
+      "Id": 3136349,
+      "Hardware": {
+        "CPU": { "Name": "Intel Core i5-12500", "CoreCount": 1 },
+        "RAM": { "RealSize": 32768, "Size": 64, "SizeUnit": "GB", "Amount": 2, "ecc": false },
+        "Storage": {
+          "RealSize": 1024,
+          "Size": 512,
+          "SizeUnit": "GB",
+          "Amount": 2,
+          "Disks": ["512 GB SSD", "512 GB SSD"],
+          "Details": { "nvme": [512, 512], "sata": [], "hdd": [], "general": [512] }
+        }
+      },
+      "Prices": {
+        "monthly": { "EUR": 130, "USD": 145 },
+        "hourly": { "EUR": 0.2083, "USD": 0.2324 },
+        "setup": { "EUR": 0, "USD": 0 },
+        "fixed": false
+      },
+      "IPPrices": { "monthly": { "EUR": 1.7, "USD": 1.9 }, "hourly": { "EUR": 0.0027, "USD": 0.003 }, "Amount": 1 },
+      "Details": {
+        "Description": [
+          "IPv4",
+          "iNIC",
+          "NVME",
+          "SSD",
+          "INIC",
+          "Intel Core i5-12500",
+          "2x RAM 32768 MB DDR4",
+          "2x SSD M.2 NVMe 512 GB",
+          "NIC 1 Gbit - Intel I219-V"
+        ],
+        "Information": ["2 x RAM 32768 MB DDR4", "2 x SSD M.2 NVMe 512 GB", "NIC 1 Gbit - Intel I219-V"],
+        "Specials": ["IPv4", "iNIC"],
+        "Traffic": "unlimited",
+        "Bandwidth": 1000,
+        "OS": ["Rescue system"],
+        "Datacenter": { "Name": "FSN1-DC3", "Datacenter": "#FSN1-DC3" }
+      },
+      "Timer": { "ReduceNext": 56505, "ReduceNextHr": "15 h 41 m", "ReduceNextTimestamp": 1797877010 }
+    }
+  ],
+  "filter": {
+    "freetext": "",
+    "price": {
+      "min": { "EUR": 0, "USD": 0 },
+      "lowest": { "EUR": 86.7, "USD": 96.9 },
+      "max": { "EUR": 984.7, "USD": 1093.9 },
+      "step": 10,
+      "from": { "EUR": 0, "USD": 0 },
+      "to": { "EUR": 984.7, "USD": 1093.9 }
+    },
+    "onlyAuctions": { "value": false, "default": false },
+    "location": {
+      "values": [
+        "NBG",
+        "FSN",
+        "HEL",
+        "FSN1-DC1",
+        "FSN1-DC10",
+        "FSN1-DC11",
+        "FSN1-DC12",
+        "FSN1-DC13",
+        "FSN1-DC14",
+        "FSN1-DC15",
+        "FSN1-DC16",
+        "FSN1-DC17",
+        "FSN1-DC18",
+        "FSN1-DC2",
+        "FSN1-DC23",
+        "FSN1-DC24",
+        "FSN1-DC3",
+        "FSN1-DC4",
+        "FSN1-DC5",
+        "FSN1-DC7",
+        "FSN1-DC8",
+        "HEL1-DC1",
+        "HEL1-DC10",
+        "HEL1-DC12",
+        "HEL1-DC2",
+        "HEL1-DC5",
+        "HEL1-DC7",
+        "HEL1-DC8",
+        "NBG1-DC1",
+        "NBG1-DC6"
+      ],
+      "selected": "not_specified"
+    },
+    "cpuType": { "values": ["AMD", "Intel"], "selected": [] },
+    "additional": { "values": ["iNIC", "GPU"], "selected": [] },
+    "ram": { "values": [32, 64, 128, 256], "from": 32, "to": 256 },
+    "ecc": { "value": false, "default": false },
+    "noSetupExists": false,
+    "noSetup": { "value": false, "default": false },
+    "drives": {
+      "selected": [],
+      "hdd": { "name": "HDD" },
+      "sata": { "name": "SATA SSD" },
+      "nvme": { "name": "NVMe SSD" },
+      "general": {
+        "size": { "from": 0, "min": 0, "to": 16000, "to_min": 500, "max": 16000 },
+        "count": { "from": 0, "min": 0, "max": 4 }
+      }
+    }
+  },
+  "serverCount": 3
+}
