@@ -5,7 +5,7 @@
 
 The dev platform makes a server on your machine, as a virtual machine, with a Git repository, a bucket and a domain beside it.
 
-You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more than 32 GiB of memory, 20 GiB of it free, and 30 GiB of free disk. A machine with exactly 32 GiB is just too small.
+You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more than 32 GiB of memory, 20 GiB of it free, and 30 GiB of free disk.
 
 ## 1. Install the dev platform
 
@@ -69,15 +69,6 @@ autark8s-dev server create --namespace try --name host-1 --description server.js
   --image debian-13-genericcloud-amd64.qcow2 --address 198.51.100.21 --ssh-key ~/.ssh/id_ed25519.pub
 ```
 
-The server stops when you log out or restart. `autark8s-dev server ls` shows its ID, and this starts it again:
-
-```sh
-autark8s-dev namespace up try
-autark8s-dev server start <id>
-```
-
-Once the quickstart has installed it, also run `autark8s host unlock host-1`.
-
 ## 3. Follow the quickstart
 
 Follow [the quickstart](../quickstart.md) with the values below. Your domain is `try.u<your user id>.autark8s.internal`. `autark8s-dev namespace ls` prints it, under `SUFFIX`.
@@ -121,6 +112,17 @@ Three steps differ:
     "send"' | nsupdate
   ```
 
+### If you stop halfway
+
+The server stops when you log out or restart. `autark8s-dev server ls` shows its ID, and this starts it again:
+
+```sh
+autark8s-dev namespace up try
+autark8s-dev server start <id>
+```
+
+Once the quickstart has installed it, also run `autark8s host unlock host-1`.
+
 ## 4. Clean up
 
 ```sh
@@ -130,4 +132,4 @@ ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
 
-This removes the server and everything beside it, and the certificate authority your machine trusted for them. SSH forgets them too, so that you can start again. Your project's folder stays, and so does the package `autark8s-dev`, until you remove it.
+This removes everything but your project's folder and the package `autark8s-dev`.

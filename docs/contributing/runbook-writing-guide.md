@@ -8,7 +8,7 @@ Three kinds of document live under `docs/`. Each answers one question.
 | `procedures/`      | How is this one thing done? | A step that several runbooks share           |
 | `troubleshooting/` | What is wrong?              | What healthy looks like, and how to check it |
 
-[Quickstart](../quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done.
+[Quickstart](../quickstart.md) is the other kind of page: from an empty folder to a first cluster. The runbooks assume that is done, but for the few that prepare it or vary it.
 
 ## A runbook has a goal
 

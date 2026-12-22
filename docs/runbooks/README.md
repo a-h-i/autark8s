@@ -1,6 +1,6 @@
 # Runbooks
 
-One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. To create a project and your first cluster, start with [the quickstart](../quickstart.md); the runbooks assume it is done.
+One per goal: the path to it. A runbook opens with its goal and what triggers it, and builds on the [procedures](../procedures/README.md) it shares with the others. To create a project and your first cluster, start with [the quickstart](../quickstart.md); all but the first three below assume it is done.
 
 | Runbook                                                            | Goal                                                                                               |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
