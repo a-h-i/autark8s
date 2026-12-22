@@ -16,7 +16,7 @@ How a project states its DNS, and what `autark8s cluster sync` makes from it: ea
 
 For a cluster `ci`, with `dns.infra.zone: infra.example.com`:
 
-- **The infra zone** `ci.infra.example.com`, delegated from `infra.example.com` with an NS set there. It holds the record of `api_hostname`, such as `k8s.ci.infra.example.com`: an A set with the public address of each host that runs a control plane. `api_hostname` must be below the infra zone. `infra.example.com` itself is yours to make: it exists at `dns.infra.provider`, delegated from its own parent, before the first sync.
+- **The infra zone** `ci.infra.example.com`, delegated from `infra.example.com` with an NS set there. It holds the record of `api_hostname`, such as `k8s.ci.infra.example.com`: an A set with the public address of each host that runs a control plane. `api_hostname` must be below the infra zone. `infra.example.com` itself is yours to make. It must exist at `dns.infra.provider`, delegated from its own parent, before the first sync.
 - **Each app zone** in the cluster's `dns.app_zones`. A zone with a `parent` is made by the first sync that needs it, delegated from its parent, and kept when the cluster goes. A zone without one must exist already: sync writes only its own records there, never its apex.
 - **A grant** of each zone to the cluster's writer at that provider, when the cluster names one in `dns.writers`.
 
