@@ -52,7 +52,7 @@ sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubuntur
 
 Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish` never reads that folder.
 
-In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it.
+In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
 
 ## Release a package
 
@@ -64,7 +64,7 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 
 ## The deb repository
 
-`deb.autark8s.org` has a folder for each distribution, an apt repository with a suite for each release, by codename, and the one component `main`. A machine adds it with the key and one line:
+`deb.autark8s.org` has a folder for each distribution, an apt repository with a suite for each release, by codename, and the one component `main`. One suite per release, and not one for every Debian and Ubuntu release, so that a release that needs a build of its own does not need a second repository. A machine adds it with the key and one line:
 
 ```sh
 curl -fsSL https://deb.autark8s.org/autark8s.asc | sudo tee /etc/apt/keyrings/autark8s.asc >/dev/null

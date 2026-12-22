@@ -126,6 +126,7 @@ sections:
       - design/hosts.md
       - design/control-plane.md
       - design/ci.md
+      - design/dev-platform.md
       - design/opentofu.md
       - design/mise.md
       - design/sign-in-and-roles.md
