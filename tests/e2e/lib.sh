@@ -341,7 +341,7 @@ e2e_host_preflight() {
   [[ $usage == *"server create --namespace"*"--ssh-key"* ]] \
     || e2e_die "this dev platform cannot make a server the host stage needs: install the current autark8s-dev package (dev-platform/README.md, \"Install it\")"
   [[ $usage == *"vswitch create"*"vswitch attach"* ]] || e2e_die "install the current autark8s-dev package for vSwitch support"
-  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == restore ]]; then
+  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore ]]; then
     e2e_need_tools mise flux kubectl
     e2e_need_tools system getent
     [[ $usage == *"service show dns"*"registry"*"user add"* ]] \
@@ -388,7 +388,7 @@ CONFIG
     printf 'cd %q || exit 1\n' "$E2E_PROJECT"
     printf 'exec env -u SSH_AUTH_SOCK -u SSH_ASKPASS -u SSH_ASKPASS_REQUIRE -u GIT_SSH -u GIT_SSH_COMMAND HOME=%q PATH=%q SOPS_AGE_KEY_FILE=%q AUTARK8S_PLATFORM=%q ANSIBLE_SSH_CONTROL_PATH_DIR=%q \\\n' \
       "$E2E_HOME" "$E2E_WORK/ssh-bin$suffix:$PATH" "$SOPS_AGE_KEY_FILE" "$AUTARK8S_PLATFORM" "$E2E_RUNS/cp-$E2E_NS"
-    if [[ ${E2E_STAGE:-} == cluster || ${E2E_STAGE:-} == move* || ${E2E_STAGE:-} == restore ]]; then
+    if [[ ${E2E_STAGE:-} == cluster || ${E2E_STAGE:-} == move* || ${E2E_STAGE:-} == lost3 || ${E2E_STAGE:-} == restore ]]; then
       printf '  XDG_RUNTIME_DIR=%q ' "$E2E_RUNS/cp-$E2E_NS"
     fi
     printf '  MISE_DATA_DIR=%q MISE_CACHE_DIR=%q MISE_CONFIG_DIR=%q MISE_STATE_DIR=%q "$@"\n' \
@@ -709,7 +709,7 @@ e2e_host_stage() {
   export E2E_ON_KEEP=e2e_host_kept
   e2e_host_home
   e2e_step host-project "$E2E_WORK/host-project.log" e2e_host_project
-  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == restore ]]; then
+  if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore ]]; then
     e2e_step dns "$E2E_WORK/dns.log" e2e_cluster_dns
   fi
   e2e_step servers "$E2E_WORK/servers.log" e2e_servers

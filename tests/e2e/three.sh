@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run for the stages with three control planes, before the host stage. It makes the run's copy of fixture-projects/small
-# a cluster with a control plane on each of three hosts, and describes a fourth host that no cluster lists yet.
+# a cluster with a control plane on each of three hosts, and describes a fourth host that no cluster lists yet when the run has one (E2E_HOSTS).
 #   small-host    small-cp-1, 6144 MiB, 8 GiB server
 #   small-host-2  small-cp-2, 5120 MiB, and the worker, 16 GiB server
 #   small-host-3  small-cp-3, 6144 MiB, 8 GiB server
@@ -17,7 +17,7 @@ e2e_three_names() {
 
 e2e_three_project() {
   local p=$E2E_PROJECT host n=0
-  for host in small-host-3 small-host-4; do
+  for host in "${E2E_HOSTS[@]:2}"; do
     n=$((n + 1))
     cp "$p/topology/hosts/small-host.yaml" "$p/topology/hosts/$host.yaml"
     HOST=$host ADDRESS=198.51.100.$((22 + n)) DRIVE=EXAMPLE_NVME_256GB_S000000$((2 + n)) yq -i '
