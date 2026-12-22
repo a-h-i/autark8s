@@ -49,7 +49,9 @@ autark8s hetzner host rescue <ip> --reset --apply  # stops all workloads
 
 If an addition fails or Robot does not confirm it, check Robot and preview again before retrying. Existing keys keep their labels. A label shared by two keys does not make them the same key.
 
-Use `autark8s hetzner host rescue <ip> --last` for historical boot time and fingerprints. Verify the current host key through a trusted channel such as the server console. Trust that key in your SSH client's configured known hosts before continuing. A rescue system can have its own key. If the key changed, verify the new fingerprint before replacing the old entry. A fresh SSH connection must authenticate as root without a prompt. The command cannot reuse a shared connection or learn keys.
+Use `autark8s hetzner host rescue <ip> --last` for historical boot time and fingerprints. Verify the current host key through a trusted channel such as the server console. Trust that key in your SSH client's configured known hosts before continuing. A rescue system can have its own key. If the key changed, verify the new fingerprint before replacing the old entry.
+
+With `--read-hardware`, `host add --hetzner` opens a fresh SSH connection (never reusing a shared connection or learning keys) and must authenticate as root without a prompt:
 
 ```sh
 autark8s host add <host> --address <ip> --hetzner --read-hardware
