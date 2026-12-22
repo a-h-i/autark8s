@@ -97,7 +97,7 @@ The etcd snapshot stays in the run's runtime folder and goes with it, unless `--
 
 ### The `move3` stage
 
-`tests/e2e/run move3` moves one control plane of a cluster with three, by the commands of [the same runbook](../runbooks/move-a-control-plane.md): the new control plane joins on a fourth host and the old one leaves, so etcd keeps three voting members throughout. It needs what `cluster` needs, plus 42 GiB of available memory (the run refuses below that) and 48 GiB of free disk. Allow about 55 minutes: the four installs in parallel and their setup take about 15, the cluster about 12 more, the move about 28, of which 12 are the host changes of step 2 and 12 those of step 4 with the wait for the API name's TTL.
+`tests/e2e/run move3` moves one control plane of a cluster with three, by the commands of [the same runbook](../runbooks/move-a-control-plane.md): the new control plane joins on a fourth host and the old one leaves, so etcd keeps three voting members throughout. It needs what `cluster` needs, plus 42 GiB of available memory (the run refuses below that) and 48 GiB of free disk. Allow about 56 minutes: the four installs in parallel and their setup take about 20, the cluster about 8 more, the move about 28, of which 12 are the host changes of step 2 and 12 those of step 4 with the wait for the API name's TTL.
 
 The run works on a copy of [fixture-projects/small](../../fixture-projects/small/) that [three.sh](../../tests/e2e/three.sh) turns into three control planes, so the fixture's secrets are the only secrets and no second cluster name exists. The fixture itself keeps one control plane, and `scripts/check-fixture` does not see the three. Four servers are made:
 
