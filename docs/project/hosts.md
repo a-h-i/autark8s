@@ -23,6 +23,8 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 
 The CLI builds a private, temporary `hosts.yaml` from [the topology](topology.md) for each preview and apply. It checks every host, cluster and vSwitch, including files outside the limit. Each file must match its schema and name. Each cluster member needs a host file with an uplink MAC, each node must run on a member, and node names must be unique within the cluster. Fix the file and field named in an error before trying again. An invalid generated inventory stops the command before installation replaces passphrases.
 
+Avoid combining host names that Ansible also uses for groups. In particular, with hosts named `all`, `hosts` and `ungrouped` together, Ansible can report an empty selection even for a limit naming another host.
+
 The inventory includes all hosts. The CLI passes the requested names to Ansible as `--limit`. Project `ansible/inventory/group_vars` and `ansible/inventory/host_vars` stay in place. The temporary directory links to them so Ansible can load ordinary variables and the SOPS plugin can decrypt encrypted variables in memory. The CLI removes the directory when the playbook returns.
 
 - Set `ANSIBLE_INVENTORY` to a nonempty source to bypass generation and its checks. Requested host names still need project files. Check that the source points those names at the intended machines and supplies the required variables.

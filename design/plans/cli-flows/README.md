@@ -4,7 +4,7 @@
 
 **Tracked by:** [#313](https://github.com/a-h-i/autark8s/issues/313), and [#429](https://github.com/a-h-i/autark8s/issues/429) for the repository on any Git host.
 
-**State:** iterations 1 through 7d are built, [7e](iterations/7e-hetzner-vswitch-scenarios.md) is in review, 8 and 9 are not started.
+**State:** iterations 1 through 7d are built, [7e](iterations/7e-hetzner-vswitch-scenarios.md) is in review, 8 has not started, and [9a](iterations/9a-ansible-inventory-scenarios.md) is built and in review.
 
 | #   | Iteration                       | Tracker                                              | Pull request                                                                                                                                               | State       |
 | --- | ------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
@@ -16,7 +16,8 @@
 | 6   | The rest of the tree            | [#441](https://github.com/a-h-i/autark8s/issues/441) | [#675](https://github.com/a-h-i/autark8s/pull/675), [#679](https://github.com/a-h-i/autark8s/pull/679), [#681](https://github.com/a-h-i/autark8s/pull/681) | built       |
 | 7   | `hetzner`                       | [#442](https://github.com/a-h-i/autark8s/issues/442) | [#938](https://github.com/a-h-i/autark8s/pull/938)                                                                                                         | in progress |
 | 8   | Host and project sync           | [#443](https://github.com/a-h-i/autark8s/issues/443) |                                                                                                                                                            | not started |
-| 9   | The archive goes                | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | not started |
+| 9a  | Go Ansible inventory            | [#444](https://github.com/a-h-i/autark8s/issues/444) | [#972](https://github.com/a-h-i/autark8s/pull/972)                                                                                                         | in review   |
+| 9   | Remaining archive consumers     | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | not started |
 
 | File                         | Holds                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------- |
