@@ -171,7 +171,7 @@ The order they are built in, and the rules each one follows.
 
 ### 7. `hetzner` ([#442](https://github.com/a-h-i/autark8s/issues/442))
 
-`hetzner host rescue` always previews without `--apply`, even in a terminal. A hardware reset can stop every workload. Require explicit `--reset --apply` and Robot confirmation of the selected number, IPv4, active Linux rescue and exact admin fingerprints. Never retry a write automatically.
+`hetzner host rescue` previews changes without `--apply`, even in a terminal. The separate `--last` read reports historical activation evidence without checking admin keys or establishing current state or SSH trust. A hardware reset can stop every workload. Require explicit `--reset --apply` and Robot confirmation of the selected number, IPv4, active Linux rescue and exact admin fingerprints. Never retry a write automatically.
 
 - **7a:** [Host list and status](iterations/7a-hetzner-host-reads.md) use strict workstation key checks. Unknown or changed keys give unreachable without retry.
 - **7b:** [Host creation and Robot names](iterations/7b-hetzner-host-add-name-scenarios.md) share the hardware reader and check identities before renaming.

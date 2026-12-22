@@ -1,7 +1,7 @@
 component: Breaking
 kind: cli
 body: |-
-  Preview even in a terminal. Activation needs every configured admin SSH key in Robot. A hardware reset stops all workloads and runs only after Robot confirms the server, Linux rescue and exact keys. Check Robot after uncertain results and verify boot through the console.
+  Preview even in a terminal. Activation needs every configured admin SSH key in Robot. A hardware reset stops all workloads and runs only after Robot confirms the server, Linux rescue and exact keys. Check Robot after uncertain results and verify boot through the console. Use `--last` alone to inspect historical boot time and host fingerprints without changing Robot. History does not establish the running system or SSH trust.
 custom:
   Title: |-
     The Robot script no longer provides `host rescue`.

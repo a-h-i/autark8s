@@ -87,6 +87,19 @@ func (r robot) rescueKeys(ctx context.Context, admins []project.AdminSSHKey) ([]
 	return keys, nil
 }
 
+func resolveRescue(ctx context.Context, root, target string) (robot, server, string, error) {
+	hosts, err := identities(root)
+	if err != nil {
+		return robot{}, server{}, "", errors.New("invalid or unreadable project host records")
+	}
+	r, servers, err := inventory(ctx, root)
+	if err != nil {
+		return robot{}, server{}, "", err
+	}
+	s, name, err := rescueTarget(hosts, servers, target)
+	return r, s, name, err
+}
+
 // Rescue previews or applies one server's next boot configuration.
 func Rescue(ctx context.Context, root string, out io.Writer, target string, apply, reset, off bool) error {
 	var admins []project.AdminSSHKey
@@ -97,15 +110,7 @@ func Rescue(ctx context.Context, root string, out io.Writer, target string, appl
 			return err
 		}
 	}
-	hosts, err := identities(root)
-	if err != nil {
-		return errors.New("invalid or unreadable project host records")
-	}
-	r, servers, err := inventory(ctx, root)
-	if err != nil {
-		return err
-	}
-	s, name, err := rescueTarget(hosts, servers, target)
+	r, s, name, err := resolveRescue(ctx, root, target)
 	if err != nil {
 		return err
 	}
@@ -212,6 +217,7 @@ func (r robot) activate(ctx context.Context, out io.Writer, s server, path strin
 		return writeFailure("Hardware reset", err)
 	}
 	fmt.Fprintln(out, "Hardware reset accepted. Boot unverified.")
+	fmt.Fprintf(out, "Inspect the last activation: autark8s hetzner host rescue %s --last\n", s.IP)
 	return nil
 }
 

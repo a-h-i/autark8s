@@ -191,3 +191,50 @@ func TestRescueMalformedActivation(t *testing.T) {
 	keyReport(t, out, "invalid Robot confirmation", uncertainRescue)
 	requireRescueHistory(t, f, "GET /server", "GET /key", activateRescue)
 }
+
+func TestRescueHistoryPartialEvidence(t *testing.T) {
+	f := newLastRescue(t)
+	f.record["os"] = "raw-sentinel"
+	f.record["boot_time"] = "2026-02-31 01:02:03"
+	f.keys[0]["fingerprint"] = lastFingerprint("ED25519") + "\r"
+	f.keys[1]["type"] = "raw-sentinel"
+	out := f.read(rescueIP, true)
+	keyReport(t, out, "OS: unavailable", "boot time: unavailable", "fingerprints unavailable", "ECDSA.*SHA256:")
+	if strings.Contains(out, lastFingerprint("ED25519")) || strings.Contains(out, lastFingerprint("RSA")) {
+		t.Fatal("displayed invalid host evidence")
+	}
+}
+
+func TestRescueLastSuggestion(t *testing.T) {
+	for _, mode := range []string{"preview", "activate", "refused", "lost", "reset"} {
+		t.Run(mode, func(t *testing.T) {
+			f := readyRescue(t)
+			f.host("node", rescueIP, 101)
+			args := []string{"node"}
+			want := []string{"GET /server", "GET /key"}
+			if mode != "preview" {
+				args = append(args, "--apply")
+				want = append(want, activateRescue)
+			}
+			if mode != "activate" {
+				args = append(args, "--reset")
+			}
+			if mode == "refused" || mode == "lost" {
+				f.failAt = resetRescue
+				f.failure = mode
+			}
+			if mode != "activate" && mode != "preview" {
+				want = append(want, resetRescue)
+			}
+			out := f.invoke(f.failAt == "", args...)
+			requireRescueHistory(t, f, want...)
+			if mode == "reset" {
+				if !strings.Contains(out, "autark8s hetzner host rescue "+rescueIP+" --last") {
+					t.Fatal("missing IP history command")
+				}
+			} else if strings.Contains(out, "--last") {
+				t.Fatal("suggested history without accepted reset")
+			}
+		})
+	}
+}

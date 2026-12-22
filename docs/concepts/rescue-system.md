@@ -25,6 +25,8 @@ Without `--reset`, activation schedules Linux rescue for the next boot. Robot mu
 
 A hardware reset stops all workloads. The command requests it only when Robot confirms the number, IPv4, active Linux rescue and exact admin fingerprints. Robot may activate rescue without returning enough evidence for a reset. After any uncertain reply, check Robot before acting again. A refused reset leaves activation in place. A manual reset already in progress (`409 RESET_MANUAL_ACTIVE`) can still reboot the server. Even an accepted reset leaves boot unverified. Check the console before continuing.
 
+After an accepted reset, the command suggests `autark8s hetzner host rescue <ip> --last`. Run it separately with the main IPv4 or project host name. It reads Robot’s last rescue activation once without admin keys. It shows the reported OS, boot time and host fingerprints when available. Robot gives no timezone for this timestamp. The record may describe an earlier boot. Verify the running system and host key independently through the console. Do not combine `--last` with `--apply`, `--reset` or `--off`.
+
 **Elsewhere**
 
 The provider's panel or API, with your SSH key for root. Without a rescue system, a Linux booted from the network does the same job.

@@ -121,3 +121,19 @@ leading reads, so separately compare the entire history.
 formats, next-boot state or cancellation. These need separate authorization
 and a disposable Hetzner server. Actual boot needs separately approved reset
 and console observation. No real Robot, SSH or host operation in this proof.
+
+## Last activation (read-only follow-up)
+
+- [Scenarios 1–4](7d-hetzner-rescue-last-scenarios.md). In the host rescue
+  command reject combining `--last` with application, reset or cancellation
+  before reads. Reuse project and Robot target resolution. Skip admin checks.
+  Expect exactly GET /server then GET /boot/{number}/rescue/last on success.
+- Scenarios 1, 2, 5 and 6. In `cli/internal/hetzner/rescue_last.go` validate
+  the historical number and IP before output. Display only safe OS, reported
+  boot time without timezone inference and algorithm-labelled fingerprints
+  from nested host keys. Mark absent evidence unavailable. Test malformed
+  or hostile replies and check both streams and unchanged project and trust.
+- Scenario 7. Suggest the IP-based history command only on accepted reset.
+  Assert unchanged request histories and no suggestion on failure. Document
+  the distinction from current state and SSH trust in help, generated reference,
+  rescue guidance and release notes. Fixtures cannot prove history freshness.
