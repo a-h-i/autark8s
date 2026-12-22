@@ -5,7 +5,7 @@ How a change is run on something real before it merges, and on which machine, fo
 ## 1. When a change needs one
 
 - **A change to what a host, a VM or a cluster runs needs a live proof:** the host collection, the install, the OpenTofu modules, the manifests, the dev platform, and CLI commands that act on any of them.
-- **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. The builder runs it before removing `DO NOT MERGE`, and the reviewer counts a missing proof as a finding.
+- **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. The builder runs it before marking the pull request ready, and the reviewer counts a missing proof as a finding.
 - **`Proven live:` gives the command and its result.** It says `no` only when no machine below can run the change, such as a real server's firmware, and names what would.
 - **Docs, checks, CI and the tests' own machinery need none.** `Proven live: no` with the reason is enough.
 
