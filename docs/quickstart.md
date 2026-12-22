@@ -57,15 +57,16 @@ A project is your own repository ([a project and the platform](concepts/project-
    ```sh
    autark8s init my-infra
    cd my-infra
-   mise trust && mise install && mise lock
+   mise trust && mise install && mise lock && mise install
    ```
 
-   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` and `.mise/autark8s.toml` (the CLI and the tools of its release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files. To start on a different release, run that release’s CLI. `mise install` installs the CLI and its dependencies.
+   `init` writes `autark8s.yaml` (the project's settings), `mise.toml` and `.mise/autark8s.toml` (the CLI and the tools of its release, pinned), `AGENTS.md` (the rules for coding agents working in the project), `dashboards/` (the dashboards for the CLI's release), the settings under `kubernetes/settings/` and `talos/oidc.yaml` with placeholder values, and makes the folder a git repository. It keeps existing files. To start on a different release, run that release’s CLI. `mise install` installs the CLI and its dependencies; the second one installs the tools whose pins `mise lock` completed.
 
 3. Set your domain, `dns.infra.zone`, and the certificates' contact address, `dns.acme_email`, in `autark8s.yaml`. `autark8s cluster sync` writes them to each cluster as `DNS_DOMAIN` and `ACME_EMAIL`. Hosts and clusters send their metrics and logs to `https://observability.<your domain>`, the observability cluster, which you build later with [Observability](capabilities/observability.md); until then nothing receives them, and that is fine. If your [ingest](concepts/the-observability-ingest.md) is elsewhere, set `observability.base_remote_url` in `autark8s.yaml` ([Project settings](project/settings.md#observabilitybase_remote_url)).
-4. Name the project's repository, which every cluster's Flux syncs from:
+4. Name the project's repository, which every cluster's Flux syncs from, on the branch `main`:
 
    ```sh
+   git branch -M main
    git remote add origin <the repository's SSH URL>
    autark8s repo set
    ```
@@ -222,7 +223,7 @@ An admin can decrypt the project's [secrets](concepts/secrets.md) and log in to 
    ```sh
    tofu -chdir=tofu/clusters/<cluster> init -backend=false
    mise run check
-   git add -A && git commit -m "Add the <cluster> cluster" && git push
+   git add -A && git commit -m "Add the <cluster> cluster" && git push -u origin main
    ```
 
    `tofu init` writes the root's `.terraform.lock.hcl`, which pins the providers' checksums and which the check needs. Commit it.
@@ -257,7 +258,7 @@ Flux can't install itself, and nothing schedules on a new cluster until it has a
    kubectl -n flux-system get kustomizations
    ```
 
-   Two nodes are `Ready`, `<cluster>-cp-1` and `<cluster>-worker-1`. With the control plane alone, Flux's pods stay `Pending`: add the worker of step 4.3, then run `autark8s cluster sync <cluster>` again.
+   For the first minute or two `kubectl` may answer that it doesn't know the type `kustomizations`: Flux is still installing it, so run it again. Two nodes are `Ready`, `<cluster>-cp-1` and `<cluster>-worker-1`. With the control plane alone, Flux's pods stay `Pending`: add the worker of step 4.3, then run `autark8s cluster sync <cluster>` again.
 
    `infra-controllers` becomes Ready first, then `infra-configs`, then `apps`. If a layer stays unready, `kubectl -n flux-system describe kustomization <name>` says why. A fetch error usually means the deploy key isn't on the repository, `repo.url` in `autark8s.yaml` is wrong, or the Git host has new SSH keys: `autark8s repo host-keys` shows the difference.
 

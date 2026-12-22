@@ -7,3 +7,12 @@ Checked on `main` at `f9346b71`, 2026-12-22, with a project made by `init` and `
 - **16 GiB is too little for the smallest cluster.** The VMs take 14336 MiB and `host add` keeps 8192 for the host. On a host of 15360 MiB, `host-capacity` passes only with `reserve_mib` at 1024, under the 1 to 2 GiB per VM that [Topology](../../../docs/project/topology.md) gives.
 - **A new cluster's platform release had no digest.** `cluster add` wrote the tag alone, and `autark8s check` and `cluster bootstrap` both refuse that (`cli/internal/platform/platform.go`). The first run of the checks missed it, as it set `AUTARK8S_PLATFORM`, which skips the digest. v0.1.3 refuses the same.
 - **A new cluster's root has no `.terraform.lock.hcl`,** and `tofu-validate` fails without one. `cluster sync` writes it, after the page's check. `tofu init -backend=false` in the root is enough: seen with the modules of v0.2.0-rc.2.
+
+## The one-server walk, 2026-12-22
+
+The page followed on the dev platform: one server of 32 GiB with 4 cores, `reserve_mib` at 8192. The platform's artifact came from the namespace's registry, and the checks ran with `AUTARK8S_PLATFORM`, so the signed release was not exercised.
+
+- **The cluster syncs:** both nodes, all five Kustomizations and all nine HelmReleases Ready.
+- **Alloy stays Ready with no ingest to reach:** three pods, no restart in 13 minutes. A longer time was not looked at. It keeps `write-remote` as what `cluster add` writes in iteration 2.
+- **An 8192 MiB worker is enough for the base:** requests take 4760 of 6343 MiB allocatable.
+- **The page lacked** the branch `main` and its upstream for the first push, a second `mise install` after `mise lock`, the version of the `rfc2136` driver, and what `kubectl` says before Flux's types exist.
