@@ -62,7 +62,9 @@ autark8s hetzner vswitch delete ingress --apply
 
 Before applying, verify the preview names ingress, its bound ID (for example 42), VLAN, every affected server and subnet, immediate cancellation and deletion of `topology/vswitches/ingress.yaml`. Apply repeats the preview and requests immediate cancellation once.
 
-Only an accepted request followed by fresh confirmation permits removal of the unchanged file. Robot must show the same ID and name as cancelled, or return an explicit missing-ID response followed by a successful complete listing without that ID. Two errors cannot confirm deletion.
+Preview and apply warn about each server marked `failed` or `in process`. Cancellation still affects every server. An unknown state blocks cancellation. If Robot refuses the request, the file stays in place. Check the network and server states in Robot before trying again.
+
+Only an accepted request followed by fresh confirmation permits removal of the unchanged file. Robot must show the same ID and name as cancelled, or return an explicit missing-ID response followed by a successful complete listing without that ID. A second `404` from the list endpoint leaves the file in place, even when the account normally reports an empty list that way.
 
 If refused, uncertain or still active, keep the declaration. Check `autark8s hetzner vswitch list`, `autark8s hetzner vswitch status ingress` and ID 42 in Robot before taking further action. Never retry blindly. If cancellation succeeded but cleanup failed, compare the reported path with version control and confirm the cancelled ID. Preserve edits and replacements. Remove only the obsolete declaration manually. A retry against a cancelled binding refuses.
 

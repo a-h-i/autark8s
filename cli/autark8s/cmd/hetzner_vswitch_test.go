@@ -8,8 +8,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/a-h-i/autark8s/cli/internal/hetzner"
 )
 
 type switchListReply struct {
@@ -128,12 +131,40 @@ func TestSwitchMismatchedSibling(t *testing.T) {
 
 func TestSwitchDeletionDuringProcessing(t *testing.T) {
 	for _, state := range []string{"failed", "in process"} {
-		t.Run(state, func(t *testing.T) {
-			f := newSwitchRobot(t)
-			f.network(42, 4012, strings.Replace(f.members(1), "ready", state, 1), "")
-			writeFile(t, switchFile, emptyBlue)
-			keyReport(t, f.invoke(false, false, nil, cancelBlue), state, "202")
-		})
+		for _, refused := range []bool{false, true} {
+			result := "accepted"
+			if refused {
+				result = "refused"
+			}
+			t.Run(state+"/"+result, func(t *testing.T) {
+				f := newSwitchRobot(t)
+				f.network(42, 4012, strings.Replace(f.members(1, 2), "ready", state, 1), switchSubnet(0))
+				writeFile(t, switchFile, emptyBlue)
+				impact := []string{"Warning.*202.*" + state, "404.*ready", "4012", "192.0.2.0", "Cancel blue ID 42 immediately", switchFile}
+				keyReport(t, f.invoke(true, false, nil, deleteBlue), impact...)
+				if refused {
+					f.fault = "conflict"
+				} else {
+					f.afterWrite = func() { f.detail = strings.Replace(f.detail, "false", "true", 1) }
+				}
+				out := f.invoke(!refused, !refused, []string{"cancel cancellation_date=now"}, cancelBlue)
+				keyReport(t, out, impact...)
+				if refused {
+					keyReport(t, out, "refused", "verify")
+				} else if _, err := os.Stat(switchFile); !os.IsNotExist(err) {
+					t.Fatalf("expected confirmed cleanup, got %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestSwitchUnknownMemberBlocksDelete(t *testing.T) {
+	f := newSwitchRobot(t)
+	f.network(42, 4012, strings.Replace(f.members(1), "ready", "unexpected", 1), "")
+	writeFile(t, switchFile, emptyBlue)
+	for _, cmd := range []string{deleteBlue, cancelBlue} {
+		keyReport(t, f.invoke(false, false, nil, cmd), "unknown status", "202")
 	}
 }
 
@@ -153,4 +184,99 @@ func TestSwitchCreateWithUnusedSubnet(t *testing.T) {
 	keyReport(t, f.invoke(true, false, nil, syncBlue), "192.0.2.0")
 	f.invoke(true, true, []string{"create name=blue&vlan=4012"}, applyBlue)
 	checkBlue(t, emptyBlue+"subnets: []\n")
+}
+
+func TestSwitchCreateDetail(t *testing.T) {
+	for _, field := range []string{"name", "vlan", "cancelled", "server", "subnet"} {
+		t.Run(field, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			switch field {
+			case "name":
+				f.detail = strings.Replace(f.detail, "blue", "red", 1)
+			case "vlan":
+				f.network(42, 4013, "", "")
+			case "cancelled":
+				f.detail = strings.Replace(f.detail, "false", "true", 1)
+			case "server":
+				f.network(42, 4012, f.members(4), "")
+			case "subnet":
+				f.network(42, 4012, "", switchSubnet(0))
+			}
+			f.catalog = "[]"
+			writeFile(t, switchFile, strings.Replace(ciBlue, "provider_id: 42\n", "", 1))
+			keyReport(t, f.invoke(false, false, []string{"create name=blue&vlan=4012"}, applyBlue), "created", "ID 42", "verify")
+		})
+	}
+}
+
+func TestSwitchDetailDisagreesWithList(t *testing.T) {
+	for _, change := range []struct{ from, to string }{{"blue", "red"}, {"4012", "4013"}, {"false", "true"}} {
+		t.Run(change.to, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			f.detail = strings.Replace(f.detail, change.from, change.to, 1)
+			writeFile(t, switchFile, emptyBlue)
+			for _, cmd := range []string{applyBlue, cancelBlue} {
+				keyReport(t, f.invoke(false, false, nil, cmd), "mismatch", "42")
+			}
+		})
+	}
+}
+
+type editOnOutput struct {
+	strings.Builder
+	edit func()
+}
+
+func (w *editOnOutput) Write(p []byte) (int, error) {
+	if w.edit != nil {
+		w.edit()
+		w.edit = nil
+	}
+	return w.Builder.Write(p)
+}
+
+func TestSwitchInputRechecks(t *testing.T) {
+	for _, path := range []string{"topology/clusters/ci.yaml", "topology/hosts/host-1.yaml"} {
+		for _, when := range []string{"before create", "after create"} {
+			t.Run(path+"/"+when, func(t *testing.T) {
+				f := newSwitchRobot(t)
+				f.catalog = "[]"
+				original := strings.Replace(ciBlue, "provider_id: 42\n", "", 1)
+				writeFile(t, switchFile, original)
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				edit := func() { writeFile(t, path, string(data)+"# changed\n") }
+				var out editOnOutput
+				var writes []string
+				if when == "before create" {
+					out.edit = edit
+				} else {
+					f.afterWrite = edit
+					writes = []string{"create name=blue&vlan=4012"}
+				}
+				err = hetzner.SyncSwitch(t.Context(), f.root, "blue", &out, true)
+				if err == nil || !strings.Contains(err.Error(), path+" changed") || !slices.Equal(f.writes, writes) {
+					t.Fatalf("error %v, writes %v, output %s", err, f.writes, out.String())
+				}
+				if when == "after create" {
+					checkBlue(t, ciBlue)
+				} else if blueContent(t) != original {
+					t.Fatal("changed declaration before creation")
+				}
+			})
+		}
+	}
+}
+
+func TestSwitchEditBeforeCancel(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	edited := emptyBlue + "# edited\n"
+	out := editOnOutput{edit: func() { writeFile(t, switchFile, edited) }}
+	err := hetzner.DeleteSwitch(t.Context(), f.root, "blue", &out, true)
+	if err == nil || !strings.Contains(err.Error(), "changed") || len(f.writes) != 0 || blueContent(t) != edited {
+		t.Fatalf("error %v, writes %v, declaration %s", err, f.writes, blueContent(t))
+	}
 }

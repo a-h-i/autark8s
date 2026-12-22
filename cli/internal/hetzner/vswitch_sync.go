@@ -355,7 +355,7 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 	n.print(out)
 	for _, m := range n.Server {
 		if m.Status != "ready" {
-			return fmt.Errorf("server %d is %s, check status before cancellation", m.Number, m.Status)
+			fmt.Fprintf(out, "Warning: server %d reports %s. Immediate cancellation includes this server.\n", m.Number, m.Status)
 		}
 	}
 	fmt.Fprintf(out, "Cancel %s ID %d immediately and delete %s after confirmation\n", name, d.ID, d.Path)

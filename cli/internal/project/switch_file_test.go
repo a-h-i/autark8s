@@ -176,3 +176,63 @@ func TestSwitchClaimCollision(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchChangedClaim(t *testing.T) {
+	for _, change := range []string{"edited", "replaced"} {
+		for _, op := range []string{"save", "delete"} {
+			t.Run(op+"/"+change, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "blue.yaml")
+				write := func(path, data string) {
+					t.Helper()
+					if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				write(path, "original")
+				f, err := openDeclaration(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err = f.Prepare(); err != nil {
+					t.Fatal(err)
+				}
+				staged := filepath.Join(f.dir, "new")
+				if op == "save" {
+					write(staged, "staged")
+				}
+				if err = f.check(path); err != nil {
+					t.Fatal(err)
+				}
+				want := "original"
+				if change == "edited" {
+					want = "edited"
+					write(path, want)
+				} else {
+					write(path+".replacement", want)
+					if err = os.Rename(path+".replacement", path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				old := filepath.Join(f.dir, "original")
+				if err = os.Rename(path, old); err != nil {
+					t.Fatal(err)
+				}
+				if err = f.finishClaim(old, staged, op == "save"); err == nil || !strings.Contains(err.Error(), "changed") {
+					t.Fatalf("expected change refusal, got %v", err)
+				}
+				after, err := os.Stat(path)
+				if err != nil || !os.SameFile(before, after) {
+					t.Fatalf("lost replacement: %v", err)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != want {
+					t.Fatalf("restored %q, %v", got, err)
+				}
+			})
+		}
+	}
+}
