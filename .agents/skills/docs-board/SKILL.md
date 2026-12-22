@@ -36,12 +36,12 @@ gh pr list --label agent/docs-board --state open --json number,title,mergeable,m
 ```
 
 - **A conflict:** merge `origin/main` into the branch, fix the pages, run the checks, push.
-- **Review comments:** triage them as `flow:review` says: check each against the code before answering it. Decide within these rules: fix what the code backs, reply on each thread with the commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
+- **Review comments:** triage them using `flow:review`: check each against the code before answering it. Decide within these rules: fix what the code backs, reply on each thread with the commit and the check result at that commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
 - **Merge** a pull request when all hold:
   - every page it changes is internal;
   - its checks pass, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
-  - a fresh reviewer has passed it: a subagent that did not write it, given only the diff, the issue or range it answers, and the writing rules above, finds no BLOCKER or SHOULD-FIX. It posts its review on the pull request, in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Once a review comes back clean, merge. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+  - a fresh reviewer has passed it using `flow:review`: an agent that did not write it, on another model family where one is installed, given only the diff, the issue or range it answers, and the writing rules above. It posts its review on the pull request, in the finding format `groundwork:handoff` gives. Follow `flow:review` (section 6): round 1 reviews the whole change, each later round reviews only the fixes and the code they touched, and the loop ends when a round leaves only NOTEs (no BLOCKER or SHOULD-FIX). Two rounds is normal, not a limit. After the second round, both the builder and the reviewer judge convergence using the signs in `flow:review` (section 6): continue while converging; if not, pull the cord, name the sign in the run log's `Stopped:` line, and leave that pull request for the maintainer. Either may pull the cord at any round. Once a round leaves only NOTEs, merge.
 
   ```sh
   gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
