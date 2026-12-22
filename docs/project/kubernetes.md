@@ -94,7 +94,7 @@ It builds every cluster as Flux would, validates the result against its schemas,
 
 ## The repository Flux syncs from
 
-Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`, over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#7-hand-the-cluster-to-flux)).
+Flux syncs every cluster from `repo.url` in [`autark8s.yaml`](settings.md#repo), on the branch `main`, over SSH with the cluster's deploy key ([Quickstart](../quickstart.md#3-describe-the-cluster)).
 
 ```sh
 autark8s repo set ssh://git@git.example.com:2222/org/project

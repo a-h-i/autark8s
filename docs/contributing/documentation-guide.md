@@ -26,6 +26,12 @@ Each section answers one kind of question. Put a page where its reader's questio
 | Playbooks       | `docs/reference/playbooks/`           | One host playbook, generated from it and its roles by `scripts/playbook-docs`: what it does and where it can stop                                             | `install`              |
 | Architecture    | `design/`                             | How a part works and why                                                                                                                                      | Secrets                |
 
+**The quickstart is a scenario to try, not documentation.** It takes a newcomer from an empty folder to a running cluster on one server, by the shortest path that works:
+
+- It explains a term in half a sentence, only when a step needs it, and never says anything untrue to be short.
+- A step holds its own commands. It never sends the reader to another page to finish it.
+- Links wait for "Next steps" at the end, a handful of them. Options, alternatives and the reasons for a design live on the pages they belong to.
+
 Three tests settle most pages:
 
 - **A capability or a runbook?** A capability switches on something a cluster can do. A runbook reaches a goal that changes hosts or clusters, such as one more host or a cluster recreated.
