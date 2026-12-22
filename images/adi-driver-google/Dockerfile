@@ -2,7 +2,7 @@
 # Build: docker buildx build -f images/adi-driver-google/Dockerfile --build-arg VERSION=<version> .
 
 # Go at mise.lock's pin, for the build host; CI=1 skips mise.toml's postinstall hook.
-FROM --platform=$BUILDPLATFORM ghcr.io/jdx/mise:2026.12.14-debian@sha256:a323a0b3e5dd11d9ac5c7002277136b5f84eed26718e726b51be2c3409cac8e7 AS build
+FROM --platform=$BUILDPLATFORM ghcr.io/jdx/mise:2026.12.15-debian@sha256:e6f6997b8df5a28acc2038182023fe3c8e4f2662adca6364273dad9686f69690 AS build
 ARG VERSION=dev TARGETOS TARGETARCH
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \

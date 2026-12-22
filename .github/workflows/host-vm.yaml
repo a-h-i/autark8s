@@ -179,7 +179,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         if: steps.cache.outputs.cache-hit != 'true'
         with:
-          version: 2026.12.11
+          version: 2026.12.12
           cache: false
           install_args: --locked
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -233,7 +233,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.12
           cache: false
           install_args: --locked
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
