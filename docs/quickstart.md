@@ -144,7 +144,13 @@ mise run ansible-deps
 autark8s host install host-1
 ```
 
-The server's drives are now encrypted, so it waits to be unlocked when it starts:
+The server's drives are now encrypted, with a passphrase the install made. Save it with the rest of the project:
+
+```sh
+git add -A && git commit -m "Install host-1" && git push
+```
+
+The server waits for that passphrase whenever it starts. Unlock it:
 
 ```sh
 autark8s host unlock host-1
@@ -160,12 +166,6 @@ Last, restart it once, to see that it comes back. This unlocks it for you:
 
 ```sh
 autark8s host reboot host-1
-```
-
-The install made a new passphrase for the drives. Save it, encrypted, with the rest:
-
-```sh
-git add -A && git commit -m "Install host-1" && git push
 ```
 
 ## 5. Build the cluster
