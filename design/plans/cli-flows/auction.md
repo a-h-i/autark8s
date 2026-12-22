@@ -1,8 +1,8 @@
 # Hetzner auction in Go
 
-[List and watch](https://github.com/a-h-i/autark8s/pull/952) and [offline configuration](https://github.com/a-h-i/autark8s/pull/967) have merged. The Python watcher still ships in the archive.
+The auction work is complete. [List and watch](https://github.com/a-h-i/autark8s/pull/952) and [offline configuration](https://github.com/a-h-i/autark8s/pull/967) have merged.
 
-This [migration](migration.md) iteration ships before the tools archive disappears. It implements the [auction decision](decisions.md#hetzner-auction-support) in stages.
+The [auction decision](decisions.md#hetzner-auction-support) keeps the Go commands in the CLI. The Python watcher stays in the tools archive until [#444](https://github.com/a-h-i/autark8s/issues/444) removes both together.
 
 ## Commands and compatibility
 
@@ -40,4 +40,4 @@ The [replay fixture](../../../cli/internal/hetzner/auction/testdata/replay/READM
 - **Separate synthetic cases.** Check price increases, previously alerted prices after a rise, local timestamps outside UTC and sightings outside the listing filters. Exercise stale timestamps around the 30-second freshness boundary, malformed feeds, outages and recovery, failed history writes, cancellation, sign-in expiry and disabled ordering. Check that history failures leave alerts working. Fuzz feed and config decoding and run Go's race detector.
 - **Live proof.** Compare both implementations on the same fresh feed stream with notifications intercepted. Separately verify sound, browser and optional userscript behaviour on Linux. Native macOS testing is optional and remains unverified. The integrated CLI cross-built for Darwin on amd64 and arm64. Never confirm an order.
 
-Retire the Python entry point only when every original scenario is accounted for, replay differences are explained and approved, existing config and history work unchanged, and the resilience, race and live checks pass. Record the evidence in the implementation PR.
+Keep the Go replay and compatibility tests when [the archive is removed](migration.md#3-switch-new-and-existing-projects-together). The [implementation PR](https://github.com/a-h-i/autark8s/pull/952) records the comparison and live checks.

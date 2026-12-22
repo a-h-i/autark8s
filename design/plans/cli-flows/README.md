@@ -6,7 +6,7 @@
 
 Iterations 1–7 have merged. The [Robot migration](design.md#7-hetzner-442) is complete. Host and project sync is a separate proposal. Work on [retiring the tools archive](migration.md) is underway.
 
-Next, review the inventory change and finish retiring the Python watcher. Once both scripts are gone, move the dependency pins, verify Renovate coverage and test fresh installs and upgrades together.
+Next, review the inventory change. The auction work is complete. Remove the Python watcher with the tools archive in [#444](https://github.com/a-h-i/autark8s/issues/444), alongside the dependency move, Renovate checks and upgrade tests.
 
 | #   | Iteration                                     | Tracker                                              | Pull request                                                                                                                                               | State     |
 | --- | --------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -24,7 +24,6 @@ Next, review the inventory change and finish retiring the Python watcher. Once b
 | 7e  | vSwitches and Robot script removal            | [#442](https://github.com/a-h-i/autark8s/issues/442) | [#954](https://github.com/a-h-i/autark8s/pull/954)                                                                                                         | merged    |
 | 8   | Host and project sync                         | [#443](https://github.com/a-h-i/autark8s/issues/443) |                                                                                                                                                            | proposed  |
 | 9   | Auction list, watch and offline config        | [#444](https://github.com/a-h-i/autark8s/issues/444) | [#952](https://github.com/a-h-i/autark8s/pull/952), [#967](https://github.com/a-h-i/autark8s/pull/967)                                                     | merged    |
-| 9   | Retire the Python watcher                     | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | pending   |
 | 9a  | Go inventory and shared topology validation   | [#444](https://github.com/a-h-i/autark8s/issues/444) | [#972](https://github.com/a-h-i/autark8s/pull/972)                                                                                                         | in review |
 | 9   | Dependency pins, upgrades and archive removal | [#444](https://github.com/a-h-i/autark8s/issues/444) |                                                                                                                                                            | pending   |
 
