@@ -46,7 +46,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 - **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
   - The cost: no snapshots, which TopoLVM offers only on thin pools.
-- **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd refuses to start on a node that lacks a volume group it was told about, so each group gets a config that lists only what its nodes have.
+- **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd exits at start on a node that lacks a volume group it was told about, and that node then offers no storage at all, so each group gets a config that lists only what its nodes have.
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
   - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.
@@ -65,5 +65,4 @@ Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
 - **Volumes are formatted as XFS.**
 - **Each volume group's size and free space are metrics,** which the capacity dashboard shows and the `VolumeFillingUp` alert covers per volume.
 - **A class can't change once it exists.** Kubernetes forbids it ([storage-classes.md](storage-classes.md#1-the-rules)).
-- **A missing volume group stops lvmd on that node.** It exits at start when a device class names a volume group the node doesn't have, and the node then offers no storage at all.
 - **A new group of nodes can restart lvmd elsewhere.** The chart numbers its lvmd DaemonSets in list order, so a group that sorts before existing ones renumbers them and their pods are replaced. Volumes stay mounted; new volumes wait for the restart.
