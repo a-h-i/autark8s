@@ -68,7 +68,7 @@ func checkCommand() *cobra.Command {
 			for _, r := range failed {
 				names = append(names, r.Name)
 				if r.Output != "" {
-					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(strings.TrimRight(r.Output, "\n"), "\n", "\n  "))
+					fmt.Fprintf(cmd.OutOrStdout(), "%s:\n  %s\n", r.Name, strings.ReplaceAll(r.Output, "\n", "\n  "))
 				}
 			}
 			if len(failed) > 0 {
