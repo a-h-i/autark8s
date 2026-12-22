@@ -35,14 +35,14 @@ Every node is a Talos Linux VM on a host.
 
 ## 3. The cluster network
 
-| You get                                                                                                                | On                                    | Design                                                   |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------- |
-| Traffic between nodes is encrypted with WireGuard, and never falls back to plain text                                  | By default                            | [cni.md](../networking/cni.md)                           |
-| Every pod, the platform's included, reaches and is reached by only what a policy allows                                | By default                            | [network-policies.md](../networking/network-policies.md) |
-| Traffic from outside reaches only pods labelled for it, and no allow policy can widen that                             | By default                            | [network-policies.md](../networking/network-policies.md) |
-| Pods reach the API server only from namespaces labelled for it                                                         | By default                            | [network-policies.md](../networking/network-policies.md) |
-| The platform's components reach outside only the hosts and ports they need                                             | By default; your apps write their own | [network-policies.md](../networking/network-policies.md) |
-| Apps are served over HTTPS only, with HSTS, by one Gateway; a Service takes a public address only when labelled for it | By default                            | [ingress.md](../ingress.md)                              |
+| You get                                                                                                                                     | On                                    | Design                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------- |
+| Pod and worker-node traffic between nodes is encrypted with WireGuard (strict mode on the pod range); control-plane traffic uses mutual TLS | By default                            | [cni.md](../networking/cni.md)                           |
+| Every pod, the platform's included, reaches and is reached by only what a policy allows                                                     | By default                            | [network-policies.md](../networking/network-policies.md) |
+| Traffic from outside reaches only pods labelled for it, and no allow policy can widen that                                                  | By default                            | [network-policies.md](../networking/network-policies.md) |
+| Pods reach the API server only from namespaces labelled for it                                                                              | By default                            | [network-policies.md](../networking/network-policies.md) |
+| The platform's components reach outside only the hosts and ports they need                                                                  | By default; your apps write their own | [network-policies.md](../networking/network-policies.md) |
+| Apps are served over HTTPS only, with HSTS, by one Gateway; a Service takes a public address only when labelled for it                      | By default                            | [ingress.md](../ingress.md)                              |
 
 ## 4. Secrets and sign-in
 
@@ -54,7 +54,7 @@ Every node is a Talos Linux VM on a host.
 | OpenTofu's state is encrypted before it leaves your machine                                         | By default                   | [secrets.md](../secrets.md)                     |
 | People sign in through one identity provider; access is by group, and nothing is granted by default | When you set up the provider | [sign-in-and-roles.md](../sign-in-and-roles.md) |
 | An admin's own credentials for a cluster expire after 12 hours                                      | By default                   | [sign-in-and-roles.md](../sign-in-and-roles.md) |
-| Apps can keep secrets out of git, generated and rotated, in OpenBao                                 | When you add it              | [openbao.md](../openbao.md)                     |
+| Apps can keep secrets out of git, generated in the cluster or entered by a person, in OpenBao       | When you add it              | [openbao.md](../openbao.md)                     |
 
 ## 5. What you install
 
@@ -85,5 +85,5 @@ Who signs each part, what checks it, who holds the keys, and what isn't checked:
 - **Clusters that share a vSwitch are kept apart only by their policies,** not by the hosts. Give a cluster you don't trust a vSwitch of its own ([firewalls.md](../networking/firewalls.md)).
 - **Hubble's and Radar's maps show every namespace's traffic** to everyone who can sign in ([sign-in-and-roles.md](../sign-in-and-roles.md)).
 - **The checks are static.** They prove the rules are written as designed, not that a running host or cluster follows them.
-- **Security fixes reach the newest minor line, and older lines under the window in [SECURITY.md](../../SECURITY.md#supported-versions)** (on `v0.x`, only the previous minor until the next minor ships or 90 days pass; from `v1.0`, each older minor for 90 days after the next minor's first release). Follow the advisories of the projects autark8s runs, such as Talos and Cilium, too.
+- **Security fixes reach the newest minor line, and older lines under the window in [SECURITY.md](../../SECURITY.md#supported-versions).** Follow the advisories of the projects autark8s runs, such as Talos and Cilium, too.
 - **Your own apps** need their own network policies, and their own care for what they run.
