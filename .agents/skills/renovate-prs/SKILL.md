@@ -11,7 +11,7 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 - **`DO NOT MERGE` is the maintainer's hold.** Skip a pull request that carries it: don't assess, fix or comment. Add it yourself only with the issue that explains it, and only the maintainer removes one you didn't add.
 - **What you may merge** (step 5 says how):
-  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not one pinned in `cli/internal/project/starter/mise/autark8s.toml` too, which the CLI gives to projects), test images, scanners. It may change `.github/` or `mise.toml` (`CONTRIBUTING.md`, "What agents merge") only while every commit on its branch is Renovate's and the change is the version or digest pin it wrote, with the lock file entries it wrote for it.
+  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not one pinned in `cli/internal/project/starter/mise/autark8s.toml` too, which the CLI gives to projects), test images, scanners. It may change `.github/` or `mise.toml` (`AGENTS.md`, "What agents merge") only while every commit on its branch is Renovate's and the change is the version or digest pin it wrote, with the lock file entries it wrote for it.
   - **Nothing else, yet.** A CI-only bump with a commit of yours on its branch, such as a step 3 fix, is marked ready for the maintainer. A runtime bump that passes, with its proof, is marked ready for the maintainer. A major or breaking upgrade is the maintainer's call.
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
@@ -65,7 +65,7 @@ git -C .claude/worktrees/renovate-<n> switch -c <headRefName> --track origin/<he
 ```
 
 - Make the smallest change that fixes the cause, and run the check or test that failed.
-- Commit as `fix(deps): <what the update needed>`, and push to the same branch. Renovate stops rebasing a branch someone else committed to. A CI-only bump with your commit on it is no longer the exception in `CONTRIBUTING.md` ("What agents merge"): its verdict is ready for the maintainer, not merge.
+- Commit as `fix(deps): <what the update needed>`, and push to the same branch. Renovate stops rebasing a branch someone else committed to. A CI-only bump with your commit on it is no longer the exception in `AGENTS.md` ("What agents merge"): its verdict is ready for the maintainer, not merge.
 - A runtime bump an adopter must act on, or that changes what they see, adds its note in `docs/releases/unreleased/` (`docs/contributing/release-flow.md`, "The notes, and `scripts/prepare-release`"). The release's Dependencies section lists every pin by itself: no note just for a version change.
 - When the fix needs a decision, or is more than the bump's own change, revert it, file an issue and hold.
 

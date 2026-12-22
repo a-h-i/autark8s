@@ -13,7 +13,7 @@ A board of named experts audits what was merged into autark8s for what it gives 
 - **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
 - **A fix is its own pull request.** It needs the path, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `security` and `agent/security-board`.
 - **One concern per pull request,** small enough to review in a few minutes. A fix that needs a design decision, or changes a name an adopter's files carry, is an issue.
-- **Merge nothing.** Every fix waits for the maintainer (`CONTRIBUTING.md`, "What agents merge").
+- **Merge nothing.** Every fix waits for the maintainer (`AGENTS.md`, "What agents merge").
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Never attack anything.** Prove a path by reading the code, by a test, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.

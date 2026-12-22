@@ -12,7 +12,7 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 - **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
 - **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
 - **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
-- **What you may merge:** your own refactor, as step 0 says, within `CONTRIBUTING.md` ("What agents merge"). A fix, and anything that changes behaviour, waits for the maintainer.
+- **What you may merge:** your own refactor, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, and anything that changes behaviour, waits for the maintainer.
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
@@ -32,7 +32,7 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
   - it keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
   - `gate` is green at its head, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
-  - it touches none of the paths `CONTRIBUTING.md` ("What agents merge") keeps for the maintainer;
+  - it touches none of the paths `AGENTS.md` ("What agents merge") keeps for the maintainer;
   - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX and no change in behaviour. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
 
   ```sh

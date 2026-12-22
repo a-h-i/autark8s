@@ -67,7 +67,7 @@ The first lines hold:
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
-- **`DO NOT MERGE` is the maintainer's hold.** The maintainer puts the label on a pull request they are holding, whatever its checks and reviews say, and removes it. An agent never puts it on its own work: unfinished work stays a draft, and the agent tells the maintainer what needs their approval. No check enforces it: do not turn on auto-merge for a pull request that carries it.
+- **`DO NOT MERGE` is the maintainer's hold.** The maintainer puts the label on a pull request they are holding, whatever its checks and reviews say, and removes it. Unfinished work is a draft. No check enforces it: do not turn on auto-merge for a pull request that carries it.
 
 ### Release notes
 
@@ -97,60 +97,29 @@ Each question has one home:
 
 ### The line
 
-Work runs as a line, as [Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/manifesto.md) describes it. A lead session, the line lead (`flow:line-lead`), talks with the maintainer and sends work to the stations. Each station has a skill from the `flow` plugin, which `.claude/settings.json` installs, and moves the item's `Status`.
+Work runs as a line, as [Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/manifesto.md) describes it. Each station moves the item's `Status`.
 
 A piece of work is in one of three states, and a message about it claims no more than its state:
 
 - **Verified:** its checks are green and its live proof ran.
-- **Accepted:** the maintainer has seen it and merged it.
+- **Accepted:** the maintainer has approved it and it is merged.
 - **Validated:** the outcome it was built for has been seen.
 
-1. **Discover** (`flow:discover`): the lead settles with the maintainer what is wanted and why. `Status` is Shaping. It ends in the plan's `outline.md`, which says how we will know it worked, or in a line in `design/not-doing.md`.
-2. **Plan** (`flow:plan-iterations`): the goals, the architecture and the choices that are costly to reverse go in `design.md`, on about a page, and the decisions in `decisions.md`. The maintainer's approval makes it Ready.
-3. **Specify** (`flow:specify`): just before an iteration is built, an agent that will not build it writes its behaviour as scenarios (given, when, then). The maintainer approves them. Their tests are not the builder's to change.
-4. **Build** (`flow:build-iteration`): a worker per iteration, briefed as `groundwork:handoff` says and started as `groundwork:orca-workers` says, opens the iteration's pull request as a draft, and runs the live proof the iteration names ([live proofs](docs/contributing/live-proofs.md)). In progress, then In review. It ends verified.
-5. **Review** (`flow:review`): one loop for every finding, from agents, bots and people.
-   - A second worker, which never edits, reviews the pull request through `groundwork:principles` and the experts of `.agents/review-boards/roster.md` whose paths it touches, and posts its findings on it. It runs on another model family where one is installed.
+1. **Discover:** what is wanted and why is settled with the maintainer. `Status` is Shaping. It ends in the plan's `outline.md`, which says how we will know it worked, or in a line in `design/not-doing.md`.
+2. **Plan:** the goals, the architecture and the choices that are costly to reverse go in `design.md`, on about a page, and the decisions in `decisions.md`. The maintainer's approval makes it Ready.
+3. **Specify:** just before an iteration is built, its behaviour is written as scenarios (given, when, then), by someone who will not build it. The maintainer approves them. Their tests are not the builder's to change.
+4. **Build:** each iteration is one pull request, opened as a draft, with the live proof the iteration names ([live proofs](docs/contributing/live-proofs.md)). In progress, then In review. It ends verified.
+5. **Review:** one loop for every finding, whoever raised it.
    - A missing live proof is a finding.
-   - The worker that built it answers each finding. A reply that says fixed names the check and its result at that commit.
-   - A finding that changes a decision goes to the lead.
-   - After two rounds, or sooner when the number of findings has not fallen or a root cause has come back, the worker pulls the cord: the lead looks at the findings by root cause, and goes back to the goal with the maintainer when they point at the design.
-   - A tiny iteration, one file with no design change, skips the second worker and reviews itself with a subagent.
-6. **Accept:** the lead hands the iteration to the maintainer: what it does, what failed, and what was not checked. The maintainer approves it and it is merged; a minor one the lead merges itself ("What agents merge", below). The pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan, as `groundwork:plan-folder` says. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`. The issue closes as completed: Done.
-7. **Validate** (`flow:validate`): after the release, someone looks at what the outline said would show it worked. Until then the plan's `README.md` stays, with what is waiting to be seen. An outcome that did not happen goes back to Discover.
-8. **Improve** (`flow:improve`): what cost attention twice is built in at the highest place that can hold it: a check, a hook, then a page. The boards in `.agents/` are the standing part of this station.
+   - Whoever built it answers each finding. A reply that says fixed names the check and its result at that commit.
+   - A finding that changes a decision goes to the maintainer.
+6. **Accept:** the maintainer sees what the iteration does, what failed and what was not checked, and approves it. The pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`. The issue closes as completed: Done.
+7. **Validate:** after the release, someone looks at what the outline said would show it worked. Until then the plan's `README.md` stays, with what is waiting to be seen. An outcome that did not happen goes back to Discover.
+8. **Improve:** what cost attention twice is built in at the highest place that can hold it: a check, a hook, then a page.
 
-**Anyone stops the line.** A worker, a reviewer or a board that finds the plan wrong, a check it cannot pass honestly, or a risk nobody named, stops and says so, in the shape `groundwork:handoff` gives. It never weakens a check to get past it.
+**Anyone stops the line.** Whoever finds the plan wrong, a check that cannot be passed honestly, or a risk nobody named, stops and says so. A check is never weakened to get past it.
 
-`groundwork:plan-folder` holds the plan folder's layout. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
-
-**Spikes** answer a question the plan needs. A subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests. Each result goes in the plan's `findings.md`, with its source.
-
-### What agents merge
-
-An agent merges its own pull request only where something other than its own judgement holds the risk. Everything else waits for the maintainer.
-
-| Pull request                                                                                                                            | Merged by                                                       | Its skill                      |
-| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
-| A CI-only dependency bump                                                                                                               | the Renovate round                                              | `.agents/skills/renovate-prs/` |
-| Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
-| A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
-| A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
-| Any other iteration, fix, runtime bump or adopter page, a release, and anything not named above                                         | the maintainer, or an agent once the maintainer has approved it |                                |
-
-Every merge by an agent meets all of these:
-
-- **`gate` is green at the head it merges.** The ruleset on `main` requires it, and only allows a squash.
-- **A change an agent wrote has passed a fresh reviewer:** an agent that did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted its review on the pull request.
-- **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
-- **It is one concern,** small enough to review in a few minutes.
-- **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
-  - **The exception:** a CI-only bump by `autark8s-renovate[bot]` whose only change is the version or digest pin Renovate wrote, with the lock file entries it wrote for it. A commit by anyone else on its branch, a fix included, puts it back under this rule, and it waits for the maintainer.
-- **It is never a merge into a `release/` branch.**
-
-When an agent's merge turns out wrong, it is reverted first and discussed after.
-
-Only the first of these is held by GitHub. The others are held by the board's own skill and its fresh reviewer, which can miss; moving them into `gate` is the next step.
+**Spikes** answer a question the plan needs. Each result goes in the plan's `findings.md`, with its source. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
 
 ### Issues
 
@@ -160,7 +129,7 @@ Through the web UI, an issue starts from one of three forms:
 - **Suggest an improvement:** a run needed something the docs or tools did not have.
 - **Propose a roadmap item:** an outcome to work toward. The maintainers settle its milestone and project fields.
 
-Maintainers and agents file with `gh issue create --body-file`, and the forms do not bind them. The body has one of two shapes:
+With `gh issue create --body-file`, the forms do not apply. The body has one of two shapes:
 
 - **A problem** has four sections and states the problem only, not a solution:
   - `What happens today`, with `file:line`

@@ -22,7 +22,7 @@ It is biased to action: what the code backs it fixes, it finishes its own open w
 - **Two kinds of page:**
   - **Internal:** `docs/contributing/`, `design/` and `CONTRIBUTING.md`, read by maintainers and agents.
   - **Adopter:** every other page, `AGENTS.md` included, since it binds every agent.
-- **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `CONTRIBUTING.md` ("What agents merge"). `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
+- **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `AGENTS.md` ("What agents merge"). `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
 - **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 0. Finish open work first
