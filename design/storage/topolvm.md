@@ -46,7 +46,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 - **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
   - The cost: no snapshots, which TopoLVM offers only on thin pools.
-- **One lvmd per group of nodes with the same data disks,** pinned to them by name. lvmd exits at start on a node that lacks a volume group it was told about, and that node then offers no storage at all, so each group gets a config that lists only what its nodes have.
+- **One lvmd per group of nodes with the same data disks,** pinned to them by name. Each group gets a config that lists only what its nodes have. lvmd exits at start when a volume group it was told about is missing, and that node then offers no storage at all (checked for TopoLVM 0.42.1).
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
   - Removing the last data disk from the topology says TopoLVM goes, so the command names the removal and makes it. When it can read the cluster, it lists the TopoLVM volumes still there, with a warning.

@@ -4,14 +4,16 @@ An optional secret store, for secrets that should be generated in the cluster, e
 
 ## 1. The rules
 
-| Rule                                                                                                                                                                                        | Enforced by                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A namespace reads and writes only `secret/<namespace>/…`                                                                                                                                    | The policy `namespace-store`, templated on the signed-in service account's namespace |
-| Only a service account named `openbao-store` signs in for a namespace                                                                                                                       | The Kubernetes auth role `namespace-store`                                           |
-| No root token and no recovery keys exist                                                                                                                                                    | OpenBao's self-initialisation, which revokes its root token when it is done          |
-| Only the operators' `admin` role changes OpenBao after its first start                                                                                                                      | The OIDC role `admin`, bound to that role in the provider's groups claim             |
-| Only external-secrets, pods in `openbao` (the replicas and the snapshot job), and the node's host network (Cilium's host firewall is off; Alloy scrapes unauthenticated metrics on `:8200`) | The policies in `kubernetes/controllers/openbao/policies/`, under default deny       |
-| The replicas sit on different nodes                                                                                                                                                         | The chart's required pod anti-affinity                                               |
+| Rule                                                                                                      | Enforced by                                                                          |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A namespace reads and writes only `secret/<namespace>/…`                                                  | The policy `namespace-store`, templated on the signed-in service account's namespace |
+| Only a service account named `openbao-store` signs in for a namespace                                     | The Kubernetes auth role `namespace-store`                                           |
+| No root token and no recovery keys exist                                                                  | OpenBao's self-initialisation, which revokes its root token when it is done          |
+| Only the operators' `admin` role changes OpenBao after its first start                                    | The OIDC role `admin`, bound to that role in the provider's groups claim             |
+| Only external-secrets, pods in `openbao` (the replicas and the snapshot job) — among pods — reach OpenBao | The policies in `kubernetes/controllers/openbao/policies/`, under default deny       |
+| The replicas sit on different nodes                                                                       | The chart's required pod anti-affinity                                               |
+
+A node's own host reaches the replica on it whatever the policies say (Cilium's host firewall is off), which is how Alloy scrapes metrics on `:8200`.
 
 ## 2. Unseal
 
