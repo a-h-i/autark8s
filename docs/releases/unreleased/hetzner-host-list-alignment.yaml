@@ -1,0 +1,5 @@
+component: Fixed
+kind: cli
+custom:
+  Title: |-
+    `autark8s hetzner host list` keeps columns aligned when Robot or project host names are long.

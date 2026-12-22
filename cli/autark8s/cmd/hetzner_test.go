@@ -307,3 +307,36 @@ func TestRobotMissingNumberAndAddress(t *testing.T) {
 	}
 	f.checkPosts("101=host-1")
 }
+
+func TestHetznerHostListAlignment(t *testing.T) {
+	f := newRobotNames(t)
+	const robot = "production-database-server-with-long-name"
+	const host = "database-primary-local-storage"
+	const gone = "retired-database-secondary-local-storage"
+	f.servers = []nameServer{
+		{101, "198.51.100.10", robot},
+		{202, "203.0.113.11", "db"},
+	}
+	f.host(host, "203.0.113.11", 202)
+	f.host(gone, "192.0.2.34", 303)
+	out, err := f.query([]string{"198.51.100.10", "203.0.113.11"}, "list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSpace(out), "\n")
+	if len(rows) != 6 {
+		t.Fatalf("want header and five hosts, got:\n%s", out)
+	}
+	for _, tc := range []struct{ row, robot, host, system string }{
+		{rows[1], robot, "host-1", "rescue"},
+		{rows[2], "db", host, "installed"},
+		{rows[5], "-", gone, "-"},
+	} {
+		for label, value := range map[string]string{"ROBOT-NAME": tc.robot, "HOST-FILE": tc.host, "SYSTEM": tc.system} {
+			col := strings.Index(rows[0], label)
+			if col < 0 || col >= len(tc.row) || !strings.HasPrefix(tc.row[col:]+" ", value+" ") {
+				t.Errorf("want %q under %s:\n%s", value, label, out)
+			}
+		}
+	}
+}
