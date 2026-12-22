@@ -280,3 +280,16 @@ func TestSwitchEditBeforeCancel(t *testing.T) {
 		t.Fatalf("error %v, writes %v, declaration %s", err, f.writes, blueContent(t))
 	}
 }
+
+func TestVSwitchNamesAreShownWithoutTextDirection(t *testing.T) {
+	f := newSwitchRobot(t)
+	writeFile(t, switchFile, emptyBlue)
+	f.catalog = strings.ReplaceAll(f.catalog, "blue", `blue\u202eevil`)
+	for command, ok := range map[string]bool{"hetzner vswitch list": true, syncBlue: false} {
+		out := f.invoke(ok, false, nil, command)
+		keyReport(t, out, `blue\?evil`)
+		if strings.Contains(out, "\u202e") {
+			t.Errorf("%s: raw name in %q", command, out)
+		}
+	}
+}
