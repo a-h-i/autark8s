@@ -238,3 +238,19 @@ func TestRescueLastSuggestion(t *testing.T) {
 		})
 	}
 }
+
+func TestRescueHistoryInvalidOS(t *testing.T) {
+	f := newLastRescue(t)
+	f.record["os"] = []string{"linux"}
+	f.record["password"] = "fixture-rescue-password"
+	out := f.read(rescueIP, false)
+	keyReport(t, out, "invalid Robot rescue history")
+}
+
+func TestRescueHistoryFractionalBootTime(t *testing.T) {
+	f := newLastRescue(t)
+	f.record["boot_time"] = lastBootTime + ".123"
+	out := f.read(rescueIP, true)
+	keyReport(t, out, "boot time: unavailable")
+	checkLastFingerprints(t, out)
+}
