@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/internal/homepath"
 	"github.com/a-h-i/autark8s/cli/internal/project"
+	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
 // AddProject gives cmd and its subcommands the --project flag.
@@ -24,4 +25,13 @@ func ProjectRoot(cmd *cobra.Command) (string, error) {
 		return "", err
 	}
 	return project.Root(homepath.Expand(start))
+}
+
+// ProjectEnv is the environment of the project the --project folder is in.
+func ProjectEnv(cmd *cobra.Command) (tool.Env, error) {
+	root, err := ProjectRoot(cmd)
+	if err != nil {
+		return tool.Env{}, err
+	}
+	return tool.For(root)
 }
