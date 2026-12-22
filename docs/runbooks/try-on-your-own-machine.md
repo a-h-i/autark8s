@@ -1,8 +1,11 @@
 # Trying autark8s on your own machine
 
-No server to spare? The dev platform puts one on your Linux machine, as a virtual machine, with a Git repository, a bucket and a domain beside it. Nothing is rented, and nothing leaves your machine.
+- **The goal:** the quickstart's cluster on your own Linux machine, with nothing rented.
+- **Triggered by:** you want to try autark8s, and have no server to spare.
 
-You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with 32 GiB of memory or more, 20 GiB of it free, and 30 GiB of free disk.
+The dev platform makes a server on your machine, as a virtual machine, with a Git repository, a bucket and a domain beside it.
+
+You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more than 32 GiB of memory, 20 GiB of it free, and 30 GiB of free disk. A machine with exactly 32 GiB is just too small.
 
 ## 1. Install the dev platform
 
@@ -42,6 +45,8 @@ sudo systemctl restart NetworkManager
 
 <!-- /tabs -->
 
+If `dnf` asks about the packages' key, its fingerprint is `A734 F363 EC0E 729E 58E8 C265 0E4A 66D4 9F2C E235`.
+
 Restart your machine, to be in the new group.
 
 ## 2. Make the server and what goes with it
@@ -63,6 +68,15 @@ echo '{"cpu": "Intel Core i7-6700", "memory_gib": 32, "drives": [{"type": "ssd",
 autark8s-dev server create --namespace try --name host-1 --description server.json \
   --image debian-13-genericcloud-amd64.qcow2 --address 198.51.100.21 --ssh-key ~/.ssh/id_ed25519.pub
 ```
+
+The server stops when you log out or restart. `autark8s-dev server ls` shows its ID, and this starts it again:
+
+```sh
+autark8s-dev namespace up try
+autark8s-dev server start <id>
+```
+
+Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 
 ## 3. Follow the quickstart
 
@@ -111,8 +125,9 @@ Three steps differ:
 
 ```sh
 autark8s-dev namespace rm try
+autark8s-dev ca rm
 ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
 
-This removes the server and everything beside it, and has SSH forget them, so that you can start again. Your project's folder stays.
+This removes the server and everything beside it, and the certificate authority your machine trusted for them. SSH forgets them too, so that you can start again. Your project's folder stays, and so does the package `autark8s-dev`, until you remove it.

@@ -1,10 +1,13 @@
 # Starting with several servers
 
-A first cluster whose nodes run on two or more servers. Follow [the quickstart](../quickstart.md), with the changes below. To add a server to a cluster that already runs, follow [adding a host to a cluster](add-a-host-to-a-cluster.md) instead.
+- **The goal:** a first cluster whose nodes run on two or more servers.
+- **Triggered by:** you start with more than one server.
+
+Follow [the quickstart](../quickstart.md), with the changes below. To add a server to a cluster that already runs, follow [adding a host to a cluster](add-a-host-to-a-cluster.md) instead.
 
 The servers need a private network between them, a [vSwitch](../concepts/networks.md), from your provider.
 
-1. **Step 2, for each server:** `autark8s host add host-2 …` and its `storage` block. Each server needs the memory of its own VMs and the 8 GiB `host add` keeps: one with 16 GiB holds the control plane, but not the worker.
+1. **Step 2, for each server:** `autark8s host add host-2 …` and its `storage` block. At Hetzner, give `--hetzner` in place of `--region`: connecting the servers needs the number it reads. Each server needs the memory of its own VMs and the 8 GiB `host add` keeps: one with 16 GiB holds the control plane, but not the worker.
 2. **Step 3.1:** name each server: `--host host-1 --host host-2`. The control plane goes on the first.
 3. **Step 3.3:** put the worker on the other server, with `host: host-2`. Each further node is one more entry under a pool's `nodes`, with its own name and `ip_last_octet`.
 4. **Step 3.4:** the server's password is set once for all of them.

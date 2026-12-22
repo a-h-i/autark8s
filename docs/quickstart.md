@@ -6,7 +6,7 @@ By the end you have two virtual machines on your server, one control plane and o
 
 ## What you need
 
-- **A server you can erase,** that can run virtual machines: `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root` with your key. A dedicated server can. A VPS needs nested virtualization, which many don't have, and we haven't tried one yet.
+- **A server you can erase,** that can run virtual machines: `x86_64` with 4 cores, 32 GiB of memory and a 120 GiB SSD, a public IPv4 address, any Linux on it, and SSH access as `root` with your key. A dedicated server can. A VPS works only with nested virtualization, and we haven't tried one.
 - **A Linux or macOS machine to work from,** with git, bash 5 and [mise](https://mise.jdx.dev/installing-mise.html), activated in your shell. mise installs the other tools.
 - **An empty Git repository,** on GitHub or any host that offers SSH.
 - **An S3-compatible bucket** and its access key. It remembers what was built.
@@ -27,7 +27,7 @@ cd my-infra
 mise trust && mise install && mise lock && mise install
 ```
 
-The second `mise install` is on purpose: it installs two tools again, now at their locked versions.
+The second `mise install` is on purpose.
 
 In `autark8s.yaml`, set `dns.infra.zone` to your domain and `dns.acme_email` to your email address. Then connect the repository:
 
@@ -146,7 +146,7 @@ mise run ansible-deps
 autark8s host install host-1
 ```
 
-The server's drives are now encrypted, with a passphrase the install made. Save it with the rest of the project:
+The server's system is now encrypted, with a passphrase the install made. Save it with the rest of the project:
 
 ```sh
 git add -A && git commit -m "Install host-1" && git push
@@ -192,7 +192,7 @@ kubectl get nodes
 kubectl -n flux-system get kustomizations
 ```
 
-Run the last command again until all five lines say `True` under `READY`, which takes about five minutes. If `kubectl` doesn't know `kustomizations` at first, Flux is still starting. Then your cluster is up.
+Run the last command again until all five lines say `True` under `READY`, which takes about five minutes. Then your cluster is up. If `kubectl` doesn't know `kustomizations` at first, Flux is still starting.
 
 ## 6. Push a change
 

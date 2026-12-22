@@ -42,7 +42,7 @@ A cluster has networks of its own, and its API and its public addresses reach th
 
 ## What your machine and your hosts reach outside
 
-- **The machine you run `autark8s` on** reaches `ghcr.io`, and `api.github.com` and `tuf-repo-cdn.sigstore.dev` to check a release's signature and that its tag is on `main` or its release branch.
+- **The machine you run `autark8s` on** reaches `ghcr.io`, and `api.github.com` and `tuf-repo-cdn.sigstore.dev` to check a release's signature and that its tag is on `main` or its release branch. It also downloads the project's tools, OpenTofu's providers and the Ansible collections, from `github.com`, Ansible Galaxy and the tools' own sites.
 - **Hosts** reach their package sources: `rpm.autark8s.org`, `rpm.grafana.com`, and AlmaLinux's and EPEL's mirrors. dnf picks those mirrors from a list that changes, so they can't be allowed by name.
 
 ## Where to go next

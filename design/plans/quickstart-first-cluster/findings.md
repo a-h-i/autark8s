@@ -41,4 +41,5 @@ Two runs on the dev platform on 2026-12-22, each with one server of 32 GiB and t
 - **The page works as written:** `init` to every layer Ready took 26 minutes, and 21 in the second run, nearly all of it waiting. A pushed namespace arrived in 81 and 66 seconds.
 - **Flux takes a published release:** in the second run the modules, the collection and the artifact were those of v0.2.0-rc.2, with the digest `cluster add` found by itself. The OCIRepository was Ready and `SourceVerified`; a copy with another signer was refused. The CLI was built from the branch, as rc.2's writes no digest.
 - **What it takes:** the server's QEMU peaked at 16.9 GiB of memory and 11 GiB of disk, the tools at 4.1 GiB of disk.
-- **Not shown:** installing the dev platform's package, `sops edit`, a real server, a real DNS provider, macOS.
+- **The page for one's own machine** lacked the deploy key in the second run, which added it by the command the page has now. Its later changes were tried alone.
+- **Not shown:** the final page from start to end in one run, installing the dev platform's package, `sops edit`, a real server, a real DNS provider, macOS.

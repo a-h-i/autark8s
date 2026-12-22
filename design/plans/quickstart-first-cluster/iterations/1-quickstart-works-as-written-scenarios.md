@@ -52,7 +52,7 @@ Scenario: the reader skips the worker
   Given a reader who did every step but the one that adds the worker
   When they bootstrap the cluster
   Then the bootstrap stops with an error after about 10 minutes
-  And the page names the missing worker as the cause, and the way back: add it, sync the cluster, bootstrap again
+  And the runbook for creating a cluster names the missing worker as the cause, and the way back: add it, sync the cluster, bootstrap again
   And the second bootstrap succeeds
 ```
 
