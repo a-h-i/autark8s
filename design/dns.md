@@ -8,7 +8,9 @@ Each statement is a rule, a choice or a sample ([the kinds](README.md#three-kind
 
 - **Choice: the project states, sync makes.** `dns` in `autark8s.yaml` and in a cluster's topology file says which zones a cluster has and which provider holds each. `cluster sync` reads what the providers hold and brings it in line.
 - **Choice: a provider is a driver.** A driver is the program `autark8s-dns-<driver>`, which the CLI runs once for each [ADI](../adi/README.md) call, with the request on stdin. The CLI decrypts `dns.providers.<name>.credentials` into memory and gives them to the driver the same way. Nothing in sync names a cloud.
-- **Rule: the DNS is made before the files** are written and OpenTofu's plan applied. `--check` and `--files-only` make no DNS (`cli/autark8s/cmd/cluster/sync.go`).
+- **Rule: the DNS is made before the files** are written and OpenTofu's plan applied. `--check` and `--files-only` make no DNS (`cli/autark8s/cmd/cluster/sync.go`). The order is the reason: `cluster bootstrap` reaches the API by its name, so the zone, its records and its delegation exist first.
+- **Choice: zones belong to the project, not to a cluster.** Clusters share an app zone or its parent, and a cluster autark8s doesn't run may serve it. Sync never deletes a zone or an app zone's delegation, and never revokes a grant; a cluster that goes leaves its zones and rights behind, as [DNS](../docs/project/dns.md#what-sync-makes-and-leaves-behind) says. Each cluster gets its own writer on a shared zone, and external-dns's owner ID `<cluster>-<provider>` keeps their records apart.
+- **Choice: a driver is a thin layer over a provider's API.** It knows nothing of markers, owners or clusters; the CLI decides what is autark8s's and passes credentials on stdin, never in arguments. A driver that is not in the cluster is run by exec; one in the cluster serves gRPC, so the bridge reuses its cloud login across calls ([the bridge](../adi/README.md#the-bridge)).
 
 ## 2. Markers
 
@@ -38,7 +40,12 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 
 ## 4. Taking a cluster off `dns.tf`
 
-`dns.infra.zone` also names the platform's own domain and `dns.acme_email` its ACME address: sync writes them into each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL` (`cli/internal/entail`), whether or not the project states a provider. A zone with no provider moves nothing at any provider and takes nothing over: a `dns.tf` in the root stays, and the dry run names it as the maker of the API record.
+`dns.infra.zone` also names the platform's own domain and `dns.acme_email` its ACME address: sync writes them into each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL` (`cli/internal/entail`), whether or not the project states a provider.
+
+- **Choice: the domain is stated once.** With stated `dns`, sync already knows it, and a second hand-set copy can only disagree. The variable keeps the name `DNS_DOMAIN` because adopters' own manifests name it, and it is in `cluster-vars.yaml` because every layer, a project's own included, substitutes from that file.
+- **Rule: a project with a cluster states `dns.infra.zone`; a cluster with an ACME issuer states `dns.acme_email`; a `dns-vars.yaml` that sets `DNS_DOMAIN` or `ACME_EMAIL` is refused.** `check` and sync give each refusal with the line to add or remove (`entail.For`). The platform's layers substitute from `dns-vars` after `cluster-vars`, so a leftover would silently win; a refusal is one rule where a fallback is two sources and an order.
+- **`AWS_REGION` stays in a v0.1 project's `dns-vars.yaml`** until v0.3.0, because only v0.1's manifests read it. A project from `autark8s init` has no such file.
+- **The takeover starts only when `dns.infra.provider` is stated.** An infra zone at a provider with no driver keeps its `dns.tf`, and taking it off would leave the API record to nobody; an app zone at a provider is not enough. A zone with no provider moves nothing at any provider and takes nothing over: a `dns.tf` in the root stays, and the dry run names it as the maker of the API record.
 
 A `dns.tf` in the cluster's OpenTofu root, once `autark8s.yaml` states `dns.infra.provider`, is taken over in one run (`cli/autark8s/cmd/cluster/takeover.go`):
 
@@ -46,7 +53,15 @@ A `dns.tf` in the cluster's OpenTofu root, once `autark8s.yaml` states `dns.infr
 2. Each resource it declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted.
 3. The run writes the files and ends, with no OpenTofu plan; the next sync plans as any sync does.
 
-Another file of the root that uses what `dns.tf` declares stops the run. The steps are in [Move a cluster off dns.tf](../docs/runbooks/move-a-cluster-off-dns-tf.md).
+Another file of the root that uses what `dns.tf` declares stops the run, as does a `moved` block whose `from` the state still holds: apply the move first, with `autark8s cluster tofu <cluster> -- apply`. The steps are in [Move a cluster off dns.tf](../docs/runbooks/move-a-cluster-off-dns-tf.md).
+
+- **Choice: sync does the takeover, one cluster at a time, and `autark8s update` has no part in it.** Update only moves files, and a project keeps its `dns.tf` until it states DNS. Rejected: update writing `removed` blocks for sync to apply: two files that must never part, and a `removed` block makes OpenTofu configure the provider and reach for its credentials ([research](research/opentofu-providers.md#forgetting-resources)).
+- **Choice: adopt first, then `tofu state rm`, then delete `dns.tf`.** A record that differs or a zone a driver can't see stops the run with the state untouched. A run cut between the last two leaves a `dns.tf` with nothing in the state, which a plan tries to make and the provider refuses; the other order would plan a destroy. A run stopped at any point is finished by running it again.
+- **Choice: the takeover run ends after it writes the files,** with no OpenTofu plan. The next sync plans as any sync does. Rejected: a second plan after the `state rm`, compared with the dry run: it was where review kept finding faults, for the price of one more command once per cluster.
+- **Choice: a zone taken over gets no `_autark8s-zone` marker,** because autark8s didn't make it, and sync notes that on each run.
+- **Choice: nothing moves a cluster's names from a parent zone into its own zone.** The goal is who manages DNS, not where names live, and another writer owns the parent while sync would copy. A cluster whose names sat in the parent loses them until the bridge's external-dns makes them in the new zone.
+- **Choice: the v0.1 DNS manifests stay through v0.2 and are deleted in v0.3.0.** The runbook moves one cluster at a time, which needs a release that holds both ways, and a patch release holds nothing breaking. `cluster component add` refuses the four DNS components (`cli/internal/component/removed.go`); a cluster that lists them keeps working, and `autark8s update` changes none of its files. `fixture-projects/forgejo` keeps them until v0.3.0, as the only thing that still builds those manifests.
+- **Choice: stating `dns` is the switch, and no component stands for it.** A component beside stated `dns` would be two statements that must agree. There is no check for "states `dns`, has no writer file": a cluster that serves nothing outside rightly has no writer, and a check could not tell it from a forgotten file. Sync's note stays.
 
 ## 5. What the cluster runs
 
@@ -63,11 +78,14 @@ Rule: a provider gets the following only once the cluster has its writer's crede
 
 A record the platform's external-dns component made has a TXT set whose value names `<cluster>` as its owner. The bridge's external-dns owns a record by the TXT `_<type>-owner.<name>` with the owner `<cluster>-<provider>`, and doesn't update or delete the old ones until they are handed over by hand, as the runbook's step says.
 
-- **Rule: sync writes and deletes no ownership record.** In each zone the bridge serves for the cluster, it notes the old ones (`cli/internal/dns/ownership.go`).
+- **Rule: sync writes and deletes no ownership record.** In each zone the bridge serves for the cluster, it notes the old ones, counted by the owner in the label and with no reading of their names (`cli/internal/dns/ownership.go`). Deleting the old ones for the operator was tried and removed: an absent record can't show which name form v0.1's external-dns used, and the delete took live ownership records under a wildcard replacement or a prefix of the adopter's own.
+- **Choice: the bridge's names are fixed from the first install:** `txtPrefix: _%{record_type}-owner.`, the wildcard word `_wildcard` and the owner `<cluster>-<provider>`, rendered by the CLI (`cli/internal/entail/ownership.go`) with no setting for another. An underscore is in no app's host name, so in a zone others write too an ownership record can't take a real name; ADI refuses a star that is not a name's first label. A change of any of them leaves every record without an owner. v0.1's external-dns writes `<type>-<name>` with no prefix ([research](research/external-dns.md#what-v01s-external-dns-writes)).
 - **Records in the parent zone** are not moved into a zone sync makes.
 
 ## 7. When a driver lacks a capability
 
-A driver declares what it can do beyond writing records into a zone that exists: `zones` (making zones), `writer-grants` (granting an identity the zones), `atomic-batch`. Sync asks it first, and the dry run says what it does in place of what is missing. What it means for the project is in [DNS](../docs/project/dns.md#when-a-driver-lacks-a-capability).
+A driver declares what it can do beyond writing records into a zone that exists: `zones` (making zones), `writer-grants` (granting an identity the zones), `atomic-batch`. Sync asks it first, and the dry run says what it does in place of what is missing. What it means for the project is in [DNS](../docs/project/dns.md#when-a-driver-lacks-a-capability). The platform runs on the required core alone, records in a zone that exists, and `check` and the dry run refuse a topology that needs a capability the driver lacks and has no fallback.
+
+The schema also holds a `writers` group, which makes an identity and returns its credential. Sync calls none of it and no driver implements it: the operator makes the identity and its credential file, and sync only grants, with `writer-grants`.
 
 Without `zones`, a cluster's names are under `<cluster>.<dns.infra.zone>` in the infra zone itself. A zone `<cluster>.<dns.infra.zone>` at the server, or a delegation of it, would hide those names, so sync refuses either; a server that won't say whether it holds one gets a note.

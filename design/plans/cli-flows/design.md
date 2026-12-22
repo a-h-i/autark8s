@@ -191,7 +191,7 @@ The order they are built in, and the rules each one follows.
 
 [Iteration 9a](https://github.com/a-h-i/autark8s/pull/972) generates `hosts.yaml` in the temporary Ansible inventory directory. The CLI validates topology before rotating install passphrases or starting a playbook. An explicit `ANSIBLE_INVENTORY` bypasses generation and retains project host selection. There is no public inventory command.
 
-The [auction commands](auction.md) can ship independently of inventory. The [migration sequence](migration.md) covers the remaining Python removal, dependency pins, Renovate and upgrade tests.
+The [auction commands](auction.md) have merged. The [migration sequence](migration.md) removes the Python watcher together with the tools archive and covers dependency pins, Renovate and upgrade tests.
 
 - **Holds:** `autark8s-tools/bin/` and `lib/` gone; the [auction iteration](auction.md) complete; the tool list moved out of `autark8s-tools/`; the archive out of the release; v0.2.0's snapshot step removing the archive from `mise.toml` and moving the `include`; `## Breaking` for every renamed command and removed script.
 - **Done when:** A project made by `init` has no `autark8s-tools` download; a project made at v0.1.0 updates to one that installs and passes `autark8s check`; no runbook, procedure or the quickstart names an `autark8s-*` script.

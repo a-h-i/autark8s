@@ -7,6 +7,13 @@ The interface between autark8s and a DNS provider. A driver is an executable, `a
 - **The drivers,** `drivers/<driver>/`, are a Go module each, so a driver outside this repo takes the SDK without any cloud's SDK.
 - **The bridge,** `bridge/`, runs the drivers in a cluster, for external-dns and cert-manager.
 
+## How it is shaped
+
+- **A driver is a thin layer over a provider's API.** The CLI decides what is autark8s's, and sends credentials on stdin.
+- **A required core, and optional capabilities,** as CSI has for snapshots and volume expansion. A driver needs only `version`, `capabilities`, `records-list` and `records-apply`; the CLI reads `capabilities` first and never calls an operation the driver did not declare. A delegation is NS records in the parent zone, written with `records-apply` through the parent's driver.
+- **One schema, two transports.** The exec form, whose JSON is the schema's proto3 mapping, is required of every driver, so any language can write one. A driver in a cluster also serves gRPC on a Unix socket, which is the only way the bridge reaches it.
+- **Each driver is released on its own tag,** as an image for the cluster and as an archive for each platform.
+
 ## Call a driver
 
 ```sh
@@ -148,6 +155,10 @@ Both answer on port 8080. With `--debug` they log what each driver call took.
 - `/drivers/<provider>` fails with 503 while that provider's driver doesn't answer.
 
 A driver sidecar that restarts makes the pod not ready, so the bridge's Service publishes not-ready addresses: cert-manager still reaches the other providers. Readiness then no longer gates the Service: a new pod's address is published before the bridge listens, and cert-manager retries until it does.
+
+- **Choice: not an operator.** It has no custom resources and no control loop: external-dns and cert-manager stay the controllers, and each call to the bridge becomes one or two driver runs.
+- **Choice: cert-manager reaches it through its own `rfc2136` solver, not a webhook solver.** A webhook solver needs an aggregated API, and while one is down every client that lists the API groups is affected: namespace deletion waits, and possibly Helm.
+- **Choice: a sidecar for each provider, not each driver,** so two accounts at one cloud never share a process.
 
 **Each provider's driver runs beside the bridge,** in both of its pods, as a native sidecar: an init container with `restartPolicy: Always`, which the cluster adds for each provider.
 
