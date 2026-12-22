@@ -1,4 +1,4 @@
-# Envoy Gateway's own CRDs (gateway.envoyproxy.io), v1.10.0, without the Gateway API ones:
+# Envoy Gateway's own CRDs (gateway.envoyproxy.io), v1.10.1, without the Gateway API ones:
 #   helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version v1.10.1 \
 #     --set crds.gatewayAPI.enabled=false --set crds.envoyGateway.enabled=true
 ---
@@ -22786,7 +22786,7 @@ spec:
                               items:
                                 format: cidr
                                 type: string
-                              maxItems: 64
+                              maxItems: 512
                               type: array
                             name:
                               description: |-
