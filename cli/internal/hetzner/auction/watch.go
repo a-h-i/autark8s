@@ -102,10 +102,10 @@ func (r *Runner) Run(ctx context.Context, opts Options) error {
 		}
 		c.threshold = *opts.Threshold
 	}
-	w := watcher{Runner: r, config: c, opts: opts, started: r.Now(), alerted: make(map[int64]float64), warned: make(map[string]bool)}
 	if opts.List {
-		return w.poll(ctx)
+		return r.list(ctx, c, opts.Once)
 	}
+	w := watcher{Runner: r, config: c, opts: opts, started: r.Now(), alerted: make(map[int64]float64), warned: make(map[string]bool)}
 	w.dir, err = xdg("XDG_STATE_HOME", ".local/state")
 	if err != nil {
 		return err
@@ -120,6 +120,36 @@ func (r *Runner) Run(ctx context.Context, opts Options) error {
 		defer w.listen()()
 	}
 	return w.loop(ctx)
+}
+
+// list reports one feed; it keeps no state and alerts nobody.
+func (r *Runner) list(ctx context.Context, c config, once bool) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	feed, err := r.fetch(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return err
+	}
+	ranked, err := c.rank(feed.rows)
+	if err != nil {
+		return err
+	}
+	result := c.reportOn(ranked)
+	result.List, result.Once, result.Unknown = true, once, firstSeen(ranked.unknown, make(map[string]bool))
+	r.report(result)
+	return ctx.Err()
+}
+
+func (r *Runner) fetch(ctx context.Context) (snapshot, error) {
+	feed, err := fetch(ctx, r.Client)
+	if err != nil {
+		return snapshot{}, fmt.Errorf("fetch failed: %s", Display(err.Error()))
+	}
+	return feed, nil
 }
 
 func (w *watcher) loop(ctx context.Context) error {
@@ -169,9 +199,9 @@ func (w *watcher) next(ctx context.Context) (snapshot, error) {
 		if ctx.Err() != nil {
 			return snapshot{}, ctx.Err()
 		}
-		feed, err := fetch(ctx, w.Client)
+		feed, err := w.fetch(ctx)
 		if err != nil {
-			return snapshot{}, fmt.Errorf("fetch failed: %s", Display(err.Error()))
+			return snapshot{}, err
 		}
 		now := w.Now()
 		if w.stamp.IsZero() || feed.stamp.Sub(w.stamp) >= 30*time.Second || !now.Before(deadline) {
@@ -200,45 +230,52 @@ func (w *watcher) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !w.opts.List {
-		w.record(feed)
-	}
-	result := Report{
-		List: w.opts.List, Once: w.opts.Once, Scored: ranked.scored,
-		Datacenters: w.dcs, Families: w.cpus,
-		ListedRAM: w.listedRAM, AlertRAM: w.alertRAM,
-		MaxPrice: w.maxPrice, Floor: 1 - w.threshold,
-	}
-	for _, v := range ranked.unknown {
-		if !w.warned[v.CPU] {
-			w.warned[v.CPU] = true
-			result.Unknown = append(result.Unknown, v)
-			if !w.opts.List {
-				w.log("NEW CPU %s", v.CPU)
-			}
-		}
+	w.record(feed)
+	result := w.reportOn(ranked)
+	result.Once, result.Unknown = w.opts.Once, firstSeen(ranked.unknown, w.warned)
+	for _, v := range result.Unknown {
+		w.log("NEW CPU %s", v.CPU)
 	}
 	var pages []string
-	if !w.opts.List {
-		for _, v := range slices.Concat(ranked.scored, ranked.unknown) {
-			previous, seen := w.alerted[v.ID]
-			if !w.hit(v) || seen && previous <= v.Price {
-				continue
-			}
-			w.alerted[v.ID] = v.Price
-			result.Hits = append(result.Hits, v)
-			var id int64
-			if w.userscript {
-				id = v.ID
-			}
-			pages = append(pages, page(v.CPU, id))
+	for _, v := range slices.Concat(ranked.scored, ranked.unknown) {
+		previous, seen := w.alerted[v.ID]
+		if !w.hit(v) || seen && previous <= v.Price {
+			continue
 		}
+		w.alerted[v.ID] = v.Price
+		result.Hits = append(result.Hits, v)
+		var id int64
+		if w.userscript {
+			id = v.ID
+		}
+		pages = append(pages, page(v.CPU, id))
 	}
 	w.report(result)
 	if len(pages) > 0 {
 		w.notify(ctx, pages, "hit", 5)
 	}
 	return ctx.Err()
+}
+
+// reportOn is the ranking with the limits it was made with.
+func (c config) reportOn(r ranking) Report {
+	return Report{
+		Scored: r.scored, Datacenters: c.dcs, Families: c.cpus,
+		ListedRAM: c.listedRAM, AlertRAM: c.alertRAM,
+		MaxPrice: c.maxPrice, Floor: 1 - c.threshold,
+	}
+}
+
+// firstSeen returns the first offer of each CPU not in seen, and adds those CPUs to it.
+func firstSeen(offers []Offer, seen map[string]bool) []Offer {
+	var first []Offer
+	for _, v := range offers {
+		if !seen[v.CPU] {
+			seen[v.CPU] = true
+			first = append(first, v)
+		}
+	}
+	return first
 }
 
 func (w *watcher) record(feed snapshot) {
