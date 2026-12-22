@@ -74,6 +74,67 @@ func TestClusterAddWithModulesThatDoNotVerifyWritesNothing(t *testing.T) {
 	}
 }
 
+func TestClusterAddPinsThePlatformReleaseByItsVerifiedDigest(t *testing.T) {
+	entry := func(root string) string {
+		raw, err := os.ReadFile(filepath.Join(root, "kubernetes", "ci", "ci.autark8s.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	given := "sha256:" + strings.Repeat("ab", 32)
+	for name, c := range map[string]struct {
+		flags []string
+		want  string
+	}{
+		"the release's artifact": {nil, "    digest: " + fakeDigest("v0.0.1") + "\n"},
+		"a digest given":         {[]string{"--digest", given}, "    digest: " + given + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterProject(t)
+			args := append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1")...)
+			if _, err := run(t, append(args, c.flags...)...); err != nil {
+				t.Fatal(err)
+			}
+			if got := entry(root); !strings.Contains(got, c.want) {
+				t.Errorf("the entry file lacks %q:\n%s", c.want, got)
+			}
+		})
+	}
+}
+
+func TestClusterAddFromAnotherArtifactWithoutItsDigestWritesNothing(t *testing.T) {
+	for name, artifact := range map[string]string{
+		"a mirror": "oci://registry.example.com/mirror/kubernetes",
+		"a fork":   "oci://ghcr.io/example-org/autark8s/kubernetes",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := clusterProject(t)
+			before := projectTree(t, root)
+			_, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1", "--artifact", artifact)...)...)
+			if err == nil || !strings.Contains(err.Error(), "--digest") {
+				t.Fatalf("got %v, want --digest named", err)
+			}
+			if !maps.Equal(before, projectTree(t, root)) {
+				t.Error("a refused run changed the project")
+			}
+		})
+	}
+}
+
+func TestClusterAddWithAPlatformReleaseThatDoesNotVerifyWritesNothing(t *testing.T) {
+	root := clusterProject(t)
+	before := projectTree(t, root)
+	_, err := runVerified(t, fakeVerifier{refuse: map[string]string{"v0.0.1": "bad signature"}},
+		append([]string{"--project", root}, clusterArgs("ci", "--modules", "../m", "--tag", "v0.0.1")...)...)
+	if err == nil || !strings.Contains(err.Error(), "bad signature") {
+		t.Fatalf("got %v", err)
+	}
+	if !maps.Equal(before, projectTree(t, root)) {
+		t.Error("a refused run changed the project")
+	}
+}
+
 func TestClusterAddSaysTheRepositoryIsMissingBeforeItAsksForAnything(t *testing.T) {
 	root := t.TempDir()
 	if _, err := run(t, "init", root); err != nil {

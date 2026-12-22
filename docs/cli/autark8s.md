@@ -263,7 +263,7 @@ The OpenTofu state is kept where the `--state-s3-*` flags say, all three togethe
 
 The credentials a person fills in are written with empty values: the state bucket's in `backend.sops.yaml`. The command prints how to fill them in.
 
-Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`.
+Without `--modules` and `--tag` it takes this CLI's release. Given the modules on `ghcr.io` by `?tag=`, it verifies their signature with `cosign` and writes the sources by `?digest=`. It pins autark8s's own Kubernetes artifact by its verified digest too; one on a mirror or of a fork needs `--digest`.
 
 The root makes no DNS: `autark8s cluster sync` makes the cluster's zone and API record from `dns` in `autark8s.yaml`, and without it the root only outputs the records.
 
@@ -287,7 +287,7 @@ autark8s cluster add <name> [flags]
       --api-hostname string         the DNS name of the cluster's API
       --artifact string             the oci:// address of the platform's Kubernetes artifact; by default this CLI's release, on ghcr.io
       --data string                 the data the cluster may hold: internal or customer (default "internal")
-      --digest string               the platform release's digest (sha256:...), to pin it
+      --digest string               the platform release's digest (sha256:...); needed with --artifact, by default the verified digest of autark8s's own release
   -h, --help                        help for add
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
