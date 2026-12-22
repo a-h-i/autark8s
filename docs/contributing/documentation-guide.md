@@ -22,11 +22,11 @@ Each section answers one kind of question. Put a page where its reader's questio
 | Procedures      | `docs/procedures/`                    | One step that several runbooks share                                                                                                                          | Install a host         |
 | Troubleshooting | `docs/troubleshooting/`               | One symptom, and how to find its cause                                                                                                                        | The API is unreachable |
 | Concepts        | `docs/concepts/`                      | A term the other pages use, from outside autark8s or one of its own basic words, explained briefly, with how to tell which applies to your servers            | Consoles               |
-| CLI             | `docs/cli/`                           | One command: `autark8s`, generated from its help, or one of the tools, labelled by its command                                                                | `autark8s`             |
+| CLI             | `docs/cli/`                           | One command, tool, or tool settings page; `autark8s` is generated from its help, and tool pages are labelled in `nav.yaml`.                                   | `autark8s`             |
 | Playbooks       | `docs/reference/playbooks/`           | One host playbook, generated from it and its roles by `scripts/playbook-docs`: what it does and where it can stop                                             | `install`              |
 | Architecture    | `design/`                             | How a part works and why                                                                                                                                      | Secrets                |
 
-Two tests settle most pages:
+Three tests settle most pages:
 
 - **A capability or a runbook?** A capability switches on something a cluster can do. A runbook reaches a goal that changes hosts or clusters, such as one more host or a cluster recreated.
 - **A runbook or a procedure?** A procedure is one step that more than one runbook takes. A runbook is the whole path to a goal.
@@ -41,21 +41,22 @@ Two tests settle most pages:
 - `design/research/`: notes on tools and providers, with their sources.
 - `design/assets/`: images and diagrams the pages use.
 - `design/plans/`: plans for what is not built yet.
+- `docs/releases/**`: each is its GitHub release's description (see [web-docs/README.md](../../web-docs/README.md#where-pages-come-from)).
 
-The releases' notes in `docs/releases/` are not in `nav.yaml` either: each is its GitHub release's description, and the website's releases page lists the published releases and links to those.
+Every fenced code block in `docs/` and `design/` (including folders excluded from the website) must name a language, enforced by `mise run check-platform -- --only docs-fences`.
 
 A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. The website puts the tag of the docs it builds in its place, and the latest release's in the docs it builds from `main`. The CLI's reference has it from `cli/gendocs`, which builds the command with the marker as its version.
 
 ## 4. Names
 
 - **A file name** is lowercase words joined by `-`, and says what the page is about: `dns-and-certificates.md`, `add-a-host-to-a-cluster.md`.
-- **A page's label** is its first `#` heading. A page in CLI is labelled by its command, set with `label:` in `nav.yaml`.
+- **A page's label** follows [web-docs/README.md](../../web-docs/README.md#keys). A page in CLI is labelled in `nav.yaml` with `label:`.
 - **A page that moves** after the website has published it keeps its old URL with `was:` in `nav.yaml`, so links to it still work.
 
 ## 5. Order
 
 - A section lists its pages in the order a reader takes them: the common case first, then the rest.
-- A section ends with a `glob` over its folder, so a new page is on the website even before it is placed in the list.
+- A section with a folder ends with a `glob` over it, so a new page is on the website even before it is placed in the list.
 - A section with an index page (`README.md`) lists every page in a table, with one line on what each is for. A page added to the section gets its row in the same change.
 
 ## 6. A capability page
