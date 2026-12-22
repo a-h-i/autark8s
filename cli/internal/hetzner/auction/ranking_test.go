@@ -195,3 +195,24 @@ func TestPassmarkAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestPassmarkErrors(t *testing.T) {
+	base, _, _ := strings.Cut(string(read(t, "testdata/replay/replay.toml")), "[passmark]")
+	const aliases = "[passmark]\nCPU = [1, 2]\ncpu = [3, 4]\n"
+	for _, table := range []string{
+		"[passmark]\nz = [1]\na = [2]",
+		"[passmark]\nz.x = [1, 2]",
+		aliases + "z.x = [1, 2]\na = [2]",
+		aliases + "[passmark.z]\n[passmark.a]",
+		aliases + "[[passmark.z]]\nx = 1",
+		"passmark = {z.x = [1, 2], a = [2]}",
+	} {
+		for range 50 {
+			_, err := parseConfig([]byte(table + "\n" + base))
+			if err == nil || err.Error() != "passmark.z needs CPU Mark and single thread" {
+				t.Errorf("first invalid model in %q: %v", table, err)
+				break
+			}
+		}
+	}
+}

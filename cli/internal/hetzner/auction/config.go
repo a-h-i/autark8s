@@ -8,9 +8,11 @@ package auction
 import (
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -166,7 +168,7 @@ func parseConfig(data []byte) (config, error) {
 		return c, fmt.Errorf("passmark must be a table of CPU score pairs")
 	}
 	c.marks = make(map[string]marks)
-	models, err := passmarkModels(data, table)
+	models, err := orderedModels(data)
 	if err != nil {
 		return c, err
 	}
@@ -185,26 +187,13 @@ func parseConfig(data []byte) (config, error) {
 		c.marks[cpuKey(cpu)] = marks{mark, single}
 	}
 	if len(table) != 0 {
-		return c, fmt.Errorf("incomplete passmark table")
+		cpu := slices.Min(slices.Collect(maps.Keys(table)))
+		return c, fmt.Errorf("passmark.%s needs CPU Mark and single thread", cpu)
 	}
 	return c, nil
 }
 
-// Only aliases need source order, which the decoded TOML map loses.
-func passmarkModels(data []byte, table map[string]any) ([]string, error) {
-	models := make([]string, 0, len(table))
-	seen := make(map[string]bool)
-	for model := range table {
-		key := cpuKey(model)
-		if seen[key] {
-			return orderedModels(data)
-		}
-		seen[key] = true
-		models = append(models, model)
-	}
-	return models, nil
-}
-
+// The decoded map loses source order, which determines the first error and the last matching score.
 func orderedModels(data []byte) ([]string, error) {
 	var parser unstable.Parser
 	parser.Reset(data)
@@ -215,12 +204,15 @@ func orderedModels(data []byte) ([]string, error) {
 		switch n.Kind {
 		case unstable.Table, unstable.ArrayTable:
 			table = keyPath(n)
+			if len(table) > 1 && table[0] == "passmark" {
+				models = append(models, table[1])
+			}
 		case unstable.KeyValue:
 			path := append(table, keyPath(n)...)
 			if path[0] != "passmark" {
 				continue
 			}
-			if len(path) == 2 {
+			if len(path) >= 2 {
 				models = append(models, path[1])
 			} else if len(path) == 1 && n.Value().Kind == unstable.InlineTable {
 				for it := n.Value().Children(); it.Next(); {
