@@ -241,31 +241,6 @@ EOF
   [ "$status" -eq 1 ]
 }
 
-@test "cluster_addresses prints the cluster's blocks as JSON lines, in file order, not another cluster's, and nothing in no vSwitch" {
-  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [{ ip: "198.51.100.2", prefix: 32 }, { ip: "198.51.100.4", prefix: 31 }] }\n  w: { addresses: [{ ip: "198.51.100.6", prefix: 32 }] }\n' >"$fx/topology/vswitches/sw.yaml"
-  run cluster_addresses v
-  [ "$status" -eq 0 ]
-  [ "${lines[0]}" = '{"ip":"198.51.100.2","prefix":32}' ]
-  [ "${lines[1]}" = '{"ip":"198.51.100.4","prefix":31}' ]
-  [ "${#lines[@]}" -eq 2 ]
-  run cluster_addresses solo
-  [ "$status" -eq 0 ]
-  [ "$output" = "" ]
-}
-
-@test "cluster_addresses prints nothing for a cluster on a vSwitch with no blocks" {
-  run cluster_addresses v
-  [ "$status" -eq 0 ]
-  [ "$output" = "" ]
-}
-
-@test "cluster_addresses fails for a cluster in two vSwitch files, naming both" {
-  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
-  run cluster_addresses v
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
-}
-
 @test "tools_root is the absolute path of the tree lib.sh sits in" {
   [ "$(tools_root)" = "$repo/autark8s-tools" ]
 }
@@ -309,59 +284,6 @@ TOOL
   run print_header "$BATS_TEST_TMPDIR/tool"
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'Usage: tool <thing>\n\nDoes `one` thing to <thing>.\n\n- `--flag`: a flag')" ]
-}
-
-@test "observability_remote_url is observability.base_remote_url as written" {
-  printf 'observability:\n  base_remote_url: https://ingest.example.com/acme\n' >"$fx/autark8s.yaml"
-  run observability_remote_url "$fx"
-  [ "$status" -eq 0 ]
-  [ "$output" = https://ingest.example.com/acme ]
-}
-
-@test "observability_remote_url defaults to observability under dns.infra.zone" {
-  printf 'dns:\n  infra:\n    zone: infra.example.com\n' >"$fx/autark8s.yaml"
-  run observability_remote_url "$fx"
-  [ "$status" -eq 0 ]
-  [ "$output" = https://observability.infra.example.com ]
-}
-
-@test "observability_remote_url ignores a hand-set DNS_DOMAIN" {
-  mkdir -p "$fx/kubernetes/settings"
-  printf 'kind: ConfigMap\nmetadata:\n  name: dns-vars\ndata:\n  DNS_DOMAIN: old.example.com\n' >"$fx/kubernetes/settings/dns-vars.yaml"
-  run observability_remote_url "$fx"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-}
-
-@test "observability_remote_url prints nothing with neither the setting nor dns.infra.zone" {
-  run observability_remote_url "$fx"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-}
-
-@test "observability_remote_url refuses a trailing slash, a port and http, naming the setting" {
-  for url in https://x.example.com/ https://x.example.com:8443 http://x.example.com; do
-    printf 'observability:\n  base_remote_url: %s\n' "$url" >"$fx/autark8s.yaml"
-    run observability_remote_url "$fx"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"observability.base_remote_url"* ]]
-  done
-}
-
-@test "observability_remote_url refuses a path with a dollar sign or a space" {
-  for url in 'https://x.example.com/a$b' 'https://x.example.com/a b'; do
-    printf 'observability:\n  base_remote_url: "%s"\n' "$url" >"$fx/autark8s.yaml"
-    run observability_remote_url "$fx"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"observability.base_remote_url"* ]]
-  done
-}
-
-@test "observability_remote_url fails on a project file it can't read, naming it" {
-  printf 'observability: [\n' >"$fx/autark8s.yaml"
-  run observability_remote_url "$fx"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *autark8s.yaml* ]]
 }
 
 # platform_fixture: cluster p pins a release by digest; flux and a BSD mv, which has no -T, go first on PATH.

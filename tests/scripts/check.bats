@@ -800,6 +800,8 @@ sed_file() {
 # module and tofu/tests/network, over a topology where clusters a and b share the
 # vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
 network_tree() {
+  mkdir -p "$fx/scripts"
+  cp "$repo/scripts/capture-inventory.sh" "$fx/scripts/"
   mkdir -p "$fx/autark8s-tools" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
   cp -R "$repo/autark8s-tools/." "$fx/autark8s-tools/"
@@ -811,11 +813,12 @@ network_tree() {
     cat >"$fx/topology/hosts/h$h.yaml" <<HOST
 name: h$h
 address: 192.0.2.$h
+region: west
 libvirt_uri: qemu:///system
 reserve_mib: 4096
 preallocate_memory: true
 cpus: { exclusive: [], shared: [0, 1, 2, 3] }
-storage: { volume_groups: { vms: {} } }
+storage: { system: { on: disk, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs }, volume_groups: { vms: { on: disk, encrypted: true } } }
 hardware: { memory_mib: 65536, uplink: { mac: "02:00:00:00:00:0$h" } }
 HOST
   done
@@ -823,7 +826,7 @@ HOST
   network_cluster() {
     local name=$1 id=$2 hosts=$3 n=0 node
     shift 3
-    printf 'name: %s\nid: %s\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
+    printf 'name: %s\nid: %s\nrequirements: {data: internal}\napi_hostname: api.example.org\ntalos_version: v1.14.6\nkubernetes_version: v1.37.2\nextensions: []\nhosts: [%s]\nnode_pools:\n' \
       "$name" "$id" "$hosts" >"$fx/topology/clusters/$name.yaml"
     for node in "$@"; do
       n=$((n + 1))
@@ -838,7 +841,7 @@ HOST
   printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
 }
 
-# network_check: network-agreement on the tree, which runs the tree's own copy of lib.sh and the inventory, so a break in them is what runs.
+# network_check runs the fixture's shell rules and records the built CLI's inventory.
 network_check() {
   autark8s check --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
 }
@@ -878,7 +881,8 @@ network_break() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
   [[ "$output" == *"autark8s-tools/lib/lib.sh: cluster a bridge br-local-5"* ]]
-  [[ "$output" == *"autark8s-tools/lib/inventory: cluster b bridge br-local-6"* ]]
+  [[ "$output" == *"autark8s-tools/lib/lib.sh: cluster b bridge br-local-6"* ]]
+  [[ "$output" != *"hosts.yaml disagrees"* ]]
   if [[ "$output" == *"cluster c bridge"* ]]; then
     echo "only the bridge lines of a and b should differ"
     return 1
@@ -915,13 +919,53 @@ network_break() {
   fi
 }
 
+mutate_inventory() {
+  mv "$fx/scripts/capture-inventory.sh" "$fx/scripts/original.sh"
+  cat >"$fx/scripts/capture-inventory.sh" <<EOF
+source "$fx/scripts/original.sh"
+capture_inventory() {
+  (source "$fx/scripts/original.sh"; capture_inventory "\$@") | yq '$1'
+}
+EOF
+}
+
+@test "network-agreement isolates a worker IP error in the shell calculation" {
+  network_tree
+  network_break 's/echo "$(topo/if [[ $node == a-w-1 ]]; then echo 10.32.5.99; return; fi; echo "$(topo/'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: node a a-w-1 ip 10.32.5.11"* ]]
+  [[ "$output" == *"lib.sh: node a a-w-1 ip 10.32.5.99"* ]]
+  [[ "$output" != *"hosts.yaml disagrees"* && "$output" != *"controlplane_out"* ]]
+}
+
+@test "network-agreement fails if hosts.yaml cannot be read or parsed" {
+  network_tree
+  for body in 'return 1' 'return 0' 'echo "broken: ["'; do
+    echo "capture_inventory() { $body; }" >"$fx/scripts/capture-inventory.sh"
+    run network_check
+    [ "$status" -ne 0 ]
+    [[ "$output" == *hosts.yaml* ]]
+  done
+}
+
+@test "network-agreement isolates a changed inventory bridge" {
+  network_tree
+  mutate_inventory '(.hosts.hosts[].clusters[] | select(.name == "a")).bridge = "br-wrong"'
+  run network_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
+  [[ "$output" == *"hosts.yaml: cluster a bridge br-wrong"* ]]
+  [[ "$output" != *"lib.sh disagrees"* && "$output" != *"controlplane_out"* ]]
+}
+
 @test "network-agreement names only the inventory's control plane lines when the inventory puts the control plane on the wrong host" {
   network_tree
-  network_break 's/select(.key == strenv(N)) | .value.host'"'"'/select(.key == strenv(N)) | .value.host | sub("2$"; "1")'"'"'/' autark8s-tools/lib/inventory
+  mutate_inventory '.hosts.hosts.h1.clusters[0].controlplanes = .hosts.hosts.h2.clusters[0].controlplanes | .hosts.hosts.h2.clusters[0].controlplanes = []'
   run network_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
-  [[ "$output" == *"autark8s-tools/lib/inventory: controlplane_out a h1 10.33.5.10"* ]]
+  [[ "$output" == *"hosts.yaml: controlplane_out a h1 10.33.5.10"* ]]
   if [[ "$output" == *"autark8s-tools/lib/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
     echo "only the inventory's controlplane_out lines should differ"
     return 1

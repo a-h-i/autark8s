@@ -13,7 +13,6 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
-      - autark8s-tools/lib/inventory
       - ansible/requirements.yml
       - autark8s-tools/lib/lib.sh
       - cli/go.mod
@@ -34,6 +33,8 @@ on:
       - cli/internal/release/**
       - cli/internal/secrets/**
       - cli/internal/topology/**
+      - cli/internal/trustroots/**
+      - cli/internal/check/home/embed.go
       - cli/internal/unlock/**
       - cli/internal/yamledit/**
       - cli/internal/prove/**

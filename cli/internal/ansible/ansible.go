@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package ansible runs the host collection's playbooks against a project's hosts, with the project's inventory and
-// Ansible's settings.
+// Package ansible runs the host collection's playbooks with the project's inventory.
 package ansible
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,35 +29,49 @@ type Play struct {
 	Yes bool
 	// Args go to ansible-playbook as they are.
 	Args []string
+	// BeforeRun writes host variables after inventory preflight.
+	BeforeRun func() error
 }
 
-// Run runs the play in the project of env, its output to stdout and stderr. Ansible's settings are set only where the environment leaves
-// them unset, but for AUTARK8S_PROJECT, which the inventory reads.
-func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) error {
+// Run prepares inventory and runs the playbook from the caller's folder.
+func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (err error) {
 	root := env.Root()
-	inventory, err := inventoryScript(env)
-	if err != nil {
-		return err
-	}
-	folder, err := os.MkdirTemp("", "autark8s-inventory.")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(folder)
-	if err := os.Symlink(inventory, filepath.Join(folder, "hosts")); err != nil {
-		return err
-	}
-	for _, dir := range []string{"group_vars", "host_vars"} {
-		project := filepath.Join(root, "ansible", "inventory", dir)
-		if info, err := os.Stat(project); err == nil && info.IsDir() {
-			if err := os.Symlink(project, filepath.Join(folder, dir)); err != nil {
-				return err
+	source := env.Get("ANSIBLE_INVENTORY")
+	plugin := "script"
+	if source == "" {
+		plugin = "yaml"
+		if enabled := env.Get("ANSIBLE_INVENTORY_ENABLED"); enabled != "" && !yamlEnabled(enabled) {
+			return errors.New("generated inventory requires the yaml plugin: add yaml to ANSIBLE_INVENTORY_ENABLED or unset it")
+		}
+		var raw []byte
+		raw, err = inventory(root, p.Hosts)
+		if err != nil {
+			return fmt.Errorf("inventory: %w", err)
+		}
+		var folder string
+		folder, err = os.MkdirTemp("", "autark8s-inventory.")
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cleanup := os.RemoveAll(folder); cleanup != nil {
+				err = errors.Join(err, cleanup)
 			}
+		}()
+		source, err = filepath.Abs(folder)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(source, "hosts.yaml"), raw, 0600); err != nil {
+			return err
+		}
+		if err := linkVars(root, source, p.BeforeRun != nil); err != nil {
+			return err
 		}
 	}
 	defaults := [][2]string{
-		{"ANSIBLE_INVENTORY", folder},
-		{"ANSIBLE_INVENTORY_ENABLED", "script"},
+		{"ANSIBLE_INVENTORY", source},
+		{"ANSIBLE_INVENTORY_ENABLED", plugin},
 		{"ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED", "True"},
 		{"ANSIBLE_COLLECTIONS_PATH", filepath.Join(root, "ansible") + ":" + filepath.Join(root, "ansible", "collections")},
 		{"ANSIBLE_VARS_ENABLED", "host_group_vars,community.sops.sops"},
@@ -84,23 +98,53 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) er
 	cmd := env.Command(ctx, "ansible-playbook", append(args, p.Args...)...)
 	// Paths in Args are relative to the caller's folder.
 	cmd.Dir, cmd.Stdout, cmd.Stderr = "", stdout, stderr
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if cmd.Err != nil {
+		return cmd.Err
+	}
+	if p.BeforeRun != nil {
+		if err := p.BeforeRun(); err != nil {
+			return err
+		}
+	}
 	return cmd.Run()
 }
 
-// inventoryScript is the inventory of the autark8s-tools tree on PATH: lib/inventory beside the bin folder there.
-func inventoryScript(env tool.Env) (string, error) {
-	for _, dir := range filepath.SplitList(env.Get("PATH")) {
-		if dir == "" {
-			continue
-		}
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = real
-		}
-		if script := filepath.Join(dir, "..", "lib", "inventory"); fileExists(script) {
-			return script, nil
+func yamlEnabled(plugins string) bool {
+	for name := range strings.SplitSeq(plugins, ",") {
+		switch strings.TrimSpace(name) {
+		case "yaml", "ansible.builtin.yaml", "ansible.legacy.yaml":
+			return true
 		}
 	}
-	return "", errors.New("the autark8s tools, whose inventory the playbooks read, are not on PATH: run mise install in the project")
+	return false
+}
+
+func linkVars(root, folder string, creatingHostVars bool) error {
+	for _, dir := range []string{"group_vars", "host_vars"} {
+		path := filepath.Join(root, "ansible", "inventory", dir)
+		_, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			// An install can create host_vars while writing the first passphrase.
+			if dir != "host_vars" || !creatingHostVars {
+				continue
+			}
+		} else {
+			info, err := os.Stat(path)
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("%s: expected a directory", path)
+			}
+		}
+		if err := os.Symlink(path, filepath.Join(folder, dir)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func fileExists(path string) bool {

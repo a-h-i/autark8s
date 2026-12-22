@@ -118,14 +118,16 @@ func runPlay(cmd *cobra.Command, session *interact.Session, v playVerb, env tool
 	root := env.Root()
 	out := cmd.OutOrStdout()
 	play := func(check bool, args []string) error {
-		if !v.install || check {
-			return ansible.Run(cmd.Context(), env, ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}, out, cmd.ErrOrStderr())
+		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Check: check, Args: args}
+		var written []string
+		if v.install && !check {
+			p.Yes = true
+			p.BeforeRun = func() error {
+				var err error
+				written, err = newPassphrases(cmd.Context(), out, env, hosts)
+				return err
+			}
 		}
-		written, err := newPassphrases(cmd.Context(), out, env, hosts)
-		if err != nil {
-			return err
-		}
-		p := ansible.Play{Playbook: v.playbook, Hosts: hosts, Yes: true, Args: args}
 		if err := ansible.Run(cmd.Context(), env, p, out, cmd.ErrOrStderr()); err != nil {
 			return err
 		}
