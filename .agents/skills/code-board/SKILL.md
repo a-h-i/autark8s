@@ -1,57 +1,43 @@
 ---
 name: code-board
-description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small refactor pull requests and bug and security fixes, each in its own pull request, and files larger redesigns and unproven bugs as issues.
+description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small refactor pull requests and bug and security fixes, each in its own pull request, sweeps one test suite a run for missing tests and for its design, and files larger redesigns and unproven bugs as issues.
 ---
 
 # The code board
 
-A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
+A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. Each run it also sweeps one test suite, so the tests stay easy to change and cover the paths that matter. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
 
 ## Rules
 
-- **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
-- **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
-- **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
-- **What you may merge:** your own refactor, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, and anything that changes behaviour, waits for the maintainer.
-- **Leave alone code an open pull request touches:** someone is working there.
-- **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+- **A run goes as `.agents/review-boards/a-run.md` says.** The steps below hold only what is this board's own.
+- **Follow `docs/contributing/changes.md`:** one concern per pull request, a refactor that keeps behaviour, a fix with its cause and its failing test, and what an open pull request touches left alone.
+- **A fix without its cause or its test is filed,** not made. A fix carries the label `bug` or `security`.
+- **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `docs/contributing/merging.md`. A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
+- **Follow `AGENTS.md`** (checks, safety rules) and the layout (`docs/contributing/layout.md`).
+- **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none.
 
 ## 0. Finish open work first
 
-Every run starts with this board's open pull requests:
+Start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with the label `agent/code-board`.
 
-```sh
-gh pr list --label agent/code-board --state open --json number,title,mergeable,mergeStateStatus,reviewDecision,labels,files
-```
+- **Merge** a refactor, or a pull request that only changes tests, as `docs/contributing/merging.md` says, when these also hold:
+  - a refactor keeps behaviour, as `docs/contributing/changes.md` says, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
+  - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, under its name or the new one the description gives, and nothing a test failed on before passes it now. Its description gives the proof:
+    - for each new or stricter test, how it was seen to fail: what was broken on purpose, and the line that failed;
+    - for a refactor of tests, the cases before and after, and for each helper, fake or fixture it adds or changes, one breakage that a test using it was seen to fail on.
 
-- **A conflict:** rebase the branch on `origin/main`, run the checks, push.
-- **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
-- **Merge** a refactor when all hold:
-  - it keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
-  - `gate` is green at its head, and it carries no `DO NOT MERGE`;
-  - no review thread is open, and no maintainer review asks for changes;
-  - it touches none of the paths `AGENTS.md` ("What agents merge") keeps for the maintainer;
-  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX and no change in behaviour. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+    One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
 
-  ```sh
-  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
-  ```
-
-- **A merge that turns out wrong is reverted first:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
+  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given the diff, the description with its proof, this skill, `docs/contributing/changes.md` and `docs/contributing/merging.md`, and none of the author's reasoning, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+- **A merge that turns out wrong:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
 
 ## 1. Settle the range
 
-- **Given a PR, a commit range or a path:** review that. A path means the code under it as it is. Skip step 8.
-- **Otherwise:** find the open issue labelled `agent/code-board` titled `Code board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
+As `.agents/review-boards/a-run.md` says, with the log `Code board: run log`.
 
-```sh
-gh issue list --label agent/code-board --search '"Code board: run log" in:title' --state open --json number
-git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
-```
-
-Leave out commits from this board's own pull requests, and commits that only change documents. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
+- **Leave out commits that only change documents.**
+- **Given a pull request, a commit range or a path:** skip steps 7 and 9.
+- **Nothing left:** go to the sweep (step 7).
 
 ## 2. Seat the board
 
@@ -59,12 +45,7 @@ Seat it from the files the range touched, as the roster (`.agents/review-boards/
 
 ## 3. See what is already open
 
-```sh
-gh pr list --state open --json number,title,files,labels
-gh issue list --state open --label agent/code-board --json number,title,body
-```
-
-Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue already covers is dropped, or added as a comment there when it adds something new.
+As `.agents/review-boards/a-run.md` says.
 
 ## 4. Review
 
@@ -81,13 +62,10 @@ Fix: the change, or "issue" when it needs a decision or the cause is not proven.
 
 ## 5. Synthesize
 
-Act as the orchestrator, not another reviewer:
+As `.agents/review-boards/a-run.md` says, and:
 
-- Merge duplicates, keeping each expert who raised it.
-- Where experts conflict (Ousterhout and Martin on function size, Torvalds and anyone on a special case), keep both views and pick one, saying why.
-- Drop what is taste alone with no cost.
-- Rank by cost; group findings that make one coherent change.
-- Split into **fix now** (a proven bug or security problem, with a test that shows it), **refactor now** (keeps behaviour, small) and **issue**. Both kinds of change stay outside files open pull requests touch.
+- Where Ousterhout and Martin conflict on function size, or Torvalds and anyone on a special case, keep both views and pick one, saying why.
+- Split into **fix now** (a proven bug or security problem, with a test that shows it), **refactor now** (keeps behaviour, small) and **issue**.
 
 ## 6. Fix and refactor, one pull request per concern
 
@@ -100,8 +78,8 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - For a fix, write the test first and see it fail.
 - Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `mise run check-platform -- --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
 - Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
-- Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
-  - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause.
+- Commit and title as `refactor(<scope>): <what is simpler now>`, `fix(<scope>): <what now works>` or `test(<scope>): <what the test now tells apart>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
+  - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause; a change to tests says what the test missed, and names any test it removes or loosens.
   - `Adopter impact:` `none.` and what stays the same for a refactor; for a fix, what an adopter sees differently and whether they must act.
   - `Proven live: no. Only the tests and checks ran.`
   - `Follows up #<n>` for the pull requests whose code it changes.
@@ -110,11 +88,25 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - Labels `agent/code-board` and the `area/` label of the code.
 - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
 
-## 7. File the rest as issues
+## 7. Sweep one test suite
 
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
+Every run sweeps one suite no open pull request touches, so the tests the ranges never reach get read too.
 
-## 8. Log the run
+- **A suite** is one Go package's tests, one `.bats` file, one OpenTofu module's tests, or the unit tests of one Python plugin. The run log's `Swept:` lines say which were read. Take the largest suite they never name; once they name every suite, the one swept longest ago.
+- **Read it with the code it covers,** as Kent Beck and the expert of that code's area, against the test guide (`docs/contributing/test-writing-guide.md`). Its sections 1 to 3 say what to look for: what a test is for, which test to write, and fakes and shared helpers.
+- **Add tests for critical paths no test covers:** a path an adopter's hosts, clusters, secrets or data depend on, a refusal that stops a destructive step, and an error path whose message tells the operator what to do.
+  - Find them with the coverage reports where there is one: `go test -coverprofile=<file> ./...` and `go tool cover -func=<file>` in a Go module, `mise run test-python` for the Python plugins. Elsewhere, read the code beside its tests.
+  - A new test that fails on the code as it is has found a bug: it becomes a fix or an issue.
+- **Tighten what the guide's sections 1 and 2 name:** a loose assertion, only the usual case tried, a rule kept in two places.
+- **Refactor for design and re-use, as its section 3 says:** our own code and offline tools run for real, each tool has one shared fake, and suites that repeat each other share a helper. Replace the copies you find.
+- **File what needs the code under test to change:** a seam for parallel tests, set-up a real tool lacks, a rule to move into one module when that is not small.
+- **Open the pull requests** as step 6 says, one concern each, titled `test(<scope>): ...`, with the proof step 0 asks for. They count towards the run's limit.
+
+## 8. File the rest as issues
+
+As `.agents/review-boards/a-run.md` says, with the label `agent/code-board`.
+
+## 9. Log the run
 
 Comment on the log issue, labelled `agent/code-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
@@ -122,9 +114,10 @@ Comment on the log issue, labelled `agent/code-board`, in the form `.agents/revi
 Pull requests: #<n>, #<n> | none
 Merged: #<n>, ... | none
 Issues: #<n>, #<n> | none
+Swept: <suite> at <sha> | none
 Left alone (open pull requests): <files> | none
 ```
 
-## 9. Report
+## 10. Report
 
-The first line says the state: the pull requests and issues opened, or nothing found. Then the range and who sat. End with at most one question.
+As `.agents/review-boards/a-run.md` says.

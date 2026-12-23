@@ -22,5 +22,5 @@ Hindered: <what cost the run time: a flaky check, a missing page, a tool> | none
 ```
 
 - **`Stopped`** is the cord: a run that hits its limit, a check it cannot pass honestly, or a finding that needs the maintainer now, says so here and in its report.
-- **`Seen beyond the brief`** and **`Hindered`** feed the line's Improve station (`CONTRIBUTING.md`, "The line"): something named here twice is worth a check, a hook or a page.
+- **`Seen beyond the brief`** and **`Hindered`** feed the line's Improve station (`docs/contributing/the-process.md`, "The line here"): something named here twice is worth a check, a hook or a page.
 - A line with nothing to say keeps its `none`, so a missing line is never read as nothing found.

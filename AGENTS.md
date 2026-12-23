@@ -34,12 +34,13 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 | Prove a change live, or work on the test rig                           | [docs/contributing/live-proofs.md](docs/contributing/live-proofs.md)                                                                                                                                                                                    |
 | Prepare or tag a release                                               | [docs/contributing/release-flow.md](docs/contributing/release-flow.md)                                                                                                                                                                                  |
 | Release the dev platform's package                                     | [docs/contributing/dev-platform-release-flow.md](docs/contributing/dev-platform-release-flow.md)                                                                                                                                                        |
-| Add or change a check                                                  | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md#4-writing-a-check), `autark8s check --help`, and a neighbour in `scripts/check.d/` or `cli/internal/check/home/check.d/` with its tests in `tests/scripts/check.bats` |
-| Plan work, or pick up an issue                                         | [CONTRIBUTING.md](CONTRIBUTING.md#how-work-is-planned)                                                                                                                                                                                                  |
+| Add or change a check                                                  | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md#8-writing-a-check), `autark8s check --help`, and a neighbour in `scripts/check.d/` or `cli/internal/check/home/check.d/` with its tests in `tests/scripts/check.bats` |
+| Plan work, or pick up an issue                                         | [docs/contributing/the-process.md](docs/contributing/the-process.md#what-is-planned)                                                                                                                                                                    |
 | Change what an adopter does: a runbook's steps, a component, a setting | the runbook in [docs/runbooks/](docs/runbooks/README.md) or the page in [docs/capabilities/](docs/capabilities/), and the reference project in `examples/reference/`                                                                                    |
 
-Two pages apply to almost any change:
+Three pages apply to almost any change:
 
+- **What one change holds, and what is settled before it is built:** [docs/contributing/changes.md](docs/contributing/changes.md).
 - **Where a file goes:** [docs/contributing/layout.md](docs/contributing/layout.md).
 - **Labels:** a new `autark8s.org/` key gets its row in [design/labelling-convention.md](design/labelling-convention.md) in the same change.
 
@@ -49,7 +50,7 @@ A script's header says what it does and how to call it. Read the header, not the
 
 ## Running the line
 
-[CONTRIBUTING.md](CONTRIBUTING.md#the-line) has the stations a piece of work passes. This is how agents run them:
+[The process](docs/contributing/the-process.md#the-line-here) has the stations a piece of work passes. This is how agents run them:
 
 - **The line lead** (`flow:line-lead`) is the session that talks with the maintainer and sends work to the stations. Accept is the lead's own. Each other station has a skill from the `flow` plugin, which `.claude/settings.json` installs: `flow:discover`, `flow:plan-iterations`, `flow:specify`, `flow:build-iteration`, `flow:review`, `flow:validate` and `flow:improve`.
 - **Discover:** the lead settles with the maintainer what is wanted and why.
@@ -64,7 +65,7 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Stopping the line** takes the shape `groundwork:handoff` gives.
 - **The plan folder's layout,** and how a part leaves it, is in `groundwork:plan-folder`.
 - **A spike:** a subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests.
-- **`DO NOT MERGE` is the maintainer's hold.** Never put it on your own work: keep unfinished work a draft, and tell the maintainer what needs their approval.
+- **Unfinished work is a draft.** `DO NOT MERGE` is the maintainer's hold: never put it on your own work, and tell the maintainer what needs their approval.
 - **An issue** is filed with `gh issue create --body-file`, in one of the two shapes [CONTRIBUTING.md](CONTRIBUTING.md#issues) gives. The web forms do not bind you.
 - **On the test rig,** find the other sessions with `orca agent list --environment gobag --json`, and message them through Orca.
 
@@ -76,36 +77,37 @@ An agent merges its own pull request only where something other than its own jud
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
 | A dependency bump with no breaking changes                                                                                              | the Renovate round                                              | `.agents/skills/renovate-prs/` |
 | Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
-| A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
+| A refactor that keeps behaviour, or a change to tests only that removes or loosens none                                                 | the code board                                                  | `.agents/skills/code-board/`   |
 | A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
 | Any other iteration, fix or adopter page, a release, and anything not named above                                                       | the maintainer, or an agent once the maintainer has approved it |                                |
 
-Every merge by an agent meets all of these:
+[docs/contributing/merging.md](docs/contributing/merging.md) has what holds before any of these merges, how to merge, and how a pull request is held or reverted. Read it before merging.
 
-- **`gate` is green at the head it merges.** The ruleset on `main` requires it, and only allows a squash.
-- **A change an agent wrote has passed a fresh reviewer:** an agent that did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted its review on the pull request.
-- **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
-- **It is one concern,** small enough to review in a few minutes.
-- **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
-  - **The exception:** dependency bumps, with the changes they need to work, and their backports. They may change workflows, also to resolve a conflict.
+## Arguing for the outcome
 
-When an agent's merge turns out wrong, it is reverted first and discussed after.
+The goal is the best engineering outcome, not agreement. A model is inclined to agree, and a yes is the cheapest answer to read, so an unexamined idea reaches `main` unless this is done on purpose. It holds for the maintainer as much as for an agent ([Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/practices/argue.md)).
 
-Only the first of these is held by GitHub. The others are held by the board's own skill and its fresh reviewer, which can miss; moving them into `gate` is the next step.
+- **Form your own view first.** Asked what you think of a plan, read the code before the plan's confidence. Widen the options before one is chosen, including ones that question the goal.
+- **Ask for the reason of a verdict that has none,** whoever gave it.
+- **Say a flaw or a better option before acting:** the objection, the alternative, what each costs, and what would change your mind. Don't soften it into a question or leave it for after the work.
+- **Make the case for cutting first:** that a feature may not be worth building, or that a smaller version would test the outcome sooner.
+- **A disagreement is a claim to test, not a verdict.** Where it can be checked, check it before answering: run it, read the source, write a failing test. Propose first a check that would take long.
+- **Hold a position while its argument holds,** and give it up to a better argument or a new fact, saying which. Conceding because someone pushed is a failure, and so is disagreeing for its own sake.
+- **Label a hunch a hunch.** A verified fact cites its evidence.
+- **What can't be checked, the maintainer decides,** after you have said what you still think and why.
+- **Carry a decision out in full, and don't reopen it.** An objection that still stands is recorded where the decision is, with what would reopen it.
+- **A rule or a convention can be argued against, and is followed until it is changed.**
 
 ## How to work
 
-- **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
-- **Settle what is hard to reverse before building:** a name an adopter's files will carry (a setting, a component, a label, a file path). Offer two or three options with what each costs, and ask.
 - **Checks:**
   - While working, run the one that covers the change: `mise run check-platform -- --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `mise run test <file>` for one file of script tests.
   - The pre-push hook runs the affected checks and tests on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
-  - [CONTRIBUTING.md](CONTRIBUTING.md#setting-up) says what each hook does, and how a shared machine turns the pre-push hook off.
+  - [docs/contributing/workstation-setup.md](docs/contributing/workstation-setup.md) says where to read what each hook does, and how a shared machine turns the pre-push hook off.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
 - **Commit messages and pull request titles:** follow [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests).
-- **Breaking changes:** say when a change makes an adopter act to take the release, or makes their project, hosts or clusters behave differently after it, and what they must do.
-- **Release notes are for adopters only:** people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release, and nothing else. Nothing about developing autark8s belongs in one: tests, CI, refactors, contributor docs, the dev platform, or a fix to something never released get none. Adopters read the notes on the GitHub release. A note is one YAML file in `docs/releases/unreleased/`, or for a part of ADI in its own folder (`docs/contributing/release-flow.md#adis-notes`), added in the change; `docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release` says how. Adopter-facing files (runbooks, procedures, the starter, `examples/reference`) never name those folders.
+- **Release notes:** a change an adopter must know about or act on adds its note in the same change, as [the release flow](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release) says. Nothing about developing autark8s gets one. Adopter-facing files (runbooks, procedures, the starter, `examples/reference`) never name the notes' folders.
 - **Prove a change live.** The checks and tests are static. A change to what a host, a VM or a cluster runs gets a live run before it merges, on a VM, the dev platform or the test rig, as [docs/contributing/live-proofs.md](docs/contributing/live-proofs.md) says. `Proven live: no` is for a change no machine there can run, with the reason.
 - **Watch a VM run.** When a VM install, boot or test runs in the background, also start a watcher that wakes you within 5 minutes to check the VM's state: its console, address and disk writes. Don't wait only for the run to exit.
 - **Stop a process by its PID.** Find it with an exact match (`pgrep -x <name>`, or the PID the starting tool gave), check what it is, then `kill <pid>`. Never `pkill -f <pattern>`: the pattern also matches the shell running the command, and kills it.
@@ -113,6 +115,7 @@ Only the first of these is held by GitHub. The others are held by the board's ow
 - **Reports:**
   - The first line says what state the work is in: uncommitted, committed, or pushed.
   - On a rename, list every name derived from it and confirm them in one question.
+  - List where the work departed from the plan or a decision, and why, one line each.
   - End with at most one explicit question.
 - **Writing:** plain English, short sentences, bullets. A tracked file describes the repo as it is, for its reader: no history, no plans.
 - **Code blocks:** name the language on every fenced block in `docs/` and `design/` (` ```yaml `, ` ```sh `, ` ```hcl `). The website highlights a block by it, and shows an unnamed one as plain text.

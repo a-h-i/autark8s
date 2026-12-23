@@ -7,7 +7,7 @@ Run every command from the repo root, on `main`, or on `release/vX.Y` for a patc
 
 ## 1. While you work
 
-**Release notes are for adopters only:** people who run hosts and clusters with the platform. A change an adopter must know about or act on adds a note file to `docs/releases/unreleased/` in the same change. A change an adopter would never meet gets none: tests, CI, refactors, contributor docs, the dev platform. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
+**A change an adopter must know about or act on adds a note file** to `docs/releases/unreleased/` in the same change. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
 
 **The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. A patch release has no checklist.
 
