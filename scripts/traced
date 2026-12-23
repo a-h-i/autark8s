@@ -421,7 +421,7 @@ def run_traced(task, command, env, log):
 
 def notes_file(root, task, info):
     """The bats task's declared output for what `--output summary` would hide: its skips and traced's notices."""
-    path = ".cache/test-notes/" + task.removeprefix("test:").replace(":", "-")
+    path = ".cache/test-notes/" + task.removeprefix("tests:").replace(":", "-")
     if path not in info.get("outputs", []):
         sys.exit(f'traced: add outputs=["{path}"] to {task}, for its skipped tests')
     return os.path.join(root, path)

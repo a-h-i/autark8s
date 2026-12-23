@@ -4,7 +4,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC1091,SC2154,SC2034 # bats sets status, output and the BATS_ variables; the test files read these.
 
-# What the install-play tasks in mise-tasks/test/host share: a TEST-NET fixture repo, with a stub ssh answering from scenarios.
+# What the install-play tasks in mise-tasks/tests/manage-hosts share: a TEST-NET fixture repo, with a stub ssh answering from scenarios.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)

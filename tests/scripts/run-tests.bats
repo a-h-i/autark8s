@@ -12,7 +12,7 @@ setup() {
   unset MISE_TASK_SKIP MISE_TASK_CACHE
   cd -P "$BATS_TEST_TMPDIR" || return
   export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
-  mkdir -p scripts mise-tasks/test/a
+  mkdir -p scripts mise-tasks/tests/a
   cp "$repo/scripts/run-tests" scripts/
   cat >mise.toml <<'TOML'
 [tasks.test-bats]
@@ -21,8 +21,8 @@ run = 'echo "bats ran ${usage_file:-everything}"'
 TOML
   local name
   for name in first second; do
-    printf '#!/bin/sh\necho %s ran\n' "$name" >"mise-tasks/test/a/$name"
-    chmod +x "mise-tasks/test/a/$name"
+    printf '#!/bin/sh\necho %s ran\n' "$name" >"mise-tasks/tests/a/$name"
+    chmod +x "mise-tasks/tests/a/$name"
   done
 }
 
@@ -34,7 +34,7 @@ TOML
 
 @test "a task's file runs that task alone, however the path is written" {
   local file
-  for file in mise-tasks/test/a/first ./mise-tasks/test/a/first "$PWD/mise-tasks/test/a/first"; do
+  for file in mise-tasks/tests/a/first ./mise-tasks/tests/a/first "$PWD/mise-tasks/tests/a/first"; do
     run scripts/run-tests "$file"
     [ "$status" -eq 0 ]
     [[ $output == *"first ran"* && $output != *"second ran"* && $output != *"bats ran"* ]]
@@ -45,13 +45,13 @@ TOML
   run scripts/run-tests tests/scripts/lib.bats
   [ "$status" -eq 0 ]
   [[ $output == *"bats ran tests/scripts/lib.bats"* && $output != *"first ran"* ]]
-  run scripts/run-tests mise-tasks/test/a/second tests/scripts/lib.bats
+  run scripts/run-tests mise-tasks/tests/a/second tests/scripts/lib.bats
   [ "$status" -eq 0 ]
   [[ $output == *"second ran"* && $output == *"bats ran tests/scripts/lib.bats"* && $output != *"first ran"* ]]
 }
 
 @test "one failing test fails the run, after the others have run" {
-  printf '#!/bin/sh\nexit 1\n' >mise-tasks/test/a/first
+  printf '#!/bin/sh\nexit 1\n' >mise-tasks/tests/a/first
   run scripts/run-tests
   [ "$status" -ne 0 ]
   [[ $output == *"second ran"* && $output == *"bats ran everything"* ]]
@@ -60,7 +60,7 @@ TOML
 @test "the list after a run holds nothing an earlier run left" {
   cp "$repo/scripts/list-skips" scripts/
   mkdir -p .cache/test-notes
-  echo "test:a:gone: skipped: old (left over)" >.cache/test-notes/a-gone
+  echo "tests:a:gone: skipped: old (left over)" >.cache/test-notes/a-gone
   run scripts/run-tests
   [[ $output == *"Skipped tests and notices of the test tasks:"* ]]
   [[ $output != *"left over"* ]]

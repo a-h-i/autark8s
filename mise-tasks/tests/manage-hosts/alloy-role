@@ -1,4 +1,28 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the alloy role"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/runtime.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/defaults/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/handlers/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/tasks/install.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/tasks/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/tasks/trust_store.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/templates/config.alloy.j2",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/meta",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/meta/argument_specs.json",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/meta/argument_specs.yaml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/meta/argument_specs.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/alloy/vars",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-alloy-role"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +31,9 @@
 # its restart for a trust store newer than Alloy.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections

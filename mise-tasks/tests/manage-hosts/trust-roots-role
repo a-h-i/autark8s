@@ -1,4 +1,29 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the trust_roots role"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/runtime.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/defaults/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/tasks/main.yml",
+#MISE   "fixture-projects/forgejo/trust/fixture-root.pem",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/meta.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/handlers",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/meta",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/meta/argument_specs.json",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/meta/argument_specs.yaml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/meta/argument_specs.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/trust_roots/vars",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-trust-roots-role"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -8,7 +33,9 @@
 # it in $BATS_TEST_TMPDIR/fail and fails when that file exists.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   anchors=$BATS_TEST_TMPDIR/anchors
   bundle=$BATS_TEST_TMPDIR/bundle.pem
   file=$anchors/autark8s-trust-roots.pem

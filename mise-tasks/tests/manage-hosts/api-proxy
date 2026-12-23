@@ -1,4 +1,16 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the api_proxy role's HAProxy config"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/defaults/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/api_proxy/templates/haproxy.cfg.j2",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-api-proxy"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -9,7 +21,9 @@
 # binary on PATH, haproxy -c checks each rendered config.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   out=$BATS_TEST_TMPDIR/haproxy.cfg
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER

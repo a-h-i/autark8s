@@ -1,4 +1,17 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the storage planner against what unit tests can't see"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml",
+#MISE   "tests/scripts/fixtures/storage-plan/README.md",
+#MISE   "tests/scripts/fixtures/storage-plan/host-c-installed.capture.json",
+#MISE   "tests/scripts/fixtures/storage-plan/host-c.declared.json",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-storage-plan"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +20,9 @@
 # real capture. The planner's rules are in the collection's unit tests (tests/unit/plugins/filter/test_storage_plan.py).
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   fx=$repo/tests/scripts/fixtures/storage-plan
   planner=$repo/ansible/ansible_collections/autark8s/host/plugins/filter/storage_plan.py
 }

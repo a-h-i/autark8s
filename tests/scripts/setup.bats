@@ -15,9 +15,9 @@ setup() {
   cp "$repo/mise-tasks/ansible-deps" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under test/, and mise fails on a pattern that matches none.
-  mkdir -p mise-tasks/test/a
-  printf '#!/bin/sh\ntrue\n' >mise-tasks/test/a/none
-  chmod +x mise-tasks/test/a/none
+  mkdir -p mise-tasks/tests/a
+  printf '#!/bin/sh\ntrue\n' >mise-tasks/tests/a/none
+  chmod +x mise-tasks/tests/a/none
   printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
   cat >mise/bin/ansible-galaxy <<'STUB'

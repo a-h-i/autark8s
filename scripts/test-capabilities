@@ -19,7 +19,7 @@ if ! command -v strace >/dev/null && [[ -n ${CI:-} && $(uname -s) == Linux ]]; t
 # The paths bats and the compiler cache look for beside any task. Each one that exists is named here with its
 # contents, so no task lists them in its sources: scripts/traced reads them from the `ambient:` line.
 cd "$(dirname "$0")/.." || exit 1
-ambient=(ccache.conf setup_suite.bash 'mise-tasks/test/*/setup_suite.bash' 'mise-tasks/test/*/.bats/run-logs')
+ambient=(ccache.conf setup_suite.bash 'mise-tasks/tests/*/setup_suite.bash' 'mise-tasks/tests/*/.bats/run-logs')
 echo "ambient: ${ambient[*]}"
 shopt -s nullglob
 for pattern in "${ambient[@]}"; do

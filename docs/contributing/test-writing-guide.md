@@ -17,7 +17,7 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 
 ## 2. Script tests
 
-- **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run test:<area>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
+- **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run tests:<flow>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
 - **A task runs its tests one at a time,** and mise decides how many tasks run at once. A file too long for that is split by behaviour, its helpers in a `.bash` file of `tests/scripts/` that each part loads. The files of `tests/scripts/` run their tests in parallel. A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
   - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
@@ -34,10 +34,10 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 
 ### Test files as tasks
 
-A file task is an executable bats file, `mise-tasks/test/<area>/<name>`, that mise replays from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/test/k8s/helm-values-refs) is one to copy.
+A file task is an executable bats file, `mise-tasks/tests/<flow>/<name>`, grouped by what someone is doing: `manage-hosts`, `manage-clusters`, `manage-projects`, `release-platform`, `develop-platform`. mise replays it from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/tests/manage-clusters/helm-values-refs) is one to copy.
 
-- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the tests under `strace`, and fails the task when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run test:<area>:<name>` adds them. Read what it added: a glob is often better than many names.
-- **A passing task prints one line:** the header has `output="summary"` and declares `outputs=[".cache/test-notes/<area>-<name>"]`, where `scripts/traced` writes the skipped tests for the list at the end of the run. It fails a bats task without that output.
+- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the tests under `strace`, and fails the task when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run tests:<flow>:<name>` adds them. Read what it added: a glob is often better than many names.
+- **A passing task prints one line:** the header has `output="summary"` and declares `outputs=[".cache/test-notes/<flow>-<name>"]`, where `scripts/traced` writes the skipped tests for the list at the end of the run. It fails a bats task without that output.
 - **A test depends on what builds its input:** `depends=["build:cli"]` puts the checkout's `autark8s` on `PATH`, and no task without it finds one. `depends=["ansible-deps"]` installs the collections. What tests share is a file task too, since a task of `mise.toml` has the whole of `mise.toml` in its key.
 - **The paths every task looks for,** such as a `setup_suite.bash`, are listed once, in [scripts/test-capabilities](../../scripts/test-capabilities), not in `sources`.
 - **A test that skips for something a machine may lack** adds it to [scripts/test-capabilities](../../scripts/test-capabilities), whose output is in every task's key.
@@ -53,8 +53,8 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - It is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
   - A change to the storage planner is also dry-run on every existing host, expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
-- **Tasks that change a machine run against stubs that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call. The test asserts the calls and their order ([network-activate.bats](../../tests/scripts/network-activate.bats)).
-- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server ([install-play-real-run](../../mise-tasks/test/host/install-play-real-run)). A secret it handles is a sentinel that must appear in no output or file.
+- **Tasks that change a machine run against stubs that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call. The test asserts the calls and their order ([network-activate](../../mise-tasks/tests/manage-hosts/network-activate)).
+- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server ([install-play-real-run](../../mise-tasks/tests/manage-hosts/install-play-real-run)). A secret it handles is a sentinel that must appear in no output or file.
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
 - **A procedure's guards are shell, and are exercised like shell:** against a fake device tree with the disk tools stubbed, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
 
@@ -79,9 +79,9 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - `rg --hidden` and `fd --hidden` (`-H`) include hidden files;
   - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
   - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
-- **Code that runs on a host stays Linux:** the probes `autark8s hetzner host` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
+- **Code that runs on a host stays Linux:** the probes `autark8s hetzner host` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` (a task loads `../../../tests/scripts/linux-only`) ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
 - **Keep decrypted fixture files in memory.** Use a private folder on tmpfs for `XDG_RUNTIME_DIR` on Linux. On macOS let `autark8s` create its RAM disk. [The runtime tests](../../cli/internal/runtimedir/runtimedir_test.go) stub macOS tools. The `macos` job runs `cluster talosconfig` twice on the small fixture to check reuse and cleanup on a real RAM disk.
-- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. It runs on pull requests that change the CLI, the small fixture, scripts, tests or tool pins. See the [macOS workflow](../../.github/workflows/macos.yaml) for the exact paths. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats` (or `-f tests=mise-tasks/test/<area>/<name>`). It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
+- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. It runs on pull requests that change the CLI, the small fixture, scripts, tests or tool pins. See the [macOS workflow](../../.github/workflows/macos.yaml) for the exact paths. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats` (or `-f tests=mise-tasks/tests/<flow>/<name>`). It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
 
 ### Bash pitfalls
 

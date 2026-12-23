@@ -1,4 +1,15 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the install guard's probes"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py",
+#MISE   "tests/scripts/fixtures/install-guard/host-1.declared.json",
+#MISE   "tests/scripts/linux-only.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-install-guard"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,13 +18,15 @@
 # (tests/unit/plugins/filter/test_install_guard.py).
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   fx=$repo/tests/scripts/fixtures/install-guard
   guard=$repo/ansible/ansible_collections/autark8s/host/plugins/filter/install_guard.py
 }
 
 # The probes are a Linux server's commands (/proc, ip): a test that runs them here needs its GNU userland.
-load linux-only
+load ../../../tests/scripts/linux-only
 
 @test "the probes any healthy Linux can answer exit 0 where their tool is installed, and print something where every machine has an answer" {
   linux_only "the probes run on the server's Linux, and this test runs them here"

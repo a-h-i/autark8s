@@ -8,7 +8,7 @@
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "shell_plugins",
 #MISE ]
-#MISE outputs=[".cache/test-notes/host-reboot-play"]
+#MISE outputs=[".cache/test-notes/manage-hosts-reboot-play"]
 #MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bats

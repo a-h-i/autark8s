@@ -159,7 +159,7 @@ description = "Generate the Go code of ADI's schema"
 dir = "adi"
 run = "buf generate"
 
-# `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/test/,
+# `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/tests/,
 # replayed while nothing it reads has changed, or still a file of tests/scripts/, which `test-bats` runs.
 [tasks.test]
 description = "Run the script tests in parallel, or the files named"
@@ -290,7 +290,7 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["check", "test-bats", "test:**", "test-go", "test-python"]
+depends = ["check", "test-bats", "tests:**", "test-go", "test-python"]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

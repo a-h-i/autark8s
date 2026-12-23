@@ -1,4 +1,16 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the nftables role's template"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-nftables"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +19,9 @@
 # with a control plane on it, and for a host with none; and for the earlier names the role cleans up after.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   out=$BATS_TEST_TMPDIR/autark8s.nft
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER

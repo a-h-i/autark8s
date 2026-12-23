@@ -1,4 +1,13 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the install role's follow-logs.sh"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/follow-logs.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-install-follow-logs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +16,7 @@
 # is one stream, which prints its number and ends, fails, or stays open.
 
 setup() {
-  script=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)/ansible/ansible_collections/autark8s/host/roles/install/files/follow-logs.sh
+  script=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)/ansible/ansible_collections/autark8s/host/roles/install/files/follow-logs.sh
   out=$BATS_TEST_TMPDIR/out
   calls=$BATS_TEST_TMPDIR/calls
   : >"$out"

@@ -8,7 +8,7 @@
 #MISE   "fixture-projects/forgejo/topology/**",
 #MISE   "kubernetes/**",
 #MISE ]
-#MISE outputs=[".cache/test-notes/k8s-helm-values-refs"]
+#MISE outputs=[".cache/test-notes/manage-clusters-helm-values-refs"]
 #MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bats

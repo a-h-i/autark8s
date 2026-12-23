@@ -1,4 +1,36 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the storage role's apply steps (tasks/ops/*.yml and scrub.yml)"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/**",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/runtime.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/handlers/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/delete_partition.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/stop_array.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/wipe_drive.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/preflight.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/scrub.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/vars/main.yml",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/meta.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/defaults",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/meta",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/meta/argument_specs.json",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/meta/argument_specs.yaml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/meta/argument_specs.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/delete_partition",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/stop_array",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/wipe_drive",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-storage-ops"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -8,8 +40,9 @@
 # file and answers as the real tool does; a call a stub doesn't expect fails. No real disk tool is ever reached.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   export HOME=$BATS_TEST_TMPDIR/home TMPDIR=$BATS_TEST_TMPDIR/tmp
   mkdir -p "$HOME" "$TMPDIR"
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/ansible-local

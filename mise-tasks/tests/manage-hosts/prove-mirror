@@ -1,4 +1,13 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for `autark8s host prove mirror` against a stub ssh that answers with a scenario"
+#MISE depends=["build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-prove-mirror"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.

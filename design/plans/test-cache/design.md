@@ -4,7 +4,7 @@ Status: approved 2026-12-23
 
 ## How it works
 
-- **A test file is a mise task.** `mise-tasks/test/<area>/<name>` is an executable bats file, run as `mise run test:<area>:<name>`. `mise run 'test:<area>:*'` runs an area, `mise run test` everything.
+- **A test file is a mise task.** `mise-tasks/tests/<flow>/<name>` is an executable bats file, run as `mise run tests:<flow>:<name>`. `mise run 'tests:<flow>:*'` runs a flow, `mise run test` everything.
 - **Its header lists what it reads,** in mise's `sources`. mise's task cache keys on the contents of those files, the test file, its tools' versions and its dependencies' keys. On a match it replays the stored output and does not run the test. A failure is never stored.
 - **The list is traced, not guessed.** `scripts/traced` runs the test under `strace` and fails it when it opened a tracked file the list does not hold, naming the file. It writes the list too, on request.
 - **A folder a test lists or copies is on its list as a glob,** so a new file in it makes the test run again. **A file it looks for and does not find is on the list too,** by name or under a glob, such as a `go.work` at the root: mise runs the test when it appears. The trace holds all three to the list, but for paths git ignores. The CLI is built with `-buildvcs=false`, or Go's `git status` looks for hundreds of files that don't matter.
@@ -21,8 +21,20 @@ Status: approved 2026-12-23
 
 Without `strace` (macOS) a test runs untraced: the list is used and not checked. Linux's run holds for the list. The macOS workflow starts for a change under `mise-tasks/` too.
 
+## Where each test goes
+
+A task sits under the flow it serves, what someone is doing, not the kind of code it tests.
+
+| Flow               | Tests                                                                                                                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `manage-hosts`     | install-play-\*, install-follow-logs, install-guard, install-kickstart, install-prepare-jump, reboot-play, network-activate, network-preflight, network-render, nftables, api-proxy, alloy-role, trust-roots-role, smart-selftest, storage-ops, storage-plan, host-capacity, host-packages, prove-mirror                 |
+| `manage-clusters`  | cluster-add, kubernetes-clusters, build-iso, prove-public-reply, helm-values-refs, dns-components, ingress-dns, observability-settings, alloy-overlays, trust-roots-component                                                                                                                                            |
+| `manage-projects`  | check, doctor, inventory, outdated, requirement-data, example-keys                                                                                                                                                                                                                                                       |
+| `release-platform` | adi-release-gate, build-adi-archives, build-release, cut-release-branch, last-release, notes-to-main, package-units, prepare-adi-release, prepare-release, publish-deb, publish-key, publish-oci, publish-releases, release-gate, release-latest, update-reference, verify-release-tag, verify-repo, scan-cluster-images |
+| `develop-platform` | changed-workflows, e2e-run, enter-hook, go-coverage, host-vm-repo, lib, pre-commit, pre-push, run-tests, setup, traced                                                                                                                                                                                                   |
+
 ## Iterations
 
 1. **The mechanism, on two tests:** `reboot-play` (Ansible) and `helm-values-refs` (the CLI and the manifests); the shared tasks they need, `scripts/traced`, the cache in CI, the nightly and the release run. Done when its [scenarios](iterations/1-mechanism-scenarios.md) hold.
-2. **Every other script test,** moved by the tool, grouped by area. It starts with `install-play`, the longest: a cold run in CI beside the static checks, with one limit on the jobs of mise and bats together. The others move only when that stays within 10% of today's. Done when `tests/scripts/*.bats` is empty, the same number of tests run, a cold run in CI is within 10% of today's, and a pull request of pages only runs no script test it does not affect.
+2. **Every other script test,** moved flow by flow, starting with `manage-hosts`. CI's own runs show the cost: a cold `check` and one with replays, beside `main`'s. Done when `tests/scripts/*.bats` is empty but for what can't be traced, the same tests run by name and number, and a pull request of pages only runs no script test it does not affect.
 3. **`check.bats` split by what its tests read,** only if iteration 2 shows it runs too often: it holds 250 tests and reads most of the repository.

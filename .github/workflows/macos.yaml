@@ -3,7 +3,7 @@ name: macos
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
 # Started by hand with `tests`, it runs that test file alone:
 #   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
-#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/test/k8s/helm-values-refs
+#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/manage-clusters/helm-values-refs
 on:
   push:
     branches: [main, "release/**"]
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: One test file to run alone, a file of tests/scripts/ such as lib.bats or a path under mise-tasks/test/; empty runs everything
+        description: One test file to run alone, a file of tests/scripts/ such as lib.bats or a path under mise-tasks/tests/; empty runs everything
         type: string
         default: ""
 permissions:
@@ -91,7 +91,7 @@ jobs:
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'test:**'"
+        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:

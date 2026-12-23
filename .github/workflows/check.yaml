@@ -52,7 +52,7 @@ jobs:
       - name: Static checks and script tests
         if: env.UNCACHED != 'true'
         # One run of mise, so that its jobs hold one limit over the checks and every test task.
-        run: "mise run -j 4 --continue-on-error check ::: test-bats ::: 'test:**'"
+        run: "mise run -j 4 --continue-on-error check ::: test-bats ::: 'tests:**'"
       - name: Script tests, with no stored result
         if: env.UNCACHED == 'true'
         env:

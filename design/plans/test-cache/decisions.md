@@ -34,3 +34,8 @@
 - **Decided (lead, 2026-12-23).**
 - **Why:** `--output summary` shows one line for a passing task, and hides its skips.
 - **Rejected:** full output (every test's line in every run), and a list made from the log, which a replayed pass would not be in.
+
+### No benchmark decides the move
+
+- **Decided (Ahmed, 2026-12-23):** the pull request's own CI gives the numbers, a cold `check` and one with replays beside `main`'s. Ten per cent is no longer a limit for a merge.
+- **Why:** shared runners vary by more than that, and telling such a difference apart took hours of repeated runs.

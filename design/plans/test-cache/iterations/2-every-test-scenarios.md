@@ -11,7 +11,6 @@ The [scenarios of iteration 1](1-mechanism-scenarios.md) keep holding for every 
 
 ## A cold run holds
 
-3. **Given** a cold run of every script test beside the static checks on a 4-core runner, **when** they run, **then** mise's jobs and bats' jobs together keep to one limit, and no test is starved into a timeout.
+3. **Given** a cold run of every script test beside the static checks on a 4-core runner, **when** they run, **then** one `mise run -j 4` holds the test tasks and the checks, each task running one test at a time, and no test is starved into a timeout. While files remain in `tests/scripts/`, `test-bats` runs four jobs of its own beside them.
 4. **Given** a run in which one script test or one static check fails, or which is cancelled, **when** the next run starts, **then** the tests that passed are replayed where GitHub allows it.
-5. **Given** `install-play` moved, **when** `mise run test` runs, **then** the same tests run as before, by name and number.
-6. **Given** a cold run in CI, **when** it is compared with `main` before the move, **then** `check` takes at most 10% longer.
+5. **Given** a file of tests moved to a task, **when** `mise run test` runs, **then** the same tests run as before, by name and number.

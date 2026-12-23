@@ -15,7 +15,7 @@ setup() {
   unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
-  mkdir -p "$co/scripts/lib" "$co/mise-tasks/test/a" "$co/data"
+  mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
   cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cd "$co" || return
@@ -27,26 +27,26 @@ setup() {
 experimental = true
 
 [tasks.pre-push]
-depends = ["test:a:one"]
+depends = ["tests:a:one"]
 EOF
   echo '.cache/' >.gitignore
   echo one >data/one
   git init -q -b work
 }
 
-# task <sources, as TOML strings> <body>: writes the task test:a:one.
+# task <sources, as TOML strings> <body>: writes the task tests:a:one.
 task() {
-  cat >mise-tasks/test/a/one <<EOF
+  cat >mise-tasks/tests/a/one <<EOF
 #!/usr/bin/env -S scripts/traced bash
 #MISE sources=["scripts/traced", $1]
 #MISE outputs=[]
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 $2
 EOF
-  chmod +x mise-tasks/test/a/one
+  chmod +x mise-tasks/tests/a/one
 }
 
-one() { run mise run test:a:one; }
+one() { run mise run tests:a:one; }
 ran() { [[ $output != *"skipping"* && $output != *"restored"* ]]; }
 replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 
@@ -56,7 +56,7 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   one
   [ "$status" -ne 0 ]
   [[ $output == *"opened: data/two"* ]]
-  [[ $output == *"TRACED_WRITE=1 mise run test:a:one"* ]]
+  [[ $output == *"TRACED_WRITE=1 mise run tests:a:one"* ]]
   one
   [ "$status" -ne 0 ]
   ran
@@ -225,7 +225,7 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
 
 @test "a task whose key lacks the shared list lists its paths itself" {
   task '"data/one"' 'cat setup_suite.bash 2>/dev/null; cat data/one'
-  sed -i 's/, command_inputs=\["scripts\/test-capabilities"\]//' mise-tasks/test/a/one
+  sed -i 's/, command_inputs=\["scripts\/test-capabilities"\]//' mise-tasks/tests/a/one
   one
   [ "$status" -ne 0 ]
   [[ $output == *"looked for: setup_suite.bash"* ]]
@@ -301,7 +301,7 @@ tools_without() {
   printf '#!/bin/sh\necho installed\n' >"$BATS_TEST_TMPDIR/installed/autark8s"
   chmod +x "$BATS_TEST_TMPDIR/installed/autark8s"
   task '"data/one"' 'autark8s'
-  PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run test:a:one
+  PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run tests:a:one
   [[ $output == *'depends=["build:cli"]'* ]]
 }
 
@@ -328,7 +328,7 @@ chmod +x .cache/bin/autark8s
 cat data/one >/dev/null
 EOF
   chmod +x mise-tasks/build/cli
-  cat >mise-tasks/test/a/one <<'EOF'
+  cat >mise-tasks/tests/a/one <<'EOF'
 #!/usr/bin/env -S scripts/traced bash
 #MISE depends=["build:cli"]
 #MISE sources=["scripts/traced"]
@@ -336,14 +336,14 @@ EOF
 #MISE cache={enabled=true}
 autark8s
 EOF
-  chmod +x mise-tasks/test/a/one
-  run mise run --continue-on-error test:a:one
+  chmod +x mise-tasks/tests/a/one
+  run mise run --continue-on-error tests:a:one
   [ "$status" -ne 0 ]
   [ ! -e .cache/bin/autark8s ]
   [[ $output == *"build:cli left no .cache/bin/autark8s"* ]]
 }
 
-# dependency: writes the file task dep, whose output the task test:a:one reads, and makes that task depend on it.
+# dependency: writes the file task dep, whose output the task tests:a:one reads, and makes that task depend on it.
 dependency() {
   cat >mise-tasks/dep <<'EOF'
 #!/usr/bin/env bash
@@ -355,7 +355,7 @@ EOF
   chmod +x mise-tasks/dep
   echo out >>.gitignore
   task '"data/one"' 'echo it-ran'
-  sed -i '1a #MISE depends=["dep"]' mise-tasks/test/a/one
+  sed -i '1a #MISE depends=["dep"]' mise-tasks/tests/a/one
 }
 
 @test "a dependency the caller skips leaves the test to run, and nothing is stored or replayed" {
@@ -371,7 +371,7 @@ EOF
   # mise says it skips the dependency; a replayed test would say so of the test.
   MISE_TASK_SKIP=dep one
   [ "$status" -eq 0 ]
-  [[ $output != *"[test:a:one] sources up-to-date"* && $output != *"[test:a:one] restored"* ]]
+  [[ $output != *"[tests:a:one] sources up-to-date"* && $output != *"[tests:a:one] restored"* ]]
 }
 
 @test "a skipped build:cli leaves no autark8s, though the machine has one" {
@@ -380,8 +380,8 @@ EOF
   printf '#!/bin/sh\necho installed\n' >"$BATS_TEST_TMPDIR/installed/autark8s"
   chmod +x mise-tasks/build/cli "$BATS_TEST_TMPDIR/installed/autark8s"
   task '"data/one"' 'autark8s'
-  sed -i '1a #MISE depends=["build:cli"]' mise-tasks/test/a/one
-  MISE_TASK_SKIP=build:cli PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run test:a:one
+  sed -i '1a #MISE depends=["build:cli"]' mise-tasks/tests/a/one
+  MISE_TASK_SKIP=build:cli PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run tests:a:one
   [[ $output == *"this task has no CLI"* ]]
 }
 
@@ -418,15 +418,15 @@ push() {
   mkdir vendor
   touch vendor/list
   task '"data/one"' 'cat data/one'
-  sed -i '/MISE outputs/a #MISE depends=["packages"]' mise-tasks/test/a/one
+  sed -i '/MISE outputs/a #MISE depends=["packages"]' mise-tasks/tests/a/one
   one
   [ "$status" -eq 0 ]
 }
 
-# bats_task <sources> <bats file body>: writes the task test:a:one as a file of bats tests.
+# bats_task <sources> <bats file body>: writes the task tests:a:one as a file of bats tests.
 bats_task() {
   # By its folder: on PATH bats may be a mise shim, which needs a tool config.
-  cat >mise-tasks/test/a/one <<EOF
+  cat >mise-tasks/tests/a/one <<EOF
 #!/usr/bin/env -S scripts/traced $BATS_ROOT/bin/bats
 #MISE sources=["scripts/traced", $1]
 #MISE outputs=[".cache/test-notes/a-one"]
@@ -434,7 +434,7 @@ bats_task() {
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 $2
 EOF
-  chmod +x mise-tasks/test/a/one
+  chmod +x mise-tasks/tests/a/one
 }
 
 @test "a bats task: what one test of several reads unlisted fails, and listed it is replayed" {
@@ -453,7 +453,7 @@ EOF
 @test "a bats task: what runs outside the tests is traced too" {
   local name
   for name in top setup_file teardown_file setup_suite; do echo "$name" >"data/$name"; done
-  echo 'setup_suite() { cat data/setup_suite >/dev/null; }' >mise-tasks/test/a/setup_suite.bash
+  echo 'setup_suite() { cat data/setup_suite >/dev/null; }' >mise-tasks/tests/a/setup_suite.bash
   bats_task '"data/one"' 'cat data/top >/dev/null
 setup_file() { cat data/setup_file >/dev/null; }
 teardown_file() { cat data/teardown_file >/dev/null; }
@@ -508,12 +508,12 @@ teardown_file() { cat data/teardown_file >/dev/null; }
 @test "needs an engine" { skip "no container engine"; }'
   for round in cold replayed; do
     rm -rf .cache/test-notes
-    GITHUB_STEP_SUMMARY=$BATS_TEST_TMPDIR/summary run mise run test:a:one
+    GITHUB_STEP_SUMMARY=$BATS_TEST_TMPDIR/summary run mise run tests:a:one
     [ "$status" -eq 0 ]
     [[ $output != *"needs an engine"* ]]
     [[ $round == cold || $output == *"(cached)"* ]]
     run env -u GITHUB_STEP_SUMMARY scripts/list-skips
-    [ "${lines[1]}" = "test:a:one: skipped: needs an engine (no container engine)" ]
+    [ "${lines[1]}" = "tests:a:one: skipped: needs an engine (no container engine)" ]
     [ "${#lines[@]}" -eq 2 ]
   done
 }
@@ -522,16 +522,16 @@ teardown_file() { cat data/teardown_file >/dev/null; }
   cp "$repo/scripts/list-skips" scripts/
   bats_task '"data/one"' '@test "fails" { false; }
 @test "off" { skip; }'
-  run mise run test:a:one
+  run mise run tests:a:one
   [ "$status" -ne 0 ]
   run scripts/list-skips
-  [[ $output == *"test:a:one: skipped: off (no reason given)"* ]]
+  [[ $output == *"tests:a:one: skipped: off (no reason given)"* ]]
 }
 
 @test "a bats task that does not declare its notes as an output fails" {
   bats_task '"data/one"' '@test "a" { true; }'
-  sed -i 's/^#MISE outputs=.*/#MISE outputs=[]/' mise-tasks/test/a/one
-  run mise run test:a:one
+  sed -i 's/^#MISE outputs=.*/#MISE outputs=[]/' mise-tasks/tests/a/one
+  run mise run tests:a:one
   [ "$status" -ne 0 ]
   [[ $output == *'add outputs=[".cache/test-notes/a-one"]'* ]]
 }
