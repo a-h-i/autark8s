@@ -263,7 +263,11 @@ func TestAStoppedTargetRaisesTheVersionsAtContinue(t *testing.T) {
 
 func TestAbortAfterTheRaisedCommitFailsPutsTheVersionsBack(t *testing.T) {
 	files := older(t, "v0.2.0")
+	for f := range files {
+		files[f] += "# The adopter's own comment.\n"
+	}
 	root := versionsProject(t, files)
+	start := git(t, root, "rev-parse", "HEAD")
 	hook := filepath.Join(root, ".git", "hooks", "pre-commit")
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -272,13 +276,36 @@ func TestAbortAfterTheRaisedCommitFailsPutsTheVersionsBack(t *testing.T) {
 	if res, err := runUpdate(t, root, o); err == nil {
 		t.Fatalf("the commit did not fail:\n%s", res.out)
 	}
-	assertFiles(t, root, newStarters(t, "v0.2.1"))
+	for file, content := range newStarters(t, "v0.2.1") {
+		if got := read(t, root, file); got != content+"# The adopter's own comment.\n" {
+			t.Errorf("%s was not raised before the commit:\n%s", file, got)
+		}
+	}
 
 	if res, err := runWith(t, root, o, update.Abort); err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
 	assertFiles(t, root, files)
+	if got := git(t, root, "rev-parse", "HEAD"); got != start {
+		t.Errorf("HEAD %s, want %s", got, start)
+	}
+}
+
+func TestAnUpdateThatEndsAtAReleaseDeployedOnItsOwnRaisesTheVersionsOnTheNextRun(t *testing.T) {
+	files := older(t, "v0.2.0")
+	root := versionsProject(t, files)
+	o := update.Options{Releases: releases("v0.2.0", "v0.2.1", "v0.3.0"), Snapshots: update.Snapshots{"v0.2.1": {RaisesVersions: true, DeployAlone: true}}}
+
+	if res, err := runUpdate(t, root, o); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	assertFiles(t, root, map[string]string{yqPatch: files[yqPatch], forgejoPatch: files[forgejoPatch]})
+
+	if res, err := runUpdate(t, root, o); err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	assertFiles(t, root, newStarters(t, "v0.3.0"))
 }
 
 func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.T) {

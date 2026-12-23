@@ -317,7 +317,7 @@ func forgejoImage(doc *yaml.Node) *yaml.Node {
 	return yamledit.Get(yamledit.Get(yamledit.Get(doc, "spec"), "values"), "image")
 }
 
-// findForgejo raises within a major only: the project's image policy follows its major, and would lower a newer one.
+// findForgejo raises within a major only: a newer major needs a step of its own that also moves the project's ImagePolicy range.
 func findForgejo(docs []*yaml.Node, wanted string) []finding {
 	const what = "Forgejo's version"
 	var out []finding
@@ -333,7 +333,7 @@ func findForgejo(docs []*yaml.Node, wanted string) []finding {
 		}
 		older, ok := olderThan(tag.Value, wanted)
 		if ok && older && major(tag.Value) != major(wanted) {
-			out = append(out, finding{what: what, why: fmt.Sprintf("%s is a newer major than %s; upgrade it yourself", wanted, tag.Value)})
+			out = append(out, finding{what: what, why: fmt.Sprintf("%s is a newer major than %s; upgrade it and its image policy yourself", wanted, tag.Value)})
 			continue
 		}
 		out = appendBehind(out, what, tag, tag.Value, wanted, wanted)
