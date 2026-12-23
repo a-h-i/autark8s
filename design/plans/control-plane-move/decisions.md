@@ -18,6 +18,12 @@
 
 - **Decided (Ahmed, 2026-12-23):** pages and tests go out with patch releases, as updates to the site's documentation.
 
+### v0.2.0 ships the pages as tagged; their fixes are v0.2.1
+
+- **Decided (Ahmed, 2026-12-23):** the four pages new in v0.2.0 go out as they are, and the fixes that keep a reader from harm follow within days as v0.2.1.
+- **Why:** the tag was cut before the reviews; the reader at risk is one in an outage on a release that is days old.
+- **Rejected:** keeping the recovery pages off the website until fixed, and fixing before publishing: both need a commit after the tag.
+
 ## Pages
 
 ### One runbook per recovery case, shared steps in a procedure

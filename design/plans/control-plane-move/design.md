@@ -34,16 +34,17 @@ The editor settles this as a frame, on the entry page and one runbook first, and
 
 Each is one pull request unless it says otherwise, reviewable alone. An iteration gets its scenarios, and its detailed plan in `iterations/`, when the one before it is accepted.
 
-| #   | Outcome                                                                                                                                                          | State                              |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| 0   | What is built lands: the only control plane lost with a snapshot ([#1054](https://github.com/a-h-i/autark8s/pull/1054)), and without one (a second pull request) | in progress                        |
-| 1   | No page can lead a reader into harm: the confirmed blockers are fixed, and the fix for the replace page is run with the first control plane lost                 | planned                            |
-| 2   | The pages are fit for their reader: the frame, the entry page, the new names, the snapshot procedure, then each runbook                                          | planned; frame first, for approval |
-| 3   | A dead host has a path: first what `cluster sync` and the pages can do today (discovery), then the page and whatever change it needs                             | planned; discovery first           |
-| 4   | Each page is proven as written: the judgements that pass either way, the waits the stages hide, the steps run by hand                                            | planned                            |
-| 5   | A cluster's etcd is snapshotted without a person remembering                                                                                                     | later                              |
-| 6   | `cluster sync` refuses the two mistakes; the checks are one command                                                                                              | later                              |
+| #   | Outcome                                                                                                                                                          | State                                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 1   | No page can lead a reader into harm: the confirmed blockers are fixed, and the fix for the replace page is run with the first control plane lost                 | in progress, from `main`, for v0.2.1: [its plan](iterations/1-no-harm.md) |
+| 0   | What is built lands: the only control plane lost with a snapshot ([#1054](https://github.com/a-h-i/autark8s/pull/1054)), and without one (a second pull request) | in progress                                                               |
+| 2   | The pages are fit for their reader: the frame, the entry page, the new names, the snapshot procedure, then each runbook                                          | planned; frame first, for approval                                        |
+| 3   | A dead host has a path: first what `cluster sync` and the pages can do today (discovery), then the page and whatever change it needs                             | planned; discovery first                                                  |
+| 4   | Each page is proven as written: the judgements that pass either way, the waits the stages hide, the steps run by hand                                            | planned                                                                   |
+| 5   | A cluster's etcd is snapshotted without a person remembering                                                                                                     | later                                                                     |
+| 6   | `cluster sync` refuses the two mistakes; the checks are one command                                                                                              | later                                                                     |
 
+- **1 first, before 0 lands:** v0.2.0 publishes the four pages on `main` as they are, so their fixes are cut from `main` and the two pull requests of iteration 0 rebase onto them.
 - **1 before 2:** a harmful step is fixed in the page as it is, in days; the new shape takes longer and should not hold it.
 - **3 runs beside 1 and 2:** its discovery needs the machine and no page.
 - **4 follows 2:** a stage is tied to its page's commands, and proving a page that is about to be rewritten is done twice.
