@@ -53,7 +53,7 @@ stores() {
   yq -N "select(.kind == \"ObjectStore\") | $1"
 }
 
-# add_store <name>: an object store of the production cluster's own, beside the platform's, in its forgejo app.
+# add_store <name>: an object store of the production cluster's own, beside the starter's, in its forgejo app.
 add_store() {
   cat >"$project/kubernetes/production/apps/forgejo/own-store.yaml" <<EOF
 apiVersion: barmancloud.cnpg.io/v1
@@ -256,9 +256,9 @@ patch_release() {
   diff <(build production controllers | snapshot '.') <(kustomize build "$repo/kubernetes/controllers/openbao" | snapshot '.')
 }
 
-@test "with the callers, every Postgres object store the platform ships names the bundle's Secret as its endpoint CA" {
+@test "with the callers, every Postgres object store a starter writes names the bundle's Secret as its endpoint CA" {
   built=$(build production apps)
-  ids=$(grep -rl '^kind: ObjectStore' "$repo/kubernetes/apps" | xargs yq -N 'select(.kind == "ObjectStore") | .metadata.namespace + "/" + .metadata.name')
+  ids=$(grep -rl '^kind: ObjectStore' "$repo/cli/internal/component/starters" | xargs yq -N 'select(.kind == "ObjectStore") | .metadata.namespace + "/" + .metadata.name')
   [ -n "$ids" ]
   for id in $ids; do
     [ "$(I=$id stores 'select(.metadata.namespace + "/" + .metadata.name == strenv(I)) | .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
@@ -280,7 +280,7 @@ patch_release() {
   [ "$with" = "$(stores '.' <<<"$built")" ]
 }
 
-@test "with the callers, an endpoint CA the cluster sets on the platform's store gives way to the bundle's Secret" {
-  yq -i '.spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' "$project/kubernetes/production/apps/forgejo/db-postgres-backup-patch.yaml"
+@test "with the callers, an endpoint CA the cluster sets on a starter's store gives way to the bundle's Secret" {
+  yq -i '.spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' "$project/kubernetes/production/apps/forgejo/db-postgres/objectstore.yaml"
   [ "$(build production apps | stores '.spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
 }

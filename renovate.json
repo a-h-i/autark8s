@@ -178,8 +178,13 @@
     },
     {
       "customType": "regex",
-      "description": "The PostgreSQL image of a CloudNativePG cluster",
-      "managerFilePatterns": ["/^kubernetes/.+\\.ya?ml$/"],
+      "description": "The PostgreSQL image of a CloudNativePG cluster: the platform's, a starter's, and the same files in the example and fixture projects",
+      "managerFilePatterns": [
+        "/^kubernetes/.+\\.ya?ml$/",
+        "/^cli/internal/component/starters/.+\\.ya?ml$/",
+        "/^examples/reference/kubernetes/.+\\.ya?ml$/",
+        "/^fixture-projects/[^/]+/kubernetes/.+\\.ya?ml$/"
+      ],
       "matchStrings": ["imageName: (?<depName>ghcr\\.io/cloudnative-pg/postgresql):(?<currentValue>\\S+)"],
       "datasourceTemplate": "docker"
     },

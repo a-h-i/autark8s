@@ -5,3 +5,5 @@ resources:
   - objectstore.yaml
   - scheduledbackup.yaml
   - networkpolicy.yaml
+  # The backup bucket's credential (keys access-key-id, secret-access-key, region).
+  - db-postgres-backup.sops.yaml

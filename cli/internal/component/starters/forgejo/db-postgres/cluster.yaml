@@ -1,6 +1,5 @@
-# Forgejo's database: one Postgres instance, run by the CloudNativePG operator, with WAL
-# archiving and backups to an object store.
-# The operator writes the app's credentials to the Secret db-postgres-app.
+# Forgejo's database: one Postgres instance, run by the CloudNativePG operator, with WAL archiving and backups.
+# Keep its name: Forgejo connects to db-postgres-rw, with the Secret db-postgres-app the operator writes.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -9,6 +8,7 @@ metadata:
 spec:
   description: Forgejo's database
   instances: 1
+  # A new major version needs a database upgrade, not only a new tag.
   imageName: ghcr.io/cloudnative-pg/postgresql:19.0-standard-trixie
   bootstrap:
     initdb:

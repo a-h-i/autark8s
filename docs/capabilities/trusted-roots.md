@@ -46,7 +46,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. A database of your own whose store you point at the Secret takes the same restart, with its namespace and name.
 
-- **Forgejo's database trusts the bundle alone.** Its object store `db-postgres` names the bundle's Secret as its `endpointCA`, in place of one your cluster set there. Name that CA in `trust.roots` instead.
+- **Forgejo's database trusts the bundle alone.** Its object store `db-postgres` names the bundle's Secret as its `endpointCA`, in place of one you set in `db-postgres/objectstore.yaml`. Name that CA in `trust.roots` instead.
 
 - **trust-manager can read every Secret.** Writing the bundle as a Secret needs it: on a cluster whose project names a root, trust-manager reads every Secret, and may create, change or delete only Secrets named `autark8s-trust-roots`. A cluster that names no root runs no trust-manager.
 - **trust-manager's webhook checks a Bundle only when it can be reached.** Its failure policy is `Ignore`, so a Bundle goes through while trust-manager is down or its network policy is missing, and Flux keeps applying the controllers layer, the fix included. That is safe because the one Bundle is the platform's, which the checks build before a release. A Bundle that trust-manager cannot use shows why in `kubectl get bundle autark8s-trust-roots`.

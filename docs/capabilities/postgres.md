@@ -50,7 +50,7 @@ It lists the operator in the cluster's `controllers` and its monitoring in `conf
 
 ## 2. Declare an app's database
 
-In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. The Forgejo app autark8s ships declares a complete one, in [`kubernetes/apps/forgejo/db-postgres/`](../../kubernetes/apps/forgejo/db-postgres/), and the reference project sets its bucket in [`production/apps/forgejo/`](../../examples/reference/kubernetes/production/apps/forgejo/).
+In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. For the Forgejo app autark8s ships, `autark8s cluster component add <cluster> app:forgejo` writes a complete one into `kubernetes/<cluster>/apps/forgejo/db-postgres/`, yours to size and upgrade: the reference project's is [`production/apps/forgejo/db-postgres/`](../../examples/reference/kubernetes/production/apps/forgejo/db-postgres/).
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1

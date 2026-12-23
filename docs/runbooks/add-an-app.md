@@ -41,10 +41,11 @@ kubernetes/apps/<app>/
   listeners/ routes/    only for an app that is exposed (step 5)
 ```
 
-- **Two examples** in the autark8s platform repository (mounted read-only at `kubernetes/autark8s/apps/` by Flux): `kubernetes/apps/radar/` is a small app in one flat folder, and `kubernetes/apps/forgejo/` is a chart with a database of its own in `db-postgres/`.
+- **Two examples** in the autark8s platform repository (mounted read-only at `kubernetes/autark8s/apps/` by Flux): `kubernetes/apps/radar/` is a small app in one flat folder, and `kubernetes/apps/forgejo/` is a chart whose database is in the project's folder, in `db-postgres/`.
 - **A service only this app uses** is a subfolder of the app, named after its role and then its technology (`db-postgres`, `cache-valkey`). It is created, upgraded and removed with the app.
-  - **A database is backed up from the start.** Its volume is on one node's disk ([why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)), so the copy that survives a lost host is the one in an object store. In `forgejo/db-postgres/`, the `ObjectStore` and the `ScheduledBackup` sit beside the `Cluster`, which archives its write-ahead log through the Barman Cloud plugin.
+  - **A database is backed up from the start.** Its volume is on one node's disk ([why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)), so the copy that survives a lost host is the one in an object store. In Forgejo's `db-postgres/`, the `ObjectStore` and the `ScheduledBackup` sit beside the `Cluster`, which archives its write-ahead log through the Barman Cloud plugin.
   - **The base says how, the cluster says where.** In the cluster's folder: a patch with the bucket and its endpoint, the credential as a secret (step 7), and the policy that lets the database's pods reach the object store's host.
+  - **A starter app's database is the project's,** not part of the base autark8s ships ([how we ship apps](../../design/apps.md)): `autark8s cluster component add` writes it into `kubernetes/<cluster>/apps/<app>/db-postgres/`, at the version the CLI carries, and it is yours from then on.
 - **A third-party chart** is a `HelmRelease` with its source beside it. Pin the chart's version.
   - Render it before you write its values, to see the labels, ports and Services it makes: `helm template <name> <chart> --version <version> -f <your values>`. The policies and the route name them.
 - **Rule: no encrypted file in a base.** No cluster's key applies there, and the `sops-placement` check fails on one. Secrets come in step 7.

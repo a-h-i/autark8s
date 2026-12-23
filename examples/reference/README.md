@@ -42,7 +42,7 @@ A folder that holds `autark8s.yaml` is a project's root. Every path above is rel
 
 ## The production cluster's secrets
 
-`production` runs Forgejo with its database, OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`), in Forgejo's namespace `forgejo`. Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
+`production` runs Forgejo with its database (`kubernetes/production/apps/forgejo/db-postgres/`), OpenBao, and a Valkey of the project's own (`kubernetes/production/apps/valkey/`), in Forgejo's namespace `forgejo`. Secrets made in the cluster, entered by a person or written by an operator live in OpenBao, never in git. Apps read them through external-secrets: each app namespace has a `SecretStore` named `openbao` that reaches only its own `secret/<namespace>/` path.
 
 | Kind                | Example                                                                                                                      | How it gets there                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
