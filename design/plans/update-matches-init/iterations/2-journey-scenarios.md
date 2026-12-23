@@ -4,7 +4,7 @@ Status: draft
 
 ## The journey
 
-```
+```gherkin
 Scenario: An adopter goes from the oldest supported version to main
   Given a project made by the released CLI of the oldest supported version
   And random files and edits of the adopter's
@@ -25,7 +25,7 @@ Scenario: A failed run can be repeated
 
 ## What a contributor meets
 
-```
+```gherkin
 Scenario: A starter file changes without an update step
   Given a new alert in a starter file
   When the journey runs
@@ -54,7 +54,7 @@ Scenario: The older project can't be made
 
 ## What an adopter meets in `update`
 
-```
+```gherkin
 Scenario: An older version is raised
   Given a project whose community.crypto is older than a new project's
   When it is updated
