@@ -23,7 +23,7 @@ callers=../../autark8s/controllers/trust-roots/callers
 build() {
   local w=$BATS_TEST_TMPDIR/tree
   rm -rf "$w"
-  compose_cluster "$1" "$w"
+  compose_cluster "$w"
   kustomize build "$w/kubernetes/$1/$2"
 }
 

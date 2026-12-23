@@ -126,7 +126,7 @@ list() {
   for cluster in $(flux_clusters); do
     tree=$work/$cluster
     mkdir "$tree"
-    compose_cluster "$cluster" "$tree"
+    compose_cluster "$tree"
     for layer in controllers configs apps; do
       [[ -f $tree/kubernetes/$cluster/$layer/kustomization.yaml ]] || continue
       kustomize build "$tree/kubernetes/$cluster/$layer" | substitute "$cluster"
