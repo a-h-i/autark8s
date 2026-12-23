@@ -173,7 +173,7 @@ func fluxReads(line string) error {
 func FetchKeys(ctx context.Context, env tool.Env, github release.GitHub, u URL) ([]Key, error) {
 	var texts []string
 	if u.IsGitHub() {
-		listed, err := github.HostKeys()
+		listed, err := github.HostKeys(ctx)
 		if err != nil {
 			return nil, err
 		}

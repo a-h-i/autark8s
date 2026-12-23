@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -185,6 +186,22 @@ func TestFetchKeysAsksGitHubsAPIAndAnyOtherHostItself(t *testing.T) {
 	}
 	if keys, err := FetchKeys(context.Background(), env, github, parse(t, "ssh://git@silent.example.com/o/p")); err == nil {
 		t.Errorf("a host that says nothing has %v", keys)
+	}
+}
+
+func TestFetchKeysStopsWhenItsContextIsCancelledWhileGitHubStalls(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	t.Cleanup(server.Close)
+	_, err := FetchKeys(ctx, envOf(t, t.TempDir()), release.GitHub{API: server.URL}, parse(t, "ssh://git@github.com/o/p"))
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("want the cancelled context's error, got %v", err)
 	}
 }
 

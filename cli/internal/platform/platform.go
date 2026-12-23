@@ -164,7 +164,7 @@ func (s source) verify(ctx context.Context, env tool.Env, github release.GitHub)
 			return fmt.Errorf("its tag %q is not a release, vX.Y.Z or vX.Y.Z-rc.N", tag)
 		}
 		repository := owner + "/" + repo
-		_, commit, err := github.BranchIn(repository, tag)
+		_, commit, err := github.BranchIn(ctx, repository, tag)
 		if err != nil {
 			return fmt.Errorf("%s is not verified: %w", s.ref(), err)
 		}
