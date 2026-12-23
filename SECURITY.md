@@ -4,7 +4,7 @@
 
 A fix ships as a patch release of a minor line, such as `v0.1.2` for the line `v0.1`. Move to the line's latest patch to take it. ADI's bridge and each of its drivers have lines of their own, such as `adi/drivers/azure/v0.1`, under the same rules.
 
-- **The newest minor line** gets security fixes and other fixes.
+- **The newest minor line** gets security fixes, other fixes, and new features that are not breaking.
 - **While on `v0.x`, the previous minor line** gets security fixes and fixes for data loss until the minor after it ships or 90 days after the newest minor's first release, whichever comes first. Older `v0.x` lines get none.
 - **From `v1.0`, an older minor line** gets security fixes and fixes for data loss until 90 days after the next minor line's first release. After that it gets none.
 - **A fix from upstream** reaches a line only while upstream still patches the version that line uses. When a project autark8s builds on, such as Kubernetes, Talos Linux or Cilium, fixes a problem only in a version an older line cannot take, the fix ships in a newer line.

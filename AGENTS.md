@@ -78,7 +78,7 @@ An agent merges its own pull request only where something other than its own jud
 | Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
 | A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
 | A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
-| Any other iteration, fix, runtime bump or adopter page, a release, and anything not named above                                         | the maintainer, or an agent once the maintainer has approved it |                                |
+| Any other iteration, fix or adopter page, a release, and anything not named above                                                       | the maintainer, or an agent once the maintainer has approved it |                                |
 
 Every merge by an agent meets all of these:
 
@@ -87,7 +87,7 @@ Every merge by an agent meets all of these:
 - **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
 - **It is one concern,** small enough to review in a few minutes.
 - **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
-  - **The exception:** Dependency bumps.
+  - **The exception:** dependency bumps, with the changes they need to work, and their backports. They may change workflows, also to resolve a conflict.
 
 When an agent's merge turns out wrong, it is reverted first and discussed after.
 

@@ -8,7 +8,7 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix or dependency patch is ready. No features and nothing breaking.
+- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
 - **`v0.X.0` (minor):** change-boxed. Cut on `main` when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
@@ -251,9 +251,9 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. Every patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`.
 - **A fix lands on `main` first,** and is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
-- **A patch carries** fixes, security fixes, and a dependency's own patch release when it fixes a vulnerability, data loss or a bug an adopter of the line can hit. No feature, nothing breaking, nothing an adopter must do beyond a step in the notes.
+- **A patch carries** fixes, security fixes, and on the newest minor line also dependency updates and new features that are not breaking. Nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
-- **The newest minor line gets every fix a patch may carry.**
+- **The newest minor line gets everything a patch may carry.**
 - **While on `v0.x`, the previous minor line** gets security fixes and fixes for data loss until the minor after it ships or 90 days after the newest minor's first release, whichever comes first. Older `v0.x` lines get none.
 - **From `v1.0`, an older line** gets security fixes and fixes for data loss until 90 days after the next minor shipped. After that it gets none.
 - **Upstream sets a ceiling.** A line gets an upstream fix only while upstream still patches the version the line uses. A fix that needs a version the line cannot take, a new minor of a component for one, ships in a newer line.
