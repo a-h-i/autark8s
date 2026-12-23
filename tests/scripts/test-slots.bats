@@ -8,6 +8,8 @@
 setup() {
   command -v flock >/dev/null || skip "flock is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  # The bats running this file: the one on PATH may be a mise shim, which needs a tool config.
+  PATH=$BATS_ROOT/bin:$PATH
   export BASH_ENV=$repo/scripts/test-slots TMPDIR=$BATS_TEST_TMPDIR AUTARK8S_TEST_SLOTS=2
   unset AUTARK8S_TEST_SLOT
   mkdir "$BATS_TEST_TMPDIR/running"
