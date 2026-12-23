@@ -1,6 +1,6 @@
-# Iteration 2: the adopter's journey, scenarios
+# Iteration 3: the adopter's journey, scenarios
 
-Status: draft
+Status: draft, approved in concept 2026-12-23
 
 ## The journey
 
@@ -41,10 +41,21 @@ Scenario: A version in a starter is raised
   When the journey runs
   Then it passes without a step
 
-Scenario: A release has manual steps and no script
-  Given release notes that tell the adopter to change a file
-  When no script beside them does it
-  Then the journey fails and names the release
+Scenario: A release's manual steps are found
+  Given a folder named for a version, with numbered scripts in it
+  When the journey passes that version
+  Then it runs them in order, and no list names them
+
+Scenario: A manual step is forgotten
+  Given a release that asks the adopter to change a file a new project also has
+  And no script that does it
+  When the journey runs
+  Then it fails and names the file
+
+Scenario: A script fails
+  Given a script that ends with an error
+  When the journey runs it
+  Then the journey fails and names the script
 
 Scenario: The older project can't be made
   Given no network and nothing cached
@@ -52,30 +63,10 @@ Scenario: The older project can't be made
   Then it fails and says that the older project could not be made
 ```
 
-## What an adopter meets in `update`
-
-```gherkin
-Scenario: An older version is raised
-  Given a project whose community.crypto is older than a new project's
-  When it is updated
-  Then it has the new project's version
-
-Scenario: A newer version is kept
-  Given an adopter who already moved to a newer version
-  When the project is updated
-  Then their version stays
-
-Scenario: An image of the adopter's own is kept
-  Given an adopter who takes yq from their own registry
-  When the project is updated
-  Then their image stays, and the update says that it left it
-```
-
 ## Choices the design left open
 
-1. **Forgejo's version is raised like the others.** Flux moves it only where image automation runs.
-2. **A project on github.com gets GitHub's host keys in `repo.known_hosts`,** as a new one does.
-3. **The journey is a CI job of its own that `gate` requires,** and a command to run by hand. It is not in the pre-push hook: it takes over two minutes and 5.5 GB of tools.
+1. **A project on github.com gets GitHub's host keys in `repo.known_hosts`,** as a new one does.
+2. **The journey is a CI job of its own that `gate` requires,** and a command to run by hand. It is not in the pre-push hook: it takes over two minutes and 5.5 GB of tools.
 
 ## Not covered
 

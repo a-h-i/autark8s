@@ -9,6 +9,13 @@
 - **Why:** a comparison of untouched projects needs a list of what `update` leaves to the adopter, and proves neither the merges nor the notes.
 - **Rejected:** that comparison with its list of exceptions, `README.md` and `AGENTS.md` among them. Keys made from a seed: checking that secrets exist and decrypt is enough.
 
+### Manual steps are scripts in a folder per version
+
+- **Decided (maintainer, 2026-12-23):** a folder holds a subfolder per version, such as `v0.2.0/`, with numbered scripts such as `01-reconcile-x.sh`. A script is any executable text file, in any language. The journey finds them by itself, and a version without a folder has none.
+- **Why:** it is loosely coupled. Notes stay as they are, no note has to bring a script, and nothing is read from a GitHub release.
+- **Rejected:** a list that accounts for each note's `Action`. It ties every breaking note to the test. A forgotten script shows in the comparison, when it changes a file the comparison covers.
+- **Accepted gap:** nothing checks that a script does what its note says. Review does.
+
 ### Each version is compared with itself
 
 - **Decided (maintainer, 2026-12-23):** a version's `init` is compared with that version's `update`, never the working tree with a tag.
@@ -33,7 +40,7 @@
 
 ### `update` raises the versions a starter pins
 
-- **Decided (maintainer, 2026-12-23):** `update` raises the Ansible collections and the `yq` image in a project's own files to what a new project gets, and never lowers them.
+- **Decided (maintainer, 2026-12-23):** `update` raises the Ansible collections, the `yq` image and Forgejo's version in a project's own files to what a new project gets, and never lowers them.
 - **Why:** five starter versions changed in the ten days after v0.1.0. A step for each would stop every Renovate bump until someone wrote it.
 - **Rejected:** a step written by hand for each bump.
 - **Accepted cost:** an adopter who stays on an older version on purpose is raised at each update.
