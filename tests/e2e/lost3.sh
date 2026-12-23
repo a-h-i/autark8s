@@ -24,7 +24,7 @@ e2e_lost3_members_are() {
 
 # Whether the control plane at the address answers an etcd status.
 e2e_lost3_answers() {
-  [[ $(e2e_adopter timeout 20 talosctl -n "$1" etcd status 2>/dev/null | awk 'NR > 1' | wc -l) == 1 ]]
+  e2e_adopter timeout 20 talosctl -n "$1" etcd status 2>/dev/null | awk 'NR > 1 { rows++ } END { exit rows != 1 }'
 }
 
 # How many control planes answer an etcd status, each asked on its own.
