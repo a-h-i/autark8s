@@ -14,6 +14,7 @@
 - **Decided (maintainer, 2026-12-23):** a folder holds a subfolder per version, such as `v0.2.0/`, with numbered scripts such as `01-reconcile-x.sh`. A script is any executable text file, in any language. The journey finds them by itself, and a version without a folder has none.
 - **Why:** it is loosely coupled. Notes stay as they are, no note has to bring a script, and nothing is read from a GitHub release.
 - **Rejected:** a list that accounts for each note's `Action`. It ties every breaking note to the test. A forgotten script shows in the comparison, when it changes a file the comparison covers.
+- **Guards (maintainer, 2026-12-23):** a script that fails, a file that is not executable, or a folder for a version that does not exist fails the journey. The scripts are for the test only; giving them to adopters would be a feature of its own.
 - **Accepted gap:** nothing checks that a script does what its note says. Review does.
 
 ### Each version is compared with itself
@@ -43,6 +44,7 @@
 - **Decided (maintainer, 2026-12-23):** `update` raises the Ansible collections, the `yq` image and Forgejo's version in a project's own files to what a new project gets, and never lowers them.
 - **Why:** five starter versions changed in the ten days after v0.1.0. A step for each would stop every Renovate bump until someone wrote it.
 - **Rejected:** a step written by hand for each bump.
+- **Forgejo stays within its major (line lead, 2026-12-23):** Flux's policy in the project allows `15.x` only, and would write an older version back over a raise to 16. A new major needs a step that moves the policy too.
 - **Accepted cost:** an adopter who stays on an older version on purpose is raised at each update.
 
 ## The release

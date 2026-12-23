@@ -19,4 +19,4 @@ Scenario: An image of the adopter's own is kept
   Then their image stays, and the update says that it left it
 ```
 
-Forgejo's version is raised like the others: Flux moves it only where image automation runs.
+Forgejo's version is raised within its major: Flux moves it only where image automation runs, and its policy allows one major.

@@ -1,6 +1,6 @@
 # Iteration 3: the adopter's journey, scenarios
 
-Status: draft, approved in concept 2026-12-23
+Status: approved 2026-12-23
 
 ## The journey
 
@@ -63,7 +63,7 @@ Scenario: The older project can't be made
   Then it fails and says that the older project could not be made
 ```
 
-## Choices the design left open
+## Choices made with the scenarios
 
 1. **A project on github.com gets GitHub's host keys in `repo.known_hosts`,** as a new one does.
 2. **The journey is a CI job of its own that `gate` requires,** and a command to run by hand. It is not in the pre-push hook: it takes over two minutes and 5.5 GB of tools.
