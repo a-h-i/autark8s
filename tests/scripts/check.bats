@@ -2827,3 +2827,21 @@ tool_pins_tree() {
   [[ "$output" == *"fixture-projects/forgejo/mise.toml: yq is not "*"\"version\": \"3\""* ]]
   [[ "$output" != *bats* ]]
 }
+
+@test "mise-env refuses a top-level env in mise.toml, in any spelling, and allows a task's" {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  printf '[tasks.a]\nrun = "true"\nenv = { A = "1" }\n[tasks.b.env]\nB = "2"\n' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only mise-env
+  [ "$status" -eq 0 ]
+  for toml in '[env]' 'env.A = "1"' 'env = { A = "1" }' '"env" = {}' '[env._]' '[[env]]'; do
+    printf '%s\n' "$toml" >"$fx/mise.toml"
+    run autark8s_check --root "$fx" --only mise-env
+    [[ $status -eq 1 && $output == *"mise.toml: a top-level env is not allowed"* ]] || {
+      echo "$toml: $status $output"; return 1
+    }
+  done
+  echo '[env' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only mise-env
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"TOML parse error at line 1"* ]]
+}
