@@ -8,7 +8,7 @@ runs:
     - name: Name what the task cache holds
       id: holds
       shell: bash
-      run: echo "files=$(find "$MISE_TASK_CACHE_DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-32)" >>"$GITHUB_OUTPUT"
+      run: echo "files=$(find "$MISE_TASK_CACHE_DIR" -type f 2>/dev/null | sort | git hash-object --stdin)" >>"$GITHUB_OUTPUT"
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.MISE_TASK_CACHE_DIR }}
