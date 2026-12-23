@@ -22,7 +22,7 @@ The working tree is compared on every change. A release is compared once, when i
 2. **Working tree:** the comparison for the version in progress.
    - **Holds:** the file that states the oldest version, the comparison, its exceptions, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
    - **Shown by:** a starter file changed without a step fails the test, which names the file.
-   - **Watch:** the DNS files v0.2.0's notes leave to the adopter; the CI job fetches tags at depth 1.
+   - **Watch:** the DNS files v0.2.0's notes leave to the adopter; the CI job fetches tags at depth 1. `host_alert_links_test.go` makes its older projects from today's starter, so it misses a later change without a step, and fails on a correct one: the comparison replaces it.
 3. **Releases:** the comparison with released CLIs.
    - **Holds:** a run in `scripts/prepare-release` and in the release's gate, and one run over the existing tags.
    - **Shown by:** a release prepared with a missing step is refused.

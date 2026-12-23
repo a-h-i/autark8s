@@ -102,8 +102,14 @@ func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
 
 func TestAnAdoptersThresholdAndAlertAreKeptWhenTheLinksMove(t *testing.T) {
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
-	edit := func(s string) string { return strings.Replace(s, "for: ", "for: 1", 1) + own }
+	thresholds := strings.NewReplacer(`{state="failed"} > 0`, `{state="failed"} > 1`, "storage_pool_state != 2", "storage_pool_state != 3", `up{job="api-proxy"} == 0`, `up{job="api-proxy"} < 1`)
+	edit := func(s string) string { return thresholds.Replace(s) + own }
 	want := freshAlerts(t)
+	for f, content := range want {
+		if thresholds.Replace(content) == content {
+			t.Fatalf("%s has no threshold to edit", f)
+		}
+	}
 	root := alertsProject(t, "v0.2.0", edit)
 
 	updateToV021(t, root, "v0.2.0")
