@@ -15,6 +15,9 @@ import (
 	"strings"
 )
 
+// locksDir holds the locks mise writes for the tools' own dependencies.
+const locksDir = ".mise/locks"
+
 // Reject symlinks in any component before opening a project lock file.
 func readLockFile(root, file string) ([]byte, error) {
 	path := root
@@ -119,7 +122,7 @@ func lockProject(env Env, st *state) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	tracked, err := gitFiles(env.Root, "ls-tree", "-r", "--name-only", "HEAD", "--", lockFile, ".mise/locks")
+	tracked, err := gitFiles(env.Root, "ls-tree", "-r", "--name-only", "HEAD", "--", lockFile, locksDir)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +138,7 @@ func lockProject(env Env, st *state) ([]string, error) {
 	}
 	files := []string{lockFile}
 	for _, file := range tracked {
-		if strings.HasPrefix(file, ".mise/locks/") {
+		if strings.HasPrefix(file, locksDir+"/") {
 			files = append(files, file)
 		}
 	}
@@ -154,13 +157,42 @@ func lockProject(env Env, st *state) ([]string, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return files, errors.New("mise lock produced an empty mise.lock: check mise.toml before update --continue")
 	}
-	hidden, err := gitFiles(env.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", ".mise/locks")
+	hidden, err := gitFiles(env.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", locksDir)
 	if err != nil {
 		return files, err
 	}
 	if len(hidden) > 0 {
 		return files, fmt.Errorf("%s is ignored: remove the ignore rule before update --continue, and commit that edit after the update", hidden[0])
 	}
-	written, err := gitFiles(env.Root, "ls-files", "--others", "--exclude-standard", "--", ".mise/locks")
+	written, err := writtenLocks(env.Root)
 	return append(files, written...), err
+}
+
+// ownWrittenLocks adds to the stopped step's changed files the dependency files its mise lock wrote before it stopped.
+func ownWrittenLocks(root string, p *pending) error {
+	if p == nil || !slices.Contains(p.Changed, lockFile) {
+		return nil
+	}
+	if _, err := readLockFile(root, lockFile); err != nil {
+		return err
+	}
+	files, err := writtenLocks(root)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if slices.Contains(p.UntrackedBefore, file) {
+			continue
+		}
+		if _, err := readLockFile(root, file); err != nil {
+			return err
+		}
+		p.Changed = unionOf(p.Changed, []string{file})
+	}
+	return nil
+}
+
+// writtenLocks lists the dependency files that are neither tracked nor ignored.
+func writtenLocks(root string) ([]string, error) {
+	return gitFiles(root, "ls-files", "--others", "--exclude-standard", "--", locksDir)
 }

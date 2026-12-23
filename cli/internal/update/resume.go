@@ -103,23 +103,8 @@ func (o Options) inTargetsCLI(tag string, args []string, do func(*state) error) 
 	} else if err != nil {
 		return err
 	}
-	if p := st.Pending; p != nil && slices.Contains(p.Changed, lockFile) {
-		if _, err := readLockFile(o.Root, lockFile); err != nil {
-			return err
-		}
-		// Mise can create dependency files before writing the main lock.
-		files, err := gitFiles(o.Root, "ls-files", "--others", "--exclude-standard", "--", ".mise/locks")
-		if err != nil {
-			return err
-		}
-		for _, file := range files {
-			if !slices.Contains(p.UntrackedBefore, file) {
-				if _, err := readLockFile(o.Root, file); err != nil {
-					return err
-				}
-				p.Changed = unionOf(p.Changed, []string{file})
-			}
-		}
+	if err := ownWrittenLocks(o.Root, st.Pending); err != nil {
+		return err
 	}
 	return do(st)
 }
