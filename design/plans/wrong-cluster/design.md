@@ -68,6 +68,7 @@ A page takes the folder from the path `cluster talosconfig` printed: `"${TALOSCO
   - Two runs need about 52 GiB of free memory (26 GiB each, `tests/e2e/lib.sh:312`).
   - The stages keep their private runtime folder: it goes with the run, snapshot included. It is no longer needed against this fault.
   - [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) change the same pages and stages and add more. Start after they merge, and search again.
+  - Two tests look for a left-over private folder with a pattern on the old path (`cluster_bootstrap_test.go:85`, `cluster_sync_test.go:123`): unchanged, they pass whatever is left.
   - No page loses its `KUBECONFIG=/dev/null` line: those are for #1061.
 
 ### 2. A command that fails leaves no other cluster in the shell

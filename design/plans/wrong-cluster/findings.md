@@ -71,12 +71,12 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 
 **Spells it, for us**
 
-| Where                                                                                                                   | What                                              |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                  | The snapshot, by the pages' commands              |
-| `tests/e2e/lib.sh:391-393`                                                                                              | The private runtime folder of every cluster stage |
-| `.github/workflows/macos.yaml:78`                                                                                       | The folder it expects on the RAM disk             |
-| `design/secrets.md:18`                                                                                                  | The rule on decrypted values                      |
-| Go tests in `cli/internal/{runtimedir,tofu}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_bootstrap_test.go` | The path they expect                              |
+| Where                                                                                                                                 | What                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands              |
+| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage |
+| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk             |
+| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                      |
+| Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                              |
 
 **On open branches:** #1054 and #1081 add `docs/procedures/start-etcd-from-a-snapshot.md`, `docs/runbooks/recover-every-control-plane-with-a-snapshot.md`, `tests/e2e/lost.sh` and a line in `tests/e2e/cluster.sh`, which spell it too.
