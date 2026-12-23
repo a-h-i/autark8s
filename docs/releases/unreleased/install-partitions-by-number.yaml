@@ -1,7 +1,9 @@
 component: Fixed
 kind: host
 body: |-
-  On NVMe drives, `autark8s host install` could now and then put `/boot`, the root and the EFI partition on each other's partitions, on one system drive and on a mirror. The install then stopped, with the drives already erased, on "Not enough space in file systems" or "No space left on device". It now takes each partition by its number, and stops if a drive's partitions are not the ones it just made.
+  On NVMe drives, `autark8s host install` could now and then put `/boot`, the root and the EFI partition on each other's partitions, on one system drive and on a mirror. In every case seen, the install stopped, with the drives already erased, on "Not enough space in file systems" or "No space left on device". It now takes each partition by its number, and stops if a drive's partitions are not the ones it just made.
+
+  A host that `autark8s host configure` accepted is not affected: it refuses a `/boot` that isn't the host file's `boot_gib`. To check a host that was installed on NVMe and not configured yet, run `lsblk -o NAME,PARTN,SIZE,MOUNTPOINTS` on it, which changes nothing: `/boot/efi` belongs on partition 1 of each system drive, `/boot` on 2 and the root on 3. If they are in another order, install the host again.
 custom:
   Title: |-
     An install puts each file system on the partition made for it.
