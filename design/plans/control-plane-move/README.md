@@ -30,7 +30,7 @@ Each case is proven by one run.
 | One control plane lost, without a snapshot                                                            | planned |
 | Three control planes, a rolling move                                                                  | run     |
 | Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run     |
-| Three control planes, quorum lost                                                                     | planned |
+| Three control planes, quorum lost (two lost, then all three)                                          | by hand |
 
 ## Limits
 

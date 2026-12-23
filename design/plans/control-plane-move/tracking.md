@@ -81,9 +81,20 @@ Discovery done 2026-12-23, on the dev platform, one control plane and three on t
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                   | Kind                           | State |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----- |
-| Three control planes, two lost: what survives, from the last member's data or from a snapshot ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | discover, then write and prove | open  |
+The discovery is done, by hand on the dev platform: every case came back with today's commands. No case gets a page of its own.
+
+| Item                                                                                                                                                                                                                     | Kind                | State          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | -------------- |
+| The etcd restore page covers a running control plane without quorum: a last step `cluster sync` that makes the lost ones again, and copying etcd's `db` file when the survivor was restarted before a snapshot was taken | write and prove     | open           |
+| A stage that loses two of three control planes and runs the etcd restore page                                                                                                                                            | prove               | open           |
+| The two recovery pages cover every control plane lost: one is recovered or bootstrapped, the others join                                                                                                                 | write               | open           |
+| A stage that loses all three control planes and recovers from a snapshot                                                                                                                                                 | prove               | open           |
+| The page that recovers from a snapshot restarts the kubelet on each worker; without it new pods stayed `Pending` (two discoveries agree)                                                                                 | write and prove     | open           |
+| A warning: a plain `talosctl bootstrap` on a new control plane while a survivor holds data starts an empty cluster                                                                                                       | write               | open           |
+| The replace page says a plain sync cannot replace a lost member; one run replaced one that way (not the leader)                                                                                                          | prove, then correct | open           |
+| New names for the four runbooks                                                                                                                                                                                          | decide              | open, to Ahmed |
+
+Not run: every control plane's host dead; a rebooted host bringing its control planes back.
 
 ## Iteration 4: proven as written
 

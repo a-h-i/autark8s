@@ -19,6 +19,7 @@
 
 - **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
 - **Rejected:** publishing it as "not run" with a link to Talos's page ([#1028](https://github.com/a-h-i/autark8s/issues/1028) asks for the page).
+- **Result:** run by hand on the dev platform; it gets no page of its own, see "A recovery page is for a case, not a number of control planes".
 
 ### Scheduled snapshots are a later stage of this plan
 
@@ -48,6 +49,21 @@
 - **Decided (Ahmed, before 2026-12-23, as the worker of #1054 recorded it; confirmed 2026-12-23):** each case keeps its own runbook, and what two of them share is a procedure.
 - **Rejected:** merging the two snapshot restores into one page, which the reader review proposed. The review itself says renaming gives most of the gain.
 
+### A recovery page is for a case, not a number of control planes
+
+- **Decided (Ahmed, 2026-12-23):** the reader picks a page by what is left, never by how many control planes the cluster has.
+
+  | What is left                                  | Page                                    | Data                                   |
+  | --------------------------------------------- | --------------------------------------- | -------------------------------------- |
+  | Most control planes run: etcd has quorum      | replace the lost one                    | nothing lost, no snapshot needed       |
+  | A control plane's VM runs, etcd has no quorum | restore etcd on a running control plane | current, with a snapshot from that one |
+  | No control plane, a snapshot                  | recover from the snapshot               | lost after the snapshot                |
+  | No control plane, no snapshot                 | rebuild                                 | lost when it was only in etcd          |
+
+- **Why:** the discovery run found the same commands whatever the number. Two of three lost with one survivor is the etcd restore, with a `cluster sync` at the end that makes the lost ones again. All three lost is the only-control-plane case, with one of the three recovered and the others joining. A reader with three control planes does not open a page named for "the only" one.
+- **Not proven:** each stage runs one number. The etcd restore with two of three lost, and the recovery from a snapshot with three lost, were run by hand only; each needs a stage before its page says it covers them.
+- **Rejected:** a new runbook for "two of three lost, one survives", which repeats the etcd restore's steps. And keeping "the only control plane" in the names with the entry page sending "all three lost" there.
+
 ### The pages are renamed, and taking a snapshot becomes a procedure
 
 - **Decided (Ahmed, 2026-12-23):** "restore", "rebuild" and "replace a lost control plane" are too alike to choose between in an outage: the pages get names that answer the entry page's questions. "When to take a snapshot" leaves the page that wipes etcd and becomes a procedure of its own.
@@ -66,6 +82,7 @@
   | new                                       | `procedures/take-an-etcd-snapshot`                           |
 
 - **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
+- **To change:** the four runbook names carry a number of control planes, which the decision above removes. Their new names are an open question in [questions.md](questions.md).
 - **Redirects:** only the two pages v0.2.0 published need one, by `was:` in `web-docs/nav.yaml`. The three that no release holds take their names before one does.
 - **Rejected:** names for the problem (`control-plane-vm-gone-with-a-snapshot`), which read like troubleshooting pages; and the fewest changes, where "a lost VM" leaves out the number of control planes.
 
