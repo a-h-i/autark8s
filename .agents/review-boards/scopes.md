@@ -1,6 +1,6 @@
 # A board, a scope and a run
 
-How the boards in [`boards.json`](boards.json) run. A board whose skill still names `a-run.md` runs as that page says.
+How the boards and the Renovate round in `.agents/skills/` run. [`boards.json`](boards.json) has each one's scopes.
 
 - **A board is a prompt:** what it looks for, through which experts, and what it may change. Its skill in `.agents/skills/` holds that and nothing about when it runs.
 - **A scope is what one run reads.** The automation that starts the run names it: "run the code board on `merged`". One board has several scopes, each on its own schedule.
@@ -13,8 +13,10 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 | Scope    | What the run reads                                                             | Why it exists                                                       |
 | -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
 | `merged` | The pull requests merged into `main` that the board has not read, oldest first | To catch a fault soon after it lands, while its author remembers it |
-| `rotate` | The next part of the code base, in turn                                        | Code no merge touches is otherwise never read, and never improves   |
+| `rotate` | The next part of what the board covers, in turn                                | What no merge touches is otherwise never read, and never improves   |
 | `open`   | The board's own open pull requests and issues                                  | Work that is opened and not closed costs the maintainer attention   |
+
+The Renovate round has `bumps` and `lines` in place of the first two: Renovate's open pull requests, and the release branches.
 
 `scripts/board` gives a scope its work and records the run. Its header says how to call it.
 

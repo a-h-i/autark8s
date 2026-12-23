@@ -7,19 +7,24 @@
 
   scripts/board work <board> <scope>
   scripts/board record <board> <scope> --run <url> [--seen <n>...] [--part <name>]
-                       [--waiting <n>=<on what>...] [--stopped <why>]
+                       [--read <what>] [--waiting <n>=<on what>...] [--stopped <why>]
 
 A board is a prompt: what it looks for and what it may change. A scope is what
 one run reads. The boards and their scopes are in .agents/review-boards/boards.json.
 
-`work` prints the scope's work as JSON and changes nothing:
+`work` prints the scope's work as JSON and changes nothing. A scope's kind,
+which is its name unless the file gives one, decides what it gets:
 
 - merged: the pull requests merged into main that the board has not read, oldest
   first, up to the scope's limit, under `take`. One read is one that carries the
-  board's `seen/` label. `skip` lists the ones before the last taken that the
+  board's `seen` label. `skip` lists the ones before the last taken that the
   board does not read: its own, a skipped author's, or files it leaves out.
-- rotate: the next part of the code base after the one the last run read.
-- open: the board's own open pull requests and issues, oldest first.
+- rotate: the next part after the one the last run read.
+- open: the board's own open pull requests and issues, oldest first, then the
+  open issues of the scope's `also` label.
+- authored: the open pull requests of the scope's `author`, without the ones
+  that carry a label in its `without`.
+- branches: the branches on GitHub that match the scope's `pattern`.
 
 Every scope also gives `may_open`: how many pull requests the board may still
 open before it reaches its limit of open ones.
@@ -29,7 +34,8 @@ open before it reaches its limit of open ones.
 - merged: puts the `seen/` label on each --seen pull request, taken or skipped.
 - rotate: moves on to --part, which must be the part `work` gave.
 - every scope: rewrites the body of the board's dashboard issue from what the
-  scopes recorded. --run is the link to the run's comment there. --waiting names
+  scopes recorded. --run is the link to the run's comment there. --read says
+  what the run read, where the kind does not already say it. --waiting names
   a pull request or an issue that waits, and on what; it stays on the dashboard
   while it is open. --stopped says what stopped the run.
 
@@ -61,29 +67,46 @@ def gh(*args):
     return done.stdout
 
 
-def gh_json(*args):
-    return json.loads(gh(*args))
+def listed(what, *args):
+    found = json.loads(gh(what, "list", "--state", "open", "--limit", "200", *args))
+    return sorted(found, key=lambda item: item["number"])
 
 
 def open_pull_requests(board):
     fields = "number,title,isDraft,mergeable,mergeStateStatus,reviewDecision"
-    found = gh_json("pr", "list", "--state", "open", "--label", board["label"], "--limit", "200", "--json", fields)
-    return sorted(found, key=lambda item: item["number"])
+    return listed("pr", "--label", board["label"], "--json", fields)
 
 
-def open_issues(board):
-    found = gh_json(
-        "issue", "list", "--state", "open", "--label", board["label"], "--limit", "200", "--json", "number,title"
-    )
-    return sorted((item for item in found if item["number"] != board["dashboard"]), key=lambda item: item["number"])
+def open_issues(board, label):
+    found = listed("issue", "--label", label, "--json", "number,title")
+    return [item for item in found if item["number"] != board["dashboard"]]
+
+
+def open_work(board, scope):
+    """The board's open issues, then the open issues of the scope's `also` label, up to the scope's limit."""
+    issues = open_issues(board, board["label"])
+    if "also" in scope:
+        own = {item["number"] for item in issues}
+        issues += [item for item in open_issues(board, scope["also"]) if item["number"] not in own]
+    return issues[: scope["issues"]]
+
+
+def authored(scope):
+    found = listed("pr", "--author", scope["author"], "--json", "number,title,labels,headRefName,createdAt")
+    return [item for item in found if not {label["name"] for label in item["labels"]} & set(scope.get("without", []))]
+
+
+def branches(scope):
+    names = gh("api", "repos/{owner}/{repo}/branches", "--paginate", "--jq", ".[].name").split()
+    return sorted(name for name in names if fnmatch.fnmatch(name, scope["pattern"]))
 
 
 def unread(board, scope):
     """The merged pull requests the board has not read, split into the ones to take, to skip and still queued."""
     search = f"merged:>={scope['since']} -label:{board['seen']} -label:{board['label']}"
     fields = "number,title,mergedAt,mergeCommit,files,author"
-    found = gh_json(
-        "pr", "list", "--state", "merged", "--base", "main", "--search", search, "--limit", "200", "--json", fields
+    found = json.loads(
+        gh("pr", "list", "--state", "merged", "--base", "main", "--search", search, "--limit", "200", "--json", fields)
     )
     take, skip, queued = [], [], 0
     for item in sorted(found, key=lambda item: item["mergedAt"]):
@@ -96,20 +119,20 @@ def unread(board, scope):
         elif left_out:
             skip.append(item["number"])
         else:
-            take.append(
-                {"number": item["number"], "title": item["title"], "commit": item["mergeCommit"]["oid"], "files": paths}
-            )
+            commit = item["mergeCommit"]["oid"]
+            take.append({"number": item["number"], "title": item["title"], "commit": commit, "files": paths})
     return take, skip, queued
 
 
-def next_part(scope, state):
+def next_part(scope, last_run):
     names = [part["name"] for part in scope["parts"]]
-    last = state.get("rotate", {}).get("part")
+    last = last_run.get("part")
     return scope["parts"][(names.index(last) + 1) % len(names) if last in names else 0]
 
 
 def read_state(board):
-    found = STATE.search(gh_json("issue", "view", str(board["dashboard"]), "--json", "body")["body"])
+    body = json.loads(gh("issue", "view", str(board["dashboard"]), "--json", "body"))["body"]
+    found = STATE.search(body)
     return json.loads(found.group(1)) if found else {}
 
 
@@ -118,7 +141,8 @@ def render(board, state, pull_requests, issues):
     lines = [
         f"# {board['title']}",
         "",
-        "What each scope of this board last read, and what waits. `scripts/board` writes this page from the runs below: an edit by hand is lost.",
+        "What each scope of this board last read, and what waits."
+        " `scripts/board` writes this page from the runs below: an edit by hand is lost.",
         "",
         "## Scopes",
         "",
@@ -134,17 +158,14 @@ def render(board, state, pull_requests, issues):
     titles = {item["number"]: item["title"] for item in pull_requests + issues}
     waiting = {}
     for run in state.values():
-        waiting.update({number: on for number, on in run.get("waiting", {}).items() if int(number) in titles})
+        waiting.update({int(number): on for number, on in run["waiting"].items() if int(number) in titles})
     lines += ["", "## Waiting", ""]
     if waiting:
         lines += ["| | Waits on |", "| --- | --- |"]
-        lines += [
-            f"| #{number} {titles[int(number)]} | {on} |"
-            for number, on in sorted(waiting.items(), key=lambda pair: int(pair[0]))
-        ]
+        lines += [f"| #{number} {titles[number]} | {on} |" for number, on in sorted(waiting.items())]
     else:
         lines.append("Nothing.")
-    stopped = [f"- `{name}`: {run['stopped']}" for name, run in state.items() if run.get("stopped")]
+    stopped = [f"- `{name}`: {run['stopped']}" for name, run in state.items() if run["stopped"]]
     lines += ["", "## Stopped", "", *(stopped or ["No run."])]
     kept = json.dumps(state, indent=1, sort_keys=True).replace("--", "-\\u002d")
     return "\n".join([*lines, "", f"<!-- board-state\n{kept}\n-->", ""])
@@ -152,38 +173,46 @@ def render(board, state, pull_requests, issues):
 
 def work(board, name, scope, _):
     pull_requests = open_pull_requests(board)
+    kind = scope.get("kind", name)
     out = {"board": board["title"], "scope": name, "dashboard": board["dashboard"]}
     out["may_open"] = max(0, board["open_pull_requests"] - len(pull_requests))
-    if name == "merged":
+    if kind == "merged":
         out["take"], out["skip"], out["queued"] = unread(board, scope)
-    elif name == "rotate":
-        out["part"] = next_part(scope, read_state(board))
+    elif kind == "rotate":
+        out["part"] = next_part(scope, read_state(board).get(name, {}))
+    elif kind == "open":
+        out["pull_requests"], out["issues"] = pull_requests, open_work(board, scope)
+    elif kind == "authored":
+        out["pull_requests"] = authored(scope)
     else:
-        out["pull_requests"] = pull_requests
-        out["issues"] = open_issues(board)[: scope["issues"]]
+        out["branches"] = branches(scope)
     print(json.dumps(out, indent=2))
 
 
 def record(board, name, scope, args):
     state = read_state(board)
-    pull_requests, issues = open_pull_requests(board), open_issues(board)
+    kind = scope.get("kind", name)
+    pull_requests, issues = open_pull_requests(board), open_issues(board, board["label"])
     run = {"run": args.run, "date": datetime.date.today().isoformat(), "stopped": args.stopped}
     run["waiting"] = dict(pair.split("=", 1) for pair in args.waiting)
-    if name == "merged":
+    run["read"], run["queued"] = args.read or "", ""
+    if kind == "merged":
         take, _, queued = unread(board, scope)
         for number in args.seen:
             gh("pr", "edit", str(number), "--add-label", board["seen"])
         run["read"] = ", ".join(f"#{number}" for number in args.seen) or "nothing"
         run["queued"] = f"{queued + sum(item['number'] not in args.seen for item in take)} pull requests"
-    elif name == "rotate":
-        part = next_part(scope, state)
+    elif kind == "rotate":
+        part = next_part(scope, state.get(name, {}))
         if args.part != part["name"]:
             sys.exit(f"board: the next part is {part['name']!r}, not {args.part!r}")
         run["part"] = run["read"] = part["name"]
-        run["queued"] = f"next: {next_part(scope, {'rotate': run})['name']}"
-    else:
-        run["read"] = "its open work"
+        run["queued"] = f"next: {next_part(scope, run)['name']}"
+    elif kind == "open":
+        run["read"] = args.read or "its open work"
         run["queued"] = f"{len(pull_requests)} pull requests, {len(issues)} issues"
+    elif kind == "authored":
+        run["queued"] = f"{len(authored(scope))} pull requests"
     state[name] = run
     with tempfile.NamedTemporaryFile("w", suffix=".md") as body:
         body.write(render(board, state, pull_requests, issues))
@@ -192,15 +221,15 @@ def record(board, name, scope, args):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__.split("\n")[0], usage="scripts/board {work,record} <board> <scope> ..."
-    )
+    usage = "scripts/board {work,record} <board> <scope> ..."
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], usage=usage)
     parser.add_argument("command", choices=["work", "record"])
     parser.add_argument("board")
     parser.add_argument("scope")
     parser.add_argument("--run")
     parser.add_argument("--seen", type=int, nargs="*", default=[])
     parser.add_argument("--part")
+    parser.add_argument("--read")
     parser.add_argument("--waiting", action="append", default=[], metavar="N=ON")
     parser.add_argument("--stopped")
     args = parser.parse_args()

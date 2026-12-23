@@ -14,7 +14,10 @@
       },
       "rotate": {
         "parts": [
-          { "name": "the CLI's commands", "paths": ["cli/autark8s"] },
+          {
+            "name": "the CLI's commands",
+            "paths": ["cli/autark8s"]
+          },
           {
             "name": "the CLI's project and topology",
             "paths": [
@@ -63,15 +66,181 @@
               "cli/internal/release"
             ]
           },
-          { "name": "the scripts and their tests", "paths": ["scripts", "mise-tasks", "tests/scripts"] },
-          { "name": "the host collection", "paths": ["ansible/ansible_collections/autark8s/host"] },
-          { "name": "the OpenTofu modules", "paths": ["tofu/modules"] },
-          { "name": "ADI", "paths": ["adi"] },
-          { "name": "the dev platform", "paths": ["dev-platform"] },
-          { "name": "the VM and end-to-end tests", "paths": ["tests/host-vm", "tests/e2e", "tests/talos"] }
+          {
+            "name": "the scripts and their tests",
+            "paths": ["scripts", "mise-tasks", "tests/scripts"]
+          },
+          {
+            "name": "the host collection",
+            "paths": ["ansible/ansible_collections/autark8s/host"]
+          },
+          {
+            "name": "the OpenTofu modules",
+            "paths": ["tofu/modules"]
+          },
+          {
+            "name": "ADI",
+            "paths": ["adi"]
+          },
+          {
+            "name": "the dev platform",
+            "paths": ["dev-platform"]
+          },
+          {
+            "name": "the VM and end-to-end tests",
+            "paths": ["tests/host-vm", "tests/e2e", "tests/talos"]
+          }
         ]
       },
-      "open": { "issues": 10 }
+      "open": {
+        "issues": 10
+      }
+    }
+  },
+  "docs-board": {
+    "title": "Docs board",
+    "dashboard": 662,
+    "label": "agent/docs-board",
+    "seen": "seen/docs-board",
+    "open_pull_requests": 5,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 10,
+        "skip_authors": ["app/autark8s-renovate"],
+        "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*"]
+      },
+      "rotate": {
+        "parts": [
+          {
+            "name": "the runbooks",
+            "paths": ["docs/runbooks"]
+          },
+          {
+            "name": "the procedures",
+            "paths": ["docs/procedures"]
+          },
+          {
+            "name": "the troubleshooting pages",
+            "paths": ["docs/troubleshooting"]
+          },
+          {
+            "name": "the capabilities and the concepts",
+            "paths": ["docs/capabilities", "docs/concepts"]
+          },
+          {
+            "name": "the project pages and the quickstart",
+            "paths": ["docs/project", "docs/quickstart.md", "docs/index.md", "README.md"]
+          },
+          {
+            "name": "the contributor pages",
+            "paths": ["docs/contributing", "CONTRIBUTING.md", "AGENTS.md"]
+          },
+          {
+            "name": "the design pages",
+            "paths": ["design/*.md"]
+          },
+          {
+            "name": "the design folders",
+            "paths": [
+              "design/networking",
+              "design/observability",
+              "design/security",
+              "design/storage",
+              "design/requirements"
+            ]
+          },
+          {
+            "name": "the website",
+            "paths": ["web-docs"]
+          }
+        ]
+      },
+      "open": {
+        "issues": 10,
+        "also": "area/docs"
+      }
+    }
+  },
+  "security-board": {
+    "title": "Security board",
+    "dashboard": 885,
+    "label": "agent/security-board",
+    "seen": "seen/security-board",
+    "open_pull_requests": 10,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 10,
+        "skip_authors": [],
+        "skip_paths": ["*.md", "docs/*", "design/*", "web-docs/*"]
+      },
+      "rotate": {
+        "parts": [
+          {
+            "name": "the workflows and the supply chain",
+            "paths": [".github", "renovate.json", "mise.toml"]
+          },
+          {
+            "name": "the CLI's secrets, keys and access",
+            "paths": [
+              "cli/internal/secrets",
+              "cli/internal/runtimedir",
+              "cli/internal/unlock",
+              "cli/internal/trustroots",
+              "cli/internal/openssh",
+              "cli/internal/access"
+            ]
+          },
+          {
+            "name": "the rest of the CLI",
+            "paths": ["cli"]
+          },
+          {
+            "name": "the host collection",
+            "paths": ["ansible/ansible_collections/autark8s/host"]
+          },
+          {
+            "name": "the platform's manifests",
+            "paths": ["kubernetes"]
+          },
+          {
+            "name": "the OpenTofu modules",
+            "paths": ["tofu/modules"]
+          },
+          {
+            "name": "ADI and the dev platform",
+            "paths": ["adi", "dev-platform"]
+          },
+          {
+            "name": "the scripts",
+            "paths": ["scripts", "mise-tasks"]
+          }
+        ]
+      },
+      "open": {
+        "issues": 10
+      }
+    }
+  },
+  "renovate": {
+    "title": "Renovate round",
+    "dashboard": 738,
+    "label": "agent/renovate",
+    "open_pull_requests": 10,
+    "scopes": {
+      "bumps": {
+        "kind": "authored",
+        "author": "app/autark8s-renovate",
+        "without": ["DO NOT MERGE"]
+      },
+      "lines": {
+        "kind": "branches",
+        "pattern": "release/*"
+      },
+      "open": {
+        "issues": 10
+      }
     }
   }
 }
