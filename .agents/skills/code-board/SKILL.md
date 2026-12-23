@@ -35,7 +35,6 @@ Start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with 
 
 As `.agents/review-boards/a-run.md` says, with the log `Code board: run log`.
 
-- **With no log,** the base is the first commit on `origin/main` of the last 24 hours.
 - **Leave out commits that only change documents.**
 - **Given a pull request, a commit range or a path:** skip steps 7 and 9.
 - **Nothing left:** go to the sweep (step 7).

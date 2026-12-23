@@ -15,6 +15,9 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 - **One concern per pull request,** small enough to review in a few minutes. The maintainer's attention is what is scarce, and a change that mixes two concerns can't be reverted for one of them.
 - **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same, and every test that covered the code still passes unchanged. A reviewer can then pass it on the tests alone. A refactor that had to change a test's expectation changed behaviour.
 - **A fix is its own pull request,** never mixed with a refactor. It names the root cause, by `file:line`, and has a test that fails before the fix and passes after. Without the cause, the fix may only move the fault. Without the failing test, nothing shows it is fixed or keeps it fixed.
+- **A small improvement is made on the way,** when it neither bloats the change nor takes a long detour. A bad habit found in the code is fixed in passing, never copied or extended. Code in use grows more complex unless work is done against it, and that work keeps the next change cheap.
+- **A larger one is filed as work of its own,** also when it is in a part the change does not touch. A flaw that was noticed is never left unsaid.
+- **The change that alters a part corrects the pages about it.** A page goes stale in silence.
 - **Leave alone what an open pull request touches.** Someone is working there, and the later change pays for the conflict.
 - **A change that needs a decision is an issue first:** a redesign, a name an adopter's files carry, a page and the code that disagree where either could be the intent. Building it first spends review on something that may be turned down.
 

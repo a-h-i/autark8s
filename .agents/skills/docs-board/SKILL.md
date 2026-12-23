@@ -42,7 +42,6 @@ Every run, range or sweep, starts here.
 As `.agents/review-boards/a-run.md` says, with the log `Docs board: run log`.
 
 - **Asked to sweep:** follow [Sweep mode](#sweep-mode) instead of steps 1 to 4 and 8.
-- **With no log,** the base is the first commit on `origin/main` of the last 24 hours.
 - **A path** means every page under it, with no truth pass.
 - **Given a pull request, a commit range or a path:** skip step 8.
 - **Nothing left:** comment on the log (step 8) and stop.

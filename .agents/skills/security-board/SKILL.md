@@ -23,9 +23,6 @@ A board of named experts audits what was merged into autark8s for what it gives 
 
 As `.agents/review-boards/a-run.md` says, with the log `Security board: run log`.
 
-- **With no log,** the base is the first commit on `origin/main` of the last 7 days.
-- **Freeze the head:** fetch, then take the commit `origin/main` names now as the head for the whole run (`head=$(git rev-parse origin/main)`). What merges during the run is the next run's.
-- **Check the base is an ancestor of the head** (`git merge-base --is-ancestor <base> <head>`). When it is not, use the 7-day base and say so in the log's `Not checked:` line.
 - **Nothing left:** do step 4 and step 9, log the run and stop.
 
 ## 2. Seat the board
