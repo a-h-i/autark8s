@@ -22,7 +22,7 @@ What is agreed and still to be built, for the outcomes in [outline.md](outline.m
 The editor settles this as a frame, on the entry page and one runbook first, and Ahmed approves it before it is applied to the rest.
 
 - **The first screen** answers four things in this order: is this my page, what must I not do, what will I lose, how long does it take.
-- **The entry page** asks in order: does the server answer, how many control planes does the cluster have, is there a snapshot. Each answer names one page. A case with no steps says so in a line, with what not to do.
+- **The entry page** asks in order: does the server answer; does etcd name a leader, by a check the reader runs on a control plane that runs; if not, can the stopped control planes be started again; does any control plane still run; is there a snapshot. Each answer names one page, and none depends on how many control planes the cluster has. A case with no steps says so in a line, with what not to do.
 - **A warning stands above the command it guards,** and says what to do instead.
 - **A dry run and its apply are never in one block.** Where `cluster sync` asks, the page says to answer no.
 - **Every value a command needs** can be read with the API down, and the page says where: `topology/clusters/<cluster>.yaml`.
