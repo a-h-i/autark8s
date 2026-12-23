@@ -177,18 +177,6 @@ publish() {
   [[ -z $(publish) ]]
 }
 
-@test "--head compares the base with that commit, not the checkout's" {
-  workflow 'a/**'
-  git checkout -q -b other
-  change a/x
-  other=$(git rev-parse HEAD)
-  git checkout -q -
-  runs --head "$other" HEAD
-  [[ $output == "w=true" ]]
-  runs HEAD
-  [[ $output == "w=false" ]]
-}
-
 @test "a single star stops at a slash and a double star does not" {
   workflow 'a/*.go' 'b/**' '**/c.md'
   change a/x/y.go

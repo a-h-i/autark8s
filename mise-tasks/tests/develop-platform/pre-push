@@ -3,9 +3,6 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/lib/lib.sh",
-#MISE   ".github/workflows/publish-deb-test.yaml",
-#MISE   ".github/workflows/publish-rpm-test.yaml",
-#MISE   "scripts/changed-workflows",
 #MISE   "scripts/pre-push",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
@@ -172,7 +169,8 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   git -C "$co" commit -q -m ignore
   run push "$(git -C "$co" rev-parse HEAD)" "$zero"
   [ "$status" -eq 0 ]
-  grep -qx "collections its own, skips nothing" "$seen"
+  grep -qx "collections its own, skips tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo" "$seen"
+  [[ $output == *"pre-push: leaving the tests of package publishing to CI"* ]]
   grep -qx "lists a.txt" "$seen"
   if grep -q "^lists ansible/" "$seen"; then
     echo "listed an ignored file"; return 1
@@ -183,7 +181,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 @test "with ANSIBLE_COLLECTIONS_PATH set, the checks use those collections and install none" {
   ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/elsewhere run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  grep -qx "collections $BATS_TEST_TMPDIR/elsewhere, skips ansible-deps" "$seen"
+  grep -qx "collections $BATS_TEST_TMPDIR/elsewhere, skips ansible-deps,tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo" "$seen"
 }
 
 @test "a push of three commits is checked once, on the tip's files" {
@@ -528,30 +526,4 @@ STUB
   [ "$status" -eq 0 ]
   grep -qx "run pre-push" "$seen"
   [[ $output == *"pre-push: running all checks (no base branch"* ]]
-}
-
-@test "the tests of package publishing run only when something they test changed" {
-  command -v yq >/dev/null || skip "yq is not installed"
-  mkdir -p "$co/.github/workflows" "$co/packaging" "$co/images/alma-build-tools"
-  cp "$repo/scripts/changed-workflows" "$co/scripts/"
-  cp "$repo"/.github/workflows/publish-{deb,rpm}-test.yaml "$co/.github/workflows/"
-  git -C "$co" add -A
-  git -C "$co" commit -q -m workflows
-  local file skips base
-  local deb=tests:release-platform:publish-deb rpm=tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
-  for file in a.txt packaging/README.md images/alma-build-tools/Dockerfile packaging/lib.sh; do
-    case $file in
-      images/*) skips=$deb ;;
-      packaging/lib.sh) skips=nothing ;;
-      *) skips=$deb,$rpm ;;
-    esac
-    base=$(git -C "$co" rev-parse HEAD)
-    echo x >>"$co/$file"
-    git -C "$co" add -A
-    git -C "$co" commit -q -m "$file"
-    : >"$seen"
-    run push "$(git -C "$co" rev-parse HEAD)" "$base"
-    [ "$status" -eq 0 ]
-    grep -qx "collections its own, skips $skips" "$seen"
-  done
 }

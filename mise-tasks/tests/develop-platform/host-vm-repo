@@ -119,3 +119,28 @@ signed_with() {
   [[ $(cat "$STATE/builds") == *"make -C selinux rpm DIST=alma" ]]
   [[ $(signed_with) == "key 1" ]]
 }
+
+# older_tree: the stub tree as before the scripts were renamed: packaging/publish, which names verify-repo.
+older_tree() {
+  sed 's/verify-rpm-repo: /verify-repo: /' "$tree/packaging/publish-rpm" >"$tree/packaging/publish"
+  chmod +x "$tree/packaging/publish"
+  rm "$tree/packaging/publish-rpm"
+}
+
+@test "an older tree is signed with its packaging/publish" {
+  older_tree
+  build
+  [ "$status" -eq 0 ]
+  [[ $(signed_with) == "key 1" ]]
+}
+
+@test "an older tree's refused key and refused signing are made again" {
+  older_tree
+  printf 'key 1\nsigning 2\n' >"$STATE/refuse"
+  build
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rpm refuses the key gpg made: making another"* ]]
+  [[ "$output" == *"refuses a signature gpg made for the tree head: signing again"* ]]
+  [[ $(signed_with) == "key 2" ]]
+  [[ $(cat "$STATE/signings") == 3 ]]
+}

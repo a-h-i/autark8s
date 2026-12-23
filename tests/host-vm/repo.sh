@@ -71,6 +71,8 @@ repo_build() {
   local build=(packaging/build-unit --with-needs alma 10 host) publish=(packaging/publish-rpm alma 10) out=packaging/build
   if [[ ! -x $tree/packaging/build-unit ]]; then
     build=(make -C selinux rpm DIST=alma) publish=(selinux/publish alma) out=selinux/build
+  elif [[ ! -x $tree/packaging/publish-rpm ]]; then
+    publish=(packaging/publish alma 10)
   fi
   vm_say "building a host's packages from the tree $name, signed with a key made for this run"
   [[ -n $repo_key ]] || made=1
@@ -93,11 +95,11 @@ repo_build() {
       return 0
     fi
     cat "$attempt" >>"$log"
-    if ! grep -q '^verify-rpm-repo: ' "$attempt"; then
+    if ! grep -qE '^verify(-rpm)?-repo: ' "$attempt"; then
       tail -n 40 "$log" >&2
       vm_die "can't sign the packages of the tree $name ($log)"
     fi
-    if grep -q '^verify-rpm-repo: .*: rpm refuses the key' "$attempt" && [[ -n $made ]]; then
+    if grep -qE '^verify(-rpm)?-repo: .*: rpm refuses the key' "$attempt" && [[ -n $made ]]; then
       vm_say "rpm refuses the key gpg made: making another"
       repo_key=''
     else
