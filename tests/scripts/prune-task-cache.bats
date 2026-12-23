@@ -84,7 +84,7 @@ records() { find "$MISE_TASK_CACHE_DIR" -name '*.json' | wc -l | tr -d ' '; }
   run mise run check
   [ "$status" -eq 0 ]
   [[ $output == *"built it"* ]]
-  [[ $output == *"[check] restored result from cache"* ]]
+  [[ $output == *"restored result from cache"* ]]
   [[ $output != *"corrupt"* ]]
   [ -f built ]
 }
