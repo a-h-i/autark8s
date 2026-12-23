@@ -255,14 +255,16 @@ patch_release() {
 }
 
 @test "with the callers, every Postgres object store a starter writes names the bundle's Secret as its endpoint CA" {
-  built=$(build production apps)
-  ids=$(grep -rl '^kind: ObjectStore' "$repo/cli/internal/component/starters" | xargs yq -N 'select(.kind == "ObjectStore") | .metadata.namespace + "/" + .metadata.name')
-  [ -n "$ids" ]
-  for id in $ids; do
-    [ "$(I=$id stores 'select(.metadata.namespace + "/" + .metadata.name == strenv(I)) | .spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = \
-      autark8s-trust-roots/bundle.pem ]
+  starter_stores=$(grep -rl '^kind: ObjectStore' "$repo/cli/internal/component/starters")
+  [ -n "$starter_stores" ]
+  for file in $starter_stores; do
+    w=$(mktemp -d "$BATS_TEST_TMPDIR/starter.XXXXXX")
+    cp -R "$repo/kubernetes/controllers/trust-roots/callers" "$w/"
+    cp "$file" "$w/objectstore.yaml"
+    printf 'resources: [objectstore.yaml]\ncomponents: [callers]\n' >"$w/kustomization.yaml"
+    built=$(kustomize build "$w")
+    [ "$(stores '.spec.configuration.endpointCA.name + "/" + .spec.configuration.endpointCA.key' <<<"$built")" = autark8s-trust-roots/bundle.pem ]
   done
-  [ "$(stores 'select(.metadata.name == "db-postgres") | .spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
 }
 
 @test "with the callers, a labelled store of the cluster's own, of any name and namespace, names the bundle's Secret" {

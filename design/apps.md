@@ -16,7 +16,7 @@ A release bumps these, and a cluster takes them with the artifact.
 - `autark8s cluster component add` writes it into the app's folder in the project, from a starter, at the version its CLI carries. Forgejo's database is `kubernetes/<cluster>/apps/forgejo/db-postgres/`: the `Cluster`, its `ObjectStore` and `ScheduledBackup`, its network policies and the bucket's credential.
 - **The platform's part is opted into,** by a label in the project's file: an `ObjectStore` labelled `autark8s.org/trust-roots` takes the [trusted roots](trusted-roots.md).
 - **`autark8s update` never changes it.** The same goes for an app's version.
-- **An app that no longer suits an old version** is the project's to settle. The release notes say what the app needs.
+- **A newer chart that no longer suits the version of an app a project runs** is the project's to settle. The release notes say what the chart needs.
 
 These are choices: a database upgrade is a decision about data, with its own time and its own risk, and a release of the platform is not the place to make it.
 
