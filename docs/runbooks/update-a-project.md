@@ -46,7 +46,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    ```
 
    - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too.
-   - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
+   - It takes each full release between the pinned one and the target, patches too, then the target: from v0.2.0 to v0.4.0, it takes v0.2.1, v0.3.0 and v0.4.0, with any other patch released between them.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
    - From v0.2.0 on, it writes `.mise/autark8s.toml`, the release's versions of the tools the CLI runs and of mise, and makes `mise.toml` include it. It replaces the file whole: don't edit it. Everything else in `mise.toml` stays. When the release needs a newer mise than yours, `mise lock` stops and names it: update mise, then run `autark8s update --continue`.
    - A tool you pin in `[tools]` of `mise.toml` wins over the release's pin, with every option of it. The update leaves it and names it each time: remove the pin to go back to the release's version. It doesn't name a tool pinned by another file you include.
@@ -74,7 +74,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 ### Special cases
 
 - **A release candidate** is taken only as the target, and makes every change its release makes. From a candidate, a later candidate or the release moves only the pins, unless it changes something the candidate didn't.
-- **A patch of an older line** is a release like any other: `update` takes every full release between the pin and the target, in version order, so from v0.0.3 to v0.1.0 it takes v0.0.4, then v0.1.0. From v0.1 on, `--to` can end at such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. It can't end at a v0.0.x patch, as v0.0.x's CLI has no `update`: take one by hand, as its release notes say, or pass it on the way to a later release.
+- **A patch of an older line** is a release like any other: `update` takes every full release between the pin and the target, in version order, so from v0.0.3 to v0.2.1 it takes v0.0.4 on the way. The target's CLI runs the update, so a target before v0.2.1 keeps that release's behaviour: it skips a patch of an older line made on that line's release branch, as v0.1.0 skips v0.0.4. From v0.1 on, `--to` can end at such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. It can't end at a v0.0.x patch, as v0.0.x's CLI has no `update`: take one by hand, as its release notes say, or pass it on the way to a later release.
 
 ## When `update` stops
 

@@ -2075,7 +2075,7 @@ Move the project to a newer release of autark8s
 
 Moves the project from the release it pins to the newest full release GitHub lists, or to `--to`, one release at a time, on a new branch `deps/autark8s` (`deps/autark8s-1`, … when the name is taken) made from HEAD, with one commit per release: `chore(deps): update autark8s to vX.Y.Z`. It changes only files, never a cluster or a host, and pushes nothing.
 
-It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2.
+It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2. A target before v0.2.1 updates by its own rules, and skips a patch of an older line made on that line's release branch.
 
 Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 

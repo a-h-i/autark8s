@@ -1,7 +1,7 @@
 component: Changed
 kind: cli
 body: |-
-  Moving to a newer minor line, `autark8s update` used to skip a patch release of an older line made on that line's release branch. It now takes every release on the way to its target, one commit each, so from v0.0.3 to v0.1.0 it commits v0.0.4 too, and whatever a patch changes in your project reaches it. A patch that must be deployed on its own ends the update there. Its release notes say so.
+  Moving to a newer minor line, `autark8s update` used to skip a patch release of an older line made on that line's release branch. It now takes every release on the way to its target, one commit each, so from v0.0.3 to v0.2.1 it commits v0.0.4 too, and whatever a patch changes in your project reaches it. An update to a release before v0.2.1 still skips them. A patch that must be deployed on its own ends the update there. Its release notes say so.
 custom:
   Title: |-
     `autark8s update` takes the patches of older lines.
