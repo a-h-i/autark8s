@@ -67,6 +67,19 @@ Each skill gives its limits per run: pull requests, new issues, and how many ope
 
 - **A finding past the limit is not dropped.** It goes in the run log's `Carried over:` line.
 
+## When to stop
+
+An agent judges poorly when to stop, so the conditions are written down. Stopping one pull request does not stop the run: leave it, say so in the log's `Stopped:` line, and go on with the next.
+
+- **A check fails twice on one change.** Revert the change and file the finding.
+- **A fresh reviewer still finds a BLOCKER or SHOULD-FIX after the second round.** Leave the pull request for the maintainer.
+- **The work would leave what the skill covers,** or needs a decision that is the maintainer's.
+- **An action can't be undone,** or could destroy data. Never take it on the board's own judgement.
+- **A check or a test would have to be weakened to pass.** That is a finding, not a fix.
+- **A merge turned out wrong.** Open the revert, and merge nothing else in that run.
+
+A raised problem is a good result. A clean-looking run that hides one is the worse outcome.
+
 ## File the rest as issues
 
 One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today`, with `file:line`, `Why it matters`, `What must keep holding`, `Open questions`.

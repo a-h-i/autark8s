@@ -26,6 +26,8 @@ Every merge without the maintainer's approval meets all of these:
 
 - **`gate` is green at the head it merges.** A check that passed on an earlier commit says nothing about this one. The ruleset on `main` requires it.
 - **A fresh reviewer has passed it:** someone who did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted the review on the pull request. An author's own review shares the author's misunderstanding, and a review nobody can read holds nothing.
+  - The reviewer gets the change and the rules it must meet, never the author's conclusion. A reviewer handed a conclusion tends to return it confirmed.
+  - "Nothing found", with what was checked, is a complete review. A reviewer is never asked for a number of findings.
 - **No review thread is open,** and no maintainer review asks for changes. An open thread is a finding nobody has answered.
 - **It carries no `DO NOT MERGE`.**
 - **It is one concern,** small enough to review in a few minutes, so that it can be reverted alone.

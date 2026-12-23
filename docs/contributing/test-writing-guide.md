@@ -42,12 +42,12 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 - **Tests are in proportion to the work.** Effort follows risk, and a test nobody would miss costs review, CI and every later change:
 
-  | The work                                                          | Tests it gets                                                           |
-  | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-  | A spike                                                           | None. Nothing it builds ships                                           |
-  | A small change off the critical paths                             | The author's own tests. A defect gets a test that fails without the fix |
-  | An iteration with an outcome someone can observe                  | Its scenarios' tests too, written by someone who will not build it      |
-  | Work on a critical path: what can destroy data or lock out a host | Both, and the maintainer reads the scenarios and the code               |
+  | The work                                         | Tests it gets                                                           |
+  | ------------------------------------------------ | ----------------------------------------------------------------------- |
+  | A spike                                          | None. Nothing it builds ships                                           |
+  | A small change off the critical paths            | The author's own tests. A defect gets a test that fails without the fix |
+  | An iteration with an outcome someone can observe | Its scenarios' tests too, written by someone who will not build it      |
+  | Work on a critical path                          | Both, and the maintainer reads the scenarios and the code               |
 
 - **An integration test checks our assumption, not the other side.** It is written where the other side's behaviour is undocumented, ambiguous or changing. What it showed is then pinned in the cheap test, with its reason, so the real run need not be repeated.
 - **Try more than the usual case.** Bugs come through where only the expected input and machine were tried:
