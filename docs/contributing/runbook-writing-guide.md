@@ -47,8 +47,9 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 ### On every recovery page
 
 - **The first screen** has no paragraph longer than two sentences and at most one link, the way out: "Not sure?".
-- **One decision per code block.** A command that shows what it would change, the one that makes the change and the check after it are three blocks: a pasted block runs past the point where the reader should stop.
-- **What guards a command stands above it:** the warning, what must be true, and "answer no" where the command asks.
+- **One decision per code block.** A command that makes a change and the check after it are two blocks, and a command that asks stands alone: a pasted block runs past the point where the reader should stop.
+- **What guards a command stands above it:** the warning, and what must be true.
+- **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no.
 - **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
 - **After a command: "Expected", then "If" it differs.** What nobody knows is asked in review, never guessed on the page.
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
