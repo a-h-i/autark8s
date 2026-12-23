@@ -85,7 +85,7 @@ scripts/prepare-release vX.Y.Z
 
 The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.
 
-A patch is prepared the same way on its line's branch, `release/vX.Y` ([section 7](#7-release-branches)):
+A patch is prepared the same way on its line's branch, `release/vX.Y`, or on `main` when it is [fast-forwarded](#a-patch-by-fast-forward). On the branch:
 
 - **The branch has its own `docs/releases/unreleased/`.** A cherry-pick brings the fix's file with it, and `scripts/prepare-release` runs on the branch.
 - **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` folder, and deletes from `main`'s `docs/releases/unreleased/` the files of the same names, so it merges as it is. A note that was backported and reverted before the release is not in the folder, so it stays.
@@ -232,10 +232,11 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
   Other existing step types (such as `RenameText`, `StateDefault`, `VolumeRule`, `GeneratedFolder`, `ClusterResolvers`, `ModuleDigest` and `RenameHostSetting`) are documented on their types in `cli/internal/update/` and registered in `cli/internal/update/snapshot.go`. A new kind of step is added when none of these fits, with its own tests: an `Apply` that changes only what the release needs, returns the files it changed, and changes nothing in a project that already has the change.
 
 - **A `Merge` carries a base for every release before its version:** the base of a release is the newest at or before it. A base is only for a release in the version's own line: a patch release on another branch never gets one: an update to a newer line skips it, and a project pinned at it merges like one that took its fix by hand. A test over the registered snapshots fails if a release in `docs/releases/` before the version has none, so a missing base stops the pull request, not an adopter's update.
-- **The next minor brings every change of the patches before it.** An update to a newer minor line skips the older line's patches, so:
+- **The next minor brings every change of the patches before it.** An update to a newer minor line skips an older line's patch whose commit is not on `main`, so for a patch made of cherry-picks:
   - **A patch's step is written on `main` first,** in the next minor's snapshot, in the same pull request as the fix. The release branch carries a copy, registered under the patch's version; only an update to that patch runs it, with the patch's own CLI, built on the branch.
   - **Every such step works whether or not the patch was applied:** `AddFile`, `SignatureCheck`, `MiseSetting`, or a `Merge`, which finds the file already equal or stops. Never a step that assumes the patch ran.
   - **A patch marked `DeployAlone` gives the next minor the same mark.**
+- **A [fast-forwarded](#a-patch-by-fast-forward) patch's step is registered under the patch's version,** on `main`. Its commit is on `main`, so an update to a newer minor runs it, and the next minor's snapshot doesn't repeat it.
 - **A change of tool layout** is a field of the snapshot, not a step, because it must land before `mise lock` runs. `EmbeddedTools: true` writes the CLI's pins file to `.mise/autark8s.toml`, makes `mise.toml` include it in place of the platform's `include`, and removes the tools archive. Later versions inherit it, so every update writes the file again, and `update` verifies the archive only when the version it ends on still ships one. One CLI holds one set of pins: an update that takes several such versions gives each commit the target's.
 - **A tool the pins file no longer holds** leaves a project with the next update. A tool the project pins in its own `mise.toml` stays.
 - **A version deployed on its own** is marked `DeployAlone: true` in its snapshot. Mark it when its release can't be skipped: a Kubernetes migration the next release builds on, or a layer that must move before another, such as `tofu apply` before Flux. `update` commits that version and ends there, even when the target is later, and tells the adopter to merge the branch, deploy by the notes and run `update` again. The release's notes say what to deploy.
@@ -248,8 +249,8 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
 A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
 
 - **One branch per minor line,** `release/vX.Y`. The release workflow cuts it at `vX.Y.0` when that release is published ([section 4](#4-the-release-workflow)). `release/v0.0` was cut by hand from v0.0.3.
-- **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. Every patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`.
-- **A fix lands on `main` first,** and is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
+- **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. A patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`, or on `main` when the branch is [fast-forwarded](#a-patch-by-fast-forward) to it.
+- **A fix lands on `main` first,** and, unless the branch is fast-forwarded, is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes, and on the newest minor line also dependency updates and new features that are not breaking. Nothing breaking, nothing an adopter must do beyond a step in the notes.
 - **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
@@ -262,6 +263,16 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, publishing RPM and deb packages (their checks still run on `release/**`), and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
+
+### A patch by fast-forward
+
+For the newest minor line, the maintainer can release `main` as the patch instead of cherry-picking: the patch is tagged on `main`, and `release/vX.Y` is fast-forwarded to the tag.
+
+- **Everything on `main` since the line's last release ships,** so all of it must be something a patch may carry.
+- **The branch has no commit that `main` lacks.** After a cherry-pick onto the branch, the line's patches stay cherry-picks.
+- **The gate reads `main`'s runs,** and the notes are already on `main`, so `notes-to-main` has nothing to do.
+
+[Cutting a release](cut-a-release.md#a-patch-by-fast-forward) has the steps.
 
 ### Cutting a branch
 

@@ -3,7 +3,7 @@
 - **The goal:** a tag `vX.Y.Z` marks a release, and `docs/releases/vX.Y.Z.md` says what changed in it and which pins moved.
 - **Triggered by:** you decide that what is on `main` is ready to publish, or that the fixes on a release branch are ready to ship as a patch.
 
-Run every command from the repo root, on `main`, or on `release/vX.Y` for a patch ([section 6](#6-cutting-a-patch)), with everything committed and `gh` signed in.
+Run every command from the repo root, on `main`, or on `release/vX.Y` for a patch made of cherry-picks ([section 6](#6-cutting-a-patch)), with everything committed and `gh` signed in.
 
 ## 1. While you work
 
@@ -73,7 +73,7 @@ The tag is the only version.
 
 ## 6. Cutting a patch
 
-A patch, `vX.Y.Z` with `Z` above 0, is always tagged on its line's branch, `release/vX.Y`, which the release workflow cut when `vX.Y.0` was published. [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
+A patch, `vX.Y.Z` with `Z` above 0, is tagged on its line's branch, `release/vX.Y`, which the release workflow cut when `vX.Y.0` was published, or on `main` for [a patch by fast-forward](#a-patch-by-fast-forward). [The release flow](release-flow.md#7-release-branches) says what a patch carries and how a fix reaches the branch.
 
 1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
 2. **Prepare it on the branch:** sections 2 to 4, with `release/vX.Y` in place of `main`. `scripts/prepare-release` takes the branch's own note files.
@@ -95,3 +95,21 @@ scripts/notes-to-main vX.Y.Z
 ```
 
 It makes `release-notes/vX.Y.Z` as the job would. If the job pushed that branch but opened no pull request, it pushes nothing and opens the pull request for it. Re-running the failed job does the same.
+
+### A patch by fast-forward
+
+For the newest minor line, when `main` holds nothing [a patch can't carry](release-flow.md#a-patch-by-fast-forward):
+
+1. **Check that the branch can be fast-forwarded.** This prints nothing when `main` has all of the branch's commits:
+
+   ```sh
+   git fetch origin
+   git log --oneline origin/main..origin/release/vX.Y
+   ```
+
+2. **Prepare and tag the patch on `main`,** by sections 2 to 4.
+3. **Once it is published, move the branch to the tag.** The ruleset lets only an admin push to it, and git refuses a push that is not a fast-forward:
+
+   ```sh
+   git push origin 'vX.Y.Z^{commit}:refs/heads/release/vX.Y'
+   ```
