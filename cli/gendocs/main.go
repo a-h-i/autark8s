@@ -19,8 +19,13 @@ import (
 	"github.com/spf13/cobra/doc"
 )
 
+const (
+	docsVersion = "v0.0.0-docs"    // makes the command a release's, whose flags and defaults the page shows
+	tagMarker   = "@AUTARK8S_TAG@" // the website replaces it with the tag of the docs it builds
+)
+
 func main() {
-	if err := write(os.Stdout, cmd.New("v0.0.0-docs")); err != nil {
+	if err := write(os.Stdout, cmd.New(docsVersion)); err != nil {
 		fmt.Fprintln(os.Stderr, "gendocs:", err)
 		os.Exit(1)
 	}
@@ -49,7 +54,7 @@ func write(w io.Writer, root *cobra.Command) error {
 	if err := walk(root); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(w, tidy(strings.ReplaceAll(strings.TrimRight(page.String(), "\n"), "v0.0.0-docs", "@AUTARK8S_TAG@")))
+	_, err := fmt.Fprintln(w, tidy(strings.ReplaceAll(strings.TrimRight(page.String(), "\n"), docsVersion, tagMarker)))
 	return err
 }
 

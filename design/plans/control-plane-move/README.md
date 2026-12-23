@@ -30,7 +30,7 @@ Each case is proven by one run.
 | One control plane lost, without a snapshot                                                            | planned |
 | Three control planes, a rolling move                                                                  | run     |
 | Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run     |
-| Three control planes, quorum lost                                                                     | planned |
+| Three control planes, quorum lost (two lost, then all three)                                          | by hand |
 
 ## Limits
 
@@ -71,7 +71,7 @@ Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-pl
 The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-lost-control-plane.md):
 
 - **No product change was needed.** With the member's VM and volumes destroyed the API kept answering and etcd listed three members, two answering.
-- **A sync while the member is lost** plans 4 to add, 2 to change and 1 to destroy: the lost VM's domain, config volume and system volume again and its config ISO replaced. It plans no change to `talos_cluster` or to any Talos machine, and no bootstrap. Applying it would only start an unconfigured VM; the runbook says not to.
+- **A sync while the member is lost** plans 4 to add, 2 to change and 1 to destroy: the lost VM's domain, config volume and system volume again and its config ISO replaced. It plans no change to `talos_cluster` or to any Talos machine, and no bootstrap. The runbook says not to apply it, expecting only an unconfigured VM; a later run by hand replaced a lost member that way once, with no stage yet ([tracking.md](tracking.md), iteration 3b).
 - **Replacing is the move's steps from a member that is already gone**, without the reset: the member leaves etcd by `remove-member`, then one commit takes the old control plane out and the new one in on the same host. The page says so and does not repeat the move's steps.
 - **#1027 did not appear:** after the replacement the worker's Cilium listed the API's Service address with a backend at each of the three control planes.
-- **Quorum lost** was not run.
+- **Quorum lost** had no run then; it was run by hand since, with no stage: see [tracking.md](tracking.md).

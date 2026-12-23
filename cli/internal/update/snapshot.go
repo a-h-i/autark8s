@@ -60,6 +60,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
+	"v0.2.1":              {Steps: hostAlertLinks},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
@@ -218,6 +219,30 @@ var hostAlertsV020 string
 //go:embed snapshots/v0.2.0/v0.0.1/host.yaml
 var hostAlertsV001 string
 
+// hostAlertLinks moves the runbook links of the hosts' alert rules from the platform repository's files to the website's pages.
+var hostAlertLinks = []Step{
+	RenameText{Path: hostRulesDir + "host.yaml", Pairs: runbookPages},
+	RenameText{Path: hostRulesDir + "vms.yaml", Pairs: runbookPages},
+	RenameText{Path: hostRulesDir + "api-proxy.yaml", Pairs: runbookPages},
+}
+
+// hostRulesDir is the folder of the hosts' alert rules on every cluster, as a pattern.
+const hostRulesDir = "kubernetes/*/configs/platform-monitoring/lgtm/hosts/"
+
+var runbookPages = [][2]string{
+	runbookPage("host-boot-and-unlock"),
+	runbookPage("host-storage"),
+	runbookPage("api-unreachable"),
+}
+
+// runbookPage pairs a troubleshooting page's address in the platform repository with its address on the website.
+func runbookPage(name string) [2]string {
+	return [2]string{
+		"https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/" + name + ".md",
+		"https://autark8s.org/docs/latest/troubleshooting/" + name + "/",
+	}
+}
+
 // For returns the version's snapshot; a release candidate without its own gets the snapshot of its release.
 func (s Snapshots) For(tag string) Snapshot {
 	if snap, ok := s[tag]; ok {
@@ -278,6 +303,7 @@ func (s pinStep) Apply(env Env) ([]string, error) {
 	if s.embeddedTools {
 		written, err := useEmbeddedTools(env, s.st.Pending.Changed)
 		changed = unionOf(changed, written)
+		s.st.Pending.Changed = unionOf(s.st.Pending.Changed, written)
 		if err != nil {
 			return changed, err
 		}

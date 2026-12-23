@@ -193,6 +193,11 @@ func (w *watcher) loop(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// isNew says whether the feed is the first, or stamped at least 30 seconds after the newest one recorded.
+func (w *watcher) isNew(feed snapshot) bool {
+	return w.stamp.IsZero() || feed.stamp.Sub(w.stamp) >= 30*time.Second
+}
+
 func (w *watcher) next(ctx context.Context) (snapshot, error) {
 	deadline := w.Now().Truncate(time.Minute).Add(time.Minute)
 	for tries := 1; ; tries++ {
@@ -204,7 +209,7 @@ func (w *watcher) next(ctx context.Context) (snapshot, error) {
 			return snapshot{}, err
 		}
 		now := w.Now()
-		if w.stamp.IsZero() || feed.stamp.Sub(w.stamp) >= 30*time.Second || !now.Before(deadline) {
+		if w.isNew(feed) || !now.Before(deadline) {
 			feed.tries = tries
 			return feed, nil
 		}
@@ -286,7 +291,7 @@ func (w *watcher) record(feed snapshot) {
 		}
 	}
 	status := "NO NEW FEED this minute"
-	if w.stamp.IsZero() || feed.stamp.Sub(w.stamp) >= 30*time.Second {
+	if w.isNew(feed) {
 		status = fmt.Sprintf("seen %.1fs after stamp", now.Sub(feed.stamp).Seconds())
 	}
 	if feed.stamp.After(w.stamp) {

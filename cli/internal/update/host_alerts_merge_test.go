@@ -105,12 +105,3 @@ func TestAnEditNextToWhereTheRuleGoesStopsTheUpdateWithGitsMarkers(t *testing.T)
 		t.Errorf("the file has no markers around the edit:\n%s", got)
 	}
 }
-
-func TestTheHostRulesV020CarriesAreTheStartersAnAddedLgtmClusterGets(t *testing.T) {
-	root := newProject(t, pinned, "a")
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
-
-	if got := read(t, root, at(hostRulesFile, "a")); got != hostAlertsMerge(t).Theirs {
-		t.Errorf("the starter's host.yaml is not the file v0.2.0's snapshot carries:\n%s", got)
-	}
-}

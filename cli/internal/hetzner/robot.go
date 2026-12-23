@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -65,7 +64,7 @@ func inventory(ctx context.Context, root string) (robot, []server, error) {
 func (r robot) servers(ctx context.Context) ([]server, error) {
 	var rows []struct{ Server server }
 	err := r.get(ctx, "/server", &rows)
-	if err == noServers {
+	if isAbsent(err, "SERVER_NOT_FOUND") {
 		return []server{}, nil
 	}
 	if err != nil {
@@ -85,17 +84,20 @@ func (r robot) servers(ctx context.Context) ([]server, error) {
 	return servers, nil
 }
 
-var emptyKeyStore = errors.New("Robot has no keys")
-
 type rejection struct {
 	error
-	status int
-	code   string
+	status     int
+	code       string
+	wellFormed bool // the body is an error object, and a NOT_FOUND in it repeats the status
 }
 
 func (r rejection) is(status int, code string) bool { return r.status == status && r.code == code }
 
-var noServers = errors.New("Robot has no servers")
+// isAbsent says whether err is a well-formed 404 with the code: Robot has nothing at that path.
+func isAbsent(err error, code string) bool {
+	var refused rejection
+	return errors.As(err, &refused) && refused.wellFormed && refused.is(http.StatusNotFound, code)
+}
 
 var unavailable = errors.New("Robot rescue unavailable")
 
@@ -145,22 +147,10 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 			}
 		}
 		status := fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-		if json.Unmarshal(body, &failure) == nil {
+		wellFormed := json.Unmarshal(body, &failure) == nil
+		if wellFormed {
 			code := failure.Error.Code
-			if method == http.MethodGet && resp.StatusCode == 404 && failure.Error.Status == 404 && code == "NOT_FOUND" {
-				switch path {
-				case "/key":
-					return emptyKeyStore
-				case "/vswitch":
-					return emptySwitchList
-				}
-				if id, err := strconv.Atoi(strings.TrimPrefix(path, "/vswitch/")); err == nil && id > 0 && path == switchPath(id) {
-					return missingSwitch
-				}
-			}
-			if method == http.MethodGet && path == "/server" && resp.StatusCode == http.StatusNotFound && code == "SERVER_NOT_FOUND" {
-				return noServers
-			}
+			wellFormed = code != "NOT_FOUND" || failure.Error.Status == resp.StatusCode
 			if method == http.MethodGet && resp.StatusCode == http.StatusNotFound && (code == "BOOT_NOT_AVAILABLE" || code == "RESCUE_NOT_AVAILABLE") {
 				return unavailable
 			}
@@ -175,7 +165,7 @@ func (r robot) request(ctx context.Context, method, path string, bodyReader io.R
 		}
 		err := fmt.Errorf("Robot %s %s: %s", method, path, status)
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			return rejection{error: err, status: resp.StatusCode, code: failure.Error.Code}
+			return rejection{error: err, status: resp.StatusCode, code: failure.Error.Code, wellFormed: wellFormed}
 		}
 		return err
 	}

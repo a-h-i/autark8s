@@ -622,9 +622,9 @@ STUB
   done
 }
 
-@test "lost3 accepts its nine breaks and refuses the cluster and host breaks" {
+@test "lost3 accepts its ten breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in loss bootstrap member nodes pods flux settled gone cilium; do
+  for step in loss kubeconfig bootstrap member nodes pods flux settled gone cilium; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost3 --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"lost3 stage needs DNS, registry and OIDC users"* ]]
@@ -683,6 +683,63 @@ STUB
 small-cp-2 false" ]
   [ "$(e2e_move_raft_indexes 10.32.1.10,10.32.1.12)" = "8231
 8230" ]
+}
+
+@test "lost3 reads etcd's members in any order of names, and names the leader" {
+  source "$repo/tests/e2e/move.sh"
+  source "$repo/tests/e2e/lost3.sh"
+  L_KEEP_IPS=(10.32.1.12)
+  e2e_adopter() {
+    if [[ $5 == members ]]; then
+      printf '%s\n' \
+        'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER' \
+        '10.32.1.12   408acb80a68a62b4   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false' \
+        '10.32.1.12   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   false' \
+        '10.32.1.12   b36f45d78382d38a   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false'
+    else
+      printf '%s\n' \
+        'NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS' \
+        '10.32.1.12   408acb80a68a62b4   40 MB     39 MB (99.35%)   5d0d12a43b2d2c28   5085         2           5085                 false     3.7.4      3.7.0     '
+    fi
+  }
+  e2e_lost3_members_are small-cp-2 small-cp-3 small-cp-1
+  run e2e_lost3_members_are small-cp-2 small-cp-3
+  [ "$status" -ne 0 ]
+  [ "$(e2e_lost3_leader)" = small-cp-1 ]
+}
+
+@test "lost3 refuses a silent survivor, an answering lost control plane and a domain that is still there" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/lost3.sh"
+  L_DEAD=small-cp-1 L_DEAD_IP=10.32.1.10 L_KEEP_IPS=(10.32.1.12 10.32.1.13) L_ADDRS=(192.0.2.1)
+  e2e_adopter() {
+    [[ " $silent " == *" $5 "* ]] || printf 'NODE MEMBER\n%s id\n' "$5"
+  }
+  e2e_runbook() {
+    case $1 in
+      *virsh*)
+        echo "$domstate"
+        [[ $domstate != *"failed to get domain"* ]]
+        ;;
+      *"etcd status"*) [[ " $silent " != *" $(awk '{ print $3 }' <<<"$1") "* ]] ;;
+    esac
+  }
+  silent=10.32.1.10 domstate="error: failed to get domain 'small-cp-1'"
+  e2e_lost3_only_survivors_answer
+  e2e_lost3_checks
+  silent="10.32.1.10 10.32.1.13"
+  run e2e_lost3_only_survivors_answer
+  [ "$status" -ne 0 ]
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"10.32.1.13 does not answer"* ]]
+  silent=
+  run e2e_lost3_only_survivors_answer
+  [ "$status" -ne 0 ]
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"small-cp-1 answers an etcd status"* ]]
+  silent=10.32.1.10 domstate=running
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"the host still has small-cp-1"* ]]
 }
 
 @test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
