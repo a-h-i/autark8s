@@ -15,8 +15,8 @@ gh pr list --label agent/<board> --state open --json number,title,mergeable,merg
 ```
 
 - **A conflict:** bring the branch up to `origin/main`, run the checks that cover the change, push.
-- **Review goes as `flow:review` says,** for the board's own pull requests and for every comment on them. The board is a worker that leads its own run: it is the line lead, and it starts the reviewer, and a builder where it does not fix itself, as workers of its own (`groundwork:orca-workers`). The rounds go on until one leaves only NOTEs, with nobody's go-ahead between them.
-- **What `flow:review` sends to the human waits for the maintainer:** a finding that changes a decision, and rounds that are not converging. Leave that pull request, name the sign in the log's `Stopped:` line, and go on with the next.
+- **Review goes as `flow:review` says,** for the board's own pull requests and for every comment on them. A board runs as an Orca automation: a bot with a home chat, and a worker that leads its own run: it is the line lead, and it starts the reviewer, and a builder where it does not fix itself, as workers of its own (`groundwork:orca-workers`). The rounds go on until one leaves only NOTEs, with nobody's go-ahead between them.
+- **What `flow:review` sends to the human goes to the maintainer in the board's home chat:** a finding that changes a decision, and rounds that are not converging. Say there what is asked and which sign was seen, name it in the log's `Stopped:` line, and go on with the next pull request. That one waits for the answer.
 - **The maintainer decides.** Where the board still disagrees with a maintainer's comment, it says so on the thread, with the evidence and what would change its mind, and leaves the thread open. It never resolves a maintainer's thread on its own say-so. Once the maintainer has decided, the board carries it out in full and does not reopen it.
 - **Merge** what the board may, as `docs/contributing/merging.md` and the board's own skill say.
 
