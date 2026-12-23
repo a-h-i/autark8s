@@ -1,0 +1,28 @@
+# Setting up a workstation for autark8s itself
+
+What a machine needs to work on this repo, beyond what an adopter's needs. Do steps 3 and 6 of [setting up a workstation](../runbooks/set-up-a-workstation.md) first, from this repo's root.
+
+- **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
+- **`mise run setup`** installs what is not a tool: the Ansible collections, and the npm package the diagrams take their colours from. `mise install` runs it, and so does entering the repo in a shell with `mise activate`.
+- **The hooks** are installed by entering the repo in a shell with `mise activate`. A different existing hook is moved to `<hook>.old`. The headers of [scripts/pre-commit](../../scripts/pre-commit) and [scripts/pre-push](../../scripts/pre-push) say what each does.
+  - Never skip one with `--no-verify`. If it fails, fix the cause.
+  - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine). Then run the check that covers the change, push, and read the pull request's checks.
+
+## What to run
+
+| Command                | Runs                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| `mise run check`       | `autark8s check` on the platform and on the `forgejo` fixture project, and the linters |
+| `mise run test`        | The script tests                                                                       |
+| `mise run test-go`     | The Go tests, with their coverage report                                               |
+| `mise run test-python` | The Python unit tests, with their coverage report                                      |
+| `mise run pre-push`    | All four in parallel, as the pre-push hook and CI do                                   |
+| `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change |
+
+`mise tasks` lists the rest, each with what it does. [testing.md](testing.md#2-where-they-run) says where each runs.
+
+No hook runs the scans. CI does: `mise run scan-go` and `mise run scan-images` each day and on a pull request that changes what they scan, `mise run scan-cluster-images` each day. A CodeQL finding shows on the pull request and fails no check.
+
+## Adding a dependency that is not a tool
+
+Give it a task like [ansible-deps](../../mise-tasks/ansible-deps): a file in `mise-tasks/` when a script test reads it, and in [mise.toml](../../mise.toml) otherwise. It has its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`. Add it to `depends` in `setup` and in each task that reads it.
