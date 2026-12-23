@@ -35,7 +35,7 @@ func CheckSubnets(subnets []Subnet) error {
 		}
 		p, err := netip.ParsePrefix(s.CIDR())
 		gateway, gerr := netip.ParseAddr(s.Gateway)
-		if err != nil || gerr != nil || p.Masked() != p || gateway.Is4() != p.Addr().Is4() || seen[p] {
+		if err != nil || gerr != nil || gateway.Zone() != "" || p.Masked() != p || gateway.Is4() != p.Addr().Is4() || seen[p] {
 			return errors.New("invalid or duplicate subnet or gateway")
 		}
 		seen[p] = true
