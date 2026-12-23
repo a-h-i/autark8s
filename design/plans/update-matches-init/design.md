@@ -6,7 +6,7 @@ Status: approved 2026-12-23
 
 - An adopter on the oldest supported version reaches the latest release, and then `main`, with the files a new project has.
 - A change to a starter file reaches existing projects, or a test fails and names the file.
-- A release's manual steps are run, so notes that are wrong or incomplete are found.
+- A release's manual steps are run too, and one that is missing shows as a difference.
 
 ## The adopter's journey
 
@@ -36,7 +36,7 @@ The report on the released version blocks nothing, since that version is frozen.
 3. **The journey:** from the oldest supported version to the working tree.
    - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as scripts, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
    - **Shown by:** a starter file changed without a step fails the test, which names the file.
-   - **Watch:** a manual step counts for what it does to the project's files; its live part is left out. A walk by hand comes first. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
+   - **Watch:** a manual step counts for what it does to the project's files; its live part is left out. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
 4. **Releases:** the journey as a gate when a release is cut.
    - **Holds:** a run in `scripts/prepare-release` and in the release's gate.
    - **Shown by:** a release prepared with a missing step is refused.
