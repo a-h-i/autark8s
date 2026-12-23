@@ -17,18 +17,6 @@
 
 - **Decided (maintainer, 2026-12-23):** a test the comparison covers goes. One that covers more, such as an adopter's edit or a conflict, stays.
 
-## The links
-
-### Starter links stay at `docs/latest/`
-
-- **Decided (maintainer, 2026-12-23):** nothing pins a starter's links to a release.
-
-### The links reach existing projects by replacing the address
-
-- **Decided (maintainer, 2026-12-23):** a `RenameText` step in v0.2.1's snapshot.
-- **Why:** only the old address changes, so an adopter's edit is kept and never stops the update.
-- **Rejected:** `Merge`. An edit next to a link would stop the update for a link.
-
 ## The release
 
 ### The steps are registered under v0.2.1, on `main`
