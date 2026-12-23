@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/cilium/cilium/1.20.5/install/kubernetes/cilium/values.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/cilium/cilium/1.20.6/install/kubernetes/cilium/values.schema.json
 # Cilium values shared by every cluster. A cluster adds its own in
 # controllers/<cluster>/cilium/values.yaml. Talos specifics: Sidero's Cilium guide.
 
