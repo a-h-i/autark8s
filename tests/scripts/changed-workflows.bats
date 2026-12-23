@@ -110,6 +110,27 @@ runs() {
   done
 }
 
+@test "a change to only Go tests, test data, docs or mise.toml runs neither VM workflow" {
+  for file in cli/internal/project/a_test.go cli/internal/project/testdata/a.yaml cli/internal/project/testdata/x/b \
+    cli/README.md packaging/selinux/README.md ansible/ansible_collections/autark8s/host/roles/install/README.md \
+    tests/host-vm/README.md images/alma-build-tools/README.md mise.toml; do
+    change "$file"
+    run "$repo/scripts/changed-workflows" HEAD^ install-vm host-vm
+    [[ $output == $'install-vm=false\nhost-vm=false' ]]
+  done
+}
+
+@test "a change to the CLI's code, an embedded file or mise.lock runs both VM workflows, beside a test or not" {
+  for file in cli/internal/project/a.go cli/internal/project/starter/AGENTS.md.tmpl mise.lock; do
+    change "$file"
+    run "$repo/scripts/changed-workflows" HEAD^ install-vm host-vm
+    [[ $output == $'install-vm=true\nhost-vm=true' ]]
+    change "$file" cli/internal/project/a_test.go docs/a.md
+    run "$repo/scripts/changed-workflows" HEAD^ install-vm host-vm
+    [[ $output == $'install-vm=true\nhost-vm=true' ]]
+  done
+}
+
 @test "a single star stops at a slash and a double star does not" {
   workflow 'a/*.go' 'b/**' '**/c.md'
   change a/x/y.go
