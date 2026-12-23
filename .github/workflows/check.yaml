@@ -44,9 +44,12 @@ jobs:
           version: 2026.12.12
           cache: false
           install_args: --locked
-      # The script tests are traced, and a traced test fails in CI without it.
+      # The script tests are traced, and a traced test fails in CI without it. Without CAP_SYS_PTRACE strace can't
+      # read the paths of a process that forbids dumps, as gpg-agent does.
       - name: strace
-        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+        run: |
+          command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+          sudo setcap cap_sys_ptrace+ep "$(command -v strace)"
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
       - name: Static checks and script tests
