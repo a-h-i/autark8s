@@ -13,6 +13,13 @@
 - **Why:** v0.1 is the oldest supported line.
 - **Rejected:** v0.2.0. It would pass today, and leave what its update missed in projects from v0.1.
 
+### The older projects are made by the released CLIs
+
+- **Decided (maintainer, 2026-12-23):** the test downloads a release's archive from GitHub and makes the project with it. HTTPS is enough: no checksum is checked.
+- **Why:** it is what the release really writes, and the release gate's comparison needs the same code. A project takes 6 to 8 seconds, and is cached by version, since a release's output does not change.
+- **Rejected:** projects stored in the repository. They work without a network, but are copies someone has to trust and regenerate.
+- **Watch:** with no network and no cache the test fails, and says that it could not make the older project.
+
 ### The comparison replaces the tests of single merges
 
 - **Decided (maintainer, 2026-12-23):** a test the comparison covers goes. One that covers more, such as an adopter's edit or a conflict, stays.

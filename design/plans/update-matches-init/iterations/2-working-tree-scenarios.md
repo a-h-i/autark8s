@@ -52,10 +52,9 @@ In projects from v0.1, where the adopter has not changed them: `community.crypto
 
 ## To decide
 
-1. **The older projects are stored in the repository,** one small archive per minor line, made once by the released CLI, without secrets. Building the old CLI in each run instead needs the network and GitHub: `cluster add` verifies its release there.
-2. **A project starts from the first release of each supported minor.** Projects made by v0.1.0, v0.1.1 and v0.1.3 differ only in versions.
-3. **A bump of a version in a starter comes with a step.** The alternative is to except every such version, and leave existing projects behind.
-4. **The oldest version is in `cli/internal/update/oldest-supported`,** read by the test only. `autark8s update` goes on accepting older projects.
+1. **A project starts from the first release of each supported minor.** Projects made by v0.1.0, v0.1.1 and v0.1.3 differ only in versions.
+2. **A bump of a version in a starter comes with a step.** The alternative is to except every such version, and leave existing projects behind.
+3. **The oldest version is in `cli/internal/update/oldest-supported`,** read by the test only. `autark8s update` goes on accepting older projects.
 
 ## Not shown by a test
 
