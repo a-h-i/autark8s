@@ -46,7 +46,8 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
   `kubectl -n forgejo get clusters.postgresql.cnpg.io` then shows `Cluster in healthy state`. Another database takes the same restart, with its namespace and name.
 
-- **The label gives a Postgres object store the bundle.** While the project names a root, an `ObjectStore` in a cluster's `apps` layer with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
+- **The label gives a Postgres object store the bundle.** While the project names a root, an `ObjectStore` with the label `autark8s.org/trust-roots: "true"` names the bundle's Secret as its `endpointCA`, and trusts the bundle alone. That replaces an `endpointCA` written on it.
+  - **The label works only in the cluster's `apps` or `controllers` layer,** where `cluster sync` lists the patches. A store deployed by another Flux Kustomization sets `endpointCA` itself.
   - **Forgejo's store has the label,** in your `db-postgres/objectstore.yaml`. To set an `endpointCA` of your own, remove the label; to have both, name your CA in `trust.roots`.
 
 - **trust-manager can read every Secret.** Writing the bundle as a Secret needs it: on a cluster whose project names a root, trust-manager reads every Secret, and may create, change or delete only Secrets named `autark8s-trust-roots`. A cluster that names no root runs no trust-manager.
