@@ -14,7 +14,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **A check holds files to a rule; a test runs code and judges what it does.** `autark8s check` runs one file per check. The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/), and every project runs them too. The checks of this repo's own files are in [scripts/check.d/](../../scripts/check.d/). Each check's header says what it holds and why.
 - **Each behaviour is tested once, at the lowest layer that shows it:**
   - logic, in unit tests: Go for the CLI, the dev platform and ADI, pytest for the host collection's filter plugins;
-  - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([tests/scripts/](../../tests/scripts/));
+  - scripts and Ansible tasks, in bats with the real binaries `mise.toml` pins (and the checkout's `autark8s` CLI) on `PATH` and stubs for external tools ([mise-tasks/test/](../../mise-tasks/test/) and [tests/scripts/](../../tests/scripts/));
   - OpenTofu modules, in `tofu test` with the providers mocked;
   - the `install` and `host` playbooks, for real, against throwaway QEMU VMs ([tests/host-vm/](../../tests/host-vm/));
   - the DNS drivers and the ADI bridge, in live tests against a sandbox zone or a kind cluster;
@@ -28,6 +28,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
 - **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
 - **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
+- **A passed script test is replayed,** where it is a [file task](test-writing-guide.md#test-files-as-tasks) and nothing it reads has changed: on a workstation, in the hook, and in CI, where `actions/cache` keeps the results and a pull request reads what its base branch stored. Each night on `main`, and in the release workflow before anything is published, every script test runs with no stored result (`gh workflow run check.yaml --ref <branch>` by hand).
 - **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.
 - **On macOS:** the `macos` job is the only proof on BSD tools. It is advisory, since GitHub may have no runner to give.
 - **On a release tag:** the gate in [release-flow.md](release-flow.md#3-the-gate).
@@ -56,6 +57,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - a system array of three or more drives;
   - a drive the provider swapped for a new id.
 - **The planner's mirrored states against real tool output.** Its unit tests build the tools' output in the test, and one capture comes from a real host, just installed. No real output backs a system drive present and blank, a failing drive that still answers ([host-storage.md](../troubleshooting/host-storage.md)), or a recovering array.
+- **What the trace of a cached test can't see:** what a container reads through its daemon, a file it only finds present and never opens, and what the environment, the network or the time change. On macOS the list of files is used and not checked. The nightly run covers these.
 - **Ansible collections' contents.** They are pinned by version only: `ansible-galaxy` checks no checksum.
 
 ## 4. Traps across files

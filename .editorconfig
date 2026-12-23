@@ -15,7 +15,14 @@ binary_next_line = true
 [*.sh]
 shell_variant = bash
 
-[*.py]
+# shfmt can't tell the dialect from a traced task's shebang.
+[mise-tasks/test/**]
+shell_variant = bats
+
+[{mise-tasks/build/**,mise-tasks/ansible-deps}]
+shell_variant = bash
+
+[{*.py,scripts/traced}]
 indent_size = 4
 
 [{*.go,go.mod}]

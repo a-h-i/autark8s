@@ -1,0 +1,282 @@
+#!/usr/bin/env bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/traced, scripts/test-capabilities and the pre-push hook on cached file tasks. Each test builds
+# a small project of its own, with a real mise, a real strace and a task cache in the test's folder.
+
+bats_require_minimum_version 1.5.0
+
+setup() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  command -v strace >/dev/null || skip "strace is not installed"
+  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
+  mkdir -p "$co/scripts/lib" "$co/mise-tasks/test/a" "$co/data"
+  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
+  cd "$co" || return
+  export MISE_TRUSTED_CONFIG_PATHS=$co MISE_TASK_CACHE_DIR=$BATS_TEST_TMPDIR/cache
+  export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR
+  cat >mise.toml <<'EOF'
+[settings]
+experimental = true
+
+[tasks.pre-push]
+depends = ["test:a:one"]
+EOF
+  echo '.cache/' >.gitignore
+  echo one >data/one
+  git init -q -b work
+}
+
+# task <sources, as TOML strings> <body>: writes the task test:a:one.
+task() {
+  cat >mise-tasks/test/a/one <<EOF
+#!/usr/bin/env -S scripts/traced bash
+#MISE sources=["scripts/traced", $1]
+#MISE outputs=[]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+$2
+EOF
+  chmod +x mise-tasks/test/a/one
+}
+
+one() { run mise run test:a:one; }
+ran() { [[ $output != *"skipping"* && $output != *"restored"* ]]; }
+replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
+
+@test "a read the sources don't list fails, names the file, and stores no pass" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+  [[ $output == *"TRACED_WRITE=1 mise run test:a:one"* ]]
+  one
+  [ "$status" -ne 0 ]
+  ran
+}
+
+@test "TRACED_WRITE adds what is missing, and the next pass is replayed until a listed file changes" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  TRACED_WRITE=1 one
+  [ "$status" -ne 0 ]
+  one
+  [ "$status" -eq 0 ]
+  one
+  [ "$status" -eq 0 ]
+  replayed
+  echo changed >data/two
+  one
+  [ "$status" -eq 0 ]
+  ran
+  [[ $output == *changed* ]]
+}
+
+@test "a failing test keeps its exit status and runs again" {
+  task '"data/one"' 'cat data/one; exit 3'
+  one
+  [ "$status" -eq 3 ]
+  one
+  [ "$status" -eq 3 ]
+  ran
+}
+
+@test "a listed folder needs a glob that takes a new file at any depth" {
+  task '"data/one", "data/*"' 'ls data >/dev/null'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data"* ]]
+  task '"data/**"' 'ls data >/dev/null'
+  one
+  [ "$status" -eq 0 ]
+  echo new >data/new
+  one
+  [ "$status" -eq 0 ]
+  ran
+}
+
+@test "a file looked for and absent is on the list, and its appearance runs the test again" {
+  task '"data/one"' 'test ! -e go.work'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"looked for: go.work"* ]]
+  task '"go.work"' 'test ! -e go.work'
+  one
+  [ "$status" -eq 0 ]
+  : >go.work
+  one
+  [ "$status" -ne 0 ]
+  ran
+}
+
+@test "a read through a symlink from outside the repository is held" {
+  echo two >data/two
+  ln -s "$co/data/two" "$BATS_TEST_TMPDIR/link"
+  task '"data/one"' "cat $BATS_TEST_TMPDIR/link"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+}
+
+@test "what git ignores is not held, and the index's state changes nothing" {
+  mkdir .cache
+  echo junk >.cache/junk
+  task '"data/one"' 'cat data/one .cache/junk'
+  one
+  [ "$status" -eq 0 ]
+  git add -A
+  # A run with the cache off, as the nightly is, is traced all the same.
+  MISE_TASK_CACHE=off one
+  [ "$status" -eq 0 ]
+}
+
+@test "a git that can't say what is ignored fails the test" {
+  task '"data/one"' 'cat data/one'
+  rm -rf .git
+  GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR one
+  [ "$status" -ne 0 ]
+  [[ $output == *"git can't say what it ignores"* ]]
+}
+
+# fake_strace <body>: a strace of the test's, first on PATH.
+fake_strace() {
+  mkdir -p "$BATS_TEST_TMPDIR/fake"
+  printf '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\nlog=$2\n%s\n' "$1" >"$BATS_TEST_TMPDIR/fake/strace"
+  chmod +x "$BATS_TEST_TMPDIR/fake/strace"
+}
+
+@test "a strace that fails to start, or writes no readable trace, never passes" {
+  task '"data/one"' 'cat data/one'
+  local body
+  for body in 'exit 1' 'exit 0' 'echo garbage >"$log"; exit 0' ': >"$log"; exit 0'; do
+    fake_strace "$body"
+    PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+    [ "$status" -ne 0 ] || {
+      echo "passed with a strace that does: $body"
+      return 1
+    }
+    [[ $output == *"not proven"* ]]
+  done
+}
+
+# tools_without <name...>: a PATH of the tools a task needs, the named ones left out.
+tools_without() {
+  local bin=$BATS_TEST_TMPDIR/bin tool name
+  mkdir -p "$bin"
+  for tool in bash cat env git id mise python3 sh strace uname unshare; do
+    for name; do
+      [[ $tool != "$name" ]] || continue 2
+    done
+    ln -sf "$(command -v "$tool")" "$bin/"
+  done
+  echo "$bin"
+}
+
+@test "without strace a test runs untraced and says so, and in CI on Linux it fails" {
+  [ "$(uname -s)" = Linux ] || skip "Linux's"
+  task '"data/one"' 'echo it-ran; cat data/one'
+  local bin
+  bin=$(tools_without strace)
+  PATH=$bin one
+  [ "$status" -eq 0 ]
+  [[ $output == *"strace is not installed"* ]]
+  [[ $output == *it-ran* ]]
+  CI=1 PATH=$bin MISE_TASK_CACHE=off one
+  [ "$status" -ne 0 ]
+  [[ $output == *"strace is missing"* ]]
+}
+
+@test "a pass from a machine without something a test skips for is not replayed where it is there" {
+  task '"data/one"' 'cat data/one'
+  local bin
+  bin=$(tools_without)
+  PATH=$bin one
+  [ "$status" -eq 0 ]
+  printf '#!/bin/sh\n' >"$bin/xorriso"
+  chmod +x "$bin/xorriso"
+  PATH=$bin one
+  [ "$status" -eq 0 ]
+  ran
+}
+
+@test "a task that doesn't depend on build:cli finds no autark8s" {
+  mkdir "$BATS_TEST_TMPDIR/installed"
+  printf '#!/bin/sh\necho installed\n' >"$BATS_TEST_TMPDIR/installed/autark8s"
+  chmod +x "$BATS_TEST_TMPDIR/installed/autark8s"
+  task '"data/one"' 'autark8s'
+  PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run test:a:one
+  [[ $output == *'depends=["build:cli"]'* ]]
+}
+
+@test "a comment in mise.toml leaves a pass replayed" {
+  task '"data/one"' 'cat data/one'
+  one
+  [ "$status" -eq 0 ]
+  echo '# a comment' >>mise.toml
+  one
+  [ "$status" -eq 0 ]
+  replayed
+}
+
+@test "a dependency whose list is short leaves no output, so a dependent that runs on can't pass" {
+  mkdir -p mise-tasks/build
+  cat >mise-tasks/build/cli <<'EOF'
+#!/usr/bin/env -S scripts/traced bash
+#MISE sources=["scripts/traced"]
+#MISE outputs=[".cache/bin/autark8s"]
+#MISE cache={enabled=true}
+mkdir -p .cache/bin
+printf '#!/bin/sh\necho built\n' >.cache/bin/autark8s
+chmod +x .cache/bin/autark8s
+cat data/one >/dev/null
+EOF
+  chmod +x mise-tasks/build/cli
+  cat >mise-tasks/test/a/one <<'EOF'
+#!/usr/bin/env -S scripts/traced bash
+#MISE depends=["build:cli"]
+#MISE sources=["scripts/traced"]
+#MISE outputs=[]
+#MISE cache={enabled=true}
+autark8s
+EOF
+  chmod +x mise-tasks/test/a/one
+  run mise run --continue-on-error test:a:one
+  [ "$status" -ne 0 ]
+  [ ! -e .cache/bin/autark8s ]
+  [[ $output == *"build:cli left no .cache/bin/autark8s"* ]]
+}
+
+# push: runs the pre-push hook on a commit of the checkout's files, as for a new branch with no base.
+push() {
+  git add -A
+  git -c user.name=test -c user.email=test@example.com commit -qm commit
+  printf 'refs/heads/work %s refs/heads/work %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 \
+    | scripts/pre-push
+}
+
+@test "the hook's copy, whose index is empty, catches a short list and stores no pass" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  run push
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+  one
+  [ "$status" -ne 0 ]
+  ran
+}
+
+@test "the hook replays a pass stored in the checkout" {
+  task '"data/one"' 'cat data/one'
+  one
+  [ "$status" -eq 0 ]
+  run push
+  [ "$status" -eq 0 ]
+  replayed
+}

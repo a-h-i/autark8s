@@ -98,7 +98,7 @@ Only the first of these is held by GitHub. The others are held by the board's ow
 - **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
 - **Settle what is hard to reverse before building:** a name an adopter's files will carry (a setting, a component, a label, a file path). Offer two or three options with what each costs, and ask.
 - **Checks:**
-  - While working, run the one that covers the change: `mise run check-platform -- --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `bats tests/scripts/<file>.bats`.
+  - While working, run the one that covers the change: `mise run check-platform -- --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `mise run test <file>` for one file of script tests.
   - The pre-push hook runs the affected checks and tests on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
   - [CONTRIBUTING.md](CONTRIBUTING.md#setting-up) says what each hook does, and how a shared machine turns the pre-push hook off.

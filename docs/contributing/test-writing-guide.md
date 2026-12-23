@@ -17,7 +17,8 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 
 ## 2. Script tests
 
-- **Tests run in parallel** (`bats --jobs`, through rush, in the `test` task of [mise.toml](../../mise.toml)). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
+- **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run test:<area>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
+- **Tests run in parallel** (`bats --jobs`, through rush). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
   - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
   - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
@@ -30,6 +31,16 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 - **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
 - **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
 - **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s check` on it beside the tests, so a new check can't land while the repo fails it.
+
+### Test files as tasks
+
+A file task is an executable bats file, `mise-tasks/test/<area>/<name>`, that mise replays from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/test/k8s/helm-values-refs) is one to copy.
+
+- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the test under `strace` and fails it when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run test:<area>:<name>` adds them. Read what it added: a glob is often better than many names.
+- **A test depends on what builds its input:** `depends=["build:cli"]` puts the checkout's `autark8s` on `PATH`, and no task without it finds one. `depends=["ansible-deps"]` installs the collections. What tests share is a file task too, since a task of `mise.toml` has the whole of `mise.toml` in its key.
+- **A test that skips for something a machine may lack** adds it to [scripts/test-capabilities](../../scripts/test-capabilities), whose output is in every task's key.
+- **The test never reads the clock, the network or an environment variable for its verdict.** No trace sees them; only the nightly run would catch it. A test that must run every time stays out of the cache.
+- **Run a tool from `$BATS_TEST_TMPDIR`** when it looks for files in the working folder, so that they are not looked for in the repository.
 
 ### Roles and scripts that change a machine
 
@@ -68,7 +79,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
 - **Code that runs on a host stays Linux:** the probes `autark8s hetzner host` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
 - **Keep decrypted fixture files in memory.** Use a private folder on tmpfs for `XDG_RUNTIME_DIR` on Linux. On macOS let `autark8s` create its RAM disk. [The runtime tests](../../cli/internal/runtimedir/runtimedir_test.go) stub macOS tools. The `macos` job runs `cluster talosconfig` twice on the small fixture to check reuse and cleanup on a real RAM disk.
-- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. It runs on pull requests that change the CLI, the small fixture, scripts, tests or tool pins. See the [macOS workflow](../../.github/workflows/macos.yaml) for the exact paths. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats`. It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
+- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. It runs on pull requests that change the CLI, the small fixture, scripts, tests or tool pins. See the [macOS workflow](../../.github/workflows/macos.yaml) for the exact paths. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats` (or `-f tests=mise-tasks/test/<area>/<name>`). It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
 
 ### Bash pitfalls
 
