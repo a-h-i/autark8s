@@ -173,6 +173,7 @@ description = "Run the script tests in tests/scripts, or the files named"
 hide = true
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
+env = { BASH_ENV = "{{ config_root }}/scripts/test-slots" }
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.

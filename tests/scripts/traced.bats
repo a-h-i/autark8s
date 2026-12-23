@@ -205,6 +205,21 @@ printf "1 +++ exited with 0 +++\n" >>"$log"'
 
 runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
 
+@test "a task's bats tests keep to the machine's limit" {
+  cp "$repo/scripts/test-slots" scripts/
+  unset AUTARK8S_TEST_SLOT
+  export AUTARK8S_TEST_SLOTS=1 TMPDIR=$BATS_TEST_TMPDIR COUNTS=$BATS_TEST_TMPDIR/counts
+  {
+    echo 'count() { mkdir -p "$TMPDIR/running/$$"; sleep 0.5; ls "$TMPDIR/running" | wc -l >>"$COUNTS"; rmdir "$TMPDIR/running/$$"; }'
+    echo '@test "one" { count; }'
+    echo '@test "two" { count; }'
+  } >data/inner
+  task '"data/**"' 'bats --jobs 2 data/inner'
+  one
+  [ "$status" -eq 0 ]
+  [ "$(sort -n "$COUNTS" | tail -1)" -eq 1 ]
+}
+
 @test "a test whose strace dies runs once more, says so, and the second result counts" {
   task '"data/one"' 'cat data/one'
   dying_strace 1

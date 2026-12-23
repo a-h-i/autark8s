@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# One limit on the script tests running at once, whatever the number of mise tasks and of bats' jobs in each.
+# Bash reads this file through BASH_ENV: each test's process (bats-exec-test) waits for one of the slots, one
+# per processor, shared by every run with the same TMPDIR. A run inside a test takes none. Without flock there
+# is no limit. AUTARK8S_TEST_SLOTS sets another number.
+if [[ ${0##*/} == bats-exec-test && -z ${AUTARK8S_TEST_SLOT:-} ]] && command -v flock >/dev/null; then
+  export AUTARK8S_TEST_SLOT=1
+  slots=${TMPDIR:-/tmp}/autark8s-test-slots-$UID
+  mkdir -p "$slots"
+  count=${AUTARK8S_TEST_SLOTS:-$(getconf _NPROCESSORS_ONLN)}
+  while :; do
+    for ((slot = 0; slot < count; slot++)); do
+      # -o: what the test leaves running doesn't hold the slot.
+      flock -n -o -E 240 "$slots/$slot" "$BASH" "$0" "$@"
+      status=$?
+      ((status == 240)) || exit "$status"
+    done
+    sleep 0.2
+  done
+fi

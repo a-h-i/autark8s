@@ -12,7 +12,7 @@ Runs the command under strace and fails the task when it used a file of the repo
   `**/*`), so that a new file does.
 Paths git ignores are not held. A trace that can't be read fails the task, and so does a git that can't say what
 is ignored. A trace without the command's end is a strace that died: the command runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
-the task's `sources`. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
+the task's `sources`. The command's bats tests wait for a slot of scripts/test-slots. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
 A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
@@ -295,6 +295,10 @@ def task_environment(root, depends, masks):
     if "build:cli" in depends:
         path.insert(0, os.path.join(root, ".cache", "bin"))
     env["PATH"] = os.pathsep.join(path)
+    # A copy: the limit is no input of the test.
+    slots = os.path.join(root, "scripts", "test-slots")
+    if os.path.exists(slots):
+        env["BASH_ENV"] = shutil.copy(slots, masks)
     env.setdefault("BATS_NUMBER_OF_PARALLEL_JOBS", str(os.cpu_count()))
     env.setdefault("BATS_PARALLEL_BINARY_NAME", "rush")
     return env
