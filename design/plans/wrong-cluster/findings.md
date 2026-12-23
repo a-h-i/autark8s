@@ -14,25 +14,32 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 | `cluster talosconfig small` from a link to the project | the same path                                             | the same path as without the link, as the build resolves it |
 
 - The scratch build's second project was in a folder with a space and a `:`. Its folder was `…trial\x20two\x3ax-p/small`, mode 0700 at each level, and `systemd-escape -u --path` gave the path back.
-- **The recommended name, a folder's name and a hash, was not built.** The scratch build used the escaped one, decided at the time; only the name differs.
+- **The recommended name was built later,** in a second scratch copy, with `project.txt`. Five projects, two of them called `my-project` in different folders, and paths with a space and a `:`, with Chinese letters and with a part of 200 bytes, each got a folder of its own, mode 0700. `talosctl` read each project's endpoint, `project.txt` gave the path back, and a link gave the same folder. The CLI's tests were not judged there.
 - **Not run:** `cluster kubeconfig` without `--oidc` with two projects, which needs two clusters that answer. It writes to the same folder (`cli/autark8s/cmd/cluster/access.go:127`).
 
-## Four ways to name the project
+## Five ways to name the project
 
 **A path in the module's shell command,** `"${path.module}/build-iso.sh ${var.build_dir}/${var.vm.name}"` (`tofu/modules/talos-vm/iso.tf:17`), tried in a scratch root of the same form with OpenTofu 1.13.12:
 
-| Build folder                    | What the script got                         |
-| ------------------------------- | ------------------------------------------- |
-| escaped, `…my\x2dproject/…`     | `…myx2dproject/…`: the wrong folder         |
-| nested, `…/my-project/…`        | the right one                               |
-| nested, `…/my project/…`        | two arguments, which `build-iso.sh` refuses |
-| `my-project-3f9a1c2b7d60e415/…` | the right one                               |
-| escaped, quoted in the module   | the right one                               |
+| Build folder                                     | What the script got                         |
+| ------------------------------------------------ | ------------------------------------------- |
+| escaped, `…my\x2dproject/…`                      | `…myx2dproject/…`: the wrong folder         |
+| nested, `…/my-project/…`                         | the right one                               |
+| nested, `…/my project/…`                         | two arguments, which `build-iso.sh` refuses |
+| `my-project-3f9a1c2b7d60e415/…`                  | the right one                               |
+| escaped with `%`, `home+user+my%20project%3Ax/…` | the right one                               |
+| nested, `a;touch INJECTED;b/…`                   | `…/a`, and the `touch` ran                  |
+| each of these, in the command's `environment`    | the right one                               |
 
 - The upload (`iso.tf:43`) takes the path as it is: the provider opens a plain path with `os.Open` (dmacvicar/libvirt v0.9.9, `internal/provider/volume_upload.go`). Read, not run.
 - The review of this plan showed that a `tofu test` with the mocked provider catches the first row without a VM.
 
 **A `:` in `KUBECONFIG`:** `kubectl` reads it as a list. With a nested path `…/a:b/demo/kubeconfig`, run from a folder that has a `b/demo/kubeconfig`, `kubectl config current-context` gave that other file's context. With no such file it finds no config and tries `localhost:8080`, as it does for a file that is gone. A backslash works.
+
+- `kubectl` and `talosctl` both read a config under a folder with `%20` and `%3A`.
+- **Quotes around the path in the module are not enough:** OpenTofu puts the path in first, so a `$(…)` in it still runs (the review's run). The `environment` is.
+
+**A comma:** `helm -f` splits a path there: `open …/a: no such file or directory`. `cluster bootstrap` gives Helm a values file (`cli/internal/bootstrap/install.go:140`).
 
 **Lengths:** a name is at most 255 bytes (`File name too long` at 256).
 

@@ -23,7 +23,9 @@ then   <runtime folder>/autark8s/<project>/<cluster>/
 
 **The sign-in kubeconfig has the same fault.** `cluster kubeconfig --oidc` writes `~/.config/autark8s/<cluster>/kubeconfig-oidc`, from the cluster's name alone. It gets the same `<project>` level ([question 3](questions.md)).
 
-**Only if the path is escaped or kept as nested folders:** `tofu/modules/talos-vm/iso.tf:17` puts the build folder into a shell command without quotes. An escaped name loses its backslashes there, so every project with a `-` in its path would fail to create a VM; a nested one fails with a space. The module then has to quote the folder, with a `tofu test` that applies the ISO's resource in such a folder. With a hash, alone or after a name, the module does not change.
+**With a hash in the name, a file says which project it is:** `<project>/project.txt` holds the project's path, in both places.
+
+**Only if the path is escaped with `\` or kept as nested folders:** `tofu/modules/talos-vm/iso.tf:17` puts the build folder into a shell command as it is. An escaped name loses its backslashes there, so every project with a `-` in its path would fail to create a VM; a nested one fails with a space. The module then has to pass the folder in the command's `environment`, with a `tofu test` that applies the ISO's resource in such a folder. With the other names the module does not change.
 
 ## The pages
 
@@ -53,7 +55,7 @@ A page takes the folder from the path `cluster talosconfig` printed: `"${TALOSCO
 - **Why one pull request:** without the pages, the new name breaks the snapshot step of four of them, since `talosctl` would write into a folder that is not there. No page changes before the fix.
 - **Shown by:**
   1. **A test with two projects,** on the built command, both with a cluster `c` and one runtime folder: after both ran `cluster talosconfig`, the first path still holds the first project's endpoint, and each project's `tofu` got its own build folder. The same for `--oidc`. It fails today ([seen](findings.md#the-fault-with-two-projects)). It runs on every change.
-  2. **A test of the name** for a path with a `-`, a space, a `:`, letters outside ASCII and more than 255 bytes, and for a link that is pointed at another project.
+  2. **A test of the name** for a path with a `-`, a space, a `:`, letters outside ASCII and more than 255 bytes, and for a link that is pointed at another project; and that `project.txt` gives the path back.
   3. **One live run with two clusters on `barn`,** recorded on #1065. Two `tests/e2e/run cluster --keep`, then the commands of both projects with one shared `XDG_RUNTIME_DIR`: fetch A's kubeconfig in shell A, B's in shell B, then in shell A read an object that exists only in A. With the CLI of `main`, shell A must reach B; with the fix, A.
   4. **In that run, `cluster sync` with the fix on a cluster made with `main`'s CLI** says that nothing changed.
 - **Watch:**
