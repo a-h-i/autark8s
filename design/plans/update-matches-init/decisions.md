@@ -2,6 +2,12 @@
 
 ## The comparison
 
+### The test is an adopter's journey, with nothing excused
+
+- **Decided (maintainer, 2026-12-23):** a project goes from the oldest supported version to the latest release, and on to the working tree, with random adopter files, conflicts and the manual steps of each release. Each arrival is reported.
+- **Why:** a comparison of untouched projects needs a list of what `update` leaves to the adopter, and proves neither the merges nor the notes.
+- **Rejected:** that comparison with its list of exceptions, `README.md` and `AGENTS.md` among them. Keys made from a seed: checking that secrets exist and decrypt is enough.
+
 ### Each version is compared with itself
 
 - **Decided (maintainer, 2026-12-23):** a version's `init` is compared with that version's `update`, never the working tree with a tag.

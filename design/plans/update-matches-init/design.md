@@ -4,26 +4,28 @@ Status: approved 2026-12-23
 
 ## Goals
 
+- An adopter on the oldest supported version reaches the latest release, and then `main`, with the files a new project has.
 - A change to a starter file reaches existing projects, or a test fails and names the file.
-- The test names no version and no starter file: it lists the snapshots, the components and the files itself.
-- A release whose `init` and `update` disagree is found before its tag is pushed.
+- A release's manual steps are run, so notes that are wrong or incomplete are found.
 
-## The comparison
+## The adopter's journey
 
-1. An older CLI makes a project with every component.
-2. The version under test updates it.
-3. The version under test makes a fresh project with the same input.
-4. The files of the two are compared, but for a list of exceptions, each with its reason.
+1. The released CLI of the oldest supported version makes a project.
+2. Random adopter files and edits are added. The run prints its seed, and some edits always land beside lines that differ between the versions, so that merges conflict.
+3. The project is updated to the latest release. Conflicts are resolved and continued, and the release's manual steps are run from a script kept beside its notes.
+4. It is compared with a fresh project of that release holding the same adopter changes, and every difference is reported.
+5. Steps 3 and 4 are repeated with a build of the working tree.
 
-The working tree is compared on every change. A release is compared once, when it is cut.
+No difference is excused. Keys, certificates and secrets are random in every project: they have to exist and decrypt.
+
+The report on the released version blocks nothing, since that version is frozen. The report on the working tree has to be clean.
 
 ## Iterations
 
-2. **Working tree:** the comparison for the version in progress.
-   - **Holds:** the file that states the oldest version, the comparison, its exceptions, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
+2. **The journey:** from the oldest supported version to the working tree.
+   - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as a script, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
    - **Shown by:** a starter file changed without a step fails the test, which names the file.
-   - **Watch:** the DNS files v0.2.0's notes leave to the adopter; the CI job fetches tags at depth 1. `host_alert_links_test.go` makes its older projects from today's starter, so it misses a later change without a step, and fails on a correct one: the comparison replaces it.
-3. **Releases:** the comparison with released CLIs.
-   - **Holds:** a run in `scripts/prepare-release` and in the release's gate, and one run over the existing tags.
+   - **Watch:** manual steps that need a live cluster or a DNS provider: a walk by hand comes first. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
+3. **Releases:** the journey as a gate when a release is cut.
+   - **Holds:** a run in `scripts/prepare-release` and in the release's gate.
    - **Shown by:** a release prepared with a missing step is refused.
-   - **Watch:** v0.1 and v0.2 name their commands differently.
