@@ -19,6 +19,7 @@
 
 - **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
 - **Rejected:** publishing it as "not run" with a link to Talos's page ([#1028](https://github.com/a-h-i/autark8s/issues/1028) asks for the page).
+- **Result:** run by hand on the dev platform; it gets no page of its own, see "A recovery page is for a case, not a number of control planes".
 
 ### Scheduled snapshots are a later stage of this plan
 
@@ -48,6 +49,29 @@
 - **Decided (Ahmed, before 2026-12-23, as the worker of #1054 recorded it; confirmed 2026-12-23):** each case keeps its own runbook, and what two of them share is a procedure.
 - **Rejected:** merging the two snapshot restores into one page, which the reader review proposed. The review itself says renaming gives most of the gain.
 
+### A recovery page is for a case, not a number of control planes
+
+- **Decided (Ahmed, 2026-12-23):** the reader picks a page by what is left, never by how many control planes the cluster has.
+
+  | What is left                                                                   | Page                                    | Data                                                    |
+  | ------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------- |
+  | Most control planes run: etcd has quorum                                       | replace the lost one                    | nothing lost, no snapshot needed                        |
+  | The stopped control planes still have their VMs and disks                      | start them; no recovery                 | nothing lost                                            |
+  | A control plane's VM runs, etcd has no quorum, and the others cannot come back | restore etcd on a running control plane | what the survivor holds; its last writes may be missing |
+  | No control plane, a snapshot                                                   | recover from the snapshot               | lost after the snapshot                                 |
+  | No control plane, no snapshot                                                  | rebuild                                 | lost when it was only in etcd                           |
+
+- **Start before you restore.** The entry page asks whether the lost control planes can be started again before it sends anyone to the etcd restore: in the run, starting both VMs brought the cluster back with nothing wiped.
+- **A lost control plane never comes back after the survivor is recovered.** The etcd restore says to keep the lost ones off, or wiped, before the survivor is recovered. In the run two came back afterwards and formed the old cluster behind the same API name: a write was lost, every node was `Ready`, and sync said nothing changed.
+- **Why:** the discovery run found the same core steps whatever the number: wipe etcd's data, wait for `Preparing`, `bootstrap --recover-from` on one control plane. Two of three lost with one survivor is the etcd restore with a `cluster sync` that makes the lost ones again. All three lost is the only-control-plane case, with one of the three recovered and the others joining. A reader with three control planes does not open a page named for "the only" one.
+- **Where the paths differ,** and the widened pages must say so:
+  - **The snapshot.** Today's etcd restore takes it from a healthy cluster. Without quorum the run checked `etcd status` for "no leader", since `service etcd` still said healthy for a while, and took the snapshot before any restart; after a restart only a copy of etcd's `db` file worked, with `--recover-skip-hash-check`. A survivor whose own data is broken needs an earlier snapshot, as on today's page.
+  - **Cilium.** Today's page restarts it; the run without quorum did not need to.
+  - **Sync.** Today's page answers no to sync's question. With lost control planes on live hosts, the run answered yes, to make them again. With their hosts dead, sync cannot plan: the run recovered first, then took both hosts out as on the dead-host page, and ended with one control plane.
+- **What the data claim rests on:** in the run, an object made seconds before the loss survived. Whether a survivor that lagged can miss the last writes was not checked.
+- **Not proven:** the discovery runs used the worker's own commands on the dev platform, not a page's, and no stage has run the widened pages. Each widened page needs a stage before it says it covers the case: the etcd restore with two of three lost, the recovery from a snapshot with three lost, and the rebuild with three lost.
+- **Rejected:** a new runbook for "two of three lost, one survives", which repeats the etcd restore's steps. And keeping "the only control plane" in the names with the entry page sending "all three lost" there.
+
 ### The pages are renamed, and taking a snapshot becomes a procedure
 
 - **Decided (Ahmed, 2026-12-23):** "restore", "rebuild" and "replace a lost control plane" are too alike to choose between in an outage: the pages get names that answer the entry page's questions. "When to take a snapshot" leaves the page that wipes etcd and becomes a procedure of its own.
@@ -66,6 +90,7 @@
   | new                                       | `procedures/take-an-etcd-snapshot`                           |
 
 - **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
+- **To change:** the four runbook names carry a number of control planes, which the decision above removes. Their new names are an open question in [questions.md](questions.md).
 - **Redirects:** only the two pages v0.2.0 published need one, by `was:` in `web-docs/nav.yaml`. The three that no release holds take their names before one does.
 - **Rejected:** names for the problem (`control-plane-vm-gone-with-a-snapshot`), which read like troubleshooting pages; and the fewest changes, where "a lost VM" leaves out the number of control planes.
 
