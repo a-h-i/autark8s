@@ -233,7 +233,7 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
 
 @test "a task's bats tests keep to the machine's limit" {
   cp "$repo/scripts/test-slots" scripts/
-  unset AUTARK8S_TEST_SLOT
+  unset AUTARK8S_TEST_SLOT BASH_ENV
   export AUTARK8S_TEST_SLOTS=1 TMPDIR=$BATS_TEST_TMPDIR COUNTS=$BATS_TEST_TMPDIR/counts
   {
     echo 'count() { mkdir -p "$TMPDIR/running/$$"; sleep 0.5; ls "$TMPDIR/running" | wc -l >>"$COUNTS"; rmdir "$TMPDIR/running/$$"; }'
