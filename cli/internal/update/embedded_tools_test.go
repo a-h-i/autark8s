@@ -102,6 +102,32 @@ func TestAnUpdateWritesThePinsFileAndIncludesItWhateverTheProjectWrote(t *testin
 	}
 }
 
+func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
+	for name, c := range map[string]struct{ list, want string }{
+		"one line":                              {`["autark8s", "autark8s-tools"]`, `["autark8s"]`},
+		"one line, a comma at the end":          {`["autark8s", "autark8s-tools",]`, `["autark8s",]`},
+		"alone on one line, a comma at the end": {`["autark8s-tools",]`, `[]`},
+		"a line each":                           {"[\n  \"autark8s\",\n  \"autark8s-tools\"\n]", "[\n  \"autark8s\",\n]"},
+		"a line each, a comma at the end":       {"[\n  \"autark8s\", # ours\n  \"autark8s-tools\",\n]", "[\n  \"autark8s\", # ours\n]"},
+		"a line each, first":                    {"[\n  \"autark8s-tools\",\n  \"autark8s\",\n]", "[\n  \"autark8s\",\n]"},
+		"alone, a comma at the end":             {"[\n  \"autark8s-tools\",\n]", "[\n]"},
+		"a comma on the next line":              {"[\n  \"autark8s-tools\" # the archive\n  , \"autark8s\"\n]", "[\n   \"autark8s\"\n]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const key = "\n[settings]\nminimum_release_age_excludes = "
+			root := embeddedProject(t, "", key+c.list+"\n")
+			if _, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}); err != nil {
+				t.Fatal(err)
+			}
+			got := read(t, root, "mise.toml")
+			parseMise(t, got)
+			if !strings.HasSuffix(got, key+c.want+"\n") {
+				t.Errorf("want the list %s in\n%s", c.want, got)
+			}
+		})
+	}
+}
+
 func TestAnUpdateReplacesAChangedPinsFile(t *testing.T) {
 	root := embeddedProject(t, pinsInclude+"\n\n", "")
 	write(t, root, project.PinsPath, "[tools]\npython = \"3.10.1\"\n")

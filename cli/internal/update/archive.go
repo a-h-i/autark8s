@@ -133,7 +133,7 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 }
 
 // listCuts cuts the picked items of a list, each with the comma after it; the picked items that end the list go as
-// one cut, from the comma before them.
+// one cut, with the comma before them on their line, else the one after them.
 func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Range {
 	tail := len(items)
 	for tail > 0 && picked[tail-1] {
@@ -141,18 +141,32 @@ func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Rang
 	}
 	var cuts []unstable.Range
 	for i, r := range items[:tail] {
-		if !picked[i] {
-			continue
+		if picked[i] {
+			cuts = append(cuts, unstable.Range{Offset: r.Offset, Length: uint32(pastComma(doc, int(r.Offset+r.Length))) - r.Offset})
 		}
-		rest := bytes.TrimLeft(doc[r.Offset+r.Length:], " \t")
-		cuts = append(cuts, unstable.Range{Offset: r.Offset, Length: uint32(len(doc)-len(rest)+1) - r.Offset})
 	}
 	if tail == len(items) {
 		return cuts
 	}
-	start, last := int(items[tail].Offset), items[len(items)-1]
-	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && len(before) > 0 && before[len(before)-1] == ',' {
+	last := items[len(items)-1]
+	start, end := int(items[tail].Offset), int(last.Offset+last.Length)
+	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && bytes.HasSuffix(before, []byte{','}) {
 		start = len(before) - 1
+	} else {
+		end = pastComma(doc, end)
 	}
-	return append(cuts, unstable.Range{Offset: uint32(start), Length: last.Offset + last.Length - uint32(start)})
+	return append(cuts, unstable.Range{Offset: uint32(start), Length: uint32(end - start)})
+}
+
+// pastComma returns the end of the comma that follows a list's item, past blanks and comments, or end when none does.
+func pastComma(doc []byte, end int) int {
+	rest := bytes.TrimLeft(doc[end:], " \t\r\n")
+	for bytes.HasPrefix(rest, []byte{'#'}) {
+		_, rest, _ = bytes.Cut(rest, []byte{'\n'})
+		rest = bytes.TrimLeft(rest, " \t\r\n")
+	}
+	if !bytes.HasPrefix(rest, []byte{','}) {
+		return end
+	}
+	return len(doc) - len(rest) + 1
 }
