@@ -173,7 +173,7 @@
         "since": "2026-12-23T07:25:19Z",
         "limit": 10,
         "skip_authors": [],
-        "skip_paths": ["*.md", "docs/*", "design/*", "web-docs/*"]
+        "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*", "web-docs/*"]
       },
       "rotate": {
         "parts": [
@@ -215,6 +215,10 @@
           {
             "name": "the scripts",
             "paths": ["scripts", "mise-tasks"]
+          },
+          {
+            "name": "packaging, the images and the reference example",
+            "paths": ["packaging", "images", "examples/reference"]
           }
         ]
       },

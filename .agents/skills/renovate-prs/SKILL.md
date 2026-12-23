@@ -148,6 +148,6 @@ Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The
 - `backport/vX.Y`, or `backport by hand`;
 - `into release/vX.Y`, for one the run opened into a line;
 - `left out`, with the dependency, the line and why;
-- `skipped`, for one that carries `DO NOT MERGE`.
+- `skipped`, for each one `work` lists under `held`: it carries `DO NOT MERGE`.
 
 `--read` names the pull requests or the lines the run went through.

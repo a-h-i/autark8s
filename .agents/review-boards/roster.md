@@ -50,6 +50,6 @@ It seats two fixed experts of its own, then every expert above marked "both" who
 
 ## Seating a run
 
-1. List the files the reviewed commits touched.
+1. List the files the run reads: the ones its pull requests changed, or the ones of its part.
 2. Seat the fixed seats, then every expert whose paths match one of those files.
-3. When more than eight are seated, keep the eight whose paths the most changed lines touch.
+3. When more than eight are seated, keep the eight whose paths cover the most of those files.

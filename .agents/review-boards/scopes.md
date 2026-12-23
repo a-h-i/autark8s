@@ -25,17 +25,23 @@ scripts/board work <board> <scope>
 scripts/board record <board> <scope> --run <the run's comment> ...
 ```
 
-- **Read what `work` gives, all of it, and nothing else.** It is sized to what one run can read whole. What the board has not read stays queued and visible, which a run that sampled a large range could not say.
+- **Read what `work` gives, all of it, and nothing else.** What the board has not read stays queued and visible, which a run that sampled a large range could not say. Where a part is too large to read whole, the run's `Not checked` names what it did not read: the dashboard says a part was read, and only the comment can say how much.
 - **The script decides what is next, not the run.** Which pull requests are unread, which part comes next and how many pull requests may still be opened must come out the same every time, and a model does not answer the same every time.
 - **`may_open` is the limit on new pull requests.** At zero the run opens none: it works `open`, or files what it found.
-- **Only `open` touches the board's open pull requests and issues.** Two runs of one board may be going at once, and they must not both pick one up.
+- **Only `open` touches the board's open pull requests and issues,** so two scopes never pick one up.
+  - A draft belongs to the run that opened it. `open` takes up a draft only when it has not changed for a day: its run died.
+  - A pull request that conflicts is brought up to `origin/main`, with the checks that cover it run again.
+- **`--seen` names the pull requests the run read.** `record` marks the ones under `skip` itself.
+- **`--waiting <n>=<on what>` puts a pull request or an issue on the dashboard** until it closes, or a run gives it with nothing after the `=`. `open` leaves a waiting issue out, so the ones behind it get their turn.
+- **A board's scopes are scheduled apart.** Two runs that record at the same moment can lose one record.
+- **Asked by a person for one pull request, range or path,** review that as the skill says, and record nothing: no scope's place moves.
 
 ## What a run does with what it reads
 
 The board's skill says what to look for. This holds for every board:
 
 - **Check each finding against the code at `main`** before it is kept, and drop what is taste alone, with no cost to a reader, a later change, an adopter or an operator.
-- **Fix what the skill lets the board change and it can prove.** One concern per pull request, as [`docs/contributing/changes.md`](../../docs/contributing/changes.md) says.
+- **Fix what the skill lets the board change and it can prove.** One concern per pull request, as [`docs/contributing/changes.md`](../../docs/contributing/changes.md) says, each in a worktree of its own: `git worktree add .claude/worktrees/<board>-<slug> -b <board>/<slug> origin/main`.
 - **File the rest, when it is worth someone's time,** as one issue per problem in the problem shape `CONTRIBUTING.md` ("Issues") gives, with the expert named in `Why it matters`. Labels: the `area/` label, a kind and the board's `agent/` label. A finding an open issue or pull request covers is added there as a comment, or dropped.
 - **Leave alone a file an open pull request touches.**
 - **A pull request the board opens has its review as `flow:review` says,** with the board as the line lead: it starts the reviewer, and a builder where it does not fix itself, as workers of its own (`groundwork:orca-workers`). The rounds need nobody's go-ahead.

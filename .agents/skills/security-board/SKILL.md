@@ -1,6 +1,6 @@
 ---
 name: security-board
-description: Use when asked to run the security board on a scope (merged, rotate or open), or to audit autark8s's merged pull requests or a part of its code for security problems. Reads what its scope gives it through named experts, checks that the tests behind autark8s's security guarantees and its scheduled scans still hold, fixes what it can prove in small pull requests with a test, follows its fixes to a release, and files the rest. It merges nothing.
+description: Use when asked to run the security board on a scope (merged, rotate or open), or to audit autark8s's merged pull requests, a part of its code, or a pull request, range or path a person names, for security problems. Reads what its scope gives it through named experts, checks that the tests behind autark8s's security guarantees and its scheduled scans still hold, fixes what it can prove in small pull requests with a test, follows its fixes to a release, and files the rest. It merges nothing.
 ---
 
 # The security board
@@ -63,7 +63,7 @@ A finding that an open code scanning alert covers is dropped (`gh api 'repos/a-h
 
 ## In `open`: follow a fix to a release
 
-A merged fix protects nobody until a release carries it. For each of the board's merged fixes, say for each supported line that had the flaw whether a published release holds it (`git tag --contains <commit>`). One that is merged and not released stays in the run's table until it is.
+A merged fix protects nobody until a release carries it. For each of the board's merged fixes (`gh pr list --state merged --label agent/security-board --json number,title,mergeCommit,mergedAt`), say for each supported line that had the flaw whether a published release holds it (`git tag --contains <commit>`). One that is merged and not released stays in the run's table until it is.
 
 ## A pull request of the board
 
