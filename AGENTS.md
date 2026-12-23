@@ -35,7 +35,7 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 | Prepare or tag a release                                               | [docs/contributing/release-flow.md](docs/contributing/release-flow.md)                                                                                                                                                                                  |
 | Release the dev platform's package                                     | [docs/contributing/dev-platform-release-flow.md](docs/contributing/dev-platform-release-flow.md)                                                                                                                                                        |
 | Add or change a check                                                  | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md#4-writing-a-check), `autark8s check --help`, and a neighbour in `scripts/check.d/` or `cli/internal/check/home/check.d/` with its tests in `tests/scripts/check.bats` |
-| Plan work, or pick up an issue                                         | [CONTRIBUTING.md](CONTRIBUTING.md#how-work-is-planned)                                                                                                                                                                                                  |
+| Plan work, or pick up an issue                                         | [docs/contributing/the-process.md](docs/contributing/the-process.md#what-is-planned)                                                                                                                                                                    |
 | Change what an adopter does: a runbook's steps, a component, a setting | the runbook in [docs/runbooks/](docs/runbooks/README.md) or the page in [docs/capabilities/](docs/capabilities/), and the reference project in `examples/reference/`                                                                                    |
 
 Two pages apply to almost any change:
@@ -49,7 +49,7 @@ A script's header says what it does and how to call it. Read the header, not the
 
 ## Running the line
 
-[CONTRIBUTING.md](CONTRIBUTING.md#the-line) has the stations a piece of work passes. This is how agents run them:
+[The process](docs/contributing/the-process.md#the-line-here) has the stations a piece of work passes. This is how agents run them:
 
 - **The line lead** (`flow:line-lead`) is the session that talks with the maintainer and sends work to the stations. Accept is the lead's own. Each other station has a skill from the `flow` plugin, which `.claude/settings.json` installs: `flow:discover`, `flow:plan-iterations`, `flow:specify`, `flow:build-iteration`, `flow:review`, `flow:validate` and `flow:improve`.
 - **Discover:** the lead settles with the maintainer what is wanted and why.

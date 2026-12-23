@@ -79,49 +79,11 @@ Release notes are for adopters only: people who run hosts and clusters with the 
 - **The release flow** has the file's fields, an example and how a release collects the files: [the notes](docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release). The `release-notes` check refuses a file that would not render.
 - **Adopters read the notes** on the GitHub release.
 
-## How work is planned
+## How work runs
 
-Each question has one home:
+[The process](docs/contributing/the-process.md) says what is planned, the stations a piece of work passes, and the engineering practices.
 
-| Question                                                      | Where                                                                     |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Why: the outcomes autark8s works toward, and each item's aim  | [autark8s.org/vision](https://autark8s.org/vision/)                       |
-| How: the design of a piece of work before it is built         | `design/plans/<name>/`, one folder per plan                               |
-| What and when: what is planned, in which order, and its state | [the Autark8s Roadmap project](https://github.com/users/a-h-i/projects/2) |
-
-- **A milestone** is an outcome, such as `M2 · Try it on a workstation`, not a version. The vision page says what it means and which items it needs. The GitHub milestone of the same name holds the issues that reach it: closing it marks it shipped on the vision page.
-- **An item** on the vision page is an issue. Its sub-issues are the steps, each filed under the milestone it serves.
-- **The project's fields:** `Status` moves Idea, Shaping, Ready, In progress, In review, Done. `Initiative` groups the items under the vision page's four initiatives.
-- **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
-- **A plan's README** links the issue that tracks it.
-
-### The line
-
-Work runs as a line, as [Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/manifesto.md) describes it. Each station moves the item's `Status`.
-
-A piece of work is in one of three states, and a message about it claims no more than its state:
-
-- **Verified:** its checks are green and its live proof ran.
-- **Accepted:** it is merged, with the maintainer's approval unless it is minor (step 6).
-- **Validated:** the outcome it was built for has been seen.
-
-1. **Discover:** what is wanted and why is settled with the maintainer. `Status` is Shaping. It ends in the plan's `outline.md`, which says how we will know it worked, or in a line in `design/not-doing.md`.
-2. **Plan:** the goals, the architecture and the choices that are costly to reverse go in `design.md`, on about a page, and the decisions in `decisions.md`. The maintainer's approval makes it Ready.
-3. **Specify:** just before an iteration is built, its behaviour is written as scenarios (given, when, then), by someone who will not build it. The maintainer approves them. Their tests are not the builder's to change.
-4. **Build:** each iteration is one pull request, opened as a draft, with the live proof the iteration names ([live proofs](docs/contributing/live-proofs.md)). In progress, then In review. It ends verified.
-5. **Review:** one loop for every finding, whoever raised it.
-   - A missing live proof is a finding.
-   - Whoever built it answers each finding. A reply that says fixed names the check and its result at that commit.
-   - A finding that changes a decision reopens that decision before the work goes on.
-6. **Accept:** the maintainer sees what the iteration does, what failed and what was not checked, and approves it. A minor one, after which nothing an adopter runs or relies on behaves differently, can merge without that, unless it changes these rules or what enforces them: `CONTRIBUTING.md`, `AGENTS.md`, `SECURITY.md`, `.github/`, `.agents/`, `.claude/`, `mise.toml`, the hooks, and what a release signs or publishes. The pull request sorts what it built: how a part works and why goes into its `design/` page, what changes for an adopter into `docs/`, lasting facts into `design/research/`; the rest is dropped. It then removes its part of the plan. The last one turns open questions into issues and rejected ideas into `design/not-doing.md`. The issue closes as completed: Done.
-7. **Validate:** after the release, someone looks at what the outline said would show it worked. Until then the plan's `README.md` stays, with what is waiting to be seen. An outcome that did not happen goes back to Discover.
-8. **Improve:** what cost attention twice is built in at the highest place that can hold it: a check, a hook, then a page.
-
-**Anyone stops the line.** Whoever finds the plan wrong, a check that cannot be passed honestly, or a risk nobody named, stops and says so. A check is never weakened to get past it.
-
-**Spikes** answer a question the plan needs. Each result goes in the plan's `findings.md`, with its source. A plan's `work/` folder holds ledgers, reports and review lists, and is not committed.
-
-### Issues
+## Issues
 
 Through the web UI, an issue starts from one of three forms:
 
@@ -138,7 +100,7 @@ Maintainers file with `gh issue create --body-file`, and the forms do not bind t
   - `Open questions`
 - **A roadmap item** is shaped like [#133](https://github.com/a-h-i/autark8s/issues/133): a sentence for the outcome, then `Why`, `Initiative` and `Design`, then the decisions.
 
-### Area labels
+## Area labels
 
 Every issue carries an `area/` label for the part of the repository it touches. A pull request may carry one too.
 
