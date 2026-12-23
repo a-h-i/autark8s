@@ -9,23 +9,17 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 
 ## Rules
 
+- **A run goes as `.agents/review-boards/a-run.md` says.** The steps below hold only what is this board's own.
 - **Follow `docs/contributing/changes.md`:** one concern per pull request, a refactor that keeps behaviour, a fix with its cause and its failing test, and what an open pull request touches left alone.
 - **A fix without its cause or its test is filed,** not made. A fix carries the label `bug` or `security`.
 - **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `docs/contributing/merging.md`. A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
 - **Follow `AGENTS.md`** (checks, safety rules) and the layout (`docs/contributing/layout.md`).
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+- **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none.
 
 ## 0. Finish open work first
 
-Every run starts with this board's open pull requests:
+Start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with the label `agent/code-board`.
 
-```sh
-gh pr list --label agent/code-board --state open --json number,title,mergeable,mergeStateStatus,reviewDecision,labels,files
-```
-
-- **A conflict:** rebase the branch on `origin/main`, run the checks, push.
-- **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
 - **Merge** a refactor, or a pull request that only changes tests, as `docs/contributing/merging.md` says, when these also hold:
   - a refactor keeps behaviour, as `docs/contributing/changes.md` says, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
   - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, under its name or the new one the description gives, and nothing a test failed on before passes it now. Its description gives the proof:
@@ -39,15 +33,12 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 
 ## 1. Settle the range
 
-- **Given a PR, a commit range or a path:** review that. A path means the code under it as it is. Skip steps 7 and 9.
-- **Otherwise:** find the open issue labelled `agent/code-board` titled `Code board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
+As `.agents/review-boards/a-run.md` says, with the log `Code board: run log`.
 
-```sh
-gh issue list --label agent/code-board --search '"Code board: run log" in:title' --state open --json number
-git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
-```
-
-Leave out commits from this board's own pull requests, and commits that only change documents. The last log comment's `Carried over:` findings join this run's. Nothing left: go to the sweep (step 7).
+- **With no log,** the base is the first commit on `origin/main` of the last 24 hours.
+- **Leave out commits that only change documents.**
+- **Given a pull request, a commit range or a path:** skip steps 7 and 9.
+- **Nothing left:** go to the sweep (step 7).
 
 ## 2. Seat the board
 
@@ -55,12 +46,7 @@ Seat it from the files the range touched, as the roster (`.agents/review-boards/
 
 ## 3. See what is already open
 
-```sh
-gh pr list --state open --json number,title,files,labels
-gh issue list --state open --label agent/code-board --json number,title,body
-```
-
-Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue already covers is dropped, or added as a comment there when it adds something new.
+As `.agents/review-boards/a-run.md` says.
 
 ## 4. Review
 
@@ -77,13 +63,10 @@ Fix: the change, or "issue" when it needs a decision or the cause is not proven.
 
 ## 5. Synthesize
 
-Act as the orchestrator, not another reviewer:
+As `.agents/review-boards/a-run.md` says, and:
 
-- Merge duplicates, keeping each expert who raised it.
-- Where experts conflict (Ousterhout and Martin on function size, Torvalds and anyone on a special case), keep both views and pick one, saying why.
-- Drop what is taste alone with no cost.
-- Rank by cost; group findings that make one coherent change.
-- Split into **fix now** (a proven bug or security problem, with a test that shows it), **refactor now** (keeps behaviour, small) and **issue**. Both kinds of change stay outside files open pull requests touch.
+- Where Ousterhout and Martin conflict on function size, or Torvalds and anyone on a special case, keep both views and pick one, saying why.
+- Split into **fix now** (a proven bug or security problem, with a test that shows it), **refactor now** (keeps behaviour, small) and **issue**.
 
 ## 6. Fix and refactor, one pull request per concern
 
@@ -122,7 +105,7 @@ Every run sweeps one suite no open pull request touches, so the tests the ranges
 
 ## 8. File the rest as issues
 
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
+As `.agents/review-boards/a-run.md` says, with the label `agent/code-board`.
 
 ## 9. Log the run
 
@@ -138,4 +121,4 @@ Left alone (open pull requests): <files> | none
 
 ## 10. Report
 
-The first line says the state: the pull requests and issues opened, or nothing found. Then the range and who sat. End with at most one question.
+As `.agents/review-boards/a-run.md` says.

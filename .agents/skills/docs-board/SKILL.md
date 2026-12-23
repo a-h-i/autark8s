@@ -14,46 +14,38 @@ It is biased to action: what the code backs it fixes, it finishes its own open w
 
 ## Rules
 
+- **A run goes as `.agents/review-boards/a-run.md` says.** The steps below hold only what is this board's own.
 - **Edit only documents:** `docs/`, `design/`, `web-docs/`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`. Never code, never `docs/releases/`.
 - **A fix to a technical claim cites the code that backs it** (`file:line` at the reviewed head) in its commit message. No citation, no edit: file an issue.
 - **Follow the repo's writing rules:** `AGENTS.md` (Writing, Code blocks), the documentation guide (`docs/contributing/documentation-guide.md`), the runbook guide (`docs/contributing/runbook-writing-guide.md`) for runbooks, procedures and troubleshooting, and the layout (`docs/contributing/layout.md`) for where a page goes.
 - **A design decision is not a docs fix.** When a page and the code disagree and either could be the intent, file an issue.
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Two kinds of page:**
   - **Internal:** `docs/contributing/`, `design/` and `CONTRIBUTING.md`, read by maintainers and agents.
   - **Adopter:** every other page, `AGENTS.md` included, since it binds every agent.
 - **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `docs/contributing/merging.md`. `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
-- **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+- **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none.
 
 ## 0. Finish open work first
 
 Every run, range or sweep, starts here.
 
-**Your open pull requests** (label `agent/docs-board`):
+**Your open pull requests:** start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with the label `agent/docs-board`.
 
-```sh
-gh pr list --label agent/docs-board --state open --json number,title,mergeable,mergeStateStatus,reviewDecision,labels,files
-```
-
-- **A conflict:** merge `origin/main` into the branch, fix the pages, run the checks, push.
-- **Review comments:** triage them using `flow:review`: check each against the code before answering it. Decide within these rules: fix what the code backs, reply on each thread with the commit and the check result at that commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
 - **Merge** a pull request, as `docs/contributing/merging.md` says, when these also hold:
   - every page it changes is internal;
   - a fresh reviewer has passed it using `flow:review`: an agent that did not write it, on another model family where one is installed, with fresh context (without the author's work or reasoning), reading the full changed files and one hop of callers and callees, not the diff hunks alone (`flow:review` section 1), alongside the issue or range it answers and the writing rules above. It posts its review on the pull request, in the finding format `groundwork:handoff` gives. Follow `flow:review` (section 6): round 1 reviews the whole change, each later round reviews only the fixes and the code they touched, and the loop ends when a round leaves only NOTEs (no BLOCKER or SHOULD-FIX). Two rounds is normal, not a limit. After the second round, both the builder and the reviewer judge convergence using the signs in `flow:review` (section 6): continue while converging; if not, pull the cord, name the sign in the run log's `Stopped:` line, and leave that pull request for the maintainer. Either may pull the cord at any round. Once a round leaves only NOTEs, merge.
-    **Open docs issues the code settles:** `gh issue list --state open --label area/docs --json number,title,body,labels,assignees`. Take your own (`agent/docs-board`) first, then the others, up to the limit. Skip one with an assignee, an open pull request that names it, or an open question only the maintainer can answer. Fix each in this run's pull request for its kind of page, with `Closes #<n>`, citing the code as the rules say.
+
+**Open docs issues the code settles:** `gh issue list --state open --label area/docs --json number,title,body,labels,assignees`. Take your own (`agent/docs-board`) first, then the others, up to the limit. Skip one with an assignee, an open pull request that names it, or an open question only the maintainer can answer. Fix each in this run's pull request for its kind of page, with `Closes #<n>`, citing the code as the rules say.
 
 ## 1. Settle the range
 
+As `.agents/review-boards/a-run.md` says, with the log `Docs board: run log`.
+
 - **Asked to sweep:** follow [Sweep mode](#sweep-mode) instead of steps 1 to 4 and 8.
-- **Given a PR, a commit range or a path:** review that. A path means every page under it, with no truth pass. Skip step 8.
-- **Otherwise:** find the open issue labelled `agent/docs-board` titled `Docs board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
-
-```sh
-gh issue list --label agent/docs-board --search '"Docs board: run log" in:title' --state open --json number
-git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
-```
-
-Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
+- **With no log,** the base is the first commit on `origin/main` of the last 24 hours.
+- **A path** means every page under it, with no truth pass.
+- **Given a pull request, a commit range or a path:** skip step 8.
+- **Nothing left:** comment on the log (step 8) and stop.
 
 ## 2. Seat the board
 
@@ -61,12 +53,7 @@ Seat it from the files the range touched, as the roster (`.agents/review-boards/
 
 ## 3. See what is already open
 
-```sh
-gh pr list --state open --json number,title,files,labels
-gh issue list --state open --label area/docs --json number,title,body
-```
-
-A finding an open issue or pull request already covers is dropped, or added as a comment there when it adds something new.
+As `.agents/review-boards/a-run.md` says, with the issues labelled `area/docs`.
 
 ## 4. Review
 
@@ -87,11 +74,8 @@ Fix: the edit, or "issue" when it needs a decision.
 
 ## 5. Synthesize
 
-Act as the orchestrator, not another reviewer:
+As `.agents/review-boards/a-run.md` says, and:
 
-- Merge duplicates, keeping each expert who raised it.
-- Where experts conflict, keep both views and pick one, saying why.
-- Drop what is taste alone with no cost to a reader.
 - Rank by what a wrong page costs an adopter: a runbook step that fails beats a clumsy sentence.
 - Split into **fix now** (backed, within the rules) and **issue**.
 
@@ -115,7 +99,7 @@ git worktree add .claude/worktrees/docs-board-<yyyymmdd-hhmm>-<internal|adopter>
 
 ## 7. File the rest as issues
 
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: `area/docs`, a kind (`bug`, `enhancement` or `security`), and `agent/docs-board`.
+As `.agents/review-boards/a-run.md` says, with the labels `area/docs` and `agent/docs-board`.
 
 ## 8. Log the run
 
@@ -152,4 +136,4 @@ Issues: #<n>, #<n> | none
 
 ## 9. Report
 
-The first line says the state: what merged, the pull requests and issues opened, the issues fixed, or nothing found. Then the range and who sat. End with at most one question.
+As `.agents/review-boards/a-run.md` says. The first line also names the issues fixed.
