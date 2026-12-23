@@ -8,7 +8,7 @@ ARG RELEASE=trixie
 FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS release-trixie
 
 # Go at mise.lock's pin, not Debian's; CI=1 skips mise.toml's postinstall hook.
-FROM ghcr.io/jdx/mise:2026.12.14-debian@sha256:a323a0b3e5dd11d9ac5c7002277136b5f84eed26718e726b51be2c3409cac8e7 AS go
+FROM ghcr.io/jdx/mise:2026.12.15-debian@sha256:e6f6997b8df5a28acc2038182023fe3c8e4f2662adca6364273dad9686f69690 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \

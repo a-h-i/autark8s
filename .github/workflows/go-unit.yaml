@@ -33,7 +33,7 @@ jobs:
       # The tests run tools of mise.toml besides go; --locked fails the job when a tool has no lock entry.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.12
           cache: false
           install_args: --locked
       - name: Go tests and coverage
