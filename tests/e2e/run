@@ -8,7 +8,7 @@
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
-#        tests/e2e/run lost3 [--keep] [--break loss|bootstrap|member|nodes|pods|flux|settled|gone|cilium]
+#        tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|nodes|pods|flux|settled|gone|cilium]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
@@ -54,9 +54,11 @@
 #     gone      the old host has no VM or volume of the old control plane
 #     settled   a sync after the move changes nothing
 #     replace   no plan replaces talos_cluster, a tainted one included
-#   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of one control
-#             plane, and replaces it by the commands of docs/runbooks/replace-a-lost-control-plane.md, with no restore, and judges:
-#     loss       after the loss the API answers, etcd lists three members and answers on two, and the node is not Ready
+#   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
+#             plane by name, and replaces it with one that sorts first too, by the commands of
+#             docs/runbooks/replace-a-lost-control-plane.md, with no restore, and judges:
+#     loss       after the loss the API answers, etcd lists three members, the two that are left answer and the lost one does not, and the node is not Ready
+#     kubeconfig with the first control plane lost, the page's step 1 gives a kubeconfig that reaches the cluster
 #     bootstrap  with the member dead, sync's dry run neither creates nor replaces talos_cluster; it prints what the plan does
 #     member     the dead member leaves etcd, and the replacement joins as the third voting member
 #     nodes      the nodes are the two control planes that were left, the new one and the worker, all Ready
@@ -99,7 +101,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
-       tests/e2e/run lost3 [--keep] [--break loss|bootstrap|member|nodes|pods|flux|settled|gone|cilium]
+       tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|nodes|pods|flux|settled|gone|cilium]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
@@ -112,7 +114,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   lost3)
-    breaks='loss|bootstrap|member|nodes|pods|flux|settled|gone|cilium' range=documentation
+    breaks='loss|kubeconfig|bootstrap|member|nodes|pods|flux|settled|gone|cilium' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync' range=documentation ;;
