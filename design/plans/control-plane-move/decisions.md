@@ -1,0 +1,77 @@
+# Decisions
+
+## Scope
+
+### A host that no longer answers is covered
+
+- **Decided (Ahmed, 2026-12-23):** the recovery covers a control plane whose host is dead, not only a VM lost on a host that runs.
+- **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
+- **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
+
+### Three control planes with quorum lost is run
+
+- **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
+- **Rejected:** publishing it as "not run" with a link to Talos's page ([#1028](https://github.com/a-h-i/autark8s/issues/1028) asks for the page).
+
+### Scheduled snapshots are a later stage of this plan
+
+- **Decided (Ahmed, 2026-12-23):** [#1029](https://github.com/a-h-i/autark8s/issues/1029) is built in this plan, after the pages are proven and fit for their reader.
+- **Why:** the snapshot cases rest on a file someone remembered to take; the pages come first because they are needed with or without it.
+- **Until then:** the entry page and the page that takes a snapshot say plainly that nothing takes one for you.
+
+### This work does not hold v0.2.0
+
+- **Decided (Ahmed, 2026-12-23):** pages and tests go out with patch releases, as updates to the site's documentation.
+
+### v0.2.0 ships the pages as tagged; their fixes are v0.2.1
+
+- **Decided (Ahmed, 2026-12-23):** the four pages new in v0.2.0 go out as they are, and the fixes that keep a reader from harm follow within days as v0.2.1.
+- **Why:** the tag was cut before the reviews; the reader at risk is one in an outage on a release that is days old.
+- **Rejected:** keeping the recovery pages off the website until fixed, and fixing before publishing: both need a commit after the tag.
+
+## Pages
+
+### One runbook per recovery case, shared steps in a procedure
+
+- **Decided (Ahmed, before 2026-12-23, as the worker of #1054 recorded it; confirmed 2026-12-23):** each case keeps its own runbook, and what two of them share is a procedure.
+- **Rejected:** merging the two snapshot restores into one page, which the reader review proposed. The review itself says renaming gives most of the gain.
+
+### The pages are renamed, and taking a snapshot becomes a procedure
+
+- **Decided (Ahmed, 2026-12-23):** "restore", "rebuild" and "replace a lost control plane" are too alike to choose between in an outage: the pages get names that answer the entry page's questions. "When to take a snapshot" leaves the page that wipes etcd and becomes a procedure of its own.
+
+### The names
+
+- **Decided (Ahmed, 2026-12-23):** a verb, then the case in the entry page's words.
+
+  | Was                                       | Is                                                           |
+  | ----------------------------------------- | ------------------------------------------------------------ |
+  | `runbooks/restore-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-with-a-snapshot`    |
+  | `runbooks/rebuild-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-without-a-snapshot` |
+  | `runbooks/restore-etcd-from-a-snapshot`   | `runbooks/restore-etcd-on-the-only-control-plane`            |
+  | `runbooks/replace-a-lost-control-plane`   | `runbooks/replace-one-of-three-control-planes`               |
+  | `procedures/recover-etcd-from-a-snapshot` | `procedures/start-etcd-from-a-snapshot`                      |
+  | new                                       | `procedures/take-an-etcd-snapshot`                           |
+
+- **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
+- **Redirects:** only the two pages v0.2.0 published need one, by `was:` in `web-docs/nav.yaml`. The three that no release holds take their names before one does.
+- **Rejected:** names for the problem (`control-plane-vm-gone-with-a-snapshot`), which read like troubleshooting pages; and the fewest changes, where "a lost VM" leaves out the number of control planes.
+
+### The frame of a recovery page
+
+- **Decided (Ahmed, 2026-12-23):** the editor's frame is applied to every page of this plan: an entry page of questions in order, a runbook that opens with goal, trigger, don't, you lose and time, a first step that only checks, a gate above a step that can't be undone, one decision per block. The rules go into the runbook guide.
+- **The goal stays first.** Rejected: the trigger before the goal on recovery pages. The title and the trigger's words already say whose page it is, and an exception would make these pages open unlike the other runbooks.
+- **"Host", not "server",** as on every other page, and not explained again in each runbook.
+- **"Ask for help" leads to the repository's GitHub Discussions.** Rejected: a public issue. Ahmed sets up what is needed there.
+
+### A page's test provenance lives with the tests
+
+- **Decided (lead, 2026-12-23):** what a stage ran is said in [dev-platform-tests.md](../../../docs/contributing/dev-platform-tests.md). A page keeps one line where a limit changes what the reader does ("on another host: done once, by hand").
+- **Why:** the runbook guide asks for pages written from a real run, not for the run's record in the reader's first screen.
+
+## Proof
+
+### "Proven" means run as written, judged, and seen failing
+
+- **Decided (lead, 2026-12-23):** a stage that reaches the page's result by other commands, or waits where the page does not, does not prove the page.
+- **Why:** the audit found stages that hid a missing wait (`cluster kubeconfig`), ran a step the page lacks (removing `Failed` pods) and passed whichever way a step turned out ([#995](https://github.com/a-h-i/autark8s/issues/995)).
