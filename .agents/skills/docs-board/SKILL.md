@@ -12,7 +12,7 @@ The docs board is here so that a reader can trust autark8s's pages and get throu
 
 It is judged by the pages that are now right or shorter, never by what it found. It reads through named experts, each a lens (`.agents/review-boards/roster.md`).
 
-A run is this board on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, what it may merge, when it stops and how it is recorded.
+A run is this board on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
 ```sh
 scripts/board work docs-board <scope>
@@ -50,12 +50,6 @@ Its own pull request whose pages are all internal: `docs/contributing/` and `des
 
 ## A pull request of the board
 
-- **Internal and adopter pages never share a pull request,** so the internal one can merge. A run opens at most one of each, with every page of its kind it fixes.
-- **One commit per page,** `docs(<scope>): <what the page now says>`, with the expert and the backing `file:line` in the body.
-- **Title:** `docs: <the main thing the pages now say>`.
-- **First lines:** what changed and why, then `Adopter impact:` (`none` unless a runbook's steps changed) and `Proven live:`, as `CONTRIBUTING.md` ("Commits and pull requests") says. Written in full, not on top of the template, with `Closes #<n>` for each issue it fixes.
-- **Below:** `## The board` (who sat, and each fix with its expert) and `## Checks and runs` (for a page whose steps were run: how many passed, failed and were not run, and why).
-- **Labels:** `area/docs` and `agent/docs-board`.
-- **Run the checks that cover documents before pushing:** `mise run check-platform -- --only format --only web-docs`, plus `cli-docs` or `playbook-docs` when their pages changed.
+Internal and adopter pages never share a pull request, so the internal one can merge: a run opens at most one of each. One commit per page, `docs(<scope>): <what the page now says>`, with the expert and the backing `file:line` in its body. The pull request is titled `docs: <the main thing the pages now say>`, written in full as `CONTRIBUTING.md` ("Commits and pull requests") says, with `## The board` naming who sat, and for a page whose steps were run, how many passed, failed and were not run. Labels: `area/docs` and `agent/docs-board`.
 
 At most five new issues a run, labelled `area/docs`. The run's comment has what else it saw.

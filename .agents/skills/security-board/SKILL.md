@@ -7,7 +7,7 @@ description: Use when asked to run the security board on a scope (merged, rotate
 
 The security board is here so that what autark8s gives an attacker gets smaller. It is judged by the paths it closed and the guards it kept standing, never by what it found. It reads through named experts, each a lens (`.agents/review-boards/roster.md`, "The security board").
 
-A run is this board on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, when it stops and how it is recorded.
+A run is this board on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
 ```sh
 scripts/board work security-board <scope>
@@ -23,18 +23,9 @@ Read what the scope gives and enough around it to follow each path: who calls it
 | `rotate` | The part, as it is at `main`              | The same, in code no merge has touched since it was last read         |
 | `open`   | The board's open pull requests and issues | What stands between each and being closed, and each fix and a release |
 
-What gives an attacker something:
+Name a risk by what someone could do here, never by its kind. "This handles a secret" is a kind, and no amount of guarding ever meets it. "A token is printed in the workflow's log, which anyone can read" is a risk: it is there or it is not. So follow each path to its end: who reaches it, with what they control, across which boundary of trust, and what they hold afterwards. Look hardest where a change moved such a boundary: a secret's reach, a privilege, a listener, an input that becomes a command, a check of who is calling, a key or a signature, a pinned dependency, and what a step leaves behind when it dies halfway.
 
-- **Secrets:** a value in code, a fixture, a log line, an error message, a workflow's output or a rendered file.
-- **Privilege:** RBAC that grants more than its user needs, a privileged or host-mounted pod, a relaxed SELinux rule, a sudo or root step, a wider file mode.
-- **The network:** a new listener, a wider network policy, a service reachable from where it should not be, a check of a peer that was removed.
-- **Input that becomes a command:** unquoted shell, a template or a query built from a value someone else controls, a path that can leave its folder.
-- **Who may do what:** a check of the caller that is missing, comes after the action, or trusts what the caller says about itself.
-- **Keys and trust:** a certificate or signature that is not verified, a key that lives too long or is shared, weak randomness.
-- **The supply chain:** an action, image, chart or download that is not pinned or not verified; a workflow with wider permissions, or one that runs a fork's code with secrets.
-- **Failure:** what a step leaves open or readable when it dies halfway.
-
-A finding names its expert, a `file:line`, the path (who reaches it, with what, and what they gain) and a severity with its reason: critical, high, medium or low. **A vulnerability** has a path someone can take. **Hardening** is a defence that is missing or weak, with no path the board can show. A flaw in code a release ships says which supported lines carry it (`SECURITY.md`), so the maintainer can backport.
+A finding names its expert, a `file:line`, the path (who reaches it, with what, and what they gain) and a severity with its reason: critical, high, medium or low. **A vulnerability** has a path someone can take. **Hardening** is a defence that is missing or weak, with no path the board can show: it says what already covers the risk and what the new guard would cost the operator, and where what is there is enough it is not a finding. A flaw in code a release ships says which supported lines carry it (`SECURITY.md`), so the maintainer can backport.
 
 ## The guards, on every `merged` run
 
@@ -67,9 +58,6 @@ A merged fix protects nobody until a release carries it. For each of the board's
 
 ## A pull request of the board
 
-- **Title:** `fix(<scope>): <what is now refused, checked or kept secret>`.
-- **First lines:** what was wrong, the path, the severity and the supported lines it is in, then `Adopter impact:` and `Proven live:`, as `CONTRIBUTING.md` ("Commits and pull requests") says.
-- **Labels:** the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
-- **Run the tests and checks that cover the change before pushing:** `go test ./...` in the changed Go module, `mise run test <file>` for a script, `mise run check-platform -- --only <name>` for the platform's files.
+Titled `fix(<scope>): <what is now refused, checked or kept secret>`, written in full as `CONTRIBUTING.md` ("Commits and pull requests") says. Its first lines give what was wrong, the path, the severity and the supported lines it is in. Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
 
 At most five new issues a run, labelled `security`, with the severity in `Why it matters`. The run's comment names the highest severity among what it opened, and has what else it saw.
