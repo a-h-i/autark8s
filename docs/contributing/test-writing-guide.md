@@ -77,73 +77,78 @@ Helpers follow the same rule: one, shared, where suites would repeat each other.
 
 ## 4. Script tests
 
-- **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run test:<area>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
-- **Tests run in parallel** (`bats --jobs`, through rush). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
-- **Tests never touch real state.**
-  - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
-  - A test that needs the runtime folder uses a fresh tmpfs folder, `mktemp -d /dev/shm/autark8s-test.XXXXXX`, and skips when `/dev/shm` isn't tmpfs.
-  - A git hook exports `GIT_DIR` and its kin for the real repo. The tests of `autark8s check` and `scripts/pre-push` unset them, so tools that find files through git read the fixture.
-  - Never run a network tool such as `nmcli`, `ip` or `sysctl` for real in a test: the workstation's network is real. `nmcli --offline`, and `nft -c` in a private namespace (`unshare -rn`), change nothing.
-- **A test that needs a tool, or a capability of the machine, skips and says why:** `skip "xorriso is not installed"`, `skip "/dev/shm is not tmpfs"`. It never fails for a missing one, so a workstation runs more tests than CI does.
-- **A secret a test must hide is a sentinel.** The test plants a known value and asserts it appears in no output, log or file. Secrets in fixtures are throwaway, made by the test.
-- **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
-- **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
-- **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s check` on it beside the tests, so a new check can't land while the repo fails it.
+A script test is a bats file: a mise file task, or a file of `tests/scripts/`. `mise run test` runs both, `mise run test <file>` one, and `mise run test:<area>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
+
+From here on, a hard rule names what holds it. `Nothing` means only review does, and review can miss: those are the rules to move into a check.
+
+| Rule                                                                                                                                                                                | Why                                                                                          | Held by                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| A test shares nothing with another: its files go in `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path                                                                    | Tests run in parallel, so a shared path fails one run in many                                | Nothing                                   |
+| A test never changes this machine: no `nmcli`, `ip` or `sysctl` for real. `nmcli --offline`, and `nft -c` under `unshare -rn`, change nothing                                       | The workstation's network is real                                                            | Nothing                                   |
+| A test reads its fixture, never the real repo. One that runs under a git hook unsets `GIT_DIR` and its kin                                                                          | The hook exports them, and tools that find files through git then read the real repo         | Nothing                                   |
+| No test runs every check on the real repo                                                                                                                                           | `mise run pre-push` already runs `autark8s check` on it beside the tests                     | Nothing                                   |
+| A test that needs a tool, or a capability of the machine, skips and says why: `skip "xorriso is not installed"`                                                                     | A workstation then runs more tests than CI does, and none fails for what the machine lacks   | Nothing                                   |
+| A secret a test must hide is a sentinel: a known value the test plants, and asserts is in no output, log or file                                                                    | Only a known value can be searched for. Secrets in fixtures are throwaway, made by the test  | Nothing                                   |
+| A decrypted fixture file stays in memory: a private tmpfs folder as `XDG_RUNTIME_DIR`, such as `mktemp -d /dev/shm/autark8s-test.XXXXXX`, or on macOS the RAM disk `autark8s` makes | A test must not teach a habit that would put a real secret on disk                           | Nothing                                   |
+| No negated command in the middle of a test                                                                                                                                          | bats runs a test with `set -e`, and bash never stops on `! cmd`, so the line asserts nothing | `mise run lint-shell` (shellcheck SC2314) |
+| A time limit leaves room for a busy runner. Only a test of the limit itself sets a short one                                                                                        | Every test file runs at once, so a step that takes a second alone can take several           | Nothing                                   |
 
 ### Test files as tasks
 
-A file task is an executable bats file, `mise-tasks/test/<area>/<name>`, that mise replays from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/test/k8s/helm-values-refs) is one to copy.
+A file task is an executable bats file, `mise-tasks/test/<area>/<name>`, that mise replays from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/test/k8s/helm-values-refs) is one to copy, and the header of [scripts/traced](../../scripts/traced), the file's interpreter, says what it holds.
 
-- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the test under `strace` and fails it when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run test:<area>:<name>` adds them. Read what it added: a glob is often better than many names.
-- **A test depends on what builds its input:** `depends=["build:cli"]` puts the checkout's `autark8s` on `PATH`, and no task without it finds one. `depends=["ansible-deps"]` installs the collections. What tests share is a file task too, since a task of `mise.toml` has the whole of `mise.toml` in its key.
-- **A test that skips for something a machine may lack** adds it to [scripts/test-capabilities](../../scripts/test-capabilities), whose output is in every task's key.
-- **The test never reads the clock, the network or an environment variable for its verdict.** No trace sees them; only the nightly run would catch it. A test that must run every time stays out of the cache.
-- **Run a tool from `$BATS_TEST_TMPDIR`** when it looks for files in the working folder, so that they are not looked for in the repository.
-- **A shared file a test reads is in its `sources`** like any other.
+| Rule                                                                                                                                           | Why                                                                                                           | Held by                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| The header's `sources` list everything the test reads, a shared helper included                                                                | mise replays a passed test until a source changes, so a missing one hides a failure                           | `scripts/traced`, which names what is missing. `TRACED_WRITE=1` adds it |
+| A test depends on what builds its input: `depends=["build:cli"]` for the checkout's `autark8s`, `depends=["ansible-deps"]` for the collections | A test that finds its input by luck passes on one machine only                                                | `scripts/traced`: without `build:cli` no `autark8s` is on `PATH`        |
+| A tool that looks for files in the working folder runs from `$BATS_TEST_TMPDIR`                                                                | Otherwise it looks for them in the repository, and they become sources                                        | `scripts/traced`                                                        |
+| A test that skips for something a machine may lack adds it to [scripts/test-capabilities](../../scripts/test-capabilities)                     | Its output is in every task's key, so a result from a machine without it is not replayed on one with it       | Nothing                                                                 |
+| The verdict never depends on the clock, the network or an environment variable                                                                 | No trace sees them, so the cache replays a stale pass. A test that must run every time stays out of the cache | Nothing: only the nightly run with no stored results would show it      |
 
 ### Roles and scripts that change a machine
 
-These are tested on rendered scenarios and stubs, on this machine. None reaches a host, and none changes the workstation's network.
+These are tested on rendered scenarios and fakes, on this machine. None reaches a host. A failure here can destroy data, so each lesson was placed after one cost.
 
-- **A decision that can destroy data is a pure filter:** raw command output and the host file in, refusals and an ordered list of actions out, as the storage planner and the install guard are. Its rules are unit-tested ([§6](#6-python-unit-tests)), and the bats tests keep only the role's wiring around it.
-  - Every plan passes an invariant that works out what must not be touched from the raw outputs alone, never by asking the planner.
+- **A decision that can destroy data is a pure filter:** raw command output and the host file in, refusals and an ordered list of actions out, as the storage planner and the install guard are. Its rules are unit-tested ([§6](#6-python-unit-tests)), and the script tests keep only the role's wiring around it.
+  - Every plan passes an invariant that works out what must not be touched from the raw outputs alone, never by asking the planner. It catches a plan no single test expected.
   - It is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
   - A change to the storage planner is also dry-run on every existing host, expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
-- **Tasks that change a machine run against stubs that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call. The test asserts the calls and their order ([network-activate.bats](../../tests/scripts/network-activate.bats)).
-- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server ([install-play.bats](../../tests/scripts/install-play.bats)). A secret it handles is a sentinel that must appear in no output or file.
+- **Tasks that change a machine run against fakes that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call ([network-activate.bats](../../tests/scripts/network-activate.bats)).
+- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a fake `ssh` that plays the server ([install-play.bats](../../tests/scripts/install-play.bats)).
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
-- **A procedure's guards are shell, and are exercised like shell:** against a fake device tree with the disk tools stubbed, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
+- **A procedure's guards are shell, and are exercised like shell:** against a fake device tree, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
 
 ### The VM tests
 
-[tests/host-vm/run](../../tests/host-vm/run) (`mise run host-vm`) runs the `host` playbook, and [tests/host-vm/install](../../tests/host-vm/install) (`mise run install-vm`) the `install` playbook, for real against QEMU VMs they start and throw away. Each header says what a run does, its options, what it needs and where a failed run keeps its logs.
+`mise run host-vm` runs the `host` playbook and `mise run install-vm` the `install` playbook, for real against QEMU VMs they start and throw away. The headers of [tests/host-vm/run](../../tests/host-vm/run) and [tests/host-vm/install](../../tests/host-vm/install) say what a run does, its options, what it needs and where a failed run keeps its logs.
 
-- **What a playbook must leave** is one line per expectation: [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there, and the fixture gets what the role needs.
-- **The host's packages are the tree's own,** built and served to the VM by the run, so a change to the package list is tested before anything is published.
-- **For a change that must not alter a host,** such as a refactoring of a role, run `tests/host-vm/run upgrade --base <commit> --no-change`.
+- **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
+- **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.
 
-### BSD tools and bash 5
+### Both sets of tools
 
-- **Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.** [scripts/lib/lib.sh](../../scripts/lib/lib.sh) refuses an older bash and says how to install one. Write one form of each command that works with both sets of tools, not a branch on the operating system:
-  - bash features are fine: `declare -A`, `mapfile`, `${x,,}`;
-  - no `sed -i`: write to a temp file and copy it back. `paste -sd, -`, with the `-`. `base64 --decode`, not `-d`;
-  - `stat -c %a` exists only in GNU: a test tries it first and falls back to `stat -f %Lp`;
-  - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
-  - `/var` is a symlink to `/private/var` on macOS, so a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
-- **`rg` and `fd` aren't in the shipped tools.** The root `mise.toml` pins them for contributors, but adopters don't have them, so embedded project checks can't use them. By default both skip hidden files and what `.gitignore`, `.ignore` and the user's global gitignore exclude:
-  - `rg --hidden` and `fd --hidden` (`-H`) include hidden files;
-  - `rg --no-ignore --hidden` (`-uu`) and `fd --no-ignore --hidden` (`-u`) include ignored files too, such as `ansible/collections/` and `.cache/`;
-  - the files git would commit still come from `git ls-files`, since both tools also read ignore files git doesn't.
-- **Code that runs on a host stays Linux:** the probes `autark8s hetzner host` sends over SSH, the Ansible roles, the rescue system's commands. A test that runs such code on this machine skips unless it has Linux: `load linux-only`, then `linux_only "<why>"` ([tests/scripts/linux-only.bash](../../tests/scripts/linux-only.bash)).
-- **Keep decrypted fixture files in memory.** Use a private folder on tmpfs for `XDG_RUNTIME_DIR` on Linux. On macOS let `autark8s` create its RAM disk. [The runtime tests](../../cli/internal/runtimedir/runtimedir_test.go) stub macOS tools. The `macos` job runs `cluster talosconfig` twice on the small fixture to check reuse and cleanup on a real RAM disk.
-- **The `macos` job is the only proof on BSD tools:** no local command stands in for a Mac. It runs on pull requests that change the CLI, the small fixture, scripts, tests or tool pins. See the [macOS workflow](../../.github/workflows/macos.yaml) for the exact paths. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats` (or `-f tests=mise-tasks/test/<area>/<name>`). It has no podman or Docker, so the tests that need one are skipped there, and so is the container part of `talos-validate`.
+Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.
 
-### Bash pitfalls
+| Rule                                                                                                                    | Why                                                                           | Held by                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| bash 5 or later. Its features are fine: `declare -A`, `mapfile`, `${x,,}`                                               | macOS ships bash 3.2                                                          | [scripts/lib/lib.sh](../../scripts/lib/lib.sh), which refuses an older one and says how to install it |
+| One form of each command that works with both sets of tools, not a branch on the operating system                       | A branch is run on one system only                                            | The `macos` job, which is advisory                                                                    |
+| A project's embedded checks use no `rg` or `fd`                                                                         | The root `mise.toml` pins them for contributors. Adopters don't have them     | Nothing                                                                                               |
+| Code that runs on a host stays Linux. A test that runs it here starts with `load linux-only`, then `linux_only "<why>"` | The SSH probes, the roles and the rescue system's commands never run on a Mac | Nothing                                                                                               |
+| `cmd \| grep -q` under `pipefail`: read the output into a variable first                                                | `grep` exits early, `cmd` gets SIGPIPE, and the pipe fails                    | Nothing                                                                                               |
+| A variable an EXIT trap reads is global                                                                                 | The trap can't see a `local` once the function has returned                   | Nothing                                                                                               |
+| Load the repository's `mise env` before moving to a fixture or changing `HOME`                                          | mise shims pick a tool version by the current folder                          | Nothing                                                                                               |
 
-- `cmd | grep -q` under `pipefail` fails when `grep` exits early and `cmd` gets SIGPIPE. Read the output into a variable first.
-- An EXIT trap can't see a `local` variable once the function has returned. Make the variable global.
-- mise shims pick a tool version by the current folder. Load the repository’s `mise env` before moving to a fixture or changing `HOME`.
+The forms that work with both:
+
+- no `sed -i`: write to a temp file and copy it back;
+- `paste -sd, -`, with the `-`, and `base64 --decode`, not `-d`;
+- `stat -c %a` exists only in GNU: try it first and fall back to `stat -f %Lp`;
+- `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
+- `/var` is a symlink to `/private/var` on macOS: a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
+
+The `macos` job is the only proof on BSD tools: no local command stands in for a Mac. [Its workflow](../../.github/workflows/macos.yaml) lists the paths that start it. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats`.
 
 ## 5. Go tests
 
@@ -159,16 +164,20 @@ The CLI, the dev platform and ADI are tested with `go test`, run with their cove
 The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run test-python`.
 
 - **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
-- **One behaviour per test, named for it.** Cases of one behaviour are a `pytest.mark.parametrize` table with `ids`.
-- **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to stubbed tools, the playbook's wiring.
+- **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to faked tools, the playbook's wiring.
 
 ## 7. OpenTofu module tests
 
-- **The providers are mocked,** so a module test pins the shape of what a module builds, not what a provider does with it. Only a real apply shows the second.
-- **A fact found by a real apply goes back into the module test:** an assertion with a comment saying why, and a mock default for any computed attribute the module uses.
-- **An empty plan after an apply is a requirement.** After every real apply, `plan -detailed-exitcode` must exit 0, and again after a VM restart.
-- **A precondition's `error_message` is evaluated even when its condition holds.** Guard every value it reads, as the condition does, or a null value fails every plan.
-- **A test-only root is allowed** when a check needs a module's output without a provider: `tofu/tests/network` and `tofu/tests/render`.
+The module tests run in `tofu test`, through the `tofu-test` check.
+
+| Rule                                                                                                                                                               | Why                                                                                                              | Held by                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| The providers are mocked                                                                                                                                           | A provider reaches an account. The test pins the shape of what a module builds, not what a provider does with it | The module tests                                 |
+| A fact found by a real apply goes back into the module test: an assertion with a comment saying why, and a mock default for any computed attribute the module uses | Only a real apply shows what a provider does, and the next change must not lose it                               | Nothing                                          |
+| After every real apply, `plan -detailed-exitcode` exits 0, and again after a VM restart                                                                            | A plan that is not empty changes the machine on every run                                                        | Nothing: a [live proof](live-proofs.md) shows it |
+| A precondition's `error_message` guards every value it reads, as the condition does                                                                                | It is evaluated even when the condition holds, so a null value fails every plan                                  | The module tests                                 |
+
+A test-only root is allowed when a check needs a module's output without a provider: `tofu/tests/network` and `tofu/tests/render`.
 
 ## 8. Writing a check
 
