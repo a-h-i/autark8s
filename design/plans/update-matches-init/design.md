@@ -25,7 +25,7 @@ The report on the released version blocks nothing, since that version is frozen.
 2. **The journey:** from the oldest supported version to the working tree.
    - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as a script, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
    - **Shown by:** a starter file changed without a step fails the test, which names the file.
-   - **Watch:** manual steps that need a live cluster or a DNS provider: a walk by hand comes first. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
+   - **Watch:** a manual step counts for what it does to the project's files; its live part is left out. A walk by hand comes first. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
 3. **Releases:** the journey as a gate when a release is cut.
    - **Holds:** a run in `scripts/prepare-release` and in the release's gate.
    - **Shown by:** a release prepared with a missing step is refused.
