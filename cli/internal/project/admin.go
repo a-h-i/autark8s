@@ -299,19 +299,19 @@ func CheckAgeKeys(root string) ([]string, error) {
 	return problems, nil
 }
 
-// ErrNoAdmin is the error RemoveAdmin wraps when the project file has no admin of the name.
-var ErrNoAdmin = errors.New("nobody was removed")
-
-// AdminRemoved says what RemoveAdmin did.
+// AdminRemoved says what RemoveAdmin did, also when it fails.
 type AdminRemoved struct {
+	// Removed says the admin left the project file.
+	Removed bool
 	// HadAgeKey says the admin it removed could decrypt the secrets.
 	HadAgeKey bool
 	Secrets   SecretsSync
 }
 
 // RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line with
-// the file, also for a name it doesn't have, which finishes an interrupted removal and then fails with ErrNoAdmin.
+// the file, also for a name it doesn't have, which finishes an interrupted removal and then fails.
 // The last admin with an age key stays: nobody could decrypt after.
+// A project where no admin has an age key has no secrets to bring in line.
 func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
 	root := env.Root()
 	have, err := ReadSettings(root)
@@ -320,9 +320,12 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		missing := fmt.Errorf("%s has no admin %s: %w; its admins are %s", File, name, ErrNoAdmin, strings.Join(slices.Sorted(maps.Keys(have.Admins)), ", "))
+		missing := fmt.Errorf("%s has no admin %s: nobody was removed; its admins are %s", File, name, strings.Join(slices.Sorted(maps.Keys(have.Admins)), ", "))
 		if len(have.Admins) == 0 {
-			missing = fmt.Errorf("%s has no admins: %w", File, ErrNoAdmin)
+			missing = fmt.Errorf("%s has no admins: nobody was removed", File)
+		}
+		if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+			return AdminRemoved{}, missing
 		}
 		synced, err := SyncSecrets(ctx, env)
 		if err != nil {
@@ -349,7 +352,10 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	if err != nil {
 		return AdminRemoved{}, err
 	}
-	removed := AdminRemoved{HadAgeKey: admin.AgeKey != ""}
+	removed := AdminRemoved{Removed: true, HadAgeKey: admin.AgeKey != ""}
+	if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+		return removed, nil
+	}
 	removed.Secrets, err = syncAfterChange(ctx, env)
 	return removed, err
 }

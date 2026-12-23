@@ -6,7 +6,6 @@ package admin
 import (
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/spf13/cobra"
 
@@ -37,33 +36,20 @@ func removeCommand() *cobra.Command {
 			}
 			removed, err := project.RemoveAdmin(cmd.Context(), env, name)
 			out := cmd.OutOrStdout()
-			if errors.Is(err, project.ErrNoAdmin) {
-				return notRemoved(out, removed.Secrets, err)
+			if removed.Removed {
+				fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
+				fmt.Fprintln(out, "next: run `autark8s host configure` on each host, which takes the admin's SSH key off it")
 			}
-			if err != nil {
-				return err
+			if !removed.Secrets.Nothing() {
+				err = errors.Join(err, report.Secrets(out, removed.Secrets))
 			}
-			fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
-			fmt.Fprintln(out, "next: run `autark8s host configure` on each host, which takes the admin's SSH key off it")
-			err = report.Secrets(out, removed.Secrets)
-			if removed.HadAgeKey {
+			switch {
+			case removed.HadAgeKey:
 				fmt.Fprintln(out, "then: change every value the admin could read where it comes from, such as a provider's key or password, and put the new one in with sops edit. The admin may know the old values, and git keeps the old files.")
+			case !removed.Removed && len(removed.Secrets.ReEncrypted) > 0:
+				fmt.Fprintln(out, "if this finished an interrupted removal, change every value that admin could read where it comes from, and run `autark8s host configure` on each host")
 			}
 			return err
 		},
 	}
-}
-
-// notRemoved prints what bringing the secrets in line did for a name the project file doesn't have, and returns why nobody was removed.
-func notRemoved(out io.Writer, synced project.SecretsSync, missing error) error {
-	if synced.Nothing() {
-		return missing
-	}
-	if err := report.Secrets(out, synced); err != nil {
-		missing = fmt.Errorf("%w; %w", missing, err)
-	}
-	if len(synced.ReEncrypted) > 0 {
-		fmt.Fprintln(out, "if this finished an interrupted removal, change every value that admin could read where it comes from, and run `autark8s host configure` on each host")
-	}
-	return missing
 }
