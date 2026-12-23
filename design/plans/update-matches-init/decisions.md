@@ -31,6 +31,13 @@
 
 - **Decided (maintainer, 2026-12-23):** a test the comparison covers goes. One that covers more, such as an adopter's edit or a conflict, stays.
 
+### `update` raises the versions a starter pins
+
+- **Decided (maintainer, 2026-12-23):** `update` raises the Ansible collections and the `yq` image in a project's own files to what a new project gets, and never lowers them.
+- **Why:** five starter versions changed in the ten days after v0.1.0. A step for each would stop every Renovate bump until someone wrote it.
+- **Rejected:** a step written by hand for each bump.
+- **Accepted cost:** an adopter who stays on an older version on purpose is raised at each update.
+
 ## The release
 
 ### The steps are registered under v0.2.1, on `main`
