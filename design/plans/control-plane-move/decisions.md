@@ -69,7 +69,7 @@
   - **Cilium.** Today's page restarts it; the run without quorum did not need to.
   - **Sync.** Today's page answers no to sync's question. With lost control planes on live hosts, the run answered yes, to make them again. With their hosts dead, sync cannot plan: the run recovered first, then took both hosts out as on the dead-host page, and ended with one control plane.
 - **What the data claim rests on:** in the run, an object made seconds before the loss survived. Whether a survivor that lagged can miss the last writes was not checked.
-- **Not proven:** all of the above was run by hand, with the lead's commands and not a page's. Each widened page needs a stage before it says it covers the case: the etcd restore with two of three lost, the recovery from a snapshot with three lost, and the rebuild with three lost.
+- **Not proven:** the discovery runs used the worker's own commands on the dev platform, not a page's, and no stage has run the widened pages. Each widened page needs a stage before it says it covers the case: the etcd restore with two of three lost, the recovery from a snapshot with three lost, and the rebuild with three lost.
 - **Rejected:** a new runbook for "two of three lost, one survives", which repeats the etcd restore's steps. And keeping "the only control plane" in the names with the entry page sending "all three lost" there.
 
 ### The pages are renamed, and taking a snapshot becomes a procedure
