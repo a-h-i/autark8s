@@ -132,8 +132,7 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 	return append(cuts, listCuts(doc, items, picked)...)
 }
 
-// listCuts cuts the picked items of a list, each with the comma after it; the picked items that end the list go as
-// one cut, with the comma before them on their line, else the one after them.
+// listCuts cuts the picked items of a list, each with one comma beside it; those that end the list go as one cut.
 func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Range {
 	tail := len(items)
 	for tail > 0 && picked[tail-1] {
