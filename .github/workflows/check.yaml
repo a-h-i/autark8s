@@ -52,7 +52,9 @@ jobs:
       - name: Static checks and script tests
         if: env.UNCACHED != 'true'
         # One run of mise, so that its jobs hold one limit over the checks and every test task.
-        run: "mise run -j 4 --continue-on-error check ::: test-bats ::: 'tests:**'"
+        run: |
+          set -o pipefail
+          mise run -j 4 --continue-on-error check ::: test-bats ::: 'tests:**' 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Script tests, with no stored result
         if: env.UNCACHED == 'true'
         env:
@@ -61,5 +63,13 @@ jobs:
       - name: Skipped tests
         if: always()
         run: scripts/list-skips
+      # mise only warns, among the run's other lines, and the task then runs again on every change.
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: |
+          if grep -E 'mise WARN.*(not caching|artifact cache write failed)' "$RUNNER_TEMP/run.log"; then
+            echo "::error::a task passed and its result was not stored: see the lines above"
+            exit 1
+          fi
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'

@@ -9,6 +9,7 @@
 #MISE   "scripts/capture-inventory.sh",
 #MISE   "tests/scripts/fixtures/install-guard/**",
 #MISE   "tests/scripts/install_play.bash",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-install-play-follow"]
 #MISE output="summary"

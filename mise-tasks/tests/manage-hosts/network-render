@@ -34,6 +34,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/preflight",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/render",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/vars",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-network-render"]
 #MISE output="summary"

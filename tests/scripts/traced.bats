@@ -535,3 +535,27 @@ teardown_file() { cat data/teardown_file >/dev/null; }
   [ "$status" -ne 0 ]
   [[ $output == *'add outputs=[".cache/test-notes/a-one"]'* ]]
 }
+
+@test "bytecode a test writes under a listed folder is no input: the pass is stored, and a fresh checkout replays it" {
+  echo 'x = 1' >data/mod.py
+  echo __pycache__/ >>.gitignore
+  task '"data/**", "!**/__pycache__/**"' 'mkdir -p data/__pycache__; date +%s%N >data/__pycache__/mod.pyc'
+  one
+  [ "$status" -eq 0 ]
+  [[ $output != *"not caching"* ]]
+  # As on a fresh checkout: no bytecode, and no memory of what ran here.
+  rm -r data/__pycache__
+  MISE_STATE_DIR=$BATS_TEST_TMPDIR/fresh one
+  [[ $output == *restored* ]]
+}
+
+@test "a glob that takes Python files without leaving out their bytecode fails, and TRACED_WRITE adds the line" {
+  echo 'x = 1' >data/mod.py
+  task '"data/**"' true
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *'add "!**/__pycache__/**" to the sources'* ]]
+  TRACED_WRITE=1 run mise run tests:a:one
+  one
+  [ "$status" -eq 0 ]
+}

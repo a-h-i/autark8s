@@ -26,6 +26,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/delete_partition",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/stop_array",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/storage/tasks/ops/wipe_drive",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-storage-ops"]
 #MISE output="summary"

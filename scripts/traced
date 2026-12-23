@@ -16,6 +16,7 @@ the task's `sources`. A bats command runs its tests one at a time: mise alone de
 A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
+import glob
 import json
 import os
 import re
@@ -236,6 +237,18 @@ def not_ignored(root, paths):
     return paths - set(ignored)
 
 
+# Python writes it beside what it runs, and mise keys on every file a source matches, ignored ones too.
+BYTECODE = "!**/__pycache__/**"
+
+
+def lacks_bytecode_line(root, sources):
+    """Whether a glob of the sources takes a folder where Python would leave bytecode in the key."""
+    if BYTECODE in sources:
+        return False
+    globs = [source for source in sources if "*" in source]
+    return any(path.endswith(".py") for one in globs for path in glob.glob(one, root_dir=root, recursive=True))
+
+
 def pattern(source):
     """A source as mise matches it: `*` and `?` stay in one folder, `**` crosses them."""
     if re.search(r"[\[\]{}!]", source):
@@ -309,11 +322,14 @@ def unlisted(root, trace, sources, keyed, shared):
     return problems
 
 
-def write_sources(task_file, sources, problems):
+def write_sources(root, task_file, sources, problems):
     folders = ["*" if path == "." else f"{path}/**" for kind, path in problems if kind == "listed"]
     patterns = [pattern(folder) for folder in folders]
     files = [path for kind, path in problems if kind != "listed" and not covered(patterns, path)]
-    wanted = list(dict.fromkeys([*sources, *folders, *files]))
+    wanted = list(dict.fromkeys([*(source for source in sources if source != BYTECODE), *folders, *files]))
+    # Last: mise applies an exclusion to what comes before it.
+    if BYTECODE in sources or lacks_bytecode_line(root, wanted):
+        wanted.append(BYTECODE)
     with open(task_file, encoding="utf-8") as handle:
         text = handle.read()
     lines = "".join(f"#MISE   {json.dumps(source)},\n" for source in wanted)
@@ -475,21 +491,30 @@ def run_checked(root, task, task_file, info, command, work):
     if "scripts/traced" not in sources:
         print(f"traced: add scripts/traced to the sources of {task}", file=sys.stderr)
         return status or 1
-    problems = unlisted(root, trace, sources, keyed_files(root, task), shared_patterns(root, info))
+    listed = [source for source in sources if source != BYTECODE]
+    problems = unlisted(root, trace, listed, keyed_files(root, task), shared_patterns(root, info))
+    if lacks_bytecode_line(root, sources):
+        print(
+            f'traced: add "{BYTECODE}" to the sources of {task}, last: a glob of them takes Python files',
+            file=sys.stderr,
+        )
+        if os.environ.get("TRACED_WRITE"):
+            write_sources(root, task_file, sources, problems)
+        return status or 1
     if not problems:
         return status
-    report(task, task_file, sources, problems)
+    report(root, task, task_file, sources, problems)
     return status or 1
 
 
-def report(task, task_file, sources, problems):
+def report(root, task, task_file, sources, problems):
     print(f"traced: {task} used {len(problems)} paths its sources don't list:", file=sys.stderr)
     for kind, path in problems[:20]:
         print(f"  {kind}: {path}", file=sys.stderr)
     if len(problems) > 20:
         print(f"  and {len(problems) - 20} more", file=sys.stderr)
     if os.environ.get("TRACED_WRITE"):
-        write_sources(task_file, sources, problems)
+        write_sources(root, task_file, sources, problems)
         print(f"traced: added them to the sources in {task_file}; run the task again", file=sys.stderr)
     else:
         how = f"`TRACED_WRITE=1 mise run {task}` adds them"

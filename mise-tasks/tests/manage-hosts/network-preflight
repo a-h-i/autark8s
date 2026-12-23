@@ -24,6 +24,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/meta/argument_specs.yml",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/preflight",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/vars",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-network-preflight"]
 #MISE output="summary"

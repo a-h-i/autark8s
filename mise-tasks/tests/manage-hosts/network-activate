@@ -43,6 +43,7 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/render",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/tasks/probe.yml",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/vars",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-network-activate"]
 #MISE output="summary"
