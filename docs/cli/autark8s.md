@@ -2077,7 +2077,7 @@ Moves the project from the release it pins to the newest full release GitHub lis
 
 It takes every full release between the two, in version order, patches of older lines too: from v0.1.0 to v0.3.0, it passes each patch of v0.1 and v0.2. A target before v0.2.1 updates by its own rules, and skips a patch of an older line made on that line's release branch.
 
-Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. The target's commit also raises, and never lowers, the versions a new project's files pin, where yours are older: the Ansible collections, the `mikefarah/yq` image with its digest, and Forgejo's tag within its major. It names what it leaves because it is yours or can't be compared, and a file git does not track.
+Each commit moves every pin of the release: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's OCIRepository. The target's commit also raises, and never lowers, the versions of the platform's core parts in your files, where yours are older than a new project's: the Ansible collections and Mimir's `mikefarah/yq` image with its digest. The versions of the apps you deploy are yours. It names what it leaves because it is yours or can't be compared, and a file git does not track.
 
 It refuses a project with uncommitted changes to tracked files, with a pin on a folder, or whose pins name different releases.
 

@@ -45,7 +45,7 @@ type Snapshot struct {
 	// EmbeddedTools writes the CLI's file of tool pins into the project, in place of the release's include and the tools
 	// archive, before the tools are locked, at this version and every later one.
 	EmbeddedTools bool
-	// RaisesVersions raises the versions a starter pins in the project's files, at this release as the target and every later one.
+	// RaisesVersions raises the versions of the platform's core parts in the project's files, at this release as the target and every later one.
 	RaisesVersions bool
 	Steps          []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
@@ -270,7 +270,7 @@ func (s Snapshots) embedsTools(tag string) bool {
 	return s.since(tag, func(snap Snapshot) bool { return snap.EmbeddedTools })
 }
 
-// raisesVersions says whether an update that targets the tag raises the versions a starter pins.
+// raisesVersions says whether an update that targets the tag raises the versions of the platform's core parts.
 func (s Snapshots) raisesVersions(tag string) bool {
 	return s.since(tag, func(snap Snapshot) bool { return snap.RaisesVersions })
 }

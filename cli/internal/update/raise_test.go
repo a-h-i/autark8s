@@ -31,10 +31,9 @@ const (
 var (
 	exactVersion = regexp.MustCompile(`version: \d+\.\d+\.\d+`)
 	yqImage      = regexp.MustCompile(`mikefarah/yq:[^@\s]+@sha256:[0-9a-f]+`)
-	forgejoTag   = regexp.MustCompile(`tag: (\d+)\.\d+\.\d+`)
 )
 
-// newStarters returns the three files with starter versions as a new project of the release gets them.
+// newStarters returns the two files the update raises as a new project of the release gets them.
 func newStarters(t *testing.T, tag string) map[string]string {
 	t.Helper()
 	requirements, err := project.Requirements()
@@ -45,27 +44,21 @@ func newStarters(t *testing.T, tag string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forgejo, err := component.StarterFile("forgejo/image-patch.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	return map[string]string{
 		requirementsFile: replaceOnce(t, string(requirements), release.CollectionURL(""), release.CollectionURL(tag)),
 		yqPatch:          string(yq),
-		forgejoPatch:     string(forgejo),
 	}
 }
 
-// older returns the three files with every starter version behind; Forgejo's stays within its major.
+// older returns the two files with every version behind.
 func older(t *testing.T, tag string) map[string]string {
 	files := newStarters(t, tag)
 	files[requirementsFile] = exactVersion.ReplaceAllString(files[requirementsFile], "version: 0.0.1")
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:0.0.1@"+noDigest)
-	files[forgejoPatch] = forgejoTag.ReplaceAllString(files[forgejoPatch], "tag: ${1}.0.0")
 	return files
 }
 
-// versionsProject is a committed project at v0.2.0, with cluster a's yq patch and cluster b's Forgejo patch.
+// versionsProject is a committed project at v0.2.0 with clusters a and b and the files.
 func versionsProject(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := newProject(t, "v0.2.0", "a", "b")
@@ -122,7 +115,7 @@ func TestAnOlderVersionIsRaisedAndTheRestOfTheFileIsKept(t *testing.T) {
 
 	next := newStarters(t, "v0.3.0")
 	next[requirementsFile] += own
-	next[yqPatch], next[forgejoPatch] = want[yqPatch], want[forgejoPatch]
+	next[yqPatch] = want[yqPatch]
 	if got := leftLines(raiseTo(t, root, "v0.2.1", "v0.3.0").out); got != nil {
 		t.Errorf("left on the next update: %v", got)
 	}
@@ -133,7 +126,6 @@ func TestTheSameOrANewerVersionIsNeverChanged(t *testing.T) {
 	files := newStarters(t, "v0.2.0")
 	files[requirementsFile] = strings.Replace(exactVersion.ReplaceAllString(files[requirementsFile], "version: 999.0.0"), "version: 999.0.0", exactVersion.FindString(newStarters(t, "v0.2.0")[requirementsFile]), 1)
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:999.0.0@"+noDigest)
-	files[forgejoPatch] = forgejoTag.ReplaceAllString(files[forgejoPatch], "tag: 999.0.0")
 	sameTag := strings.Split(yqImage.FindString(newStarters(t, "v0.2.0")[yqPatch]), "@")[0] + "@" + noDigest
 	files["kubernetes/b/apps/lgtm/alertmanager-patch.yaml"] = yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], sameTag)
 	root := versionsProject(t, files)
@@ -154,11 +146,9 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 		"  - name: community.general\n    version: 0.0.1\n    source: https://hub.example.com\n" +
 		"  - name: community.crypto\n" +
 		"  - name: community.libvirt\n    type: git\n    version: main\n"
-	forgejo := newStarters(t, "v0.2.0")[forgejoPatch]
 	files := map[string]string{
 		requirementsFile: requirements,
 		yqPatch:          yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], "registry.example.com/mikefarah/yq:0.0.1"),
-		forgejoPatch:     forgejoTag.ReplaceAllString(forgejo, "repository: example/forgejo\n      tag: 0.0.1"),
 	}
 	root := versionsProject(t, files)
 
@@ -172,7 +162,6 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 		"left community.crypto in ansible/requirements.yml as it is: it has no version of its own to compare",
 		"left community.libvirt in ansible/requirements.yml as it is: it comes from another source",
 		"left the image of render-configs in " + yqPatch + " as it is: \"registry.example.com/mikefarah/yq:0.0.1\" is not mikefarah/yq",
-		"left Forgejo's version in " + forgejoPatch + " as it is: it names its own image",
 	}
 	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
 		t.Errorf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
@@ -196,27 +185,23 @@ func TestAYQImageKeepsTheFormTheAdopterWroteItIn(t *testing.T) {
 	})
 }
 
-func TestAContainerAndAReleaseTheAdopterAddedKeepTheirVersions(t *testing.T) {
+func TestAContainerTheAdopterAddedKeepsItsVersion(t *testing.T) {
 	const container = "        - name: own\n          image: mikefarah/yq:0.0.1\n"
 	yq := older(t, "v0.2.0")[yqPatch]
-	forgejo := older(t, "v0.2.0")[forgejoPatch]
 	const workload = "\n    distributor:\n      initContainers:\n        - name: render-configs\n          image: mikefarah/yq:0.0.1"
-	own := "---\n" + strings.ReplaceAll(forgejo, "name: forgejo", "name: forgejo-mirror")
 	fresh := newStarters(t, "v0.2.1")
 	added := func(patch string) string {
 		patch = replaceOnce(t, patch, "      initContainers:\n", "      initContainers:\n"+container)
 		return replaceOnce(t, patch, "\n    alertmanager:\n", workload+"\n    alertmanager:\n")
 	}
 	root := versionsProject(t, map[string]string{
-		yqPatch:      added(yq),
-		forgejoPatch: forgejo + own,
+		yqPatch: added(yq),
 	})
 
 	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
 
 	assertFiles(t, root, map[string]string{
-		yqPatch:      added(fresh[yqPatch]),
-		forgejoPatch: forgejoTag.ReplaceAllString(forgejo, forgejoTag.FindString(fresh[forgejoPatch])) + own,
+		yqPatch: added(fresh[yqPatch]),
 	})
 	if got := leftLines(res.out); got != nil {
 		t.Errorf("left: %v", got)
@@ -303,19 +288,6 @@ func TestAbortKeepsAnEditToAFileTheRaiseFailedToWrite(t *testing.T) {
 	assertFiles(t, root, map[string]string{yqPatch: edited})
 }
 
-func TestAnOlderMajorOfForgejoIsLeftToTheAdopter(t *testing.T) {
-	fresh := newStarters(t, "v0.2.0")[forgejoPatch]
-	files := map[string]string{forgejoPatch: forgejoTag.ReplaceAllString(fresh, "tag: 0.0.1")}
-	root := versionsProject(t, files)
-
-	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
-
-	assertFiles(t, root, files)
-	if got := leftLines(res.out); len(got) != 1 || !strings.Contains(got[0], forgejoPatch) || !strings.Contains(got[0], "newer major") {
-		t.Errorf("left: %v", got)
-	}
-}
-
 func TestAFileGitDoesNotTrackIsNotRaised(t *testing.T) {
 	root := versionsProject(t, map[string]string{requirementsFile: older(t, "v0.2.0")[requirementsFile]})
 	patch := older(t, "v0.2.0")[yqPatch]
@@ -337,7 +309,7 @@ func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
 
 	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.3.0")
 
-	if got := git(t, root, "show", "--format=", "--name-only", "HEAD~1"); strings.Contains(got, yqPatch) || strings.Contains(got, forgejoPatch) {
+	if got := git(t, root, "show", "--format=", "--name-only", "HEAD~1"); strings.Contains(got, yqPatch) {
 		t.Errorf("the commit before the target's raised:\n%s", got)
 	}
 	want := newStarters(t, "v0.3.0")
@@ -410,7 +382,7 @@ func TestAnUpdateThatEndsAtAReleaseDeployedOnItsOwnRaisesTheVersionsOnTheNextRun
 	if res, err := runUpdate(t, root, o); err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
-	assertFiles(t, root, map[string]string{yqPatch: files[yqPatch], forgejoPatch: files[forgejoPatch]})
+	assertFiles(t, root, map[string]string{yqPatch: files[yqPatch]})
 
 	if res, err := runUpdate(t, root, o); err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
@@ -452,4 +424,17 @@ func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.
 			}
 		})
 	}
+}
+
+func TestAStarterAppsVersionIsTheAdoptersAndIsKept(t *testing.T) {
+	fresh, err := component.StarterFile("forgejo/image-patch.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{forgejoPatch: regexp.MustCompile(`tag: (\d+)\.\d+\.\d+`).ReplaceAllString(string(fresh), "tag: ${1}.0.0")}
+	root := versionsProject(t, files)
+
+	raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	assertFiles(t, root, files)
 }

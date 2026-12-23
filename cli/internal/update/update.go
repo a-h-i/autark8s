@@ -429,7 +429,7 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 	return changed, stopped, nil
 }
 
-// raises says whether the commit of version v raises the versions a starter pins: the target's alone, so no
+// raises says whether the commit of version v raises the versions of the platform's core parts: the target's alone, so no
 // merge of a version before it meets a raised value.
 func (o Options) raises(st *state, v string) bool {
 	return v == st.Target && o.Snapshots.raisesVersions(v)

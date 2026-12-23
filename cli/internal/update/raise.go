@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// raise.go holds the step that raises the versions a starter pins in a project's own files to the CLI's.
+// raise.go holds the step that raises the versions of the platform's core parts in a project's own files to the CLI's.
 
 package update
 
@@ -23,12 +23,10 @@ import (
 )
 
 const (
-	yqRepository   = "mikefarah/yq"
-	yqStarter      = "lgtm/alertmanager-patch.yaml"
-	yqFile         = "kubernetes/" + clusterToken + "/apps/lgtm/alertmanager-patch.yaml"
-	forgejoStarter = "forgejo/image-patch.yaml"
-	forgejoFile    = "kubernetes/" + clusterToken + "/apps/forgejo/image-patch.yaml"
-	noExactReason  = "is not one exact version"
+	yqRepository  = "mikefarah/yq"
+	yqStarter     = "lgtm/alertmanager-patch.yaml"
+	yqFile        = "kubernetes/" + clusterToken + "/apps/lgtm/alertmanager-patch.yaml"
+	noExactReason = "is not one exact version"
 )
 
 // finding is one pinned value of a file that is behind, with its new text, or that update cannot raise, with why.
@@ -38,14 +36,14 @@ type finding struct {
 	raised    string
 }
 
-// starterPin is one kind of file with versions a starter pins: its path, and what to find in it.
+// starterPin is one kind of file the step raises: its path, and what to find in it.
 type starterPin struct {
 	path string
 	find func(docs []*yaml.Node) []finding
 }
 
-// raiseVersions raises, and never lowers, the versions the starters pin: the Ansible collections, the yq image and
-// Forgejo. It adds nothing, and says what it leaves that is not the starter's to compare.
+// raiseVersions raises, and never lowers, the versions the platform's core files in a project pin: the Ansible
+// collections and Mimir's yq image. It adds nothing, and says what it leaves that it cannot compare.
 type raiseVersions struct{ st *state }
 
 // Apply edits only the values that are behind, in the files git tracks, and records each file before writing it.
@@ -167,23 +165,10 @@ func starterPins() ([]starterPin, error) {
 	if err != nil {
 		return nil, err
 	}
-	forgejo, err := starterForgejo()
-	if err != nil {
-		return nil, err
-	}
 	return []starterPin{
 		{ansibleFile, func(docs []*yaml.Node) []finding { return findCollections(docs, collections) }},
 		{yqFile, func(docs []*yaml.Node) []finding { return findYQ(docs, yq) }},
-		{forgejoFile, func(docs []*yaml.Node) []finding { return findForgejo(docs, forgejo) }},
 	}, nil
-}
-
-func starterDocs(name string) ([]*yaml.Node, error) {
-	raw, err := component.StarterFile(name)
-	if err != nil {
-		return nil, err
-	}
-	return yamlDocuments(raw)
 }
 
 // resource is what tells one Kubernetes resource of a file from another.
@@ -194,11 +179,6 @@ func resourceOf(doc *yaml.Node) resource {
 	return resource{yamledit.Scalar(doc, "kind"), yamledit.Scalar(metadata, "name"), yamledit.Scalar(metadata, "namespace")}
 }
 
-// documentsOf returns the documents that are the resource.
-func documentsOf(docs []*yaml.Node, want resource) []*yaml.Node {
-	return slices.DeleteFunc(slices.Clone(docs), func(d *yaml.Node) bool { return resourceOf(d) != want })
-}
-
 // yqPin is the starter's yq container, by its resource and name, and its image.
 type yqPin struct {
 	resource  resource
@@ -207,7 +187,11 @@ type yqPin struct {
 }
 
 func starterYQ() (yqPin, error) {
-	docs, err := starterDocs(yqStarter)
+	raw, err := component.StarterFile(yqStarter)
+	if err != nil {
+		return yqPin{}, err
+	}
+	docs, err := yamlDocuments(raw)
 	if err != nil {
 		return yqPin{}, err
 	}
@@ -220,25 +204,6 @@ func starterYQ() (yqPin, error) {
 		}
 	}
 	return yqPin{}, fmt.Errorf("the starter's %s pins no %s image by tag and digest", yqStarter, yqRepository)
-}
-
-// forgejoPin is the starter's Forgejo release, by its resource, and its tag.
-type forgejoPin struct {
-	resource resource
-	tag      string
-}
-
-func starterForgejo() (forgejoPin, error) {
-	docs, err := starterDocs(forgejoStarter)
-	if err != nil {
-		return forgejoPin{}, err
-	}
-	for _, d := range docs {
-		if tag := yamledit.Scalar(forgejoImage(d), "tag"); tag != "" {
-			return forgejoPin{resourceOf(d), tag}, nil
-		}
-	}
-	return forgejoPin{}, fmt.Errorf("the starter's %s pins no tag", forgejoStarter)
 }
 
 // collectionItems returns the entries under collections of a requirements file.
@@ -327,8 +292,10 @@ func initContainers(doc *yaml.Node) []*yaml.Node {
 func findYQ(docs []*yaml.Node, want yqPin) []finding {
 	var out []finding
 	var containers []*yaml.Node
-	for _, d := range documentsOf(docs, want.resource) {
-		containers = append(containers, initContainers(d)...)
+	for _, d := range docs {
+		if resourceOf(d) == want.resource {
+			containers = append(containers, initContainers(d)...)
+		}
 	}
 	for _, m := range containers {
 		image := yamledit.Get(m, "image")
@@ -346,39 +313,5 @@ func findYQ(docs []*yaml.Node, want yqPin) []finding {
 		}
 		out = appendBehind(out, yqRepository, image, ref.tag, want.image.tag, raised)
 	}
-	return out
-}
-
-func forgejoImage(doc *yaml.Node) *yaml.Node {
-	return yamledit.Get(yamledit.Get(yamledit.Get(doc, "spec"), "values"), "image")
-}
-
-// findForgejo raises within a major only: a newer major needs a step of its own that also moves the project's ImagePolicy range.
-func findForgejo(docs []*yaml.Node, want forgejoPin) []finding {
-	const what = "Forgejo's version"
-	wanted := want.tag
-	var out []finding
-	for _, d := range documentsOf(docs, want.resource) {
-		image := forgejoImage(d)
-		tag := yamledit.Get(image, "tag")
-		if tag == nil {
-			continue
-		}
-		if slices.ContainsFunc([]string{"registry", "repository", "digest"}, func(k string) bool { return yamledit.Get(image, k) != nil }) {
-			out = append(out, finding{what: what, why: "it names its own image"})
-			continue
-		}
-		older, ok := olderThan(tag.Value, wanted)
-		if ok && older && major(tag.Value) != major(wanted) {
-			out = append(out, finding{what: what, why: fmt.Sprintf("%s is a newer major than %s; upgrade it and its image policy yourself", wanted, tag.Value)})
-			continue
-		}
-		out = appendBehind(out, what, tag, tag.Value, wanted, wanted)
-	}
-	return out
-}
-
-func major(version string) string {
-	out, _, _ := strings.Cut(version, ".")
 	return out
 }

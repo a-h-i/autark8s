@@ -17,7 +17,7 @@
 // A registered one has steps such as AddFile for a file the project lacks, SignatureCheck for a block missing from the clusters' OCIRepository,
 // ModuleDigest for the modules on ghcr.io by tag and MiseSetting for a key missing from mise.toml's [settings].
 // RenameHostSetting renames a setting in every host file; ClusterResolvers moves a cluster file's resolvers under dns.resolvers. The version's
-// changes become one commit (the target's with raiseVersions, the versions a starter pins), unless a step returns a Stop: the others still run, the version stays
+// changes become one commit (the target's with raiseVersions, the versions of the platform's core parts), unless a step returns a Stop: the others still run, the version stays
 // uncommitted, the state is written to .git/autark8s-update/ and Run returns ErrStopped. Continue commits
 // the stopped version once unfixed finds the files the stop named fixed, and goes on; Abort returns the
 // project to where the update started. Both hand off to the target's CLI as Run does, and a second Run is
