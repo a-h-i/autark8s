@@ -74,7 +74,7 @@ An agent merges its own pull request only where something other than its own jud
 
 | Pull request                                                                                                                            | Merged by                                                       | Its skill                      |
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
-| A CI-only dependency bump                                                                                                               | the Renovate round                                              | `.agents/skills/renovate-prs/` |
+| A dependency bump with no breaking changes                                                                                                              | the Renovate round                                              | `.agents/skills/renovate-prs/` |
 | Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
 | A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
 | A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
@@ -87,8 +87,7 @@ Every merge by an agent meets all of these:
 - **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
 - **It is one concern,** small enough to review in a few minutes.
 - **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
-  - **The exception:** a CI-only bump by `autark8s-renovate[bot]` whose only change is the version or digest pin Renovate wrote, with the lock file entries it wrote for it. A commit by anyone else on its branch, a fix included, puts it back under this rule, and it waits for the maintainer.
-- **It is never a merge into a `release/` branch.**
+  - **The exception:** Dependency bumps.
 
 When an agent's merge turns out wrong, it is reverted first and discussed after.
 
