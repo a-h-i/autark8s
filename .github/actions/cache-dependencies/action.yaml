@@ -9,3 +9,7 @@ runs:
         path: ${{ env.MISE_TASK_CACHE_DIR }}
         key: mise-tasks-${{ runner.os }}-${{ runner.arch }}-
         restore-keys: mise-tasks-${{ runner.os }}-${{ runner.arch }}-
+    # What the run doesn't use stays older than this: save-dependencies drops the large outputs among it.
+    - name: Mark when the cache was restored
+      shell: bash
+      run: touch "$RUNNER_TEMP/mise-tasks-restored"
