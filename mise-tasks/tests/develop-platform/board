@@ -2,9 +2,7 @@
 #MISE description="Tests for scripts/board"
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "*",
-#MISE   "scripts/**",
-#MISE   "!**/__pycache__/**",
+#MISE   "scripts/board",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-board"]
 #MISE output="summary"
@@ -46,6 +44,7 @@ esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  cd "$BATS_TEST_TMPDIR"
   for list in merged open issues also authored; do echo '[]' >"$GH/$list.json"; done
   : >"$GH/closed"
   : >"$GH/branches"

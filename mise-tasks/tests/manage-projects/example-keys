@@ -4,8 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "fixture-projects/forgejo/.sops.yaml",
 #MISE   "fixture-projects/forgejo/autark8s.yaml",
-#MISE   "scripts/**",
-#MISE   "!**/__pycache__/**",
+#MISE   "scripts/example-keys",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-projects-example-keys"]
 #MISE output="summary"
