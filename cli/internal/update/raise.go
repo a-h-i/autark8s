@@ -27,6 +27,7 @@ const (
 	yqStarter     = "lgtm/alertmanager-patch.yaml"
 	yqFile        = "kubernetes/" + clusterToken + "/apps/lgtm/alertmanager-patch.yaml"
 	noExactReason = "is not one exact version"
+	notPlain      = "it is not written as a plain value"
 )
 
 // finding is one pinned value of a file that is behind, with its new text, or that update cannot raise, with why.
@@ -46,7 +47,7 @@ type starterPin struct {
 // collections and Mimir's yq image. It adds nothing, and says what it leaves that it cannot compare.
 type raiseVersions struct{ st *state }
 
-// Apply edits only the values that are behind, in the files git tracks, and records each file before writing it.
+// Apply edits only the values that are behind, in files git tracks or the update already changed, and records each file before writing it.
 func (r raiseVersions) Apply(env Env) ([]string, error) {
 	files, err := starterPins()
 	if err != nil {
@@ -107,7 +108,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 		}
 		start, end, err := scalarSpan(doc, found.node)
 		if err != nil {
-			leave(found.what, "it is not written as a plain value")
+			leave(found.what, notPlain)
 			continue
 		}
 		edits = append(edits, edit{start, end, found.raised})
@@ -235,6 +236,8 @@ func findCollections(docs []*yaml.Node, want map[string]string) []finding {
 			out = append(out, finding{what: name, why: "it comes from another source"})
 		case version == nil:
 			out = append(out, finding{what: name, why: "it has no version of its own to compare"})
+		case version.Kind != yaml.ScalarNode:
+			out = append(out, finding{what: name, why: notPlain})
 		default:
 			out = appendBehind(out, name, version, version.Value, wanted, wanted)
 		}
@@ -299,7 +302,11 @@ func findYQ(docs []*yaml.Node, want yqPin) []finding {
 	}
 	for _, m := range containers {
 		image := yamledit.Get(m, "image")
-		if yamledit.Scalar(m, "name") != want.container || image == nil || image.Kind != yaml.ScalarNode {
+		if yamledit.Scalar(m, "name") != want.container || image == nil {
+			continue
+		}
+		if image.Kind != yaml.ScalarNode {
+			out = append(out, finding{what: "the image of " + want.container, why: notPlain})
 			continue
 		}
 		ref := parseImage(image.Value)

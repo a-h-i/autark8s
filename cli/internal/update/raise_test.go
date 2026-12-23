@@ -438,3 +438,24 @@ func TestAStarterAppsVersionIsTheAdoptersAndIsKept(t *testing.T) {
 
 	assertFiles(t, root, files)
 }
+
+func TestAVersionWrittenAsAnAliasIsKeptAndNamed(t *testing.T) {
+	platform := "  - name: " + release.CollectionURL("v0.2.0") + "\n    type: url\n"
+	requirements := "x-old: &old 0.0.1\ncollections:\n" + platform + "  - name: community.crypto\n    version: *old\n"
+	patch := yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], "*yq")
+	patch = replaceOnce(t, patch, "\n    alertmanager:\n", "\n    alertmanager:\n      x-image: &yq mikefarah/yq:0.0.1\n")
+	files := map[string]string{requirementsFile: requirements, yqPatch: patch}
+	root := versionsProject(t, files)
+
+	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	files[requirementsFile] = strings.Replace(requirements, "v0.2.0/autark8s-host-0.2.0", "v0.2.1/autark8s-host-0.2.1", 1)
+	assertFiles(t, root, files)
+	want := []string{
+		"left community.crypto in ansible/requirements.yml as it is: it is not written as a plain value",
+		"left the image of render-configs in " + yqPatch + " as it is: it is not written as a plain value",
+	}
+	if got := strings.Join(leftLines(res.out), "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("left:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
+	}
+}
