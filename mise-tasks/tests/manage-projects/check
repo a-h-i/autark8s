@@ -1,4 +1,168 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for autark8s check and its checks"
+#MISE depends=["build:cli", "ansible-deps", "diagrams-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   ".changie.yaml",
+#MISE   ".config",
+#MISE   ".config/mise",
+#MISE   ".config/mise.local.toml",
+#MISE   ".config/mise.toml",
+#MISE   ".config/mise/conf.d",
+#MISE   ".config/mise/config.local.toml",
+#MISE   ".config/mise/config.toml",
+#MISE   ".config/mise/mise.local.toml",
+#MISE   ".config/mise/mise.toml",
+#MISE   ".config/miserc.toml",
+#MISE   ".editorconfig",
+#MISE   ".mise.linux-x64.local.toml",
+#MISE   ".mise.linux-x64.toml",
+#MISE   ".mise.linux.local.toml",
+#MISE   ".mise.linux.toml",
+#MISE   ".mise.local.toml",
+#MISE   ".mise.toml",
+#MISE   ".mise.unix.local.toml",
+#MISE   ".mise.unix.toml",
+#MISE   ".mise/conf.d",
+#MISE   ".mise/config.linux-x64.local.toml",
+#MISE   ".mise/config.linux-x64.toml",
+#MISE   ".mise/config.linux.local.toml",
+#MISE   ".mise/config.linux.toml",
+#MISE   ".mise/config.local.toml",
+#MISE   ".mise/config.toml",
+#MISE   ".mise/config.unix.local.toml",
+#MISE   ".mise/config.unix.toml",
+#MISE   ".mise/locks/pipx-ansible-lint/26.11.1/uv.lock",
+#MISE   ".tool-versions",
+#MISE   "adi/**",
+#MISE   "ansible/ansible_collections/autark8s/host/.ansible-lint",
+#MISE   "ansible/ansible_collections/autark8s/host/galaxy.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "autark8s.yaml",
+#MISE   "cli/**",
+#MISE   "dashboards/**",
+#MISE   "design/**",
+#MISE   "docs/releases/adi/changie.yaml",
+#MISE   "examples/**",
+#MISE   "fixture-projects/.config",
+#MISE   "fixture-projects/.config/mise",
+#MISE   "fixture-projects/.config/mise.local.toml",
+#MISE   "fixture-projects/.config/mise.toml",
+#MISE   "fixture-projects/.config/mise/conf.d",
+#MISE   "fixture-projects/.config/mise/config.local.toml",
+#MISE   "fixture-projects/.config/mise/config.toml",
+#MISE   "fixture-projects/.config/mise/mise.local.toml",
+#MISE   "fixture-projects/.config/mise/mise.toml",
+#MISE   "fixture-projects/.mise",
+#MISE   "fixture-projects/.mise.linux-x64.local.toml",
+#MISE   "fixture-projects/.mise.linux-x64.toml",
+#MISE   "fixture-projects/.mise.linux.local.toml",
+#MISE   "fixture-projects/.mise.linux.toml",
+#MISE   "fixture-projects/.mise.local.toml",
+#MISE   "fixture-projects/.mise.toml",
+#MISE   "fixture-projects/.mise.unix.local.toml",
+#MISE   "fixture-projects/.mise.unix.toml",
+#MISE   "fixture-projects/.mise/conf.d",
+#MISE   "fixture-projects/.mise/config.local.toml",
+#MISE   "fixture-projects/.mise/config.toml",
+#MISE   "fixture-projects/.tool-versions",
+#MISE   "fixture-projects/forgejo/.config",
+#MISE   "fixture-projects/forgejo/.config/mise",
+#MISE   "fixture-projects/forgejo/.config/mise.local.toml",
+#MISE   "fixture-projects/forgejo/.config/mise.toml",
+#MISE   "fixture-projects/forgejo/.config/mise/conf.d",
+#MISE   "fixture-projects/forgejo/.config/mise/config.local.toml",
+#MISE   "fixture-projects/forgejo/.config/mise/config.toml",
+#MISE   "fixture-projects/forgejo/.config/mise/mise.local.toml",
+#MISE   "fixture-projects/forgejo/.config/mise/mise.toml",
+#MISE   "fixture-projects/forgejo/.mise.linux-x64.local.toml",
+#MISE   "fixture-projects/forgejo/.mise.linux-x64.toml",
+#MISE   "fixture-projects/forgejo/.mise.linux.local.toml",
+#MISE   "fixture-projects/forgejo/.mise.linux.toml",
+#MISE   "fixture-projects/forgejo/.mise.local.toml",
+#MISE   "fixture-projects/forgejo/.mise.toml",
+#MISE   "fixture-projects/forgejo/.mise.unix.local.toml",
+#MISE   "fixture-projects/forgejo/.mise.unix.toml",
+#MISE   "fixture-projects/forgejo/.mise/conf.d",
+#MISE   "fixture-projects/forgejo/.mise/config.linux-x64.local.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.linux-x64.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.linux.local.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.linux.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.local.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.unix.local.toml",
+#MISE   "fixture-projects/forgejo/.mise/config.unix.toml",
+#MISE   "fixture-projects/forgejo/.mise/locks/pipx-ansible-core/2.22.1/uv.lock",
+#MISE   "fixture-projects/forgejo/.tool-versions",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "fixture-projects/forgejo/mise",
+#MISE   "fixture-projects/forgejo/mise.linux-x64.local.toml",
+#MISE   "fixture-projects/forgejo/mise.linux-x64.toml",
+#MISE   "fixture-projects/forgejo/mise.linux.local.toml",
+#MISE   "fixture-projects/forgejo/mise.linux.toml",
+#MISE   "fixture-projects/forgejo/mise.local.lock",
+#MISE   "fixture-projects/forgejo/mise.local.toml",
+#MISE   "fixture-projects/forgejo/mise.lock",
+#MISE   "fixture-projects/forgejo/mise.toml",
+#MISE   "fixture-projects/forgejo/mise.unix.local.toml",
+#MISE   "fixture-projects/forgejo/mise.unix.toml",
+#MISE   "fixture-projects/forgejo/mise/conf.d",
+#MISE   "fixture-projects/forgejo/mise/config.local.toml",
+#MISE   "fixture-projects/forgejo/mise/config.toml",
+#MISE   "fixture-projects/forgejo/talos/**",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "fixture-projects/forgejo/trust/**",
+#MISE   "fixture-projects/mise",
+#MISE   "fixture-projects/mise.linux-x64.local.toml",
+#MISE   "fixture-projects/mise.linux-x64.toml",
+#MISE   "fixture-projects/mise.linux.local.toml",
+#MISE   "fixture-projects/mise.linux.toml",
+#MISE   "fixture-projects/mise.local.toml",
+#MISE   "fixture-projects/mise.toml",
+#MISE   "fixture-projects/mise.unix.local.toml",
+#MISE   "fixture-projects/mise.unix.toml",
+#MISE   "fixture-projects/mise/conf.d",
+#MISE   "fixture-projects/mise/config.local.toml",
+#MISE   "fixture-projects/mise/config.toml",
+#MISE   "fixture-projects/small/.gitleaks.toml",
+#MISE   "fixture-projects/small/age.key",
+#MISE   "go.mod",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "mise",
+#MISE   "mise.linux-x64.local.toml",
+#MISE   "mise.linux-x64.toml",
+#MISE   "mise.linux.local.toml",
+#MISE   "mise.linux.toml",
+#MISE   "mise.local.lock",
+#MISE   "mise.local.toml",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "mise.unix.local.toml",
+#MISE   "mise.unix.toml",
+#MISE   "mise/conf.d",
+#MISE   "mise/config.local.toml",
+#MISE   "mise/config.toml",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "scripts/check.d/**",
+#MISE   "scripts/dashboard-assets",
+#MISE   "scripts/diagrams/**",
+#MISE   "scripts/lib/**",
+#MISE   "scripts/playbook-docs/**",
+#MISE   "tofu/modules/topology/**",
+#MISE   "tofu/tests/network/main.tf",
+#MISE   "web-docs/components.schema.json",
+#MISE   "web-docs/components.yaml",
+#MISE   "web-docs/flows.schema.json",
+#MISE   "web-docs/flows/**",
+#MISE   "web-docs/nav.schema.json",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-check"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +171,9 @@
 # Each test builds a fixture tree and runs one check against it with --root.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   fx=$BATS_TEST_TMPDIR/fx
   mkdir -p "$fx"
   # The project folder must sit under HOME; mise keeps finding its own folders.
@@ -28,14 +194,16 @@ setup() {
 }
 
 setup_file() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_FILE_TMPDIR" || return
   # setup replaces HOME; the diagrams and cli-docs checks build Go modules that need the real caches.
   DIAGRAMS_GOMODCACHE=$(go env GOMODCACHE)
   DIAGRAMS_GOCACHE=$(go env GOCACHE)
   export DIAGRAMS_GOMODCACHE DIAGRAMS_GOCACHE
   cp -R "$repo/kubernetes" "$BATS_FILE_TMPDIR/platform"
   # The fixture's DNS provider's driver, which cluster-files asks through `cluster sync --check`.
-  go build -C "$repo/adi/drivers/route53" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 }
 
 # own_platform: give the test its own copy of the platform's files, to edit.
@@ -702,7 +870,7 @@ topology_reset() {
   # outside the repo. Leave only mise, bash and the base system on PATH: a
   # Mac's /bin/bash is 3.2, which the scripts refuse.
   ssh-keygen -q -t ed25519 -N '' -C '' -f "$fx/leak"
-  PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run "$BATS_SUITE_TMPDIR/cli/autark8s" check --project "$repo/fixture-projects/forgejo" --root "$fx" --only gitleaks
+  PATH="$(dirname "$(command -v mise)"):$(dirname "$(command -v bash)"):/usr/bin:/bin" run "$repo/.cache/bin/autark8s" check --project "$repo/fixture-projects/forgejo" --root "$fx" --only gitleaks
   [ "$status" -eq 1 ]
   [[ "$output" == *"private-key"* ]]
 }

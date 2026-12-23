@@ -1,4 +1,14 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/outdated"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/outdated",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-outdated"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -9,7 +19,7 @@
 setup() {
   # A git hook exports these for the real repo; git init would then re-initialise it, not the fixture.
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx" "$BATS_TEST_TMPDIR/bin"
   mkdir -p "$fx" && touch "$fx/autark8s.yaml" && export HOME=$BATS_TEST_TMPDIR && cd "$fx" || return

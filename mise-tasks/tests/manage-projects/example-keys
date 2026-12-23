@@ -1,4 +1,16 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the example project's keys"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "fixture-projects/forgejo/.sops.yaml",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "scripts/**",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-example-keys"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +19,7 @@
 # autark8s.yaml being the ones it derives.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   # A copy of the repo's SOPS rules, so that sops writes into the test's folder.
   fx=$BATS_TEST_TMPDIR/fx
   mkdir -p "$fx"

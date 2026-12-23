@@ -1,4 +1,58 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the generated Ansible inventory"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/v1/**",
+#MISE   "adi/proto/autark8s/go.mod",
+#MISE   "adi/proto/go.mod",
+#MISE   "adi/sdk/**",
+#MISE   "cli/autark8s/**",
+#MISE   "cli/ccache.conf",
+#MISE   "cli/gcc",
+#MISE   "cli/go.mod",
+#MISE   "cli/go.sum",
+#MISE   "cli/go.work",
+#MISE   "cli/internal/access/**",
+#MISE   "cli/internal/ansible/**",
+#MISE   "cli/internal/bootstrap/**",
+#MISE   "cli/internal/buildinfo/**",
+#MISE   "cli/internal/capacity/**",
+#MISE   "cli/internal/check/**",
+#MISE   "cli/internal/component/**",
+#MISE   "cli/internal/dns/**",
+#MISE   "cli/internal/doctor/**",
+#MISE   "cli/internal/entail/**",
+#MISE   "cli/internal/gitrepo/**",
+#MISE   "cli/internal/go.mod",
+#MISE   "cli/internal/hetzner/**",
+#MISE   "cli/internal/homepath/**",
+#MISE   "cli/internal/kustomization/**",
+#MISE   "cli/internal/openssh/**",
+#MISE   "cli/internal/platform/**",
+#MISE   "cli/internal/project/**",
+#MISE   "cli/internal/prove/**",
+#MISE   "cli/internal/release/**",
+#MISE   "cli/internal/runtimedir/**",
+#MISE   "cli/internal/secrets/**",
+#MISE   "cli/internal/tofu/**",
+#MISE   "cli/internal/tool/**",
+#MISE   "cli/internal/topology/**",
+#MISE   "cli/internal/trustroots/**",
+#MISE   "cli/internal/unlock/**",
+#MISE   "cli/internal/update/**",
+#MISE   "cli/internal/yamledit/**",
+#MISE   "cli/vendor",
+#MISE   "fixture-projects/forgejo/trust/fixture-root.pem",
+#MISE   "go.work",
+#MISE   "scripts/capture-inventory.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-projects-inventory"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -8,7 +62,7 @@
 # with a control plane on each; c2 on a only, with two control planes, in no vSwitch.
 
 setup_file() {
-  (cd "$BATS_TEST_DIRNAME/../../cli" && go build -o "$BATS_FILE_TMPDIR/autark8s" ./autark8s)
+  (cd "$BATS_TEST_DIRNAME/../../../cli" && go build -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/autark8s" ./autark8s)
 }
 
 generated_inventory() {
@@ -19,7 +73,7 @@ generated_inventory() {
 
 setup() {
   bats_require_minimum_version 1.5.0
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
   # shellcheck source=../../scripts/capture-inventory.sh
