@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: One test file to run alone, a path under mise-tasks/tests/, or a file of tests/scripts/; empty runs everything
+        description: One test file to run alone, a path under mise-tasks/tests/; empty runs everything
         type: string
         default: ""
 permissions:
@@ -93,14 +93,12 @@ jobs:
         run: scripts/check-test-modes
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'tests:**'"
+        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
           TESTS: ${{ inputs.tests }}
-        run: |
-          [[ $TESTS == mise-tasks/* ]] || TESTS=tests/scripts/$TESTS
-          mise run test "$TESTS"
+        run: mise run test "$TESTS"
       - name: Skipped tests
         if: always()
         run: scripts/list-skips

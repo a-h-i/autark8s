@@ -292,7 +292,7 @@ for commit in "${tips[@]}"; do
       ((${#joined[@]} == 0)) || joined+=(:::)
       # The test tasks themselves, not `test`, whose own run of mise would have a second limit on jobs.
       if [[ $task == test ]]; then
-        joined+=(test-bats ::: 'tests:**')
+        joined+=('tests:**')
       else
         joined+=("$task")
       fi

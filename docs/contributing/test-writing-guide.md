@@ -84,7 +84,7 @@ Helpers follow the same rule: one, shared, where suites would repeat each other.
 
 ## 4. Script tests
 
-A script test is a bats file: a mise file task, or a file of `tests/scripts/`. `mise run test` runs both, `mise run test <file>` one, and `mise run tests:<flow>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
+A script test is a bats file that is a mise file task ([below](#test-files-as-tasks)). `mise run test` runs them all, `mise run test <file>` one, and so does `mise run tests:<flow>:<name>`.
 
 From here on, a hard rule names what holds it. `Nothing` means only review does, and review can miss: those are the rules to move into a check.
 

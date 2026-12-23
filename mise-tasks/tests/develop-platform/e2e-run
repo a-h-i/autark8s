@@ -2,29 +2,61 @@
 #MISE description="Tests for the end-to-end test's runner"
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "*",
-#MISE   ".agents/**",
-#MISE   ".claude/**",
-#MISE   ".github/**",
-#MISE   ".mise/**",
-#MISE   "adi/**",
-#MISE   "ansible/**",
-#MISE   "cli/**",
-#MISE   "dashboards/**",
-#MISE   "design/**",
-#MISE   "dev-platform/**",
-#MISE   "docs/**",
-#MISE   "examples/**",
-#MISE   "fixture-projects/**",
-#MISE   "images/**",
-#MISE   "kubernetes/**",
-#MISE   "mise-tasks/**",
-#MISE   "packaging/**",
-#MISE   "scripts/**",
-#MISE   "tests/**",
-#MISE   "tofu/**",
-#MISE   "web-docs/**",
-#MISE   "!**/__pycache__/**",
+#MISE   "adi/ccache.conf",
+#MISE   "adi/drivers/ccache.conf",
+#MISE   "adi/drivers/go.work",
+#MISE   "adi/drivers/rfc2136/**",
+#MISE   "adi/go.mod",
+#MISE   "adi/go.work",
+#MISE   "adi/proto/autark8s/adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/v1/**",
+#MISE   "adi/proto/autark8s/go.mod",
+#MISE   "adi/proto/go.mod",
+#MISE   "adi/sdk/**",
+#MISE   "cli/autark8s/**",
+#MISE   "cli/ccache.conf",
+#MISE   "cli/gcc",
+#MISE   "cli/go.mod",
+#MISE   "cli/go.sum",
+#MISE   "cli/go.work",
+#MISE   "cli/internal/access/**",
+#MISE   "cli/internal/ansible/**",
+#MISE   "cli/internal/bootstrap/**",
+#MISE   "cli/internal/buildinfo/**",
+#MISE   "cli/internal/capacity/**",
+#MISE   "cli/internal/check/**",
+#MISE   "cli/internal/component/**",
+#MISE   "cli/internal/dns/**",
+#MISE   "cli/internal/doctor/**",
+#MISE   "cli/internal/entail/**",
+#MISE   "cli/internal/gitrepo/**",
+#MISE   "cli/internal/go.mod",
+#MISE   "cli/internal/hetzner/**",
+#MISE   "cli/internal/homepath/**",
+#MISE   "cli/internal/kustomization/**",
+#MISE   "cli/internal/openssh/**",
+#MISE   "cli/internal/platform/**",
+#MISE   "cli/internal/project/**",
+#MISE   "cli/internal/prove/**",
+#MISE   "cli/internal/release/**",
+#MISE   "cli/internal/runtimedir/**",
+#MISE   "cli/internal/secrets/**",
+#MISE   "cli/internal/tofu/**",
+#MISE   "cli/internal/tool/**",
+#MISE   "cli/internal/topology/**",
+#MISE   "cli/internal/trustroots/**",
+#MISE   "cli/internal/unlock/**",
+#MISE   "cli/internal/update/**",
+#MISE   "cli/internal/yamledit/**",
+#MISE   "cli/vendor",
+#MISE   "fixture-projects/small/**",
+#MISE   "go.work",
+#MISE   "tests/e2e/cluster.sh",
+#MISE   "tests/e2e/lib.sh",
+#MISE   "tests/e2e/lost3.sh",
+#MISE   "tests/e2e/move.sh",
+#MISE   "tests/e2e/restore.sh",
+#MISE   "tests/e2e/run",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
 #MISE output="summary"
@@ -54,6 +86,8 @@ setup() {
   export STUB_LOG=$BATS_TEST_TMPDIR/calls
   export TMPDIR=$BATS_TEST_TMPDIR/tmp
   export XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR/runtime
+  # Stamped with the checkout's git status, a build would read every file of it.
+  export GOFLAGS=-buildvcs=false
   cat >"$stub/autark8s-dev" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_LOG"
@@ -570,7 +604,7 @@ STUB
   cp -a "$repo/fixture-projects/small" "$E2E_PROJECT"
   git -C "$E2E_PROJECT" init -q
   git -C "$E2E_PROJECT" add -A
-  go build -C "$repo/cli" -trimpath -buildvcs=false -o "$E2E_WORK/bin/autark8s" ./autark8s
+  go build -C "$repo/cli" -trimpath -o "$E2E_WORK/bin/autark8s" ./autark8s
   PATH=$E2E_WORK/bin:$PATH
   e2e_host_home
   cat >"$stub/autark8s-dev" <<'STUB'
