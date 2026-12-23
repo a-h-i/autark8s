@@ -74,7 +74,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 ### Special cases
 
 - **A release candidate** is taken only as the target, and makes every change its release makes. From a candidate, a later candidate or the release moves only the pins, unless it changes something the candidate didn't.
-- **A patch of an older line:** moving to a newer minor line, `update` skips a patch release of an older line, made on that line's branch: from v0.0.3 to v0.1.0, it takes v0.1.0 alone, though v0.0.4 is out. A fix lands on `main` first, so v0.1.0 already holds v0.0.4's. From v0.1 on, `--to` takes such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. A v0.0.x patch is taken by hand, as its release notes say: v0.0.x's CLI has no `update`.
+- **A patch of an older line** is a release like any other: `update` takes every full release between the pin and the target, in version order, so from v0.0.3 to v0.1.0 it takes v0.0.4, then v0.1.0. From v0.1 on, `--to` can end at such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. It can't end at a v0.0.x patch, as v0.0.x's CLI has no `update`: take one by hand, as its release notes say, or pass it on the way to a later release.
 
 ## When `update` stops
 

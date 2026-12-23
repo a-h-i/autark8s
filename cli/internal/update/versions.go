@@ -46,29 +46,6 @@ func versionsBetween(current, target version, listed []release.Release, snapshot
 	return append(out, target.tag), nil
 }
 
-// withoutOlderLinesPatches drops from steps each release of a minor line older than target's whose commit is
-// on its line's release branch and not on main: a fix lands on main first, so target's line already holds it.
-func withoutOlderLinesPatches(steps []string, target version, releases release.Releases) ([]string, error) {
-	var out []string
-	for _, tag := range steps {
-		v, err := parseVersion(tag)
-		if err != nil {
-			return nil, err
-		}
-		if !v.sameLine(target) {
-			branch, _, err := releases.Branch(tag)
-			if err != nil {
-				return nil, err
-			}
-			if branch != "main" {
-				continue
-			}
-		}
-		out = append(out, tag)
-	}
-	return out, nil
-}
-
 // missingRelease is the error for a snapshot's version that GitHub does not list; it names the two full
 // releases the version falls between.
 func missingRelease(missing version, full []version) error {

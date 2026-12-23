@@ -63,6 +63,7 @@ var registered = Snapshots{
 	"v0.2.1":              {Steps: hostAlertLinks},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
+	"v0.0.4":              {Steps: []Step{alertmanagerPatchFix, mimirRulesFix}},
 	"v0.0.3":              {Steps: []Step{AddFile{Path: ".gitleaks.toml", Content: gitleaksV003}}},
 }
 
@@ -186,6 +187,12 @@ var (
 		Theirs: mimirRulesV010,
 		Bases:  map[string]string{"v0.0.1": mimirRulesV001, "v0.0.4": mimirRulesV004},
 	}
+)
+
+// alertmanagerPatchFix and mimirRulesFix bring the two files as v0.0.4 ships them.
+var (
+	alertmanagerPatchFix = Merge{Path: alertmanagerPatch.Path, Theirs: alertmanagerPatchV004, Bases: map[string]string{"v0.0.1": alertmanagerPatchV001}}
+	mimirRulesFix        = Merge{Path: mimirRules.Path, Theirs: mimirRulesV004, Bases: map[string]string{"v0.0.1": mimirRulesV001}}
 )
 
 //go:embed snapshots/v0.1.0/alertmanager-patch.yaml

@@ -31,9 +31,6 @@ func parseVersion(tag string) (version, error) {
 	return version{tag: tag, nums: nums, extra: extra}, nil
 }
 
-// sameLine says v and w are of the same minor line, vX.Y.
-func (v version) sameLine(w version) bool { return v.nums[0] == w.nums[0] && v.nums[1] == w.nums[1] }
-
 // full says the release is not a release candidate or other pre-release.
 func (v version) full() bool { return v.extra == "" }
 
