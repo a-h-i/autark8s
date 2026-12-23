@@ -48,6 +48,8 @@ Work runs as a line of stations. Each station moves the item's `Status` on the r
 | 7. Validate | After the release, someone looks at what the outline said would show it worked                                        | A validated outcome, or a return to Discover                                                       |                        |
 | 8. Improve  | What cost attention twice is built in                                                                                 | A check, a hook, or a page                                                                         |                        |
 
+- **A plan** is one folder, `design/plans/<name>/`, and its `README.md` links the issue that tracks it.
+- **A spike** answers a question the plan needs. Its result goes in the plan's `findings.md`, with its source.
 - **Specify:** the scenarios' tests are not the builder's to change. A builder who thinks a scenario is wrong stops the line.
 - **Review:**
   - A missing live proof is a finding.
@@ -63,20 +65,6 @@ Anyone stops the line. Whoever finds the plan wrong, a check that cannot be pass
 
 - **A raised problem is a good result.** It costs least where it is found.
 - **A check is never weakened to get past it.** Neither is a test: a fake added so that a test passes is a weakened check.
-
-## Where the work is kept
-
-A plan is one folder, `design/plans/<name>/`, and its `README.md` links the issue that tracks it.
-
-| File           | Holds                                                                  |
-| -------------- | ---------------------------------------------------------------------- |
-| `outline.md`   | What is wanted, why, and how we will know it worked                    |
-| `design.md`    | The goals, the architecture and the choices that are costly to reverse |
-| `decisions.md` | The decisions, each with its reason                                    |
-| `findings.md`  | What each spike found, with its source                                 |
-| `work/`        | Ledgers, reports and review lists. It is not committed                 |
-
-A spike answers a question the plan needs. Nothing it builds ships as it is.
 
 ## Engineering practices
 
