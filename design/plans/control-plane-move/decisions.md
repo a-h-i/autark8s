@@ -8,12 +8,12 @@
 - **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
 - **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
 
-### A dead host gets a page with today's commands first, then `cluster forget-host`
+### A dead host gets a page with today's commands
 
-- **Decided (Ahmed, 2026-12-23):** first a page, "the host is gone for good", with the commands used in the discovery runs, leading into the recovery pages; then a guarded command, `autark8s cluster forget-host <cluster> <host>`, and the page is edited to use it.
-- **Why:** the discovery runs showed a path with today's commands, by hand, and an adopter with a dead server needs it now. Its one dangerous step, `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off.
-- **Rejected:** the command first, because adopters would have no path until it ships. The page alone, because the step stays unguarded.
-- **Rejected:** `cluster sync` skipping a host that does not answer. `talos_machine` depends on the VM ids of every host (`tofu/modules/talos-cluster/main.tf:11,35`), and a cluster changed around a host that is still alive is how two control planes with one address happen. Reopen when clusters must change while a host is away for days.
+- **Decided (Ahmed, 2026-12-23):** a page, "the host is gone for good", with the commands used in the discovery runs, leading into the recovery pages.
+- **Why:** the discovery runs showed a path with today's commands, by hand, and an adopter with a dead server needs it now.
+- **Its one dangerous step,** `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off. The page guards it in words. The command that guards it, `cluster forget-host`, is CLI work and left this plan: see "The CLI's work is tracked in #1158".
+- **Rejected:** waiting for the command, because adopters would have no path until it ships.
 
 ### Three control planes with quorum lost is run
 
@@ -21,11 +21,17 @@
 - **Rejected:** publishing it as "not run" with a link to Talos's page ([#1028](https://github.com/a-h-i/autark8s/issues/1028) asks for the page).
 - **Result:** run by hand on the dev platform; it gets no page of its own, see "A recovery page is for a case, not a number of control planes".
 
-### Scheduled snapshots are a later stage of this plan
+### The CLI's work is tracked in #1158, not in this plan
 
-- **Decided (Ahmed, 2026-12-23):** [#1029](https://github.com/a-h-i/autark8s/issues/1029) is built in this plan, after the pages are proven and fit for their reader.
-- **Why:** the snapshot cases rest on a file someone remembered to take; the pages come first because they are needed with or without it.
-- **Until then:** the entry page and the page that takes a snapshot say plainly that nothing takes one for you.
+- **Decided (Ahmed, 2026-12-23):** this plan ends when the pages are proven and fit for their reader. What the CLI should do for an adopter's cluster over its life is [#1158](https://github.com/a-h-i/autark8s/issues/1158), and these left the plan for it:
+  - `cluster forget-host`, the guarded way to take a dead host out;
+  - scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029));
+  - `cluster sync` refusing the mistakes the pages warn about, and the pages' checks as one command;
+  - the two wrong-cluster faults, [#1061](https://github.com/a-h-i/autark8s/issues/1061) and [#1065](https://github.com/a-h-i/autark8s/issues/1065).
+- **Why:** an adopter needs the pages now, and each of these is a design of its own that the pages will then shrink around. With them inside, the plan never closes.
+- **What it costs:** a stop a page carries by hand stays by hand until #1158 delivers. The entry page and the page that takes a snapshot say plainly that nothing takes one for you.
+- **What the pages do meanwhile:** the `export KUBECONFIG=/dev/null` lines they carry for #1061 stay until its fix, and no page gets a workaround for #1065.
+- **Handed over:** the findings of this plan's runs and the three discovery reports are comments on #1158.
 
 ### This work does not hold v0.2.0
 
@@ -36,11 +42,6 @@
 - **Decided (Ahmed, 2026-12-23):** the four pages new in v0.2.0 go out as they are, and the fixes that keep a reader from harm follow within days as v0.2.1.
 - **Why:** the tag was cut before the reviews; the reader at risk is one in an outage on a release that is days old.
 - **Rejected:** keeping the recovery pages off the website until fixed, and fixing before publishing: both need a commit after the tag.
-
-### The two wrong-cluster faults of the CLI are fixed together, after the primary work
-
-- **Decided (Ahmed, 2026-12-23):** [#1061](https://github.com/a-h-i/autark8s/issues/1061) (a failed `cluster kubeconfig` leaves `KUBECONFIG` as it was, and a failed `cluster talosconfig` leaves `TALOSCONFIG` empty, so neither stops the next command; `cluster kubeconfig` fails when the first control plane is down) and [#1065](https://github.com/a-h-i/autark8s/issues/1065) (two projects with a cluster of one name share its runtime folder) are built together, after the pages and their proofs.
-- **Decided:** no page gets a workaround for #1065 before its fix ships. The `export KUBECONFIG=/dev/null` lines the pages carry for #1061 stay until its fix.
 
 ## Pages
 
