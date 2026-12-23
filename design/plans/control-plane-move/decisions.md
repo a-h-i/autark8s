@@ -64,6 +64,13 @@
 - **"Host", not "server",** as on every other page, and not explained again in each runbook.
 - **"Ask for help" leads to the repository's GitHub Discussions.** Rejected: a public issue. Ahmed sets up what is needed there.
 
+### A command that asks is answered on the page
+
+- **Decided (Ahmed, 2026-12-23):** `cluster sync` in a terminal shows its plan, asks, and applies on yes. On a step that makes the change the page says to read the plan and answer yes when it is what the step expects, with no separate `--apply`. On a step where applying is the mistake it says to answer no.
+- **Why:** a yes applies the plan the reader just read; `--apply` makes a new one unseen.
+- **Rejected:** "answer no" at every prompt, then `--apply`. And the text of v0.2.0, which never mentions the prompt.
+- **Cost:** a stage cannot answer a prompt, so it runs the plain command and then `--apply`: the same code after the prompt, not the same keystrokes.
+
 ### A page's test provenance lives with the tests
 
 - **Decided (lead, 2026-12-23):** what a stage ran is said in [dev-platform-tests.md](../../../docs/contributing/dev-platform-tests.md). A page keeps one line where a limit changes what the reader does ("on another host: done once, by hand").
