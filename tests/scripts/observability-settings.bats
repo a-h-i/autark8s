@@ -24,7 +24,7 @@ setup() {
 built() {
   local vars out w
   w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
-  compose_cluster "$2" "$w" || return 1
+  compose_cluster "$w" || return 1
   mapfile -t vars < <(yq -N '.data | to_entries | .[] | .key + "=" + .value' "$project/kubernetes/$2/cluster-vars.yaml" "$project"/kubernetes/settings/*-vars.yaml)
   out=$(kustomize build "$w/kubernetes/$2/$1")
   rm -rf -- "$w"

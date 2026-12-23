@@ -56,11 +56,6 @@ project_root() {
   return 1
 }
 
-# cluster_dir <cluster>: a cluster's own folder, relative to the project root.
-cluster_dir() {
-  printf 'kubernetes/%s\n' "${1:?cluster_dir: cluster name required}"
-}
-
 # cluster_layer_dir <cluster> <controllers|configs|apps>: the cluster's folder for one Flux layer, relative to the project root.
 cluster_layer_dir() {
   local cluster=${1:?cluster_layer_dir: cluster name required}
@@ -90,111 +85,20 @@ flux_clusters() {
   return 0
 }
 
-# release_commit <owner/repo> <tag>: print the commit <tag> names in github.com/<owner/repo>, or fail unless it is on main
-# or on the release branch of the tag's own minor line, release/vX.Y.
-release_commit() {
-  local repo=${1:?} tag=${2:?} line branch body status sha auth=()
-  [[ $tag =~ ^v([0-9]+)\.([0-9]+)\. ]] || {
-    echo "$tag of $repo is not a release" >&2; return 1
-  }
-  line=release/v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}
-  [[ -n ${GITHUB_TOKEN:-} ]] && auth=(-K -)
-  for branch in main "$line"; do
-    body=$(printf 'header = "Authorization: Bearer %s"\n' "${GITHUB_TOKEN:-}" \
-      | curl -fsS -m 30 ${auth[@]+"${auth[@]}"} -H 'Accept: application/vnd.github+json' \
-        "https://api.github.com/repos/$repo/compare/${branch//\//%2F}...$tag?per_page=1" 2>&1) \
-      || {
-        echo "cannot ask GitHub whether $tag of $repo is on $branch: $body" >&2; return 1
-      }
-    status=$(yq -p json -N '.status' <<<"$body")
-    sha=$(yq -p json -N '.merge_base_commit.sha' <<<"$body")
-    if [[ ($status == behind || $status == identical) && $sha =~ ^[0-9a-f]{40}$ ]]; then
-      echo "$sha"
-      return 0
-    fi
-  done
-  echo "$tag of $repo is on neither main nor $line" >&2
-  return 1
-}
-
-# verify_platform <file> <ref> <insecure>: die unless cosign verifies <ref> against an identity of <file>'s keyless verify block.
-# For oci://ghcr.io/<owner>/<repo>/kubernetes, the signature must also come from the workflow run on the file's tag, at that tag's
-# commit, and the commit must be on the repository's main branch or its own minor line's release/vX.Y.
-verify_platform() {
-  local file=${1:?} ref=${2:?} insecure=${3:?} q='select(.kind == "OCIRepository") | .spec'
-  local n i issuer subject said url tag repo sha args=()
-  n=$(yq -N "$q.verify.matchOIDCIdentity | length" "$file")
-  [[ $(yq -N "$q.verify.provider" "$file") == cosign && $(yq -N "$q.verify.secretRef // \"\"" "$file") == "" && $n -gt 0 ]] \
-    || die "$file: its verify block is not keyless cosign with matchOIDCIdentity, which is all the autark8s tools verify"
-  [[ $insecure == true ]] && args+=(--allow-insecure-registry --allow-http-registry)
-  url=$(yq -N "$q.url" "$file")
-  if [[ $url =~ ^oci://ghcr\.io/([a-z0-9._-]+/[a-z0-9._-]+)/kubernetes$ ]]; then
-    repo=${BASH_REMATCH[1]}
-    tag=$(yq -N "$q.ref.tag // \"\"" "$file")
-    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "$file: its tag \"$tag\" is not a release, vX.Y.Z or vX.Y.Z-rc.N"
-    sha=$(release_commit "$repo" "$tag") || die "$ref is not verified: $tag must name a commit on main or on its line's release branch"
-    args+=(--certificate-github-workflow-repository "$repo" --certificate-github-workflow-ref "refs/tags/$tag"
-      --certificate-github-workflow-sha "$sha")
-  fi
-  for ((i = 0; i < n; i++)); do
-    issuer=$(yq -N "$q.verify.matchOIDCIdentity[$i].issuer" "$file")
-    subject=$(yq -N "$q.verify.matchOIDCIdentity[$i].subject" "$file")
-    said=$(cosign verify --certificate-oidc-issuer-regexp "$issuer" --certificate-identity-regexp "$subject" \
-      ${args[@]+"${args[@]}"} "$ref" 2>&1 >/dev/null) && return 0
-  done
-  die "$ref has no valid signature from the identities in $file: $said"
-}
-
-# platform_dir <cluster>: the folder that holds the platform's Kubernetes files for the cluster:
-# $AUTARK8S_PLATFORM when it is set, else the release that kubernetes/<cluster>/<cluster>.autark8s.yaml
-# pins by digest, verified with cosign when the file has a verify block, and pulled once into
-# ${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/<digest>/.
+# platform_dir: the folder that holds the platform's Kubernetes files, $AUTARK8S_PLATFORM.
 platform_dir() {
-  local cluster=${1:?platform_dir: cluster name required}
-  if [[ -n ${AUTARK8S_PLATFORM:-} ]]; then
-    [[ -d $AUTARK8S_PLATFORM/cluster ]] || die "AUTARK8S_PLATFORM ($AUTARK8S_PLATFORM) is not the platform's kubernetes folder: it has no cluster/"
-    (cd -- "$AUTARK8S_PLATFORM" && pwd -P)
-    return
-  fi
-  local root file url digest insecure cache tmp q='select(.kind == "OCIRepository") | '
-  root=${REPO_ROOT:-$(project_root)} || return 1
-  file=$root/$(cluster_dir "$cluster")/$cluster.autark8s.yaml
-  [[ -f $file ]] || die "no ${file#"$root/"}"
-  url=$(yq -N "$q.spec.url" "$file")
-  digest=$(yq -N "$q.spec.ref.digest // \"\"" "$file")
-  insecure=$(yq -N "$q.spec.insecure // false" "$file")
-  [[ $url == oci://* && $digest == sha256:* ]] || die "${file#"$root/"} pins no release by digest"
-  cache=${XDG_CACHE_HOME:-$HOME/.cache}/autark8s/kubernetes/${digest#sha256:}
-  if [[ ! -d $cache ]]; then
-    if [[ $(yq -N "$q.spec.verify // \"\"" "$file") != "" ]]; then
-      verify_platform "$file" "${url#oci://}@$digest" "$insecure" || return 1
-    fi
-    mkdir -p -- "${cache%/*}" || return 1
-    tmp=$(mktemp -d "$cache.XXXXXX") || return 1
-    local args=()
-    [[ $insecure == true ]] && args+=(--insecure-registry)
-    local said
-    if ! said=$(flux pull artifact "$url@$digest" ${args[@]+"${args[@]}"} --output "$tmp" 2>&1); then
-      rm -rf -- "$tmp"
-      die "cannot pull $url@$digest: $said"
-    fi
-    # Two runs may pull at once: the first to finish keeps the name. BSD mv has no -T, so a run
-    # that finds the name taken moves its pull inside the winner's folder, and removes it there.
-    mv -- "$tmp" "$cache" 2>/dev/null || rm -rf -- "$tmp"
-    rm -rf -- "${cache:?}/${tmp##*/}"
-    [[ -d $cache ]] || die "cannot keep the pull of $url@$digest in $cache"
-  fi
-  printf '%s\n' "$cache"
+  [[ -n ${AUTARK8S_PLATFORM:-} ]] || die "AUTARK8S_PLATFORM is not set: set it to the platform's kubernetes folder"
+  [[ -d $AUTARK8S_PLATFORM/cluster ]] || die "AUTARK8S_PLATFORM ($AUTARK8S_PLATFORM) is not the platform's kubernetes folder: it has no cluster/"
+  (cd -- "$AUTARK8S_PLATFORM" && pwd -P)
 }
 
-# compose_cluster <cluster> <dir>: lay out in the empty folder <dir> the tree Flux builds the cluster
+# compose_cluster <dir>: lay out in the empty folder <dir> the tree Flux builds the project's clusters
 # from: the project's kubernetes/ folder, with the platform's files (platform_dir) as kubernetes/autark8s/.
 compose_cluster() {
-  local cluster=${1:?compose_cluster: cluster name required}
-  local out=${2:?compose_cluster: folder required}
+  local out=${1:?compose_cluster: folder required}
   local root platform
   root=${REPO_ROOT:-$(project_root)} || return 1
-  platform=$(platform_dir "$cluster") || return 1
+  platform=$(platform_dir) || return 1
   mkdir -p -- "$out/kubernetes/autark8s" || return 1
   cp -R -- "$root/kubernetes/." "$out/kubernetes/" || return 1
   cp -R -- "$platform/." "$out/kubernetes/autark8s/"
