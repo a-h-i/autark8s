@@ -10,6 +10,7 @@ name: host-vm
 # with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
 # highest published full release below the tag, runs no fresh scenario, and runs nothing when there is none.
 # The nightly run (host-vm-nightly.yaml) does the same at main's head, from the highest published full release.
+# A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
   push:
     branches: [main, "release/**"]
@@ -45,7 +46,9 @@ on:
       - "!tests/host-vm/fixture/variants/**"
       - packaging/**
       - images/alma-build-tools/**
-      - mise.toml
+      - "!cli/**/*_test.go"
+      - "!cli/**/testdata/**"
+      - "!**/*.md"
       - mise.lock
       - .github/workflows/host-vm.yaml
   workflow_dispatch:
