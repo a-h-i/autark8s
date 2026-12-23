@@ -9,6 +9,7 @@ on:
     branches: [main, "release/**"]
     paths: &paths
       - .github/actions/cache-dependencies/**
+      - .github/actions/save-dependencies/**
       - mise-tasks/**
       - ansible/requirements.yml
       - cli/**
@@ -41,7 +42,7 @@ jobs:
     env:
       # Outside the checkout: the gitleaks check reads every file in it.
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks
-      MISE_TASK_CACHE_MAX_SIZE: 1GiB
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,3 +99,5 @@ jobs:
         run: |
           [[ $TESTS == mise-tasks/* ]] || TESTS=tests/scripts/$TESTS
           mise run test "$TESTS"
+      - uses: ./.github/actions/save-dependencies
+        if: always()

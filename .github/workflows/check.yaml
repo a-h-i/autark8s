@@ -32,7 +32,7 @@ jobs:
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks
       # Each saved entry holds the whole folder, in a repository whose caches share 10 GB: mise drops the least
       # recently used results and builds past this size.
-      MISE_TASK_CACHE_MAX_SIZE: 64MiB
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,14 +57,5 @@ jobs:
         env:
           MISE_TASK_CACHE: "off"
         run: mise run test
-      # Also after a failed or cancelled run: what passed in it is replayed by the next. The key names what the
-      # cache holds, so a run that added nothing stores nothing.
-      - name: Name what the task cache holds
-        id: results
+      - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'
-        run: echo "holds=$(find "$MISE_TASK_CACHE_DIR" -type f 2>/dev/null | sort | sha256sum | cut -c1-32)" >>"$GITHUB_OUTPUT"
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && env.UNCACHED != 'true'
-        with:
-          path: ${{ env.MISE_TASK_CACHE_DIR }}
-          key: mise-tasks-${{ runner.os }}-${{ runner.arch }}-${{ steps.results.outputs.holds }}
