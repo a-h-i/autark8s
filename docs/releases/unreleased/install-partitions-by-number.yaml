@@ -1,9 +1,15 @@
 component: Fixed
 kind: host
 body: |-
-  On NVMe drives, `autark8s host install` could now and then put `/boot`, the root and the EFI partition on each other's partitions, on one system drive and on a mirror. In every case seen, the install stopped, with the drives already erased, on "Not enough space in file systems" or "No space left on device". It now takes each partition by its number, and stops if a drive's partitions are not the ones it just made.
+  On NVMe drives, `autark8s host install` could now and then put `/boot`, the root and the EFI partition on each other's partitions. In every case seen, the install stopped, with the drives already erased, on "Not enough space in file systems" or "No space left on device". It now takes each partition by its number, and stops unless each system drive has exactly partitions 1, 2 and 3.
 
-  A host that `autark8s host configure` accepted is not affected: it refuses a `/boot` that isn't the host file's `boot_gib`. To check a host that was installed on NVMe and not configured yet, run `lsblk -o NAME,PARTN,SIZE,MOUNTPOINTS` on it, which changes nothing: `/boot/efi` belongs on partition 1 of each system drive, `/boot` on 2 and the root on 3. If they are in another order, install the host again.
+  An install that finished could still have them swapped. `autark8s host configure` refuses a host whose `/boot` or root isn't the size in the host file, so only two kinds of host with NVMe system drives need a check: one not configured yet, and one whose `boot_gib` and `root_gib` are equal. Run `lsblk -o NAME,PARTN,SIZE,MOUNTPOINTS` on it, which changes nothing. Under each system drive, follow each partition down to its mount, through the array of a mirror, and through LUKS and LVM for the root:
+
+  - Partition 1 leads to `/boot/efi` on UEFI. On BIOS it is 1 MiB and has no mount.
+  - Partition 2 leads to `/boot`.
+  - Partition 3 leads to `/`.
+
+  If a host differs, it needs a reinstall. That erases its drives, so back up what is on them first.
 custom:
   Title: |-
     An install puts each file system on the partition made for it.
