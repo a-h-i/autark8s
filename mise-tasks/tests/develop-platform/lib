@@ -1,0 +1,274 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/lib"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-lib"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Unit tests for scripts/lib/lib.sh.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # A fixture project under a fake home, with a topology: cluster v
+  # on hosts h1 and h2 and on the vSwitch sw (VLAN 4001), and solo on h1 only.
+  home=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/home
+  fx=$home/repo
+  mkdir -p "$fx/topology/clusters" "$fx/topology/vswitches"
+  export HOME=$home
+  unset AUTARK8S_PROJECT
+  touch "$fx/autark8s.yaml"
+  cd "$fx" || return
+  printf 'name: t\nnetwork:\n  gateway: 192.0.2.10\n' >"$fx/topology/clusters/t.yaml"
+  cat >"$fx/topology/clusters/v.yaml" <<'EOF'
+name: v
+id: 5
+hosts: [h1, h2]
+node_pools:
+  cp:
+    role: controlplane
+    nodes:
+      v-cp-2: { host: h1, ip_last_octet: 11 }
+      v-cp-1: { host: h2, ip_last_octet: 10 }
+  workers:
+    role: worker
+    nodes:
+      v-w-1: { host: h1, ip_last_octet: 21 }
+EOF
+  cat >"$fx/topology/clusters/solo.yaml" <<'EOF'
+name: solo
+id: 6
+hosts: [h1]
+node_pools:
+  cp:
+    role: controlplane
+    nodes:
+      solo-cp-1: { host: h1, ip_last_octet: 10 }
+EOF
+  printf 'name: sw\nvlan: 4001\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw.yaml"
+  source "$repo/scripts/lib/lib.sh"
+}
+
+@test "project_root finds autark8s.yaml in the working folder" {
+  mkdir "$home/p" && touch "$home/p/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root walks up to the nearest autark8s.yaml" {
+  mkdir -p "$home/p/a/b" "$home/p/inner/x"
+  touch "$home/p/autark8s.yaml" "$home/p/inner/autark8s.yaml"
+  cd "$home/p/a/b"
+  run project_root
+  [ "$output" = "$home/p" ]
+  cd "$home/p/inner/x"
+  run project_root
+  [ "$output" = "$home/p/inner" ]
+}
+
+@test "project_root ignores <cluster>.autark8s.yaml" {
+  mkdir -p "$home/p/sub"
+  touch "$home/p/autark8s.yaml" "$home/p/sub/ci.autark8s.yaml"
+  cd "$home/p/sub"
+  run project_root
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root checks \$HOME itself and stops there" {
+  mkdir -p "$home/p"
+  touch "$home/autark8s.yaml"
+  cd "$home/p"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home" ]
+  rm "$home/autark8s.yaml"
+  touch "$BATS_TEST_TMPDIR/autark8s.yaml"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "no autark8s.yaml in $home/p or any folder above it up to \$HOME" ]]
+}
+
+@test "project_root refuses a folder outside \$HOME" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is outside \$HOME: run from inside your home folder, or set AUTARK8S_PROJECT" ]]
+}
+
+@test "project_root resolves a symlinked HOME" {
+  mkdir -p "$home/p/a" && touch "$home/p/autark8s.yaml"
+  ln -s "$home" "$BATS_TEST_TMPDIR/link"
+  export HOME=$BATS_TEST_TMPDIR/link
+  cd "$BATS_TEST_TMPDIR/link/p/a"
+  run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$home/p" ]
+}
+
+@test "project_root refuses a missing HOME" {
+  HOME=$BATS_TEST_TMPDIR/nonexistent run bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 1 ]
+  [ "$output" = "HOME is not set to an existing folder: set it, or set AUTARK8S_PROJECT" ]
+}
+
+@test "AUTARK8S_PROJECT works without a HOME" {
+  touch "$fx/autark8s.yaml"
+  run env -u HOME AUTARK8S_PROJECT="$fx" bash -c 'source "$1"; project_root' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$fx" ]
+}
+
+@test "AUTARK8S_PROJECT wins over the walk" {
+  mkdir -p "$BATS_TEST_TMPDIR/proj" "$BATS_TEST_TMPDIR/empty"
+  touch "$BATS_TEST_TMPDIR/proj/autark8s.yaml"
+  cd "$BATS_TEST_TMPDIR/empty"
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/proj run project_root
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$BATS_TEST_TMPDIR/proj" && pwd -P)" ]
+  AUTARK8S_PROJECT=$BATS_TEST_TMPDIR/empty run project_root
+  [ "$status" -eq 1 ]
+  [[ "$output" == "AUTARK8S_PROJECT ($BATS_TEST_TMPDIR/empty) holds no autark8s.yaml" ]]
+}
+
+# macOS's /bin/bash is 3.2; the scripts need bash 5 or later.
+@test "lib.sh refuses a bash older than 5, saying how to get it" {
+  local old='' b
+  for b in /bin/bash /usr/bin/bash; do
+    [ -x "$b" ] && [ "$("$b" -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] && old=$b
+  done
+  [ -n "$old" ] || skip "no bash older than 5 here"
+  run "$old" -c 'set -euo pipefail; source "$1"; echo sourced' _ "$repo/scripts/lib/lib.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"need bash 5 or later"*"install bash 5: brew install bash"* ]]
+  [[ "$output" != *sourced* ]]
+}
+
+@test "die prints its message and exits 1" {
+  run die "something broke"
+  [ "$status" -eq 1 ]
+  [ "$output" = "something broke" ]
+}
+
+@test "topo evaluates a yq expression against the cluster's topology file" {
+  run topo t '.network.gateway'
+  [ "$status" -eq 0 ]
+  [ "$output" = "192.0.2.10" ]
+}
+
+@test "topo fails for a cluster with no topology file" {
+  run topo nosuch '.name'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"topology/clusters/nosuch.yaml"* ]]
+}
+
+@test "topo fails when the expression matches nothing" {
+  run topo t '.no.such.key'
+  [ "$status" -ne 0 ]
+}
+
+@test "node_ip is 10.32.<id>.<ip_last_octet>" {
+  run node_ip v v-w-1
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.32.5.21 ]
+}
+
+@test "node_ip fails for a node the cluster doesn't have, naming it" {
+  run node_ip v nosuch
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no node nosuch in cluster v"* ]]
+}
+
+@test "controlplanes lists every control plane by name, and no worker" {
+  run controlplanes v
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'v-cp-1\nv-cp-2')" ]
+}
+
+@test "node_out_ip is 10.33.<id>.<ip_last_octet>" {
+  run node_out_ip v v-cp-2
+  [ "$status" -eq 0 ]
+  [ "$output" = 10.33.5.11 ]
+}
+
+@test "cluster_vlan is the VLAN of the cluster's vSwitch, and empty in none" {
+  run cluster_vlan v
+  [ "$status" -eq 0 ]
+  [ "$output" = 4001 ]
+  run cluster_vlan solo
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "cluster_bridge is br-vlan<vlan> on a vSwitch, and br-local-<id> in none" {
+  run cluster_bridge v
+  [ "$status" -eq 0 ]
+  [ "$output" = br-vlan4001 ]
+  run cluster_bridge solo
+  [ "$status" -eq 0 ]
+  [ "$output" = br-local-6 ]
+}
+
+@test "node_mtu is 1400" {
+  run node_mtu
+  [ "$status" -eq 0 ]
+  [ "$output" = 1400 ]
+}
+
+@test "cluster_vlan and cluster_bridge fail for a cluster in two vSwitch files, naming both" {
+  printf 'name: sw2\nvlan: 4002\nclusters:\n  v: { addresses: [] }\n' >"$fx/topology/vswitches/sw2.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is in more than one vSwitch file: "* ]]
+  [[ "$output" == *" sw.yaml"* && "$output" == *" sw2.yaml"* ]]
+  run cluster_bridge v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is in more than one vSwitch file"* ]]
+}
+
+@test "cluster_vlan fails when the cluster's vSwitch has no vlan, naming both" {
+  yq -i 'del(.vlan)' "$fx/topology/vswitches/sw.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster v is on vSwitch sw, which has no vlan"* ]]
+}
+
+@test "cluster_vlan and cluster_bridge fail when another vSwitch file has the same vlan, naming it" {
+  printf 'name: other\nvlan: 4001\nclusters: {}\n' >"$fx/topology/vswitches/other.yaml"
+  run cluster_vlan v
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"more than one vSwitch file has the vlan 4001"* ]]
+  run cluster_bridge v
+  [ "$status" -eq 1 ]
+}
+
+@test "cluster_layer_dir is the cluster's folder in one Flux layer" {
+  [ "$(cluster_layer_dir ci controllers)" = kubernetes/ci/controllers ]
+  [ "$(cluster_layer_dir ci configs)" = kubernetes/ci/configs ]
+  [ "$(cluster_layer_dir ci apps)" = kubernetes/ci/apps ]
+}
+
+@test "cluster_layer_dir refuses another layer, saying so" {
+  run cluster_layer_dir ci base
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown layer base"* ]]
+}
+
+@test "settings_dir is the folder of the settings every cluster shares" {
+  [ "$(settings_dir)" = kubernetes/settings ]
+}
+
+@test "compose_cluster refuses to run without the platform's folder, naming the variable" {
+  unset AUTARK8S_PLATFORM
+  REPO_ROOT=$fx run compose_cluster "$BATS_TEST_TMPDIR/tree"
+  [ "$status" -eq 1 ]
+  [ "$output" = "AUTARK8S_PLATFORM is not set: set it to the platform's kubernetes folder" ]
+  [ ! -e "$BATS_TEST_TMPDIR/tree" ]
+}
