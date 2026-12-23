@@ -141,7 +141,7 @@ func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Rang
 	var cuts []unstable.Range
 	for i, r := range items[:tail] {
 		if picked[i] {
-			cuts = append(cuts, unstable.Range{Offset: r.Offset, Length: uint32(pastComma(doc, int(r.Offset+r.Length))) - r.Offset})
+			cuts = append(cuts, withCommaAfter(doc, int(r.Offset), int(r.Offset+r.Length))...)
 		}
 	}
 	if tail == len(items) {
@@ -150,22 +150,30 @@ func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Rang
 	last := items[len(items)-1]
 	start, end := int(items[tail].Offset), int(last.Offset+last.Length)
 	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && bytes.HasSuffix(before, []byte{','}) {
-		start = len(before) - 1
-	} else {
-		end = pastComma(doc, end)
+		return append(cuts, byteRange(len(before)-1, end))
 	}
-	return append(cuts, unstable.Range{Offset: uint32(start), Length: uint32(end - start)})
+	return append(cuts, withCommaAfter(doc, start, end)...)
 }
 
-// pastComma returns the end of the comma that follows a list's item, past blanks and comments, or end when none does.
-func pastComma(doc []byte, end int) int {
-	rest := bytes.TrimLeft(doc[end:], " \t\r\n")
+// withCommaAfter cuts a list's item and the comma that follows it, if any, but not the comments between them.
+func withCommaAfter(doc []byte, start, end int) []unstable.Range {
+	const blanks = " \t\r\n"
+	rest := bytes.TrimLeft(doc[end:], blanks)
+	commented := bytes.HasPrefix(rest, []byte{'#'})
 	for bytes.HasPrefix(rest, []byte{'#'}) {
 		_, rest, _ = bytes.Cut(rest, []byte{'\n'})
-		rest = bytes.TrimLeft(rest, " \t\r\n")
+		rest = bytes.TrimLeft(rest, blanks)
 	}
-	if !bytes.HasPrefix(rest, []byte{','}) {
-		return end
+	comma := len(doc) - len(rest)
+	switch {
+	case !bytes.HasPrefix(rest, []byte{','}):
+		return []unstable.Range{byteRange(start, end)}
+	case commented:
+		return []unstable.Range{byteRange(start, end), byteRange(comma, comma+1)}
 	}
-	return len(doc) - len(rest) + 1
+	return []unstable.Range{byteRange(start, comma+1)}
+}
+
+func byteRange(start, end int) unstable.Range {
+	return unstable.Range{Offset: uint32(start), Length: uint32(end - start)}
 }

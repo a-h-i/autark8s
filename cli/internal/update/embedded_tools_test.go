@@ -111,7 +111,8 @@ func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
 		"a line each, a comma at the end":       {"[\n  \"autark8s\", # ours\n  \"autark8s-tools\",\n]", "[\n  \"autark8s\", # ours\n]"},
 		"a line each, first":                    {"[\n  \"autark8s-tools\",\n  \"autark8s\",\n]", "[\n  \"autark8s\",\n]"},
 		"alone, a comma at the end":             {"[\n  \"autark8s-tools\",\n]", "[\n]"},
-		"a comma on the next line":              {"[\n  \"autark8s-tools\" # the archive\n  , \"autark8s\"\n]", "[\n   \"autark8s\"\n]"},
+		"a comma on the next line":              {"[\n  \"autark8s-tools\"\n  , \"autark8s\"\n]", "[\n   \"autark8s\"\n]"},
+		"a comment before the comma":            {"[\n  \"autark8s-tools\"\n  # ask Mona\n  , \"autark8s\"\n]", "[\n  # ask Mona\n   \"autark8s\"\n]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			const key = "\n[settings]\nminimum_release_age_excludes = "
