@@ -37,7 +37,7 @@ setup() {
     mv "$f.new" "$f"
     yq -i '.hosts |= unique' "$f"
   done
-  # shellcheck source=../../scripts/capture-inventory.sh
+  # shellcheck source=../../../scripts/capture-inventory.sh
   source "$repo/scripts/capture-inventory.sh"
   K=$(yq '.admins[].ssh_key' "$repo/fixture-projects/forgejo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
