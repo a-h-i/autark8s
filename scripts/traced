@@ -11,7 +11,7 @@ Runs the command under strace and fails the task when it used a file of the repo
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
 Paths git ignores are not held. A trace that can't be read fails the task, and so does a git that can't say what
-is ignored. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
+is ignored. A trace without the command's end is a strace that died: the command runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
 the task's `sources`. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
 A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
 """
@@ -300,6 +300,36 @@ def task_environment(root, depends, masks):
     return env
 
 
+def tracer_died(log):
+    """Whether the trace lacks the end of the command it started with, so that strace stopped before it."""
+    try:
+        with open(log, encoding="utf-8", errors="surrogateescape") as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return True
+    if not lines:
+        return True
+    first = lines[0].split()[0]
+    end = re.compile(rf"{re.escape(first)}\s+\+\+\+ (exited with|killed by) ")
+    return not any(end.match(line) for line in lines)
+
+
+def run_traced(task, command, env, log):
+    """Runs the command under strace, once more if strace dies, and returns its status and whether it died."""
+    trace_command = ["strace", "-f", "--seccomp-bpf", "--kill-on-exit", "-q", "-y", "-s", "4096"]
+    trace_command += ["-e", f"trace={SYSCALLS}", "-e", "signal=none", "-o", log, *command]
+    for attempt in (1, 2):
+        if os.path.exists(log):
+            os.remove(log)
+        status = subprocess.run(trace_command, env=env).returncode
+        status = 128 - status if status < 0 else status
+        if not tracer_died(log):
+            return status, False
+        if attempt == 1:
+            print(f"traced: strace died, running {task} once more", flush=True)
+    return status or 1, True
+
+
 def run_checked(root, task, task_file, info, command):
     """Runs the command, traced where strace is, and returns the task's exit status."""
     sources = info["sources"]
@@ -313,16 +343,14 @@ def run_checked(root, task, task_file, info, command):
             print(f"traced: strace is not installed: {task} runs untraced, its list of files unchecked", flush=True)
             return subprocess.run(command, env=env).returncode
         log = os.path.join(work, "trace")
-        trace_command = ["strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "4096"]
-        trace_command += ["-e", f"trace={SYSCALLS}", "-e", "signal=none", "-o", log, *command]
-        status = subprocess.run(trace_command, env=env).returncode
-        status = 128 - status if status < 0 else status
+        status, died = run_traced(task, command, env, log)
+        if died:
+            print(f"traced: strace died twice, so {task} is not proven", file=sys.stderr)
+            return status
         trace = Trace(root)
         try:
             with open(log, encoding="utf-8", errors="surrogateescape") as handle:
                 trace.read(handle)
-        except FileNotFoundError:
-            sys.exit(f"traced: strace wrote no trace: {task} is not proven")
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1

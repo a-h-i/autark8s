@@ -190,9 +190,44 @@ fake_strace() {
 
 @test "a call of a thread that died before strace could read it doesn't fail the test" {
   task '"data/one"' 'cat data/one'
-  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n2 ???()                           = ?\n3 ???( <unfinished ...>\n3 <... ??? resumed>)              = ?\n" >"$log"'
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n2 ???()                           = ?\n3 ???( <unfinished ...>\n3 <... ??? resumed>)              = ?\n1 +++ exited with 0 +++\n" >"$log"'
   PATH=$BATS_TEST_TMPDIR/fake:$PATH one
   [ "$status" -eq 0 ]
+}
+
+# dying_strace <times>: a strace that dies that many times, its trace cut short, then traces a command that passes.
+dying_strace() {
+  fake_strace 'echo run >>"'"$BATS_TEST_TMPDIR"'/runs"
+printf "1 execve(\"/bin/sh\", [], []) = 0\n" >"$log"
+[ "$(wc -l <"'"$BATS_TEST_TMPDIR"'/runs")" -gt '"$1"' ] || exit 1
+printf "1 +++ exited with 0 +++\n" >>"$log"'
+}
+
+runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
+
+@test "a test whose strace dies runs once more, says so, and the second result counts" {
+  task '"data/one"' 'cat data/one'
+  dying_strace 1
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
+  [ "$(runs)" -eq 2 ]
+  [ "$(grep -c 'strace died' <<<"$output")" -eq 1 ]
+}
+
+@test "a second death of strace fails the test" {
+  task '"data/one"' 'cat data/one'
+  dying_strace 2
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [ "$(runs)" -eq 2 ]
+  [[ $output == *"not proven"* ]]
+}
+
+@test "a test that fails while strace works is not run again" {
+  task '"data/one"' 'echo run >>"'"$BATS_TEST_TMPDIR"'/runs"; cat data/one; exit 3'
+  one
+  [ "$status" -eq 3 ]
+  [ "$(runs)" -eq 1 ]
 }
 
 # tools_without <name...>: a PATH of the tools a task needs, the named ones left out.
@@ -320,8 +355,7 @@ EOF
   chmod +x mise-tasks/build/cli "$BATS_TEST_TMPDIR/installed/autark8s"
   task '"data/one"' 'autark8s'
   sed -i '1a #MISE depends=["build:cli"]' mise-tasks/test/a/one
-  MISE_TASK_SKIP=build:cli PATH=$BATS_TEST_TMPDIR/installed:$PATH one
-  [ "$status" -ne 0 ]
+  MISE_TASK_SKIP=build:cli PATH=$BATS_TEST_TMPDIR/installed:$PATH run -127 mise run test:a:one
   [[ $output == *"this task has no CLI"* ]]
 }
 
