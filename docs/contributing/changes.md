@@ -22,5 +22,5 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 
 - **A breaking change says so:** when an adopter must act to take the release, or their project, hosts or clusters behave differently after it, and what they must do. An adopter meets the change at an upgrade, with nobody to ask.
 - **A release note is for adopters only** ([the notes](release-flow.md#2-the-notes-and-scriptsprepare-release)).
-- **It says how it was proven live,** or `no` with the reason ([live proofs](live-proofs.md)). The checks and tests run on fixtures, so a green run says nothing about what a host, a VM or a cluster does.
+- **It says how it was proven live,** or `no` with the reason ([live proofs](live-proofs.md)). Most tests run on fixtures and stubs, and the VM tests in CI cover the install and the host roles only. [testing.md](testing.md) lists what no test shows.
 - **It claims no more than its state:** verified, accepted or validated. What failed and what was not checked is said, because the reader decides on it.
