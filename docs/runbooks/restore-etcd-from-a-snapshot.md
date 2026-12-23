@@ -38,7 +38,6 @@ The wipe can't be undone. Before it, in the shell you will recover in:
 ```sh
 export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 export KUBECONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig <cluster>)"
 ```
 
 **On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
@@ -54,7 +53,7 @@ test -s "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot" && ls -l "$XDG_RUNTI
 - **With no snapshot anywhere, don't wipe:** the data on the node may be the only copy left. [Talos's disaster recovery page](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) covers copying etcd's database off a node; no run here has tried it.
 - **Find out why etcd does not run,** from its state and its log, before you wipe. If it says `Running` with `HEALTH` `OK`, don't wipe. If the cause is outside its data, such as a full disk or a network it can't reach, don't wipe: fix the cause.
 - **If `cluster talosconfig` fails, don't wipe:** a restore needs the cluster's Talos secrets and an age key that decrypts them.
-- `KUBECONFIG=/dev/null` keeps `kubectl` off any other cluster's config. If `cluster kubeconfig` fails, run its two lines again after step 4's `bootstrap` command, before any `kubectl`.
+- `KUBECONFIG=/dev/null` keeps `kubectl` off any other cluster's config until step 4 sets this cluster's.
 
 Then wipe. Skip the wipe, never the checks, when `service etcd` already says `Preparing`.
 
@@ -79,9 +78,11 @@ autark8s cluster sync <cluster>
 
 ```sh
 talosctl -n <ip> bootstrap --recover-from="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+eval "$(autark8s cluster kubeconfig <cluster>)"
 ```
 
 - Expected: it prints the snapshot's hash, revision and key count. The API answers within a minute or two: `kubectl get --raw /readyz` prints `ok`.
+- **If `cluster kubeconfig` prints an error, stop:** until it succeeds, every `kubectl` fails rather than reach another cluster.
 - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 ## 5. Restart Cilium

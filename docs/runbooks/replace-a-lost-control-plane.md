@@ -56,10 +56,10 @@ kubectl delete node <dead>
    - Expected: both checks pass. Commit.
    - To put `<new>` on another host, follow [moving a control plane](move-a-control-plane.md) step 2 for that host.
 
-2. `autark8s cluster sync <cluster>` shows the plan. Read it and **answer no** at its prompt. Then `autark8s cluster sync <cluster> --apply`.
+2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
    - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added; `<dead>`'s Talos machine and its `terraform_data` entries destroyed; `talos_cluster` changed in place; no change to the DNS records, since the host keeps its control plane.
    - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
-   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and apply again.
+   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster> --apply` again.
 3. `autark8s host configure <host> --apply`
    - Expected: the host's proxy has `<new>` as its server in place of `<dead>`.
 

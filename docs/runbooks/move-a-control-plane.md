@@ -47,11 +47,11 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
    - Expected: both checks pass. Commit.
 
 2. **The API proxy,** before the API name points at `<new-host>`:
-   - `autark8s host configure <new-host>`. Read what it would change, then `autark8s host configure <new-host> --apply`.
+   - `autark8s host configure <new-host>` shows what it would change, then asks `configure <new-host>?`. Read it. When it is what this step expects, answer yes; otherwise answer no and stop.
      - Expected: HAProxy installed and running, with `<new>` as its server and every other host that runs a control plane of the cluster as a backup. Until `<new>` exists, its connections go to a backup.
    - `autark8s host configure <host> --apply` for `<old-host>` and for each other host that runs a control plane of the cluster.
      - Expected: `<new-host>` added as a backup, and nothing else.
-3. `autark8s cluster sync <cluster>` shows the DNS changes and the plan. Read them and **answer no** at its prompt. Then `autark8s cluster sync <cluster> --apply`.
+3. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
    - Expected in the DNS: the API name gains `<new-host>`'s address.
    - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added, and when `<new-host>` runs no other node of the cluster its network and Talos ISO too; every node's machine config changed in place (the plan hides it: it is a sensitive value); `talos_cluster` changed in place (its `control_plane_nodes` gains `<new>`), and `terraform_data.vms`.
    - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
@@ -101,7 +101,7 @@ The point of no return.
 
    - Expected: both checks pass. Commit.
 
-2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan. Read them and **answer no** at its prompt. Then `autark8s cluster sync <cluster> --apply`.
+2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
    - Expected in the DNS: `<old-host>`'s address leaves the API name, unless the host runs another control plane of the cluster.
    - Expected in the plan: `<old>`'s domain, volumes, config ISO and Talos machine destroyed, and the host's network and Talos ISO too when it runs no other VM of the cluster; `talos_cluster` changed in place (its `control_plane_nodes` loses `<old>`, and its `node` changes to the first remaining control plane's address when `<old>` was the first).
    - Expected before it asks: it lists `<old>`'s system disk among the volumes the plan deletes, and names `<old>` as a control plane whose etcd member the disk holds. Step 3 already took that member out of etcd.
