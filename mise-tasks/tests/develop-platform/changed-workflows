@@ -141,6 +141,54 @@ runs() {
   done
 }
 
+# publish: which of the package publishing tests a change since the last commit runs.
+publish() {
+  "$repo/scripts/changed-workflows" HEAD^ publish-deb-test publish-rpm-test \
+    | sed -n 's/^publish-\(.*\)-test=true$/\1/p' | paste -sd' ' -
+}
+
+@test "a change to what both publishing scripts use runs both their tests" {
+  for file in packaging/lib.sh packaging/distributions.yaml packaging/publish-deb packaging/publish-rpm images/alma-build-tools/run; do
+    change "$file"
+    [[ $(publish) == "deb rpm" ]]
+  done
+}
+
+@test "a change to what one publishing script's test reads runs that test alone" {
+  local t=mise-tasks/tests/release-platform
+  for file in images/debian-build-tools/Dockerfile "$t/publish-deb" tests/scripts/fixtures/deb-unit/debian/control; do
+    change "$file"
+    [[ $(publish) == deb ]]
+  done
+  echo "# changed" >>.github/workflows/publish-deb-test.yaml
+  change .keep
+  [[ $(publish) == deb ]]
+  for file in images/alma-build-tools/Dockerfile "$t/publish-rpm" "$t/verify-rpm-repo"; do
+    change "$file"
+    [[ $(publish) == rpm ]]
+  done
+  echo "# changed" >>.github/workflows/publish-rpm-test.yaml
+  change .keep
+  [[ $(publish) == rpm ]]
+}
+
+@test "a change to packaging's Markdown, a unit's folder or a publishing workflow runs neither test" {
+  change packaging/README.md packaging/host/autark8s-host.spec .github/workflows/deb-publish.yaml .github/workflows/rpm-publish.yaml docs/a.md
+  [[ -z $(publish) ]]
+}
+
+@test "--head compares the base with that commit, not the checkout's" {
+  workflow 'a/**'
+  git checkout -q -b other
+  change a/x
+  other=$(git rev-parse HEAD)
+  git checkout -q -
+  runs --head "$other" HEAD
+  [[ $output == "w=true" ]]
+  runs HEAD
+  [[ $output == "w=false" ]]
+}
+
 @test "a single star stops at a slash and a double star does not" {
   workflow 'a/*.go' 'b/**' '**/c.md'
   change a/x/y.go

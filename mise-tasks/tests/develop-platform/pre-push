@@ -3,6 +3,9 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/lib/lib.sh",
+#MISE   ".github/workflows/publish-deb-test.yaml",
+#MISE   ".github/workflows/publish-rpm-test.yaml",
+#MISE   "scripts/changed-workflows",
 #MISE   "scripts/pre-push",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
@@ -525,4 +528,30 @@ STUB
   [ "$status" -eq 0 ]
   grep -qx "run pre-push" "$seen"
   [[ $output == *"pre-push: running all checks (no base branch"* ]]
+}
+
+@test "the tests of package publishing run only when something they test changed" {
+  command -v yq >/dev/null || skip "yq is not installed"
+  mkdir -p "$co/.github/workflows" "$co/packaging" "$co/images/alma-build-tools"
+  cp "$repo/scripts/changed-workflows" "$co/scripts/"
+  cp "$repo"/.github/workflows/publish-{deb,rpm}-test.yaml "$co/.github/workflows/"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m workflows
+  local file skips base
+  local deb=tests:release-platform:publish-deb rpm=tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
+  for file in a.txt packaging/README.md images/alma-build-tools/Dockerfile packaging/lib.sh; do
+    case $file in
+      images/*) skips=$deb ;;
+      packaging/lib.sh) skips=nothing ;;
+      *) skips=$deb,$rpm ;;
+    esac
+    base=$(git -C "$co" rev-parse HEAD)
+    echo x >>"$co/$file"
+    git -C "$co" add -A
+    git -C "$co" commit -q -m "$file"
+    : >"$seen"
+    run push "$(git -C "$co" rev-parse HEAD)" "$base"
+    [ "$status" -eq 0 ]
+    grep -qx "collections its own, skips $skips" "$seen"
+  done
 }

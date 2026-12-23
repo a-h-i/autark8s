@@ -1,7 +1,8 @@
 name: check
 # Once per change: on its pull request, and on main or a release/** branch after the
 # merge. Other branches' pushes are checked by the pre-push hook. A script test that passed
-# before on the same inputs is replayed from mise's task cache.
+# before on the same inputs is replayed from mise's task cache. The tests of package publishing run in
+# publish-deb-test.yaml and publish-rpm-test.yaml instead.
 # Each night on main, when started by hand (gh workflow run check.yaml --ref <branch>) and when
 # the release workflow calls it with `uncached`, it runs every script test and no other check,
 # with no stored result. At night and by hand it also checks each task's list of files, with strace.
@@ -53,6 +54,9 @@ jobs:
         if: env.UNCACHED != 'true'
       - name: Static checks and script tests
         if: env.UNCACHED != 'true'
+        env:
+          # publish-deb-test.yaml and publish-rpm-test.yaml run these, on a change to what they test.
+          MISE_TASK_SKIP: tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
         # One run of mise, so that its jobs hold one limit over the checks and every test task.
         run: |
           set -o pipefail
