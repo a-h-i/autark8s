@@ -8,7 +8,7 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut on `release/vX.Y` when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
+- **`v0.X.Y` (patch):** cut on `release/vX.Y`, or on `main` as [a fast-forward](#a-patch-by-fast-forward), when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
 - **`v0.X.0` (minor):** change-boxed. Cut on `main` when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
@@ -211,7 +211,7 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
    - **A release's:** if it is a draft, make the fix on its branch, as the body's output says, then mark it ready. Merge it once its CI passes, like any other.
    - **If the job failed,** open the pull request by hand, from a checkout of `main` signed in with `gh`: `scripts/update-reference vX.Y.Z`.
 
-A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-release.md#6-cutting-a-patch) gives the order.
+A patch follows the same steps on `release/vX.Y`, or on `main` when it is [fast-forwarded](#a-patch-by-fast-forward): [Cutting a release](cut-a-release.md#6-cutting-a-patch) gives the order.
 
 ## 6. A snapshot for `autark8s update`
 
@@ -246,7 +246,7 @@ A patch follows the same steps on `release/vX.Y`: [Cutting a release](cut-a-rele
 
 ## 7. Release branches
 
-A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged on that line's branch, `release/vX.Y`, while `main` moves on to the next minor.
+A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that line's branch, `release/vX.Y`.
 
 - **One branch per minor line,** `release/vX.Y`. The release workflow cuts it at `vX.Y.0` when that release is published ([section 4](#4-the-release-workflow)). `release/v0.0` was cut by hand from v0.0.3.
 - **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. A patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`, or on `main` when the branch is [fast-forwarded](#a-patch-by-fast-forward) to it.
@@ -262,7 +262,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, tagged 
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, publishing RPM and deb packages (their checks still run on `release/**`), and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
-- **The notes:** the branch has its own `docs/releases/unreleased/`, and each patch's notes land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
+- **The notes:** the branch has its own `docs/releases/unreleased/`, and the notes of a patch tagged on it land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### A patch by fast-forward
 
