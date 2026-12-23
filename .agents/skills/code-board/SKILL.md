@@ -1,11 +1,11 @@
 ---
 name: code-board
-description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small refactor pull requests and bug and security fixes, each in its own pull request, and files larger redesigns and unproven bugs as issues.
+description: Use when asked to run the code board, review autark8s's recently merged code for quality, or find and make refactors and simplifications in it. Reviews the commits merged since its last run (or a given PR, commit range or path) through named experts, opens small refactor pull requests and bug and security fixes, each in its own pull request, sweeps one test suite a run for missing tests and for its design, and files larger redesigns and unproven bugs as issues.
 ---
 
 # The code board
 
-A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
+A board of named experts reviews autark8s's code for quality: depth of modules, names, special cases, error handling, tests, and what each area's expert would push back on. It is biased to action: it makes small refactors that keep behaviour and fixes the bugs and security problems it can prove, one concern per pull request; the rest becomes issues. Each run it also sweeps one test suite, so the tests stay easy to change and cover the paths that matter. The experts and their lenses are in the roster (`.agents/review-boards/roster.md`).
 
 ## Rules
 
@@ -30,7 +30,12 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 - **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
 - **Merge** a refactor, or a pull request that only changes tests, when all hold:
   - a refactor keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
-  - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, and nothing a test failed on before passes it now. Its description says how each new or stricter test was seen to fail: what was broken on purpose, and the line that failed. One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
+  - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, under its name or the new one the description gives, and nothing a test failed on before passes it now. Its description gives the proof:
+    - for each new or stricter test, how it was seen to fail: what was broken on purpose, and the line that failed;
+    - for a refactor of tests, the cases before and after, and for each helper, fake or fixture it adds or changes, one breakage that a test using it was seen to fail on.
+
+    One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
+
   - `gate` is green at its head, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
   - it touches none of the paths `AGENTS.md` ("What agents merge") keeps for the maintainer;
@@ -44,7 +49,7 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 
 ## 1. Settle the range
 
-- **Given a PR, a commit range or a path:** review that. A path means the code under it as it is. Skip step 8.
+- **Given a PR, a commit range or a path:** review that. A path means the code under it as it is. Skip steps 7 and 9.
 - **Otherwise:** find the open issue labelled `agent/code-board` titled `Code board: run log`. Its last comment's `Reviewed through: <sha>` is the base; `origin/main` is the head. With no log issue, the base is the first commit on `origin/main` of the last 24 hours.
 
 ```sh
@@ -52,7 +57,7 @@ gh issue list --label agent/code-board --search '"Code board: run log" in:title'
 git fetch origin && git log --format='%h %s' --name-only <base>..origin/main
 ```
 
-Leave out commits from this board's own pull requests, and commits that only change documents. The last log comment's `Carried over:` findings join this run's. Nothing left: comment on the log (step 8) and stop.
+Leave out commits from this board's own pull requests, and commits that only change documents. The last log comment's `Carried over:` findings join this run's. Nothing left: go to the sweep (step 7).
 
 ## 2. Seat the board
 
@@ -111,11 +116,35 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - Labels `agent/code-board` and the `area/` label of the code.
 - Write the description in full, not on top of `.github/pull_request_template.md`: no placeholder line, and `Closes #<n>` only with an issue it closes.
 
-## 7. File the rest as issues
+## 7. Sweep one test suite
+
+Every run sweeps one suite no open pull request touches, so the tests the ranges never reach get read too.
+
+- **A suite** is one Go package's tests, one `.bats` file, one OpenTofu module's tests, or the unit tests of one Python plugin. The run log's `Swept:` lines say which were read. Take the largest suite they never name; once they name every suite, the one swept longest ago.
+- **Read it with the code it covers,** as Kent Beck and the expert of that code's area, against the test guide (`docs/contributing/test-writing-guide.md`).
+- **Add tests for critical paths no test covers:** a path an adopter's hosts, clusters, secrets or data depend on, a refusal that stops a destructive step, and an error path whose message tells the operator what to do.
+  - Find them with the coverage reports where there is one: `go test -coverprofile=<file> ./...` and `go tool cover -func=<file>` in a Go module, `mise run test-python` for the Python plugins. Elsewhere, read the code beside its tests.
+  - A test is added for a behaviour, never to raise the number.
+  - A new test that fails on the code as it is has found a bug: it becomes a fix, by the rules above, or an issue.
+- **Look for the gaps bugs have come through:**
+  - a stub, fake or skip that removes the thing that breaks: one that always succeeds, or a step the test leaves out. Ask of each what the real tool does that it does not;
+  - an assertion that is too weak, or that expects the faulty output: a failure asserted without its reason, an error matched by one word;
+  - only the usual input and environment: no second project, second document, empty or mixed value, or other operating system;
+  - a rule kept in two places with no test that compares them, such as a check and the play that reads the same file;
+  - a behaviour tested on one command and not on its siblings.
+- **Refactor the tests for design and re-use:**
+  - one shared helper where suites repeat each other: the copy of a fixture project, the stub of a command (`gh`, `mise`, `tofu`), the set-up of a git repository or of Ansible's environment, a Go helper that writes a file or runs the CLI in process;
+  - a file split by subject where it holds several, with the same count of tests after as before;
+  - a name that says what the case proves.
+- **A shared helper** is a file the suites `load` in `tests/scripts/`, or a `<package>test` package beside the Go code it serves, as `cli/internal/tool/tooltest` is. A file a test task reads is named in that task's `sources`.
+- **A change to the code under test is not a refactor of tests:** a seam that lets tests run in parallel, or pass the environment in, is an issue.
+- **Open the pull requests** as step 6 says, one concern each, titled `test(<scope>): ...`, with the proof step 0 asks for. They count towards the run's limit.
+
+## 8. File the rest as issues
 
 One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives: `What happens today` (with `file:line`), `Why it matters`, `What must keep holding`, `Open questions`. Name the expert in `Why it matters`. Labels: the `area/` label, a kind (`bug`, `enhancement` or `security`), and `agent/code-board`.
 
-## 8. Log the run
+## 9. Log the run
 
 Comment on the log issue, labelled `agent/code-board`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
 
@@ -123,9 +152,10 @@ Comment on the log issue, labelled `agent/code-board`, in the form `.agents/revi
 Pull requests: #<n>, #<n> | none
 Merged: #<n>, ... | none
 Issues: #<n>, #<n> | none
+Swept: <suite> at <sha> | none
 Left alone (open pull requests): <files> | none
 ```
 
-## 9. Report
+## 10. Report
 
 The first line says the state: the pull requests and issues opened, or nothing found. Then the range and who sat. End with at most one question.
