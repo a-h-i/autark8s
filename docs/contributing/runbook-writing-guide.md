@@ -61,7 +61,7 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 
 ### A recovery runbook
 
-Its file name is a verb, then the case in the entry page's words: `recover-the-only-control-plane-with-a-snapshot`.
+Its file name is a verb, then the case in the entry page's words: `recover-every-control-plane-with-a-snapshot`.
 
 It opens with five bullets, each two sentences at most. "Not sure?" and its link don't count:
 

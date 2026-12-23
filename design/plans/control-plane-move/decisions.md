@@ -81,14 +81,14 @@
 
 - **Decided (Ahmed, 2026-12-23):** a verb, then the case in the entry page's words.
 
-  | Was                                       | Is                                                           |
-  | ----------------------------------------- | ------------------------------------------------------------ |
-  | `runbooks/restore-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-with-a-snapshot`    |
-  | `runbooks/rebuild-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-without-a-snapshot` |
-  | `runbooks/restore-etcd-from-a-snapshot`   | `runbooks/restore-etcd-on-the-only-control-plane`            |
-  | `runbooks/replace-a-lost-control-plane`   | `runbooks/replace-one-of-three-control-planes`               |
-  | `procedures/recover-etcd-from-a-snapshot` | `procedures/start-etcd-from-a-snapshot`                      |
-  | new                                       | `procedures/take-an-etcd-snapshot`                           |
+  | Was                                       | Is                                                        |
+  | ----------------------------------------- | --------------------------------------------------------- |
+  | `runbooks/restore-a-lost-control-plane`   | `runbooks/recover-every-control-plane-with-a-snapshot`    |
+  | `runbooks/rebuild-a-lost-control-plane`   | `runbooks/recover-every-control-plane-without-a-snapshot` |
+  | `runbooks/restore-etcd-from-a-snapshot`   | `runbooks/restore-etcd-on-the-only-control-plane`         |
+  | `runbooks/replace-a-lost-control-plane`   | `runbooks/replace-one-of-three-control-planes`            |
+  | `procedures/recover-etcd-from-a-snapshot` | `procedures/start-etcd-from-a-snapshot`                   |
+  | new                                       | `procedures/take-an-etcd-snapshot`                        |
 
 - **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
 - **Changed since:** the four runbook names lost their number of control planes, see "The names say the case" below.
