@@ -7,9 +7,13 @@ Etcd with three members keeps its quorum on two, and the cluster's state is on t
 
 Replacing is the steps of [moving a control plane](move-a-control-plane.md), started from a member that is already gone: the new control plane joins (its step 2) and the old one leaves the topology (its step 4). Its step 3, the reset, can't run on a VM that is gone, so the dead member leaves etcd by `remove-member` instead, before the new one joins. And a host with room for one control plane takes the new one only in the commit that takes the old one out.
 
-`<cluster>` is the cluster, `<dead>` the lost control plane, `<new>` its replacement, `<host>` their host, `<ip>` the address of a control plane that runs and `<dead ip>` the lost one's. Run every command from the project's root, in one shell.
+`<cluster>` is the cluster, `<dead>` the lost control plane, `<new>` its replacement, `<host>` their host, `<ip>` and `<other ip>` the addresses of the two control planes that run and `<dead ip>` the lost one's. An address is `10.32.<id>.<ip_last_octet>`, both values from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
 
 ## 1. Check the case
+
+First get the credentials of both APIs.
+
+- **Don't use `autark8s cluster kubeconfig` while `<dead>` is in the topology:** it asks the control plane that is first by name. When that is `<dead>`, it waits five minutes and fails, so this block asks `<ip>`.
 
 ```sh
 export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
@@ -17,15 +21,25 @@ config="$(autark8s cluster talosconfig <cluster>)" &&
   export TALOSCONFIG="$config" &&
   talosctl -n <ip> kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
   export KUBECONFIG="${config%/*}/kubeconfig"
+```
+
+- Expected: no error.
+- **If a command prints an error, run nothing below.** Run the block again with `<other ip>` as `<ip>`. If it fails again, change nothing and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
+- The two `/dev/null` values keep `kubectl` and `talosctl` from reaching another cluster after a failure.
+
+Then check the case. The last two commands are meant to fail.
+
+```sh
 talosctl -n <ip> etcd members
 talosctl -n <ip> etcd status
+talosctl -n <other ip> etcd status
 kubectl get nodes
+talosctl -n <dead ip> etcd status
 ssh root@<host> virsh domstate <dead>
 ```
 
-- **If `cluster talosconfig` or `talosctl kubeconfig` prints an error, stop.** The two `/dev/null` values keep `kubectl`, and after a failed `cluster talosconfig` also `talosctl`, from reaching another cluster.
-- **Don't use `autark8s cluster kubeconfig` while `<dead>` is in the topology:** it asks the control plane that is first by name. When that is `<dead>`, it waits five minutes and fails.
-- Expected: three members with `LEARNER` `false`, `<dead>` among them; `etcd status` answers for the two control planes that run, and the other node's row is an error; `<dead>` `NotReady` within a minute or two; `virsh` says there is no such domain.
+- Expected: three members with `LEARNER` `false`, `<dead>` among them; `<ip>` and `<other ip>` answer `etcd status`; `<dead>` `NotReady` within a minute or two; `<dead ip>` prints an error; `virsh` says there is no such domain.
+- **Go on only when all of that holds.** If `<ip>` or `<other ip>` doesn't answer, `<dead ip>` answers or `virsh` shows the domain, change nothing and see [a control plane has failed](../troubleshooting/control-plane-failed.md).
 - The API answers through its name while a control plane is lost: a proxy whose control plane is gone passes a connection to a healthy one.
 
 ## 2. Don't apply a sync yet
@@ -35,6 +49,8 @@ ssh root@<host> virsh domstate <dead>
 - **Don't apply that plan.** Steps 3 and 4 make the change that works.
 
 ## 3. The dead member leaves etcd
+
+- **Remove the member only when `<ip>` and `<other ip>` answer `etcd status` and `<dead ip>` doesn't,** as in step 1. If not, stop, change nothing and see [a control plane has failed](../troubleshooting/control-plane-failed.md).
 
 ```sh
 talosctl -n <ip> etcd members
@@ -57,9 +73,11 @@ kubectl delete node <dead>
    - Expected: both checks pass. Commit.
    - To put `<new>` on another host, follow [moving a control plane](move-a-control-plane.md) step 2 for that host.
 
-2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
+2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them before you answer.
+   - **Answer no and stop if the plan creates or replaces `talos_cluster`,** or says it is tainted and must be replaced: a create aimed at an empty control plane would bootstrap a second etcd. Change nothing more and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions).
    - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added; `<dead>`'s Talos machine and its `terraform_data` entries destroyed; `talos_cluster` changed in place; no change to the DNS records, since the host keeps its control plane.
-   - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
+   - When `<new>` sorts before both other control planes by name, the in-place change moves `talos_cluster`'s `node` to `<new>`'s address. That is expected.
+   - When the plan is that, answer yes; otherwise answer no and stop.
    - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when that is only what remains of the list above; otherwise answer no and stop. **Don't apply** if `talos_cluster` is created or replaced.
 3. `autark8s host configure <host> --apply`
    - Expected: the host's proxy has `<new>` as its server in place of `<dead>`.

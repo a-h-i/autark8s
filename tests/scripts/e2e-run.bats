@@ -708,6 +708,40 @@ small-cp-2 false" ]
   [ "$(e2e_lost3_leader)" = small-cp-1 ]
 }
 
+@test "lost3 refuses a silent survivor, an answering lost control plane and a domain that is still there" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/lost3.sh"
+  L_DEAD=small-cp-1 L_DEAD_IP=10.32.1.10 L_KEEP_IPS=(10.32.1.12 10.32.1.13) L_ADDRS=(192.0.2.1)
+  e2e_adopter() {
+    [[ " $silent " == *" $5 "* ]] || printf 'NODE MEMBER\n%s id\n' "$5"
+  }
+  e2e_runbook() {
+    case $1 in
+      *virsh*)
+        echo "$domstate"
+        [[ $domstate != *"failed to get domain"* ]]
+        ;;
+      *"etcd status"*) [[ " $silent " != *" $(awk '{ print $3 }' <<<"$1") "* ]] ;;
+    esac
+  }
+  silent=10.32.1.10 domstate="error: failed to get domain 'small-cp-1'"
+  e2e_lost3_only_survivors_answer
+  e2e_lost3_checks
+  silent="10.32.1.10 10.32.1.13"
+  run e2e_lost3_only_survivors_answer
+  [ "$status" -ne 0 ]
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"10.32.1.13 does not answer"* ]]
+  silent=
+  run e2e_lost3_only_survivors_answer
+  [ "$status" -ne 0 ]
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"small-cp-1 answers an etcd status"* ]]
+  silent=10.32.1.10 domstate=running
+  run e2e_lost3_checks
+  [[ $status -ne 0 && $output == *"the host still has small-cp-1"* ]]
+}
+
 @test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
   source "$repo/tests/e2e/move.sh"
   header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'

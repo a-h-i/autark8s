@@ -22,13 +22,39 @@ e2e_lost3_members_are() {
   [[ $(e2e_move_members "${L_KEEP_IPS[0]}") == "$(printf '%s false\n' "$@" | sort)" ]]
 }
 
+# Whether the control plane at the address answers an etcd status.
+e2e_lost3_answers() {
+  [[ $(e2e_adopter timeout 20 talosctl -n "$1" etcd status 2>/dev/null | awk 'NR > 1' | wc -l) == 1 ]]
+}
+
 # How many control planes answer an etcd status, each asked on its own.
 e2e_lost3_answering() {
   local ip n=0
   for ip in "$@"; do
-    [[ $(e2e_adopter timeout 20 talosctl -n "$ip" etcd status 2>/dev/null | awk 'NR > 1' | wc -l) == 1 ]] && n=$((n + 1))
+    if e2e_lost3_answers "$ip"; then n=$((n + 1)); fi
   done
   echo "$n"
+}
+
+# The two control planes that are left answer, and the lost one does not.
+e2e_lost3_only_survivors_answer() {
+  e2e_lost3_answers "${L_KEEP_IPS[0]}" && e2e_lost3_answers "${L_KEEP_IPS[1]}" && ! e2e_lost3_answers "$L_DEAD_IP"
+}
+
+# The checks of the page's step 1, after its credentials, each command judged.
+e2e_lost3_checks() {
+  local ip out
+  e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members"
+  for ip in "${L_KEEP_IPS[@]}"; do
+    e2e_runbook "talosctl -n $ip etcd status" || e2e_fail loss "$ip does not answer an etcd status"
+  done
+  e2e_runbook "kubectl get nodes"
+  ! e2e_runbook "talosctl -n $L_DEAD_IP etcd status" || e2e_fail loss "$L_DEAD answers an etcd status after the loss"
+  if out=$(e2e_runbook "ssh root@${L_ADDRS[0]} virsh domstate $L_DEAD" 2>&1); then
+    e2e_fail loss "the host still has $L_DEAD: $out"
+  fi
+  echo "$out"
+  [[ $out == *"failed to get domain"* ]] || e2e_fail loss "virsh did not say there is no domain $L_DEAD: $out"
 }
 
 e2e_lost3_before() {
@@ -77,10 +103,9 @@ e2e_lost3_loss() {
   if ! e2e_broken lost3:loss; then
     e2e_lost3_destroy
   fi
-  e2e_wait 300 eval '[[ $(e2e_lost3_answering "${L_KEEP_IPS[@]}" "$L_DEAD_IP") == 2 ]]' || e2e_fail loss "etcd must answer on two of its three members after the loss"
+  e2e_wait 300 e2e_lost3_only_survivors_answer || e2e_fail loss "after the loss ${L_KEEP[*]} must answer an etcd status, and $L_DEAD must not"
   e2e_lost3_kubeconfig
-  e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members
-talosctl -n ${L_KEEP_IPS[0]},${L_KEEP_IPS[1]} etcd status"
+  e2e_lost3_checks
   e2e_lost3_members_are "${L_KEEP[@]}" "$L_DEAD" || e2e_fail loss "etcd must still list three members, the dead one among them"
   e2e_move_api loss "${L_ADDRS[@]}"
   e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get node "$L_DEAD" -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}") =~ ^(False|Unknown)$ ]]' \

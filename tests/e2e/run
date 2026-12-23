@@ -57,7 +57,7 @@
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
 #             plane by name, and replaces it with one that sorts first too, by the commands of
 #             docs/runbooks/replace-a-lost-control-plane.md, with no restore, and judges:
-#     loss       after the loss the API answers, etcd lists three members and answers on two, and the node is not Ready
+#     loss       after the loss the API answers, etcd lists three members, the two that are left answer and the lost one does not, and the node is not Ready
 #     kubeconfig with the first control plane lost, the page's step 1 gives a kubeconfig that reaches the cluster
 #     bootstrap  with the member dead, sync's dry run neither creates nor replaces talos_cluster; it prints what the plan does
 #     member     the dead member leaves etcd, and the replacement joins as the third voting member
