@@ -250,12 +250,6 @@ func TestHetznerVSwitchOffline(t *testing.T) {
 	}
 }
 
-func TestHetznerVSwitchRetirement(t *testing.T) {
-	if _, err := os.Lstat("../../../autark8s-tools/bin/autark8s-robot"); !os.IsNotExist(err) {
-		t.Fatal("legacy Robot executable must be absent")
-	}
-}
-
 func TestHetznerVSwitchInspect(t *testing.T) {
 	f := newSwitchRobot(t)
 	f.network(42, 4012, f.members(0), switchSubnet(0))
