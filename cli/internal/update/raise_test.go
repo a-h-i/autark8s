@@ -200,17 +200,22 @@ func TestAContainerAndAReleaseTheAdopterAddedKeepTheirVersions(t *testing.T) {
 	const container = "        - name: own\n          image: mikefarah/yq:0.0.1\n"
 	yq := older(t, "v0.2.0")[yqPatch]
 	forgejo := older(t, "v0.2.0")[forgejoPatch]
+	const workload = "\n    distributor:\n      initContainers:\n        - name: render-configs\n          image: mikefarah/yq:0.0.1"
 	own := "---\n" + strings.ReplaceAll(forgejo, "name: forgejo", "name: forgejo-mirror")
 	fresh := newStarters(t, "v0.2.1")
+	added := func(patch string) string {
+		patch = replaceOnce(t, patch, "      initContainers:\n", "      initContainers:\n"+container)
+		return replaceOnce(t, patch, "\n    alertmanager:\n", workload+"\n    alertmanager:\n")
+	}
 	root := versionsProject(t, map[string]string{
-		yqPatch:      replaceOnce(t, yq, "      initContainers:\n", "      initContainers:\n"+container),
+		yqPatch:      added(yq),
 		forgejoPatch: forgejo + own,
 	})
 
 	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
 
 	assertFiles(t, root, map[string]string{
-		yqPatch:      replaceOnce(t, fresh[yqPatch], "      initContainers:\n", "      initContainers:\n"+container),
+		yqPatch:      added(fresh[yqPatch]),
 		forgejoPatch: forgejoTag.ReplaceAllString(forgejo, forgejoTag.FindString(fresh[forgejoPatch])) + own,
 	})
 	if got := leftLines(res.out); got != nil {
@@ -266,6 +271,36 @@ func TestAWriteThatFailsLeavesTheAdoptersFileWhole(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAbortKeepsAnEditToAFileTheRaiseFailedToWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in read-only folders")
+	}
+	root := versionsProject(t, older(t, "v0.2.0"))
+	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Snapshots{"v0.2.1": {RaisesVersions: true, Steps: []update.Step{stepStops{}}}}}
+	if res, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	write(t, root, stopFile, "a: 1\n")
+	edited := read(t, root, yqPatch) + "# Edited while stopped.\n"
+	write(t, root, yqPatch, edited)
+	folder := filepath.Dir(filepath.Join(root, yqPatch))
+	if err := os.Chmod(folder, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
+	if res, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("error %v, want the write's\n%s", err, res.out)
+	}
+	if err := os.Chmod(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := runWith(t, root, o, update.Abort); err == nil || !strings.Contains(err.Error(), yqPatch) {
+		t.Errorf("error %v, want a refusal that names %s", err, yqPatch)
+	}
+	assertFiles(t, root, map[string]string{yqPatch: edited})
 }
 
 func TestAnOlderMajorOfForgejoIsLeftToTheAdopter(t *testing.T) {

@@ -8,6 +8,7 @@ package update
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -130,11 +131,20 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 	for _, e := range edits {
 		out = slices.Concat(out[:e.start], []byte(e.text), out[e.end:])
 	}
+	owned := slices.Contains(r.st.Pending.Changed, rel)
 	r.st.Pending.Changed = unionOf(r.st.Pending.Changed, []string{rel})
 	if err := r.st.save(env.Root); err != nil {
 		return false, err
 	}
-	return true, writeAtomic(path, out, info.Mode().Perm())
+	if err := writeAtomic(path, out, info.Mode().Perm()); err != nil {
+		// The file is as it was, so --abort must not take it for one this step changed.
+		if !owned {
+			r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })
+			err = errors.Join(err, r.st.save(env.Root))
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // starterPins reads the wanted versions out of the starters the CLI embeds.
@@ -202,7 +212,7 @@ func starterYQ() (yqPin, error) {
 		return yqPin{}, err
 	}
 	for _, d := range docs {
-		for _, m := range mappings([]*yaml.Node{d}) {
+		for _, m := range initContainers(d) {
 			ref := parseImage(yamledit.Scalar(m, "image"))
 			if ref.isYQ() && ref.tag != "" && ref.digest != "" {
 				return yqPin{resourceOf(d), yamledit.Scalar(m, "name"), ref}, nil
@@ -304,22 +314,23 @@ func parseImage(ref string) imageRef {
 // isYQ says whether the image is yq on Docker Hub, with or without the registry's name.
 func (r imageRef) isYQ() bool { return strings.TrimPrefix(r.repository, "docker.io/") == yqRepository }
 
-// mappings returns every mapping of the documents.
-func mappings(nodes []*yaml.Node) []*yaml.Node {
-	var out []*yaml.Node
-	for _, n := range nodes {
-		if n.Kind == yaml.MappingNode {
-			out = append(out, n)
-		}
-		out = append(out, mappings(n.Content)...)
+// initContainers returns the init containers of the Alertmanager's values, where the starter has its yq one.
+func initContainers(doc *yaml.Node) []*yaml.Node {
+	alertmanager := yamledit.Get(yamledit.Get(yamledit.Get(doc, "spec"), "values"), "alertmanager")
+	if list := yamledit.Get(alertmanager, "initContainers"); list != nil {
+		return list.Content
 	}
-	return out
+	return nil
 }
 
 // findYQ moves the tag and the digest of the starter's container together; a reference without a digest keeps none.
 func findYQ(docs []*yaml.Node, want yqPin) []finding {
 	var out []finding
-	for _, m := range mappings(documentsOf(docs, want.resource)) {
+	var containers []*yaml.Node
+	for _, d := range documentsOf(docs, want.resource) {
+		containers = append(containers, initContainers(d)...)
+	}
+	for _, m := range containers {
 		image := yamledit.Get(m, "image")
 		if yamledit.Scalar(m, "name") != want.container || image == nil || image.Kind != yaml.ScalarNode {
 			continue
