@@ -10,6 +10,7 @@ import (
 )
 
 func TestPreflightRefusesWhatCannotBeUpdatedAndReturnsTheVersionOfACleanProject(t *testing.T) {
+	t.Parallel()
 	release := func(file, r string) pin { return pin{file: file, name: "autark8s", release: r} }
 	for name, c := range map[string]struct {
 		pins    []pin

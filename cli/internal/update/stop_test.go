@@ -45,6 +45,7 @@ func subjects(t *testing.T, root, since string) string {
 }
 
 func TestAStepThatStopsLeavesTheVersionUncommittedAndPrintsTheFilesAndBothCommands(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 
@@ -91,6 +92,7 @@ func (stepAsks) Apply(env update.Env) ([]string, error) {
 }
 
 func TestAStopInAStepsOwnWordsPrintsThemAndNoConflictRunbook(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	res, err := runUpdate(t, root, update.Options{
 		Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepAsks{}}}},
@@ -107,6 +109,7 @@ func TestAStopInAStepsOwnWordsPrintsThemAndNoConflictRunbook(t *testing.T) {
 }
 
 func TestASecondUpdateWhileOneIsStoppedIsRefusedBeforeAnythingElse(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.0.3", "v0.0.4")
 	if _, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: stopsAt("v0.0.4", false)}); !errors.Is(err, update.ErrStopped) {
@@ -131,6 +134,7 @@ func TestASecondUpdateWhileOneIsStoppedIsRefusedBeforeAnythingElse(t *testing.T)
 }
 
 func TestContinueAndAbortWithNoUpdateStoppedAreRefused(t *testing.T) {
+	t.Parallel()
 	for name, entry := range map[string]func(update.Options) error{"continue": update.Continue, "abort": update.Abort} {
 		root := newProject(t, pinned, "a")
 		_, err := runWith(t, root, update.Options{Releases: releases(pinned, "v0.0.3")}, entry)
@@ -141,6 +145,7 @@ func TestContinueAndAbortWithNoUpdateStoppedAreRefused(t *testing.T) {
 }
 
 func TestContinueRefusesWhatTheOperatorHasNotFixedThenCommitsAndGoesOn(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
@@ -202,6 +207,7 @@ func TestContinueRefusesWhatTheOperatorHasNotFixedThenCommitsAndGoesOn(t *testin
 }
 
 func TestContinueAtAVersionDeployedOnItsOwnEndsThereAndTheNextUpdateTakesTheRest(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	start := git(t, root, "rev-parse", "HEAD")
@@ -235,6 +241,7 @@ func TestContinueAtAVersionDeployedOnItsOwnEndsThereAndTheNextUpdateTakesTheRest
 }
 
 func TestAbortAfterOneCommittedVersionLeavesTheProjectAsItWasBeforeTheUpdate(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	branches := git(t, root, "branch", "--list")
@@ -267,6 +274,7 @@ func TestAbortAfterOneCommittedVersionLeavesTheProjectAsItWasBeforeTheUpdate(t *
 }
 
 func TestAbortReturnsToTheCommitAnUpdateStartedFromWhenHeadWasDetached(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	git(t, root, "checkout", "-q", "--detach")
@@ -286,6 +294,7 @@ func TestAbortReturnsToTheCommitAnUpdateStartedFromWhenHeadWasDetached(t *testin
 }
 
 func TestTheStopNamesTheCLIThatStartedTheUpdate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, startedBy, want string
 	}{
@@ -304,6 +313,7 @@ func TestTheStopNamesTheCLIThatStartedTheUpdate(t *testing.T) {
 }
 
 func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMarked(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		flag string
 		yes  bool
@@ -341,6 +351,7 @@ func TestContinueAndAbortStartedByAnOlderCLIAreDoneByTheTargetsWithItsReleaseMar
 }
 
 func TestContinueByAMarkedCLIThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
@@ -373,6 +384,7 @@ func stoppedAtV004(t *testing.T, root string, o update.Options) {
 }
 
 func TestAStepThatFailsAfterContinueCanBeContinuedAgainWithOneCommitPerVersion(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	failed := false
@@ -407,6 +419,7 @@ func (stepLocksState) Apply(env update.Env) ([]string, error) {
 }
 
 func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	snapshots := stopsAt("v0.0.4", false)
 	snapshots["v0.0.5"] = update.Snapshot{Steps: []update.Step{stepLocksState{}}}
@@ -421,6 +434,7 @@ func TestAStepThatFailsWhenTheStateCannotBeCheckedReportsBoth(t *testing.T) {
 }
 
 func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
@@ -438,6 +452,7 @@ func TestAnUpdateWhileAStepThatFailedAfterContinueIsInHandNamesThatVersion(t *te
 }
 
 func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
@@ -459,6 +474,7 @@ func TestContinueRefusesWhenTheOperatorCommittedTheFixAndSaysHowToUndoIt(t *test
 }
 
 func TestContinueCommitsEveryOtherChangeToATrackedFileInTheVersion(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
 	stoppedAtV004(t, root, o)
@@ -476,6 +492,7 @@ func TestContinueCommitsEveryOtherChangeToATrackedFileInTheVersion(t *testing.T)
 }
 
 func TestAbortAfterTheBranchIsAlreadyGoneStillFinishes(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
@@ -494,6 +511,7 @@ func TestAbortAfterTheBranchIsAlreadyGoneStillFinishes(t *testing.T) {
 }
 
 func TestTheTargetFileHoldsOnlyTheTagAndAnyCLIHandsEveryCommandToTheTargetsEvenWhenTheStateIsUnreadable(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
@@ -547,6 +565,7 @@ func (s stepEdits) Apply(env update.Env) ([]string, error) {
 }
 
 func TestAbortRefusesWhileATrackedFileNoStepChangedDiffersAndNamesIt(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
 	stoppedAtV004(t, root, o)
@@ -570,6 +589,7 @@ func TestAbortRefusesWhileATrackedFileNoStepChangedDiffersAndNamesIt(t *testing.
 }
 
 func TestAbortDiscardsFixesToTheFilesTheVersionChangedIncludingNamedOnes(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	before := read(t, root, "AGENTS.md")
 	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepEdits{"AGENTS.md", true}}}}
@@ -588,6 +608,7 @@ func TestAbortDiscardsFixesToTheFilesTheVersionChangedIncludingNamedOnes(t *test
 }
 
 func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "mine.txt", "the operator's own, untracked\n")
 	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepEdits{"mine.txt", true}, stepStops{}}}}
@@ -608,6 +629,7 @@ func TestAbortLeavesAnUntrackedFileThatExistedBeforeAStepEditedIt(t *testing.T) 
 }
 
 func TestAbortLeavesUntrackedFilesWithASpaceOrNonASCIINameThatAStepEdited(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	files := []string{"my notes.yaml", "café.txt"}
 	var steps []update.Step
@@ -631,6 +653,7 @@ func TestAbortLeavesUntrackedFilesWithASpaceOrNonASCIINameThatAStepEdited(t *tes
 }
 
 func TestAbortAcceptsAChangeToATrackedFileWithANonASCIINameThatAStepMade(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "café.md", "tracked\n")
 	git(t, root, "add", "-A")
@@ -649,6 +672,7 @@ func TestAbortAcceptsAChangeToATrackedFileWithANonASCIINameThatAStepMade(t *test
 }
 
 func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	failed := false
 	snapshots := stopsAt("v0.0.4", false)
@@ -667,6 +691,7 @@ func TestAbortAfterAStepFailedDuringContinueRemovesTheFilesThatVersionCreated(t 
 }
 
 func TestAStateInAShapeThisCLICannotReadWholeIsRefusedByContinueAndAbort(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: stopsAt("v0.0.4", false)}
 	if _, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
@@ -703,6 +728,7 @@ func TestAStateInAShapeThisCLICannotReadWholeIsRefusedByContinueAndAbort(t *test
 }
 
 func TestATargetFileWithoutAStateBlocksNothing(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"update", "--continue", "--abort"} {
 		root := newProject(t, pinned, "a")
 		if err := os.MkdirAll(stateDir(root), 0o755); err != nil {
@@ -729,6 +755,7 @@ func TestATargetFileWithoutAStateBlocksNothing(t *testing.T) {
 }
 
 func TestAbortRemovesAFileCreatedWithGlobCharactersThatWouldMatchATrackedFile(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "a.txt", "tracked\n")
 	git(t, root, "add", "-A")
@@ -747,6 +774,7 @@ func TestAbortRemovesAFileCreatedWithGlobCharactersThatWouldMatchATrackedFile(t 
 }
 
 func TestContinueRefusesAModuleSourcePointedAtAFolderWhileStopped(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5"), Snapshots: stopsAt("v0.0.4", false), Apply: true}
 	stoppedAtV004(t, root, o)

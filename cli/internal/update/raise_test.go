@@ -95,6 +95,7 @@ func leftLines(out string) []string {
 }
 
 func TestAnOlderVersionIsRaisedAndTheRestOfTheFileIsKept(t *testing.T) {
+	t.Parallel()
 	const own = "# The adopter's own comment.\n"
 	files := older(t, "v0.2.0")
 	want := newStarters(t, "v0.2.1")
@@ -123,6 +124,7 @@ func TestAnOlderVersionIsRaisedAndTheRestOfTheFileIsKept(t *testing.T) {
 }
 
 func TestTheSameOrANewerVersionIsNeverChanged(t *testing.T) {
+	t.Parallel()
 	files := newStarters(t, "v0.2.0")
 	files[requirementsFile] = strings.Replace(exactVersion.ReplaceAllString(files[requirementsFile], "version: 999.0.0"), "version: 999.0.0", exactVersion.FindString(newStarters(t, "v0.2.0")[requirementsFile]), 1)
 	files[yqPatch] = yqImage.ReplaceAllString(files[yqPatch], "mikefarah/yq:999.0.0@"+noDigest)
@@ -140,6 +142,7 @@ func TestTheSameOrANewerVersionIsNeverChanged(t *testing.T) {
 }
 
 func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
+	t.Parallel()
 	platform := "  - name: " + release.CollectionURL("v0.2.0") + "\n    type: url\n"
 	requirements := "collections:\n" + platform +
 		"  - name: ansible.posix\n    version: \">=1.0.0\"\n" +
@@ -169,6 +172,7 @@ func TestWhatIsTheAdoptersOwnIsKeptAndNamed(t *testing.T) {
 }
 
 func TestAYQImageKeepsTheFormTheAdopterWroteItIn(t *testing.T) {
+	t.Parallel()
 	want := yqImage.FindString(newStarters(t, "v0.2.0")[yqPatch])
 	tag, _, _ := strings.Cut(want, "@")
 	fresh := newStarters(t, "v0.2.0")[yqPatch]
@@ -186,6 +190,7 @@ func TestAYQImageKeepsTheFormTheAdopterWroteItIn(t *testing.T) {
 }
 
 func TestAContainerTheAdopterAddedKeepsItsVersion(t *testing.T) {
+	t.Parallel()
 	const container = "        - name: own\n          image: mikefarah/yq:0.0.1\n"
 	yq := older(t, "v0.2.0")[yqPatch]
 	const workload = "\n    distributor:\n      initContainers:\n        - name: render-configs\n          image: mikefarah/yq:0.0.1"
@@ -224,6 +229,7 @@ func limitFiles(t *testing.T, size uint64) {
 
 // The update whose write fails runs in a process of its own, as the limit holds for every file a process writes.
 func TestAWriteThatFailsLeavesTheAdoptersFileWhole(t *testing.T) {
+	t.Parallel()
 	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}
 	if root := os.Getenv("AUTARK8S_TEST_LIMIT_ROOT"); root != "" {
 		limitFiles(t, 64<<10)
@@ -259,6 +265,7 @@ func TestAWriteThatFailsLeavesTheAdoptersFileWhole(t *testing.T) {
 }
 
 func TestAbortKeepsAnEditToAFileTheRaiseFailedToWrite(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root writes in read-only folders")
 	}
@@ -289,6 +296,7 @@ func TestAbortKeepsAnEditToAFileTheRaiseFailedToWrite(t *testing.T) {
 }
 
 func TestAFileGitDoesNotTrackIsNotRaised(t *testing.T) {
+	t.Parallel()
 	root := versionsProject(t, map[string]string{requirementsFile: older(t, "v0.2.0")[requirementsFile]})
 	patch := older(t, "v0.2.0")[yqPatch]
 	write(t, root, yqPatch, patch)
@@ -305,6 +313,7 @@ func TestAFileGitDoesNotTrackIsNotRaised(t *testing.T) {
 }
 
 func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
+	t.Parallel()
 	root := versionsProject(t, older(t, "v0.2.0"))
 
 	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.3.0")
@@ -317,6 +326,7 @@ func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
 }
 
 func TestAReleaseCandidateTargetRaisesTheVersions(t *testing.T) {
+	t.Parallel()
 	root := versionsProject(t, older(t, "v0.2.0"))
 
 	raiseTo(t, root, "v0.2.0", "v0.2.1-rc.1")
@@ -325,6 +335,7 @@ func TestAReleaseCandidateTargetRaisesTheVersions(t *testing.T) {
 }
 
 func TestAStoppedTargetRaisesTheVersionsAtContinue(t *testing.T) {
+	t.Parallel()
 	root := versionsProject(t, older(t, "v0.2.0"))
 	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Snapshots{"v0.2.1": {RaisesVersions: true, Steps: []update.Step{stepStops{}}}}}
 	if res, err := runUpdate(t, root, o); !errors.Is(err, update.ErrStopped) {
@@ -344,6 +355,7 @@ func TestAStoppedTargetRaisesTheVersionsAtContinue(t *testing.T) {
 }
 
 func TestAbortAfterTheRaisedCommitFailsPutsTheVersionsBack(t *testing.T) {
+	t.Parallel()
 	files := older(t, "v0.2.0")
 	for f := range files {
 		files[f] += "# The adopter's own comment.\n"
@@ -375,6 +387,7 @@ func TestAbortAfterTheRaisedCommitFailsPutsTheVersionsBack(t *testing.T) {
 }
 
 func TestAnUpdateThatEndsAtAReleaseDeployedOnItsOwnRaisesTheVersionsOnTheNextRun(t *testing.T) {
+	t.Parallel()
 	files := older(t, "v0.2.0")
 	root := versionsProject(t, files)
 	o := update.Options{Releases: releases("v0.2.0", "v0.2.1", "v0.3.0"), Snapshots: update.Snapshots{"v0.2.1": {RaisesVersions: true, DeployAlone: true}}}
@@ -391,6 +404,7 @@ func TestAnUpdateThatEndsAtAReleaseDeployedOnItsOwnRaisesTheVersionsOnTheNextRun
 }
 
 func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.T) {
+	t.Parallel()
 	const own = "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	patch, _ := lgtmMerges(t, "")
 	for _, from := range []string{"v0.0.2", "v0.0.4"} {
@@ -427,6 +441,7 @@ func TestOlderProjectsLGTMFilesAreMergedBeforeTheirVersionsAreRaised(t *testing.
 }
 
 func TestAStarterAppsVersionIsTheAdoptersAndIsKept(t *testing.T) {
+	t.Parallel()
 	fresh, err := component.StarterFile("forgejo/image-patch.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -440,6 +455,7 @@ func TestAStarterAppsVersionIsTheAdoptersAndIsKept(t *testing.T) {
 }
 
 func TestAVersionWrittenAsAnAliasIsKeptAndNamed(t *testing.T) {
+	t.Parallel()
 	platform := "  - name: " + release.CollectionURL("v0.2.0") + "\n    type: url\n"
 	requirements := "x-old: &old 0.0.1\ncollections:\n" + platform + "  - name: community.crypto\n    version: *old\n"
 	patch := yqImage.ReplaceAllString(newStarters(t, "v0.2.0")[yqPatch], "*yq")

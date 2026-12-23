@@ -42,6 +42,7 @@ func hostMergeTo020(t *testing.T, root string, m update.Merge) (outcome, error) 
 }
 
 func TestTheHostRulesOfAProjectFromBeforeV020GainDriveSaturatedAndTheMergeAgainChangesNothing(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	if strings.Contains(read(t, root, at(hostRulesFile, "a")), "DriveSaturated") {
 		t.Fatal("the project starts with the rule")
@@ -61,6 +62,7 @@ func TestTheHostRulesOfAProjectFromBeforeV020GainDriveSaturatedAndTheMergeAgainC
 }
 
 func TestAnAlertAddedToTheHostRulesIsKeptAndDriveSaturatedComesIn(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): m.Bases["v0.0.1"] + own})
@@ -75,6 +77,7 @@ func TestAnAlertAddedToTheHostRulesIsKeptAndDriveSaturatedComesIn(t *testing.T) 
 }
 
 func TestAnEditedThresholdOfAnotherHostRuleIsKeptAndDriveSaturatedComesIn(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	ours := replaceOnce(t, m.Bases["v0.0.1"], "< 0.15", "< 0.25")
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): ours})
@@ -89,6 +92,7 @@ func TestAnEditedThresholdOfAnotherHostRuleIsKeptAndDriveSaturatedComesIn(t *tes
 }
 
 func TestAnEditNextToWhereTheRuleGoesStopsTheUpdateWithGitsMarkers(t *testing.T) {
+	t.Parallel()
 	root, m := hostAlertsProject(t)
 	ours := replaceOnce(t, m.Bases["v0.0.1"], "        - alert: HostOutOfMemory\n", "        - alert: HostOutOfMemory # ours\n")
 	commitFiles(t, root, map[string]string{at(hostRulesFile, "a"): ours})

@@ -12,6 +12,7 @@ import (
 
 // TestAProjectPathIsNotReadAsAPattern updates a project whose path, read as a pattern, matches a sibling project.
 func TestAProjectPathIsNotReadAsAPattern(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, file, before, after string
 		step                      Step
@@ -41,6 +42,7 @@ func TestAProjectPathIsNotReadAsAPattern(t *testing.T) {
 }
 
 func TestTofuPinsAreFoundInAProjectWhosePathIsAPattern(t *testing.T) {
+	t.Parallel()
 	const main = "tofu/clusters/web/main.tf"
 	root := filepath.Join(t.TempDir(), "project[1]")
 	writeProjectFile(t, root, main, "module \"cluster\" {\n  source = \"../../../platform/tofu/modules/cluster\"\n}\n")

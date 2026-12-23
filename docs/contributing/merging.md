@@ -10,23 +10,25 @@ The maintainer merges, or approves and lets an agent merge. An agent merges its 
 
 [AGENTS.md](../../AGENTS.md#what-agents-merge) has the table of which pull request is merged by whom. It lives there so that every agent session has it loaded.
 
-- **A minor change** is one after which nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too.
+- **Two questions decide,** and a yes to either sends the pull request to the maintainer:
+  - Does anything an adopter runs or relies on behave differently afterwards?
+  - Is a test or a check removed, skipped or loosened?
+- **A fix and a feature always wait,** also in a contributor's script: each changes what the code does. The table's examples are what is left: internal pages, a refactor that keeps behaviour, new or stricter tests, a cosmetic or verified change to an adopter page.
+- **The author's answer is not enough.** The review is asked the same question, and a reviewer who is unsure leaves the pull request for the maintainer.
 
 ## What holds before a merge
 
-Every merge by an agent meets all of these. Only the fresh reviewer falls away once the maintainer has approved the pull request:
+Every merge by an agent meets all of these. Only the review falls away once the maintainer has approved the pull request:
 
 - **`gate` is green at the head it merges.** A check that passed on an earlier commit says nothing about this one. The ruleset on `main` requires it.
-- **A change an agent wrote has passed a fresh reviewer:** someone who did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted the review on the pull request. An author's own review shares the author's misunderstanding, and a review nobody can read holds nothing.
-  - The reviewer gets the change and the rules it must meet, never the author's conclusion. A reviewer handed a conclusion tends to return it confirmed.
-  - "Nothing found", with what was checked, is a complete review. A reviewer is never asked for a number of findings.
+- **A change an agent wrote has had its review, as [`flow:review`](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/review/SKILL.md) says,** and the last round left only NOTEs. That skill holds who reviews, how a round runs, how each finding is answered and when the rounds end. Nothing here or in a board's skill says it again. An author's own review shares the author's misunderstanding.
 - **No review thread is open,** and no maintainer review asks for changes. An open thread is a finding nobody has answered.
 - **It carries no `DO NOT MERGE`.**
 - **It is one concern,** small enough to review in a few minutes, so that it can be reverted alone.
-- **It touches none of the rules or what enforces them:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. Nobody merges a change to their own rules, or to a check that holds them, because then nothing holds them.
+- **It touches none of the rules or what enforces them:** `.github/`, `.agents/`, `.claude/`, `scripts/board`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. Nobody merges a change to their own rules, or to a check that holds them, because then nothing holds them.
   - **The exception** is a dependency bump, with the changes it needs to work, and its backport. It may change a workflow, also to resolve a conflict.
 
-Only the first is held by GitHub. The others are held by whoever merges, and by the fresh reviewer, and both can miss.
+Only the first is held by GitHub. The others are held by whoever merges, and by the review, and both can miss.
 
 ## The merge
 

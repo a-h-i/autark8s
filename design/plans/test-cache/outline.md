@@ -21,5 +21,5 @@ A pull request runs only the script tests (bats) its change can affect. The othe
 
 - The script tests only. The static checks, the Go tests and the Python tests keep their tasks.
 - No test is removed, weakened or skipped to gain time.
-- A run with an empty cache takes no longer than today's, within 10%.
+- A run with an empty cache is not plainly slower than today's, as the pull request's own CI runs show.
 - No service of our own to store results.

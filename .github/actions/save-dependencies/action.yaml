@@ -1,0 +1,19 @@
+name: Save dependencies and test results
+description: >-
+  Save MISE_TASK_CACHE_DIR for later runs. Use with `if: always()`, so that what passed in a failed or cancelled run is replayed too.
+runs:
+  using: composite
+  steps:
+    # Each entry is the whole folder: of the large outputs, only those this run used or made are kept.
+    - name: Drop the large outputs this run did not use
+      shell: bash
+      run: scripts/prune-task-cache "$MISE_TASK_CACHE_DIR" "$RUNNER_TEMP/mise-tasks-restored"
+    # The key names what the folder holds, so a run that added nothing stores nothing.
+    - name: Name what the task cache holds
+      id: holds
+      shell: bash
+      run: echo "files=$(find "$MISE_TASK_CACHE_DIR" -type f 2>/dev/null | sort | git hash-object --stdin)" >>"$GITHUB_OUTPUT"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.MISE_TASK_CACHE_DIR }}
+        key: mise-tasks-${{ runner.os }}-${{ runner.arch }}-${{ steps.holds.outputs.files }}

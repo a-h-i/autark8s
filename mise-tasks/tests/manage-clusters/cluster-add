@@ -1,0 +1,120 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for autark8s cluster add"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/v1/**",
+#MISE   "adi/proto/autark8s/go.mod",
+#MISE   "adi/proto/go.mod",
+#MISE   "adi/sdk/**",
+#MISE   "cli/autark8s/**",
+#MISE   "cli/ccache.conf",
+#MISE   "cli/gcc",
+#MISE   "cli/go.mod",
+#MISE   "cli/go.sum",
+#MISE   "cli/go.work",
+#MISE   "cli/internal/access/**",
+#MISE   "cli/internal/ansible/**",
+#MISE   "cli/internal/bootstrap/**",
+#MISE   "cli/internal/buildinfo/**",
+#MISE   "cli/internal/capacity/**",
+#MISE   "cli/internal/check/**",
+#MISE   "cli/internal/component/**",
+#MISE   "cli/internal/dns/**",
+#MISE   "cli/internal/doctor/**",
+#MISE   "cli/internal/entail/**",
+#MISE   "cli/internal/gitrepo/**",
+#MISE   "cli/internal/go.mod",
+#MISE   "cli/internal/hetzner/**",
+#MISE   "cli/internal/homepath/**",
+#MISE   "cli/internal/kustomization/**",
+#MISE   "cli/internal/openssh/**",
+#MISE   "cli/internal/platform/**",
+#MISE   "cli/internal/project/**",
+#MISE   "cli/internal/prove/**",
+#MISE   "cli/internal/release/**",
+#MISE   "cli/internal/runtimedir/**",
+#MISE   "cli/internal/secrets/**",
+#MISE   "cli/internal/tofu/**",
+#MISE   "cli/internal/tool/**",
+#MISE   "cli/internal/topology/**",
+#MISE   "cli/internal/trustroots/**",
+#MISE   "cli/internal/unlock/**",
+#MISE   "cli/internal/update/**",
+#MISE   "cli/internal/yamledit/**",
+#MISE   "cli/vendor",
+#MISE   "fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-cluster-add"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `autark8s cluster add` end to end: a cluster written with flags only, its credentials filled in with throwaway
+# values, passes `autark8s check`. Leaves out tofu-validate, which fetches the providers.
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  (cd "$repo/cli" && go build -trimpath -buildvcs=false -ldflags "-X main.version=v0.2.0" -o "$BATS_FILE_TMPDIR/bin/autark8s" ./autark8s)
+}
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  PATH=$BATS_FILE_TMPDIR/bin:$PATH
+  export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
+  export AUTARK8S_PLATFORM=$repo/kubernetes
+  fx=$BATS_TEST_TMPDIR/project
+  export AUTARK8S_PROJECT=$fx
+  age-keygen -o "$BATS_TEST_TMPDIR/age.key" 2>/dev/null
+  export SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/age.key
+  autark8s init "$fx" >/dev/null
+  # Without mise.toml the CLI runs sops and talosctl from PATH, not the project's pins.
+  rm "$fx/mise.toml"
+  mkdir -p "$fx/topology/hosts"
+  cp "$repo/fixture-projects/forgejo/topology/hosts/ryzen-8700.yaml" "$fx/topology/hosts/"
+  cd "$fx" || return
+  git init -q
+  printf 'repo:\n  url: ssh://git@github.com/example-org/example-project\n' >>autark8s.yaml
+  autark8s admin add ada --age "$(age-keygen -y "$BATS_TEST_TMPDIR/age.key")" >/dev/null
+}
+
+# fill <file> <path>...: sets each key at the path prefix to a throwaway value.
+fill() {
+  local file=$1 prefix=$2
+  shift 2
+  for key in "$@"; do
+    sops set "$file" "${prefix}[\"$key\"]" '"throwaway"'
+  done
+}
+
+@test "a cluster written with flags only passes the checks once its credentials are filled in" {
+  run autark8s cluster add web --host ryzen-8700 --api-hostname k8s.web.infra.example.com \
+    --state-s3-bucket tofu-state --state-s3-endpoint https://s3.example.com --state-s3-region region-1 \
+    --modules "$repo/tofu/modules" --digest "sha256:$(printf "ab%.0s" {1..32})"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" == *"    sops edit tofu/clusters/web/backend.sops.yaml"* ]]
+  run autark8s check --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"tofu/clusters/web/backend.sops.yaml: access_key_id is empty: fill it in with sops edit tofu/clusters/web/backend.sops.yaml"* ]]
+  fill tofu/clusters/web/backend.sops.yaml "" access_key_id secret_access_key
+  autark8s cluster component add web infra:alloy:write-remote >/dev/null
+  local ingest=kubernetes/web/controllers/alloy/alloy-ingest.sops.yaml
+  autark8s secret new --k8s-secret alloy/alloy-ingest "$ingest" username password >/dev/null
+  run autark8s check --only sops-encrypted
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$ingest: stringData.username is empty: fill it in with sops edit $ingest"* ]]
+  fill "$ingest" '["stringData"]' username password
+  run autark8s check --skip tofu-validate
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
