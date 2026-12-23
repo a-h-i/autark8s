@@ -137,7 +137,8 @@ Every run sweeps one suite no open pull request touches, so the tests the ranges
   - a file split by subject where it holds several, with the same count of tests after as before;
   - a name that says what the case proves.
 - **Mock less.** A fake serves the code under test, never the test:
-  - it stands in only for what we don't own or can't run the same way twice: a provider's API, `ssh` to a host, a tool that changes the machine, the clock. Our own CLI, scripts, roles and modules run for real;
+  - it stands in only for what reaches a host, a provider or the network, changes the machine, or can't give the same answer twice, such as the clock. Our own CLI, scripts, roles and modules run for real, and so does a tool we don't own that runs here offline: `mise`, `tofu validate`, `kustomize`, `sops` on a fixture's keys;
+  - a test that fakes or skips such a tool gets the real one. Where that needs set-up the tests don't have, such as providers for OpenTofu, file it;
   - a fake that sits between two of our own parts is replaced by the real part. Where the code has to change for that, file it;
   - each tool has one fake, shared by every suite that needs it. It prints what the real tool prints and fails the way it fails. Before writing one, search for the one that exists, and replace the copies you find with it;
   - a fake added, or made more forgiving, so that a test passes loosens that test: stop, and leave it for the maintainer.
