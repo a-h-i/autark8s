@@ -11,10 +11,14 @@ This page is for a cluster with one control plane, whose VM runs.
 
 ## 1. When to take a snapshot
 
-A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed. `$XDG_RUNTIME_DIR` is cleared when you log out: copy a snapshot that must last to a private place of your own before you do.
+A snapshot is a file of the whole cluster state: it holds every Secret. Keep it where only you read it, never in the repository, and remove it when its purpose has passed. `$XDG_RUNTIME_DIR` is cleared when you log out (on macOS, the RAM disk is cleared at a reboot or an eject): copy a snapshot that must last to a private place of your own before you do.
 
 - **Before each step that can lose etcd's data:** restarting or upgrading the control plane, and before [moving a control plane](move-a-control-plane.md). What a restore after the move's reset needs has not been run.
 - **After a change you cannot make again,** such as an app's data written into the cluster by hand.
+
+This section is for a healthy cluster. When etcd doesn't run, go to step 2: don't take a snapshot over the one you have.
+
+**On macOS,** run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"` after the block's `export TALOSCONFIG` line and before its `etcd snapshot` line: the snapshot's folder is the CLI's RAM disk, which `XDG_RUNTIME_DIR` may not point at.
 
 ```sh
 eval "$(autark8s cluster kubeconfig <cluster>)"
@@ -29,7 +33,30 @@ talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapsho
 
 ## 2. Wipe etcd's data
 
-Skip this step when `talosctl -n <ip> service etcd` already says `Preparing`.
+The wipe can't be undone. Before it, in the shell you will recover in:
+
+```sh
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+export KUBECONFIG=/dev/null
+eval "$(autark8s cluster kubeconfig <cluster>)"
+```
+
+**On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
+
+```sh
+talosctl -n <ip> service etcd
+talosctl -n <ip> logs etcd
+test -s "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot" && ls -l "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot" || echo "STOP: no snapshot, don't wipe"
+```
+
+- Expected: the snapshot is listed, with a date whose state you want back. Everything changed since then is lost.
+- **On `STOP`, don't wipe.** Look for a snapshot kept elsewhere: your own private copy, or one taken before a reboot, an upgrade or a move (the move saves `etcd-before-move.snapshot`; a restore from it after the move's reset has not been run). Copy it to the path above with `cp`, and check again.
+- **With no snapshot anywhere, don't wipe:** the data on the node may be the only copy left. [Talos's disaster recovery page](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) covers copying etcd's database off a node; no run here has tried it.
+- **Find out why etcd does not run,** from its state and its log, before you wipe. If it says `Running` with `HEALTH` `OK`, don't wipe. If the cause is outside its data, such as a full disk or a network it can't reach, don't wipe: fix the cause.
+- **If `cluster talosconfig` fails, don't wipe:** a restore needs the cluster's Talos secrets and an age key that decrypts them.
+- `KUBECONFIG=/dev/null` keeps `kubectl` off any other cluster's config. If `cluster kubeconfig` fails, run its two lines again after step 4's `bootstrap` command, before any `kubectl`.
+
+Then wipe. Skip the wipe, never the checks, when `service etcd` already says `Preparing`.
 
 ```sh
 talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL
@@ -46,7 +73,7 @@ autark8s cluster sync <cluster>
 ```
 
 - Expected: `STATE` is `Preparing`; repeat the command for a few minutes while the node starts. The API does not answer.
-- Expected: the sync's plan neither creates nor replaces `talos_cluster`. Apply nothing, and run no `autark8s cluster bootstrap`: [what sync does](#what-sync-does).
+- Expected: the sync's plan neither creates nor replaces `talos_cluster`. When it asks `make these changes to <cluster>?`, **answer no**: a yes applies the plan. Run no `autark8s cluster bootstrap`: [what sync does](#what-sync-does).
 
 ## 4. Recover
 
@@ -82,6 +109,7 @@ autark8s cluster sync <cluster>
 
 - Expected: within ten minutes every pod is `Running` or `Completed`; `flux reconcile` ends with an applied revision; every Kustomization is `True`; sync ends with `<cluster> matches its topology: nothing changed`.
 - Remove the snapshot when it is no longer needed.
+- If `cluster sync` asks to make changes, answer no, and read what it would change.
 
 ## What sync does
 

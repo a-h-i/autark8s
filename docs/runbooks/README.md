@@ -15,5 +15,6 @@ One per goal: the path to it. A runbook opens with its goal and what triggers it
 | [move-a-cluster-off-dns-tf.md](move-a-cluster-off-dns-tf.md)       | A cluster's DNS is made by `cluster sync`, with no `dns.tf` and no zone recreated                  |
 | [move-a-control-plane.md](move-a-control-plane.md)                 | A cluster with one control plane or three has one of them on another host, and the old VM is gone  |
 | [restore-etcd-from-a-snapshot.md](restore-etcd-from-a-snapshot.md) | A cluster with one control plane has the state of its last snapshot back                           |
+| [replace-a-lost-control-plane.md](replace-a-lost-control-plane.md) | A cluster with three control planes that lost one control plane's VM has three again               |
 
 > **Disaster-recovery runbooks:** Runbooks for recreating a host, retiring a host, recreating a cluster, and restoring OpenBao exist in the `autark8s` repository as drafts and are withheld from the published docs until each procedure has been verified on a live run.
