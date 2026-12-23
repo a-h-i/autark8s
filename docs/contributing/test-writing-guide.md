@@ -48,7 +48,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
   - the other operating system, where the code branches on it;
   - a tool that prints nothing, fails, is missing or answers out of format;
   - each command that shares a behaviour, such as cleaning up on an interrupt, not one of them.
-- **A rule kept in two places gets a test that compares them,** such as a check and the play that read the same file. Otherwise one accepts what the other refuses.
+- **A rule kept in two places belongs in one,** such as a check and the play that read the same file. Move it into a module both call, as the `topology-schema` check shares its validation with the inventory: in the same change when that is small, otherwise as an issue. Until it is one, a test compares the two, or one accepts what the other refuses.
 
 ## 3. Fakes and shared helpers
 
