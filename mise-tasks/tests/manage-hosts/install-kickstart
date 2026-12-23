@@ -40,16 +40,17 @@ dev=$(awk -v id="${@: -1}" '"/dev/disk/by-id/" $1 == id { print $2 }' "$STATE/dr
 [[ -n $dev ]] || exit 1
 echo "$dev"
 STUB
-  # lsblk: a drive's type; its names (itself and one partition, or the count in $STATE/parts once sfdisk ran).
+  # lsblk: a drive's type; its names (itself and one partition, or the count in $STATE/parts once sfdisk ran, or the numbers in LSBLK_LISTS in their order).
   cat >"$stubs/lsblk" <<'STUB'
 #!/usr/bin/env bash
-dev=${@: -1}
+dev=${@: -1} part=${@: -1}
+[[ $dev != *[0-9] ]] || part+=p
 case "$*" in
   "-dno TYPE "*) awk -v d="$dev" '$2 == d { print $3; exit }' "$STATE/drives" ;;
   "-nlpo NAME,TYPE "*)
     echo "$dev disk"
-    for n in $(seq 1 "$(cat "$STATE/parts" 2>/dev/null || echo 1)"); do echo "${dev}p$n part"; done ;;
-  "-nlpo NAME "*) echo "$dev"; echo "${dev}p1" ;;
+    for n in ${LSBLK_LISTS:-$(seq 1 "$(cat "$STATE/parts" 2>/dev/null || echo 1)")}; do echo "$part$n part"; done ;;
+  "-nlpo NAME "*) echo "$dev"; echo "${part}1" ;;
   "-nro PARTUUID "*) cat "$STATE/partuuids.${dev##*/}" 2>/dev/null || true ;;
 esac
 STUB
@@ -121,7 +122,7 @@ mdadm --stop --scan
 udevadm settle
 wipefs -a /dev/nvme0n1p1
 wipefs -a /dev/nvme0n1
-wipefs -a /dev/sdap1
+wipefs -a /dev/sda1
 wipefs -a /dev/sda
 wipefs -a /dev/nvme1n1p1
 wipefs -a /dev/nvme1n1
@@ -214,7 +215,7 @@ raid pv.system --device=root --useexisting $luks" ]
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
-  grep -qx 'mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=3 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3 /dev/sdap3' "$CALLS"
+  grep -qx 'mdadm --create /dev/md/root --run --homehost=host-1 --level=1 --raid-devices=3 --metadata=1.2 /dev/nvme1n1p3 /dev/nvme0n1p3 /dev/sda3' "$CALLS"
   [ "$(sed -n 1p "$STATE/storage.ks")" = "ignoredisk --only-use=nvme1n1,nvme0n1,sda" ]
 }
 
@@ -294,10 +295,46 @@ raid pv.system --device=root --useexisting $luks" ]
   changed_nothing
 }
 
+@test "pre: each file system gets the partition made for it, in whatever order lsblk lists them, on one drive and on a mirror" {
+  local order firmware first
+  for order in '3 1 2' '2 1 3' '2 3 1'; do
+    for firmware in uefi bios; do
+      first="part /boot/efi --fstype=efi"
+      [[ $firmware == uefi ]] || first="part biosboot --fstype=biosboot"
+      LSBLK_LISTS=$order pre "firmware=$firmware; system_drives=(ata-B); other_drives=(nvme-A)"
+      [ "$status" -eq 0 ] || {
+        echo "$output"; return 1
+      }
+      [ "$(cat "$STATE/storage.ks")" = "ignoredisk --only-use=sda
+$first --onpart=sda1
+part /boot --fstype=ext4 --onpart=sda2
+part pv.system --onpart=sda3 $luks" ]
+    done
+    : >"$CALLS"
+    LSBLK_LISTS=$order pre 'system_drives=(nvme-SYS ata-B); other_drives=(nvme-A)'
+    [ "$status" -eq 0 ] || {
+      echo "$output"; return 1
+    }
+    [ "$(sed -n 's/^mdadm --create \([^ ]*\) .* --metadata=[^ ]* /\1 /p' "$CALLS")" = "/dev/md/esp /dev/nvme1n1p1 /dev/sda1
+/dev/md/boot /dev/nvme1n1p2 /dev/sda2
+/dev/md/root /dev/nvme1n1p3 /dev/sda3" ]
+  done
+}
+
+@test "pre: three partitions that are not numbers 1, 2 and 3 make no array and write no storage command" {
+  LSBLK_LISTS='1 2 4' pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p4 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3"* ]]
+  if grep -q '^mdadm --create' "$CALLS"; then
+    echo "unexpected match in $CALLS"; return 1
+  fi
+  [ ! -e "$STATE/storage.ks" ]
+}
+
 @test "pre: a system drive without its three partitions after partitioning makes no array and writes no storage command" {
   SFDISK_PARTS=2 pre 'system_drives=(nvme-SYS nvme-A); other_drives=(ata-B)'
   [ "$status" -ne 0 ]
-  [[ "$output" == *"install: /dev/nvme1n1 has 2 partitions after partitioning, not 3"* ]]
+  [[ "$output" == *"install: /dev/nvme1n1 has the partitions /dev/nvme1n1p1 /dev/nvme1n1p2 after partitioning, not /dev/nvme1n1p1 /dev/nvme1n1p2 /dev/nvme1n1p3"* ]]
   if grep -q '^mdadm --create' "$CALLS"; then
     echo "unexpected match in $CALLS"; return 1
   fi
