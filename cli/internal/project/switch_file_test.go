@@ -236,3 +236,15 @@ func TestSwitchChangedClaim(t *testing.T) {
 		}
 	}
 }
+
+func TestSubnetGatewayWithAZoneIsRefused(t *testing.T) {
+	mask := 64
+	for _, gateway := range []string{"fe80::1%eth0", "fe80::1%x\x1b[2J", "fe80::1%x }\nextra: { injected: yes"} {
+		if err := CheckSubnets([]Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: gateway}}); err == nil {
+			t.Errorf("gateway %q was accepted", gateway)
+		}
+	}
+	if err := CheckSubnets([]Subnet{{IP: "2001:db8::", Mask: &mask, Gateway: "fe80::1"}}); err != nil {
+		t.Errorf("gateway without a zone: %v", err)
+	}
+}
