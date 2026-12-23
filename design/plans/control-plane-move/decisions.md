@@ -1,0 +1,43 @@
+# Decisions
+
+## Scope
+
+### A host that no longer answers is covered
+
+- **Decided (Ahmed, 2026-12-23):** the recovery covers a control plane whose host is dead, not only a VM lost on a host that runs.
+- **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
+- **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
+
+### Scheduled snapshots are a later stage of this plan
+
+- **Decided (Ahmed, 2026-12-23):** [#1029](https://github.com/a-h-i/autark8s/issues/1029) is built in this plan, after the pages are proven and fit for their reader.
+- **Why:** the snapshot cases rest on a file someone remembered to take; the pages come first because they are needed with or without it.
+- **Until then:** the entry page and the page that takes a snapshot say plainly that nothing takes one for you.
+
+### This work does not hold v0.2.0
+
+- **Decided (Ahmed, 2026-12-23):** pages and tests go out with patch releases, as updates to the site's documentation.
+
+## Pages
+
+### One runbook per recovery case, shared steps in a procedure
+
+- **Decided (Ahmed, before 2026-12-23, as the worker of #1054 recorded it; confirmed 2026-12-23):** each case keeps its own runbook, and what two of them share is a procedure.
+- **Rejected:** merging the two snapshot restores into one page, which the reader review proposed. The review itself says renaming gives most of the gain.
+
+### The pages are renamed, and taking a snapshot becomes a procedure
+
+- **Decided (Ahmed, 2026-12-23):** "restore", "rebuild" and "replace a lost control plane" are too alike to choose between in an outage: the pages get names that answer the entry page's questions. "When to take a snapshot" leaves the page that wipes etcd and becomes a procedure of its own.
+- **Open:** the names themselves ([questions.md](questions.md)).
+
+### A page's test provenance lives with the tests
+
+- **Decided (lead, 2026-12-23):** what a stage ran is said in [dev-platform-tests.md](../../../docs/contributing/dev-platform-tests.md). A page keeps one line where a limit changes what the reader does ("on another host: done once, by hand").
+- **Why:** the runbook guide asks for pages written from a real run, not for the run's record in the reader's first screen.
+
+## Proof
+
+### "Proven" means run as written, judged, and seen failing
+
+- **Decided (lead, 2026-12-23):** a stage that reaches the page's result by other commands, or waits where the page does not, does not prove the page.
+- **Why:** the audit found stages that hid a missing wait (`cluster kubeconfig`), ran a step the page lacks (removing `Failed` pods) and passed whichever way a step turned out ([#995](https://github.com/a-h-i/autark8s/issues/995)).

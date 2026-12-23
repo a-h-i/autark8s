@@ -1,59 +1,24 @@
-# Moving a control plane: plan
+# Moving and recovering a control plane: plan
 
-Status: approved 2026-12-21
+A plan, not a description of the repo. It began as the plan for moving a control plane and now also holds the recovery of one that failed. [outline.md](outline.md) and [design.md](design.md) are drafts until approved.
 
-A plan, not a description of the repo. What exists: a draft of the runbook, [docs/runbooks/move-a-control-plane.md](../../../docs/runbooks/move-a-control-plane.md), written from one real run on an earlier release and not run in its present form. The website leaves it out.
+**Goal:** an adopter moves a control plane, or recovers one that partly or fully failed, from the published pages, without a step that can destroy the cluster by a wrong answer.
 
-**Goal:** someone moves a control plane to another host from the published runbook, on a cluster with one control plane or with several, without a step that can destroy the cluster by a wrong answer to a prompt.
+**Where things stand:** the move and three recovery cases have a page and a test that runs it. A review of all of them found that no page is fully proven and none is fit for a reader in an outage: [tracking.md](tracking.md). A host that no longer answers has no page and no run.
 
-**How we will know:** the dev platform's tests perform the move on a cluster with one control plane and on one with three, pass, and fail when a step is broken on purpose.
+**Next step:** the two pull requests in progress land (iteration 0), then the fixes that keep a reader from harm (iteration 1).
 
-**Tracked in:** [#184](https://github.com/a-h-i/autark8s/issues/184), which asks for the page a control plane's move links to.
+**Tracked in:** [#184](https://github.com/a-h-i/autark8s/issues/184), [#1028](https://github.com/a-h-i/autark8s/issues/1028), [#378](https://github.com/a-h-i/autark8s/issues/378).
 
-**Release:** after v0.2.0. Iterations 1 and 2 change pages, tests and perhaps a fixture, and need no release. Iterations 3 and 4 go out as a v0.2 patch if nothing an adopter does today is refused or changed, else they wait for v0.3.0.
+| File                         | Holds                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| [outline.md](outline.md)     | The outcomes wanted, why, how we will know, the limits                 |
+| [design.md](design.md)       | The deliverables, the pages' shape, the iterations and who builds them |
+| [tracking.md](tracking.md)   | Each page's state, and every open item: to fix, to prove, to write     |
+| [decisions.md](decisions.md) | What was decided, why, and what was rejected                           |
+| [questions.md](questions.md) | What is open, and who answers it                                       |
 
-## Iterations
-
-Each is one pull request, and gets its scenarios approved before it is built.
-
-| #   | Outcome                                                                                  | State   |
-| --- | ---------------------------------------------------------------------------------------- | ------- |
-| 1   | The move runs on the dev platform on a cluster with one control plane; runbook published | built   |
-| 2   | The move runs on a cluster with three control planes, and the runbook covers it          | built   |
-| 3   | `cluster sync` refuses the two mistakes the runbook warns about                          | planned |
-| 4   | The runbook's checks are one `autark8s cluster prove` command                            | planned |
-
-### 1. One control plane, on the dev platform
-
-- A new stage after `tests/e2e/run cluster`: the small cluster's control plane moves to the second host by the runbook's own commands.
-- It judges: one etcd member, on the new host; every node Ready; every Flux layer Ready; the API name holds only the new host; a second sync changes nothing. Each judgement has a `--break`, as the other stages have.
-- The runbook is corrected by what the run shows, loses its "Unverified" note and its line under `exclude:` in `web-docs/nav.yaml`.
-- It answers the draft's three open points: what sync shows when the control plane is added and when the old one leaves; whether a sync after the reset starts the old VM again; whether the old control plane's system disk leaves through sync alone.
-
-### 2. Three control planes
-
-- The same stage on a cluster with three control planes, run on a machine with the memory for it. It needs a fixture with three control planes: a new one, or the small one with a setting, chosen when the iteration is planned.
-- It judges what iteration 1 judges, and that etcd never had fewer than three voting members answering.
-- The run also covers a new host that joins the cluster with the control plane as its first node. The runbook's prerequisite that the new host already runs a node is then dropped, or kept with the reason the run gives.
-- The runbook says what differs, written from the run: etcd keeps quorum throughout, so the "one sitting" rule and the point of no return change.
-- **How the page shows the two cases:** one page, with `<n>` for the number of control planes. The commands are the same for one and for three; only the counts and the hosts that each get a `host configure` differ, so a tab group would repeat every command and the guide says tabs are for alternatives to one step. No collapsed note is needed.
-
-### 3. Guard rails in `cluster sync`
-
-For any number of control planes.
-
-- Sync refuses a plan that replaces `talos_cluster`, and says why: a create aimed at an empty control plane bootstraps a second etcd.
-- Sync refuses to start a control plane's VM that was reset and is still in the topology, and names the topology edit that comes first. How sync can tell is not known: iterations 1 and 2 find out.
-- The runbook's two "answer no" lines become what sync does.
-- Each refusal is judged for the release rule above when it is built: a refusal of something that only ever destroys a cluster is a fix; anything else is breaking.
-
-### 4. The checks become a command
-
-For any number of control planes.
-
-- One `autark8s cluster prove` command for the runbook's "Expected" blocks: etcd's members, no learner, the same raft index, each node's static hosts, the API answering through a named host.
-- The runbook's check blocks shrink to that command.
-- The command's name is settled before it is built: an adopter's scripts will carry it.
+The sections below are what the runs before 2026-12-23 showed. They move to `findings.md` when the pull requests that still edit them have merged.
 
 ## Recovery cases
 
