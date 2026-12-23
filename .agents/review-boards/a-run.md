@@ -4,6 +4,8 @@ What every board in `.agents/skills/` does the same way in a run, so each skill 
 
 Each rule is here with its reason, so that a case the rule did not foresee can still be judged.
 
+**Secrets:** a board never opens a `*.sops.yaml` or anything under `~/.ssh/`, a fixture's included. This is stricter than `AGENTS.md`, because a board runs with nobody watching.
+
 ## Finish open work first
 
 A run starts with the board's own open pull requests, before it looks for anything new. Open work costs the maintainer attention until it is closed, and a board that only opens work fills the queue.
@@ -22,7 +24,7 @@ gh pr list --label agent/<board> --state open --json number,title,mergeable,merg
 
 ## Settle the range
 
-- **Given a pull request, a commit range or a path:** review that, and log nothing. A path means what is under it, as it is.
+- **Given a pull request, a commit range or a path:** review that. Its skill says whether such a run is logged. A path means what is under it, as it is.
 - **Otherwise:** the base is `Reviewed through: <sha>` in the last comment of the board's run log (`run-log.md`). With no log, it is the first commit on `origin/main` of the last 24 hours.
 - **Freeze the head:** fetch, then take the commit `origin/main` names now as the head for the whole run. What merges during the run is the next run's, so two runs never review one commit twice or skip one.
 - **Check the base is an ancestor of the head.** When it is not, use the 24-hour base and say so in the log's `Not checked:` line.
@@ -69,10 +71,10 @@ Each skill gives its limits per run: pull requests, new issues, and how many ope
 
 ## When to stop
 
-An agent judges poorly when to stop, so the conditions are written down. Stopping one pull request does not stop the run: leave it, say so in the log's `Stopped:` line, and go on with the next.
+An agent judges poorly when to stop, so the conditions are written down. Where a board's skill gives its own condition, the skill's wins. Stopping one pull request does not stop the run: leave it, say so in the log's `Stopped:` line, and go on with the next.
 
-- **A check fails twice on one change.** Revert the change and file the finding.
-- **A fresh reviewer still finds a BLOCKER or SHOULD-FIX after the second round.** Leave the pull request for the maintainer.
+- **A test or a check the change broke can't be made to pass honestly.** Revert the change and file the finding.
+- **A fresh reviewer still finds a BLOCKER or SHOULD-FIX when the rounds its skill allows have run.** Leave the pull request for the maintainer.
 - **The work would leave what the skill covers,** or needs a decision that is the maintainer's.
 - **An action can't be undone,** or could destroy data. Never take it on the board's own judgement.
 - **A check or a test would have to be weakened to pass.** That is a finding, not a fix.

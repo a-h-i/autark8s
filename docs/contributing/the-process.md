@@ -26,7 +26,7 @@ Each question has one home:
 | Specify  |                             | The maintainer approves the scenarios                                                          |
 | Build    | In progress, then In review | Each iteration is one pull request, opened as a draft, with its [live proof](live-proofs.md)   |
 | Review   |                             | Findings are posted on the pull request. A missing live proof is a finding                     |
-| Accept   | Done                        | The maintainer approves and merges                                                             |
+| Accept   | Done                        | The maintainer approves and merges. A minor change merges as [merging.md](merging.md) says     |
 | Validate |                             | After the release that carries the change                                                      |
 | Improve  |                             | A lesson is built in as a check, then a hook, then a page                                      |
 

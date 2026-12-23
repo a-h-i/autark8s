@@ -28,7 +28,7 @@ Start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with 
 
     One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
 
-  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given the diff, the description with its proof, this skill, `docs/contributing/changes.md` and `docs/contributing/merging.md`, and none of the author's reasoning, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
 - **A merge that turns out wrong:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
 
 ## 1. Settle the range
@@ -97,7 +97,7 @@ Every run sweeps one suite no open pull request touches, so the tests the ranges
 - **Add tests for critical paths no test covers:** a path an adopter's hosts, clusters, secrets or data depend on, a refusal that stops a destructive step, and an error path whose message tells the operator what to do.
   - Find them with the coverage reports where there is one: `go test -coverprofile=<file> ./...` and `go tool cover -func=<file>` in a Go module, `mise run test-python` for the Python plugins. Elsewhere, read the code beside its tests.
   - A new test that fails on the code as it is has found a bug: it becomes a fix or an issue.
-- **Tighten what the guide's section 2 names:** a loose assertion, only the usual case tried, a rule kept in two places.
+- **Tighten what the guide's sections 1 and 2 name:** a loose assertion, only the usual case tried, a rule kept in two places.
 - **Refactor for design and re-use, as its section 3 says:** our own code and offline tools run for real, each tool has one shared fake, and suites that repeat each other share a helper. Replace the copies you find.
 - **File what needs the code under test to change:** a seam for parallel tests, set-up a real tool lacks, a rule to move into one module when that is not small.
 - **Open the pull requests** as step 6 says, one concern each, titled `test(<scope>): ...`, with the proof step 0 asks for. They count towards the run's limit.

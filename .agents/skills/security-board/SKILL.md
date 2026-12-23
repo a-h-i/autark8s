@@ -9,7 +9,7 @@ A board of named experts audits what was merged into autark8s for what it gives 
 
 ## Rules
 
-- **A run goes as `.agents/review-boards/a-run.md` says,** except that this board has no open work to finish first: it merges nothing. The steps below hold only what is its own.
+- **A run goes as `.agents/review-boards/a-run.md` says.** The steps below hold only what is this board's own.
 - **Findings are public.** A fix is a pull request and a problem is an issue, as for any other work. `SECURITY.md` asks outside reporters to prefer a private report; it does not bind this board.
 - **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
 - **Follow `docs/contributing/changes.md`:** one concern per pull request, a fix with its path, by `file:line`, and its failing test, and what an open pull request touches left alone.

@@ -65,6 +65,7 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Stopping the line** takes the shape `groundwork:handoff` gives.
 - **The plan folder's layout,** and how a part leaves it, is in `groundwork:plan-folder`.
 - **A spike:** a subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests.
+- **Unfinished work is a draft.** `DO NOT MERGE` is the maintainer's hold: never put it on your own work, and tell the maintainer what needs their approval.
 - **An issue** is filed with `gh issue create --body-file`, in one of the two shapes [CONTRIBUTING.md](CONTRIBUTING.md#issues) gives. The web forms do not bind you.
 - **On the test rig,** find the other sessions with `orca agent list --environment gobag --json`, and message them through Orca.
 

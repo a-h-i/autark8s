@@ -16,7 +16,7 @@ What a machine needs to work on this repo, beyond what an adopter's needs. Do st
 | `mise run test`        | The script tests                                                                       |
 | `mise run test-go`     | The Go tests, with their coverage report                                               |
 | `mise run test-python` | The Python unit tests, with their coverage report                                      |
-| `mise run pre-push`    | All four in parallel, as the pre-push hook and CI do                                   |
+| `mise run pre-push`    | All four in parallel. The pre-push hook and CI run the ones a change affects           |
 | `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change |
 
 `mise tasks` lists the rest, each with what it does. [testing.md](testing.md#2-where-they-run) says where each runs.
