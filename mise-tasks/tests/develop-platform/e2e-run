@@ -689,9 +689,9 @@ STUB
   done
 }
 
-@test "lost3 accepts its ten breaks and refuses the cluster and host breaks" {
+@test "lost3 accepts its eleven breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in loss kubeconfig bootstrap member nodes pods flux settled gone cilium; do
+  for step in loss kubeconfig bootstrap member plan nodes pods flux settled gone cilium; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost3 --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"lost3 stage needs DNS, registry and OIDC users"* ]]
@@ -773,6 +773,37 @@ small-cp-2 false" ]
   run e2e_lost3_members_are small-cp-2 small-cp-3
   [ "$status" -ne 0 ]
   [ "$(e2e_lost3_leader)" = small-cp-1 ]
+}
+
+@test "lost3 refuses a plan that step 4.2 answers no to, and takes the one a replacement shows" {
+  source "$repo/tests/e2e/lost3.sh"
+  plan=$BATS_TEST_TMPDIR/plan
+  cat >"$plan" <<'EOF'
+  # module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this has been deleted
+  # module.cluster.module.talos_cluster.talos_cluster.this will be updated in-place
+  # module.cluster.module.talos_cluster.talos_machine.this["small-cp-1"] will be destroyed
+  # module.cluster.module.talos_cluster.talos_machine.this["small-cp-2"] will be updated in-place
+  # module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
+  # module.host["small-host"].module.vm["small-cp-0"].libvirt_domain.this will be created
+  # module.host["small-host"].module.vm["small-cp-0"].libvirt_volume.system_controlplane[0] will be created
+  # module.host["small-host"].module.vm["small-cp-1"].terraform_data.system_disk will be destroyed
+EOF
+  run e2e_lost3_plan_stops "$plan" small-cp-0
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  cp "$plan" "$plan.good"
+  for bad in \
+    'module.cluster.module.talos_cluster.talos_cluster.this will be created' \
+    'module.cluster.module.talos_cluster.talos_cluster.this is tainted, so it must be replaced' \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_domain.this is tainted, so it must be replaced' \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_volume.system_controlplane[0] will be destroyed' \
+    'module.host["small-host-2"].libvirt_volume.talos_iso must be replaced' \
+    'module.host["small-host-2"].module.vm["small-cp-2"].libvirt_volume.config_iso will be created' \
+    'module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this will be created'; do
+    { cat "$plan.good" && printf '  # %s\n' "$bad"; } >"$plan"
+    run e2e_lost3_plan_stops "$plan" small-cp-0
+    [ "$output" = "  # $bad" ]
+  done
 }
 
 @test "lost3 refuses a silent survivor, an answering lost control plane and a domain that is still there" {

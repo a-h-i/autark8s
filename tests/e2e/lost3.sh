@@ -153,9 +153,19 @@ e2e_lost3_edit_topology() {
     "memory_mib": env(M_NEW_MEM_MIB), "storage_pool": "vms", "system_disk_gib": 20, "ip_last_octet": env(M_NEW_OCTET)}' "$E2E_PROJECT/$M_TOPOLOGY"
 }
 
+# The lines of a plan, its colours taken off, that step 4.2 of the page answers no to, for the replacement named.
+e2e_lost3_plan_stops() {
+  rg 'talos_cluster\.this (is tainted, so it |)(must|will) be (replaced|created)' "$1" || true
+  rg '\.libvirt_(domain|volume)\..* (must|will) be (replaced|destroyed)' "$1" || true
+  rg '\.vm\["[^"]+"\]\.libvirt_(domain|volume)\..* will be created' "$1" | rg -vF "vm[\"$2\"]" || true
+}
+
 e2e_lost3_replace() {
   e2e_lost3_edit_topology
   e2e_move_commit_topology 'Replace the lost control plane'
+  if e2e_broken lost3:plan; then
+    e2e_adopter autark8s cluster tofu "$M_CLUSTER" -- taint "module.host[\"small-host-2\"].module.vm[\"${L_KEEP[0]}\"].libvirt_domain.this"
+  fi
   local dry=$E2E_WORK/sync-replace.log
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
   cat "$dry"
@@ -164,6 +174,9 @@ e2e_lost3_replace() {
   rg -q "module\.host\[\"$L_DEAD_HOST\"\]\.module\.vm\[\"$L_NEW\"\]\.libvirt_domain\.this will be created" "$dry.plain" || e2e_fail replace "the plan does not create $L_NEW's domain"
   rg -q "talos_machine\.this\[\"$L_DEAD\"\] will be destroyed" "$dry.plain" || e2e_fail replace "the plan does not destroy $L_DEAD's Talos machine"
   ! rg -q '^dns: would ' "$dry.plain" || e2e_fail replace "the plan changes DNS, and the host of the control plane stays the same"
+  local stops
+  stops=$(e2e_lost3_plan_stops "$dry.plain" "$L_NEW")
+  [[ -z $stops ]] || e2e_fail replace "step 4.2 answers no to this plan: $(tr -s ' \n' ' ' <<<"$stops")"
   e2e_move_no_replace "$dry" replace
   e2e_move3_apply_join
   e2e_runbook "autark8s host configure $L_DEAD_HOST --apply"
