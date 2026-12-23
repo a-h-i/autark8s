@@ -23,7 +23,7 @@ kubectl get nodes
 ssh root@<host> virsh domstate <dead>
 ```
 
-- **If `cluster kubeconfig` prints an error, stop.** `KUBECONFIG=/dev/null` makes every `kubectl` then fail instead of reaching another cluster.
+- **If `cluster kubeconfig` or `cluster talosconfig` prints an error, stop.** `KUBECONFIG=/dev/null` makes every `kubectl` fail after a failed `cluster kubeconfig`, instead of reaching another cluster.
 - Expected: three members with `LEARNER` `false`, `<dead>` among them; `etcd status` answers for the two control planes that run, and the other node's row is an error; `<dead>` `NotReady` within a minute or two; `virsh` says there is no such domain.
 - The API answers through its name while a control plane is lost: a proxy whose control plane is gone passes a connection to a healthy one.
 
@@ -59,7 +59,7 @@ kubectl delete node <dead>
 2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
    - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added; `<dead>`'s Talos machine and its `terraform_data` entries destroyed; `talos_cluster` changed in place; no change to the DNS records, since the host keeps its control plane.
    - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
-   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster> --apply` again.
+   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when that is only what remains of the list above; otherwise answer no and stop. **Don't apply** if `talos_cluster` is created or replaced.
 3. `autark8s host configure <host> --apply`
    - Expected: the host's proxy has `<new>` as its server in place of `<dead>`.
 

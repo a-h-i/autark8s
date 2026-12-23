@@ -74,7 +74,7 @@ Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval
 
 `tests/e2e/run move` runs `cluster`, then moves the small cluster's control plane from the first host to the second, which runs the worker, by the commands of [the runbook](../runbooks/move-a-control-plane.md). It needs what `cluster` needs. Allow about 50 minutes: the cluster stage takes about 29, the move about 21, of which 10 are the host changes of step 2, 8 the host changes and the wait for the API name's TTL of step 4, and 1.5 the reset.
 
-The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. In the copy only, the new control plane has 5120 MiB, so that it fits beside the worker on the 16 GiB server. It has no terminal to answer a prompt: where the runbook answers one, it runs the command and then again with `--apply`.
+The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. In the copy only, the new control plane has 5120 MiB, so that it fits beside the worker on the 16 GiB server. It has no terminal to answer a prompt: where the runbook answers one yes, it runs the command and then again with `--apply`.
 
 Each judgement has a break, a step that fails with a message that names it.
 
@@ -132,7 +132,7 @@ With the old control plane reset and still in the topology, it prints the same `
 
 ### The `lost3` stage
 
-`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-lost-control-plane.md). It destroys one control plane's VM and its volumes, checks that the API answers and etcd lists three members of which two answer, records what a sync plans while the member is lost, removes the member from etcd, and replaces the control plane on the same host in one commit. It needs what `cluster` needs, plus 34 GiB of available memory and 48 GiB of free disk, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts. A stage has no terminal to answer a prompt: where the runbook answers one, the stage runs the command and then again with `--apply`.
+`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-lost-control-plane.md). It destroys one control plane's VM and its volumes, checks that the API answers and etcd lists three members of which two answer, records what a sync plans while the member is lost, removes the member from etcd, and replaces the control plane on the same host in one commit. It needs what `cluster` needs, plus 34 GiB of available memory and 48 GiB of free disk, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts. A stage has no terminal to answer a prompt: where the runbook answers one yes, the stage runs the command and then again with `--apply`.
 
 | `--break`   | What passes                                                                                             | What the break changes                           |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |

@@ -23,6 +23,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 - Check the cluster. **On macOS,** after the block, also run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`: step 2 saves a snapshot under the CLI's runtime folder, which `XDG_RUNTIME_DIR` may not point at.
 
   ```sh
+  export KUBECONFIG=/dev/null
   eval "$(autark8s cluster kubeconfig <cluster>)"
   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
   talosctl -n <old ip> etcd members
@@ -30,6 +31,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
   kubectl get pods -A -o wide --field-selector spec.nodeName=<old>
   ```
 
+  - **If `cluster kubeconfig` or `cluster talosconfig` prints an error, stop.** `KUBECONFIG=/dev/null` makes every `kubectl` fail after a failed `cluster kubeconfig`, instead of reaching another cluster.
   - Expected: `<n>` etcd members, every one with `LEARNER` `false`, every Kustomization `True`, and on `<old>` only control plane pods, DaemonSet pods and pods that can run elsewhere.
 
 - **Keep this shell until step 4 is done.** While `<old>` is in the topology, and after step 3, `autark8s cluster kubeconfig` and `autark8s cluster talosconfig` wait for it and fail.
@@ -55,7 +57,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
    - Expected in the DNS: the API name gains `<new-host>`'s address.
    - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added, and when `<new-host>` runs no other node of the cluster its network and Talos ISO too; every node's machine config changed in place (the plan hides it: it is a sensitive value); `talos_cluster` changed in place (its `control_plane_nodes` gains `<new>`), and `terraform_data.vms`.
    - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
-   - The apply configures `<new>` while its VM is still booting. When it fails with `connection refused` to `<new ip>:50000`, wait a minute and run `autark8s cluster sync <cluster> --apply` again: the VM and its disks are made, and the second apply makes the Talos machine.
+   - The apply configures `<new>` while its VM is still booting. When it fails with `connection refused` to `<new ip>:50000`, the VM and its disks are made, and the Talos machine is left. Wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when that is only what remains of the list above; otherwise answer no and stop. **Don't apply** if `talos_cluster` is created or replaced.
 4. Check that it joined. `<new>` is a learner for a minute or two: repeat the first command until `LEARNER` is `false` for every member and `kubectl get node <new>` answers.
 
    ```sh
@@ -77,7 +79,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
    ```
 
    - It holds the cluster's Secrets, so it stays under `$XDG_RUNTIME_DIR`.
-   - It is the snapshot [restoring etcd](restore-etcd-from-a-snapshot.md) starts from. That page was run on a cluster with one control plane and its own snapshot: a restore after step 3 has not been run.
+   - A restore from it has not been run, so [restoring etcd](restore-etcd-from-a-snapshot.md) doesn't use it: that page was run on a cluster with one control plane and its own snapshot.
 
 ## 3. The old control plane leaves
 
