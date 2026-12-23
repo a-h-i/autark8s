@@ -12,7 +12,7 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 - **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
 - **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
 - **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
-- **What you may merge:** your own refactor, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, and anything that changes behaviour, waits for the maintainer.
+- **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
 - **Leave alone code an open pull request touches:** someone is working there.
 - **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
@@ -28,12 +28,13 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 
 - **A conflict:** rebase the branch on `origin/main`, run the checks, push.
 - **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
-- **Merge** a refactor when all hold:
-  - it keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
+- **Merge** a refactor, or a pull request that only changes tests, when all hold:
+  - a refactor keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
+  - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, and nothing a test failed on before passes it now. Its description says how each new or stricter test was seen to fail: what was broken on purpose, and the line that failed. One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
   - `gate` is green at its head, and it carries no `DO NOT MERGE`;
   - no review thread is open, and no maintainer review asks for changes;
   - it touches none of the paths `AGENTS.md` ("What agents merge") keeps for the maintainer;
-  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX and no change in behaviour. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
 
   ```sh
   gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
@@ -100,8 +101,8 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 - For a fix, write the test first and see it fail.
 - Make the change, then run the tests and checks that cover it: `go test ./...` in the changed Go module, `bats tests/scripts/<file>.bats` for a script, `mise run check-platform -- --only <name>` for the platform's files. A refactor that breaks a test, or a fix whose test still fails, stops this pull request: revert it and file the finding instead.
 - Push one branch at a time: the pre-push hook runs every check, one hook at a time on a machine.
-- Commit and title as `refactor(<scope>): <what is simpler now>` or `fix(<scope>): <what now works>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
-  - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause.
+- Commit and title as `refactor(<scope>): <what is simpler now>`, `fix(<scope>): <what now works>` or `test(<scope>): <what the test now tells apart>`, per `CONTRIBUTING.md` ("Commits and pull requests"). The description's first lines:
+  - What changed and why. A refactor says behaviour stays the same; a fix says what was wrong and its cause; a change to tests says what the test missed, and names any test it removes or loosens.
   - `Adopter impact:` `none.` and what stays the same for a refactor; for a fix, what an adopter sees differently and whether they must act.
   - `Proven live: no. Only the tests and checks ran.`
   - `Follows up #<n>` for the pull requests whose code it changes.

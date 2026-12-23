@@ -76,7 +76,7 @@ An agent merges its own pull request only where something other than its own jud
 | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
 | A dependency bump with no breaking changes                                                                                              | the Renovate round                                              | `.agents/skills/renovate-prs/` |
 | Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
-| A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
+| A refactor that keeps behaviour, or a change to tests only that removes or loosens none                                                 | the code board                                                  | `.agents/skills/code-board/`   |
 | A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
 | Any other iteration, fix or adopter page, a release, and anything not named above                                                       | the maintainer, or an agent once the maintainer has approved it |                                |
 
