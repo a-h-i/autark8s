@@ -76,6 +76,7 @@ func toV020(t *testing.T, root string) string {
 }
 
 func TestTheUpdateToV020LeavesAClusterInLineWithItsTopology(t *testing.T) {
+	t.Parallel()
 	for name, dataDisk := range map[string]bool{"with TopoLVM": true, "without": false} {
 		t.Run(name, func(t *testing.T) {
 			root := v010Project(t, dataDisk)
@@ -105,6 +106,7 @@ func TestTheUpdateToV020LeavesAClusterInLineWithItsTopology(t *testing.T) {
 }
 
 func TestTheUpdateToV020LeavesTopoLVMThatAPersonChangedAndNamesIt(t *testing.T) {
+	t.Parallel()
 	for name, edit := range map[string]func(t *testing.T, root string){
 		"its own storage classes": func(t *testing.T, root string) {
 			write(t, root, "kubernetes/a/controllers/topolvm/storage-classes.yaml", "# ours\n")
@@ -129,6 +131,7 @@ func TestTheUpdateToV020LeavesTopoLVMThatAPersonChangedAndNamesIt(t *testing.T) 
 }
 
 func TestTheUpdateToV020ThatCantWriteTheFolderLeavesTheClustersFilesAsTheyWere(t *testing.T) {
+	t.Parallel()
 	root := v010Project(t, true)
 	before := read(t, root, ownControllers)
 	inTheWay := "kubernetes/a/controllers/generated/topolvm-nodes-patch.yaml"

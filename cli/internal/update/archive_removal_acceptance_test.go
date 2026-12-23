@@ -76,6 +76,7 @@ func archiveMise(t *testing.T, root string) map[string]any {
 }
 
 func TestArchiveAcceptanceInit(t *testing.T) {
+	t.Parallel()
 	for _, tag := range []string{"v0.2.0", "v0.2.0-rc.3"} {
 		t.Run(tag, func(t *testing.T) {
 			root := t.TempDir()
@@ -226,12 +227,6 @@ run = "echo autark8s-tools"
 
 func archiveProject(t *testing.T, from string, mixed, tracked bool) string {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	for _, who := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+who+"_NAME", "Fixture")
-		t.Setenv("GIT_"+who+"_EMAIL", "fixture@example.org")
-	}
 	root := t.TempDir()
 	if _, err := archiveCommand(t, from, "init", root); err != nil {
 		t.Fatal(err)
@@ -259,6 +254,7 @@ func archiveExpected(t *testing.T, root, tag string) map[string]any {
 }
 
 func TestArchiveAcceptanceUpdate(t *testing.T) {
+	t.Parallel()
 	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.2.0-rc.1", "v0.2.0-rc.2"} {
 		for _, target := range []string{"v0.2.0", "v0.2.0-rc.3"} {
 			t.Run(from+" to "+target, func(t *testing.T) {
@@ -345,6 +341,7 @@ func archiveUpgrade(t *testing.T, root, from, target string, explicit bool) {
 }
 
 func TestArchiveAcceptanceMixedPin(t *testing.T) {
+	t.Parallel()
 	root := archiveProject(t, "v0.1.2", true, false)
 	start := git(t, root, "rev-parse", "HEAD")
 	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.1.2", "v0.2.0"), Snapshots: update.Registered()})
@@ -355,6 +352,7 @@ func TestArchiveAcceptanceMixedPin(t *testing.T) {
 }
 
 func TestArchiveAcceptanceRecovery(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"continue", "abort"} {
 		t.Run(action, func(t *testing.T) {
 			root := archiveProject(t, "v0.2.0-rc.2", false, action == "continue")
@@ -395,6 +393,7 @@ func TestArchiveAcceptanceRecovery(t *testing.T) {
 }
 
 func TestArchiveAcceptanceAlreadyMigrated(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"v0.2.0-rc.4", "v0.2.0", "v0.2.1"} {
 		t.Run(target, func(t *testing.T) {
 			from := "v0.2.0-rc.3"
@@ -424,6 +423,7 @@ func TestArchiveAcceptanceAlreadyMigrated(t *testing.T) {
 }
 
 func TestArchiveAcceptanceSimulatedHandoff(t *testing.T) {
+	t.Parallel()
 	for _, from := range []string{"v0.1.0", "v0.1.1", "v0.1.2", "v0.1.3", "v0.2.0-rc.1"} {
 		t.Run(from, func(t *testing.T) {
 			root := archiveProject(t, from, false, false)
@@ -452,6 +452,7 @@ func TestArchiveAcceptanceSimulatedHandoff(t *testing.T) {
 }
 
 func TestArchiveAcceptanceEveryLock(t *testing.T) {
+	t.Parallel()
 	const from = "v0.1.0"
 	targets := []string{"v0.1.1", "v0.1.2", "v0.2.0", "v0.2.1"}
 	root := archiveProject(t, from, false, true)
@@ -491,6 +492,7 @@ func TestArchiveAcceptanceEveryLock(t *testing.T) {
 }
 
 func TestArchiveAcceptanceDefinitions(t *testing.T) {
+	t.Parallel()
 	const from = "v0.2.0-rc.2"
 	const header = "# The tools the autark8s scripts run, as release " + from + " pins them. A pin in [tools] below wins.\n"
 	for label, definition := range map[string]string{
@@ -537,6 +539,7 @@ func TestArchiveAcceptanceDefinitions(t *testing.T) {
 }
 
 func TestArchiveAcceptanceIgnoredLock(t *testing.T) {
+	t.Parallel()
 	root := archiveProject(t, "v0.1.2", false, false)
 	write(t, root, ".gitignore", "mise.lock\n")
 	git(t, root, "commit", "-qam", "ignore lock")
@@ -649,6 +652,7 @@ func applyStarterExpectation(t *testing.T, config map[string]any, tag string) {
 }
 
 func TestArchiveAcceptanceStandaloneUpdate(t *testing.T) {
+	t.Parallel()
 	const from, target = "v0.2.0", "v0.2.1"
 	root := archiveProject(t, from, false, true)
 	fresh := t.TempDir()

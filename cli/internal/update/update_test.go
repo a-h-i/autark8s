@@ -157,12 +157,6 @@ const testRepo = "ssh://git@github.com/example-org/example-project"
 // newProject renders a project pinned to tools with a cluster for each name and commits the result. The first cluster's OCIRepository pins a digest; its modules are by tag.
 func newProject(t *testing.T, tools string, clusters ...string) string {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
-	for _, k := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+k+"_NAME", "Test")
-		t.Setenv("GIT_"+k+"_EMAIL", "test@example.com")
-	}
 	root := t.TempDir()
 	projectTag := tools
 	folder := ""
@@ -232,6 +226,7 @@ func newProject(t *testing.T, tools string, clusters ...string) string {
 }
 
 func TestUpdateFromV011AddsTheCompleteV020DashboardTree(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.1.1", "a")
 	if _, err := runUpdate(t, root, update.Options{
 		Releases: releases("v0.1.1", "v0.2.0"), Snapshots: update.Registered(), Apply: true,
@@ -364,6 +359,7 @@ func bump(content, release string) string {
 }
 
 func TestUpdateLeavesOneCommitPerVersionEachChangingOnlyThePins(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a", "b")
 	before := map[string]string{}
 	pins := []string{
@@ -423,6 +419,7 @@ func TestUpdateLeavesOneCommitPerVersionEachChangingOnlyThePins(t *testing.T) {
 }
 
 func TestASecondRunMakesTheNextFreeBranch(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	for _, want := range []string{"deps/autark8s", "deps/autark8s-1", "deps/autark8s-2"} {
@@ -437,6 +434,7 @@ func TestASecondRunMakesTheNextFreeBranch(t *testing.T) {
 }
 
 func TestAReleaseCandidateIsTakenOnlyAsTheTarget(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.0.3", "v0.1.0-rc.1", "v0.1.0-rc.2")
 	if _, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.0-rc.2", Apply: true}); err != nil {
@@ -451,6 +449,7 @@ func TestAReleaseCandidateIsTakenOnlyAsTheTarget(t *testing.T) {
 }
 
 func TestWithoutTargetTheNewestFullReleaseIsTheTarget(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0-rc.1"), Apply: true})
 	if err != nil {
@@ -462,6 +461,7 @@ func TestWithoutTargetTheNewestFullReleaseIsTheTarget(t *testing.T) {
 }
 
 func TestAReleaseGitHubNoLongerListsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	snapshots := update.Snapshots{"v0.0.4": update.Pseudo()}
@@ -475,6 +475,7 @@ func TestAReleaseGitHubNoLongerListsStopsTheUpdateBeforeAnyChange(t *testing.T) 
 }
 
 func TestPinsNamingDifferentReleasesAreRefusedAndEachIsListed(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a", "b")
 	f := "kubernetes/b/b.autark8s.yaml"
 	write(t, root, f, strings.Replace(read(t, root, f), "tag: "+pinned, "tag: v0.0.3", 1))
@@ -494,6 +495,7 @@ func TestPinsNamingDifferentReleasesAreRefusedAndEachIsListed(t *testing.T) {
 }
 
 func TestAProjectThatPinsAFolderIsRefused(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "../platform/autark8s-tools", "a")
 	_, err := runUpdate(t, root, update.Options{Releases: releases("v0.0.3"), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "pins a folder") || !strings.Contains(err.Error(), "tofu/clusters/a/main.tf") {
@@ -502,6 +504,7 @@ func TestAProjectThatPinsAFolderIsRefused(t *testing.T) {
 }
 
 func TestUncommittedChangesToTrackedFilesAreRefusedButUntrackedFilesAreNot(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "notes.txt", "untracked")
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
@@ -516,6 +519,7 @@ func TestUncommittedChangesToTrackedFilesAreRefusedButUntrackedFilesAreNot(t *te
 }
 
 func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:image-automation")
 	f := "kubernetes/a/a.autark8s.yaml"
@@ -541,6 +545,7 @@ func TestUpdateKeepsWhatElseTheClusterFileHoldsAndTheMirrorItNames(t *testing.T)
 }
 
 func TestAFormattedMiseTomlKeepsItsCommentsAndLayout(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "mise.toml", `# my tools
 # The tools the autark8s scripts run, as release v0.0.2 pins them.
@@ -594,6 +599,7 @@ func (s stepWrites) Apply(env update.Env) ([]string, error) {
 }
 
 func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	snapshots := update.Snapshots{"v0.0.3": {Steps: []update.Step{stepWrites{"added.txt"}}}}
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Apply: true}); err != nil {
@@ -609,6 +615,7 @@ func TestAVersionWithItsOwnSnapshotRunsItsStepsInOneCommit(t *testing.T) {
 }
 
 func TestTheDependenciesAreInstalledOnlyWhenTheAnswerIsYes(t *testing.T) {
+	t.Parallel()
 	for _, installs := range []bool{true, false} {
 		root := newProject(t, pinned, "a")
 		res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Confirm: answering(installs)})
@@ -642,6 +649,7 @@ func comments(content string) []string {
 }
 
 func TestTheReleaseInMiseTomlsHeaderCommentMovesAndNoOtherCommentChanges(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	before := comments(read(t, root, "mise.toml"))
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Apply: true}); err != nil {
@@ -667,6 +675,7 @@ func TestTheReleaseInMiseTomlsHeaderCommentMovesAndNoOtherCommentChanges(t *test
 }
 
 func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
+	t.Parallel()
 	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodHead || r.URL.Path != "/v2/mirror/kubernetes/manifests/v0.0.3" {
 			http.NotFound(w, r)
@@ -695,6 +704,7 @@ func TestAnInsecureClusterHasItsDigestReadOverPlainHTTP(t *testing.T) {
 }
 
 func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	base := git(t, root, "rev-parse", "--abbrev-ref", "HEAD")
 	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.0.5", "v0.1.0")
@@ -741,6 +751,7 @@ func TestAnUpdateEndsAtTheFirstVersionThatMustBeDeployedOnItsOwn(t *testing.T) {
 }
 
 func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	snapshots := update.Snapshots{"v0.0.4": {DeployAlone: true}}
 	res, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4"), Snapshots: snapshots, Apply: true})
@@ -756,6 +767,7 @@ func TestAMarkedVersionThatIsTheTargetEndsTheUpdateAsAnyOther(t *testing.T) {
 }
 
 func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComments(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	locked := "# the first host\nname: host-1\nreserve_mib: 8192\nlock_memory: true # was locked\nstorage:\n  volume_groups:\n    vms: { on: a }\n"
 	write(t, root, "topology/hosts/host-1.yaml", locked)
@@ -780,6 +792,7 @@ func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComme
 }
 
 func TestAHostFileWithBothSettingsStopsTheUpdate(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nlock_memory: true\npreallocate_memory: false\n")
 	git(t, root, "add", "-A")
@@ -805,6 +818,7 @@ func (h *handoff) run(dir string, env []string, name string, args ...string) err
 }
 
 func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{exit: errors.New("exit status 3")}
@@ -829,6 +843,7 @@ func TestACLIThatIsNotTheTargetsRunsTheTargetsFromTheProjectAndReturnsItsExit(t 
 }
 
 func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
 	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3"), Build: buildinfo.Parse("0.0.2"), Handoff: h.run}); err != nil {
@@ -840,6 +855,7 @@ func TestTheHandedOffRunIsAlwaysGivenTheTargetAndYesOnlyWhenAsked(t *testing.T) 
 }
 
 func TestAMarkedRunThatIsNotTheTargetsFailsInsteadOfStartingAnother(t *testing.T) {
+	t.Parallel()
 	for stamp, running := range map[string]string{"0.0.2": "this is v0.0.2", "dev": "this is dev"} {
 		root := newProject(t, pinned, "a")
 		start := git(t, root, "rev-parse", "HEAD")
@@ -869,6 +885,7 @@ func TestARunStartedWithTheMarkerSetIsTheTargetsAndStartsNoOther(t *testing.T) {
 }
 
 func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	h := &handoff{}
 	if _, err := runUpdate(t, root, update.Options{
@@ -885,6 +902,7 @@ func TestTheTargetsCLIRunsTheUpdateItselfEvenWhenMarked(t *testing.T) {
 }
 
 func TestACLIStampedWithoutTheVMatchesATargetWithIt(t *testing.T) {
+	t.Parallel()
 	for _, startedBy := range []string{"", pinned} {
 		root := newProject(t, pinned, "a")
 		h := &handoff{}
@@ -907,6 +925,7 @@ func withoutGitleaks(t *testing.T, root string) {
 }
 
 func TestAProjectWithoutGitleaksGetsItInV003sCommitAndTheCheckPasses(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	withoutGitleaks(t, root)
 	start := git(t, root, "rev-parse", "HEAD")
@@ -936,6 +955,7 @@ func TestAProjectWithoutGitleaksGetsItInV003sCommitAndTheCheckPasses(t *testing.
 }
 
 func TestAProjectThatHasGitleaksKeepsItAsItIs(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	own := "title = \"mine\"\n"
 	if err := os.WriteFile(filepath.Join(root, ".gitleaks.toml"), []byte(own), 0o644); err != nil {
@@ -969,6 +989,7 @@ func beforeTheSignatureCheck(t *testing.T, root, cluster string) (with, without 
 }
 
 func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a", "b", "mirrored", "checked")
 	autark8s(t, "--project", root, "cluster", "component", "add", "a", "infra:image-automation")
 	file := func(c string) string { return "kubernetes/" + c + "/" + c + ".autark8s.yaml" }
@@ -1024,6 +1045,7 @@ func unchanged(t *testing.T, root, start string) {
 }
 
 func TestAnArtifactWhoseSignatureFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	_, err := runUpdate(t, root, update.Options{
@@ -1045,6 +1067,7 @@ func onMirror(t *testing.T, root, mirror string) {
 }
 
 func TestAMirrorWhoseDigestDiffersOrCannotBeReadStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	mirror := "oci://registry.example.com/mirror/kubernetes"
 	for name, d := range map[string]mirrorDigests{
 		"differs":    {mirror: mirror, digest: digestOf("another")},
@@ -1062,6 +1085,7 @@ func TestAMirrorWhoseDigestDiffersOrCannotBeReadStopsTheUpdateBeforeAnyChange(t 
 }
 
 func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *testing.T) {
+	t.Parallel()
 	mirror := "oci://registry.example.com/mirror/kubernetes"
 	root := newProject(t, pinned, "a", "b")
 	onMirror(t, root, mirror)
@@ -1088,6 +1112,7 @@ func TestAMirrorWhoseDigestMatchesIsWrittenAndWarnedAboutAtTheStartAndTheEnd(t *
 }
 
 func TestATargetCLIWhoseAttestationFailsIsNotRun(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	h := &handoff{}
@@ -1118,6 +1143,7 @@ func onMirrorWithoutDigest(t *testing.T, root, mirror string) string {
 }
 
 func TestAMirrorWithoutADigestWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	mirror := "oci://registry.example.com/mirror/kubernetes"
 	for name, d := range map[string]mirrorDigests{
 		"differs":    {mirror: mirror, digest: digestOf("another")},
@@ -1135,6 +1161,7 @@ func TestAMirrorWithoutADigestWhoseTagNamesAnotherDigestStopsTheUpdateBeforeAnyC
 }
 
 func TestAMirrorWithoutADigestWhoseTagMatchesIsWarnedAboutAndGetsNoDigest(t *testing.T) {
+	t.Parallel()
 	mirror := "oci://registry.example.com/mirror/kubernetes"
 	root := newProject(t, pinned, "a", "b")
 	f := onMirrorWithoutDigest(t, root, mirror)
@@ -1159,6 +1186,7 @@ const releaseAgeLines = "# A new release of autark8s installs without mise's min
 	"minimum_release_age_excludes = [\"autark8s\", \"autark8s-tools\"]\n"
 
 func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWritesThem(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	want := read(t, root, "mise.toml")
 	if !strings.Contains(want, releaseAgeLines) {
@@ -1182,6 +1210,7 @@ func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWrite
 }
 
 func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	mine := "minimum_release_age_excludes = [\"autark8s\", \"jq\"] # mine\n"
 	write(t, root, "mise.toml", strings.Replace(read(t, root, "mise.toml"), releaseAgeLines, mine, 1))
@@ -1199,6 +1228,7 @@ func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) 
 }
 
 func TestAToolsArchiveWhoseAttestationFailsStopsTheUpdateBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	_, err := runUpdate(t, root, update.Options{
@@ -1212,6 +1242,7 @@ func TestAToolsArchiveWhoseAttestationFailsStopsTheUpdateBeforeAnyChange(t *test
 }
 
 func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	var checked []string
 	if _, err := runUpdate(t, root, update.Options{
@@ -1227,6 +1258,7 @@ func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
 }
 
 func TestAPatchOfAnOlderLineIsTheTargetWhenNamed(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	list := releases(pinned, "v0.1.0", "v0.1.1", "v0.2.0")
 
@@ -1241,6 +1273,7 @@ func TestAPatchOfAnOlderLineIsTheTargetWhenNamed(t *testing.T) {
 }
 
 func TestTheUpdateToV020RewritesTheSecretsRuleOfAV010ProjectsAgentsFile(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	rule := "- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it"
 	v010 := "- **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`)."
@@ -1258,6 +1291,7 @@ func TestTheUpdateToV020RewritesTheSecretsRuleOfAV010ProjectsAgentsFile(t *testi
 }
 
 func TestTheUpdateToV020RewritesTheVolumeRuleAndNamesAnEditedOne(t *testing.T) {
+	t.Parallel()
 	const v010 = "**Never remove a `prevent_destroy`** to get an apply through."
 	const v020 = "**Never apply a plan that deletes a volume** the person hasn't confirmed."
 	for name, c := range map[string]struct {
@@ -1293,6 +1327,7 @@ func TestTheUpdateToV020RewritesTheVolumeRuleAndNamesAnEditedOne(t *testing.T) {
 }
 
 func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChangesNothing(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	old := strings.NewReplacer("admin check --ssh", "admin check:ssh", "admin check --age", "admin check:age").Replace(read(t, root, "mise.toml"))
 	if !strings.Contains(old, "admin check:ssh") {
@@ -1333,6 +1368,7 @@ func TestTheUpdateToV020RenamesTheCommandsAV010ProjectCarriesAndTheNextRunChange
 }
 
 func TestTheUpdateToV020NamesTheSecretCommandsInTheFilesAV010ProjectHolds(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	toV010 := strings.NewReplacer("`autark8s secret sync`", "`autark8s sops render`", "`autark8s secret new`", "`autark8s-secret-skeleton`")
 	starters := map[string]string{}
@@ -1356,6 +1392,7 @@ func TestTheUpdateToV020NamesTheSecretCommandsInTheFilesAV010ProjectHolds(t *tes
 }
 
 func TestTheUpdateToV020NamesTheCheckCommandsInTheFilesAV010ProjectHolds(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	toV010 := strings.NewReplacer("(autark8s check)", "(autark8s-check)", `run = "autark8s check"`, `run = "autark8s-check"`,
 		"`autark8s host capacity`", "`autark8s-host-capacity`", "`autark8s doctor`", "`autark8s-doctor`", "autark8s check caches", "autark8s-check caches")
@@ -1384,6 +1421,7 @@ func TestTheUpdateToV020NamesTheCheckCommandsInTheFilesAV010ProjectHolds(t *test
 }
 
 func TestTheUpdateToV020MakesGitleaksScanTheSopsCreationRulesFile(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	config := read(t, root, ".gitleaks.toml")
 	old := strings.NewReplacer(
@@ -1409,6 +1447,7 @@ func TestTheUpdateToV020MakesGitleaksScanTheSopsCreationRulesFile(t *testing.T) 
 }
 
 func TestArchiveVerificationFollowsDeployAloneEndpoint(t *testing.T) {
+	t.Parallel()
 	for _, endpoint := range []string{"v0.1.2", "v0.2.0"} {
 		t.Run(endpoint, func(t *testing.T) {
 			root := newProject(t, "v0.1.1")
@@ -1443,6 +1482,7 @@ func TestArchiveVerificationFollowsDeployAloneEndpoint(t *testing.T) {
 }
 
 func TestArchiveMigrationPreservesAdjacentExemptions(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.1.1")
 	text := strings.Replace(read(t, root, "mise.toml"), `["autark8s", "autark8s-tools"]`, `["autark8s", "autark8s-tools", "autark8s-tools"]`, 1)
 	write(t, root, "mise.toml", text)
@@ -1467,6 +1507,7 @@ func lockInputs(t *testing.T, root string, inputs *[]string) update.Runner {
 }
 
 func TestTheSnapshotThatEmbedsTheToolsDecidesTheLayoutOfEachRelease(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.1.1")
 	var inputs, checked []string
 	_, err := runUpdate(t, root, update.Options{
@@ -1497,6 +1538,7 @@ func TestTheSnapshotThatEmbedsTheToolsDecidesTheLayoutOfEachRelease(t *testing.T
 }
 
 func TestAPatchAfterTheMoveRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.1.1")
 	updateWith := func(releases fakeReleases) string {
 		t.Helper()
@@ -1527,6 +1569,7 @@ func TestAPatchAfterTheMoveRemovesAnArchivePinAddedAgainAndKeepsNewComments(t *t
 }
 
 func TestTheMoveToEmbeddedToolsRemovesTheArchivesCommentsHoweverTheyAreWritten(t *testing.T) {
+	t.Parallel()
 	const tools, alias, pins = "[tools.autark8s-tools]\n", "[tool_alias]\n", "[tools.autark8s]\n"
 	starter := map[string]string{
 		"include": "# The tools the autark8s scripts run, as release v0.1.1 pins them. A pin in [tools] below wins.\n",
@@ -1609,6 +1652,7 @@ func TestTheMoveToEmbeddedToolsRemovesTheArchivesCommentsHoweverTheyAreWritten(t
 }
 
 func TestAnAdoptersNotesStayThroughRepeatedUpgrades(t *testing.T) {
+	t.Parallel()
 	const starter, note = "# Keep both on the release the include above names.\n", "# Keep both versions for rollback.\n"
 	root := newProject(t, "v0.1.1")
 	mise := read(t, root, "mise.toml")

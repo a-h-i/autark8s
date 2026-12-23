@@ -13,6 +13,7 @@ import (
 )
 
 func TestContinueRefusesAFileWithConflictMarkersOrYAMLThatDoesNotParse(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, file, content string
 		why                 string // empty: the file is accepted
@@ -52,6 +53,7 @@ func TestContinueRefusesAFileWithConflictMarkersOrYAMLThatDoesNotParse(t *testin
 }
 
 func TestContinueIgnoresAFileThatIsGoneAndChecksOnlyTheNamedOnes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "other.yaml"), []byte("a: [1\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -62,6 +64,7 @@ func TestContinueIgnoresAFileThatIsGoneAndChecksOnlyTheNamedOnes(t *testing.T) {
 }
 
 func TestSavingOverAStateFileThatCannotBeWrittenInPlaceStillReplacesIt(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -91,6 +94,7 @@ func TestSavingOverAStateFileThatCannotBeWrittenInPlaceStillReplacesIt(t *testin
 }
 
 func TestAYAMLFileWithACapitalExtensionIsParsed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "A.YAML"), []byte("a: [1\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -101,6 +105,7 @@ func TestAYAMLFileWithACapitalExtensionIsParsed(t *testing.T) {
 }
 
 func TestTheStateIsWrittenBeforeTheTargetFile(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)

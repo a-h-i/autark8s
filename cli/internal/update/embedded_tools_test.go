@@ -44,6 +44,7 @@ func embeddedProject(t *testing.T, head, tail string) string {
 const pinsInclude = `include = [".mise/autark8s.toml"]`
 
 func TestAnUpdateWritesThePinsFileAndIncludesItWhateverTheProjectWrote(t *testing.T) {
+	t.Parallel()
 	pins, err := project.Pins()
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +104,7 @@ func TestAnUpdateWritesThePinsFileAndIncludesItWhateverTheProjectWrote(t *testin
 }
 
 func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ list, want string }{
 		"one line":                              {`["autark8s", "autark8s-tools"]`, `["autark8s"]`},
 		"one line, a comma at the end":          {`["autark8s", "autark8s-tools",]`, `["autark8s",]`},
@@ -133,6 +135,7 @@ func TestAnUpdateTakesTheArchiveOutOfAListHoweverItIsWritten(t *testing.T) {
 }
 
 func TestAnUpdateReplacesAChangedPinsFile(t *testing.T) {
+	t.Parallel()
 	root := embeddedProject(t, pinsInclude+"\n\n", "")
 	write(t, root, project.PinsPath, "[tools]\npython = \"3.10.1\"\n")
 	git(t, root, "add", project.PinsPath)
@@ -151,6 +154,7 @@ func TestAnUpdateReplacesAChangedPinsFile(t *testing.T) {
 }
 
 func TestAnUpdateNamesTheReleasesToolsTheProjectPinsItself(t *testing.T) {
+	t.Parallel()
 	root := embeddedProject(t, "", "\n[tools]\nkubectl = \"1.30.0\"\nmine = \"1\"\n\n[tools.python]\nversion = \"3.10.1\"\n")
 	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()})
 	if err != nil {
@@ -165,6 +169,7 @@ func TestAnUpdateNamesTheReleasesToolsTheProjectPinsItself(t *testing.T) {
 }
 
 func TestAnUpdateStopsOnAnIncludeItCannotExtend(t *testing.T) {
+	t.Parallel()
 	for name, head := range map[string]string{"is not a list": "include = \"./shared.toml\"\n\n", "is an empty list": "include = []\n\n"} {
 		t.Run(name, func(t *testing.T) {
 			root := embeddedProject(t, head, "")
@@ -180,6 +185,7 @@ func TestAnUpdateStopsOnAnIncludeItCannotExtend(t *testing.T) {
 }
 
 func TestAnUpdateGoesOnOnceTheIncludeIsFixed(t *testing.T) {
+	t.Parallel()
 	root := embeddedProject(t, "include = \"./shared.toml\"\n\n", "")
 	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}
 	if _, err := runUpdate(t, root, o); err == nil {
@@ -198,6 +204,7 @@ func TestAnUpdateGoesOnOnceTheIncludeIsFixed(t *testing.T) {
 }
 
 func TestAnUpdateKeepsAPinsFileThatIsNotItsOwn(t *testing.T) {
+	t.Parallel()
 	for name, place := range map[string]func(t *testing.T, root string){
 		"untracked": func(t *testing.T, root string) { write(t, root, project.PinsPath, "mine\n") },
 		"a link": func(t *testing.T, root string) {
@@ -235,6 +242,7 @@ func TestAnUpdateKeepsAPinsFileThatIsNotItsOwn(t *testing.T) {
 }
 
 func TestAnUpdateStopsOnAnIgnoredPinsFile(t *testing.T) {
+	t.Parallel()
 	root := embeddedProject(t, "", "")
 	write(t, root, ".gitignore", read(t, root, ".gitignore")+"\n.mise/\n")
 	git(t, root, "commit", "-qam", "ignore .mise")
@@ -245,6 +253,7 @@ func TestAnUpdateStopsOnAnIgnoredPinsFile(t *testing.T) {
 }
 
 func TestUpdateRefusesAProjectOnACheckoutsFolder(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.1.1")
 	write(t, root, "mise.toml", pinsInclude+"\n\n[env]\nAUTARK8S_PLATFORM = \"{{config_root}}/../kubernetes\"\n")
 	collection := "../dist/autark8s-host-0.0.0.tar.gz"

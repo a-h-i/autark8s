@@ -71,6 +71,7 @@ func updateToV021(t *testing.T, root, from string) {
 func unedited(s string) string { return s }
 
 func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
+	t.Parallel()
 	links := 0
 	for f, content := range freshAlerts(t) {
 		for _, m := range runbookURL.FindAllStringSubmatch(content, -1) {
@@ -86,6 +87,7 @@ func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 }
 
 func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
+	t.Parallel()
 	want := freshAlerts(t)
 	for _, from := range []string{"v0.1.1", "v0.2.0"} {
 		t.Run(from, func(t *testing.T) {
@@ -101,6 +103,7 @@ func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
 }
 
 func TestAnAdoptersThresholdAndAlertAreKeptWhenTheLinksMove(t *testing.T) {
+	t.Parallel()
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
 	thresholds := strings.NewReplacer(`{state="failed"} > 0`, `{state="failed"} > 1`, "storage_pool_state != 2", "storage_pool_state != 3", `up{job="api-proxy"} == 0`, `up{job="api-proxy"} < 1`)
 	edit := func(s string) string { return thresholds.Replace(s) + own }
@@ -122,6 +125,7 @@ func TestAnAdoptersThresholdAndAlertAreKeptWhenTheLinksMove(t *testing.T) {
 }
 
 func TestAnAdoptersOwnRunbookLinkIsKept(t *testing.T) {
+	t.Parallel()
 	own := "https://wiki.example.com/storage"
 	root := alertsProject(t, "v0.2.0", func(s string) string {
 		return strings.ReplaceAll(s, oldPages+"host-storage.md", own)

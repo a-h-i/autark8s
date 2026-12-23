@@ -42,6 +42,7 @@ func commitFiles(t *testing.T, root string, files map[string]string) {
 
 // Every base after a merge's first is a change that release made, so an update to it has to make the change.
 func TestAReleaseALaterMergeHasABaseForBringsThatFileItself(t *testing.T) {
+	t.Parallel()
 	for tag, snap := range update.Registered() {
 		for _, step := range snap.Steps {
 			merge, ok := step.(update.Merge)
@@ -70,6 +71,7 @@ func TestAReleaseALaterMergeHasABaseForBringsThatFileItself(t *testing.T) {
 }
 
 func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTheirs(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	edited := "# The values.\n# Two, for the adopter's load.\nreplicas: 2\nport: 80\nimage: busybox:1.36\n"
 	commitFiles(t, root, map[string]string{"theirs.yaml": valuesTheirs, "base.yaml": valuesBase, "edited.yaml": edited})
@@ -99,6 +101,7 @@ func TestTheMergeStepCommitsTheFilesItMergedAndLeavesAMissingFileAndOneEqualToTh
 }
 
 func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperatorResolved(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.36-ours", 1)})
 	start := git(t, root, "rev-parse", "HEAD")
@@ -133,6 +136,7 @@ func TestAConflictingMergeStopsWithGitsMarkersAndContinueCommitsTheFileTheOperat
 }
 
 func TestAbortAfterAConflictingMergeGivesTheAdopterTheirFileBack(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	ours := strings.Replace(valuesBase, "1.36", "1.36-ours", 1)
 	commitFiles(t, root, map[string]string{"values.yaml": ours})
@@ -155,6 +159,7 @@ func TestAbortAfterAConflictingMergeGivesTheAdopterTheirFileBack(t *testing.T) {
 }
 
 func TestEachMergeTakesTheBaseOfTheReleaseTheProjectComesFromAtItsVersion(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	commitFiles(t, root, map[string]string{"at-v003.yaml": "a: 2\n", "at-v004.yaml": "a: 3\n"})
 	bases := map[string]string{pinned: "a: 2\n", "v0.0.3": "a: 3\n"}
