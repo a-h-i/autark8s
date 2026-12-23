@@ -8,7 +8,7 @@
 What is known:
 
 - A cluster's first build is [create-a-cluster.md](create-a-cluster.md); its keys, secrets, state bucket and DNS zone already exist the second time.
-- **Without an etcd snapshot,** the control plane is made again and Flux applies the project's manifests again. This has not been run. What existed only in etcd is lost:
+- **Without an etcd snapshot,** the control plane is made again and Flux applies the project's manifests again, by [recover-every-control-plane-without-a-snapshot.md](recover-every-control-plane-without-a-snapshot.md). What existed only in etcd is lost:
   - each volume's binding, the PersistentVolume and its claim: the data stays on the workers' disks with nothing pointing at it, and each stateful app is restored from its own backup;
   - Secrets made in the cluster, such as issued certificates.
 - **With a snapshot,** [a control plane has failed](../troubleshooting/control-plane-failed.md) says which case applies.
