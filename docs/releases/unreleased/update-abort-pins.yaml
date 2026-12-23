@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when `autark8s update` was killed while `mise lock` ran, `--abort` left a new `.mise/autark8s.toml` behind, or refused to run because that file had changed.
+custom:
+  Title: |-
+    `autark8s update --abort` also undoes `.mise/autark8s.toml` after the update was killed.
