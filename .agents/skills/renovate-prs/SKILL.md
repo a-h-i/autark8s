@@ -11,7 +11,7 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 - **`DO NOT MERGE` is the maintainer's hold.** Skip a pull request that carries it: don't assess, fix or comment. Add it yourself only with the issue that explains it, and only the maintainer removes one you didn't add.
 - **What you may merge** (step 5 says how):
-  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not one pinned in ), test images, scanners. It may change `.github/` or `mise.toml` 
+  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not one pinned in ), test images, scanners. It may change `.github/` or `mise.toml`
   - **Adopter facing dependencies** `cli/internal/project/starter/mise/autark8s.toml` and other pins in kubernetes may be merged if they address security vulnerabilities or are minor/patch bumps that do not have breaking changes.
   - **No breaking changes** These are left for the maintainer to review after you fix any issues with the PR
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
@@ -47,19 +47,17 @@ Leave out those labelled `DO NOT MERGE`. Read the last comment on the open issue
 
 Then one verdict each:
 
-| Verdict   | When                                                                            |
-| --------- | ------------------------------------------------------------------------------- |
-| **merge** | Check's green and no breaking changes     |
-| **fix**   | checks red, or upstream needs a change the repo can make on the branch, or other places need to be updated in sync that renovate missed or split across PRs          |
-| **prove** | runtime, checks green, nothing breaking upstream                                |
-| **hold**  | major, breaking, a migration an adopter must run, or a fix larger than the bump |
-| **wait**  | checks pending, or another pull request must land first: say which              |
+| Verdict   | When                                                                                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **merge** | Check's green and no breaking changes                                                                                                                       |
+| **fix**   | checks red, or upstream needs a change the repo can make on the branch, or other places need to be updated in sync that renovate missed or split across PRs |
+| **prove** | runtime, checks green, nothing breaking upstream                                                                                                            |
+| **hold**  | major, breaking, a migration an adopter must run, or a fix larger than the bump                                                                             |
+| **wait**  | checks pending, or another pull request must land first: say which                                                                                          |
 
 ## 3. Fix
 
 In a worktree on Renovate's branch:
-
-
 
 - Diagnose and fix the cause.
 - Commit as `fix(deps): <what the update needed>`, and push to the same branch. Renovate stops rebasing a branch someone else committed to.
