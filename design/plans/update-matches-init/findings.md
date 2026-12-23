@@ -15,3 +15,15 @@ Released CLIs and their own `update`, on throwaway projects with one cluster, 20
 - **The DNS settings files stay** after `update` to v0.2.0: its notes leave them to the adopter.
 - **Two fresh projects of one version differ** in keys, certificates and secrets only.
 - **Not run:** v0.0.5 to v0.0.7 and v0.1.2 as starts, the candidates, `infra:openbao` and `infra:alloy:write-remote`.
+
+## The working tree, at f5c7d7eb
+
+Projects made by the released v0.1.0, v0.1.1, v0.1.3 and v0.2.0, updated by the working tree as v0.2.1 with the tests' fake releases, 2026-12-23.
+
+- **From v0.2.0:** every file matches a fresh project's, but for keys and certificates.
+- **From v0.1:** what v0.2.0's update left behind, above, and the files `autark8s cluster sync` writes.
+- **Projects made by v0.1.0, v0.1.1 and v0.1.3** differ from each other in versions only.
+- **A CLI stamped with an unreleased version can't run `cluster add`:** it verifies the modules of its release on GitHub. The fresh project was made by the same source stamped v0.2.0.
+- **A v0.1 project whose platform artifact has no digest keeps none:** `update` moves a digest only where there is one. A stored project has to be made with one.
+- **One cluster can't hold every component:** `infra:alloy:write-local` excludes `infra:alloy:write-remote`, and `infra:openbao` needs a data disk. A stored project needs two clusters.
+- **Three bumps of a starter's versions** have merged since v0.1.0: #900, #723 and #572.
