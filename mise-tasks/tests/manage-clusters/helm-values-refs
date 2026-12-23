@@ -7,10 +7,9 @@
 #MISE   "fixture-projects/forgejo/kubernetes/**",
 #MISE   "fixture-projects/forgejo/topology/**",
 #MISE   "kubernetes/**",
-#MISE   "mise-tasks/test/k8s/setup_suite.bash",
-#MISE   "mise-tasks/test/k8s/.bats/run-logs",
 #MISE ]
-#MISE outputs=[]
+#MISE outputs=[".cache/test-notes/manage-clusters-helm-values-refs"]
+#MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public

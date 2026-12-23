@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `scripts/prune-task-cache <mise task cache> <marker>`: before the cache is saved, removes each entry whose
+# outputs are over 1 MiB and that this run neither used nor made: mise touches an entry it uses, so it is older
+# than the marker, a file written when the cache was restored. Results are kept, however old: each is under 1 KiB.
+set -euo pipefail
+cache=$1 marker=$2
+[[ -f $marker ]] || {
+  echo "prune-task-cache: no marker $marker" >&2
+  exit 1
+}
+[[ -d $cache ]] || exit 0
+while IFS= read -r -d '' archive; do
+  # The record goes with its outputs: mise calls a record without them corrupt.
+  rm -f "$archive" "${archive%.tar.zst}.json"
+done < <(find "$cache" -type f -name '*.tar.zst' -size +1M ! -newer "$marker" -print0)

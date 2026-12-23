@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Lists what the script tests' task output hides: the tests each task skipped, and traced's notices, from the
+# files in .cache/test-notes/ that scripts/traced writes and mise replays with a pass. Usage: scripts/list-skips
+# On GitHub Actions the list also goes to the job's summary. A checkout that ran tests before still holds their
+# files: CI's is fresh, and scripts/run-tests removes them before a run.
+set -euo pipefail
+shopt -s nullglob
+cd -- "$(dirname -- "$0")/.."
+files=(.cache/test-notes/*)
+notes=""
+((${#files[@]} == 0)) || notes=$(cat -- "${files[@]}")
+list="Skipped tests and notices of the test tasks:"$'\n'"${notes:-none}"
+printf '%s\n' "$list"
+[[ -z ${GITHUB_STEP_SUMMARY:-} ]] || printf '```text\n%s\n```\n' "$list" >>"$GITHUB_STEP_SUMMARY"

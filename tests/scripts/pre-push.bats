@@ -296,7 +296,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/mise"
   run push "$tip" "$head"
   [ "$status" -eq 0 ]
-  grep -qx "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate ::: test" "$seen"
+  grep -qxF "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate ::: test-bats ::: tests:**" "$seen"
   grep -qx "env AUTARK8S_FORMAT_TASKS=format-markdown" "$seen"
   grep -q -- "--affected-committed --affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
   for task in check-fixture schema-lint lint-go lint-shell lint-workflows test-go test-python; do

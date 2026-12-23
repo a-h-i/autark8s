@@ -1,4 +1,15 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the scripts the install's kickstart runs"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-boot-entries.sh",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-packages.sh",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/install/files/kickstart-pre.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-install-kickstart"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -11,7 +22,9 @@ sed_i() {
 }
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   files=$repo/ansible/ansible_collections/autark8s/host/roles/install/files
   stubs=$BATS_TEST_TMPDIR/stubs
   mkdir -p "$stubs"

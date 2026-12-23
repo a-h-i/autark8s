@@ -7,11 +7,9 @@
 #MISE   "ansible/ansible_collections/autark8s/host/playbooks/**",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "shell_plugins",
-#MISE   "setup_suite.bash",
-#MISE   "mise-tasks/test/host/setup_suite.bash",
-#MISE   "mise-tasks/test/host/.bats/run-logs",
 #MISE ]
-#MISE outputs=[]
+#MISE outputs=[".cache/test-notes/manage-hosts-reboot-play"]
+#MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public

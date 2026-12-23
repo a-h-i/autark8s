@@ -4,23 +4,35 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The script tests, as `mise run test` runs them. Usage: scripts/run-tests [<file>...]
-# Without a file: every file task under mise-tasks/test/ and every file of tests/scripts/.
-# With files: only those. A file under mise-tasks/test/ runs as its task, any other goes to bats.
-# One failing test fails the run, after the others have run.
+# Without a file: every file task under mise-tasks/tests/ and every file of tests/scripts/.
+# With files: only those. A file under mise-tasks/tests/ runs as its task, any other goes to bats.
+# One failing test fails the run, after the others have run. Tasks print one line when they pass, so the run ends
+# with the list of what they skipped (scripts/list-skips).
 set -uo pipefail
+
+"$(dirname -- "$0")/check-test-modes" || exit 1
+
+# run <task>...: the tasks, then the list of this run's skips alone.
+run() {
+  rm -rf -- .cache/test-notes
+  local status=0
+  mise run --continue-on-error "$@" || status=$?
+  [[ ! -x scripts/list-skips ]] || scripts/list-skips
+  exit "$status"
+}
 
 if (($# == 0)); then
   all=(test-bats)
   # mise fails on a pattern that matches no task.
-  ! compgen -G 'mise-tasks/test/*/*' >/dev/null || all+=(::: 'test:**')
-  exec mise run --continue-on-error "${all[@]}"
+  ! compgen -G 'mise-tasks/tests/*/*' >/dev/null || all+=(::: 'tests:**')
+  run "${all[@]}"
 fi
 
 tasks=() files=()
 for file in "$@"; do
   path=${file#"$PWD"/}
   path=${path#./}
-  if [[ $path == mise-tasks/test/*/* ]]; then
+  if [[ $path == mise-tasks/tests/*/* ]]; then
     name=${path#mise-tasks/}
     tasks+=("${name//\//:}" :::)
   else
@@ -32,4 +44,4 @@ if ((${#files[@]} > 0)); then
 else
   unset 'tasks[-1]'
 fi
-exec mise run --continue-on-error "${tasks[@]}"
+run "${tasks[@]}"

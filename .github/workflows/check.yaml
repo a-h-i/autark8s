@@ -4,7 +4,7 @@ name: check
 # before on the same inputs is replayed from mise's task cache.
 # Each night on main, when started by hand (gh workflow run check.yaml --ref <branch>) and when
 # the release workflow calls it with `uncached`, it runs every script test and no other check,
-# with no stored result.
+# with no stored result. At night and by hand it also checks each task's list of files, with strace.
 on:
   push:
     branches: [main, "release/**"]
@@ -30,7 +30,9 @@ jobs:
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       # Outside the checkout: the gitleaks check reads every file in it.
       MISE_TASK_CACHE_DIR: /tmp/mise-tasks
-      MISE_TASK_CACHE_MAX_SIZE: 1GiB
+      # Each saved entry holds the whole folder, in a repository whose caches share 10 GB: mise drops the least
+      # recently used results and builds past this size.
+      MISE_TASK_CACHE_MAX_SIZE: 256MiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,16 +44,33 @@ jobs:
           version: 2026.12.12
           cache: false
           install_args: --locked
-      # The script tests are traced, and a traced test fails in CI without it.
+      # For the traced run at night, and for the tests of scripts/traced itself.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - name: Every test file is a task
+        run: scripts/check-test-modes
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
       - name: Static checks and script tests
         if: env.UNCACHED != 'true'
-        run: "mise run check ::: test"
+        # One run of mise, so that its jobs hold one limit over the checks and every test task.
+        run: |
+          set -o pipefail
+          mise run -j 4 --continue-on-error check ::: test-bats ::: 'tests:**' 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Script tests, with no stored result
         if: env.UNCACHED == 'true'
         env:
           MISE_TASK_CACHE: "off"
+          MISE_JOBS: "4"
+          # Each task is traced at night, and by a start by hand: a release only runs the tests.
+          TRACED: ${{ !inputs.uncached && '1' || '' }}
         run: mise run test
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
+      # mise only warns, among the run's other lines, and the task then runs again on every change.
+      - name: Every pass is stored
+        if: always() && env.UNCACHED != 'true'
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
+      - uses: ./.github/actions/save-dependencies
+        if: always() && env.UNCACHED != 'true'

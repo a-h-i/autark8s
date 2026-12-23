@@ -1,4 +1,35 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the network role's preflight (tasks/preflight.yml)"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/filter/**",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/runtime.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/defaults/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/handlers/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/preflight.yml",
+#MISE   "tests/scripts/fixtures/network/host-first-run.json",
+#MISE   "tests/scripts/fixtures/network/host-second-run.json",
+#MISE   "tests/scripts/fixtures/network/host.vars.json",
+#MISE   "tests/scripts/fixtures/network/render.py",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/action/meta.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/meta",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/meta/argument_specs.json",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/meta/argument_specs.yaml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/meta/argument_specs.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/tasks/preflight",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/network/vars",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-network-preflight"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -9,7 +40,9 @@
 # these tests cover the role's tasks around them.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   fx=$repo/tests/scripts/fixtures/network
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
