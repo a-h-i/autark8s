@@ -11,12 +11,12 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 - **`DO NOT MERGE` is the maintainer's hold.** Skip a pull request that carries it: don't assess, fix or comment. Add it yourself only with the issue that explains it, and only the maintainer removes one you didn't add.
 - **What you may merge** (step 5 says how):
-  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use (not one pinned in ), test images, scanners. It may change `.github/` or `mise.toml`
-  - **Adopter facing dependencies** `cli/internal/project/starter/mise/autark8s.toml` and other pins in kubernetes may be merged if they address security vulnerabilities or are minor/patch bumps that do not have breaking changes.
+  - **A CI-only bump,** once its checks pass: GitHub Actions, the tools in `mise.toml` that only CI and contributors use, test images, scanners. It may change `.github/` or `mise.toml`.
+  - **Adopter facing dependencies** `cli/internal/project/starter/mise/autark8s.toml` and other pins in kubernetes may be merged as long as they are not breaking.
   - **No breaking changes** These are left for the maintainer to review after you fix any issues with the PR
 - **A runtime bump** changes what an adopter runs: an image, a chart, a Talos or Kubernetes version, a Flux or Cilium release, a module provider, a host package or a CLI dependency in a published part (`docs/contributing/release-flow.md`, "What a release publishes").
 - **A fix on Renovate's branch** stays the bump's own: a changed call, a regenerated or vendored file, a fixture or a test that pinned the old version. Anything larger is an issue, and the pull request is held.
-- **Backporting** You can use the backport/vX.X labels to backport security fixes to older releases. While the current release line gets other updates as well. How long releases are supported is in `SECURITY.md`. You may also create your own backport branches if the backport ahs conflicts that require solving.
+- **Backporting** You can use the backport/vX.X labels to backport security fixes and fixes for data loss to older releases. The newest release line gets other updates as well, non-breaking features included. How long releases are supported is in `SECURITY.md`. You may also create your own backport branches if the backport has conflicts that require solving, and change workflows in one.
 - **Renovate Actions** You may edit GH issue #3 to trigger renovate actions, the checkboxes on the PRs themselves do nothing.
 - **Follow `AGENTS.md`** (checks, safety rules), `docs/contributing/live-proofs.md` and `docs/contributing/release-flow.md` ("Release branches").
 
@@ -49,9 +49,9 @@ Then one verdict each:
 
 | Verdict   | When                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **merge** | Check's green and no breaking changes                                                                                                                       |
+| **merge** | checks green and no breaking changes; a runtime bump also has its proof from step 4                                                                         |
 | **fix**   | checks red, or upstream needs a change the repo can make on the branch, or other places need to be updated in sync that renovate missed or split across PRs |
-| **prove** | runtime, checks green, nothing breaking upstream                                                                                                            |
+| **prove** | runtime, checks green, nothing breaking upstream, no proof yet: do step 4, then **merge**                                                                   |
 | **hold**  | major, breaking, a migration an adopter must run, or a fix larger than the bump                                                                             |
 | **wait**  | checks pending, or another pull request must land first: say which                                                                                          |
 
@@ -70,7 +70,7 @@ Then assess the pull request again from its checks.
 
 Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. Comment the command and its result on the pull request.
 
-When no machine can run it, comment why and what would, and treat it as proven by its checks alone; the ready list says so.
+When no machine can run it, comment why and what would, and treat it as proven by its checks alone; the report says so.
 
 ## 5. Merge
 
@@ -88,13 +88,13 @@ Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `
 
 A dependency update goes to a release line only when all hold:
 
-- **It is a fix the line may carry:** security fixes to older releases. While the current release line gets other updates as well. (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never anything breaking.
-- **It reaches a part the autark8s tag publishes:** the CLI, the tools, the host collection, `kubernetes/` or `tofu/modules/`. The dev platform, ADI, CI, the website and contributor tools are released from `main` or not at all: never backported.
+- **It is a fix the line may carry:** security fixes and fixes for data loss for an older line within its window; for the newest line, any update that is not breaking, new features included (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never anything breaking.
+- **It reaches a part the autark8s tag publishes,** or the CI that runs on the line: the CLI, the tools, the host collection, `kubernetes/`, `tofu/modules/`, GitHub Actions and the workflows' tools. The dev platform, ADI, the website and contributor tools are released from `main` or not at all: never backported.
 - **The line ships a version from before the fix:** check with `git show origin/release/vX.Y:<file>` for each live line (`git branch -r --list 'origin/release/*'`).
 
 Then add `backport/vX.Y` for each such line, before or after the merge; the backport workflow opens the pull request.
 
-CI is backported, GitHub Actions and the workflows' tools included, whatever CVE it fixes: none of it is in what the tag publishes.
+A backport that changes `.github/workflows/` is made by hand, because GitHub refuses the backport workflow's push (`release-flow.md`, "Backporting a fix").
 If the backport would require conflict resolution make the backport branch yourself.
 
 ## 8. Patch the release lines
@@ -112,9 +112,9 @@ Take only the lines of kind **patch**, for a pin in a part the autark8s tag publ
 
 - **It fixes a vulnerability,** in the newest line and an older line within its window (`SECURITY.md`, "Supported versions").
 - **It fixes data loss,** in the same lines.
-- **It fixes a bug an adopter of this line can hit,** in the newest line only. Name the setting, command or path in the repo that reaches it.
+- **It fixes a bug or brings a feature,** in the newest line only, and is not breaking.
 
-Leave it out when the patch brings a feature, a changed default, a migration or anything an adopter must do beyond a step in the notes: a patch release carries none of those. When upstream no longer patches the version the line ships, or it is a vulnerability fix the line cannot take that way, file an issue as step 6 says, without the label, and say which newer line carries the fix.
+Leave it out when the patch brings a changed default, a migration or anything an adopter must do beyond a step in the notes: a patch release carries none of those. When upstream no longer patches the version the line ships, or it is a vulnerability fix the line cannot take that way, file an issue as step 6 says, without the label, and say which newer line carries the fix.
 
 Drop one that an open pull request into the line already makes, and one step 7 has labelled. Then, one pull request per dependency and line:
 
