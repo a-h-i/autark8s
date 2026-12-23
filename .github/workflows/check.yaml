@@ -28,7 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-      MISE_TASK_CACHE_DIR: ${{ github.workspace }}/.cache/mise-tasks
+      # Outside the checkout: the gitleaks check reads every file in it.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
       MISE_TASK_CACHE_MAX_SIZE: 1GiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
