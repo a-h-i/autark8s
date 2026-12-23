@@ -73,8 +73,9 @@ class Trace:
             raise Unreadable("it shows no command that started")
 
     def line(self, pid, rest, line):
-        # A thread that dies as its process exits leaves a call strace could no longer read.
-        if rest.startswith("???(") and rest.endswith(("<detached ...>", UNFINISHED)):
+        # A thread that dies as its process exits leaves a call strace could no longer read, which returned nothing.
+        lost = rest.startswith("???(") and rest.endswith(("<detached ...>", UNFINISHED, "= ?"))
+        if lost or (rest.startswith("<... ??? resumed>") and rest.endswith("= ?")):
             return
         if rest.startswith("+++"):
             superseded = re.search(r"superseded by execve in pid (\d+)", rest)

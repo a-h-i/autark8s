@@ -188,6 +188,13 @@ fake_strace() {
   done
 }
 
+@test "a call of a thread that died before strace could read it doesn't fail the test" {
+  task '"data/one"' 'cat data/one'
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n2 ???()                           = ?\n3 ???( <unfinished ...>\n3 <... ??? resumed>)              = ?\n" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
+}
+
 # tools_without <name...>: a PATH of the tools a task needs, the named ones left out.
 tools_without() {
   local bin=$BATS_TEST_TMPDIR/bin tool name
