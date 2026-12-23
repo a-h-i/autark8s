@@ -102,7 +102,7 @@
   - `runbooks/recover-every-control-plane-with-a-snapshot`
   - `runbooks/recover-every-control-plane-without-a-snapshot`
 - **Decided with it:** a page `concepts/etcd-and-quorum` says in plain words what etcd is, what quorum is, how many control planes a cluster can lose, and what a snapshot is.
-- **Why:** quorum is the condition that tells the first two pages apart, and "while most still run" only avoided the word. Seven pages use it today and none explains it.
+- **Why:** quorum is the condition that tells the first two pages apart, and "while most still run" only avoided the word. Seven pages under `docs/` use the word today, and no concept page explains it.
 - **A reader in an outage never has to open the concept page.** The entry page asks its question in plain words, "do more than half of your control planes still run?", and a runbook links the concept once without depending on it.
 - **A name is ahead of its text.** The two recoveries take their names now; their text says "every control plane" only when a stage has run three.
 - **Redirects:** `replace-a-lost-control-plane` and `restore-etcd-from-a-snapshot` are published, and each gets a `was:` in `web-docs/nav.yaml`.
