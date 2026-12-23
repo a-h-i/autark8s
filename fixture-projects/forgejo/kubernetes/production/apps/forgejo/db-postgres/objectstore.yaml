@@ -5,6 +5,9 @@ kind: ObjectStore
 metadata:
   name: db-postgres
   namespace: forgejo
+  labels:
+    # While autark8s.yaml names a root, sets endpointCA to the trusted roots' bundle; remove it to set your own.
+    autark8s.org/trust-roots: "true"
 spec:
   retentionPolicy: "30d"
   configuration:

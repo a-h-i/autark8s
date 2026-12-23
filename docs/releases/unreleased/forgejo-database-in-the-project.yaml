@@ -6,7 +6,7 @@ body: |-
   A project that already runs Forgejo must add these files in the same commit as this update, on the update's branch before you merge it. The `apps` layer prunes, so Flux deletes a database, and its volumes, that nothing ships any more. Keep the `Cluster`'s name and `imageName` as they are.
 
   1. Copy `cluster.yaml`, `objectstore.yaml`, `scheduledbackup.yaml`, `networkpolicy.yaml` and `kustomization.yaml` from `kubernetes/apps/forgejo/db-postgres/` of autark8s at the release you run now into that folder.
-  2. Put the `destinationPath` and `endpointURL` of `db-postgres-backup-patch.yaml` in `objectstore.yaml`, and delete the patch.
+  2. Put the `destinationPath` and `endpointURL` of `db-postgres-backup-patch.yaml` in `objectstore.yaml`, and delete the patch. Give the `ObjectStore` the label `autark8s.org/trust-roots: "true"`: without it, its backups stop trusting your private roots.
   3. Move `db-postgres-backup-egress.yaml` and `db-postgres-backup.sops.yaml` into the folder, and list them in its `kustomization.yaml`.
   4. In Forgejo's `kustomization.yaml`, put `db-postgres` in place of those entries and the patch.
 

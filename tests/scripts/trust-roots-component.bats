@@ -53,19 +53,17 @@ stores() {
   yq -N "select(.kind == \"ObjectStore\") | $1"
 }
 
-# add_store <name>: an object store of the production cluster's own, beside the starter's, in its forgejo app.
+# add_store <name> <namespace> <yq expression>: an object store of the production cluster's own, in its forgejo app, shaped by the expression.
 add_store() {
-  cat >"$project/kubernetes/production/apps/forgejo/own-store.yaml" <<EOF
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: $1
-  namespace: forgejo
-spec:
-  configuration:
-    destinationPath: s3://own/
-EOF
-  yq -i '.resources += ["own-store.yaml"]' "$project/kubernetes/production/apps/forgejo/kustomization.yaml"
+  N=$1 NS=$2 yq -n '.apiVersion = "barmancloud.cnpg.io/v1" | .kind = "ObjectStore" | .metadata.name = strenv(N) |
+    .metadata.namespace = strenv(NS) | .spec.configuration.destinationPath = "s3://own/" | '"$3" \
+    >"$project/kubernetes/production/apps/forgejo/$1-store.yaml"
+  F=$1-store.yaml yq -i '.resources += [strenv(F)]' "$project/kubernetes/production/apps/forgejo/kustomization.yaml"
+}
+
+# own_store <name> <yq expression>: the expression on that object store's configuration in the build on stdin.
+own_store() {
+  N=$1 stores "select(.metadata.name == strenv(N)) | .spec.configuration | $2"
 }
 
 # patch_snapshot <json patch>: a patch of the production cluster's own on the snapshot job.
@@ -267,9 +265,21 @@ patch_release() {
   [ "$(stores 'select(.metadata.name == "db-postgres") | .spec.configuration.destinationPath' <<<"$built")" = s3://forgejo-db/ ]
 }
 
-@test "with the callers, an object store of the cluster's own is as without them" {
-  add_store own
-  [ "$(build production apps | stores 'select(.metadata.name == "own") | .spec.configuration | has("endpointCA")')" = false ]
+@test "with the callers, a labelled store of the cluster's own, of any name and namespace, names the bundle's Secret" {
+  add_store other elsewhere '.metadata.labels["autark8s.org/trust-roots"] = "true"'
+  [ "$(build production apps | own_store other '.endpointCA.name + "/" + .endpointCA.key')" = autark8s-trust-roots/bundle.pem ]
+}
+
+@test "with the callers, a starter's store whose label is taken off keeps the endpoint CA set on it" {
+  yq -i 'del(.metadata.labels) | .spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' \
+    "$project/kubernetes/production/apps/forgejo/db-postgres/objectstore.yaml"
+  [ "$(build production apps | own_store db-postgres '.endpointCA.name')" = own-ca ]
+}
+
+@test "without the callers, a labelled store has no endpoint CA" {
+  add_store other elsewhere '.metadata.labels["autark8s.org/trust-roots"] = "true"'
+  without_callers production
+  [ "$(build production apps | own_store other 'has("endpointCA")')" = false ]
 }
 
 @test "without the callers, the Postgres object store has no endpoint CA, and only that differs" {
@@ -280,7 +290,7 @@ patch_release() {
   [ "$with" = "$(stores '.' <<<"$built")" ]
 }
 
-@test "with the callers, an endpoint CA the cluster sets on a starter's store gives way to the bundle's Secret" {
+@test "with the callers, an endpoint CA set on a labelled starter's store gives way to the bundle's Secret" {
   yq -i '.spec.configuration.endpointCA = {"name": "own-ca", "key": "ca.crt"}' "$project/kubernetes/production/apps/forgejo/db-postgres/objectstore.yaml"
   [ "$(build production apps | stores '.spec.configuration.endpointCA.name')" = autark8s-trust-roots ]
 }
