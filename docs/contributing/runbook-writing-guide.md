@@ -39,3 +39,46 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 ## Troubleshooting stands apart
 
 A page there assumes nothing about how the system got into its state, and doesn't argue for a design: it says what healthy looks like, the commands that show it, and the causes seen. A cause that hasn't been seen goes under "Likely causes", and moves up when it is.
+
+## Recovery pages
+
+A recovery page is read in an outage, possibly at night, by someone who is one wrong command from losing data. The rules above hold for it, and so do these. They cover the runbooks that bring back something lost, the procedures those use, and the entry page that leads to them.
+
+### On every recovery page
+
+- **The first screen** has no paragraph longer than two sentences and at most one link, the way out: "Not sure?".
+- **One decision per code block.** A command that shows a change, the one that makes it and the check after it are three blocks: a pasted block runs past the point where the reader should stop.
+- **What guards a command stands above it:** the warning, what must be true, and "answer no" where the command asks.
+- **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
+- **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
+- **A term from etcd or Talos** gets half a sentence on what it is.
+- **A limit stays only where it changes what the reader does,** in their words: "done once, by hand". What a test ran is in [dev-platform-tests.md](dev-platform-tests.md).
+- **A time names its scale:** "about 5 minutes on a small cluster".
+
+### A recovery runbook
+
+It opens with five bullets, each three sentences at most:
+
+```markdown
+- **The goal:** <what is true when it is done>
+- **Triggered by:** <the case, in the entry page's words>. Not sure? <link to the entry page>
+- **Don't:** <the mistake that costs the most here>
+- **You lose:** <what does not come back, or nothing>
+- **Time:** <how long, and on what scale>
+```
+
+- **Step 1 only checks.** It covers everything the recovery needs, and a failed check stops the reader before anything has changed.
+- **A step that can't be undone has a gate** directly above it: it says so, and lists what must be true.
+- **A hand-off to a procedure** says which shell to stay in and which step to come back to. The procedure's last line sends the reader back.
+- **The last step** says when the recovery is done, then what is left for the reader to do.
+
+### The entry page
+
+The entry page is the troubleshooting page that leads each case to its runbook.
+
+- **It opens** with who it is for, whether there is time, and what not to do until the case is known.
+- **Then it asks questions,** in an order where each needs only the answers before it. A question has its command, and under it every answer the command can give.
+- **Every answer leads somewhere:** a page, the next question, or a passage on the same page.
+- **A link to a runbook says what is lost and how long it takes.** It is the last moment to notice a wrong choice.
+- **A case nobody has run** says "not tested" first, then what is known and what not to do. It gives no recovery steps.
+- **"Healthy" comes last.**
