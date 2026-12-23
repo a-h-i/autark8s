@@ -35,11 +35,11 @@ cluster_dirs() {
   done
 }
 
-# compose <cluster dir>: the tree Flux builds the cluster from, in a new folder whose path is printed.
+# compose: the tree Flux builds the clusters from, in a new folder whose path is printed.
 compose() {
   local w
   w=$(mktemp -d "$BATS_TEST_TMPDIR/tree.XXXXXX")
-  compose_cluster "${1##*/}" "$w" || return 1
+  compose_cluster "$w" || return 1
   echo "$w"
 }
 
@@ -48,7 +48,7 @@ compose() {
 # substituted strictly, as Flux does.
 base_build() {
   local dir=$1 w vars rc=0
-  w=$(compose "$dir")
+  w=$(compose)
   {
     printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - kubernetes/autark8s/cluster\ncomponents:\n'
     yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - kubernetes/autark8s/cluster/" + .' "$dir/${dir##*/}.autark8s.yaml"
@@ -140,7 +140,7 @@ components() {
 @test "every overlay a cluster's paths name exists and has a kustomization file" {
   local c p w
   for c in $(cluster_dirs); do
-    w=$(compose "$c")
+    w=$(compose)
     for p in $(paths "$c" | grep -v '^sync ' | cut -d' ' -f2); do
       [ -f "$w/${p#./}/kustomization.yaml" ]
     done

@@ -30,8 +30,6 @@ type Release struct {
 // Releases lists the releases of the platform's repository.
 type Releases interface {
 	List() ([]Release, error)
-	// Branch returns the branch a release's commit is on, main or its line's release branch, and the commit.
-	Branch(tag string) (string, string, error)
 }
 
 // GitHub reads releases from the GitHub API.

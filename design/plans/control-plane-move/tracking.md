@@ -17,7 +17,7 @@ Each page's state, then every open item. An item leaves this file when its chang
 | `runbooks/rebuild-a-lost-control-plane.md`   | `rebuild`         | not yet: one clean run before later edits                     | no            | not pushed                      |
 | `procedures/recover-etcd-from-a-snapshot.md` | `restore`, `lost` | with gaps                                                     | yes           | in #1054                        |
 | A dead host                                  | none              | not run                                                       | no page       | no                              |
-| Three control planes, quorum lost            | none              | not run                                                       | no page       | no                              |
+| Three control planes, quorum lost            | none              | by hand, no stage                                             | no page       | no                              |
 
 ## Iteration 0: land what is built
 
@@ -51,7 +51,7 @@ Each page's state, then every open item. An item leaves this file when its chang
 | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------ |
 | The frame of a page, on the entry page and one runbook                                                                                       | design                           | waits for the editor; Ahmed approves |
 | R-S1 to S4: the entry page as questions in order; every case names its number of control planes; no case without a row                       | write                            | open                                 |
-| R-S5: new names for the recovery pages, with redirects from the old ones                                                                     | decide, then write               | open                                 |
+| R-S5: the recovery pages take the names decided on 2026-12-23, with redirects from the published ones (see iteration 3b)                     | write                            | open                                 |
 | R-S20, S22: taking a snapshot becomes a procedure, used by the reboot, the upgrade, the move and the restore                                 | write                            | open                                 |
 | The Talos upgrade and the reboot procedures name the snapshot's folder wrongly for macOS, as the restore page did                            | fix, with the snapshot procedure | open                                 |
 | R-S19: the pages say that nothing takes a snapshot on a schedule                                                                             | write                            | open                                 |
@@ -81,9 +81,33 @@ Discovery done 2026-12-23, on the dev platform, one control plane and three on t
 
 ## Iteration 3b: quorum lost
 
-| Item                                                                                                                                                   | Kind                           | State |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----- |
-| Three control planes, two lost: what survives, from the last member's data or from a snapshot ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | discover, then write and prove | open  |
+The discovery is done, by hand on the dev platform with the worker's own commands: every case it ran came back with today's commands. No case gets a page of its own. No stage runs any of it yet.
+
+| Item                                                                                                                                                                                                                                                                                                                | Kind                | State       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------- |
+| The entry page tells the cases apart by etcd, not by VMs or their number: `etcd status` names a leader or not, then whether the stopped control planes can be started again, before it sends anyone to the etcd restore                                                                                             | write               | open        |
+| The etcd restore says to keep the lost control planes off, or wiped, before the survivor is recovered; seen: two clusters behind one API name, a lost write, and sync saying nothing changed                                                                                                                        | write and prove     | open        |
+| The etcd restore covers a running control plane without quorum: `etcd status` as the check, the snapshot before any restart, the copy of etcd's `db` file with `--recover-skip-hash-check` after one, no Cilium restart, and a sync answered yes that makes the lost ones again                                     | write and prove     | open        |
+| The same with the lost control planes' hosts dead: recover first, then the dead-host steps for both hosts; ends with one control plane                                                                                                                                                                              | write and prove     | open        |
+| Going from one control plane back to three on new hosts after that                                                                                                                                                                                                                                                  | prove               | not run     |
+| A stage that loses two of three control planes and runs the etcd restore page                                                                                                                                                                                                                                       | prove               | open        |
+| The two recovery pages cover every control plane lost: one is recovered or bootstrapped, the others join                                                                                                                                                                                                            | write               | open        |
+| A stage that loses all three control planes and recovers from a snapshot                                                                                                                                                                                                                                            | prove               | open        |
+| A stage that loses all three control planes and rebuilds without a snapshot                                                                                                                                                                                                                                         | prove               | open        |
+| The page that recovers from a snapshot restarts the kubelet on each worker (two discoveries agree on the restart), and its check starts a new pod. Without the restart, with every node `Ready`: new pods stayed `Pending` in the lost-quorum run, and the old Cilium pod stayed `Terminating` in the dead-host run | write and prove     | open        |
+| A damaged snapshot: `bootstrap` exits 0 and etcd fails afterwards, and the good file is then refused until another wipe. The pages keep the snapshot, and check `service etcd` after `bootstrap`                                                                                                                    | write and prove     | open        |
+| A warning: a plain `talosctl bootstrap` on a new control plane while a survivor holds data starts an empty cluster                                                                                                                                                                                                  | write               | open        |
+| Whether a survivor that lagged misses the last writes                                                                                                                                                                                                                                                               | discover            | not checked |
+| The replace page says a plain sync would only start an unconfigured VM; one run replaced a lost member that way (not the leader). This replaces A-R2's hunch; the stage proof stays open                                                                                                                            | prove, then correct | open        |
+| The four runbooks take their new names, with a `was:` for the two that are published; the two recoveries are renamed in #1054 and #1081                                                                                                                                                                             | write               | open        |
+| `concepts/etcd-and-quorum`: what etcd is, what quorum is, how many control planes can be lost, what a snapshot is; no commands, so no live proof                                                                                                                                                                    | write               | open        |
+
+For whoever writes the stages:
+
+- Runs of the `small` fixture share one Talos cluster ID, and the public discovery service listed another run's node as a member. No harm was seen; a stage that reads `get members` could be confused.
+- The run had one worker, and its claim was a hand-made `hostPath` volume.
+
+Not run: every control plane's host dead; a rebooted host bringing its control planes back.
 
 ## Iteration 4: proven as written
 
@@ -93,7 +117,7 @@ Discovery done 2026-12-23, on the dev platform, one control plane and three on t
 | A-X2, X3: `cluster kubeconfig` returns before the API answers and `cluster talosconfig` does not wait; the stages hide both with their own waits | fix, then prove    | open  |
 | A-M2: "the API answered at every check" is one check that allows three minutes                                                                   | prove, or reword   | open  |
 | A-M5: the CA keys the old host may still hold after a move ([#956](https://github.com/a-h-i/autark8s/issues/956))                                | decide, then write | open  |
-| A-R2: the replace page's reasons for not applying sync's plan contradict the code; a plain apply may be a shorter recovery (a hunch)             | discover           | open  |
+| A-R2: the replace page's reasons for not applying sync's plan contradict the code; a plain apply replaced a lost member once, see iteration 3b   | discover           | open  |
 | A-R3 to R5: the replace page's checks differ from what the stage runs and judges                                                                 | fix                | open  |
 | A-E3: the restore was run on a healthy etcd that was wiped, never on a broken one                                                                | prove              | open  |
 | A-L1: the control plane back on another host: once by hand, no wait for the TTL, the old host's proxy never configured                           | prove              | open  |

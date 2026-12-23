@@ -43,4 +43,4 @@
 ### The steps are registered under v0.2.1, on `main`
 
 - **Decided (maintainer, 2026-12-23):** the next release is a patch of v0.2. `main` is merged into `release/v0.2` when it is tagged, so nothing is backported.
-- **Watch:** an update to a newer minor skips a patch whose commit is not on `main`. A fast-forward keeps the tag's commit on `main`; after a merge commit, v0.3.0's snapshot has to repeat v0.2.1's steps.
+- **Watch:** v0.2.1's steps are on `release/v0.2` before the tag, or projects on v0.2.1 never get them. `update` runs them on the way to any later version, so no later snapshot repeats them.

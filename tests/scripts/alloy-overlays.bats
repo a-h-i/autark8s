@@ -50,7 +50,7 @@ YAML
 env_of() {
   local w
   w=$BATS_TEST_TMPDIR/tree.$1
-  [ -d "$w" ] || compose_cluster "$1" "$w"
+  [ -d "$w" ] || compose_cluster "$w"
   kustomize build "$w/kubernetes/$1/controllers" | yq -N "select(.kind == \"HelmRelease\" and .metadata.name == \"$2\") | .spec.values.alloy.extraEnv[] | select(.name == \"$3\") | .value"
 }
 
@@ -58,7 +58,7 @@ env_of() {
 built() {
   local w
   w=$BATS_TEST_TMPDIR/tree.$1
-  [ -d "$w" ] || compose_cluster "$1" "$w"
+  [ -d "$w" ] || compose_cluster "$w"
   kustomize build "$w/kubernetes/$1/controllers" | yq -N "select(.kind == \"$2\" and .metadata.name == \"$3\") | $4"
 }
 

@@ -664,7 +664,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 		}
 		return f
 	}
-	for _, name := range []string{"hosts", "all"} {
+	for name, reason := range map[string]string{"hosts": "group", "all": "group", "localhost": "workstation"} {
 		t.Run(name, func(t *testing.T) {
 			for _, verb := range []string{"configure", "install"} {
 				t.Run(verb, func(t *testing.T) {
@@ -678,7 +678,7 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 					}
 					out, err := f.run(t, args...)
 					if len(playbookRuns(t, filepath.Join(f.record, "runs"))) != 0 {
-						t.Error("launched playbook with Ansible group collision")
+						t.Error("launched playbook with a host name Ansible reserves")
 					}
 					if verb == "install" {
 						if raw, e := os.ReadFile(path); e != nil || string(raw) != encrypted {
@@ -689,8 +689,8 @@ func TestInventoryAcceptanceGroupNames(t *testing.T) {
 						t.Fatal("accepted physical host named " + name)
 					}
 					diagnostic := strings.ToLower(out + "\n" + err.Error())
-					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !strings.Contains(diagnostic, "group") {
-						t.Errorf("expected host %s and Ansible group collision", name)
+					if !regexp.MustCompile(`\b`+name+`\b`).MatchString(diagnostic) || !strings.Contains(diagnostic, "ansible") || !strings.Contains(diagnostic, reason) {
+						t.Errorf("expected host %s, Ansible and %s: %s", name, reason, diagnostic)
 					}
 				})
 			}

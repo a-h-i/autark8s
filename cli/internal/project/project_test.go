@@ -15,7 +15,7 @@ import (
 )
 
 func TestInitWritesTheProjectFileAndEveryStarterFile(t *testing.T) {
-	created, err := Init(t.TempDir(), Tools{Release: "v0.1.0"})
+	created, err := Init(t.TempDir(), Platform{Release: "v0.1.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestInitKeepsAStarterFileAndARepositoryThatExist(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	created, err := Init(dir, Tools{Release: "v0.1.0"})
+	created, err := Init(dir, Platform{Release: "v0.1.0"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestInitStopsAtAnExistingProjectFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("mine: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(dir, Tools{Release: "v0.1.0"}); !errors.Is(err, ErrExists) {
+	if _, err := Init(dir, Platform{Release: "v0.1.0"}); !errors.Is(err, ErrExists) {
 		t.Fatalf("got %v, want ErrExists", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "mine: true\n" {
@@ -74,7 +74,7 @@ func TestRootFindsTheNearestProjectAbove(t *testing.T) {
 	inner := filepath.Join(outer, "examples", "reference")
 	deep := filepath.Join(inner, "topology", "hosts")
 	for _, d := range []string{outer, inner} {
-		if _, err := Init(d, Tools{Release: "v0.1.0"}); err != nil {
+		if _, err := Init(d, Platform{Release: "v0.1.0"}); err != nil {
 			t.Fatal(err)
 		}
 	}

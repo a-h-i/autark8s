@@ -4,45 +4,86 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run after the cluster stage passes on the copy tests/e2e/three.sh made, with the first three hosts. It destroys the VM and
-# the volumes of small-cp-3 on small-host-3 and replaces that control plane with small-cp-4 on the same host, by the commands of
+# the volumes of small-cp-1, the first control plane by name, on small-host and replaces it with small-cp-0 on the same host, by the commands of
 # docs/runbooks/replace-a-lost-control-plane.md, in the run's copy. The fault is made with virsh and is not a runbook step. Each runbook
 # command runs as the adopter (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
 
 e2e_lost3_names() {
   e2e_move_names
-  L_DEAD=small-cp-3 L_DEAD_HOST=small-host-3 L_DEAD_IP=10.32.1.13 L_NEW=small-cp-4 L_NEW_IP=10.32.1.14
-  L_KEEP=(small-cp-1 small-cp-2) L_KEEP_IPS=(10.32.1.10 10.32.1.12)
+  L_DEAD=small-cp-1 L_DEAD_HOST=small-host L_DEAD_IP=10.32.1.10 L_NEW=small-cp-0 L_NEW_IP=10.32.1.14
+  L_KEEP=(small-cp-2 small-cp-3) L_KEEP_IPS=(10.32.1.12 10.32.1.13)
   L_ADDRS=("$(e2e_host_address 4)" "$(e2e_host_address 5)" "$(e2e_host_address 6)")
   export M_OLD=$L_DEAD M_OLD_HOST=$L_DEAD_HOST M_OLD_IP=$L_DEAD_IP M_NEW=$L_NEW M_NEW_HOST=$L_DEAD_HOST
-  export M_NEW_OCTET=14 M_NEW_MEM_MIB=6144 M_NEW_IP=$L_NEW_IP M_NEW_ADDR=${L_ADDRS[2]} M_AFTER_ADDRS=${L_ADDRS[*]}
+  export M_NEW_OCTET=14 M_NEW_MEM_MIB=6144 M_NEW_IP=$L_NEW_IP M_NEW_ADDR=${L_ADDRS[0]} M_AFTER_ADDRS=${L_ADDRS[*]}
 }
 
-# The members etcd lists to control plane small-cp-1 are exactly these hostnames, every one a voting member.
+# The members etcd lists to the first control plane that is left are exactly these hostnames, every one a voting member.
 e2e_lost3_members_are() {
-  local want="" name
-  for name in "$@"; do
-    want+="$name false"$'\n'
-  done
-  [[ $(e2e_move_members "${L_KEEP_IPS[0]}") == "${want%$'\n'}" ]]
+  [[ $(e2e_move_members "${L_KEEP_IPS[0]}") == "$(printf '%s false\n' "$@" | sort)" ]]
+}
+
+# Whether the control plane at the address answers an etcd status.
+e2e_lost3_answers() {
+  e2e_adopter timeout 20 talosctl -n "$1" etcd status 2>/dev/null | awk 'NR > 1 { rows++ } END { exit rows != 1 }'
 }
 
 # How many control planes answer an etcd status, each asked on its own.
 e2e_lost3_answering() {
   local ip n=0
   for ip in "$@"; do
-    [[ $(e2e_adopter timeout 20 talosctl -n "$ip" etcd status 2>/dev/null | awk 'NR > 1' | wc -l) == 1 ]] && n=$((n + 1))
+    if e2e_lost3_answers "$ip"; then n=$((n + 1)); fi
   done
   echo "$n"
 }
 
+# The two control planes that are left answer, and the lost one does not.
+e2e_lost3_only_survivors_answer() {
+  e2e_lost3_answers "${L_KEEP_IPS[0]}" && e2e_lost3_answers "${L_KEEP_IPS[1]}" && ! e2e_lost3_answers "$L_DEAD_IP"
+}
+
+# The checks of the page's step 1, after its credentials, each command judged.
+e2e_lost3_checks() {
+  local ip out
+  e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members"
+  for ip in "${L_KEEP_IPS[@]}"; do
+    e2e_runbook "talosctl -n $ip etcd status" || e2e_fail loss "$ip does not answer an etcd status"
+  done
+  e2e_runbook "kubectl get nodes"
+  ! e2e_runbook "talosctl -n $L_DEAD_IP etcd status" || e2e_fail loss "$L_DEAD answers an etcd status after the loss"
+  if out=$(e2e_runbook "ssh root@${L_ADDRS[0]} virsh domstate $L_DEAD" 2>&1); then
+    e2e_fail loss "the host still has $L_DEAD: $out"
+  fi
+  echo "$out"
+  [[ $out == *"failed to get domain"* ]] || e2e_fail loss "virsh did not say there is no domain $L_DEAD: $out"
+}
+
 e2e_lost3_before() {
-  e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
-export TALOSCONFIG="$(autark8s cluster talosconfig small)"
-talosctl -n '"${L_KEEP_IPS[0]}"' etcd members
-kubectl get nodes'
   e2e_lost3_members_are "${L_KEEP[@]}" "$L_DEAD" || e2e_fail before "the cluster must start with three voting etcd members"
   e2e_layers_ready || e2e_fail before "every Flux layer must be Ready before the loss"
   e2e_nodes_ready || e2e_fail before "every node must be Ready before the loss"
+  e2e_say "finding: before the loss, etcd's leader is $(e2e_lost3_leader)"
+}
+
+# The name of etcd's leader, as the first control plane that is left sees it.
+e2e_lost3_leader() {
+  local id
+  id=$(e2e_adopter talosctl -n "${L_KEEP_IPS[0]}" etcd status | awk 'NR > 1 { for (i = NF; i > 3; i--) if ($i == "true" || $i == "false") { print $(i - 4); break } }')
+  e2e_adopter talosctl -n "${L_KEEP_IPS[0]}" etcd members | awk -v id="$id" 'NR > 1 && $2 == id { print $3 }'
+}
+
+# Step 1 of the page, after the loss, from a shell that has no kubeconfig of the cluster.
+e2e_lost3_kubeconfig() {
+  local ip=${L_KEEP_IPS[0]}
+  if e2e_broken lost3:kubeconfig; then
+    ip=$L_DEAD_IP
+  fi
+  rm -f -- "${TALOSCONFIG%/*}/kubeconfig"
+  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+config="$(autark8s cluster talosconfig small)" &&
+  export TALOSCONFIG="$config" &&
+  talosctl -n '"$ip"' kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
+  export KUBECONFIG="${config%/*}/kubeconfig"
+kubectl get nodes' || e2e_fail kubeconfig "with $L_DEAD lost, step 1 gives no kubeconfig that reaches the cluster"
 }
 
 # The VM and every volume of the control plane are gone from its host.
@@ -62,10 +103,9 @@ e2e_lost3_loss() {
   if ! e2e_broken lost3:loss; then
     e2e_lost3_destroy
   fi
-  e2e_wait 300 eval '[[ $(e2e_lost3_answering "${L_KEEP_IPS[@]}" "$L_DEAD_IP") == 2 ]]' || e2e_fail loss "etcd must answer on two of its three members after the loss"
-  e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members
-talosctl -n ${L_KEEP_IPS[0]},${L_KEEP_IPS[1]} etcd status
-kubectl get nodes"
+  e2e_wait 300 e2e_lost3_only_survivors_answer || e2e_fail loss "after the loss ${L_KEEP[*]} must answer an etcd status, and $L_DEAD must not"
+  e2e_lost3_kubeconfig
+  e2e_lost3_checks
   e2e_lost3_members_are "${L_KEEP[@]}" "$L_DEAD" || e2e_fail loss "etcd must still list three members, the dead one among them"
   e2e_move_api loss "${L_ADDRS[@]}"
   e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get node "$L_DEAD" -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}") =~ ^(False|Unknown)$ ]]' \
@@ -145,7 +185,7 @@ talosctl -n ${L_KEEP_IPS[0]},$M_WORKER_IP,${L_KEEP_IPS[1]},$L_NEW_IP get statich
     done
     ! rg -q "$L_DEAD_IP" <<<"$hosts" || e2e_fail joined "$ip still lists $L_DEAD_IP for $M_API"
   done
-  e2e_move3_proxies_are joined small-host:"${L_KEEP[0]}" small-host-2:"${L_KEEP[1]}" "$L_DEAD_HOST:$L_NEW"
+  e2e_move3_proxies_are joined "$L_DEAD_HOST:$L_NEW" small-host-2:"${L_KEEP[0]}" small-host-3:"${L_KEEP[1]}"
   e2e_move_api joined "${L_ADDRS[@]}"
 }
 
@@ -161,10 +201,10 @@ e2e_judge_lost3_nodes() {
     kubectl --request-timeout=210s wait --for=condition=Ready=Unknown node/small-worker-1 --timeout=120s
   fi
   kubectl --request-timeout=30s get nodes
-  kubectl --request-timeout=30s get nodes -o json | jq -e --arg new "$L_NEW" '
-    ([.items[].metadata.name] | sort) == ["small-cp-1", "small-cp-2", $new, "small-worker-1"] and
+  kubectl --request-timeout=30s get nodes -o json | jq -e --argjson names "$(printf '%s\n' "$L_NEW" "${L_KEEP[@]}" small-worker-1 | jq -R . | jq -s .)" '
+    ([.items[].metadata.name] | sort) == ($names | sort) and
     all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' >/dev/null \
-    || e2e_fail nodes "the nodes must be small-cp-1, small-cp-2, $L_NEW and small-worker-1, all Ready"
+    || e2e_fail nodes "the nodes must be ${L_KEEP[*]}, $L_NEW and small-worker-1, all Ready"
 }
 
 # The worker's Cilium agent has a backend for the API's Service address at each control plane that is there, and at no other.

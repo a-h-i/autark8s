@@ -28,7 +28,7 @@ func retired(path []string, value *unstable.Node) bool {
 	if value == nil || value.Kind != unstable.String {
 		return false
 	}
-	return slices.Equal(path, []string{"include"}) && isReleaseInclude(string(value.Data)) ||
+	return slices.Equal(path, includePath) && isReleaseInclude(string(value.Data)) ||
 		slices.Equal(path, releaseAgeExempt) && string(value.Data) == archiveTool
 }
 
@@ -53,7 +53,7 @@ func removeRetired(doc []byte) ([]byte, error) {
 		return nil, err
 	}
 	if left, ok := config.Include.([]any); ok && len(left) == 0 {
-		return removeEntries(out, func(path []string, _ *unstable.Node) bool { return slices.Equal(path, []string{"include"}) })
+		return removeEntries(out, func(path []string, _ *unstable.Node) bool { return slices.Equal(path, includePath) })
 	}
 	return out, nil
 }
@@ -132,27 +132,50 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 	return append(cuts, listCuts(doc, items, picked)...)
 }
 
-// listCuts cuts the picked items of a list, each with the comma after it; the picked items that end the list go as
-// one cut, from the comma before them.
+// listCuts cuts the picked items of a list, each with the comma after it; those that end the list, with one before them on their line.
 func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Range {
 	tail := len(items)
 	for tail > 0 && picked[tail-1] {
 		tail--
 	}
 	var cuts []unstable.Range
-	for i, r := range items[:tail] {
+	done := 0 // the end of the last cut
+	for i, r := range items {
 		if !picked[i] {
 			continue
 		}
-		rest := bytes.TrimLeft(doc[r.Offset+r.Length:], " \t")
-		cuts = append(cuts, unstable.Range{Offset: r.Offset, Length: uint32(len(doc)-len(rest)+1) - r.Offset})
+		start, end := int(r.Offset), int(r.Offset+r.Length)
+		before := len(bytes.TrimRight(doc[:start], " \t")) - 1
+		if i >= tail && before >= done && doc[before] == ',' {
+			cuts = append(cuts, byteRange(before, end))
+		} else {
+			cuts = append(cuts, withCommaAfter(doc, start, end)...)
+		}
+		last := cuts[len(cuts)-1]
+		done = int(last.Offset + last.Length)
 	}
-	if tail == len(items) {
-		return cuts
+	return cuts
+}
+
+// withCommaAfter cuts a list's item and the comma that follows it, if any, but not the comments between them.
+func withCommaAfter(doc []byte, start, end int) []unstable.Range {
+	const blanks = " \t\r\n"
+	rest := bytes.TrimLeft(doc[end:], blanks)
+	commented := bytes.HasPrefix(rest, []byte{'#'})
+	for bytes.HasPrefix(rest, []byte{'#'}) {
+		_, rest, _ = bytes.Cut(rest, []byte{'\n'})
+		rest = bytes.TrimLeft(rest, blanks)
 	}
-	start, last := int(items[tail].Offset), items[len(items)-1]
-	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && len(before) > 0 && before[len(before)-1] == ',' {
-		start = len(before) - 1
+	comma := len(doc) - len(rest)
+	switch {
+	case !bytes.HasPrefix(rest, []byte{','}):
+		return []unstable.Range{byteRange(start, end)}
+	case commented:
+		return []unstable.Range{byteRange(start, end), byteRange(comma, comma+1)}
 	}
-	return append(cuts, unstable.Range{Offset: uint32(start), Length: last.Offset + last.Length - uint32(start)})
+	return []unstable.Range{byteRange(start, comma+1)}
+}
+
+func byteRange(start, end int) unstable.Range {
+	return unstable.Range{Offset: uint32(start), Length: uint32(end - start)}
 }
