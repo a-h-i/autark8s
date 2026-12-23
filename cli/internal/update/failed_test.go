@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
 
@@ -426,6 +427,40 @@ func TestSidecarOwnership(t *testing.T) {
 			} else if read(t, root, old) != "old" {
 				t.Fatal("lost unrelated version")
 			}
+		})
+	}
+}
+
+// A run killed in mise lock leaves the state saved just before it; a panic there leaves the same.
+func TestAbortUndoesThePinsFileOfAnUpdateKilledInMiseLock(t *testing.T) {
+	for name, c := range map[string]struct{ from, to, pins string }{
+		"the first pins file":        {"v0.1.1", "v0.2.0", ""},
+		"a pins file with old tools": {"v0.2.0", "v0.2.1", "[tools]\npython = \"3.10.1\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root string
+			if c.pins == "" {
+				root = newProject(t, c.from)
+			} else {
+				root = embeddedProject(t, pinsInclude+"\n\n", "")
+				write(t, root, project.PinsPath, c.pins)
+				git(t, root, "add", project.PinsPath)
+				git(t, root, "commit", "-qm", "the last release's pins file")
+			}
+			start := git(t, root, "rev-parse", "HEAD")
+			o := update.Options{Releases: releases(c.from, c.to), Snapshots: update.Registered()}
+			o.Run = func(string, string, ...string) error { panic("killed") }
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Fatal("the update did not reach mise lock")
+					}
+				}()
+				_, err := runUpdate(t, root, o)
+				t.Errorf("the update returned: %v", err)
+			}()
+			o.Run = nil
+			aborted(t, root, start, o)
 		})
 	}
 }
