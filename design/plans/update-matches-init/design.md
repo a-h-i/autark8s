@@ -27,7 +27,7 @@ No release exists for the working tree, and `cluster add` verifies its CLI's rel
 - **Updated project:** `update` runs as the version in progress, with the tests' fake releases, which answer the real digests of the released version the project pins.
 - **Fresh project:** a CLI built from the same source and stamped as the latest release.
 
-The release's tag, its archive names and its digests are masked in both before they are compared. The walk was done this way (`findings.md`).
+First, each project's release tag, archive names and digests are checked against the version it is meant to be on. Only the values that pass are masked for the comparison, so an `update` that leaves a pin behind still fails. The walk was done this way (`findings.md`).
 
 ## The manual steps' scripts
 
