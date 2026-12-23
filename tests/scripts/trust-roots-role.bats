@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the trust_roots role, run by Ansible on this machine against a temporary anchors folder and bundle, with
-# an update-ca-trust on PATH that records each call in $BATS_TEST_TMPDIR/rebuilds and writes the bundle, or fails
-# when $BATS_TEST_TMPDIR/fail exists.
+# an update-ca-trust on PATH that records each call in $BATS_TEST_TMPDIR/rebuilds and writes the bundle, or records
+# it in $BATS_TEST_TMPDIR/fail and fails when that file exists.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
@@ -20,7 +20,7 @@ setup() {
   : >"$ANSIBLE_CONFIG"
   cat >"$BATS_TEST_TMPDIR/bin/update-ca-trust" <<STUB
 #!/bin/sh
-[ ! -e $BATS_TEST_TMPDIR/fail ] || exit 1
+[ ! -e $BATS_TEST_TMPDIR/fail ] || { echo "\$*" >$BATS_TEST_TMPDIR/fail; exit 1; }
 echo "\$*" >>$BATS_TEST_TMPDIR/rebuilds
 touch $bundle
 STUB
@@ -76,6 +76,7 @@ rebuilds() { if [[ -e $BATS_TEST_TMPDIR/rebuilds ]]; then wc -l <"$BATS_TEST_TMP
   touch "$BATS_TEST_TMPDIR/fail"
   play "$pem"
   [ "$status" -ne 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/fail")" = extract ]
   rm "$BATS_TEST_TMPDIR/fail"
   play "$pem"
   [ "$status" -eq 0 ] || {
