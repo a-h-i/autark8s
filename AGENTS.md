@@ -38,8 +38,9 @@ Follow the document for the task. It is scoped to the task and holds the rules t
 | Plan work, or pick up an issue                                         | [docs/contributing/the-process.md](docs/contributing/the-process.md#what-is-planned)                                                                                                                                                                    |
 | Change what an adopter does: a runbook's steps, a component, a setting | the runbook in [docs/runbooks/](docs/runbooks/README.md) or the page in [docs/capabilities/](docs/capabilities/), and the reference project in `examples/reference/`                                                                                    |
 
-Two pages apply to almost any change:
+Three pages apply to almost any change:
 
+- **What one change holds, and what is settled before it is built:** [docs/contributing/changes.md](docs/contributing/changes.md).
 - **Where a file goes:** [docs/contributing/layout.md](docs/contributing/layout.md).
 - **Labels:** a new `autark8s.org/` key gets its row in [design/labelling-convention.md](design/labelling-convention.md) in the same change.
 
@@ -95,8 +96,6 @@ Only the first of these is held by GitHub. The others are held by the board's ow
 
 ## How to work
 
-- **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
-- **Settle what is hard to reverse before building:** a name an adopter's files will carry (a setting, a component, a label, a file path). Offer two or three options with what each costs, and ask.
 - **Checks:**
   - While working, run the one that covers the change: `mise run check-platform -- --only <name>` for the platform's own files, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `mise run test <file>` for one file of script tests.
   - The pre-push hook runs the affected checks and tests on the tip of each pushed branch, one hook at a time on a machine. Don't run the full set by hand before each commit.
@@ -104,7 +103,6 @@ Only the first of these is held by GitHub. The others are held by the board's ow
   - [CONTRIBUTING.md](CONTRIBUTING.md#setting-up) says what each hook does, and how a shared machine turns the pre-push hook off.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.
 - **Commit messages and pull request titles:** follow [CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests).
-- **Breaking changes:** say when a change makes an adopter act to take the release, or makes their project, hosts or clusters behave differently after it, and what they must do.
 - **Release notes are for adopters only:** people who run hosts and clusters with the platform. A note says what an adopter must know or do to take the release, and nothing else. Nothing about developing autark8s belongs in one: tests, CI, refactors, contributor docs, the dev platform, or a fix to something never released get none. Adopters read the notes on the GitHub release. A note is one YAML file in `docs/releases/unreleased/`, or for a part of ADI in its own folder (`docs/contributing/release-flow.md#adis-notes`), added in the change; `docs/contributing/release-flow.md#2-the-notes-and-scriptsprepare-release` says how. Adopter-facing files (runbooks, procedures, the starter, `examples/reference`) never name those folders.
 - **Prove a change live.** The checks and tests are static. A change to what a host, a VM or a cluster runs gets a live run before it merges, on a VM, the dev platform or the test rig, as [docs/contributing/live-proofs.md](docs/contributing/live-proofs.md) says. `Proven live: no` is for a change no machine there can run, with the reason.
 - **Watch a VM run.** When a VM install, boot or test runs in the background, also start a watcher that wakes you within 5 minutes to check the VM's state: its console, address and disk writes. Don't wait only for the run to exit.

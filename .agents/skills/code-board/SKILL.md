@@ -9,12 +9,10 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 
 ## Rules
 
-- **A refactor keeps behaviour.** Flags, messages, files written, objects applied and exit codes stay the same. A change to any of them is a fix or an issue, never part of a refactor.
-- **A bug or security fix is its own pull request,** never mixed with a refactor. It needs the root cause, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `bug` or `security`.
-- **One concern per pull request,** small enough to review in a few minutes. A redesign that needs a decision, or touches a name an adopter's files carry, is an issue.
+- **Follow `docs/contributing/changes.md`:** one concern per pull request, a refactor that keeps behaviour, a fix with its cause and its failing test, and what an open pull request touches left alone.
+- **A fix without its cause or its test is filed,** not made. A fix carries the label `bug` or `security`.
 - **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
-- **Leave alone code an open pull request touches:** someone is working there.
-- **Follow `AGENTS.md`** (precedent first, checks, safety rules) and the layout (`docs/contributing/layout.md`).
+- **Follow `AGENTS.md`** (checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
@@ -29,7 +27,7 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 - **A conflict:** rebase the branch on `origin/main`, run the checks, push.
 - **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
 - **Merge** a refactor, or a pull request that only changes tests, when all hold:
-  - a refactor keeps behaviour, by the first rule above, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
+  - a refactor keeps behaviour, as `docs/contributing/changes.md` says, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
   - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, under its name or the new one the description gives, and nothing a test failed on before passes it now. Its description gives the proof:
     - for each new or stricter test, how it was seen to fail: what was broken on purpose, and the line that failed;
     - for a refactor of tests, the cases before and after, and for each helper, fake or fixture it adds or changes, one breakage that a test using it was seen to fail on.
@@ -125,7 +123,7 @@ Every run sweeps one suite no open pull request touches, so the tests the ranges
 - **Add tests for critical paths no test covers:** a path an adopter's hosts, clusters, secrets or data depend on, a refusal that stops a destructive step, and an error path whose message tells the operator what to do.
   - Find them with the coverage reports where there is one: `go test -coverprofile=<file> ./...` and `go tool cover -func=<file>` in a Go module, `mise run test-python` for the Python plugins. Elsewhere, read the code beside its tests.
   - A test is added for a behaviour, never to raise the number.
-  - A new test that fails on the code as it is has found a bug: it becomes a fix, by the rules above, or an issue.
+  - A new test that fails on the code as it is has found a bug: it becomes a fix or an issue.
 - **Look for the gaps bugs have come through:**
   - a stub, fake or skip that removes the thing that breaks: one that always succeeds, or a step the test leaves out. Ask of each what the real tool does that it does not;
   - an assertion that is too weak, or that expects the faulty output: a failure asserted without its reason, an error matched by one word;

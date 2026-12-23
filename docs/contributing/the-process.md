@@ -37,9 +37,10 @@ Each question has one home:
 
 How the work at a station is done. Each page is the home of its practice:
 
-| Page                                           | For                                                        |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| [layout.md](layout.md)                         | Where a file goes                                          |
-| [testing.md](testing.md)                       | How the platform is tested, and what the tests can't prove |
-| [test-writing-guide.md](test-writing-guide.md) | Writing a test or a check                                  |
-| [live-proofs.md](live-proofs.md)               | Proving a change live, and sharing the test rig            |
+| Page                                           | For                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| [changes.md](changes.md)                       | What one change holds, and what is settled before it is built |
+| [layout.md](layout.md)                         | Where a file goes                                             |
+| [testing.md](testing.md)                       | How the platform is tested, and what the tests can't prove    |
+| [test-writing-guide.md](test-writing-guide.md) | Writing a test or a check                                     |
+| [live-proofs.md](live-proofs.md)               | Proving a change live, and sharing the test rig               |

@@ -11,13 +11,12 @@ A board of named experts audits what was merged into autark8s for what it gives 
 
 - **Findings are public.** A fix is a pull request and a problem is an issue, as for any other work. `SECURITY.md` asks outside reporters to prefer a private report; it does not bind this board.
 - **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
-- **A fix is its own pull request.** It needs the path, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `security` and `agent/security-board`.
-- **One concern per pull request,** small enough to review in a few minutes. A fix that needs a design decision, or changes a name an adopter's files carry, is an issue.
+- **Follow `docs/contributing/changes.md`:** one concern per pull request, a fix with its path, by `file:line`, and its failing test, and what an open pull request touches left alone.
+- **A fix without its path or its test is filed,** not made. Labels `security` and `agent/security-board`.
 - **Merge nothing.** Every fix waits for the maintainer (`AGENTS.md`, "What agents merge").
-- **Leave alone code an open pull request touches:** someone is working there.
 - **Never attack anything.** Prove a path by reading the code, by a test, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Follow `AGENTS.md`** (precedent first, checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
+- **Follow `AGENTS.md`** (checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
 - **Limits per run:** at most ten pull requests and ten new issues. With ten open pull requests labelled `agent/security-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 1. Settle the range
