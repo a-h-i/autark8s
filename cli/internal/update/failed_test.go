@@ -452,8 +452,8 @@ func TestAbortUndoesThePinsFileOfAnUpdateKilledInMiseLock(t *testing.T) {
 			o.Run = func(string, string, ...string) error { panic("killed") }
 			func() {
 				defer func() {
-					if recover() == nil {
-						t.Fatal("the update did not reach mise lock")
+					if r := recover(); r != "killed" {
+						t.Fatalf("the update did not stop in mise lock: %v", r)
 					}
 				}()
 				_, err := runUpdate(t, root, o)
