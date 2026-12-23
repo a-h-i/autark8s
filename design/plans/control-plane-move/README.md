@@ -1,6 +1,6 @@
 # Moving and recovering a control plane: plan
 
-A plan, not a description of the repo. It began as the plan for moving a control plane and now also holds the recovery of one that failed. [outline.md](outline.md) and [design.md](design.md) are drafts until approved.
+A plan, not a description of the repo. It began as the plan for moving a control plane and now also holds the recovery of one that failed.
 
 **Goal:** an adopter moves a control plane, or recovers one that partly or fully failed, from the published pages, without a step that can destroy the cluster by a wrong answer.
 

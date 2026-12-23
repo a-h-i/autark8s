@@ -8,6 +8,11 @@
 - **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
 - **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
 
+### Three control planes with quorum lost is run
+
+- **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
+- **Rejected:** publishing it as "not run" with a link to Talos's page ([#1028](https://github.com/a-h-i/autark8s/issues/1028) asks for the page).
+
 ### Scheduled snapshots are a later stage of this plan
 
 - **Decided (Ahmed, 2026-12-23):** [#1029](https://github.com/a-h-i/autark8s/issues/1029) is built in this plan, after the pages are proven and fit for their reader.

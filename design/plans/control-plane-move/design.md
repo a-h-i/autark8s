@@ -1,21 +1,21 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-23
 
 What is agreed and still to be built, for the outcomes in [outline.md](outline.md). Each page's state and each open item is in [tracking.md](tracking.md).
 
 ## Deliverables
 
-| Deliverable                                              | Is                                                                                                                                                                |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The entry page                                           | `docs/troubleshooting/control-plane-failed.md`: a short "don't", then questions in order that end at one page each                                                |
-| The move runbook                                         | `docs/runbooks/move-a-control-plane.md`, for one control plane and for three                                                                                      |
-| A runbook per recovery case                              | Today: etcd's data lost with the VM intact; the only control plane's VM lost, with a snapshot; the same without one; one of three lost. To come: the host is dead |
-| Two procedures                                           | Recovering etcd from a snapshot (exists); taking a snapshot (to write, out of the restore page)                                                                   |
-| A stage per page                                         | `tests/e2e/run <stage>` runs the page's commands as written and judges each result, with a `--break` per judgement                                                |
-| The record of what was run                               | `docs/contributing/dev-platform-tests.md`, one section per stage                                                                                                  |
-| Later: scheduled snapshots                               | [#1029](https://github.com/a-h-i/autark8s/issues/1029)                                                                                                            |
-| Later: sync's guard rails, and the checks as one command | The two mistakes the pages warn about are refused by `cluster sync`; the pages' check blocks become one command                                                   |
+| Deliverable                                              | Is                                                                                                                                                                                                       |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The entry page                                           | `docs/troubleshooting/control-plane-failed.md`: a short "don't", then questions in order that end at one page each                                                                                       |
+| The move runbook                                         | `docs/runbooks/move-a-control-plane.md`, for one control plane and for three                                                                                                                             |
+| A runbook per recovery case                              | Today: etcd's data lost with the VM intact; the only control plane's VM lost, with a snapshot; the same without one; one of three lost. To come: the host is dead; three control planes with quorum lost |
+| Two procedures                                           | Recovering etcd from a snapshot (exists); taking a snapshot (to write, out of the restore page)                                                                                                          |
+| A stage per page                                         | `tests/e2e/run <stage>` runs the page's commands as written and judges each result, with a `--break` per judgement                                                                                       |
+| The record of what was run                               | `docs/contributing/dev-platform-tests.md`, one section per stage                                                                                                                                         |
+| Later: scheduled snapshots                               | [#1029](https://github.com/a-h-i/autark8s/issues/1029)                                                                                                                                                   |
+| Later: sync's guard rails, and the checks as one command | The two mistakes the pages warn about are refused by `cluster sync`; the pages' check blocks become one command                                                                                          |
 
 ## The shape of a page for this reader
 
@@ -40,6 +40,7 @@ Each is one pull request unless it says otherwise, reviewable alone. An iteratio
 | 0   | What is built lands: the only control plane lost with a snapshot ([#1054](https://github.com/a-h-i/autark8s/pull/1054)), and without one (a second pull request) | in progress                                                               |
 | 2   | The pages are fit for their reader: the frame, the entry page, the new names, the snapshot procedure, then each runbook                                          | planned; frame first, for approval                                        |
 | 3   | A dead host has a path: first what `cluster sync` and the pages can do today (discovery), then the page and whatever change it needs                             | planned; discovery first                                                  |
+| 3b  | Three control planes with quorum lost has a page, from a run                                                                                                     | planned; after the dead host                                              |
 | 4   | Each page is proven as written: the judgements that pass either way, the waits the stages hide, the steps run by hand                                            | planned                                                                   |
 | 5   | A cluster's etcd is snapshotted without a person remembering                                                                                                     | later                                                                     |
 | 6   | `cluster sync` refuses the two mistakes; the checks are one command                                                                                              | later                                                                     |

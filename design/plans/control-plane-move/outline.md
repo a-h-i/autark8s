@@ -1,6 +1,6 @@
 # Outline
 
-Status: draft
+Status: approved 2026-12-23
 
 ## What is wanted
 

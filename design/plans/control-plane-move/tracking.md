@@ -69,6 +69,12 @@ Each page's state, then every open item. An item leaves this file when its chang
 | Whether the dev platform can lose a host: powered off, and gone for good                                                                                                                                   | discover | open                    |
 | The options: a page with today's commands, a change to sync, or both                                                                                                                                       | decide   | waits for the discovery |
 
+## Iteration 3b: quorum lost
+
+| Item                                                                                                                                                   | Kind                           | State |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ----- |
+| Three control planes, two lost: what survives, from the last member's data or from a snapshot ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | discover, then write and prove | open  |
+
 ## Iteration 4: proven as written
 
 | Item                                                                                                                                             | Kind               | State |
@@ -89,9 +95,8 @@ Each page's state, then every open item. An item leaves this file when its chang
 
 ## Later
 
-| Item                                                                                       | Kind               |
-| ------------------------------------------------------------------------------------------ | ------------------ |
-| Scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029))               | build              |
-| `cluster sync` refuses to replace `talos_cluster`, and to start a reset control plane      | build              |
-| The pages' checks as one command                                                           | build              |
-| Three control planes, quorum lost ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | a question decides |
+| Item                                                                                  | Kind  |
+| ------------------------------------------------------------------------------------- | ----- |
+| Scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029))          | build |
+| `cluster sync` refuses to replace `talos_cluster`, and to start a reset control plane | build |
+| The pages' checks as one command                                                      | build |
