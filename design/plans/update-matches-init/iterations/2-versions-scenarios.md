@@ -1,4 +1,4 @@
-# Iteration 2: `update` raises a starter's versions, scenarios
+# Iteration 2: `update` raises the core parts' versions, scenarios
 
 Status: approved 2026-12-23
 
@@ -19,4 +19,4 @@ Scenario: An image of the adopter's own is kept
   Then their image stays, and the update says that it left it
 ```
 
-Forgejo's version is raised within its major: Flux moves it only where image automation runs, and its policy allows one major.
+A starter app's version, such as Forgejo's, is the adopter's: `update` leaves it.

@@ -39,13 +39,14 @@
 
 - **Decided (maintainer, 2026-12-23):** a test the comparison covers goes. One that covers more, such as an adopter's edit or a conflict, stays.
 
-### `update` raises the versions a starter pins
+### `update` raises the versions of the platform's core parts, and no other
 
-- **Decided (maintainer, 2026-12-23):** `update` raises the Ansible collections, the `yq` image and Forgejo's version in a project's own files to what a new project gets, and never lowers them.
-- **Why:** five starter versions changed in the ten days after v0.1.0. A step for each would stop every Renovate bump until someone wrote it.
+- **Decided (maintainer, 2026-12-23):** autark8s bumps what it ships in its artifact, with the release. A version in a project's own files is the adopter's: a starter app such as Forgejo, their own CNPG cluster, anything they deploy. The exception is the platform's core parts there, the Ansible collections and LGTM's `yq` image: `update` raises them to what a new project gets, and never lowers them.
+- **Why:** four of those versions changed in the ten days after v0.1.0. A step for each would stop every Renovate bump until someone wrote it.
+- **Adding an app needs no change in `update`.**
 - **Rejected:** a step written by hand for each bump.
-- **Forgejo stays within its major (line lead, 2026-12-23):** Flux's policy in the project allows `15.x` only, and would write an older version back over a raise to 16. A new major needs a step that moves the policy too.
-- **Accepted cost:** an adopter who stays on an older version on purpose is raised at each update.
+- **Rejected:** raising Forgejo too. It is a starter app, and Flux's image automation, which the component requires, already moves it.
+- **Accepted cost:** an adopter who stays on an older version of a core part on purpose is raised at each update.
 
 ## The release
 

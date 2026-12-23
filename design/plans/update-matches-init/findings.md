@@ -37,13 +37,14 @@ A project with three clusters, an adopter's edits and one conflict, from v0.1.0 
 - **Every manual step that changes files can be scripted.** Only the removal of `dns.tf` comes from a command that needs a provider, and `git rm` does the same to the files.
 - **The second update adds no difference.** What is left at v0.2.1 is what was left at v0.2.0:
 
-  | Left behind                                                                          | Brought by            |
-  | ------------------------------------------------------------------------------------ | --------------------- |
-  | Three Ansible collections, `yq`, Forgejo                                             | `update` raising them |
-  | Links to v0.1's docs in `AGENTS.md`                                                  | a step                |
-  | Comments in `autark8s.yaml` and `mise.toml`, a description in `outputs.tf`           | a step                |
-  | `repo.known_hosts` for a project on github.com                                       | a step                |
-  | The `aws` and `azurerm` providers in `versions.tf` and its lock, after `dns.tf` went | a manual step         |
+  | Left behind                                                                          | Brought by             |
+  | ------------------------------------------------------------------------------------ | ---------------------- |
+  | Three Ansible collections, `yq`                                                      | `update` raising them  |
+  | Forgejo, a starter app's version                                                     | nothing: the adopter's |
+  | Links to v0.1's docs in `AGENTS.md`                                                  | a step                 |
+  | Comments in `autark8s.yaml` and `mise.toml`, a description in `outputs.tf`           | a step                 |
+  | `repo.known_hosts` for a project on github.com                                       | a step                 |
+  | The `aws` and `azurerm` providers in `versions.tf` and its lock, after `dns.tf` went | a manual step          |
 
 - **Order is not a difference:** entries of a `kustomization.yaml`, keys of `autark8s.yaml` and rules of a group follow the order of the commands.
 - **GitHub's host keys are in the CLI** (`cli/internal/gitrepo/known_hosts.github`), so a step can write them without a network.

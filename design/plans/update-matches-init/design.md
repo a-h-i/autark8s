@@ -4,7 +4,7 @@ Status: approved 2026-12-23
 
 ## Goals
 
-- An adopter on the oldest supported version reaches the latest release, and then `main`, with the files a new project has.
+- An adopter on the oldest supported version reaches the latest release, and then `main`, with the files a new project has, but for the versions that are the adopter's.
 - A change to a starter file reaches existing projects, or a test fails and names the file.
 - A release's manual steps are run too, and one that is missing shows as a difference.
 
@@ -15,6 +15,8 @@ Status: approved 2026-12-23
 3. The project is updated to the latest release. Conflicts are resolved and continued, and the scripts of every version it passed are run, in the order of the versions and then of their names.
 4. It is compared with a fresh project of that release holding the same adopter changes, and every difference is reported.
 5. Steps 3 and 4 are repeated with a build of the working tree.
+
+A starter app's version in a project's own files counts as the adopter's, so an older one is not a difference.
 
 No difference is excused. Keys, certificates and secrets are random in every project: they have to exist, and secrets have to decrypt. So are two values of the tools' locks: `exclude-newer` in `uv.lock`, and that file's digest in `mise.lock`. The rest of every lock file is compared, OpenTofu's providers included. YAML is compared as data, and its comments apart from it, since the order of entries follows the order of the commands.
 
@@ -38,9 +40,9 @@ First, each project's release tag, archive names and digests are checked against
 
 ## Iterations
 
-2. **Versions:** `update` raises the versions a starter pins, and never lowers them.
-   - **Holds:** the Ansible collections, `yq` and Forgejo, read from the starters the CLI embeds.
-   - **Shown by:** a project from v0.1.0 has a new project's versions after `update`.
+2. **Versions:** `update` raises the versions of the platform's core parts in a project's files, and never lowers them.
+   - **Holds:** the Ansible collections and `yq`, read from the starters the CLI embeds.
+   - **Shown by:** a project from v0.1.0 has a new project's collections and `yq` after `update`.
    - **Watch:** a version that is a range, or an image from another registry, is the adopter's and stays.
 3. **The journey:** from the oldest supported version to the working tree.
    - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as scripts, and the steps that repair what v0.2.0's update left behind. It replaces the tests that update an unedited project. A test of an adopter's threshold, alert, link or conflict stays, since the seed does not promise those cases.
