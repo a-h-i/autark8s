@@ -622,9 +622,9 @@ STUB
   done
 }
 
-@test "lost3 accepts its nine breaks and refuses the cluster and host breaks" {
+@test "lost3 accepts its ten breaks and refuses the cluster and host breaks" {
   require_cluster_tools
-  for step in loss bootstrap member nodes pods flux settled gone cilium; do
+  for step in loss kubeconfig bootstrap member nodes pods flux settled gone cilium; do
     run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" lost3 --break "$step"
     [ "$status" -eq 1 ]
     [[ "$output" == *"lost3 stage needs DNS, registry and OIDC users"* ]]

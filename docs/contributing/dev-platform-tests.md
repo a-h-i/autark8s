@@ -132,19 +132,20 @@ With the old control plane reset and still in the topology, it prints the same `
 
 ### The `lost3` stage
 
-`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-lost-control-plane.md). It destroys one control plane's VM and its volumes, checks that the API answers and etcd lists three members of which two answer, records what a sync plans while the member is lost, removes the member from etcd, and replaces the control plane on the same host in one commit. It needs what `cluster` needs, plus 34 GiB of available memory and 48 GiB of free disk, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts. A stage has no terminal to answer a prompt: where the runbook answers one yes, the stage runs the command and then again with `--apply`.
+`tests/e2e/run lost3` replaces a lost control plane of a cluster with three, by the commands of [the replace runbook](../runbooks/replace-a-lost-control-plane.md). It destroys the VM and volumes of `small-cp-1`, the first control plane by name, which `autark8s cluster kubeconfig` asks, checks that the API answers and etcd lists three members of which two answer, records what a sync plans while the member is lost, removes the member from etcd, and replaces the control plane on the same host in one commit with `small-cp-0`, which sorts first too, so the plan moves `talos_cluster`'s `node` to the new, empty control plane. It needs what `cluster` needs, plus 34 GiB of available memory and 48 GiB of free disk, and takes about 50 minutes. The run works on the same copy of [fixture-projects/small](../../fixture-projects/small/) as `move3`, on three hosts. A stage has no terminal to answer a prompt: where the runbook answers one yes, the stage runs the command and then again with `--apply`.
 
-| `--break`   | What passes                                                                                             | What the break changes                           |
-| ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `loss`      | After the loss etcd lists three members and two answer, and the API answers at each host.               | Leaves the VM in place.                          |
-| `bootstrap` | The plan with the member lost creates and replaces no `talos_cluster`.                                  | Taints `talos_cluster` before the plan.          |
-| `member`    | After the removal etcd lists two members.                                                               | Skips the removal.                               |
-| `nodes`     | The nodes are the two old control planes, the new one and the worker, all Ready.                        | Pauses the worker VM.                            |
-| `pods`      | Every pod is ready, and stays so for a minute with no container restarting.                             | Starts a pod that cannot pull its image.         |
-| `flux`      | Every Flux layer is Ready.                                                                              | Suspends the apps layer.                         |
-| `settled`   | A sync after the replacement changes nothing.                                                           | Changes the worker's vCPUs in the topology.      |
-| `gone`      | The host has no VM or volume of the lost control plane.                                                 | Leaves a volume named after it.                  |
-| `cilium`    | The worker's Cilium has a backend for the API's Service address at each control plane, and at no other. | Expects a backend at the lost control plane too. |
+| `--break`    | What passes                                                                                             | What the break changes                           |
+| ------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `loss`       | After the loss etcd lists three members and two answer, and the API answers at each host.               | Leaves the VM in place.                          |
+| `kubeconfig` | The page's step 1 gives a kubeconfig that reaches the cluster.                                          | Asks the lost control plane for it.              |
+| `bootstrap`  | The plan with the member lost creates and replaces no `talos_cluster`.                                  | Taints `talos_cluster` before the plan.          |
+| `member`     | After the removal etcd lists two members.                                                               | Skips the removal.                               |
+| `nodes`      | The nodes are the two old control planes, the new one and the worker, all Ready.                        | Pauses the worker VM.                            |
+| `pods`       | Every pod is ready, and stays so for a minute with no container restarting.                             | Starts a pod that cannot pull its image.         |
+| `flux`       | Every Flux layer is Ready.                                                                              | Suspends the apps layer.                         |
+| `settled`    | A sync after the replacement changes nothing.                                                           | Changes the worker's vCPUs in the topology.      |
+| `gone`       | The host has no VM or volume of the lost control plane.                                                 | Leaves a volume named after it.                  |
+| `cilium`     | The worker's Cilium has a backend for the API's Service address at each control plane, and at no other. | Expects a backend at the lost control plane too. |
 
 The stage prints what a sync plans while the member is lost: the plan makes the lost VM's domain and volumes again and replaces its config ISO, and does not touch `talos_cluster` or any Talos machine.
 
