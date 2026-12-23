@@ -136,6 +136,11 @@ Every run sweeps one suite no open pull request touches, so the tests the ranges
   - one shared helper where suites repeat each other: the copy of a fixture project, the stub of a command (`gh`, `mise`, `tofu`), the set-up of a git repository or of Ansible's environment, a Go helper that writes a file or runs the CLI in process;
   - a file split by subject where it holds several, with the same count of tests after as before;
   - a name that says what the case proves.
+- **Mock less.** A fake serves the code under test, never the test:
+  - it stands in only for what we don't own or can't run the same way twice: a provider's API, `ssh` to a host, a tool that changes the machine, the clock. Our own CLI, scripts, roles and modules run for real;
+  - a fake that sits between two of our own parts is replaced by the real part. Where the code has to change for that, file it;
+  - each tool has one fake, shared by every suite that needs it. It prints what the real tool prints and fails the way it fails. Before writing one, search for the one that exists, and replace the copies you find with it;
+  - a fake added, or made more forgiving, so that a test passes loosens that test: stop, and leave it for the maintainer.
 - **A shared helper** is a file the suites `load` in `tests/scripts/`, or a `<package>test` package beside the Go code it serves, as `cli/internal/tool/tooltest` is. A file a test task reads is named in that task's `sources`.
 - **A change to the code under test is not a refactor of tests:** a seam that lets tests run in parallel, or pass the environment in, is an issue.
 - **Open the pull requests** as step 6 says, one concern each, titled `test(<scope>): ...`, with the proof step 0 asks for. They count towards the run's limit.
