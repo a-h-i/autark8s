@@ -2,9 +2,7 @@
 #MISE description="Tests for scripts/comments"
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "*",
-#MISE   "scripts/**",
-#MISE   "!**/__pycache__/**",
+#MISE   "scripts/comments",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-comments"]
 #MISE output="summary"
@@ -35,6 +33,7 @@ esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
+  cd "$BATS_TEST_TMPDIR"
   echo '{"people": ["owner"], "apps": ["helper"]}' >"$TRUSTED_ACCOUNTS"
   for list in comments reviews lines; do echo '[[]]' >"$GH/$list.json"; done
   top owner
