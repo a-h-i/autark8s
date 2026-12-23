@@ -4,6 +4,7 @@ name: install-vm
 # that is installed over while it runs (tests/host-vm/install). The install takes a host's
 # packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
 # change to them runs this workflow too.
+# A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
   push:
     branches: [main, "release/**"]
@@ -46,7 +47,9 @@ on:
       - "!tests/host-vm/verify"
       - packaging/**
       - images/alma-build-tools/**
-      - mise.toml
+      - "!cli/**/*_test.go"
+      - "!cli/**/testdata/**"
+      - "!**/*.md"
       - mise.lock
       - .github/workflows/install-vm.yaml
   workflow_call:

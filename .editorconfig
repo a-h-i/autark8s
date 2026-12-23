@@ -16,7 +16,7 @@ binary_next_line = true
 shell_variant = bash
 
 # shfmt can't tell the dialect from a traced task's shebang.
-[mise-tasks/test/**]
+[mise-tasks/tests/**]
 shell_variant = bats
 
 [{mise-tasks/build/**,mise-tasks/ansible-deps}]

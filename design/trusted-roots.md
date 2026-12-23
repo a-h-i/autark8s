@@ -17,7 +17,7 @@ autark8s.yaml: trust.roots ──► trust/company-root.pem
 
 - **Reading certificates.** The CLI shares PEM cleaning between host inventory and cluster sync. Inventory checks the block syntax and sync also parses X.509. OpenTofu reads the files independently for validation and rendering. All readers resolve paths relative to the project root.
 - **What a root file is,** for every reader: one or more `CERTIFICATE` blocks, each base64, with text around them allowed and nothing else. A path that leaves the project, a missing file and a file with any other block, such as an export that carries its private key, are refused.
-- **What holds them together:** the `trust-roots` check refuses the same files, by the same rules, and a test (`tests/scripts/inventory.bats`) holds the inventory, `cluster sync` and the check to the same problems for the same bad files. The check does not run before every command, so each reader refuses a bad file itself.
+- **What holds them together:** the `trust-roots` check refuses the same files, by the same rules, and a test (`mise-tasks/tests/manage-projects/inventory`) holds the inventory, `cluster sync` and the check to the same problems for the same bad files. The check does not run before every command, so each reader refuses a bad file itself.
 - **Where they differ:** OpenTofu cannot resolve a symlink, so it alone follows one that leaves the project. The CLI also parses each certificate as X.509, where it first reads the roots for the pods.
 
 ## 2. Nodes and the API server

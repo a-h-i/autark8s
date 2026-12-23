@@ -310,9 +310,15 @@
       "enabled": false
     },
     {
-      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request",
+      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
-      "groupName": "kubernetes"
+      "groupName": "kubernetes",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A cluster's Talos version and talosctl: no check builds a cluster on the new version, so they are listed on the dashboard and get no pull request until one is asked for there",
+      "matchDepNames": ["siderolabs/talos", "talosctl"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "mise in the workflows and the mise image the images build Go in: one pull request",

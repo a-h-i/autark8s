@@ -1,0 +1,50 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The helm-values-refs check"
+#MISE depends=["build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "kubernetes/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-helm-values-refs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the helm-values-refs check: every ConfigMap a HelmRelease takes
+# values from must exist in the same overlay's build output. configMapGenerator
+# adds a hash suffix, so an overlay without its kustomizeconfig.yaml
+# (nameReference for spec/valuesFrom/name) leaves the reference dangling.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  fx=$BATS_TEST_TMPDIR/fx
+  platform=$BATS_TEST_TMPDIR/platform
+  mkdir "$fx"
+  cp -R "$repo/fixture-projects/forgejo/autark8s.yaml" "$repo/fixture-projects/forgejo/topology" "$repo/fixture-projects/forgejo/kubernetes" "$fx/"
+  cp -R "$repo/kubernetes" "$platform"
+  export AUTARK8S_PLATFORM=$platform
+  # yq looks for a file named as its expression, and the CLI for a project: not in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
+}
+
+# Kustomize carries a base's nameReference configuration up to its overlays, so
+# a reference dangles only when no kustomizeconfig.yaml is in the chain.
+@test "fails when the platform's cilium omits kustomizeconfig.yaml" {
+  rm "$platform/controllers/cilium/kustomizeconfig.yaml"
+  yq -i 'del(.configurations)' "$platform/controllers/cilium/kustomization.yaml"
+  run autark8s check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kube-system/cilium-values"* ]]
+  [[ "$output" == *"kube-system/cilium-cluster-values"* ]]
+}
+
+@test "passes on the reference project" {
+  run autark8s check --root "$fx" --only helm-values-refs
+  [ "$status" -eq 0 ]
+}

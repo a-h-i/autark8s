@@ -1,0 +1,71 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/build-adi-archives"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/drivers/go.work",
+#MISE   "adi/drivers/nope/go.mod",
+#MISE   "adi/drivers/rfc2136/**",
+#MISE   "adi/go.mod",
+#MISE   "adi/go.work",
+#MISE   "adi/proto/autark8s/adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/v1/**",
+#MISE   "adi/proto/autark8s/go.mod",
+#MISE   "adi/proto/go.mod",
+#MISE   "adi/sdk/**",
+#MISE   "go.work",
+#MISE   "scripts/build-adi-archives",
+#MISE   "tests/scripts/linux-only.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/release-platform-build-adi-archives"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/build-adi-archives, which builds the RFC 2136 driver with the real go.
+
+load ../../../tests/scripts/linux-only
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  out=$BATS_TEST_TMPDIR/out
+  # Stamped with the checkout's git status, the build would read every file of it.
+  export GOFLAGS=-buildvcs=false
+}
+
+@test "writes a driver's archive per os and arch, whose binary tells the version, and the checksums" {
+  linux_only "it runs the linux/amd64 binary and GNU sha256sum"
+  run "$repo/scripts/build-adi-archives" adi/drivers/rfc2136/v0.0.1 "$out"
+  [ "$status" -eq 0 ]
+  for t in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+    [ "$(tar -tzf "$out/autark8s-dns-rfc2136-0.0.1-$t.tar.gz" | sed 's|/$||')" = "bin
+bin/autark8s-dns-rfc2136" ]
+  done
+  [ "$(cut -d' ' -f3 "$out/SHA256SUMS")" = "autark8s-dns-rfc2136-0.0.1-darwin-amd64.tar.gz
+autark8s-dns-rfc2136-0.0.1-darwin-arm64.tar.gz
+autark8s-dns-rfc2136-0.0.1-linux-amd64.tar.gz
+autark8s-dns-rfc2136-0.0.1-linux-arm64.tar.gz" ]
+  (cd "$out" && sha256sum --quiet -c SHA256SUMS)
+  tar -xzf "$out/autark8s-dns-rfc2136-0.0.1-linux-amd64.tar.gz" -C "$BATS_TEST_TMPDIR"
+  [[ $("$BATS_TEST_TMPDIR/bin/autark8s-dns-rfc2136" version </dev/null) == *'"driverVersion":'*'"0.0.1"'* ]]
+}
+
+@test "two builds of one tag give the same archives" {
+  "$repo/scripts/build-adi-archives" adi/drivers/rfc2136/v0.0.1 "$out/first"
+  "$repo/scripts/build-adi-archives" adi/drivers/rfc2136/v0.0.1 "$out/second"
+  diff "$out/first/SHA256SUMS" "$out/second/SHA256SUMS"
+}
+
+@test "refuses a tag that is not a driver's, and a driver that is not there" {
+  for tag in adi/bridge/v0.1.0 adi/drivers/rfc2136/v0.1 v0.1.0; do
+    run "$repo/scripts/build-adi-archives" "$tag" "$out"
+    [ "$status" -eq 1 ]
+    [[ $output == *"$tag is not adi/drivers/<driver>/vX.Y.Z"* ]]
+  done
+  run "$repo/scripts/build-adi-archives" adi/drivers/nope/v0.1.0 "$out"
+  [ "$status" -eq 1 ]
+  [[ $output == *"there is no driver adi/drivers/nope"* ]]
+  [ ! -e "$out" ]
+}
