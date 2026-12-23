@@ -240,8 +240,9 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
     echo '@test "one" { count; }'
     echo '@test "two" { count; }'
   } >data/inner
-  task '"data/**"' 'bats --jobs 2 data/inner'
+  task '"data/**"' 'bats --jobs 2 --parallel-binary-name rush data/inner'
   one
+  echo "$output"
   [ "$status" -eq 0 ]
   [ "$(sort -n "$COUNTS" | tail -1)" -eq 1 ]
 }
@@ -426,4 +427,14 @@ push() {
   run push
   [ "$status" -eq 0 ]
   replayed
+}
+
+@test "a dependency's output is found in the folder the dependency runs in" {
+  printf '\n[tasks.packages]\ndir = "vendor"\noutputs = ["installed"]\nsources = ["list"]\nrun = "mkdir -p installed"\n' >>mise.toml
+  mkdir vendor
+  touch vendor/list
+  task '"data/one"' 'cat data/one'
+  sed -i '/MISE outputs/a #MISE depends=["packages"]' mise-tasks/test/a/one
+  one
+  [ "$status" -eq 0 ]
 }

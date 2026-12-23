@@ -274,10 +274,14 @@ def write_sources(task_file, sources, problems):
         handle.write(text)
 
 
-def remove_outputs(root, outputs):
+def output_paths(root, info):
+    """A task's outputs are relative to the folder it runs in."""
+    return [os.path.join(info.get("dir") or root, output) for output in info["outputs"]]
+
+
+def remove_outputs(root, info):
     """A failed task leaves no output: a dependent run with --continue-on-error would be judged on it."""
-    for output in outputs:
-        path = os.path.join(root, output)
+    for path in output_paths(root, info):
         if os.path.isdir(path):
             shutil.rmtree(path)
         elif os.path.lexists(path):
@@ -292,9 +296,9 @@ def require_outputs(root, task, depends):
     """A dependency that left no output failed: a test run without it could pass for the wrong reason."""
     for dependency in depends:
         info = json.loads(mise(root, "tasks", "info", dependency, "--json"))
-        for output in info["outputs"]:
-            if not os.path.exists(os.path.join(root, output)):
-                sys.exit(f"traced: {dependency} left no {output}, so {task} is not run")
+        for path in output_paths(root, info):
+            if not os.path.exists(path):
+                sys.exit(f"traced: {dependency} left no {os.path.relpath(path, root)}, so {task} is not run")
 
 
 def task_environment(root, depends, masks):
@@ -407,7 +411,7 @@ def main(command):
         status = run_checked(root, task, task_file, info, command)
     finally:
         if status:
-            remove_outputs(root, info["outputs"])
+            remove_outputs(root, info)
     return status
 
 
