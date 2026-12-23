@@ -308,6 +308,10 @@ for commit in "${tips[@]}"; do
   git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
   # A checkout of its own, so that the checks and the formatters skip what git ignores, such as what `setup` installs.
   git -C "$tree" init -q || die "can't make the copy a checkout"
+  if [[ -x $tree/scripts/check-test-modes ]] && ! "$tree/scripts/check-test-modes"; then
+    status=1
+    continue
+  fi
   echo "pre-push: checking commit ${commit:0:12}" >&2
   AUTARK8S_FORMAT_TASKS=$format_tasks_env \
     KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree MISE_TASK_SKIP=$skip \
