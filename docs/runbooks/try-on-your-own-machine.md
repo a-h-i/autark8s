@@ -51,6 +51,8 @@ Restart your machine, to be in the new group.
 
 ## 2. Make the server and what goes with it
 
+These commands use the SSH key `~/.ssh/id_ed25519`. If you don't have it, `ssh-keygen -t ed25519` makes one.
+
 ```sh
 autark8s-dev namespace create try --gateway 198.51.100.17/28
 autark8s-dev service start git --namespace try
@@ -132,4 +134,4 @@ ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
 
-This removes everything but your project's folder and the package `autark8s-dev`.
+This removes the server and everything that stood in for a provider. Your project's folder, your keys, the Debian image and the tools you installed stay.
