@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  On NVMe drives, `autark8s host install` could now and then put `/boot`, the root and the EFI partition on each other's partitions, on one system drive and on a mirror. The install then stopped, with the drives already erased, on "Not enough space in file systems" or "No space left on device". It now takes each partition by its number, and stops if a drive's partitions are not the ones it just made.
+custom:
+  Title: |-
+    An install puts each file system on the partition made for it.

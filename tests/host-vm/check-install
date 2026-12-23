@@ -23,9 +23,11 @@ fail() {
   bad=1
 }
 
-# part <drive> <n>: the drive's nth partition.
+# part <drive> <n>: the kernel's name for the drive's partition n.
 part() {
-  lsblk -nlpo NAME,TYPE "$1" | awk '$2 == "part" { print $1 }' | sed -n "${2}p"
+  local dev=$1
+  [[ $dev != *[0-9] ]] || dev+=p
+  echo "$dev$2"
 }
 
 # array <device> <name> <metadata> <n>: the device is a healthy RAID 1 array of every system drive's nth partition.
