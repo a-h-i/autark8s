@@ -542,7 +542,7 @@ def main(command):
     task = os.environ.get("MISE_TASK_NAME")
     task_file = os.environ.get("MISE_TASK_FILE")
     if not (command and root and task and task_file):
-        sys.exit("traced: run the file as its mise task, such as `mise run test:k8s:helm-values-refs`")
+        sys.exit("traced: run the file as its mise task, such as `mise run tests:manage-clusters:helm-values-refs`")
     root = os.path.realpath(root)
     info = json.loads(mise(root, "tasks", "info", task, "--json"))
     status = 1
