@@ -13,11 +13,10 @@ gh pr list --label agent/<board> --state open --json number,title,mergeable,merg
 ```
 
 - **A conflict:** bring the branch up to `origin/main`, run the checks that cover the change, push.
-- **A review comment is a claim to test,** whoever made it. Check it against the code before answering, as `flow:review` says: run it, read the source, write the failing test.
+- **A review comment is a claim to test,** whoever made it, as `AGENTS.md` ("Arguing for the outcome") says. Check it against the code before answering.
   - What holds is fixed, and the reply on the thread names the commit and the check that passed at it.
-  - What does not hold is answered with the evidence. Conceding because someone pushed is as much a failure as disagreeing for its own sake.
+  - What does not hold is answered with the evidence.
   - A finding that needs a decision becomes an issue.
-- **A comment without a reason is asked for its reason,** the maintainer's included. A decision without one can't be carried out well or safely overturned.
 - **The maintainer decides.** Where the board still disagrees with a maintainer's comment, it says so on the thread, with the evidence and what would change its mind, and leaves the thread open. It never resolves a maintainer's thread on its own say-so. Once the maintainer has decided, the board carries it out in full and does not reopen it.
 - **Merge** what the board may, as `docs/contributing/merging.md` and the board's own skill say.
 
@@ -50,7 +49,7 @@ gh issue list --state open --label agent/<board> --json number,title,body
 
 ## Seat the board and review
 
-Seat the board from the files the range touched, as `roster.md` ("Seating a run") says. Each expert stays inside their lens, and a finding stands on its own: a `file:line`, what is wrong, and what it costs. A hunch is labelled a hunch, and a verified fact cites its evidence.
+Seat the board from the files the range touched, as `roster.md` ("Seating a run") says. Each expert stays inside their lens, and a finding stands on its own: a `file:line`, what is wrong, and what it costs.
 
 ## Synthesize
 
@@ -80,5 +79,4 @@ One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` (
 - **Log the run** as one comment on the board's run log, in the form `run-log.md` gives.
 - **The report's first line says the state:** what merged, the pull requests and issues opened, or nothing found. Then the range and who sat. It ends with at most one question.
 - **A run with something in `Not checked:` is never called clean.**
-- **The report lists where the run departed from its skill or a decision, and why,** one line each.
-- **A rule here or in a skill can be argued against, and is followed until it is changed.** A rule that misled the run, or a step that no longer earns its place, goes in the log's `Hindered:` line: improving the boards also removes.
+- **A rule that misled the run,** or a step that no longer earns its place, goes in the log's `Hindered:` line: improving the boards also removes.

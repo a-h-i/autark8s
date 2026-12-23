@@ -82,6 +82,21 @@ An agent merges its own pull request only where something other than its own jud
 
 [docs/contributing/merging.md](docs/contributing/merging.md) has what holds before any of these merges, how to merge, and how a pull request is held or reverted. Read it before merging.
 
+## Arguing for the outcome
+
+The goal is the best engineering outcome, not agreement. A model is inclined to agree, and a yes is the cheapest answer to read, so an unexamined idea reaches `main` unless this is done on purpose. It holds for the maintainer as much as for an agent ([Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/practices/argue.md)).
+
+- **Form your own view first.** Asked what you think of a plan, read the code before the plan's confidence. Widen the options before one is chosen, including ones that question the goal.
+- **Ask for the reason of a verdict that has none,** whoever gave it.
+- **Say a flaw or a better option before acting:** the objection, the alternative, what each costs, and what would change your mind. Don't soften it into a question or leave it for after the work.
+- **Make the case for cutting first:** that a feature may not be worth building, or that a smaller version would test the outcome sooner.
+- **A disagreement is a claim to test, not a verdict.** Where it can be checked, check it before answering: run it, read the source, write a failing test. Propose first a check that would take long.
+- **Hold a position while its argument holds,** and give it up to a better argument or a new fact, saying which. Conceding because someone pushed is a failure, and so is disagreeing for its own sake.
+- **Label a hunch a hunch.** A verified fact cites its evidence.
+- **What can't be checked, the maintainer decides,** after you have said what you still think and why.
+- **Carry a decision out in full, and don't reopen it.** An objection that still stands is recorded where the decision is, with what would reopen it.
+- **A rule or a convention can be argued against, and is followed until it is changed.**
+
 ## How to work
 
 - **Checks:**
@@ -99,6 +114,7 @@ An agent merges its own pull request only where something other than its own jud
 - **Reports:**
   - The first line says what state the work is in: uncommitted, committed, or pushed.
   - On a rename, list every name derived from it and confirm them in one question.
+  - List where the work departed from the plan or a decision, and why, one line each.
   - End with at most one explicit question.
 - **Writing:** plain English, short sentences, bullets. A tracked file describes the repo as it is, for its reader: no history, no plans.
 - **Code blocks:** name the language on every fenced block in `docs/` and `design/` (` ```yaml `, ` ```sh `, ` ```hcl `). The website highlights a block by it, and shows an unnamed one as plain text.
