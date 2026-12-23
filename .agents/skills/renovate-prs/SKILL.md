@@ -7,7 +7,7 @@ description: Use when asked to go through, triage, fix, merge or backport autark
 
 Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update. This round takes each to a decision: merged, ready for the maintainer, or held with an issue that says why. Renovate runs on `main` only, so the round then looks at each release line for the patches upstream has published for what that line ships.
 
-A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, when it stops and how it is recorded.
+A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
 | Scope   | `scripts/board work renovate <scope>` gives          | The run does     |
 | ------- | ---------------------------------------------------- | ---------------- |
