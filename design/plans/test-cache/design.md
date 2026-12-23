@@ -11,8 +11,11 @@ Status: approved 2026-12-23
 - **The trace knows the repository's files wherever it runs,** also in the pre-push hook's copy, whose git index is empty today. When it can't tell what is tracked, or the trace can't be read, the run fails.
 - **What the machine can do is in the key:** `strace`, a container engine, unprivileged namespaces, and the other commands a test skips without. A pass with skipped tests is replayed only on a machine that would skip the same ones.
 - **One trace per test file.** One `strace` following the whole suite is a bottleneck.
+- **What bats and the compilers look for beside any task is keyed once,** by `scripts/test-capabilities`: those paths are in no task's list.
 - **What tests share is a task of its own,** in a file: the CLI built from the checkout, the Ansible collections, the diagrams' packages. Only the tests that use one depend on it. A task defined in `mise.toml` has the whole of `mise.toml` in its key, so these can't stay there. CI lets mise restore them: skipping a dependency (`MISE_TASK_SKIP`) takes its content out of mise's sight.
-- **CI keeps the task cache between runs** with `actions/cache`. A pull request reads what `main` stored; what it stores itself, only it can read.
+- **CI keeps the task cache between runs** with `actions/cache`. A pull request reads what `main` stored; what it stores itself, only it can read. It is saved also after a failed or cancelled run, under a key that names what it holds.
+- **One limit on the tests running at once:** each test's process waits for one of as many slots as the machine has processors (`scripts/test-slots`, through `BASH_ENV`), whatever the number of mise tasks and of bats' jobs.
+- **A dead `strace` is no result.** A trace without the end of its command is run once more; a second death fails the task.
 - **Two runs use no stored result:** one each night on `main`, for what no trace sees (environment, network, time), and one in the release workflow before anything is published.
 
 Without `strace` (macOS) a test runs untraced: the list is used and not checked. Linux's run holds for the list. The macOS workflow starts for a change under `mise-tasks/` too.

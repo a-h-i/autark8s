@@ -1,12 +1,11 @@
-name: Cache dependencies and test results
+name: Restore dependencies and test results
 description: >-
-  Keep mise's task cache, the installed dependencies and the passed script tests, between runs, in MISE_TASK_CACHE_DIR. A pull request reads what its base branch stored; what it stores, only it reads.
+  Restore mise's task cache, the installed dependencies and the passed script tests, into MISE_TASK_CACHE_DIR, from the newest entry this run may read: its base branch's, or its own pull request's. check.yaml saves it.
 runs:
   using: composite
   steps:
-    # A key per run, so that each run stores what it added; it starts from the newest one it may read.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.MISE_TASK_CACHE_DIR }}
-        key: mise-tasks-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: mise-tasks-${{ runner.os }}-${{ runner.arch }}-
         restore-keys: mise-tasks-${{ runner.os }}-${{ runner.arch }}-
