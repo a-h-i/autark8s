@@ -25,7 +25,7 @@ Every merge by an agent meets all of these. Only the review falls away once the 
 - **No review thread is open,** and no maintainer review asks for changes. An open thread is a finding nobody has answered.
 - **It carries no `DO NOT MERGE`.**
 - **It is one concern,** small enough to review in a few minutes, so that it can be reverted alone.
-- **It touches none of the rules or what enforces them:** `.github/`, `.agents/`, `.claude/`, `scripts/board`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. Nobody merges a change to their own rules, or to a check that holds them, because then nothing holds them.
+- **It touches none of the rules or what enforces them:** `.github/`, `.agents/`, `.claude/`, `scripts/board`, `scripts/comments`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. Nobody merges a change to their own rules, or to a check that holds them, because then nothing holds them.
   - **The exception** is a dependency bump, with the changes it needs to work, and its backport. It may change a workflow, also to resolve a conflict.
 
 Only the first is held by GitHub. The others are held by whoever merges, and by the review, and both can miss.
