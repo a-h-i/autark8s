@@ -102,6 +102,28 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   ran
 }
 
+@test "a glob that takes some names of a listed folder doesn't cover it" {
+  task '"data/one", "data/*-*", "data/*-*/**"' '[[ $(ls data) != *bad* ]]'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data"* ]]
+}
+
+@test "a folder under a recursive glob's ancestor is covered" {
+  mkdir data/sub
+  echo two >data/sub/two
+  task '"data/one", "data/*/**"' 'ls data/sub >/dev/null'
+  one
+  [ "$status" -eq 0 ]
+}
+
+@test "the listed root needs a source that takes any name at it" {
+  task '"data/**", "t*"' 'ls . >/dev/null'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: ."* ]]
+}
+
 @test "a file looked for and absent is on the list, and its appearance runs the test again" {
   task '"data/one"' 'test ! -e go.work'
   one
@@ -188,7 +210,7 @@ tools_without() {
   [ "$status" -eq 0 ]
   [[ $output == *"strace is not installed"* ]]
   [[ $output == *it-ran* ]]
-  CI=1 PATH=$bin MISE_TASK_CACHE=off one
+  CI=1 PATH=$bin one
   [ "$status" -ne 0 ]
   [[ $output == *"strace is missing"* ]]
 }
@@ -251,6 +273,49 @@ EOF
   [ "$status" -ne 0 ]
   [ ! -e .cache/bin/autark8s ]
   [[ $output == *"build:cli left no .cache/bin/autark8s"* ]]
+}
+
+# dependency: writes the file task dep, whose output the task test:a:one reads, and makes that task depend on it.
+dependency() {
+  cat >mise-tasks/dep <<'EOF'
+#!/usr/bin/env bash
+#MISE sources=["data/one"]
+#MISE outputs=["out"]
+#MISE cache={enabled=true}
+cp data/one out
+EOF
+  chmod +x mise-tasks/dep
+  echo out >>.gitignore
+  task '"data/one"' 'echo it-ran'
+  sed -i '1a #MISE depends=["dep"]' mise-tasks/test/a/one
+}
+
+@test "a dependency the caller skips leaves the test to run, and nothing is stored or replayed" {
+  dependency
+  MISE_TASK_SKIP=dep one
+  [ "$status" -eq 0 ]
+  [[ $output == *it-ran* ]]
+  one
+  [ "$status" -eq 0 ]
+  ran
+  one
+  replayed
+  # mise says it skips the dependency; a replayed test would say so of the test.
+  MISE_TASK_SKIP=dep one
+  [ "$status" -eq 0 ]
+  [[ $output != *"[test:a:one] sources up-to-date"* && $output != *"[test:a:one] restored"* ]]
+}
+
+@test "a skipped build:cli leaves no autark8s, though the machine has one" {
+  mkdir -p mise-tasks/build "$BATS_TEST_TMPDIR/installed"
+  printf '#!/usr/bin/env bash\n#MISE outputs=[".cache/bin/autark8s"]\ntrue\n' >mise-tasks/build/cli
+  printf '#!/bin/sh\necho installed\n' >"$BATS_TEST_TMPDIR/installed/autark8s"
+  chmod +x mise-tasks/build/cli "$BATS_TEST_TMPDIR/installed/autark8s"
+  task '"data/one"' 'autark8s'
+  sed -i '1a #MISE depends=["build:cli"]' mise-tasks/test/a/one
+  MISE_TASK_SKIP=build:cli PATH=$BATS_TEST_TMPDIR/installed:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"this task has no CLI"* ]]
 }
 
 # push: runs the pre-push hook on a commit of the checkout's files, as for a new branch with no base.

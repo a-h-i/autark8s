@@ -13,3 +13,5 @@ for tool in docker flock flux gpg haproxy jq mise nft nmcli podman python3 sha25
 done
 if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespaces: no"; fi
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
+# In CI on Linux a test without strace fails, so a pass stored without it elsewhere is not one there.
+if ! command -v strace >/dev/null && [[ -n ${CI:-} && $(uname -s) == Linux ]]; then echo "strace required: yes"; fi

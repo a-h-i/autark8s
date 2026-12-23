@@ -8,10 +8,12 @@
 Runs the command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
 - a file it opened must be one mise keys on;
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
-- a folder it listed must have `<folder>/**` or wider on the list (the root: `*` or wider), so that a new file does.
+- a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
+  `**/*`), so that a new file does.
 Paths git ignores are not held. A trace that can't be read fails the task, and so does a git that can't say what
 is ignored. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
 the task's `sources`. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
+A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
 import json
@@ -29,7 +31,7 @@ LOOKUPS = OPENS | {
     "readlink", "readlinkat", "getxattr", "lgetxattr", "listxattr", "llistxattr", "name_to_handle_at",
 }  # fmt: skip
 ABSENT = ("ENOENT", "ENOTDIR")
-PROBE = "traced-probe"
+ANY_AT_ROOT = {"*", "**", "**/*"}
 
 STRING = r'"((?:[^"\\]|\\.)*)"(\.\.\.)?'
 FD_PATH = r"<((?:\\.|[^>\\])*)>(?:\(deleted\))?"
@@ -193,16 +195,21 @@ def covered(patterns, path):
     return any(one.fullmatch(path) for one in patterns)
 
 
-def covered_folder(patterns, folder):
-    """Whether a file added to the folder, at any depth below the root's, changes the key."""
+def covered_folder(sources, folder):
+    """Whether any file added to the folder changes the key: a `**` source on it or on an ancestor."""
     if folder == ".":
-        return covered(patterns, PROBE)
-    return covered(patterns, f"{folder}/{PROBE}") and covered(patterns, f"{folder}/{PROBE}/{PROBE}")
+        return not ANY_AT_ROOT.isdisjoint(sources)
+    if "**" in sources:
+        return True
+    recursive = [pattern(source.removesuffix("/**")) for source in sources if source.endswith("/**")]
+    parts = folder.split("/")
+    return any(covered(recursive, "/".join(parts[: end + 1])) for end in range(len(parts)))
 
 
 def mise(root, *args):
-    # With the cache off, mise explains no key.
+    # With the cache off or a dependency skipped, mise explains no key.
     env = os.environ | {"MISE_TASK_CACHE": "read-only"}
+    env.pop("MISE_TASK_SKIP", None)
     done = subprocess.run(["mise", *args], cwd=root, capture_output=True, text=True, env=env)
     if done.returncode:
         raise Unreadable(f"mise {' '.join(args)} failed: {done.stderr.strip()}")
@@ -227,7 +234,7 @@ def unlisted(root, trace, sources, keyed):
     missed = not_ignored(root, in_repo(root, trace.missed))
     listed = not_ignored(root, in_repo(root, trace.listed))
     problems = [("opened", path) for path in sorted(opened - keyed)]
-    problems += [("listed", path) for path in sorted(listed) if not covered_folder(patterns, path)]
+    problems += [("listed", path) for path in sorted(listed) if not covered_folder(sources, path)]
     problems += [
         ("looked for", path)
         for path in sorted(missed)
@@ -264,6 +271,10 @@ def remove_outputs(root, outputs):
             os.remove(path)
 
 
+def skipped_tasks():
+    return {name.strip() for name in os.environ.get("MISE_TASK_SKIP", "").split(",")}
+
+
 def require_outputs(root, task, depends):
     """A dependency that left no output failed: a test run without it could pass for the wrong reason."""
     for dependency in depends:
@@ -276,14 +287,13 @@ def require_outputs(root, task, depends):
 def task_environment(root, depends, masks):
     """The command's environment: no project or git checkout of the caller's, and only the checkout's own CLI."""
     env = {k: v for k, v in os.environ.items() if k != "AUTARK8S_PROJECT" and not k.startswith("GIT_")}
+    with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:
+        handle.write('#!/bin/sh\necho "this task has no CLI: add depends=[\\"build:cli\\"] to it" >&2\nexit 127\n')
+    os.chmod(os.path.join(masks, "autark8s"), 0o755)
+    path = [masks, env["PATH"]]
     if "build:cli" in depends:
-        first = os.path.join(root, ".cache", "bin")
-    else:
-        first = masks
-        with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:
-            handle.write('#!/bin/sh\necho "this task has no CLI: add depends=[\\"build:cli\\"] to it" >&2\nexit 127\n')
-        os.chmod(os.path.join(masks, "autark8s"), 0o755)
-    env["PATH"] = f"{first}{os.pathsep}{env['PATH']}"
+        path.insert(0, os.path.join(root, ".cache", "bin"))
+    env["PATH"] = os.pathsep.join(path)
     env.setdefault("BATS_NUMBER_OF_PARALLEL_JOBS", str(os.cpu_count()))
     env.setdefault("BATS_PARALLEL_BINARY_NAME", "rush")
     return env
@@ -293,7 +303,7 @@ def run_checked(root, task, task_file, info, command):
     """Runs the command, traced where strace is, and returns the task's exit status."""
     sources = info["sources"]
     depends = [dep if isinstance(dep, str) else dep.get("task", "") for dep in info["depends"]]
-    require_outputs(root, task, depends)
+    require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
     with tempfile.TemporaryDirectory(prefix="traced-") as work:
         env = task_environment(root, depends, work)
         if not shutil.which("strace"):
