@@ -14,6 +14,7 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 | `cluster talosconfig small` from a link to the project | the same path                                             | the same path as without the link, as the build resolves it |
 
 - The scratch build's second project was in a folder with a space and a `:`. Its folder was `…trial\x20two\x3ax-p/small`, mode 0700 at each level, and `systemd-escape -u --path` gave the path back.
+- **The recommended name, a folder's name and a hash, was not built.** The scratch build used the escaped one, decided at the time; only the name differs.
 - **Not run:** `cluster kubeconfig` without `--oidc` with two projects, which needs two clusters that answer. It writes to the same folder (`cli/autark8s/cmd/cluster/access.go:127`).
 
 ## Four ways to name the project
@@ -72,7 +73,7 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 | Where                                                                         | Lines                                                                                                                                  |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `docs/runbooks/restore-etcd-from-a-snapshot.md`                               | 21, 43, 58, 63, 99                                                                                                                     |
-| `docs/runbooks/move-a-control-plane.md`                                       | 23, 78                                                                                                                                 |
+| `docs/runbooks/move-a-control-plane.md`                                       | 23, 78, 81                                                                                                                             |
 | `docs/runbooks/set-up-a-workstation.md`                                       | 107                                                                                                                                    |
 | `docs/procedures/upgrade-talos.md`, `reboot-control-planes.md`                | 22; 35                                                                                                                                 |
 | `docs/troubleshooting/control-plane-failed.md`                                | 21, 27                                                                                                                                 |
@@ -89,12 +90,13 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 
 **Spells it, for us**
 
-| Where                                                                                                                                 | What                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands              |
-| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage |
-| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk             |
-| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                      |
-| Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                              |
+| Where                                                                                                                                 | What                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands                 |
+| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage    |
+| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk                |
+| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                         |
+| `cli/internal/update/snapshot.go`                                                                                                     | Where the update step for the two project texts goes |
+| Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                 |
 
 **On open branches:** #1054 and #1081 add `docs/procedures/start-etcd-from-a-snapshot.md`, `docs/runbooks/recover-every-control-plane-with-a-snapshot.md`, `tests/e2e/lost.sh` and a line in `tests/e2e/cluster.sh`, which spell it too.

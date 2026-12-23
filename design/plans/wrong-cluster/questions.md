@@ -46,6 +46,6 @@ The project is `/home/user/my-project`, its cluster `demo`. Each row was run or 
 ## 4. Which release, and what kind of note?
 
 - **`Fixed`, in the next v0.2 patch (recommended):** a patch may ask of an adopter "a step in the notes", and no more ([release branches](../../../docs/contributing/release-flow.md#7-release-branches)). Running a command again in open shells and moving a snapshot are such steps. The note's body gives them.
-- **`Breaking`, in v0.3.0:** the note gets a "What to do" of its own. Adopters keep the fault until then, and `main` can no longer be released as a v0.2 patch.
+- **`Breaking`, in v0.3.0:** the note gets a "What to do" of its own. Adopters keep the fault until then, and from its merge on, a v0.2 patch is made of cherry-picks and can't be `main` itself.
 
 **What would change it:** counting the folder's path, which today's pages spell, as something adopters' scripts may rely on.
