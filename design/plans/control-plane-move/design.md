@@ -62,6 +62,6 @@ Each is one pull request unless it says otherwise, reviewable alone. An iteratio
 | Dead-host discovery | Iteration 3's first half: a spike on the dev platform, ending in options                                              | opus                                        | yes              |
 | Reviewer            | Each pull request before it reaches Ahmed, from another model family than its author where one is installed           | opus, codex                                 | no               |
 
-- **The machine is taken by one lane at a time,** until a measurement shows two stages fit together ([questions.md](questions.md)).
+- **Two machines run the stages:** the workstation `barn` and the test rig `gobag` ([live-proofs.md](../../../docs/contributing/live-proofs.md#3-the-machines)). Each takes several runs at once, as its free memory allows; a run keeps to its own namespace.
 - **The editor and the prover never edit one page at once.** The editor owns a page's text; a step that must change goes to the prover first, and comes back as a fact.
 - **Ahmed reviews** one pull request at a time, with one more waiting, until he sets another number.
