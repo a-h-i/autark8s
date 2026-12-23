@@ -40,9 +40,9 @@ var starterFiles = []starterFile{
 	{"kubernetes/settings/operator-oidc-vars.yaml", "kubernetes/settings/operator-oidc-vars.yaml", false},
 }
 
-// write writes the starter file in root, for tools, and keeps a file already there. It returns whether it wrote it.
-func (f starterFile) write(root string, tools Tools) (bool, error) {
-	content, err := f.render(tools)
+// write writes the starter file in root, for the platform, and keeps a file already there. It returns whether it wrote it.
+func (f starterFile) write(root string, platform Platform) (bool, error) {
+	content, err := f.render(platform)
 	if err != nil {
 		return false, err
 	}
@@ -60,7 +60,7 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 // Pins returns the file of the tools the CLI runs, at this release's versions.
 func Pins() ([]byte, error) { return starter.ReadFile("starter/mise/autark8s.toml") }
 
-func (f starterFile) render(tools Tools) ([]byte, error) {
+func (f starterFile) render(platform Platform) ([]byte, error) {
 	raw, err := starter.ReadFile("starter/" + f.source)
 	if err != nil || !f.template {
 		return raw, err
@@ -70,6 +70,6 @@ func (f starterFile) render(tools Tools) ([]byte, error) {
 		return nil, err
 	}
 	var out bytes.Buffer
-	err = tmpl.Execute(&out, tools)
+	err = tmpl.Execute(&out, platform)
 	return out.Bytes(), err
 }
