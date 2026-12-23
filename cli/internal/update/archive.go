@@ -132,27 +132,29 @@ func nestedCuts(doc []byte, path []string, n *unstable.Node, gone func([]string,
 	return append(cuts, listCuts(doc, items, picked)...)
 }
 
-// listCuts cuts the picked items of a list, each with one comma beside it; those that end the list go as one cut.
+// listCuts cuts the picked items of a list, each with the comma after it; those that end the list, with one before them on their line.
 func listCuts(doc []byte, items []unstable.Range, picked []bool) []unstable.Range {
 	tail := len(items)
 	for tail > 0 && picked[tail-1] {
 		tail--
 	}
 	var cuts []unstable.Range
-	for i, r := range items[:tail] {
-		if picked[i] {
-			cuts = append(cuts, withCommaAfter(doc, int(r.Offset), int(r.Offset+r.Length))...)
+	done := 0 // the end of the last cut
+	for i, r := range items {
+		if !picked[i] {
+			continue
 		}
+		start, end := int(r.Offset), int(r.Offset+r.Length)
+		before := len(bytes.TrimRight(doc[:start], " \t")) - 1
+		if i >= tail && before >= done && doc[before] == ',' {
+			cuts = append(cuts, byteRange(before, end))
+		} else {
+			cuts = append(cuts, withCommaAfter(doc, start, end)...)
+		}
+		last := cuts[len(cuts)-1]
+		done = int(last.Offset + last.Length)
 	}
-	if tail == len(items) {
-		return cuts
-	}
-	last := items[len(items)-1]
-	start, end := int(items[tail].Offset), int(last.Offset+last.Length)
-	if before := bytes.TrimRight(doc[:start], " \t"); tail > 0 && bytes.HasSuffix(before, []byte{','}) {
-		return append(cuts, byteRange(len(before)-1, end))
-	}
-	return append(cuts, withCommaAfter(doc, start, end)...)
+	return cuts
 }
 
 // withCommaAfter cuts a list's item and the comma that follows it, if any, but not the comments between them.
