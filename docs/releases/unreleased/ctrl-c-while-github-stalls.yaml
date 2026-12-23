@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `autark8s repo set`, `repo host-keys`, `check` and `cluster bootstrap` ignored Ctrl-C while they waited for an answer from GitHub, so when GitHub stalled you had to find the process and kill it.
+custom:
+  Title: |-
+    Ctrl-C stops a command that waits for GitHub.
