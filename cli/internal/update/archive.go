@@ -28,7 +28,7 @@ func retired(path []string, value *unstable.Node) bool {
 	if value == nil || value.Kind != unstable.String {
 		return false
 	}
-	return slices.Equal(path, []string{"include"}) && isReleaseInclude(string(value.Data)) ||
+	return slices.Equal(path, includePath) && isReleaseInclude(string(value.Data)) ||
 		slices.Equal(path, releaseAgeExempt) && string(value.Data) == archiveTool
 }
 
@@ -53,7 +53,7 @@ func removeRetired(doc []byte) ([]byte, error) {
 		return nil, err
 	}
 	if left, ok := config.Include.([]any); ok && len(left) == 0 {
-		return removeEntries(out, func(path []string, _ *unstable.Node) bool { return slices.Equal(path, []string{"include"}) })
+		return removeEntries(out, func(path []string, _ *unstable.Node) bool { return slices.Equal(path, includePath) })
 	}
 	return out, nil
 }

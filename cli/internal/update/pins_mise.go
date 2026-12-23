@@ -90,16 +90,15 @@ func (s *pinSet) scanMise() error {
 		return fmt.Errorf("%s: %w", miseFile, err)
 	}
 	versions := map[string]bool{}
-	included, legacy := false, false
+	included := false
 	s.scanMiseComment(doc)
 	for _, v := range strs {
 		switch {
-		case slices.Equal(v.path, []string{"include"}) && isReleaseInclude(v.value):
+		case slices.Equal(v.path, includePath) && isReleaseInclude(v.value):
 			if included {
 				return fmt.Errorf("%s has competing autark8s includes", miseFile)
 			}
 			included = true
-			legacy = strings.Contains(v.value, platformInclude+toolsFolderTail)
 			ref := release.QueryValue(v.value, "ref")
 			if ref == "" {
 				return fmt.Errorf("%s: the include %q has no ?ref=", miseFile, v.value)
@@ -108,7 +107,7 @@ func (s *pinSet) scanMise() error {
 				render: func(tag string, _ release.Digests) (string, error) {
 					return release.SetQuery(v.value, "ref", tag)
 				}})
-		case slices.Equal(v.path, []string{"include"}) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && strings.HasSuffix(v.value, toolsFolderTail):
+		case slices.Equal(v.path, includePath) && !strings.Contains(v.value, "://") && !strings.HasPrefix(v.value, "git::") && strings.HasSuffix(v.value, toolsFolderTail):
 			s.add(pin{file: miseFile, name: "include " + v.value, folder: true})
 		case len(v.path) == 3 && v.path[0] == "tools" && v.path[2] == "version" && isPlatformTool(v.path[1]),
 			len(v.path) == 2 && v.path[0] == "tools" && isPlatformTool(v.path[1]):
@@ -118,7 +117,7 @@ func (s *pinSet) scanMise() error {
 		}
 	}
 	required := []string{"autark8s"}
-	if legacy {
+	if included {
 		required = append(required, "autark8s-tools")
 	}
 	for _, tool := range required {
