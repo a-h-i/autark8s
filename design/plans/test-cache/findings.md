@@ -13,6 +13,8 @@ Measured on 2026-12-23 with mise 2026.12.12, at `3c13819a`.
 
 - A stored result is restored in another checkout path, in 0.2 seconds. A failed run is not stored.
 - Any edit to `mise.toml`, a comment too, invalidates a task defined in it and every task that depends on it. A file task does not have this.
+- When a dependency is skipped with `MISE_TASK_SKIP`, the task that depends on it runs uncached. CI's `check` skips both dependency tasks on a warm cache today.
+- A `command_inputs` command's output is in the key: the task runs again when it changes, and is replayed when it changes back.
 
 ## What strace shows
 
