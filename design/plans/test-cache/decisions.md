@@ -39,3 +39,15 @@
 
 - **Decided (Ahmed, 2026-12-23):** the pull request's own CI gives the numbers, a cold `check` and one with replays beside `main`'s. Ten per cent is no longer a limit for a merge.
 - **Why:** shared runners vary by more than that, and telling such a difference apart took hours of repeated runs.
+
+### `strace` runs in the nightly run only
+
+- **Decided (Ahmed, 2026-12-23).** It replaces "a read outside the list fails the run" for every other run.
+- **Why:** tracing every run costs time on every pull request, 25 to 45% on `network-activate` (rough).
+- **What we accept:** a pass whose list is short can be replayed until that night's run finds it. A release is uncached, so it cannot ship on one.
+- **Rejected:** tracing every run.
+
+### No parallel bats, and what cannot be traced is uncached
+
+- **Decided (Ahmed with the lead, 2026-12-23).**
+- **Why:** `mise run -j` as the one limit is enough. A task whose reads cannot be traced has no list to trust, so it stores nothing.

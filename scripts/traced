@@ -5,15 +5,20 @@
 
 """The interpreter of a cached file task: `traced <command...> <task file>`, in the task's shebang.
 
-Runs the command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
+Runs the command, and leaves what mise needs to replay its pass. With TRACED=1, as the nightly run sets, it runs the
+command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
 - a file it opened must be one mise keys on;
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
-Paths git ignores are not held, nor the ones scripts/test-capabilities puts in the key. A trace that can't be read fails the task, and so does a git that can't say what
-is ignored. A trace without its command's end is a strace that died: the command runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
-the task's `sources`. A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
-A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
+Paths git ignores are not held, nor the ones scripts/test-capabilities puts in the key. A trace that can't be read
+fails the task, and so does a git that can't say what is ignored. A trace without its command's end is a strace that
+died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`.
+A task that declares no cache is never traced: mise runs it every time.
+
+A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on
+build:cli finds that CLI on PATH; any other finds no autark8s there. A dependency that left no output fails the task,
+unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
 import glob
@@ -249,6 +254,15 @@ def lacks_bytecode_line(root, sources):
     return any(path.endswith(".py") for one in globs for path in glob.glob(one, root_dir=root, recursive=True))
 
 
+def header_problem(root, task, sources):
+    """What is wrong with the sources as a cache key, traced or not."""
+    if "scripts/traced" not in sources:
+        return f"add scripts/traced to the sources of {task}"
+    if lacks_bytecode_line(root, sources):
+        return f'add "{BYTECODE}" to the sources of {task}, last: a glob of them takes Python files'
+    return None
+
+
 def pattern(source):
     """A source as mise matches it: `*` and `?` stay in one folder, `**` crosses them."""
     if re.search(r"[\[\]{}!]", source):
@@ -384,8 +398,6 @@ def task_environment(root, depends, masks):
     if "build:cli" in depends:
         path.insert(0, os.path.join(root, ".cache", "bin"))
     env["PATH"] = os.pathsep.join(path)
-    # One strace follows the command, and it is single-threaded: tests in parallel would queue for it.
-    env.pop("BATS_NUMBER_OF_PARALLEL_JOBS", None)
     return env
 
 
@@ -471,11 +483,20 @@ def run_checked(root, task, task_file, info, command, work):
     require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
     with tempfile.TemporaryDirectory(prefix="traced-", dir=work) as masks:
         env = task_environment(root, depends, masks)
+        tracing = os.environ.get("TRACED") or os.environ.get("TRACED_WRITE")
+        # For what can't be traced, such as a test that runs in a container.
+        if not (info.get("cache") or {}).get("enabled"):
+            if tracing:
+                notice("not traced: it declares no cache, and runs every time")
+            return exit_status(subprocess.run(command, env=env))
+        if not tracing:
+            problem = header_problem(root, task, sources)
+            if problem:
+                print(f"traced: {problem}", file=sys.stderr)
+                return 1
+            return exit_status(subprocess.run(command, env=env))
         if not shutil.which("strace"):
-            if os.environ.get("CI") and sys.platform == "linux":
-                sys.exit(f"traced: strace is missing: {task} can't run in CI without it")
-            notice(f"strace is not installed: {task} runs untraced, its list of files unchecked")
-            return subprocess.run(command, env=env).returncode
+            sys.exit(f"traced: strace is missing: {task} can't be traced without it")
         log = os.path.join(work, "trace")
         status, died = run_traced(task, command, env, log)
         if died:
@@ -488,16 +509,11 @@ def run_checked(root, task, task_file, info, command, work):
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1
-    if "scripts/traced" not in sources:
-        print(f"traced: add scripts/traced to the sources of {task}", file=sys.stderr)
-        return status or 1
     listed = [source for source in sources if source != BYTECODE]
     problems = unlisted(root, trace, listed, keyed_files(root, task), shared_patterns(root, info))
-    if lacks_bytecode_line(root, sources):
-        print(
-            f'traced: add "{BYTECODE}" to the sources of {task}, last: a glob of them takes Python files',
-            file=sys.stderr,
-        )
+    problem = header_problem(root, task, sources)
+    if problem:
+        print(f"traced: {problem}", file=sys.stderr)
         if os.environ.get("TRACED_WRITE"):
             write_sources(root, task_file, sources, problems)
         return status or 1
@@ -517,7 +533,7 @@ def report(root, task, task_file, sources, problems):
         write_sources(root, task_file, sources, problems)
         print(f"traced: added them to the sources in {task_file}; run the task again", file=sys.stderr)
     else:
-        how = f"`TRACED_WRITE=1 mise run {task}` adds them"
+        how = f"`TRACED_WRITE=1 mise run -f {task}` adds them"
         print(f"traced: list them in the sources in {task_file} (a folder as folder/**); {how}", file=sys.stderr)
 
 
@@ -526,7 +542,7 @@ def main(command):
     task = os.environ.get("MISE_TASK_NAME")
     task_file = os.environ.get("MISE_TASK_FILE")
     if not (command and root and task and task_file):
-        sys.exit("traced: run the file as its mise task, such as `mise run test:k8s:helm-values-refs`")
+        sys.exit("traced: run the file as its mise task, such as `mise run tests:manage-clusters:helm-values-refs`")
     root = os.path.realpath(root)
     info = json.loads(mise(root, "tasks", "info", task, "--json"))
     status = 1

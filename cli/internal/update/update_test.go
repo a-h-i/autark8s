@@ -38,26 +38,6 @@ type fakeReleases []release.Release
 
 func (f fakeReleases) List() ([]release.Release, error) { return f, nil }
 
-// Branch puts every release on main.
-func (f fakeReleases) Branch(string) (string, string, error) { return "main", tagCommit, nil }
-
-// branched puts each release in on on that branch, and every other on main; it fails for those in fail.
-type branched struct {
-	fakeReleases
-	on   map[string]string
-	fail map[string]bool
-}
-
-func (b branched) Branch(tag string) (string, string, error) {
-	if b.fail[tag] {
-		return "", "", errors.New("cannot ask GitHub whether " + tag + " is on main")
-	}
-	if branch, ok := b.on[tag]; ok {
-		return branch, tagCommit, nil
-	}
-	return "main", tagCommit, nil
-}
-
 func releases(tags ...string) fakeReleases {
 	var out fakeReleases
 	for _, tag := range tags {
@@ -783,7 +763,7 @@ func TestTheUpdateToV004RenamesLockMemoryInEveryHostFileAndKeepsItsValueAndComme
 	write(t, root, "topology/hosts/host-3.yaml", "name: host-3\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true}); err != nil {
+	if _, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := read(t, root, "topology/hosts/host-1.yaml"), strings.Replace(locked, "lock_memory", "preallocate_memory", 1); got != want {
@@ -804,7 +784,7 @@ func TestAHostFileWithBothSettingsStopsTheUpdate(t *testing.T) {
 	write(t, root, "topology/hosts/host-1.yaml", "name: host-1\nlock_memory: true\npreallocate_memory: false\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "hosts")
-	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true})
+	_, err := runUpdate(t, root, update.Options{Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Apply: true})
 	if err == nil || !strings.Contains(err.Error(), "topology/hosts/host-1.yaml has both lock_memory and preallocate_memory") {
 		t.Errorf("want a refusal naming the file and both settings, got %v", err)
 	}
@@ -1007,7 +987,7 @@ func TestTheSignatureCheckIsWrittenInV004sCommitWhereItIsMissing(t *testing.T) {
 	}
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1188,7 +1168,7 @@ func TestAProjectMadeBeforeTheReleaseAgeExcludesGetsThemInV004sCommitAsInitWrite
 	git(t, root, "commit", "-qam", "mise.toml as v0.0.2 wrote it")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1209,7 +1189,7 @@ func TestAProjectThatListsTheReleaseAgeExcludesKeepsThemAsTheyAre(t *testing.T) 
 	before := read(t, root, "mise.toml")
 
 	if _, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Apply: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1246,9 +1226,9 @@ func TestTheToolsVerifiedAreThoseOfTheVersionTheUpdateEndsOn(t *testing.T) {
 	}
 }
 
-func TestAPatchOnItsLinesBranchIsTheTargetWhenNamed(t *testing.T) {
+func TestAPatchOfAnOlderLineIsTheTargetWhenNamed(t *testing.T) {
 	root := newProject(t, pinned, "a")
-	list := branched{fakeReleases: releases(pinned, "v0.1.0", "v0.1.1", "v0.2.0"), on: map[string]string{"v0.1.1": "release/v0.1"}}
+	list := releases(pinned, "v0.1.0", "v0.1.1", "v0.2.0")
 
 	res, err := runUpdate(t, root, update.Options{Releases: list, To: "v0.1.1", Apply: true})
 	if err != nil {
@@ -1257,22 +1237,6 @@ func TestAPatchOnItsLinesBranchIsTheTargetWhenNamed(t *testing.T) {
 
 	if got := git(t, root, "log", "--format=%s", "-3"); got != "chore(deps): update autark8s to v0.1.1\nchore(deps): update autark8s to v0.1.0\ninit" {
 		t.Errorf("commits:\n%s", got)
-	}
-}
-
-func TestAnUpdateStopsBeforeAnyChangeWhenGitHubCannotSayWhereARelease(t *testing.T) {
-	root := newProject(t, pinned, "a")
-	start := git(t, root, "rev-parse", "HEAD")
-	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.1.0"), fail: map[string]bool{"v0.0.3": true}}
-
-	if _, err := runUpdate(t, root, update.Options{Releases: list, Apply: true}); err == nil || !strings.Contains(err.Error(), "v0.0.3") {
-		t.Errorf("error %v, want one naming v0.0.3", err)
-	}
-	if got := git(t, root, "rev-parse", "HEAD"); got != start {
-		t.Error("the update committed")
-	}
-	if got := git(t, root, "branch", "--list", "deps/*"); got != "" {
-		t.Errorf("the update made a branch: %s", got)
 	}
 }
 

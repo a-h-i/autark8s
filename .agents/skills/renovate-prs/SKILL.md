@@ -64,7 +64,7 @@ In a worktree on Renovate's branch:
 - A runtime bump an adopter must act on, or that changes what they see, adds its note in `docs/releases/unreleased/` (`docs/contributing/release-flow.md`, "The notes, and `scripts/prepare-release`"). The release's Dependencies section lists every pin by itself: no note just for a version change.
 - When the fix needs a decision, or is more than the bump's own change, revert it, file an issue and hold.
 
-Then assess the pull request again from its checks.
+Then assess the pull request again from its checks. A pull request the round committed to has its review before it merges (`docs/contributing/merging.md`).
 
 ## 4. Prove a runtime bump
 
@@ -74,11 +74,9 @@ When no machine can run it, comment why and what would, and treat it as proven b
 
 ## 5. Merge
 
-Only a pull request whose verdict is **merge**, once its checks pass, squash-merged with its title.
+Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says. A pending required check counts as a failing one.
 
-Never merge a pull request with a failing or pending required check, or with `DO NOT MERGE`.
-
-When GitHub refuses a merge, record its reason as found, not a guess: `gh pr view <n> --json mergeStateStatus,mergeable,reviewDecision` and the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
+When GitHub refuses a merge, also read the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
 
 ## 6. Hold
 
@@ -127,7 +125,7 @@ git -C .claude/worktrees/deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
 3. Push the branch: `git -C .claude/worktrees/deps-vX.Y push -u origin fix/<dependency>-<version>-vX.Y`.
 4. Open it into the line: `gh pr create --base release/vX.Y --head fix/<dependency>-<version>-vX.Y`, titled as the commit. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
 5. Prove it as step 4 says, from this branch, and comment the command and its result on the pull request.
-6. Enable auto merge to merge after CI passes.
+6. Once its review has ended (`docs/contributing/merging.md`), enable auto merge to merge after CI passes. Turn it off before pushing to the branch again.
 
 Remove the worktree once its pull requests are open.
 

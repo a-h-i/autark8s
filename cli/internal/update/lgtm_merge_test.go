@@ -207,26 +207,53 @@ func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing
 	}
 }
 
-func TestAnOlderLinesPatchIsNotAStepToANewerLineAndItsMergesStillBringTheFix(t *testing.T) {
+func TestAnOlderLinesPatchIsTakenOnTheWayToANewerLineAndBringsItsFiles(t *testing.T) {
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	start := git(t, root, "rev-parse", "HEAD")
-	list := branched{fakeReleases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), on: map[string]string{"v0.0.4": "release/v0.0"}}
-	snapshots := update.Snapshots{"v0.1.0": {Steps: []update.Step{patch, rules}}}
-	verify := fakeVerifier{refuse: map[string]string{"v0.0.4": "v0.0.4 was verified"}}
+	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0")
 
-	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: snapshots, Verify: verify, Apply: true})
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: update.Registered(), Apply: true})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
-	if got := git(t, root, "log", "--format=%s", start+"..HEAD"); got != "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.3" {
+	if got := git(t, root, "log", "--format=%s", start+"..HEAD"); got != "chore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3" {
 		t.Errorf("commits:\n%s", got)
+	}
+	if got := git(t, root, "show", "HEAD~1:"+at(patchFile, "a")); got != strings.TrimSpace(patch.Bases["v0.0.4"]) {
+		t.Errorf("alertmanager-patch.yaml in v0.0.4's commit:\n%s", got)
+	}
+	if got := git(t, root, "show", "HEAD~1:"+at(rulesFile, "a")); got != strings.TrimSpace(rules.Bases["v0.0.4"]) {
+		t.Errorf("mimir.yaml in v0.0.4's commit:\n%s", got)
 	}
 	if got := read(t, root, at(patchFile, "a")); got != patch.Theirs {
 		t.Errorf("alertmanager-patch.yaml is not the fixed file:\n%s", got)
 	}
 	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs {
 		t.Errorf("mimir.yaml is not the fixed file:\n%s", got)
+	}
+}
+
+func TestEditsToAV002ProjectsLGTMFilesAreKeptThroughV004sFiles(t *testing.T) {
+	root, patch, rules := lgtmProject(t, []string{"a"})
+	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
+	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
+	commitFiles(t, root, map[string]string{
+		at(patchFile, "a"): replaceOnce(t, patch.Bases["v0.0.1"], "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround),
+		at(rulesFile, "a"): rules.Bases["v0.0.1"] + own,
+	})
+	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0")
+
+	res, err := runUpdate(t, root, update.Options{Releases: list, Snapshots: update.Registered(), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	if want := replaceOnce(t, patch.Theirs, "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround); read(t, root, at(patchFile, "a")) != want {
+		t.Errorf("alertmanager-patch.yaml:\n%s\nwant:\n%s", read(t, root, at(patchFile, "a")), want)
+	}
+	if got := read(t, root, at(rulesFile, "a")); got != rules.Theirs+own {
+		t.Errorf("mimir.yaml:\n%s", got)
 	}
 }
 

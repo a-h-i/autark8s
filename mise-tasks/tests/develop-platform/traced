@@ -1,6 +1,9 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
 #MISE description="Tests for scripts/traced"
+#MISE outputs=[".cache/test-notes/develop-platform-traced"]
+#MISE output="summary"
 # Not cached: the tests run strace themselves, which can't run under another strace.
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -14,7 +17,7 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
@@ -23,6 +26,8 @@ setup() {
   cd "$co" || return
   export MISE_TRUSTED_CONFIG_PATHS=$co MISE_TASK_CACHE_DIR=$BATS_TEST_TMPDIR/cache
   export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  # As the nightly run; a test of an ordinary run unsets it.
+  export TRACED=1
   export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR
   cat >mise.toml <<'EOF'
 [settings]
@@ -61,7 +66,7 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   one
   [ "$status" -ne 0 ]
   [[ $output == *"opened: data/two"* ]]
-  [[ $output == *"TRACED_WRITE=1 mise run tests:a:one"* ]]
+  [[ $output == *"TRACED_WRITE=1 mise run -f tests:a:one"* ]]
   one
   [ "$status" -ne 0 ]
   ran
@@ -274,18 +279,20 @@ tools_without() {
   echo "$bin"
 }
 
-@test "without strace a test runs untraced and says so, and in CI on Linux it fails" {
-  [ "$(uname -s)" = Linux ] || skip "Linux's"
-  task '"data/one"' 'echo it-ran; cat data/one'
-  local bin
+@test "an ordinary run needs no strace, and traces nothing: a short list passes, and a traced run of it fails" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
   bin=$(tools_without strace)
-  PATH=$bin one
+  TRACED='' PATH=$bin one
   [ "$status" -eq 0 ]
-  [[ $output == *"strace is not installed"* ]]
-  [[ $output == *it-ran* ]]
-  CI=1 PATH=$bin one
+  TRACED='' PATH=$bin one
+  replayed
+  PATH=$bin run mise run -f tests:a:one
   [ "$status" -ne 0 ]
   [[ $output == *"strace is missing"* ]]
+  run mise run -f tests:a:one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
 }
 
 @test "a pass from a machine without something a test skips for is not replayed where it is there" {
@@ -396,17 +403,6 @@ push() {
   git -c user.name=test -c user.email=test@example.com commit -qm commit
   printf 'refs/heads/work %s refs/heads/work %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 \
     | scripts/pre-push
-}
-
-@test "the hook's copy, whose index is empty, catches a short list and stores no pass" {
-  echo two >data/two
-  task '"data/one"' 'cat data/one data/two'
-  run push
-  [ "$status" -ne 0 ]
-  [[ $output == *"opened: data/two"* ]]
-  one
-  [ "$status" -ne 0 ]
-  ran
 }
 
 @test "the hook replays a pass stored in the checkout" {
@@ -560,7 +556,24 @@ teardown_file() { cat data/teardown_file >/dev/null; }
   one
   [ "$status" -ne 0 ]
   [[ $output == *'add "!**/__pycache__/**" to the sources'* ]]
+  TRACED='' one
+  [ "$status" -ne 0 ]
+  [[ $output == *'add "!**/__pycache__/**" to the sources'* ]]
   TRACED_WRITE=1 run mise run tests:a:one
   one
   [ "$status" -eq 0 ]
+}
+
+@test "a task that declares no cache runs every time, and a traced run runs it plainly and says so" {
+  cp "$repo/scripts/list-skips" scripts/
+  echo two >data/two
+  bats_task '"data/one"' '@test "a" { cat data/two; echo ran >>"'"$BATS_TEST_TMPDIR"'/runs"; }'
+  sed -i '/^#MISE sources=/d; /^#MISE cache=/d' mise-tasks/tests/a/one
+  TRACED='' one
+  [ "$status" -eq 0 ]
+  one
+  [ "$status" -eq 0 ]
+  [ "$(runs)" -eq 2 ]
+  run scripts/list-skips
+  [[ $output == *"tests:a:one: not traced: it declares no cache, and runs every time"* ]]
 }

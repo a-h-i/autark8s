@@ -1,6 +1,9 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
 #MISE description="Tests for packaging/publish-deb"
+#MISE outputs=[".cache/test-notes/release-platform-publish-deb"]
+#MISE output="summary"
 # Not cached: the tests run the checkout in a container, whose reads strace can't see.
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.

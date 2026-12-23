@@ -173,19 +173,22 @@ func (st *state) save(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(path, raw); err != nil {
+	if err := writeAtomic(path, raw, 0o600); err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target))
+	return writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target), 0o600)
 }
 
-// writeAtomic writes a file through a temporary one in its folder and a rename.
-func writeAtomic(path string, content []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "state-*.tmp")
+// writeAtomic writes a file with perm through a temporary one in its folder and a rename: it holds the old content or the new, whole.
+func writeAtomic(path string, content []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
 	if err != nil {
 		return err
 	}
 	_, werr := tmp.Write(content)
+	if merr := tmp.Chmod(perm); werr == nil {
+		werr = merr
+	}
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}

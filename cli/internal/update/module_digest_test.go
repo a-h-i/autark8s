@@ -57,7 +57,7 @@ func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorK
 	mirrored := modulesOn(t, root, "mirrored", onModuleMirror)
 
 	res, err := runUpdate(t, root, update.Options{
-		Releases: releases(pinned, "v0.0.3", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Apply: true,
+		Releases: releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0"), Snapshots: update.Registered(), Digests: moduleMirrorDigests{}, Apply: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestAV00xProjectsModulesOnGhcrGainTheVerifiedDigestInV010sCommitAndAMirrorK
 		if got := read(t, root, mainTF(c)); got != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", c, got, want)
 		}
-		if got := git(t, root, "show", "HEAD~1:"+mainTF(c)); got+"\n" != bump(b, "v0.0.3") {
+		if got := git(t, root, "show", "HEAD~2:"+mainTF(c)); got+"\n" != bump(b, "v0.0.3") {
 			t.Errorf("%s at v0.0.3:\n%s", c, got)
 		}
 	}

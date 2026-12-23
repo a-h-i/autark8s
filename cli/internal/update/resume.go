@@ -154,7 +154,12 @@ func (o Options) continueState(st *state) error {
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
 	if p.Stopped {
-		if err := commitAll(o.Root, commitMessage(p.Version), p.Changed); err != nil {
+		if o.raises(st, p.Version) {
+			if _, err := (raiseVersions{st}).Apply(Env{Root: o.Root, Version: p.Version, Out: o.Out}); err != nil {
+				return o.failed(st, p.Version, err, nil)
+			}
+		}
+		if err := commitAll(o.Root, commitMessage(p.Version), st.Pending.Changed); err != nil {
 			return o.failed(st, p.Version, err, nil)
 		}
 		end := o.committed(st, p.Version)
