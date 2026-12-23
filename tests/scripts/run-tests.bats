@@ -13,7 +13,7 @@ setup() {
   cd -P "$BATS_TEST_TMPDIR" || return
   export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   mkdir -p scripts mise-tasks/tests/a
-  cp "$repo/scripts/run-tests" scripts/
+  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" scripts/
   cat >mise.toml <<'TOML'
 [tasks.test-bats]
 usage = 'arg "[file]" var=#true'
@@ -30,6 +30,13 @@ TOML
   run scripts/run-tests
   [ "$status" -eq 0 ]
   [[ $output == *"first ran"* && $output == *"second ran"* && $output == *"bats ran everything"* ]]
+}
+
+@test "a test file that isn't executable fails the run before anything runs" {
+  chmod -x mise-tasks/tests/a/second
+  run scripts/run-tests
+  [ "$status" -ne 0 ]
+  [[ $output == *"mise-tasks/tests/a/second: not executable"* && $output != *"first ran"* ]]
 }
 
 @test "a task's file runs that task alone, however the path is written" {

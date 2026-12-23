@@ -14,9 +14,16 @@ done
 if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespaces: no"; fi
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
 
+# A mode is in no key of mise's, so a script that loses its execute bit would replay a pass. The test files are
+# left out: scripts/check-test-modes holds their modes.
+cd "$(dirname "$0")/.." || exit 1
+executables=$(git ls-files -coz --exclude-standard -- . ':!mise-tasks/tests' | while IFS= read -r -d '' path; do
+  if [[ -f $path && -x $path ]]; then echo "$path"; fi
+done | LC_ALL=C sort -u | git hash-object --stdin) || exit 1
+echo "executables: $executables"
+
 # The paths bats and the compiler cache look for beside any task. Each one that exists is named here with its
 # contents, so no task lists them in its sources: scripts/traced reads them from the `ambient:` line.
-cd "$(dirname "$0")/.." || exit 1
 ambient=(ccache.conf setup_suite.bash 'mise-tasks/tests/*/setup_suite.bash' 'mise-tasks/tests/*/.bats/run-logs')
 echo "ambient: ${ambient[*]}"
 shopt -s nullglob

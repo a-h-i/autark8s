@@ -17,6 +17,7 @@ setup() {
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
   cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/scripts/check-test-modes" "$repo/scripts/check-stored" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cd "$co" || return
   export MISE_TRUSTED_CONFIG_PATHS=$co MISE_TASK_CACHE_DIR=$BATS_TEST_TMPDIR/cache
@@ -163,6 +164,8 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 
 @test "a git that can't say what is ignored fails the test" {
   task '"data/one"' 'cat data/one'
+  # scripts/test-capabilities asks git too, and would fail the run before traced does.
+  sed -i 's/, command_inputs=\[[^]]*\]//' mise-tasks/tests/a/one
   rm -rf .git
   GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR one
   [ "$status" -ne 0 ]
@@ -262,7 +265,7 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
 tools_without() {
   local bin=$BATS_TEST_TMPDIR/bin tool name
   mkdir -p "$bin"
-  for tool in bash cat env git id mise python3 sh strace uname unshare; do
+  for tool in bash cat dirname env git id mise python3 sh sort strace uname unshare; do
     for name; do
       [[ $tool != "$name" ]] || continue 2
     done
@@ -395,6 +398,70 @@ push() {
   git -c user.name=test -c user.email=test@example.com commit -qm commit
   printf 'refs/heads/work %s refs/heads/work %s\n' "$(git rev-parse HEAD)" 0000000000000000000000000000000000000000 \
     | scripts/pre-push
+}
+
+@test "the hook's copy, traced, whose index is empty, catches a short list and stores no pass" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  run push
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+  one
+  [ "$status" -ne 0 ]
+  ran
+}
+
+@test "the hook fails, before any task runs, on a test file that isn't executable" {
+  task '"data/one"' 'echo it-ran'
+  cp mise-tasks/tests/a/one mise-tasks/tests/a/two
+  chmod -x mise-tasks/tests/a/two
+  run push
+  [ "$status" -ne 0 ]
+  [[ $output == *"mise-tasks/tests/a/two: not executable"* && $output != *it-ran* ]]
+}
+
+@test "a script a test runs that loses its execute bit runs the test again" {
+  printf '#!/bin/sh\necho from-the-script\n' >data/run.sh
+  chmod +x data/run.sh
+  git add data/run.sh
+  task '"data/run.sh"' 'data/run.sh'
+  one
+  [ "$status" -eq 0 ]
+  one
+  replayed
+  chmod -x data/run.sh
+  one
+  [ "$status" -ne 0 ]
+  ran
+}
+
+# warned <task file body>: runs the task tests:a:one with that body into run.log, in colour as on CI.
+warned() {
+  printf '#!/usr/bin/env bash\n#MISE sources=["data/one"]\n#MISE outputs=[]\n#MISE cache={enabled=true}\n%s\n' "$1" >mise-tasks/tests/a/one
+  chmod +x mise-tasks/tests/a/one
+  FORCE_COLOR=1 CLICOLOR_FORCE=1 mise run tests:a:one >run.log 2>&1
+}
+
+@test "a pass mise did not store fails the check, by mise's own warnings" {
+  warned 'sleep 1; echo more >>data/one'
+  run scripts/check-stored run.log
+  [ "$status" -eq 1 ]
+  [[ $output == *"changed while the task ran; not caching"* ]]
+  : >"$BATS_TEST_TMPDIR/not-a-folder"
+  MISE_TASK_CACHE_DIR=$BATS_TEST_TMPDIR/not-a-folder warned true
+  run scripts/check-stored run.log
+  [ "$status" -eq 1 ]
+  [[ $output == *"artifact cache write failed"* ]]
+}
+
+@test "a task that prints mise's words doesn't fail the check" {
+  warned 'echo "mise WARN  task tests:a:one: x changed while the task ran; not caching"'
+  # As CI runs them: beside another task, so that each line of a task's output starts with its name.
+  cp mise-tasks/tests/a/one mise-tasks/tests/a/two
+  FORCE_COLOR=1 CLICOLOR_FORCE=1 mise run -j 4 tests:a:one ::: tests:a:two >run.log 2>&1
+  grep -q 'mise WARN' run.log
+  run scripts/check-stored run.log
+  [ "$status" -eq 0 ]
 }
 
 @test "the hook replays a pass stored in the checkout" {

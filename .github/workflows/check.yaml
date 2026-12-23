@@ -47,6 +47,8 @@ jobs:
       # For the traced run at night, and for the tests of scripts/traced itself.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - name: Every test file is a task
+        run: scripts/check-test-modes
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
       - name: Static checks and script tests
@@ -69,10 +71,6 @@ jobs:
       # mise only warns, among the run's other lines, and the task then runs again on every change.
       - name: Every pass is stored
         if: always() && env.UNCACHED != 'true'
-        run: |
-          if grep -E 'mise WARN.*(not caching|artifact cache write failed)' "$RUNNER_TEMP/run.log"; then
-            echo "::error::a task passed and its result was not stored: see the lines above"
-            exit 1
-          fi
+        run: scripts/check-stored "$RUNNER_TEMP/run.log"
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'

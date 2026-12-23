@@ -89,6 +89,8 @@ jobs:
           trap - EXIT
           diskutil eject "$disk"
       # The lints read files and run nothing: Linux's result holds here.
+      - name: Every test file is a task
+        run: scripts/check-test-modes
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
         run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'tests:**'"
