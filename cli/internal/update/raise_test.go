@@ -7,9 +7,12 @@ package update_test
 import (
 	"errors"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/component"
@@ -191,6 +194,78 @@ func TestAYQImageKeepsTheFormTheAdopterWroteItIn(t *testing.T) {
 		yqPatch: yqImage.ReplaceAllString(fresh, "docker.io/"+want),
 		"kubernetes/b/apps/lgtm/alertmanager-patch.yaml": yqImage.ReplaceAllString(fresh, tag),
 	})
+}
+
+func TestAContainerAndAReleaseTheAdopterAddedKeepTheirVersions(t *testing.T) {
+	const container = "        - name: own\n          image: mikefarah/yq:0.0.1\n"
+	yq := older(t, "v0.2.0")[yqPatch]
+	forgejo := older(t, "v0.2.0")[forgejoPatch]
+	own := "---\n" + strings.ReplaceAll(forgejo, "name: forgejo", "name: forgejo-mirror")
+	fresh := newStarters(t, "v0.2.1")
+	root := versionsProject(t, map[string]string{
+		yqPatch:      replaceOnce(t, yq, "      initContainers:\n", "      initContainers:\n"+container),
+		forgejoPatch: forgejo + own,
+	})
+
+	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	assertFiles(t, root, map[string]string{
+		yqPatch:      replaceOnce(t, fresh[yqPatch], "      initContainers:\n", "      initContainers:\n"+container),
+		forgejoPatch: forgejoTag.ReplaceAllString(forgejo, forgejoTag.FindString(fresh[forgejoPatch])) + own,
+	})
+	if got := leftLines(res.out); got != nil {
+		t.Errorf("left: %v", got)
+	}
+}
+
+// limitFiles makes this process's writes past size bytes fail part way.
+func limitFiles(t *testing.T, size uint64) {
+	t.Helper()
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	signal.Ignore(syscall.SIGXFSZ)
+	limit.Cur = size
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The update whose write fails runs in a process of its own, as the limit holds for every file a process writes.
+func TestAWriteThatFailsLeavesTheAdoptersFileWhole(t *testing.T) {
+	o := update.Options{Releases: releases("v0.2.0", "v0.2.1"), Snapshots: update.Registered()}
+	if root := os.Getenv("AUTARK8S_TEST_LIMIT_ROOT"); root != "" {
+		limitFiles(t, 64<<10)
+		_, err := runUpdate(t, root, o)
+		t.Fatal(err)
+	}
+	for _, then := range []string{"continue", "abort"} {
+		t.Run(then, func(t *testing.T) {
+			filler := strings.Repeat("# The adopter's own comment.\n", 8000)
+			patch := older(t, "v0.2.0")[yqPatch] + filler
+			root := versionsProject(t, map[string]string{yqPatch: patch})
+
+			cmd := exec.Command(os.Args[0], "-test.run=^TestAWriteThatFailsLeavesTheAdoptersFileWhole$")
+			cmd.Env = append(os.Environ(), "AUTARK8S_TEST_LIMIT_ROOT="+root)
+			if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "file too large") {
+				t.Fatalf("error %v, want the write's\n%s", err, out)
+			}
+			assertFiles(t, root, map[string]string{yqPatch: patch})
+
+			entry, want := update.Continue, newStarters(t, "v0.2.1")[yqPatch]+filler
+			if then == "abort" {
+				entry, want = update.Abort, patch
+			}
+			if res, err := runWith(t, root, o, entry); err != nil {
+				t.Fatalf("%v\n%s", err, res.out)
+			}
+			assertFiles(t, root, map[string]string{yqPatch: want})
+			if got := git(t, root, "status", "--porcelain"); got != "" {
+				t.Errorf("changes left:\n%s", got)
+			}
+		})
+	}
 }
 
 func TestAnOlderMajorOfForgejoIsLeftToTheAdopter(t *testing.T) {

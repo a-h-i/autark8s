@@ -134,7 +134,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 	if err := r.st.save(env.Root); err != nil {
 		return false, err
 	}
-	return true, os.WriteFile(path, out, 0o644)
+	return true, writeAtomic(path, out, info.Mode().Perm())
 }
 
 // starterPins reads the wanted versions out of the starters the CLI embeds.
@@ -153,7 +153,7 @@ func starterPins() ([]starterPin, error) {
 			collections[yamledit.Scalar(item, "name")] = version
 		}
 	}
-	container, image, err := starterYQ()
+	yq, err := starterYQ()
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func starterPins() ([]starterPin, error) {
 	}
 	return []starterPin{
 		{ansibleFile, func(docs []*yaml.Node) []finding { return findCollections(docs, collections) }},
-		{yqFile, func(docs []*yaml.Node) []finding { return findYQ(docs, container, image) }},
+		{yqFile, func(docs []*yaml.Node) []finding { return findYQ(docs, yq) }},
 		{forgejoFile, func(docs []*yaml.Node) []finding { return findForgejo(docs, forgejo) }},
 	}, nil
 }
@@ -176,32 +176,59 @@ func starterDocs(name string) ([]*yaml.Node, error) {
 	return yamlDocuments(raw)
 }
 
-// starterYQ returns the name of the starter's yq container and its image.
-func starterYQ() (string, imageRef, error) {
-	docs, err := starterDocs(yqStarter)
-	if err != nil {
-		return "", imageRef{}, err
-	}
-	for _, m := range mappings(docs) {
-		ref := parseImage(yamledit.Scalar(m, "image"))
-		if ref.isYQ() && ref.tag != "" && ref.digest != "" {
-			return yamledit.Scalar(m, "name"), ref, nil
-		}
-	}
-	return "", imageRef{}, fmt.Errorf("the starter's %s pins no %s image by tag and digest", yqStarter, yqRepository)
+// resource is what tells one Kubernetes resource of a file from another.
+type resource struct{ kind, name, namespace string }
+
+func resourceOf(doc *yaml.Node) resource {
+	metadata := yamledit.Get(doc, "metadata")
+	return resource{yamledit.Scalar(doc, "kind"), yamledit.Scalar(metadata, "name"), yamledit.Scalar(metadata, "namespace")}
 }
 
-func starterForgejo() (string, error) {
+// documentsOf returns the documents that are the resource.
+func documentsOf(docs []*yaml.Node, want resource) []*yaml.Node {
+	return slices.DeleteFunc(slices.Clone(docs), func(d *yaml.Node) bool { return resourceOf(d) != want })
+}
+
+// yqPin is the starter's yq container, by its resource and name, and its image.
+type yqPin struct {
+	resource  resource
+	container string
+	image     imageRef
+}
+
+func starterYQ() (yqPin, error) {
+	docs, err := starterDocs(yqStarter)
+	if err != nil {
+		return yqPin{}, err
+	}
+	for _, d := range docs {
+		for _, m := range mappings([]*yaml.Node{d}) {
+			ref := parseImage(yamledit.Scalar(m, "image"))
+			if ref.isYQ() && ref.tag != "" && ref.digest != "" {
+				return yqPin{resourceOf(d), yamledit.Scalar(m, "name"), ref}, nil
+			}
+		}
+	}
+	return yqPin{}, fmt.Errorf("the starter's %s pins no %s image by tag and digest", yqStarter, yqRepository)
+}
+
+// forgejoPin is the starter's Forgejo release, by its resource, and its tag.
+type forgejoPin struct {
+	resource resource
+	tag      string
+}
+
+func starterForgejo() (forgejoPin, error) {
 	docs, err := starterDocs(forgejoStarter)
 	if err != nil {
-		return "", err
+		return forgejoPin{}, err
 	}
 	for _, d := range docs {
 		if tag := yamledit.Scalar(forgejoImage(d), "tag"); tag != "" {
-			return tag, nil
+			return forgejoPin{resourceOf(d), tag}, nil
 		}
 	}
-	return "", fmt.Errorf("the starter's %s pins no tag", forgejoStarter)
+	return forgejoPin{}, fmt.Errorf("the starter's %s pins no tag", forgejoStarter)
 }
 
 // collectionItems returns the entries under collections of a requirements file.
@@ -289,26 +316,24 @@ func mappings(nodes []*yaml.Node) []*yaml.Node {
 	return out
 }
 
-// findYQ moves the tag and the digest together; a reference without a digest keeps none.
-func findYQ(docs []*yaml.Node, container string, want imageRef) []finding {
+// findYQ moves the tag and the digest of the starter's container together; a reference without a digest keeps none.
+func findYQ(docs []*yaml.Node, want yqPin) []finding {
 	var out []finding
-	for _, m := range mappings(docs) {
+	for _, m := range mappings(documentsOf(docs, want.resource)) {
 		image := yamledit.Get(m, "image")
-		if image == nil || image.Kind != yaml.ScalarNode {
+		if yamledit.Scalar(m, "name") != want.container || image == nil || image.Kind != yaml.ScalarNode {
 			continue
 		}
 		ref := parseImage(image.Value)
 		if !ref.isYQ() {
-			if yamledit.Scalar(m, "name") == container {
-				out = append(out, finding{what: "the image of " + container, why: fmt.Sprintf("%q is not %s", image.Value, yqRepository)})
-			}
+			out = append(out, finding{what: "the image of " + want.container, why: fmt.Sprintf("%q is not %s", image.Value, yqRepository)})
 			continue
 		}
-		raised := ref.repository + ":" + want.tag
+		raised := ref.repository + ":" + want.image.tag
 		if ref.digest != "" {
-			raised += "@" + want.digest
+			raised += "@" + want.image.digest
 		}
-		out = appendBehind(out, yqRepository, image, ref.tag, want.tag, raised)
+		out = appendBehind(out, yqRepository, image, ref.tag, want.image.tag, raised)
 	}
 	return out
 }
@@ -318,10 +343,11 @@ func forgejoImage(doc *yaml.Node) *yaml.Node {
 }
 
 // findForgejo raises within a major only: a newer major needs a step of its own that also moves the project's ImagePolicy range.
-func findForgejo(docs []*yaml.Node, wanted string) []finding {
+func findForgejo(docs []*yaml.Node, want forgejoPin) []finding {
 	const what = "Forgejo's version"
+	wanted := want.tag
 	var out []finding
-	for _, d := range docs {
+	for _, d := range documentsOf(docs, want.resource) {
 		image := forgejoImage(d)
 		tag := yamledit.Get(image, "tag")
 		if tag == nil {
