@@ -56,10 +56,7 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Discover:** the lead settles with the maintainer what is wanted and why.
 - **Specify:** an agent that will not build the iteration writes its scenarios.
 - **Build:** a worker per iteration, briefed as `groundwork:handoff` says and started as `groundwork:orca-workers` says, opens the iteration's pull request as a draft and runs the live proof the iteration names.
-- **Review:** a second worker, which never edits, reviews the pull request through `groundwork:principles` and the experts of `.agents/review-boards/roster.md` whose paths it touches, and posts its findings on it. It runs on another model family where one is installed.
-  - A finding that changes a decision goes to the lead.
-  - After two rounds, or sooner when the number of findings has not fallen or a root cause has come back, the worker pulls the cord: the lead looks at the findings by root cause, and goes back to the goal with the maintainer when they point at the design.
-  - A tiny iteration, one file with no design change, skips the second worker and reviews itself with a subagent.
+- **Review:** a second worker reviews the pull request as `flow:review` says, through the experts of `.agents/review-boards/roster.md` whose paths it touches. A tiny iteration, one file with no design change, takes a subagent as its reviewer.
 - **Accept:** the lead hands the iteration to the maintainer: what it does, what failed, and what was not checked. A minor one it merges itself ([What agents merge](#what-agents-merge)).
 - **Improve:** the boards in `.agents/` are the standing part of this station.
 - **Stopping the line** takes the shape `groundwork:handoff` gives.

@@ -15,10 +15,8 @@ gh pr list --label agent/<board> --state open --json number,title,mergeable,merg
 ```
 
 - **A conflict:** bring the branch up to `origin/main`, run the checks that cover the change, push.
-- **A review comment is a claim to test,** whoever made it, as `AGENTS.md` ("Arguing for the outcome") says. Check it against the code before answering.
-  - What holds is fixed, and the reply on the thread names the commit and the check that passed at it.
-  - What does not hold is answered with the evidence.
-  - A finding that needs a decision becomes an issue.
+- **Review goes as `flow:review` says,** for the board's own pull requests and for every comment on them. The board is the builder and its own line lead: it starts the reviewer, answers each finding, and fixes in rounds until one leaves only NOTEs. It needs nobody's go-ahead between rounds.
+- **What `flow:review` sends to the human waits for the maintainer:** a finding that changes a decision, and rounds that are not converging. Leave that pull request, name the sign in the log's `Stopped:` line, and go on with the next.
 - **The maintainer decides.** Where the board still disagrees with a maintainer's comment, it says so on the thread, with the evidence and what would change its mind, and leaves the thread open. It never resolves a maintainer's thread on its own say-so. Once the maintainer has decided, the board carries it out in full and does not reopen it.
 - **Merge** what the board may, as `docs/contributing/merging.md` and the board's own skill say.
 
@@ -74,7 +72,7 @@ Each skill gives its limits per run: pull requests, new issues, and how many ope
 An agent judges poorly when to stop, so the conditions are written down. Where a board's skill gives its own condition, the skill's wins. Stopping one pull request does not stop the run: leave it, say so in the log's `Stopped:` line, and go on with the next.
 
 - **A test or a check the change broke can't be made to pass honestly.** Revert the change and file the finding.
-- **A fresh reviewer still finds a BLOCKER or SHOULD-FIX when the rounds its skill allows have run.** Leave the pull request for the maintainer.
+- **The review's rounds are not converging,** or a finding changes a decision, as `flow:review` says. Leave the pull request for the maintainer.
 - **The work would leave what the skill covers,** or needs a decision that is the maintainer's.
 - **An action can't be undone,** or could destroy data. Never take it on the board's own judgement.
 - **A check or a test would have to be weakened to pass.** That is a finding, not a fix.
