@@ -39,7 +39,30 @@
 ### The pages are renamed, and taking a snapshot becomes a procedure
 
 - **Decided (Ahmed, 2026-12-23):** "restore", "rebuild" and "replace a lost control plane" are too alike to choose between in an outage: the pages get names that answer the entry page's questions. "When to take a snapshot" leaves the page that wipes etcd and becomes a procedure of its own.
-- **Open:** the names themselves ([questions.md](questions.md)).
+
+### The names
+
+- **Decided (Ahmed, 2026-12-23):** a verb, then the case in the entry page's words.
+
+  | Was                                       | Is                                                           |
+  | ----------------------------------------- | ------------------------------------------------------------ |
+  | `runbooks/restore-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-with-a-snapshot`    |
+  | `runbooks/rebuild-a-lost-control-plane`   | `runbooks/recover-the-only-control-plane-without-a-snapshot` |
+  | `runbooks/restore-etcd-from-a-snapshot`   | `runbooks/restore-etcd-on-the-only-control-plane`            |
+  | `runbooks/replace-a-lost-control-plane`   | `runbooks/replace-one-of-three-control-planes`               |
+  | `procedures/recover-etcd-from-a-snapshot` | `procedures/start-etcd-from-a-snapshot`                      |
+  | new                                       | `procedures/take-an-etcd-snapshot`                           |
+
+- **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
+- **Redirects:** only the two pages v0.2.0 published need one, by `was:` in `web-docs/nav.yaml`. The three that no release holds take their names before one does.
+- **Rejected:** names for the problem (`control-plane-vm-gone-with-a-snapshot`), which read like troubleshooting pages; and the fewest changes, where "a lost VM" leaves out the number of control planes.
+
+### The frame of a recovery page
+
+- **Decided (Ahmed, 2026-12-23):** the editor's frame is applied to every page of this plan: an entry page of questions in order, a runbook that opens with goal, trigger, don't, you lose and time, a first step that only checks, a gate above a step that can't be undone, one decision per block. The rules go into the runbook guide.
+- **The goal stays first.** Rejected: the trigger before the goal on recovery pages. The title and the trigger's words already say whose page it is, and an exception would make these pages open unlike the other runbooks.
+- **"Host", not "server",** as on every other page, and not explained again in each runbook.
+- **"Ask for help" leads to the repository's GitHub Discussions.** Rejected: a public issue. Ahmed sets up what is needed there.
 
 ### A page's test provenance lives with the tests
 
