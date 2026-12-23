@@ -111,29 +111,13 @@ git worktree add .claude/worktrees/code-board-<slug> -b code-board/<slug> origin
 Every run sweeps one suite no open pull request touches, so the tests the ranges never reach get read too.
 
 - **A suite** is one Go package's tests, one `.bats` file, one OpenTofu module's tests, or the unit tests of one Python plugin. The run log's `Swept:` lines say which were read. Take the largest suite they never name; once they name every suite, the one swept longest ago.
-- **Read it with the code it covers,** as Kent Beck and the expert of that code's area, against the test guide (`docs/contributing/test-writing-guide.md`).
+- **Read it with the code it covers,** as Kent Beck and the expert of that code's area, against the test guide (`docs/contributing/test-writing-guide.md`). Its sections 1 to 3 say what to look for: what a test is for, which test to write, and fakes and shared helpers.
 - **Add tests for critical paths no test covers:** a path an adopter's hosts, clusters, secrets or data depend on, a refusal that stops a destructive step, and an error path whose message tells the operator what to do.
   - Find them with the coverage reports where there is one: `go test -coverprofile=<file> ./...` and `go tool cover -func=<file>` in a Go module, `mise run test-python` for the Python plugins. Elsewhere, read the code beside its tests.
-  - A test is added for a behaviour, never to raise the number.
   - A new test that fails on the code as it is has found a bug: it becomes a fix or an issue.
-- **Look for the gaps bugs have come through:**
-  - a stub, fake or skip that removes the thing that breaks: one that always succeeds, or a step the test leaves out. Ask of each what the real tool does that it does not;
-  - an assertion that is too weak, or that expects the faulty output: a failure asserted without its reason, an error matched by one word;
-  - only the usual input and environment: no second project, second document, empty or mixed value, or other operating system;
-  - a rule kept in two places with no test that compares them, such as a check and the play that reads the same file;
-  - a behaviour tested on one command and not on its siblings.
-- **Refactor the tests for design and re-use:**
-  - one shared helper where suites repeat each other: the copy of a fixture project, the stub of a command (`gh`, `mise`, `tofu`), the set-up of a git repository or of Ansible's environment, a Go helper that writes a file or runs the CLI in process;
-  - a file split by subject where it holds several, with the same count of tests after as before;
-  - a name that says what the case proves.
-- **Mock less.** A fake serves the code under test, never the test:
-  - it stands in only for what reaches a host, a provider or the network, changes the machine, or can't give the same answer twice, such as the clock. Our own CLI, scripts, roles and modules run for real, and so does a tool we don't own that runs here offline: `mise`, `tofu validate`, `kustomize`, `sops` on a fixture's keys;
-  - a test that fakes or skips such a tool gets the real one. Where that needs set-up the tests don't have, such as providers for OpenTofu, file it;
-  - a fake that sits between two of our own parts is replaced by the real part. Where the code has to change for that, file it;
-  - each tool has one fake, shared by every suite that needs it. It prints what the real tool prints and fails the way it fails. Before writing one, search for the one that exists, and replace the copies you find with it;
-  - a fake added, or made more forgiving, so that a test passes loosens that test: stop, and leave it for the maintainer.
-- **A shared helper** is a file the suites `load` in `tests/scripts/`, or a `<package>test` package beside the Go code it serves, as `cli/internal/tool/tooltest` is. A file a test task reads is named in that task's `sources`.
-- **A change to the code under test is not a refactor of tests:** a seam that lets tests run in parallel, or pass the environment in, is an issue.
+- **Tighten what the guide's section 2 names:** a loose assertion, only the usual case tried, a rule kept in two places.
+- **Refactor for design and re-use, as its section 3 says:** our own code and offline tools run for real, each tool has one shared fake, and suites that repeat each other share a helper. Replace the copies you find.
+- **File what needs the code under test to change:** a seam for parallel tests, set-up a real tool lacks, a rule to move into one module when that is not small.
 - **Open the pull requests** as step 6 says, one concern each, titled `test(<scope>): ...`, with the proof step 0 asks for. They count towards the run's limit.
 
 ## 8. File the rest as issues
