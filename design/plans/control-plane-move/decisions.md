@@ -90,9 +90,23 @@
   | new                                       | `procedures/take-an-etcd-snapshot`                           |
 
 - **Why:** the reader knows how many control planes, what is gone and whether there is a snapshot; the names say those, and keep the runbooks' pattern of a verb and a goal.
-- **To change:** the four runbook names carry a number of control planes, which the decision above removes. Their new names are an open question in [questions.md](questions.md).
+- **Changed since:** the four runbook names lost their number of control planes, see "The names say the case" below.
 - **Redirects:** only the two pages v0.2.0 published need one, by `was:` in `web-docs/nav.yaml`. The three that no release holds take their names before one does.
 - **Rejected:** names for the problem (`control-plane-vm-gone-with-a-snapshot`), which read like troubleshooting pages; and the fewest changes, where "a lost VM" leaves out the number of control planes.
+
+### The names say the case, and etcd and quorum get a concept page
+
+- **Decided (Ahmed, 2026-12-23):** the four runbooks are named for what is left, in place of the names in the table above:
+  - `runbooks/replace-a-control-plane-while-etcd-has-quorum`
+  - `runbooks/restore-etcd-after-quorum-is-lost`
+  - `runbooks/recover-every-control-plane-with-a-snapshot`
+  - `runbooks/recover-every-control-plane-without-a-snapshot`
+- **Decided with it:** a page `concepts/etcd-and-quorum` says in plain words what etcd is, what quorum is, how many control planes a cluster can lose, and what a snapshot is.
+- **Why:** quorum is the condition that tells the first two pages apart, and "while most still run" only avoided the word. Seven pages under `docs/` use the word today, and no concept page explains it.
+- **A reader in an outage never has to open the concept page.** The entry page asks about etcd and not about VMs, with a check the reader can run: does `talosctl -n <ip> etcd status`, on a control plane that runs, name a leader? A running VM does not answer it: the only control plane can run while its etcd cannot start, which is none of one. A runbook links the concept once without depending on it.
+- **A name is ahead of its text.** The two recoveries take their names now; their text says "every control plane" only when a stage has run three.
+- **Redirects:** `replace-a-lost-control-plane` and `restore-etcd-from-a-snapshot` are published, and each gets a `was:` in `web-docs/nav.yaml`.
+- **Rejected:** `replace-a-control-plane-while-most-still-run`, which is not what decides the case.
 
 ### The frame of a recovery page
 
