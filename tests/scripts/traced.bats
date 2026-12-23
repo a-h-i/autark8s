@@ -240,7 +240,8 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
     echo '@test "one" { count; }'
     echo '@test "two" { count; }'
   } >data/inner
-  task '"data/**"' 'bats --jobs 2 --parallel-binary-name rush data/inner'
+  # By its folder: on PATH bats may be a mise shim, which needs a tool config.
+  task '"data/**"' "$BATS_ROOT/bin/bats --jobs 2 --no-parallelize-across-files data/inner"
   one
   echo "$output"
   [ "$status" -eq 0 ]
