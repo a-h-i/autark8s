@@ -65,7 +65,6 @@ A script's header says what it does and how to call it. Read the header, not the
 - **Stopping the line** takes the shape `groundwork:handoff` gives.
 - **The plan folder's layout,** and how a part leaves it, is in `groundwork:plan-folder`.
 - **A spike:** a subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests.
-- **`DO NOT MERGE` is the maintainer's hold.** Never put it on your own work: keep unfinished work a draft, and tell the maintainer what needs their approval.
 - **An issue** is filed with `gh issue create --body-file`, in one of the two shapes [CONTRIBUTING.md](CONTRIBUTING.md#issues) gives. The web forms do not bind you.
 - **On the test rig,** find the other sessions with `orca agent list --environment gobag --json`, and message them through Orca.
 
@@ -81,18 +80,7 @@ An agent merges its own pull request only where something other than its own jud
 | A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
 | Any other iteration, fix or adopter page, a release, and anything not named above                                                       | the maintainer, or an agent once the maintainer has approved it |                                |
 
-Every merge by an agent meets all of these:
-
-- **`gate` is green at the head it merges.** The ruleset on `main` requires it, and only allows a squash.
-- **A change an agent wrote has passed a fresh reviewer:** an agent that did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted its review on the pull request.
-- **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
-- **It is one concern,** small enough to review in a few minutes.
-- **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
-  - **The exception:** dependency bumps, with the changes they need to work, and their backports. They may change workflows, also to resolve a conflict.
-
-When an agent's merge turns out wrong, it is reverted first and discussed after.
-
-Only the first of these is held by GitHub. The others are held by the board's own skill and its fresh reviewer, which can miss; moving them into `gate` is the next step.
+[docs/contributing/merging.md](docs/contributing/merging.md) has what holds before any of these merges, how to merge, and how a pull request is held or reverted. Read it before merging.
 
 ## How to work
 

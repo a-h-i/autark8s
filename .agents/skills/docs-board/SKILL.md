@@ -22,7 +22,7 @@ It is biased to action: what the code backs it fixes, it finishes its own open w
 - **Two kinds of page:**
   - **Internal:** `docs/contributing/`, `design/` and `CONTRIBUTING.md`, read by maintainers and agents.
   - **Adopter:** every other page, `AGENTS.md` included, since it binds every agent.
-- **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `AGENTS.md` ("What agents merge"). `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
+- **What you may merge:** your own pull request whose pages are all internal, as step 0 says, within `docs/contributing/merging.md`. `CONTRIBUTING.md` itself and every adopter page wait for the maintainer.
 - **Limits per run:** two pull requests, one for internal pages and one for adopter pages, each with every page of its kind the run fixes; up to ten open issues fixed (step 0); at most fifteen new issues. With five open pull requests labelled `agent/docs-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
 
 ## 0. Finish open work first
@@ -37,17 +37,10 @@ gh pr list --label agent/docs-board --state open --json number,title,mergeable,m
 
 - **A conflict:** merge `origin/main` into the branch, fix the pages, run the checks, push.
 - **Review comments:** triage them using `flow:review`: check each against the code before answering it. Decide within these rules: fix what the code backs, reply on each thread with the commit and the check result at that commit, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away: fix it, or leave it open and say why in the run report.
-- **Merge** a pull request when all hold:
+- **Merge** a pull request, as `docs/contributing/merging.md` says, when these also hold:
   - every page it changes is internal;
-  - its checks pass, and it carries no `DO NOT MERGE`;
-  - no review thread is open, and no maintainer review asks for changes;
   - a fresh reviewer has passed it using `flow:review`: an agent that did not write it, on another model family where one is installed, with fresh context (without the author's work or reasoning), reading the full changed files and one hop of callers and callees, not the diff hunks alone (`flow:review` section 1), alongside the issue or range it answers and the writing rules above. It posts its review on the pull request, in the finding format `groundwork:handoff` gives. Follow `flow:review` (section 6): round 1 reviews the whole change, each later round reviews only the fixes and the code they touched, and the loop ends when a round leaves only NOTEs (no BLOCKER or SHOULD-FIX). Two rounds is normal, not a limit. After the second round, both the builder and the reviewer judge convergence using the signs in `flow:review` (section 6): continue while converging; if not, pull the cord, name the sign in the run log's `Stopped:` line, and leave that pull request for the maintainer. Either may pull the cord at any round. Once a round leaves only NOTEs, merge.
-
-  ```sh
-  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
-  ```
-
-**Open docs issues the code settles:** `gh issue list --state open --label area/docs --json number,title,body,labels,assignees`. Take your own (`agent/docs-board`) first, then the others, up to the limit. Skip one with an assignee, an open pull request that names it, or an open question only the maintainer can answer. Fix each in this run's pull request for its kind of page, with `Closes #<n>`, citing the code as the rules say.
+    **Open docs issues the code settles:** `gh issue list --state open --label area/docs --json number,title,body,labels,assignees`. Take your own (`agent/docs-board`) first, then the others, up to the limit. Skip one with an assignee, an open pull request that names it, or an open question only the maintainer can answer. Fix each in this run's pull request for its kind of page, with `Closes #<n>`, citing the code as the rules say.
 
 ## 1. Settle the range
 

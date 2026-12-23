@@ -45,5 +45,6 @@ Only the first is held by GitHub. The others are held by whoever merges, and by 
 ## Holding and reverting
 
 - **`DO NOT MERGE` is the maintainer's hold.** The maintainer puts the label on a pull request they are holding, whatever its checks and reviews say, and removes it. No check enforces it, so nobody turns on auto-merge for a pull request that carries it.
-- **Unfinished work is a draft,** never a `DO NOT MERGE` of your own. The label then always means the maintainer decided.
+- **Unfinished work is a draft,** never a `DO NOT MERGE` of your own. The label then always means a decision is waiting on the maintainer.
+- **The Renovate round holds a bump with the label,** together with the issue that says why. Only the maintainer removes it.
 - **A merge that turns out wrong is reverted first and discussed after.** `main` is what everyone builds on, and a revert costs less than every change made on top of a fault.

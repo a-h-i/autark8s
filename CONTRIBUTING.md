@@ -67,7 +67,6 @@ The first lines hold:
 - **`Closes #<n>`** names the issue the change finishes.
 - **Below them,** `## Checks and runs` lists the commands run and their results, and `## Before and after` holds comparisons, output or screenshots. Delete a section with nothing in it.
 - **A backport** is the `backport/vX.Y` label on the pull request ([release flow](docs/contributing/release-flow.md#8-backporting-a-fix)), not a line in the description.
-- **`DO NOT MERGE` is the maintainer's hold.** The maintainer puts the label on a pull request they are holding, whatever its checks and reviews say, and removes it. Unfinished work is a draft. No check enforces it: do not turn on auto-merge for a pull request that carries it.
 
 ### Release notes
 

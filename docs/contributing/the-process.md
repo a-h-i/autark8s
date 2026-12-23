@@ -30,8 +30,7 @@ Each question has one home:
 | Validate |                             | After the release that carries the change                                                      |
 | Improve  |                             | A lesson is built in as a check, then a hook, then a page                                      |
 
-- **A minor change merges without the maintainer's approval:** one after which nothing an adopter runs or relies on behaves differently.
-- **A change to the rules, or to what enforces them, never does:** `CONTRIBUTING.md`, `AGENTS.md`, `SECURITY.md`, `.github/`, `.agents/`, `.claude/`, `mise.toml`, the hooks, and what a release signs or publishes.
+Who merges a change, and what holds before it merges, is in [merging.md](merging.md).
 
 ## Engineering practices
 
@@ -40,6 +39,7 @@ How the work at a station is done. Each page is the home of its practice:
 | Page                                           | For                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------- |
 | [changes.md](changes.md)                       | What one change holds, and what is settled before it is built |
+| [merging.md](merging.md)                       | Who merges a pull request, and what holds before it merges    |
 | [layout.md](layout.md)                         | Where a file goes                                             |
 | [testing.md](testing.md)                       | How the platform is tested, and what the tests can't prove    |
 | [test-writing-guide.md](test-writing-guide.md) | Writing a test or a check                                     |

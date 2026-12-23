@@ -11,7 +11,7 @@ A board of named experts reviews autark8s's code for quality: depth of modules, 
 
 - **Follow `docs/contributing/changes.md`:** one concern per pull request, a refactor that keeps behaviour, a fix with its cause and its failing test, and what an open pull request touches left alone.
 - **A fix without its cause or its test is filed,** not made. A fix carries the label `bug` or `security`.
-- **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `AGENTS.md` ("What agents merge"). A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
+- **What you may merge:** your own refactor, and your own pull request that only changes tests, as step 0 says, within `docs/contributing/merging.md`. A fix, a change that removes or loosens a test, and anything that changes behaviour, waits for the maintainer.
 - **Follow `AGENTS.md`** (checks, safety rules) and the layout (`docs/contributing/layout.md`).
 - **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
 - **Limits per run:** at most fifteen pull requests and fifteen new issues. With twenty-five open pull requests labelled `agent/code-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
@@ -26,7 +26,7 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 
 - **A conflict:** rebase the branch on `origin/main`, run the checks, push.
 - **Review comments:** check each against the code before answering it, as `flow:review` says. Fix what holds, reply on each thread with the commit and the check that passed, and file an issue for a finding that needs a decision. Never argue a maintainer's comment away.
-- **Merge** a refactor, or a pull request that only changes tests, when all hold:
+- **Merge** a refactor, or a pull request that only changes tests, as `docs/contributing/merging.md` says, when these also hold:
   - a refactor keeps behaviour, as `docs/contributing/changes.md` says, and every test that covered the code before still runs and passes unchanged. A refactor that had to change a test's expectation is not one: leave it for the maintainer;
   - a pull request that only changes tests removes, skips and loosens none: every case that ran before still runs, under its name or the new one the description gives, and nothing a test failed on before passes it now. Its description gives the proof:
     - for each new or stricter test, how it was seen to fail: what was broken on purpose, and the line that failed;
@@ -34,16 +34,8 @@ gh pr list --label agent/code-board --state open --json number,title,mergeable,m
 
     One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
 
-  - `gate` is green at its head, and it carries no `DO NOT MERGE`;
-  - no review thread is open, and no maintainer review asks for changes;
-  - it touches none of the paths `AGENTS.md` ("What agents merge") keeps for the maintainer;
   - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given only the diff and this skill's rules, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
-
-  ```sh
-  gh pr merge <n> --squash --subject "<title> (#<n>)" --body-file <first lines of its description>
-  ```
-
-- **A merge that turns out wrong is reverted first:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
+- **A merge that turns out wrong:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
 
 ## 1. Settle the range
 

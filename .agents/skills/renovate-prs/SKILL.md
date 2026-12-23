@@ -74,11 +74,9 @@ When no machine can run it, comment why and what would, and treat it as proven b
 
 ## 5. Merge
 
-Only a pull request whose verdict is **merge**, once its checks pass, squash-merged with its title.
+Only a pull request whose verdict is **merge**, as `docs/contributing/merging.md` says. A pending required check counts as a failing one.
 
-Never merge a pull request with a failing or pending required check, or with `DO NOT MERGE`.
-
-When GitHub refuses a merge, record its reason as found, not a guess: `gh pr view <n> --json mergeStateStatus,mergeable,reviewDecision` and the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
+When GitHub refuses a merge, also read the branch's rules (`gh api repos/a-h-i/autark8s/rules/branches/main`). Mark it **wait**, with that reason, or "reason not found" and what was checked.
 
 ## 6. Hold
 
