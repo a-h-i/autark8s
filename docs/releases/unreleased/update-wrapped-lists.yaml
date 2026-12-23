@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, an update to v0.2.0 stopped with `mise.toml: toml: expected value but got U+002C ','` when `minimum_release_age_excludes` in `mise.toml` had one item per line, `autark8s-tools` last and a comma after it. If yours stopped there, run `autark8s update --abort`, then update to this release.
+custom:
+  Title: |-
+    `autark8s update` takes the retired tools archive out of a list in `mise.toml` however the list is written.
