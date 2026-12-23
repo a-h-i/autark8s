@@ -1,13 +1,13 @@
 # Iteration 3b: quorum lost
 
-Status: draft, waits for Ahmed
+Status: approved 2026-12-23
 
-**Ahmed decides four things.** The scenarios are written for the recommended answers; reasons and alternatives are in [The choices](#the-choices).
+**Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
-1. **A lost control plane's VM or disk still exists and can't be started:** the page keeps the disks and stops. _Or the operator deletes them._
-2. **Two dead hosts:** the reader goes on only when something keeps both hosts off, and they accept that the last writes may be lost. _Or the page stops here too._
+1. **A lost control plane's VM or disk still exists and can't be started:** the page keeps the disks and stops.
+2. **Two dead hosts:** the reader goes on only when something keeps both hosts off, and they accept that the last writes may be lost.
 3. **The order:** 4a-i (the all-lost pages refuse), 4a-ii (start or stop safely), 4b (recover the survivor), then 6 (dead hosts), each its own pull request.
-4. **The cut:** build only those four now, about 11 to 15 hours of machine time. _All eight are about 18 to 29._
+4. **The cut:** only those four are built now, about 11 to 15 hours of machine time. The other four are deferred.
 
 ## Words
 
@@ -158,7 +158,7 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 ## Pull requests
 
-Each is a page change with the stage that proves it. Nothing starts before Ahmed's yes, and before [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) have merged.
+Each is a page change with the stage that proves it. Nothing starts before [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) have merged.
 
 | Order | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
 | ----- | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
@@ -180,13 +180,13 @@ Each is a page change with the stage that proves it. Nothing starts before Ahmed
 
 ## The choices
 
-**1. A VM or disk that can't be started.** Nobody has checked whether a survivor can lag, or how to tell which disk is newest, so a deleted disk may have been the newest copy. The alternative was the author's first pick: the operator deletes the VM and its disk once the snapshot is safe, and has a cluster back that night. Deleting them was never run as an operator's step. A third way, not run, could replace both later: setting the old disk aside under another name.
+**1. A VM or disk that can't be started.** Nobody has checked whether a survivor can lag, or how to tell which disk is newest, so a deleted disk may have been the newest copy. **Rejected:** the operator deletes the VM and its disk once the snapshot is safe, and has a cluster back that night. It could destroy that copy, and was never run as an operator's step. A third way, not run, could replace both later: setting the old disk aside under another name.
 
-**2. Two dead hosts.** Recovering the survivor touches nothing on them, so every copy is kept. The danger is a host that starts again: two came back in the discovery, and two clusters answered behind one API name. That is why "off" is not enough. Stopping here too would be safer, and would leave two dead hosts without a path, although a dead host is to be covered ([decisions.md](../decisions.md#a-host-that-no-longer-answers-is-covered)).
+**2. Two dead hosts.** Recovering the survivor touches nothing on them, so every copy is kept. The danger is a host that starts again: two came back in the discovery, and two clusters answered behind one API name. That is why "off" is not enough. **Rejected:** stopping here too. It is safer, but leaves two dead hosts without a path, although a dead host is to be covered ([decisions.md](../decisions.md#a-host-that-no-longer-answers-is-covered)).
 
-**3 and 4. The order and the cut.** 4a-i keeps a reader from bootstrapping an empty cluster, and needs nothing else. 4a-ii helps the most readers: control planes that only stopped are the likeliest case. 4b alone serves a rare one, but 6 is built on it. Until 2 and 3 land, the recovery pages keep saying that they were run with one control plane. 5 goes last: nothing verifies its copy, and stopping is safe.
+**3 and 4. The order and the cut.** 4a-i keeps a reader from bootstrapping an empty cluster, and needs nothing else. 4a-ii helps the most readers: control planes that only stopped are the likeliest case. 4b alone serves a rare one, but 6 is built on it. Until 2 and 3 land, the recovery pages keep saying that they were run with one control plane. 5 goes last: nothing verifies its copy, and stopping is safe. **Rejected:** building all eight now, about 18 to 29 hours.
 
-**Settled unless Ahmed objects:**
+**Decided with them:**
 
 - **The first control plane by name is the one recovered** when all are lost: `cluster kubeconfig` asks that one ([#1061](https://github.com/a-h-i/autark8s/issues/1061)).
 - **The author of these scenarios builds them,** which the way we work advises against. The author ran the recoveries by hand, though not the refusals. A reviewer from another model family read the scenarios, and compares each stage's judgements with the approved text.
