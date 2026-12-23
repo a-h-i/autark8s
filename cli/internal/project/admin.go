@@ -299,18 +299,19 @@ func CheckAgeKeys(root string) ([]string, error) {
 	return problems, nil
 }
 
-// AdminRemoved says what RemoveAdmin did.
+// AdminRemoved says what RemoveAdmin did, also when it fails.
 type AdminRemoved struct {
-	// Finished says the admin was gone already, and an earlier removal's work on the secrets was left to do.
-	Finished bool
-	// HadAgeKey says the admin could decrypt, so Secrets says what was done to the secrets.
+	// Removed says the admin left the project file.
+	Removed bool
+	// HadAgeKey says the admin it removed could decrypt the secrets.
 	HadAgeKey bool
 	Secrets   SecretsSync
 }
 
-// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line when
-// the admin had an age key. For an admin who is gone already it finishes what an interrupted removal left, and fails
-// when nothing is left. The last admin with an age key stays: nobody could decrypt after.
+// RemoveAdmin removes admins.<name> from the project file of the project at root, and brings the secrets in line with
+// the file, also for a name it doesn't have, which finishes an interrupted removal and then fails.
+// The last admin with an age key stays: nobody could decrypt after.
+// A project where no admin has an age key has no secrets to bring in line.
 func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
 	root := env.Root()
 	have, err := ReadSettings(root)
@@ -319,7 +320,18 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 	}
 	admin, ok := have.Admins[name]
 	if !ok {
-		return finishRemoval(ctx, env, name)
+		missing := fmt.Errorf("%s has no admin %s: nobody was removed; its admins are %s", File, name, strings.Join(slices.Sorted(maps.Keys(have.Admins)), ", "))
+		if len(have.Admins) == 0 {
+			missing = fmt.Errorf("%s has no admins: nobody was removed", File)
+		}
+		if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+			return AdminRemoved{}, missing
+		}
+		synced, err := SyncSecrets(ctx, env)
+		if err != nil {
+			missing = fmt.Errorf("%w; and its secrets can't be brought in line: %w", missing, err)
+		}
+		return AdminRemoved{Secrets: synced}, missing
 	}
 	if admin.AgeKey != "" && !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
 		return AdminRemoved{}, fmt.Errorf("%s is the only admin with an age key: nobody could decrypt the project's secrets after", name)
@@ -337,25 +349,15 @@ func RemoveAdmin(ctx context.Context, env tool.Env, name string) (AdminRemoved, 
 		}
 		return nil
 	})
-	if err != nil || admin.AgeKey == "" {
+	if err != nil {
 		return AdminRemoved{}, err
 	}
-	removed := AdminRemoved{HadAgeKey: true}
+	removed := AdminRemoved{Removed: true, HadAgeKey: admin.AgeKey != ""}
+	if !anotherAdminHoldsAnAgeKey(ageOwners(have), name) {
+		return removed, nil
+	}
 	removed.Secrets, err = syncAfterChange(ctx, env)
 	return removed, err
-}
-
-// finishRemoval brings the secrets in line after the admin left the project file, and fails when they are already.
-func finishRemoval(ctx context.Context, env tool.Env, name string) (AdminRemoved, error) {
-	missing := fmt.Errorf("%s has no admin %s", File, name)
-	done, err := SyncSecrets(ctx, env)
-	if err != nil {
-		return AdminRemoved{}, fmt.Errorf("%w, and its secrets can't be checked: %w", missing, err)
-	}
-	if done.Nothing() {
-		return AdminRemoved{}, missing
-	}
-	return AdminRemoved{Finished: true, HadAgeKey: true, Secrets: done}, nil
 }
 
 // anotherAdminHoldsAnAgeKey says whether an admin other than name holds an age key.

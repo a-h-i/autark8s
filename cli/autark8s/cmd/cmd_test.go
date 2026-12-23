@@ -825,8 +825,11 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 				t.Errorf("the check passes while bob can decrypt a secret:\n%s", out)
 			}
 			out, err := run(t, "--project", root, "admin", "remove", "bob")
-			if err != nil || !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") {
-				t.Errorf("admin remove run again: %v:\n%s", err, out)
+			if err == nil || err.Error() != "autark8s.yaml has no admin bob: nobody was removed; its admins are ada" {
+				t.Errorf("admin remove run again: error %v", err)
+			}
+			if !strings.Contains(out, "re-encrypted talos/x.sops.yaml\n") || !strings.Contains(out, "if this finished an interrupted removal, change every value that admin could read") {
+				t.Errorf("admin remove run again:\n%s", out)
 			}
 			if got := recipientsOf(t, secret); !slices.Equal(got, []string{ada.Recipient().String()}) {
 				t.Errorf("recipients %v, want only ada", got)
@@ -835,6 +838,122 @@ func TestAdminRemoveRunAgainFinishesWhatAnInterruptedRunLeft(t *testing.T) {
 				t.Errorf("the check after: %v:\n%s", err, out)
 			}
 		})
+	}
+}
+
+func TestAdminRemoveOfAMistypedNameSaysNobodyWasRemoved(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ada", "bob"} {
+		if _, err := run(t, "--project", root, "admin", "add", name, "--age", testAgeRecipient(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config, project := filepath.Join(root, ".sops.yaml"), filepath.Join(root, "autark8s.yaml")
+	want, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admins, err := os.ReadFile(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("creation_rules: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "bbo")
+	if err == nil || err.Error() != "autark8s.yaml has no admin bbo: nobody was removed; its admins are ada, bob" {
+		t.Errorf("error %v", err)
+	}
+	if out != "wrote .sops.yaml\n" {
+		t.Errorf("printed:\n%s", out)
+	}
+	if got, _ := os.ReadFile(config); !bytes.Equal(got, want) {
+		t.Errorf("the SOPS config is not in line:\n%s", got)
+	}
+	if got, _ := os.ReadFile(project); !bytes.Equal(got, admins) {
+		t.Errorf("the project file changed:\n%s", got)
+	}
+}
+
+func TestAdminRemoveOfAnAdminWithOnlyAnSSHKeyBringsTheSecretsInLine(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	ssh := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	for _, args := range [][]string{{"ada", "--age", testAgeRecipient(t)}, {"ops", "--ssh", ssh}} {
+		if _, err := run(t, append([]string{"--project", root, "admin", "add"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := filepath.Join(root, ".sops.yaml")
+	want, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("creation_rules: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "ops")
+	if err != nil || !strings.Contains(out, "removed admins.ops from autark8s.yaml\n") || strings.Contains(out, "change every value") {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(config); !bytes.Equal(got, want) {
+		t.Errorf("the SOPS config is not in line:\n%s", got)
+	}
+}
+
+func TestAdminRemoveWhoseSyncFailsStillSaysWhatWasRemovedAndWhatIsLeft(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	ssh := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	for _, args := range [][]string{{"ada", "--age", testAgeRecipient(t)}, {"ops", "--ssh", ssh}} {
+		if _, err := run(t, append([]string{"--project", root, "admin", "add"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := filepath.Join(root, ".sops.yaml")
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(config, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "--project", root, "admin", "remove", "ops")
+	if err == nil || !strings.Contains(err.Error(), "autark8s.yaml changed, but the secrets are not in line with it") {
+		t.Errorf("error %v", err)
+	}
+	if want := "removed admins.ops from autark8s.yaml\nnext: run `autark8s host configure` on each host, which takes the admin's SSH key off it\n"; out != want {
+		t.Errorf("printed:\n%s\nwant:\n%s", out, want)
+	}
+	out, err = run(t, "--project", root, "admin", "remove", "bbo")
+	if err == nil || !strings.Contains(err.Error(), "has no admin bbo: nobody was removed") || !strings.Contains(err.Error(), "can't be brought in line") {
+		t.Errorf("a mistyped name: error %v", err)
+	}
+	if out != "" {
+		t.Errorf("a mistyped name printed:\n%s", out)
+	}
+}
+
+func TestAdminRemoveNeedsNoAgeKeyInAProjectWithoutOne(t *testing.T) {
+	root := t.TempDir()
+	if _, err := run(t, "init", root); err != nil {
+		t.Fatal(err)
+	}
+	ssh := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if _, err := run(t, "--project", root, "admin", "add", "ops", "--ssh", ssh); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(t, "--project", root, "admin", "remove", "ops"); err != nil || !strings.Contains(out, "removed admins.ops from autark8s.yaml\n") {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	if _, err := run(t, "--project", root, "admin", "remove", "ops"); err == nil || err.Error() != "autark8s.yaml has no admins: nobody was removed" {
+		t.Errorf("again: error %v", err)
 	}
 }
 

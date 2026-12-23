@@ -84,7 +84,10 @@ func RenderSOPS(root string) (bool, error) {
 	if have, err := os.ReadFile(path); err == nil && bytes.Equal(have, want) {
 		return false, nil
 	}
-	return true, os.WriteFile(path, want, 0o644)
+	if err := os.WriteFile(path, want, 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SecretsSync is what SyncSecrets did.

@@ -4,6 +4,7 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -18,7 +19,7 @@ func removeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "remove <name>",
 		Short:   "Remove an admin from the project",
-		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, and rewrites `.sops.yaml` and re-encrypts every secret without the admin's key, with a new data key, when the admin had one. Run again after it was interrupted, it finishes the re-encryption. The last admin with an age key is not removed.",
+		Long:    "Removes `admins.<name>` from `autark8s.yaml`, with the admin's SSH key and age key, then rewrites `.sops.yaml` and re-encrypts every secret that is out of line with `autark8s.yaml`. A secret the admin could read gets a new data key. Run again after it was interrupted, it finishes the re-encryption, and exits 1 because the admin is already gone, as it does for any name `autark8s.yaml` doesn't have. The last admin with an age key is not removed.",
 		Example: "  autark8s admin remove bob",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -34,21 +35,20 @@ func removeCommand() *cobra.Command {
 				return err
 			}
 			removed, err := project.RemoveAdmin(cmd.Context(), env, name)
-			if err != nil {
-				return err
-			}
 			out := cmd.OutOrStdout()
-			if removed.Finished {
-				fmt.Fprintf(out, "%s has no admins.%s: bringing the secrets in line with it, as an earlier run did not\n", project.File, name)
-			} else {
+			if removed.Removed {
 				fmt.Fprintf(out, "removed admins.%s from %s\n", name, project.File)
+				fmt.Fprintln(out, "next: run `autark8s host configure` on each host, which takes the admin's SSH key off it")
 			}
-			fmt.Fprintln(out, "next: run `autark8s host configure` on each host, which takes the admin's SSH key off it")
-			if !removed.HadAgeKey {
-				return nil
+			if !removed.Secrets.Nothing() {
+				err = errors.Join(err, report.Secrets(out, removed.Secrets))
 			}
-			err = report.Secrets(out, removed.Secrets)
-			fmt.Fprintln(out, "then: change every value the admin could read where it comes from, such as a provider's key or password, and put the new one in with sops edit. The admin may know the old values, and git keeps the old files.")
+			switch {
+			case removed.HadAgeKey:
+				fmt.Fprintln(out, "then: change every value the admin could read where it comes from, such as a provider's key or password, and put the new one in with sops edit. The admin may know the old values, and git keeps the old files.")
+			case !removed.Removed && len(removed.Secrets.ReEncrypted) > 0:
+				fmt.Fprintln(out, "if this finished an interrupted removal, change every value that admin could read where it comes from, and run `autark8s host configure` on each host")
+			}
 			return err
 		},
 	}
