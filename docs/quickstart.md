@@ -27,7 +27,7 @@ cd my-infra
 mise trust && mise install && mise lock && mise install
 ```
 
-The second `mise install` is on purpose. `autark8s init` also lists two files for your OpenID Connect provider: leave them as they are for this trial.
+The second `mise install` is on purpose. You can leave alone the two OpenID Connect files that `autark8s init` asks you to change: this trial doesn't need an identity provider.
 
 In `autark8s.yaml`, set `dns.infra.zone` to your domain and `dns.acme_email` to your email address. Then connect the repository:
 

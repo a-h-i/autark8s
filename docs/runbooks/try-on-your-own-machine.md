@@ -51,7 +51,7 @@ Restart your machine, to be in the new group.
 
 ## 2. Make the server and what goes with it
 
-These commands use the SSH key `~/.ssh/id_ed25519`. If you don't have it, `ssh-keygen -t ed25519` makes one.
+These commands need your public SSH key, `~/.ssh/id_ed25519.pub`. If you don't have a key pair, run `ssh-keygen -t ed25519` and accept the default file name.
 
 ```sh
 autark8s-dev namespace create try --gateway 198.51.100.17/28
