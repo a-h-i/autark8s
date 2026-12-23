@@ -1,4 +1,18 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the alloy components' overlays"
+#MISE depends=["build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "autark8s.yaml",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-alloy-overlays"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +21,7 @@
 # URL a writer cluster reads. They run on a copy of the reference project and on the repo's platform files.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   source "$repo/scripts/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project
   mkdir "$project"

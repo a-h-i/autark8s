@@ -1,4 +1,33 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for what every cluster's Kustomizations apply"
+#MISE depends=["build:cli"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "adi/ccache.conf",
+#MISE   "adi/drivers/ccache.conf",
+#MISE   "adi/drivers/go.work",
+#MISE   "adi/drivers/route53/**",
+#MISE   "adi/go.mod",
+#MISE   "adi/go.work",
+#MISE   "adi/proto/autark8s/adi/go.mod",
+#MISE   "adi/proto/autark8s/adi/v1/**",
+#MISE   "adi/proto/autark8s/go.mod",
+#MISE   "adi/proto/go.mod",
+#MISE   "adi/sdk/**",
+#MISE   "autark8s.yaml",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/kubernetes/**",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "fixture-projects/forgejo/trust/**",
+#MISE   "go.mod",
+#MISE   "go.work",
+#MISE   "kubernetes/**",
+#MISE   "scripts/lib/lib.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-kubernetes-clusters"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -10,12 +39,12 @@
 # The fixture's DNS provider's driver, which `cluster sync` asks for the version its image tags carry.
 setup_file() {
   local repo
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-  go build -C "$repo/adi/drivers/route53" -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  go build -C "$repo/adi/drivers/route53" -trimpath -buildvcs=false -o "$BATS_FILE_TMPDIR/bin/autark8s-dns-route53" ./cmd/autark8s-dns-route53
 }
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
   source "$repo/scripts/lib/lib.sh"
   project=$BATS_TEST_TMPDIR/project

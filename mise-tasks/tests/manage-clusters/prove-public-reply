@@ -1,4 +1,13 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the public reply's live proof"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/internal/prove/public-reply.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-prove-public-reply"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -14,7 +23,7 @@ prove() {
 }
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   bin=$BATS_TEST_TMPDIR/bin
   export PCAP_DIR=$BATS_TEST_TMPDIR/pcap
