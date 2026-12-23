@@ -240,7 +240,7 @@ run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml
 
 [tasks.format-python]
 description = "Format Python with ruff"
-sources = ["**/*.py", "scripts/traced", "scripts/board", "!@gitignore"]
+sources = ["**/*.py", "scripts/traced", "scripts/board", "scripts/comments", "!@gitignore"]
 run = "ruff format --quiet {{ task_source_files() | join(sep=' ') }}"
 
 [tasks.format-go]
