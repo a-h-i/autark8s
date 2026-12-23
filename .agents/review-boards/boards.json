@@ -1,0 +1,77 @@
+{
+  "code-board": {
+    "title": "Code board",
+    "dashboard": 718,
+    "label": "agent/code-board",
+    "seen": "seen/code-board",
+    "open_pull_requests": 25,
+    "scopes": {
+      "merged": {
+        "since": "2026-12-23T07:25:19Z",
+        "limit": 10,
+        "skip_authors": ["app/autark8s-renovate"],
+        "skip_paths": ["*.md", "docs/*", "design/*", "web-docs/*", ".agents/*"]
+      },
+      "rotate": {
+        "parts": [
+          { "name": "the CLI's commands", "paths": ["cli/autark8s"] },
+          {
+            "name": "the CLI's project and topology",
+            "paths": [
+              "cli/internal/project",
+              "cli/internal/topology",
+              "cli/internal/platform",
+              "cli/internal/component",
+              "cli/internal/kustomization",
+              "cli/internal/yamledit"
+            ]
+          },
+          {
+            "name": "the CLI's check, doctor and update",
+            "paths": [
+              "cli/internal/check",
+              "cli/internal/doctor",
+              "cli/internal/update",
+              "cli/internal/prove",
+              "cli/internal/entail"
+            ]
+          },
+          {
+            "name": "the CLI's tools and secrets",
+            "paths": [
+              "cli/internal/tool",
+              "cli/internal/secrets",
+              "cli/internal/runtimedir",
+              "cli/internal/unlock",
+              "cli/internal/trustroots",
+              "cli/internal/openssh",
+              "cli/internal/access",
+              "cli/internal/homepath",
+              "cli/internal/gitrepo",
+              "cli/internal/buildinfo"
+            ]
+          },
+          {
+            "name": "the CLI's hosts and clusters",
+            "paths": [
+              "cli/internal/hetzner",
+              "cli/internal/dns",
+              "cli/internal/tofu",
+              "cli/internal/ansible",
+              "cli/internal/bootstrap",
+              "cli/internal/capacity",
+              "cli/internal/release"
+            ]
+          },
+          { "name": "the scripts and their tests", "paths": ["scripts", "mise-tasks", "tests/scripts"] },
+          { "name": "the host collection", "paths": ["ansible/ansible_collections/autark8s/host"] },
+          { "name": "the OpenTofu modules", "paths": ["tofu/modules"] },
+          { "name": "ADI", "paths": ["adi"] },
+          { "name": "the dev platform", "paths": ["dev-platform"] },
+          { "name": "the VM and end-to-end tests", "paths": ["tests/host-vm", "tests/e2e", "tests/talos"] }
+        ]
+      },
+      "open": { "issues": 10 }
+    }
+  }
+}

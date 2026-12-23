@@ -10,7 +10,8 @@ The maintainer merges, or approves and lets an agent merge. An agent merges its 
 
 [AGENTS.md](../../AGENTS.md#what-agents-merge) has the table of which pull request is merged by whom. It lives there so that every agent session has it loaded.
 
-- **A minor change** is one after which nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too.
+- **The test is one question:** does anything an adopter runs or relies on behave differently afterwards? The table's examples are cases of a no. A fix is a yes, however small: it changes what the code does.
+- **The author's answer is not enough.** The review is asked the same question, and a reviewer who is unsure leaves the pull request for the maintainer.
 
 ## What holds before a merge
 
