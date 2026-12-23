@@ -78,6 +78,7 @@ func replaceOnce(t *testing.T, content, old, new string) string {
 func at(file, cluster string) string { return strings.ReplaceAll(file, "%s", cluster) }
 
 func TestAnUntouchedLGTMClusterGetsTheFixedFilesAndAClusterWithoutLGTMGetsNone(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"}, "b")
 	start := git(t, root, "rev-parse", "HEAD")
 
@@ -103,6 +104,7 @@ func TestAnUntouchedLGTMClusterGetsTheFixedFilesAndAClusterWithoutLGTMGetsNone(t
 }
 
 func TestAProjectWithoutLGTMIsChangedByThePinsAlone(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, nil, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 
@@ -117,6 +119,7 @@ func TestAProjectWithoutLGTMIsChangedByThePinsAlone(t *testing.T) {
 }
 
 func TestEachOfTwoClustersWithLGTMGetsTheFixedFiles(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a", "b"})
 
 	res, err := toV010(t, root, patch, rules)
@@ -135,6 +138,7 @@ func TestEachOfTwoClustersWithLGTMGetsTheFixedFiles(t *testing.T) {
 }
 
 func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
 	commitFiles(t, root, map[string]string{at(rulesFile, "a"): rules.Bases["v0.0.1"] + own})
@@ -150,6 +154,7 @@ func TestAnUnrelatedEditToMimirRulesIsKeptAndTheNewAlertsComeIn(t *testing.T) {
 }
 
 func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	ours := replaceOnce(t, patch.Bases["v0.0.1"], "\n    alertmanager:\n", "\n    alertmanager:\n"+workaround)
@@ -166,6 +171,7 @@ func TestTheFlagWorkaroundOfTheAlertmanagerPatchMergesWithTheFix(t *testing.T) {
 }
 
 func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
@@ -187,6 +193,7 @@ func TestAWorkaroundAppendedWhereTheFixRewritesTheMountsStopsWithGitsMarkers(t *
 }
 
 func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a", "b"})
 	ours := patch.Bases["v0.0.1"] + "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): ours})
@@ -208,6 +215,7 @@ func TestAConflictOnOneClusterStopsOnlyAfterTheOtherClustersAreMerged(t *testing
 }
 
 func TestAnOlderLinesPatchIsTakenOnTheWayToANewerLineAndBringsItsFiles(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	start := git(t, root, "rev-parse", "HEAD")
 	list := releases(pinned, "v0.0.3", "v0.0.4", "v0.1.0")
@@ -235,6 +243,7 @@ func TestAnOlderLinesPatchIsTakenOnTheWayToANewerLineAndBringsItsFiles(t *testin
 }
 
 func TestEditsToAV002ProjectsLGTMFilesAreKeptThroughV004sFiles(t *testing.T) {
+	t.Parallel()
 	root, patch, rules := lgtmProject(t, []string{"a"})
 	workaround := "      extraArgs:\n        alertmanager.tenants-exempt-from-config-validation-for-existing-config: a,hosts\n"
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
@@ -258,6 +267,7 @@ func TestEditsToAV002ProjectsLGTMFilesAreKeptThroughV004sFiles(t *testing.T) {
 }
 
 func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, "v0.0.4", "a")
 	main, repo := "tofu/clusters/a/main.tf", "kubernetes/a/a.autark8s.yaml"
 	write(t, root, main, strings.ReplaceAll(read(t, root, main), "?tag="+pinned, "?tag=v0.0.4"))

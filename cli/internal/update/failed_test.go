@@ -72,6 +72,7 @@ func continued(t *testing.T, root, start string, o update.Options, files ...stri
 }
 
 func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
+	t.Parallel()
 	for _, then := range []string{"abort", "continue"} {
 		t.Run(then, func(t *testing.T) {
 			root := newProject(t, pinned, "a")
@@ -100,6 +101,7 @@ func TestAnUpdateWhoseFirstStepFailsCanBeAbortedOrContinued(t *testing.T) {
 }
 
 func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
+	t.Parallel()
 	for _, then := range []string{"abort", "continue"} {
 		t.Run(then, func(t *testing.T) {
 			root := newProject(t, pinned, "a")
@@ -128,6 +130,7 @@ func TestAnUpdateWhoseCommitAHookRefusesCanBeAbortedOrContinued(t *testing.T) {
 }
 
 func TestAnUpdateWhoseMiseLockFailsAfterWritingCanBeAbortedOrContinued(t *testing.T) {
+	t.Parallel()
 	for _, then := range []string{"abort", "continue"} {
 		t.Run(then, func(t *testing.T) {
 			root := newProject(t, pinned, "a")
@@ -175,6 +178,7 @@ func readOnly(t *testing.T, root, file string) {
 }
 
 func TestAnUpdateThatCannotWriteOnePinCanStillBeAborted(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	readOnly(t, root, "tofu/clusters/a/main.tf")
@@ -186,6 +190,7 @@ func TestAnUpdateThatCannotWriteOnePinCanStillBeAborted(t *testing.T) {
 }
 
 func TestAStepThatFailsPartWayReportsTheFilesItAlreadyChanged(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		step   update.Step
 		file   func(cluster string) string
@@ -228,6 +233,7 @@ type stepDies struct{}
 func (stepDies) Apply(update.Env) ([]string, error) { panic("killed") }
 
 func TestAnUpdateRefusedAfterAKilledRunNamesTheReleaseItWasTaking(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{stepDies{}}}}}
 	func() {
@@ -241,6 +247,7 @@ func TestAnUpdateRefusedAfterAKilledRunNamesTheReleaseItWasTaking(t *testing.T) 
 }
 
 func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.35", 1)})
@@ -276,6 +283,7 @@ func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *te
 }
 
 func TestInterruptedLockOwnership(t *testing.T) {
+	t.Parallel()
 	for _, ignored := range []bool{false, true} {
 		for _, action := range []string{"abort", "continue"} {
 			label := "new"
@@ -357,6 +365,7 @@ func sidecarRunner(t *testing.T) update.Runner {
 }
 
 func TestSidecarOwnership(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"continue", "abort", "untracked", "ignored", "excluded", "failure"} {
 		t.Run(action, func(t *testing.T) {
 			root := newProject(t, pinned)
@@ -433,6 +442,7 @@ func TestSidecarOwnership(t *testing.T) {
 
 // A run killed in mise lock leaves the state saved just before it; a panic there leaves the same.
 func TestAbortUndoesThePinsFileOfAnUpdateKilledInMiseLock(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ from, to, pins string }{
 		"the first pins file":        {"v0.1.1", "v0.2.0", ""},
 		"a pins file with old tools": {"v0.2.0", "v0.2.1", "[tools]\npython = \"3.10.1\"\n"},
@@ -466,6 +476,7 @@ func TestAbortUndoesThePinsFileOfAnUpdateKilledInMiseLock(t *testing.T) {
 }
 
 func TestLockProcessExit(t *testing.T) {
+	t.Parallel()
 	o := update.Options{Releases: releases(pinned, "v0.0.3")}
 	if root := os.Getenv("AUTARK8S_TEST_EXIT_ROOT"); root != "" {
 		o.Run = func(dir, name string, args ...string) error {
@@ -497,7 +508,10 @@ func TestLockProcessExit(t *testing.T) {
 	for _, signal := range []os.Signal{os.Interrupt, os.Kill} {
 		for _, kind := range []string{"tracked", "ignored", "untracked", "absent", "early"} {
 			for _, action := range []string{"continue", "abort"} {
-				t.Run(signal.String()+"/"+kind+"/"+action, func(t *testing.T) { checkInterruptedLock(t, o, signal, kind, action) })
+				t.Run(signal.String()+"/"+kind+"/"+action, func(t *testing.T) {
+					t.Parallel()
+					checkInterruptedLock(t, o, signal, kind, action)
+				})
 			}
 		}
 	}
@@ -577,6 +591,7 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 }
 
 func TestEmptyLockStopsUpdate(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	start := git(t, root, "rev-parse", "HEAD")
 	o := update.Options{Releases: releases(pinned, "v0.0.3"), Run: func(dir, name string, args ...string) error {
@@ -590,6 +605,7 @@ func TestEmptyLockStopsUpdate(t *testing.T) {
 }
 
 func TestLocalLockIsRegenerated(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"ignored", "untracked"} {
 		t.Run(kind, func(t *testing.T) {
 			root := newProject(t, pinned, "a")
@@ -624,6 +640,7 @@ func TestLocalLockIsRegenerated(t *testing.T) {
 }
 
 func TestTrackedCustomDependencies(t *testing.T) {
+	t.Parallel()
 	root := newProject(t, pinned, "a")
 	removed := ".mise/locks/pipx-foo/1.0/uv.lock"
 	regenerated := ".mise/locks/custom/2.0/package.json"
@@ -669,6 +686,7 @@ func ownTool(t *testing.T, file string, fail *bool) update.Runner {
 }
 
 func TestAnUpdateCommitsTheDependencyFilesOfTheProjectsOwnTools(t *testing.T) {
+	t.Parallel()
 	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
 	root := newProject(t, pinned, "a")
 	fail := false
@@ -686,6 +704,7 @@ func TestAnUpdateCommitsTheDependencyFilesOfTheProjectsOwnTools(t *testing.T) {
 }
 
 func TestAFailedLockLeavesTheProjectsOwnDependencyFilesToContinueOrAbort(t *testing.T) {
+	t.Parallel()
 	const file = ".mise/locks/pipx-foo/1.0/uv.lock"
 	for _, action := range []string{"continue", "abort"} {
 		t.Run(action, func(t *testing.T) {

@@ -28,6 +28,7 @@ func edit(t *testing.T, content string, pairs ...string) string {
 }
 
 func TestMergeFileTakesTheFirstRuleThatSettlesTheFile(t *testing.T) {
+	t.Parallel()
 	theirsImage := []string{"busybox:1.36", "busybox:1.37"}
 	cases := []struct {
 		name         string
@@ -74,6 +75,7 @@ func TestMergeFileTakesTheFirstRuleThatSettlesTheFile(t *testing.T) {
 }
 
 func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		ours, theirs []string
@@ -113,6 +115,7 @@ func TestMergeFileLeavesGitsConflictMarkersWhereNoRuleSettlesTheFile(t *testing.
 }
 
 func TestAMergeThatHoldsADuplicateKeyIsAConflict(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name               string
 		ours, base, theirs string
@@ -143,6 +146,7 @@ func TestAMergeThatHoldsADuplicateKeyIsAConflict(t *testing.T) {
 }
 
 func TestAListWithANameRepeatedOnEachSideMerges(t *testing.T) {
+	t.Parallel()
 	base := "volumeMounts:\n  - name: data\n    mountPath: /a\n  - name: data\n    mountPath: /b\nreplicas: 1\nport: 80\nimage: x:1\n"
 	ours := strings.Replace(base, "replicas: 1", "replicas: 2", 1)
 	theirs := strings.Replace(base, "image: x:1", "image: x:2", 1)
@@ -155,6 +159,7 @@ func TestAListWithANameRepeatedOnEachSideMerges(t *testing.T) {
 }
 
 func TestOnlyAYAMLFileIsCheckedForDuplicates(t *testing.T) {
+	t.Parallel()
 	ours, base, theirs := "a\nk: 1\nb\nc\nd\n", "a\nb\nc\nd\n", "a\nb\nc\nd\nk: 2\n"
 
 	got, by, err := mergeFile("notes.txt", ours, base, theirs, "v0.0.2", "v0.1.0")
@@ -165,6 +170,7 @@ func TestOnlyAYAMLFileIsCheckedForDuplicates(t *testing.T) {
 }
 
 func TestTheBaseIsTheNewestAtOrBeforeTheReleaseTheProjectComesFrom(t *testing.T) {
+	t.Parallel()
 	m := Merge{Path: "f.yaml", Bases: map[string]string{"v0.0.2": "two", "v0.0.4": "four", "v0.1.0-rc.1": "rc"}}
 	for from, want := range map[string]string{"v0.0.2": "two", "v0.0.3": "two", "v0.0.4": "four", "v0.0.5": "four", "v0.1.0": "rc"} {
 		if _, got, err := m.base(from, "v0.2.0"); err != nil || got != want {
@@ -177,6 +183,7 @@ func TestTheBaseIsTheNewestAtOrBeforeTheReleaseTheProjectComesFrom(t *testing.T)
 }
 
 func TestFromACandidateOfTheTargetTheBaseIsTheFileTheCandidateMergedIn(t *testing.T) {
+	t.Parallel()
 	m := Merge{Path: "f.yaml", Theirs: "theirs", Bases: map[string]string{"v0.0.4": "four"}}
 	for _, to := range []string{"v0.1.0-rc.2", "v0.1.0"} {
 		if tag, got, err := m.base("v0.1.0-rc.1", to); err != nil || got != "theirs" || tag != "v0.1.0-rc.1" {

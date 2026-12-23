@@ -14,6 +14,7 @@ import (
 )
 
 func TestClusterResolversMovesTheResolversUnderDNS(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, in, want string }{
 		{
 			"block, with a comment",
@@ -64,6 +65,7 @@ func TestClusterResolversMovesTheResolversUnderDNS(t *testing.T) {
 }
 
 func TestClusterResolversRefusesDNSWithMoreThanTheResolvers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	file := filepath.Join(root, "topology", "clusters", "a.yaml")
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -79,6 +81,7 @@ func TestClusterResolversRefusesDNSWithMoreThanTheResolvers(t *testing.T) {
 }
 
 func TestClusterResolversLeavesDNSWithNoResolversAlone(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	file := filepath.Join(root, "topology", "clusters", "a.yaml")
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

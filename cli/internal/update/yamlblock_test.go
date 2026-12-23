@@ -16,6 +16,7 @@ func ociRepository(last string) string {
 }
 
 func TestTheSignatureCheckFollowsASpecThatEndsInAnEmptyFlowValueOnOneLine(t *testing.T) {
+	t.Parallel()
 	for _, last := range []string{"layerSelector: {}", "layerSelectors: []"} {
 		out, err := withSignatureCheck([]byte(ociRepository(last)))
 		if err != nil {
@@ -32,6 +33,7 @@ func TestTheSignatureCheckFollowsASpecThatEndsInAnEmptyFlowValueOnOneLine(t *tes
 }
 
 func TestTheSignatureCheckRefusesASpecThatEndsInAFlowValueOverSeveralLines(t *testing.T) {
+	t.Parallel()
 	for _, last := range []string{"layerSelector: {\n  }", "layerSelectors: [\n  ]"} {
 		if out, err := withSignatureCheck([]byte(ociRepository(last))); err == nil {
 			t.Errorf("%q: accepted:\n%s", last, out)

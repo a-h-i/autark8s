@@ -42,6 +42,7 @@ func v010Repo(t *testing.T, data ...string) string {
 }
 
 func TestTheUpdateMovesTheRepositoryIntoTheProjectFile(t *testing.T) {
+	t.Parallel()
 	root := v010Repo(t, "REPO_URL: https://github.com/o/p", "REPO_SYNC_URL: ssh://git@github.com/o/p")
 	toV020(t, root)
 	settings := read(t, root, "autark8s.yaml")
@@ -57,6 +58,7 @@ func TestTheUpdateMovesTheRepositoryIntoTheProjectFile(t *testing.T) {
 }
 
 func TestTheUpdateMovesTheImageAutomationsSettings(t *testing.T) {
+	t.Parallel()
 	root := v010Repo(t, "REPO_URL: https://push.example.com/o/p.git", "REPO_SYNC_URL: ssh://git@git.example.com:2222/o/p", "IMAGE_AUTOMATION_BRANCH: deploy")
 	toV020(t, root)
 	vars := read(t, root, automationPath)
@@ -75,6 +77,7 @@ func TestTheUpdateMovesTheImageAutomationsSettings(t *testing.T) {
 }
 
 func TestTheUpdateKeepsARepositoryItHasNoPlaceFor(t *testing.T) {
+	t.Parallel()
 	const sync, push = "REPO_SYNC_URL: ssh://git@github.com/o/p", "REPO_URL: https://push.example.com/o/p.git"
 	for name, tc := range map[string]struct {
 		data       []string
