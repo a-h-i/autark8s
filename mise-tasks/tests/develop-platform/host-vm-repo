@@ -13,7 +13,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for the host VM tests' package repository (tests/host-vm/repo.sh), with a stub tree: its build-tools image makes
-# numbered keys, and its publish signs with the key it is given and refuses, as packaging/verify-repo does, a key or a
+# numbered keys, and its publish signs with the key it is given and refuses, as packaging/verify-rpm-repo does, a key or a
 # signing that $STATE/refuse lists.
 
 setup() {
@@ -34,24 +34,24 @@ echo "$n" >"$STATE/keys"
 printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey %s\n-----END PGP PUBLIC KEY BLOCK-----\n' "$n"
 printf -- '-----BEGIN PGP PRIVATE KEY BLOCK-----\nkey %s\n-----END PGP PRIVATE KEY BLOCK-----\n' "$n"
 STUB
-  cat >"$tree/packaging/publish" <<'STUB'
+  cat >"$tree/packaging/publish-rpm" <<'STUB'
 #!/usr/bin/env bash
 [[ $PUBLISH_KEY == "$(dirname "$0")"/build/run-key.pub && -f $PUBLISH_KEY ]] || { echo "no key to verify against" >&2; exit 1; }
 n=$(($(cat "$STATE/signings" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$STATE/signings"
 key=$(sed -n 2p <<<"$RPM_SIGNING_KEY")
 if grep -qxF "$key" "$STATE/refuse"; then
-  echo "verify-repo: tree: rpm refuses the key $key" >&2
+  echo "verify-rpm-repo: tree: rpm refuses the key $key" >&2
   exit 1
 fi
 if grep -qxF "signing $n" "$STATE/refuse"; then
-  echo "verify-repo: tree: dnf refuses the metadata" >&2
+  echo "verify-rpm-repo: tree: dnf refuses the metadata" >&2
   exit 1
 fi
 mkdir -p "$PUBLISH_TARGET/almalinux/10/x86_64/repodata"
 echo "$key" >"$PUBLISH_TARGET/almalinux/10/x86_64/repodata/repomd.xml.asc"
 STUB
-  chmod +x "$tree/images/alma-build-tools/run" "$tree/packaging/publish"
+  chmod +x "$tree/images/alma-build-tools/run" "$tree/packaging/publish-rpm"
 }
 
 # build: repo_build head, as a test's script calls it.
@@ -112,7 +112,7 @@ signed_with() {
 
 @test "a tree from before packaging/build-unit is built and signed with what it has in selinux/" {
   mkdir "$tree/selinux"
-  mv "$tree/packaging/publish" "$tree/selinux/publish"
+  mv "$tree/packaging/publish-rpm" "$tree/selinux/publish"
   rm -r "$tree/packaging"
   build
   [ "$status" -eq 0 ]

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Publish the packages packaging/build-unit built for DIST RELEASE, of every unit, that the repository doesn't have
-# yet, and the suite's index, signed, after packaging/verify-suite accepts them. The deb-publish workflow runs it on main.
+# yet, and the suite's index, signed, after packaging/verify-deb-repo accepts them. The deb-publish workflow runs it on main.
 # Usage: packaging/publish-deb DIST RELEASE, from the repository's root. RELEASE is one packaging/distributions.yaml lists.
 #
 # The repository is DIST/ under PUBLISH_TARGET, with the suite RELEASE: s3://deb, the R2 bucket behind
@@ -17,7 +17,7 @@
 # skipped. One in the pool that no index lists, left by a run that stopped, is listed when it is the one built,
 # and otherwise ends the script. So does a suite with no InRelease whose pool holds a package this run would not list.
 # Packages and the index under its hash are cached for a year, every other file for five minutes.
-# PACKAGE_SIGNING_KEY: see packaging/sign-suite.
+# PACKAGE_SIGNING_KEY: see packaging/sign-deb-repo.
 #
 # PUBLISH_KEY (a path in the checkout) is the public key it publishes and verifies the signature against, by default
 # public_key of packaging/lib.sh. It is refused unless PUBLISH_TARGET is an existing local folder.
@@ -81,7 +81,7 @@ debs=()
 for deb in packaging/*/build/"$dist$suite"/deb/*.deb; do
   [[ ! -f $deb ]] || debs+=("$deb")
 done
-IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-suite "$tree" "$suite" "$key" "${debs[@]}"
+IMAGE_ENV="PACKAGE_SIGNING_KEY GITHUB_ACTIONS" "${run[@]}" packaging/sign-deb-repo "$tree" "$suite" "$key" "${debs[@]}"
 if [[ ! -f $published/suite/InRelease ]]; then
   pull "$dist/pool/$suite/" "$published/all"
   unlisted=$(cd "$published/all" && find . -type f | sort | while IFS= read -r file; do
@@ -92,7 +92,7 @@ if [[ ! -f $published/suite/InRelease ]]; then
     exit 1
   }
 fi
-"${run[@]}" --base packaging/verify-suite "$tree" "$suite" "$key"
+"${run[@]}" --base packaging/verify-deb-repo "$tree" "$suite" "$key"
 
 # files FOLDER: the files under a folder of the tree, as paths in the tree.
 files() {

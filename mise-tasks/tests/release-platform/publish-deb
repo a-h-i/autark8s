@@ -66,7 +66,7 @@ setup() {
   fixture=$(cat "$BATS_FILE_TMPDIR/fixture")
   tree=$fixture/tree-$BATS_TEST_NUMBER
   mkdir -p "$tree/packaging/unit" "$tree/images/debian-build-tools" "$tree/bucket"
-  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-suite,test-install,verify-suite} "$tree/packaging/"
+  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-deb-repo,test-install,verify-deb-repo} "$tree/packaging/"
   cp "$BATS_TEST_DIRNAME/../../../tests/scripts/fixtures/deb-unit/unit.yaml" "$tree/packaging/unit/"
   key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
   mkdir -p "$tree/$(dirname "$key")"
@@ -113,7 +113,7 @@ versions() { # SUITE
   sed -n 's/^Version: //p' "bucket/debian/dists/$1/main/binary-amd64/Packages" | paste -sd' ' -
 }
 verify() { # TREE [KEY]
-  run images/debian-build-tools/run --base packaging/verify-suite "$1" trixie "${2:-$key}"
+  run images/debian-build-tools/run --base packaging/verify-deb-repo "$1" trixie "${2:-$key}"
 }
 
 # bucket: makes the target s3://deb, the folder bucket/ behind a stub `aws`, which writes each upload to the file
@@ -334,11 +334,11 @@ AWS
   built v1
   publish
   [ "$status" -eq 1 ]
-  [[ $output == *"verify-suite: "*": trixie: apt refuses the index: "* ]]
+  [[ $output == *"verify-deb-repo: "*": trixie: apt refuses the index: "* ]]
   [[ -z $(ls -A bucket) ]]
 }
 
-@test "verify-suite refuses a changed signature, index or package, and leaves nothing in the tree" {
+@test "verify-deb-repo refuses a changed signature, index or package, and leaves nothing in the tree" {
   built v1
   publish
   before=$(find bucket | sort)

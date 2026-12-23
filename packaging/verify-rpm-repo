@@ -5,13 +5,13 @@
 
 # Check, in a build-tools image, that a signed repo tree is one a host accepts: rpm takes KEY and
 # every package's signature, and dnf (gpgcheck=1, repo_gpgcheck=1) takes the metadata's.
-# packaging/publish runs it after packaging/sign-repo. Usage: packaging/verify-repo TREE KEY
+# packaging/publish-rpm runs it after packaging/sign-rpm-repo. Usage: packaging/verify-rpm-repo TREE KEY
 #
 # KEY is the public key a host trusts. rpm and dnf work in a throwaway database and cache, never in
-# TREE. Exits 1 with a line starting `verify-repo:` that names TREE and what was refused.
+# TREE. Exits 1 with a line starting `verify-rpm-repo:` that names TREE and what was refused.
 set -euo pipefail
 [[ $# -eq 2 ]] || {
-  echo "usage: packaging/verify-repo TREE KEY" >&2
+  echo "usage: packaging/verify-rpm-repo TREE KEY" >&2
   exit 2
 }
 tree=$(realpath "$1")
@@ -20,14 +20,14 @@ key=$(realpath "$2")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 refused() { # WHAT
-  echo "verify-repo: $tree: $1: $(tr '\n' ' ' <"$work/out")" >&2
+  echo "verify-rpm-repo: $tree: $1: $(tr '\n' ' ' <"$work/out")" >&2
   exit 1
 }
 
 rpmkeys --dbpath "$work/db" --import "$key" >"$work/out" 2>&1 || refused "rpm refuses the key"
 mapfile -t rpms < <(find "$tree" -name '*.rpm' | sort)
 [[ ${#rpms[@]} -gt 0 ]] || {
-  echo "verify-repo: $tree: no packages" >&2
+  echo "verify-rpm-repo: $tree: no packages" >&2
   exit 1
 }
 rpmkeys --dbpath "$work/db" --checksig "${rpms[@]}" >"$work/out" 2>&1 || refused "rpm refuses a package's signature"

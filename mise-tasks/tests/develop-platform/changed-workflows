@@ -85,7 +85,7 @@ runs() {
 }
 
 @test "a change to a file or an image every unit is built with runs every check" {
-  for file in packaging/distributions.yaml packaging/publish images/fedora-build-tools/Dockerfile .github/workflows/pkg-check.yaml; do
+  for file in packaging/distributions.yaml packaging/publish-rpm images/fedora-build-tools/Dockerfile .github/workflows/pkg-check.yaml; do
     change "$file"
     [[ $(checks) == "selinux host libvirt-exporter smartctl-exporter autark8s-dev" ]]
   done

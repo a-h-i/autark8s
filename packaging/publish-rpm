@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Publish the packages packaging/build-unit built for DIST RELEASE, of every unit, that the repo doesn't have yet,
-# signed, and the repo's metadata, signed, after packaging/verify-repo accepts them. The rpm-publish workflow runs it on main.
-# Usage: packaging/publish DIST RELEASE, from the repository's root. RELEASE is one packaging/distributions.yaml lists.
+# signed, and the repo's metadata, signed, after packaging/verify-rpm-repo accepts them. The rpm-publish workflow runs it on main.
+# Usage: packaging/publish-rpm DIST RELEASE, from the repository's root. RELEASE is one packaging/distributions.yaml lists.
 #
 # The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
 # bucket behind rpm.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID,
@@ -14,7 +14,7 @@
 # every run, so a package an interrupted run uploaded without it is listed on the
 # next one; when nothing changed, nothing is uploaded.
 # New packages and metadata files are cached for a year, repomd.xml and its
-# signature for five minutes. RPM_SIGNING_KEY: see packaging/sign-repo.
+# signature for five minutes. RPM_SIGNING_KEY: see packaging/sign-rpm-repo.
 #
 # PUBLISH_KEY (a path in the checkout) is the public key it publishes and verifies the signatures against;
 # by default public_key of packaging/lib.sh. It is refused unless PUBLISH_TARGET is an existing local folder.
@@ -25,7 +25,7 @@
 set -euo pipefail
 source packaging/lib.sh
 [[ $# -eq 2 ]] || {
-  echo "usage: packaging/publish DIST RELEASE" >&2
+  echo "usage: packaging/publish-rpm DIST RELEASE" >&2
   exit 2
 }
 dist=$1
@@ -36,7 +36,7 @@ run=(images/"$dist"-build-tools/run --release "$releasever")
 url=${PUBLISH_URL:-https://rpm.autark8s.org}
 key=${PUBLISH_KEY:-$public_key}
 [[ -z ${PUBLISH_KEY:-} || -d $target ]] || {
-  echo "packaging/publish: PUBLISH_KEY is only for an existing local folder as PUBLISH_TARGET, not $target" >&2
+  echo "packaging/publish-rpm: PUBLISH_KEY is only for an existing local folder as PUBLISH_TARGET, not $target" >&2
   exit 2
 }
 long="public, max-age=31536000, immutable"
@@ -133,8 +133,8 @@ for arch in "${arches[@]}"; do
   fi
   repomd=$(cat "$tree/repodata/repomd.xml" 2>/dev/null || true)
 
-  IMAGE_ENV=RPM_SIGNING_KEY "${run[@]}" packaging/sign-repo "$tree" "${new[@]}"
-  "${run[@]}" packaging/verify-repo "$tree" "$key"
+  IMAGE_ENV=RPM_SIGNING_KEY "${run[@]}" packaging/sign-rpm-repo "$tree" "${new[@]}"
+  "${run[@]}" packaging/verify-rpm-repo "$tree" "$key"
 
   # Everything new but repomd.xml first, so the metadata it names is there before it.
   while IFS= read -r file; do

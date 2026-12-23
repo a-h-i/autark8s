@@ -1,5 +1,5 @@
 name: rpm-publish
-# Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish).
+# Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish-rpm).
 # It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so the
 # changes of a run that failed or was cancelled are checked again before anything is published. All of them run
 # when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
@@ -106,4 +106,4 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: packaging/publish "$DIST" "$RELEASE"
+        run: packaging/publish-rpm "$DIST" "$RELEASE"
