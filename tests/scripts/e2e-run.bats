@@ -685,6 +685,29 @@ small-cp-2 false" ]
 8230" ]
 }
 
+@test "lost3 reads etcd's members in any order of names, and names the leader" {
+  source "$repo/tests/e2e/move.sh"
+  source "$repo/tests/e2e/lost3.sh"
+  L_KEEP_IPS=(10.32.1.12)
+  e2e_adopter() {
+    if [[ $5 == members ]]; then
+      printf '%s\n' \
+        'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER' \
+        '10.32.1.12   408acb80a68a62b4   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false' \
+        '10.32.1.12   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   false' \
+        '10.32.1.12   b36f45d78382d38a   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false'
+    else
+      printf '%s\n' \
+        'NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS' \
+        '10.32.1.12   408acb80a68a62b4   40 MB     39 MB (99.35%)   5d0d12a43b2d2c28   5085         2           5085                 false     3.7.4      3.7.0     '
+    fi
+  }
+  e2e_lost3_members_are small-cp-2 small-cp-3 small-cp-1
+  run e2e_lost3_members_are small-cp-2 small-cp-3
+  [ "$status" -ne 0 ]
+  [ "$(e2e_lost3_leader)" = small-cp-1 ]
+}
+
 @test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
   source "$repo/tests/e2e/move.sh"
   header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'

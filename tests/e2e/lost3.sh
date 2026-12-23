@@ -19,11 +19,7 @@ e2e_lost3_names() {
 
 # The members etcd lists to the first control plane that is left are exactly these hostnames, every one a voting member.
 e2e_lost3_members_are() {
-  local want="" name
-  for name in "$@"; do
-    want+="$name false"$'\n'
-  done
-  [[ $(e2e_move_members "${L_KEEP_IPS[0]}") == "${want%$'\n'}" ]]
+  [[ $(e2e_move_members "${L_KEEP_IPS[0]}") == "$(printf '%s false\n' "$@" | sort)" ]]
 }
 
 # How many control planes answer an etcd status, each asked on its own.
