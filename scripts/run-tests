@@ -4,8 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The script tests, as `mise run test` runs them. Usage: scripts/run-tests [<file>...]
-# Without a file: every file task under mise-tasks/tests/ and every file of tests/scripts/.
-# With files: only those. A file under mise-tasks/tests/ runs as its task, any other goes to bats.
+# Without a file: every file task under mise-tasks/tests/. With files: only those, each as its task.
 # One failing test fails the run, after the others have run. Tasks print one line when they pass, so the run ends
 # with the list of what they skipped (scripts/list-skips).
 set -uo pipefail
@@ -22,26 +21,19 @@ run() {
 }
 
 if (($# == 0)); then
-  all=(test-bats)
-  # mise fails on a pattern that matches no task.
-  ! compgen -G 'mise-tasks/tests/*/*' >/dev/null || all+=(::: 'tests:**')
-  run "${all[@]}"
+  run 'tests:**'
 fi
 
-tasks=() files=()
+tasks=()
 for file in "$@"; do
   path=${file#"$PWD"/}
   path=${path#./}
-  if [[ $path == mise-tasks/tests/*/* ]]; then
-    name=${path#mise-tasks/}
-    tasks+=("${name//\//:}" :::)
-  else
-    files+=("$file")
+  if [[ $path != mise-tasks/tests/*/* ]]; then
+    echo "run-tests: $file: not a test file under mise-tasks/tests/" >&2
+    exit 2
   fi
+  name=${path#mise-tasks/}
+  tasks+=("${name//\//:}" :::)
 done
-if ((${#files[@]} > 0)); then
-  tasks+=(test-bats "${files[@]}")
-else
-  unset 'tasks[-1]'
-fi
+unset 'tasks[-1]'
 run "${tasks[@]}"

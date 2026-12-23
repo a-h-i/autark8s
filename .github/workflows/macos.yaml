@@ -2,7 +2,7 @@ name: macos
 # The checks of the platform and the fixture and the script tests on macOS, with its own tools and Homebrew's bash.
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
 # Started by hand with `tests`, it runs that test file alone:
-#   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
+#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/develop-platform/lib
 #   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/manage-clusters/helm-values-refs
 on:
   push:
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: One test file to run alone, a file of tests/scripts/ such as lib.bats or a path under mise-tasks/tests/; empty runs everything
+        description: One test file to run alone, a path under mise-tasks/tests/; empty runs everything
         type: string
         default: ""
 permissions:
@@ -93,14 +93,12 @@ jobs:
         run: scripts/check-test-modes
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'tests:**'"
+        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
           TESTS: ${{ inputs.tests }}
-        run: |
-          [[ $TESTS == mise-tasks/* ]] || TESTS=tests/scripts/$TESTS
-          mise run test "$TESTS"
+        run: mise run test "$TESTS"
       - name: Skipped tests
         if: always()
         run: scripts/list-skips

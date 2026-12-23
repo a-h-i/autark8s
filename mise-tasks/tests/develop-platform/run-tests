@@ -1,0 +1,84 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/run-tests"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/check-test-modes",
+#MISE   "scripts/list-skips",
+#MISE   "scripts/run-tests",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-run-tests"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/run-tests, which `mise run test` runs: in a small project of its own with a real mise, two
+# file tasks.
+
+setup() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  unset MISE_TASK_SKIP MISE_TASK_CACHE
+  cd -P "$BATS_TEST_TMPDIR" || return
+  export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  mkdir -p scripts mise-tasks/tests/a
+  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" scripts/
+  : >mise.toml
+  local name
+  for name in first second; do
+    printf '#!/bin/sh\necho %s ran\n' "$name" >"mise-tasks/tests/a/$name"
+    chmod +x "mise-tasks/tests/a/$name"
+  done
+}
+
+@test "without a file, every file task runs" {
+  run scripts/run-tests
+  [ "$status" -eq 0 ]
+  [[ $output == *"first ran"* && $output == *"second ran"* ]]
+}
+
+@test "a test file that isn't executable fails the run before anything runs" {
+  chmod -x mise-tasks/tests/a/second
+  run scripts/run-tests
+  [ "$status" -ne 0 ]
+  [[ $output == *"mise-tasks/tests/a/second: not executable"* && $output != *"first ran"* ]]
+}
+
+@test "a task's file runs that task alone, however the path is written" {
+  local file
+  for file in mise-tasks/tests/a/first ./mise-tasks/tests/a/first "$PWD/mise-tasks/tests/a/first"; do
+    run scripts/run-tests "$file"
+    [ "$status" -eq 0 ]
+    [[ $output == *"first ran"* && $output != *"second ran"* ]]
+  done
+}
+
+@test "files named together all run" {
+  run scripts/run-tests mise-tasks/tests/a/first mise-tasks/tests/a/second
+  [ "$status" -eq 0 ]
+  [[ $output == *"first ran"* && $output == *"second ran"* ]]
+}
+
+@test "a file that is no test task is refused before anything runs" {
+  run scripts/run-tests mise-tasks/tests/a/first tests/scripts/lib.bats
+  [ "$status" -eq 2 ]
+  [[ $output == *"tests/scripts/lib.bats: not a test file under mise-tasks/tests/"* && $output != *"first ran"* ]]
+}
+
+@test "one failing test fails the run, after the others have run" {
+  printf '#!/bin/sh\nexit 1\n' >mise-tasks/tests/a/first
+  run scripts/run-tests
+  [ "$status" -ne 0 ]
+  [[ $output == *"second ran"* ]]
+}
+
+@test "the list after a run holds nothing an earlier run left" {
+  cp "$repo/scripts/list-skips" scripts/
+  mkdir -p .cache/test-notes
+  echo "tests:a:gone: skipped: old (left over)" >.cache/test-notes/a-gone
+  run scripts/run-tests
+  [[ $output == *"Skipped tests and notices of the test tasks:"* ]]
+  [[ $output != *"left over"* ]]
+}
