@@ -32,7 +32,7 @@ var keyMaterial = regexp.MustCompile(`AAAA[A-Za-z0-9+/]{20,}={0,2}`)
 func (r robot) keyList(ctx context.Context) ([]keyRow, error) {
 	var rows []keyRow
 	err := r.get(ctx, "/key", &rows)
-	if errors.Is(err, emptyKeyStore) {
+	if isAbsent(err, "NOT_FOUND") {
 		return nil, nil
 	}
 	if err != nil {
