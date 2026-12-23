@@ -6,8 +6,8 @@ Status: draft, waits for Ahmed
 
 1. **A lost control plane's VM or disk still exists and can't be started:** the page keeps the disks and stops. _Or the operator deletes them._
 2. **Two dead hosts:** the reader goes on only when something keeps both hosts off, and they accept that the last writes may be lost. _Or the page stops here too._
-3. **The order:** 4a (start or stop safely), 4b (recover the survivor), then 6 (dead hosts), each its own pull request.
-4. **The cut:** build only those three now, about 9 to 12 hours of machine time. _All seven are about 16 to 26._
+3. **The order:** 4a-i (the all-lost pages refuse), 4a-ii (start or stop safely), 4b (recover the survivor), then 6 (dead hosts), each its own pull request.
+4. **The cut:** build only those four now, about 11 to 15 hours of machine time. _All eight are about 18 to 29._
 
 ## Words
 
@@ -21,7 +21,7 @@ Status: draft, waits for Ahmed
 
 ## Start or stop
 
-Proven by a new stage, `quorum`, on three control planes, of which it loses two, one of them the first by name.
+16, 18, 1 and 2 are proven by a new stage, `quorum`, on three control planes, of which it loses two, one of them the first by name. 7 and 17 are proven by `lost` and `rebuild` on three control planes.
 
 **16. Control planes that only stopped are started.**
 
@@ -109,11 +109,12 @@ Proven by a new stage, `quorum`, on three control planes, of which it loses two,
 
 **5. The survivor restarted before a snapshot was taken.**
 
-- **Given** evidence that the survivor restarted, and a snapshot command that does not finish in the page's time,
-- **when** the operator copies etcd's database file and recovers from it,
-- **then** the checks of 3, 4 and 11 hold. The page says that nothing verifies this copy.
-- **Break:** the option that skips the hash check is left out; etcd must fail with `snapshot missing hash`.
-- **Until it lands, or without evidence of a restart,** the page stops this reader.
+- **Given** evidence that the survivor restarted, a snapshot command that does not finish in the page's time, and the gate of 2 passed with the possible loss accepted,
+- **when** the operator copies etcd's database file to their machine, and only then wipes and recovers from the copy,
+- **then** the checks of 3, 4 and 11 hold. The page says that nothing verifies this copy, and names the option that skips the hash check in this branch only.
+- **Refusal:** a copy that failed or is partial. Nothing is wiped, and the survivor is kept as it is.
+- **Break:** the option is left out; etcd must fail with `snapshot missing hash`.
+- **Until all of this has been run, or without evidence of a restart,** the page stops this reader.
 
 ## Every control plane is lost
 
@@ -135,14 +136,15 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 ## Every recovery from a snapshot
 
-**12. A damaged snapshot is noticed, and the good one still works.**
+**12. A damaged snapshot is noticed, and the good one still works.** It comes in two releases.
 
-- **Given** a verified snapshot, and a copy with eight bytes changed,
-- **when** the operator recovers from the copy and the command reports success,
-- **then** the page's next check shows etcd `Failed` with a checksum mismatch. Only on that failure do they wipe again, and the verified snapshot recovers the cluster.
+- **First, with 4a-ii: stop.** After any recovery the page checks etcd's service. On a failure, whatever its cause, the operator keeps the snapshot, wipes nothing and asks for help.
+- **Later, once its stage has passed: one retry.**
+  - **Given** a verified snapshot, and a copy with eight bytes changed,
+  - **when** the operator recovers from the copy and the command reports success,
+  - **then** the check shows etcd `Failed` with a checksum mismatch. Only for that cause, with the verified snapshot at hand and the gate before the wipe passed again, do they wipe once more and recover from the verified one.
 - **Break:** the second wipe is skipped; etcd must refuse the good file with `etcd data directory is not empty`.
-- **Refusal:** the good file is used first; etcd is healthy, and no wipe runs.
-- **Whether or not its stage is built,** the shared procedure checks etcd's service after the recovery, and on a failure keeps the snapshot and stops.
+- **Refusals:** etcd fails for another cause; the good file is used first, so etcd is healthy. No wipe runs in either.
 
 **13. The snapshot is kept until the last step,** after every check has passed. Read in review.
 
@@ -158,18 +160,21 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 Each is a page change with the stage that proves it. Nothing starts before Ahmed's yes, and before [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) have merged.
 
-| Order | #   | Outcome                                                               | Scenarios           | Also waits for                          | One clean run |
-| ----- | --- | --------------------------------------------------------------------- | ------------------- | --------------------------------------- | ------------- |
-| 1st   | 4a  | Control planes are started, or the reader stops safely, on every page | 16, 18, 1, 2, 7, 17 | the editor's rename of the restore page | 60 min        |
-| 2nd   | 4b  | One survives, the others are gone                                     | 3, 4, 11            | 4a                                      | 65 min        |
-| 3rd   | 6   | One survives, the others' hosts are dead                              | 6                   | 4b, the dead-host page (3a)             | 95 min        |
-| later | 2   | Every control plane lost, with a snapshot                             | 8                   | 4a                                      | 60 min        |
-| later | 3   | Every control plane lost, without a snapshot                          | 9                   | 2                                       | 65 min        |
-| later | 1   | A damaged snapshot is retried safely                                  | 12                  | nothing more                            | 45 min        |
-| last  | 5   | One survives and has restarted                                        | 5                   | 4b                                      | 85 min        |
+| Order | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
+| ----- | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
+| 1st   | 4a-i  | Both all-lost pages refuse when a control plane is left                   | 7, 17        | nothing more                                  | 55 min        |
+| 2nd   | 4a-ii | Stopped control planes are started, or the survivor's reader stops safely | 16, 18, 1, 2 | 4a-i, the editor's rename of the restore page | 55 min        |
+| 3rd   | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
+| 4th   | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
+| later | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
+| later | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| later | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
+| last  | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
 - **13, 14 and 15** hold in each of them, and so do two warnings: no restart before the snapshot, and a clean sync is not a sign of health. 14 costs up to 110 minutes when all three stages run.
-- **4a also puts 12's check, "keep the snapshot" and the safe stop into the shared procedure,** so they don't wait for 1.
+- **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
+- **4a-ii also brings the entry page's route,** and puts the first half of 12 into the shared procedure.
+- **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
 - **The times are estimates.** A cluster of three was built in 28 minutes, with 34 GiB, and the recoveries were timed by hand. With the breaks, a pull request takes 2 to 4 hours; two stages fit side by side with 70 GiB free.
 - **The entry page sends nobody to a widened page before its stage has passed.**
 
@@ -179,7 +184,7 @@ Each is a page change with the stage that proves it. Nothing starts before Ahmed
 
 **2. Two dead hosts.** Recovering the survivor touches nothing on them, so every copy is kept. The danger is a host that starts again: two came back in the discovery, and two clusters answered behind one API name. That is why "off" is not enough. Stopping here too would be safer, and would leave two dead hosts without a path, although a dead host is to be covered ([decisions.md](../decisions.md#a-host-that-no-longer-answers-is-covered)).
 
-**3 and 4. The order and the cut.** 4a helps the most readers: control planes that only stopped are the likeliest case. 4b alone serves a rare one, but 6 is built on it. Until 2 and 3 land, the recovery pages keep saying that they were run with one control plane. 5 goes last: nothing verifies its copy, and stopping is safe.
+**3 and 4. The order and the cut.** 4a-i keeps a reader from bootstrapping an empty cluster, and needs nothing else. 4a-ii helps the most readers: control planes that only stopped are the likeliest case. 4b alone serves a rare one, but 6 is built on it. Until 2 and 3 land, the recovery pages keep saying that they were run with one control plane. 5 goes last: nothing verifies its copy, and stopping is safe.
 
 **Settled unless Ahmed objects:**
 
