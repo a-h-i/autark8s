@@ -47,6 +47,52 @@ Two pages apply to almost any change:
 
 A script's header says what it does and how to call it. Read the header, not the whole script.
 
+## Running the line
+
+[CONTRIBUTING.md](CONTRIBUTING.md#the-line) has the stations a piece of work passes. This is how agents run them:
+
+- **The line lead** (`flow:line-lead`) is the session that talks with the maintainer and sends work to the stations. Accept is the lead's own. Each other station has a skill from the `flow` plugin, which `.claude/settings.json` installs: `flow:discover`, `flow:plan-iterations`, `flow:specify`, `flow:build-iteration`, `flow:review`, `flow:validate` and `flow:improve`.
+- **Discover:** the lead settles with the maintainer what is wanted and why.
+- **Specify:** an agent that will not build the iteration writes its scenarios.
+- **Build:** a worker per iteration, briefed as `groundwork:handoff` says and started as `groundwork:orca-workers` says, opens the iteration's pull request as a draft and runs the live proof the iteration names.
+- **Review:** a second worker, which never edits, reviews the pull request through `groundwork:principles` and the experts of `.agents/review-boards/roster.md` whose paths it touches, and posts its findings on it. It runs on another model family where one is installed.
+  - A finding that changes a decision goes to the lead.
+  - After two rounds, or sooner when the number of findings has not fallen or a root cause has come back, the worker pulls the cord: the lead looks at the findings by root cause, and goes back to the goal with the maintainer when they point at the design.
+  - A tiny iteration, one file with no design change, skips the second worker and reviews itself with a subagent.
+- **Accept:** the lead hands the iteration to the maintainer: what it does, what failed, and what was not checked. A minor one it merges itself ([What agents merge](#what-agents-merge)).
+- **Improve:** the boards in `.agents/` are the standing part of this station.
+- **Stopping the line** takes the shape `groundwork:handoff` gives.
+- **The plan folder's layout,** and how a part leaves it, is in `groundwork:plan-folder`.
+- **A spike:** a subagent reads or tries something short; an Orca worker takes one that needs its own worktree, a VM or the tests.
+- **`DO NOT MERGE` is the maintainer's hold.** Never put it on your own work: keep unfinished work a draft, and tell the maintainer what needs their approval.
+- **An issue** is filed with `gh issue create --body-file`, in one of the two shapes [CONTRIBUTING.md](CONTRIBUTING.md#issues) gives. The web forms do not bind you.
+- **On the test rig,** find the other sessions with `orca agent list --environment gobag --json`, and message them through Orca.
+
+## What agents merge
+
+An agent merges its own pull request only where something other than its own judgement holds the risk. Everything else waits for the maintainer.
+
+| Pull request                                                                                                                            | Merged by                                                       | Its skill                      |
+| --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------ |
+| A dependency bump with no breaking changes                                                                                              | the Renovate round                                              | `.agents/skills/renovate-prs/` |
+| Internal pages only                                                                                                                     | the docs board                                                  | `.agents/skills/docs-board/`   |
+| A refactor that keeps behaviour                                                                                                         | the code board                                                  | `.agents/skills/code-board/`   |
+| A minor change: nothing an adopter runs or relies on behaves differently. A cosmetic or verified change to an adopter page is minor too | the session that made it                                        |                                |
+| Any other iteration, fix, runtime bump or adopter page, a release, and anything not named above                                         | the maintainer, or an agent once the maintainer has approved it |                                |
+
+Every merge by an agent meets all of these:
+
+- **`gate` is green at the head it merges.** The ruleset on `main` requires it, and only allows a squash.
+- **A change an agent wrote has passed a fresh reviewer:** an agent that did not write it, on another model family where one is installed, found no BLOCKER or SHOULD-FIX and posted its review on the pull request.
+- **It carries no `DO NOT MERGE`,** has no open review thread, and no maintainer review asks for changes.
+- **It is one concern,** small enough to review in a few minutes.
+- **It touches none of the rules or their guards:** `.github/`, `.agents/`, `.claude/`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `mise.toml`, the hooks, and what a release signs or publishes. An agent never merges a change to its own rules or to a check that holds it.
+  - **The exception:** Dependency bumps.
+
+When an agent's merge turns out wrong, it is reverted first and discussed after.
+
+Only the first of these is held by GitHub. The others are held by the board's own skill and its fresh reviewer, which can miss; moving them into `gate` is the next step.
+
 ## How to work
 
 - **Look at precedent first.** Before adding an option to a shared module, a component or a script, read how the platform already does the same thing. Most needs are already met.
