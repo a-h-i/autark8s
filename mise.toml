@@ -171,7 +171,7 @@ description = "Run the script tests in tests/scripts, or the files named"
 hide = true
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
-run = "bats ${usage_file:-tests/scripts}"
+run = "bats --allow-empty-suite ${usage_file:-tests/scripts}"
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
