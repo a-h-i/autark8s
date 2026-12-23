@@ -64,6 +64,14 @@ jobs:
         run: |
           branch=$(scripts/release-gate "$TAG")
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+  # The gate accepts main's check, which may hold replayed passes: every script test runs here.
+  script-tests:
+    needs: commit-ci
+    uses: ./.github/workflows/check.yaml
+    with:
+      uncached: true
+    permissions:
+      contents: read
   host-vm:
     needs: commit-ci
     uses: ./.github/workflows/host-vm.yaml
@@ -72,7 +80,7 @@ jobs:
     permissions:
       contents: read
   notes:
-    needs: [commit-ci, host-vm]
+    needs: [commit-ci, host-vm, script-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

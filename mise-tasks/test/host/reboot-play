@@ -1,4 +1,19 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's reboot playbook"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/playbooks/**",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "shell_plugins",
+#MISE   "setup_suite.bash",
+#MISE   "mise-tasks/test/host/setup_suite.bash",
+#MISE   "mise-tasks/test/host/.bats/run-logs",
+#MISE ]
+#MISE outputs=[]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
@@ -7,7 +22,7 @@
 # systemctl "reboots", a stub ssh-keyscan answers as the host goes down and comes back, and a stub autark8s records the unlock.
 
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   export BATS_TEST_TIMEOUT=120
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER

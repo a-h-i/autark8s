@@ -1,13 +1,15 @@
 name: macos
 # The checks of the platform and the fixture and the script tests on macOS, with its own tools and Homebrew's bash.
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
-# Started by hand with `tests`, it runs that file of tests/scripts/ alone:
+# Started by hand with `tests`, it runs that test file alone:
 #   gh workflow run macos.yaml --ref <branch> -f tests=lib.bats
+#   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/test/k8s/helm-values-refs
 on:
   push:
     branches: [main, "release/**"]
     paths: &paths
       - .github/actions/cache-dependencies/**
+      - mise-tasks/**
       - ansible/requirements.yml
       - cli/**
       - fixture-projects/small/**
@@ -23,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       tests:
-        description: A file of tests/scripts/ to run alone, such as lib.bats; empty runs everything
+        description: One test file to run alone, a file of tests/scripts/ such as lib.bats or a path under mise-tasks/test/; empty runs everything
         type: string
         default: ""
 permissions:
@@ -36,6 +38,10 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      # Outside the checkout: the gitleaks check reads every file in it.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+      MISE_TASK_CACHE_MAX_SIZE: 1GiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,8 +59,7 @@ jobs:
         run: |
           if sed --version >/dev/null 2>&1; then echo "sed on PATH is GNU sed"; exit 1; fi
           bash -c 'echo "bash $BASH_VERSION"; ((BASH_VERSINFO[0] >= 5))'
-      - id: dependencies
-        uses: ./.github/actions/cache-dependencies
+      - uses: ./.github/actions/cache-dependencies
       - name: Create and reuse the CLI RAM disk with the small fixture
         shell: bash
         run: |
@@ -85,12 +90,11 @@ jobs:
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        env:
-          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
         run: "mise run --continue-on-error check-platform ::: check-fixture ::: test"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
-          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
           TESTS: ${{ inputs.tests }}
-        run: mise run test "tests/scripts/$TESTS"
+        run: |
+          [[ $TESTS == mise-tasks/* ]] || TESTS=tests/scripts/$TESTS
+          mise run test "$TESTS"

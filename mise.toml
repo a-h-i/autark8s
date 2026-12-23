@@ -159,9 +159,18 @@ description = "Generate the Go code of ADI's schema"
 dir = "adi"
 run = "buf generate"
 
-# `mise run test [file...]`: the script tests, or the files named, one test per CPU at a time.
+# `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/test/,
+# replayed while nothing it reads has changed, or still a file of tests/scripts/, which `test-bats` runs.
 [tasks.test]
-description = "Run the script tests in parallel (bats tests/scripts)"
+description = "Run the script tests in parallel, or the files named"
+# Installed here, so that a run beside `check` installs each once: the mise that run-tests starts finds them.
+depends = ["ansible-deps", "diagrams-deps"]
+usage = 'arg "[file]" var=#true help="A test file to run instead of them all"'
+run = "scripts/run-tests ${usage_file:-}"
+
+[tasks.test-bats]
+description = "Run the script tests in tests/scripts, or the files named"
+hide = true
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
@@ -216,17 +225,18 @@ description = "Format Markdown with Prettier"
 sources = ["**/*.md", "!@gitignore"]
 run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') }}"
 
-# shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none.
+# shfmt -f keeps the shell files of the list: by extension, or by shebang for a script with none. Every file in
+# mise-tasks/ is shell, and shfmt -f doesn't know the shebang of a traced one, so those are named apart.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
-run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shfmt -w"
+sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shfmt -w"
 
 # `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
 [tasks.lint-shell]
 description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
-run = "shfmt -f {{ task_source_files() | join(sep=' ') }} | xargs shellcheck"
+sources = [".shellcheckrc", "mise-tasks/**", "**/*.sh", "**/*.bash", "**/*.bats", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-repo", "packaging/sign-suite", "packaging/test-install", "packaging/verify-repo", "packaging/verify-suite", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shellcheck"
 
 # `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
 [tasks.lint-workflows]
@@ -236,7 +246,7 @@ run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml
 
 [tasks.format-python]
 description = "Format Python with ruff"
-sources = ["**/*.py", "!@gitignore"]
+sources = ["**/*.py", "scripts/traced", "!@gitignore"]
 run = "ruff format --quiet {{ task_source_files() | join(sep=' ') }}"
 
 [tasks.format-go]
@@ -263,23 +273,6 @@ run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
 depends = ["ansible-deps", "diagrams-deps"]
-
-# `mise run ansible-deps`: the Ansible collections pinned in ansible/requirements.yml.
-# Every checkout with the same pins gets what one run stores, so a run is alone in its checkout and --force takes nothing as installed.
-[tasks.ansible-deps]
-description = "Install the Ansible collections into ansible/collections"
-sources = ["ansible/requirements.yml"]
-outputs = ["ansible/collections/ansible_collections"]
-cache = { enabled = true }
-lock = "{{ config_root }}/ansible/collections"
-env = { ANSIBLE_GALAXY_COLLECTIONS_PATH_WARNING = "false", PYTHONWARNINGS = "ignore" }
-run = [
-  "rm -rf ansible/collections/new",
-  "ansible-galaxy collection install --force -r ansible/requirements.yml -p ansible/collections/new >/dev/null",
-  "rm -rf ansible/collections/ansible_collections",
-  "mv ansible/collections/new/ansible_collections ansible/collections/",
-  "rmdir ansible/collections/new",
-]
 
 # `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
 [tasks.diagrams-deps]

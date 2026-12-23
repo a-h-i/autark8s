@@ -1,0 +1,20 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Build the autark8s CLI from the checkout into .cache/bin"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "ccache.conf",
+#MISE   "go.work",
+#MISE ]
+#MISE outputs=[".cache/bin/autark8s"]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The CLI the script tests run. -buildvcs=false: go's `git status` would look for files the build doesn't read.
+# The old one is removed first: a build that fails leaves none for a test to be judged on.
+rm -f .cache/bin/autark8s
+go build -C cli -trimpath -buildvcs=false -o ../.cache/bin/autark8s ./autark8s

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# What this machine can do that decides which tests run or skip, one line each. Usage: scripts/test-capabilities
+# A cached file task puts the output in its cache key (cache.command_inputs), so a pass with skipped tests is
+# replayed only where the same ones would skip. A test that skips for a new reason adds its line here.
+set -uo pipefail
+
+for tool in docker flock flux gpg haproxy jq mise nft nmcli podman python3 sha256sum ssh strace xorriso yq; do
+  if command -v "$tool" >/dev/null; then echo "$tool: yes"; else echo "$tool: no"; fi
+done
+if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespaces: no"; fi
+if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
+# In CI on Linux a test without strace fails, so a pass stored without it elsewhere is not one there.
+if ! command -v strace >/dev/null && [[ -n ${CI:-} && $(uname -s) == Linux ]]; then echo "strace required: yes"; fi

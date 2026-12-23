@@ -1,10 +1,22 @@
 name: check
 # Once per change: on its pull request, and on main or a release/** branch after the
-# merge. Other branches' pushes are checked by the pre-push hook.
+# merge. Other branches' pushes are checked by the pre-push hook. A script test that passed
+# before on the same inputs is replayed from mise's task cache.
+# Each night on main, when started by hand (gh workflow run check.yaml --ref <branch>) and when
+# the release workflow calls it with `uncached`, it runs every script test and no other check,
+# with no stored result.
 on:
   push:
     branches: [main, "release/**"]
   workflow_call:
+    inputs:
+      uncached:
+        description: Run the script tests alone, with no stored result
+        type: boolean
+        default: false
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer run cancels an older one of the same event and ref; a tag's runs are never cancelled.
@@ -14,6 +26,11 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      UNCACHED: ${{ inputs.uncached || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      # Outside the checkout: the gitleaks check reads every file in it.
+      MISE_TASK_CACHE_DIR: /tmp/mise-tasks
+      MISE_TASK_CACHE_MAX_SIZE: 1GiB
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,9 +42,16 @@ jobs:
           version: 2026.12.12
           cache: false
           install_args: --locked
-      - id: dependencies
-        uses: ./.github/actions/cache-dependencies
+      # The script tests are traced, and a traced test fails in CI without it.
+      - name: strace
+        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - uses: ./.github/actions/cache-dependencies
+        if: env.UNCACHED != 'true'
       - name: Static checks and script tests
-        env:
-          MISE_TASK_SKIP: ${{ steps.dependencies.outputs.skip }}
+        if: env.UNCACHED != 'true'
         run: "mise run check ::: test"
+      - name: Script tests, with no stored result
+        if: env.UNCACHED == 'true'
+        env:
+          MISE_TASK_CACHE: "off"
+        run: mise run test

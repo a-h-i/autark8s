@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The script tests, as `mise run test` runs them. Usage: scripts/run-tests [<file>...]
+# Without a file: every file task under mise-tasks/test/ and every file of tests/scripts/.
+# With files: only those. A file under mise-tasks/test/ runs as its task, any other goes to bats.
+# One failing test fails the run, after the others have run.
+set -uo pipefail
+
+if (($# == 0)); then
+  all=(test-bats)
+  # mise fails on a pattern that matches no task.
+  ! compgen -G 'mise-tasks/test/*/*' >/dev/null || all+=(::: 'test:**')
+  exec mise run --continue-on-error "${all[@]}"
+fi
+
+tasks=() files=()
+for file in "$@"; do
+  path=${file#"$PWD"/}
+  path=${path#./}
+  if [[ $path == mise-tasks/test/*/* ]]; then
+    name=${path#mise-tasks/}
+    tasks+=("${name//\//:}" :::)
+  else
+    files+=("$file")
+  fi
+done
+if ((${#files[@]} > 0)); then
+  tasks+=(test-bats "${files[@]}")
+else
+  unset 'tasks[-1]'
+fi
+exec mise run --continue-on-error "${tasks[@]}"
