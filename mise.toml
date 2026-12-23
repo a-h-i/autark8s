@@ -173,7 +173,6 @@ description = "Run the script tests in tests/scripts, or the files named"
 hide = true
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
-env = { BASH_ENV = "{{ config_root }}/scripts/test-slots" }
 run = 'bats --jobs "$(getconf _NPROCESSORS_ONLN)" --parallel-binary-name rush ${usage_file:-tests/scripts}'
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
@@ -290,7 +289,7 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["check", "test", "test-go", "test-python"]
+depends = ["check", "test-bats", "test:**", "test-go", "test-python"]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

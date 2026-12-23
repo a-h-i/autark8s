@@ -231,23 +231,6 @@ runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
   [[ $output == *"looked for: setup_suite.bash"* ]]
 }
 
-@test "a task's bats tests keep to the machine's limit" {
-  cp "$repo/scripts/test-slots" scripts/
-  unset AUTARK8S_TEST_SLOT BASH_ENV
-  export AUTARK8S_TEST_SLOTS=1 TMPDIR=$BATS_TEST_TMPDIR COUNTS=$BATS_TEST_TMPDIR/counts
-  {
-    echo 'count() { mkdir -p "$TMPDIR/running/$$"; sleep 0.5; ls "$TMPDIR/running" | wc -l >>"$COUNTS"; rmdir "$TMPDIR/running/$$"; }'
-    echo '@test "one" { count; }'
-    echo '@test "two" { count; }'
-  } >data/inner
-  # By its folder: on PATH bats may be a mise shim, which needs a tool config.
-  task '"data/**"' "$BATS_ROOT/bin/bats --jobs 2 --no-parallelize-across-files data/inner"
-  one
-  echo "$output"
-  [ "$status" -eq 0 ]
-  [ "$(sort -n "$COUNTS" | tail -1)" -eq 1 ]
-}
-
 @test "a test whose strace dies runs once more, says so, and the second result counts" {
   task '"data/one"' 'cat data/one'
   dying_strace 1
@@ -442,12 +425,12 @@ push() {
 
 # bats_task <sources> <bats file body>: writes the task test:a:one as a file of bats tests.
 bats_task() {
-  unset BASH_ENV AUTARK8S_TEST_SLOT AUTARK8S_TRACED_TEST
   # By its folder: on PATH bats may be a mise shim, which needs a tool config.
   cat >mise-tasks/test/a/one <<EOF
-#!/usr/bin/env -S scripts/traced $BATS_ROOT/bin/bats --no-parallelize-across-files
+#!/usr/bin/env -S scripts/traced $BATS_ROOT/bin/bats
 #MISE sources=["scripts/traced", $1]
-#MISE outputs=[]
+#MISE outputs=[".cache/test-notes/a-one"]
+#MISE output="summary"
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 $2
 EOF
@@ -478,46 +461,6 @@ teardown_file() { cat data/teardown_file >/dev/null; }
   one
   [ "$status" -ne 0 ]
   for name in top setup_file teardown_file setup_suite; do [[ $output == *"opened: data/$name"* ]]; done
-}
-
-@test "a bats task: a test that ran without a trace fails it" {
-  bats_task '"data/one"' 'setup_file() { unset BASH_ENV; }
-@test "a" { true; }'
-  one
-  [ "$status" -ne 0 ]
-  [[ $output == *"1 tests ran without a trace"* ]]
-}
-
-# cutting_strace <times>: a strace that loses the end of a test's trace that many times.
-cutting_strace() {
-  rm -rf "$BATS_TEST_TMPDIR/cut" "$BATS_TEST_TMPDIR/cuts"
-  mkdir "$BATS_TEST_TMPDIR/cut"
-  cat >"$BATS_TEST_TMPDIR/cut/strace" <<EOF
-#!/usr/bin/env bash
-"$(command -v strace)" "\$@"
-status=\$?
-log= previous=
-for word; do [[ \$previous != -o ]] || { log=\$word; break; }; previous=\$word; done
-if [[ \$log == */tests/* && \$(cat "$BATS_TEST_TMPDIR/cuts" 2>/dev/null | wc -l) -lt $1 ]]; then
-  echo cut >>"$BATS_TEST_TMPDIR/cuts"
-  sed -i '/+++ /d' "\$log"
-fi
-exit \$status
-EOF
-  chmod +x "$BATS_TEST_TMPDIR/cut/strace"
-}
-
-@test "a bats task: a test's cut trace runs everything once more, and a second one fails" {
-  bats_task '"data/one"' '@test "a" { cat data/one; }'
-  cutting_strace 1
-  PATH=$BATS_TEST_TMPDIR/cut:$PATH one
-  [ "$status" -eq 0 ]
-  [[ $output == *"strace died, running test:a:one once more"* ]]
-  echo two >data/one
-  cutting_strace 2
-  PATH=$BATS_TEST_TMPDIR/cut:$PATH one
-  [ "$status" -ne 0 ]
-  [[ $output == *"strace died twice"* ]]
 }
 
 @test "a program run by a relative path as a new process's first call is read" {
@@ -559,14 +502,36 @@ EOF
   [[ $output == *"listed: data"* || $output == *"can't read the trace"* ]]
 }
 
-@test "a bats task's tests keep to the machine's limit" {
-  cp "$repo/scripts/test-slots" scripts/
-  export AUTARK8S_TEST_SLOTS=1 TMPDIR=$BATS_TEST_TMPDIR COUNTS=$BATS_TEST_TMPDIR/counts
-  bats_task '"data/one"' 'count() { mkdir -p "$TMPDIR/running/$$"; sleep 0.5; ls "$TMPDIR/running" | wc -l >>"$COUNTS"; rmdir "$TMPDIR/running/$$"; }
-@test "one" { count; }
-@test "two" { count; }'
-  sed -i '1s/--no-parallelize-across-files/--no-parallelize-across-files --jobs 2/' mise-tasks/test/a/one
-  one
-  [ "$status" -eq 0 ]
-  [ "$(sort -n "$COUNTS" | tail -1)" -eq 1 ]
+@test "a bats task's skipped tests are listed, on the run and again when its pass is replayed" {
+  cp "$repo/scripts/list-skips" scripts/
+  bats_task '"data/one"' '@test "ran" { cat data/one >/dev/null; }
+@test "needs an engine" { skip "no container engine"; }'
+  for round in cold replayed; do
+    rm -rf .cache/test-notes
+    GITHUB_STEP_SUMMARY=$BATS_TEST_TMPDIR/summary run mise run test:a:one
+    [ "$status" -eq 0 ]
+    [[ $output != *"needs an engine"* ]]
+    [[ $round == cold || $output == *"(cached)"* ]]
+    run env -u GITHUB_STEP_SUMMARY scripts/list-skips
+    [ "${lines[1]}" = "test:a:one: skipped: needs an engine (no container engine)" ]
+    [ "${#lines[@]}" -eq 2 ]
+  done
+}
+
+@test "a failed bats task's skips and a rerun's notice are listed" {
+  cp "$repo/scripts/list-skips" scripts/
+  bats_task '"data/one"' '@test "fails" { false; }
+@test "off" { skip; }'
+  run mise run test:a:one
+  [ "$status" -ne 0 ]
+  run scripts/list-skips
+  [[ $output == *"test:a:one: skipped: off (no reason given)"* ]]
+}
+
+@test "a bats task that does not declare its notes as an output fails" {
+  bats_task '"data/one"' '@test "a" { true; }'
+  sed -i 's/^#MISE outputs=.*/#MISE outputs=[]/' mise-tasks/test/a/one
+  run mise run test:a:one
+  [ "$status" -ne 0 ]
+  [[ $output == *'add outputs=[".cache/test-notes/a-one"]'* ]]
 }

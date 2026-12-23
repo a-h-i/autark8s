@@ -22,3 +22,15 @@
 
 - **Decided (lead, 2026-12-23).**
 - **Rejected:** mise's remote cache. Its server has no release, and it would be a service to run.
+
+### A task runs its tests one at a time
+
+- **Decided (Ahmed with the lead, 2026-12-23).**
+- **Why:** `strace` is single-threaded, so tests in parallel under it queue. One limit, mise's jobs, needs no mechanism of ours.
+- **Rejected:** parallel tests in a task, one `strace` for each, and a slot for each test (`test-slots`). It worked, and needed a `BASH_ENV` hook, a second run for what runs outside the tests and a check that every test left a trace. On 20 tests of `install-play`, 4 jobs on 4 processors: bare 78 s, one `strace` for the file 107 s, one for each test 91 s. The whole `check` cold in CI, three runs: median 1158 s against 1035 s on `main`, ranges overlapping.
+
+### The skipped tests are an output of the task
+
+- **Decided (lead, 2026-12-23).**
+- **Why:** `--output summary` shows one line for a passing task, and hides its skips.
+- **Rejected:** full output (every test's line in every run), and a list made from the log, which a replayed pass would not be in.

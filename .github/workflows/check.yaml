@@ -51,11 +51,15 @@ jobs:
         if: env.UNCACHED != 'true'
       - name: Static checks and script tests
         if: env.UNCACHED != 'true'
-        run: "mise run check ::: test"
+        # One run of mise, so that its jobs hold one limit over the checks and every test task.
+        run: "mise run --continue-on-error check ::: test-bats ::: 'test:**'"
       - name: Script tests, with no stored result
         if: env.UNCACHED == 'true'
         env:
           MISE_TASK_CACHE: "off"
         run: mise run test
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
       - uses: ./.github/actions/save-dependencies
         if: always() && env.UNCACHED != 'true'

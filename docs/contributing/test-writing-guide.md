@@ -18,7 +18,7 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 ## 2. Script tests
 
 - **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run test:<area>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
-- **Tests run in parallel** (`bats --jobs`, through rush), with one limit on the tests running at once ([scripts/test-slots](../../scripts/test-slots)). A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
+- **A task runs its tests one at a time,** and mise decides how many tasks run at once. A file too long for that is split by behaviour, its helpers in a `.bash` file of `tests/scripts/` that each part loads. The files of `tests/scripts/` run their tests in parallel. A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
   - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
   - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
@@ -36,7 +36,8 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 
 A file task is an executable bats file, `mise-tasks/test/<area>/<name>`, that mise replays from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/test/k8s/helm-values-refs) is one to copy.
 
-- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs each test under a `strace` of its own, and what is outside the tests under one more, and fails the task when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run test:<area>:<name>` adds them. Read what it added: a glob is often better than many names.
+- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the tests under `strace`, and fails the task when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). `TRACED_WRITE=1 mise run test:<area>:<name>` adds them. Read what it added: a glob is often better than many names.
+- **A passing task prints one line:** the header has `output="summary"` and declares `outputs=[".cache/test-notes/<area>-<name>"]`, where `scripts/traced` writes the skipped tests for the list at the end of the run. It fails a bats task without that output.
 - **A test depends on what builds its input:** `depends=["build:cli"]` puts the checkout's `autark8s` on `PATH`, and no task without it finds one. `depends=["ansible-deps"]` installs the collections. What tests share is a file task too, since a task of `mise.toml` has the whole of `mise.toml` in its key.
 - **The paths every task looks for,** such as a `setup_suite.bash`, are listed once, in [scripts/test-capabilities](../../scripts/test-capabilities), not in `sources`.
 - **A test that skips for something a machine may lack** adds it to [scripts/test-capabilities](../../scripts/test-capabilities), whose output is in every task's key.
@@ -53,7 +54,7 @@ These are tested on rendered scenarios and stubs, on this machine. None reaches 
   - A change to the storage planner is also dry-run on every existing host, expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
 - **Tasks that change a machine run against stubs that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call. The test asserts the calls and their order ([network-activate.bats](../../tests/scripts/network-activate.bats)).
-- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server ([install-play](../../mise-tasks/test/host/install-play)). A secret it handles is a sentinel that must appear in no output or file.
+- **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a stub `ssh` that plays the server ([install-play-real-run](../../mise-tasks/test/host/install-play-real-run)). A secret it handles is a sentinel that must appear in no output or file.
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
 - **A procedure's guards are shell, and are exercised like shell:** against a fake device tree with the disk tools stubbed, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
 

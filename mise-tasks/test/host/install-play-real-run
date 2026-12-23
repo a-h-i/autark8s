@@ -1,0 +1,290 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's install playbook: its real run and the jump"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "tests/scripts/fixtures/install-guard/**",
+#MISE   "tests/scripts/install_play.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/host-install-play-real-run"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for ansible/ansible_collections/autark8s/host/playbooks/install.yml: its real run and the jump.
+
+load ../../../tests/scripts/install_play
+
+@test "a real run sends the kickstart to the server's memory, jumps, follows the install, and writes the new host's key to known_hosts" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  real_run
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
+  ks=$STUB_SERVER/ks.cfg
+  grep -qx "rootpw --iscrypted '\*'" "$ks"
+  grep -q '^sshpw --username=root --sshkey "ssh-' "$ks"
+  grep -q '^sshkey --username=root "ssh-' "$ks"
+  grep -qx -e '-----BEGIN OPENSSH PRIVATE KEY-----' "$ks"
+  [[ $(cat "$ks") != *'@INSTALLER_HOST_KEY@'* ]]
+  grep -qx "luks_options='--encrypted --luks-version=luks2 --passphrase=$sentinel'" "$ks"
+  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$ks"
+  grep -qx 'earlier_order=0004,0002' "$ks"
+  grep -qx 'logvol / --vgname=system --name=root --fstype=xfs --percent=100' "$ks"
+  [ "$(wc -l <"$STUB_SERVER/prepare.args")" -eq 4 ]
+  [ "$(sed -n 1p "$STUB_SERVER/prepare.args")" = "$tree_url" ]
+  [ "$(sed -n 2p "$STUB_SERVER/prepare.args")" = "$(sha256_of "$web/os/images/pxeboot/vmlinuz")" ]
+  [ "$(sed -n 3p "$STUB_SERVER/prepare.args")" = "$(sha256_of "$web/os/images/pxeboot/initrd.img")" ]
+  [ "$(sed -n 4p "$STUB_SERVER/prepare.args")" = "ifname=inst0:00:00:5e:00:53:01 ip=$addr1::192.0.2.1:255.255.255.192:host-1:inst0:none nameserver=192.0.2.53 nameserver=192.0.2.54 systemd.gpt_auto=0" ]
+  [ "$(cat "$STUB_SERVER/prepare.sh")" = "$(cat "$repo/ansible/ansible_collections/autark8s/host/roles/install/files/prepare-jump.sh")" ]
+  [ "$(grep -c 'cat >ks.cpio' "$log/ssh")" -eq 1 ]
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+  [ ! -e "$STUB_SERVER/packages.cmd" ] || {
+    echo "a package was installed on a server that has every tool:"
+    cat "$STUB_SERVER/packages.cmd"; return 1
+  }
+  [ "$(cat "$HOME/.ssh/known_hosts")" = "operator-known-hosts-line
+$addr1 ssh-ed25519 AAAAnewsystem" ]
+  [[ "$output" == *"host-1 is installed, and its initramfs waits for the passphrase"*"autark8s host unlock host-1"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+  [ ! -s "$log/robot" ]
+  [ ! -s "$log/scp" ]
+  [ ! -s "$log/sftp" ]
+  if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then
+    echo "the run's known_hosts file is left"; return 1
+  fi
+}
+
+@test "a real run on a mirrored host jumps with a kickstart that names every drive of the mirror" {
+  scenario_mirror
+  play --limit host-2 -e "luks_passphrase=$sentinel" -e install_installer_wait=1 \
+    -e install_install_wait=1 -e install_reboot_wait=1 -e install_jump_poll=0.1
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_SERVER/ks.cfg"
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+}
+
+@test "secret never in output: at -vvvv --diff, the passphrase is in no output and in no file but the kickstart in the server's memory" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  real_run -vvvv --diff
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  [[ "$output" != *"$sentinel"* ]]
+  hits=$(grep -rlF -- "$sentinel" "$BATS_TEST_TMPDIR" | grep -v -e "^$fx/ansible/inventory/host_vars/" -e "^$STUB_SERVER/ks.cfg$" || true)
+  [ -z "$hits" ] || {
+    echo "the passphrase is in: $hits"; return 1
+  }
+  [[ "$output" != *"PRIVATE KEY"* ]]
+  [[ "$output" != *"b3BlbnNzaC1rZXktdjE"* ]]
+  keyhits=$(grep -rlF -- "b3BlbnNzaC1rZXktdjE" "$BATS_TEST_TMPDIR" | grep -v -e "^$STUB_SERVER/ks.cfg$" -e "^$STUB_SERVER/installer_key$" || true)
+  [ -z "$keyhits" ] || {
+    echo "a private key is in: $keyhits"; return 1
+  }
+  # The preparation runs in the playbook's process: no module is written to the controller's disk.
+  sent=$(awk '/^TASK \[autark8s\.host\.install : Prepare the jump/ { on = 1; next } /^TASK \[/ { on = 0 } on' <<<"$output")
+  [ -n "$sent" ]
+  [[ "$sent" != *AnsiballZ* ]]
+}
+
+@test "a real run on a host with running VMs halts before any change, and says how to install all the same" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  real_run
+  not_installed
+  [[ "$output" == *"2 VMs run on the server (qemu-system-x86): the install ends them. Nothing was changed. To install host-1 all the same, run autark8s host install host-1 --apply, or set autark8s_yes."* ]]
+  [ ! -e "$STUB_SERVER/ks.cfg" ]
+  nothing_destructive
+}
+
+@test "with autark8s_yes, a host running its installed system with VMs is installed" {
+  scenario host-1-installed
+  passphrase "$sentinel"
+  real_run -e "$yes"
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ -e "$STUB_SERVER/jumped" ]
+  [ -e "$STUB_SERVER/released" ]
+  [[ "$output" == *"host-1 is installed"* ]]
+}
+
+@test "autark8s_yes overrides no refusal: a kernel with kexec switched off is not installed" {
+  scenario host-1-rescue '.kexec_disabled = true'
+  passphrase "$sentinel"
+  real_run -e "$yes"
+  not_installed
+  [[ "$output" == *"G2 running system: the kernel has kexec switched off: kernel.kexec_load_disabled is 1"*"Nothing was changed."* ]]
+  nothing_destructive
+}
+
+@test "two hosts in one run are each installed, and each host's key is written to known_hosts" {
+  two_hosts
+  real_run_of host-1,host-2
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ ! -s "$log/ssh-unexpected" ] || {
+    echo "unexpected remote commands:"
+    cat "$log/ssh-unexpected"; return 1
+  }
+  for a in "$addr1" "$addr_mirror"; do
+    [ -e "$STUB_HOSTS/$a/server/jumped" ]
+    [ -e "$STUB_HOSTS/$a/server/released" ]
+  done
+  grep -qx 'system_drives=(nvme-EXAMPLE_NVME_960GB_S0000001)' "$STUB_HOSTS/$addr1/server/ks.cfg"
+  grep -qx 'system_drives=(ata-EXAMPLE_HDD_6TB_S0000001 ata-EXAMPLE_HDD_6TB_S0000002)' "$STUB_HOSTS/$addr_mirror/server/ks.cfg"
+  [ "$(sort "$HOME/.ssh/known_hosts")" = "$(printf '%s\n' "$addr1 ssh-ed25519 AAAAnewsystem" "$addr_mirror ssh-ed25519 AAAAnewsystem" operator-known-hosts-line | sort)" ]
+  [[ "$output" == *"host-1 is installed"* ]]
+  [[ "$output" == *"host-2 is installed"* ]]
+  [[ "$output" != *"$sentinel"* ]]
+  if ls "$TMPDIR"/*.known_hosts* "$TMPDIR"/*.install-log* >/dev/null 2>&1; then
+    echo "a file of the run is left"; return 1
+  fi
+}
+
+@test "a host that is refused leaves the other host of the run to be installed" {
+  two_hosts '.kexec_disabled = true'
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"the kernel has kexec switched off"* ]]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
+}
+
+@test "a host that halts for its running VMs leaves the other host of the run to be installed" {
+  two_hosts '.processes = ["qemu-kvm"]'
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"1 VM runs on the server (qemu-kvm): the install ends it. Nothing was changed. To install host-1 all the same"* ]]
+  [ ! -e "$STUB_HOSTS/$addr1/server/ks.cfg" ]
+}
+
+@test "a host whose install fails leaves the other host of the run to be installed" {
+  two_hosts
+  echo 'export STUB_INSTALL=failed' >"$STUB_HOSTS/$addr1/env"
+  real_run_of host-1,host-2
+  only_host_2_installed
+  [[ "$output" == *"The install failed, and the server stays in the installer"* ]]
+}
+
+@test "a refused jump heals: the play fires it again and installs" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_REFUSED_FIRES=1 jump_run
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(cat "$STUB_SERVER/fires")" = 2 ]
+  [ -e "$STUB_SERVER/released" ]
+  [ ! -e "$STUB_SERVER/removed" ]
+}
+
+@test "a jump refused every time is cleaned up, and the play says the server did not jump" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_REFUSED_FIRES=9 jump_run
+  not_installed
+  [[ "$output" == *"The server did not jump. No drive of the server was erased. The kickstart was removed from its memory. What happened: the jump was fired 3 times; each time the connection ended and the old system kept answering"* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [ "$(cat "$STUB_SERVER/fires")" = 3 ]
+  [[ "$output" != *"Host key for autark8s-install has changed"* ]]
+}
+
+@test "a cleanup that never gets through names the command and what the memory holds" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_REFUSED_FIRES=9 STUB_CLEANUP=refuse jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *'run "rm -rf /run/autark8s-install"'*"LUKS passphrase"* ]]
+  [ ! -e "$STUB_SERVER/removed" ]
+}
+
+@test "a server that answers nothing is not called a jump or a failure to jump" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=silent jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *"Nothing answered at $addr1 within 2 seconds."*"cannot tell whether the server jumped"*'its memory holds the kickstart, with the host'*'run "rm -rf /run/autark8s-install" on it.'* ]]
+  [[ "$output" != *"No drive of the server was erased"* ]]
+}
+
+@test "a server that restarted before the jump is not called a jump, and its memory no longer holds the kickstart" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_JUMP=restart jump_run
+  not_installed
+  [[ "$output" == *"The server restarted and did not jump into the installer: it answers with its old key and a new boot. It runs the system the install started from, and its memory no longer holds the kickstart. Run the install again."* ]]
+  [[ "$output" != *"No drive of the server was erased"* ]]
+  [ ! -e "$STUB_SERVER/removed" ]
+}
+
+@test "a system with a key this run does not hold is sent nothing, and the play cannot tell" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALLER_KEY="ssh-ed25519 AAAAstranger" jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *"A system with a key this run does not hold answers at $addr1"*"Nothing was sent to it."*"cannot tell whether the server jumped"*"If the install started from a rescue system, the server may have restarted into the system on its drives"* ]]
+  [ ! -e "$STUB_SERVER/released" ]
+}
+
+@test "a cleanup that kexec fails is a kickstart that could not be removed, after a failed preparation and after a refused jump" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_PREPARE=fail STUB_CLEANUP=fail real_run
+  not_installed
+  [[ "$output" == *"The jump was not prepared"*'The kickstart could not be removed: run "rm -rf /run/autark8s-install"'* ]]
+  [ ! -e "$STUB_SERVER/removed" ]
+  STUB_REFUSED_FIRES=9 STUB_CLEANUP=fail jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *"The server did not jump."*'The kickstart could not be removed: run "rm -rf /run/autark8s-install"'* ]]
+}
+
+@test "a jump step that fails before it gives a verdict removes the kickstart and says the play cannot tell" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  jump_run -e install_jump_tries=0
+  not_installed
+  [[ "$output" == *"The jump's step failed before it gave a verdict: "*"This play cannot tell whether the server jumped: look at its console. The kickstart was removed from its memory."* ]]
+  [ -e "$STUB_SERVER/removed" ]
+  [ ! -e "$STUB_SERVER/fires" ]
+}
+
+@test "an installer that answers with the run's key and refuses the login stops the play, which says the drives may be erased" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  STUB_INSTALLER=refuse jump_run -e install_installer_wait=2
+  not_installed
+  [[ "$output" == *"The server jumped: the installer answers at $addr1 with this run's key, but refuses the login. The install may be running, and it erases the drives. Look at the server's console."* ]]
+  [[ "$output" != *"No drive of the server was erased"* ]]
+}
+
+@test "the checks of the installer's and the new system's key hold when the environment turns host key checking off" {
+  scenario host-1-rescue
+  passphrase "$sentinel"
+  ANSIBLE_HOST_KEY_CHECKING=False real_run
+  [ "$status" -eq 0 ] || {
+    echo "$output" | tail -n 30; return 1
+  }
+  [ ! -s "$log/ssh-unchecked" ] || {
+    echo "unchecked after the jump:"
+    cat "$log/ssh-unchecked"; return 1
+  }
+}

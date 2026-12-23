@@ -91,7 +91,7 @@ jobs:
       # The lints read files and run nothing: Linux's result holds here.
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run --continue-on-error check-platform ::: check-fixture ::: test"
+        run: "mise run --continue-on-error check-platform ::: check-fixture ::: test-bats ::: 'test:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:
@@ -99,5 +99,8 @@ jobs:
         run: |
           [[ $TESTS == mise-tasks/* ]] || TESTS=tests/scripts/$TESTS
           mise run test "$TESTS"
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
       - uses: ./.github/actions/save-dependencies
         if: always()

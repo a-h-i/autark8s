@@ -56,3 +56,12 @@ TOML
   [ "$status" -ne 0 ]
   [[ $output == *"second ran"* && $output == *"bats ran everything"* ]]
 }
+
+@test "the list after a run holds nothing an earlier run left" {
+  cp "$repo/scripts/list-skips" scripts/
+  mkdir -p .cache/test-notes
+  echo "test:a:gone: skipped: old (left over)" >.cache/test-notes/a-gone
+  run scripts/run-tests
+  [[ $output == *"Skipped tests and notices of the test tasks:"* ]]
+  [[ $output != *"left over"* ]]
+}

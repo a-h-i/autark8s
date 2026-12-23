@@ -10,19 +10,15 @@ Runs the command under strace and fails the task when it used a file of the repo
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
-A bats command runs twice: with each test under a strace of its own, so that tests don't queue for one tracer, and
-once under one strace with every test passing at once, for what setup_suite, setup_file, teardown_file and the
-file's own top level use. A test without a trace fails the task.
 Paths git ignores are not held, nor the ones scripts/test-capabilities puts in the key. A trace that can't be read fails the task, and so does a git that can't say what
-is ignored. A trace without its command's end is a strace that died: everything runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
-the task's `sources`. The command's bats tests wait for a slot of scripts/test-slots. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
+is ignored. A trace without its command's end is a strace that died: the command runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
+the task's `sources`. A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
 A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -358,6 +354,10 @@ def require_outputs(root, task, depends):
                 sys.exit(f"traced: {dependency} left no {os.path.relpath(path, root)}, so {task} is not run")
 
 
+SKIPPED = re.compile(r"ok \d+ (.*?) # skip(.*)$")
+NOTICES = []
+
+
 def task_environment(root, depends, masks):
     """The command's environment: no project or git checkout of the caller's, and only the checkout's own CLI."""
     env = {k: v for k, v in os.environ.items() if k != "AUTARK8S_PROJECT" and not k.startswith("GIT_")}
@@ -368,12 +368,8 @@ def task_environment(root, depends, masks):
     if "build:cli" in depends:
         path.insert(0, os.path.join(root, ".cache", "bin"))
     env["PATH"] = os.pathsep.join(path)
-    # A copy: the limit is no input of the test.
-    slots = os.path.join(root, "scripts", "test-slots")
-    if os.path.exists(slots):
-        env["BASH_ENV"] = shutil.copy(slots, masks)
-    env.setdefault("BATS_NUMBER_OF_PARALLEL_JOBS", str(os.cpu_count()))
-    env.setdefault("BATS_PARALLEL_BINARY_NAME", "rush")
+    # One strace follows the command, and it is single-threaded: tests in parallel would queue for it.
+    env.pop("BATS_NUMBER_OF_PARALLEL_JOBS", None)
     return env
 
 
@@ -410,108 +406,69 @@ def exit_status(done):
     return 128 - done.returncode if done.returncode < 0 else done.returncode
 
 
-# Read by every bash of a bats command through BASH_ENV; it acts in a test's own process, bats-exec-test, whose
-# arguments end in: file, test name, number in the run, number in the file, try.
-HOOK = r"""if [[ ${{0##*/}} == bats-exec-test && -z ${{AUTARK8S_TRACED_TEST:-}} ]]; then
-  if [[ -n ${{AUTARK8S_TRACE_SURVEY:-}} && ${{*: -5:1}} -ef $AUTARK8S_TRACE_SURVEY ]]; then
-    printf 'ok %s %s\n' "${{*: -3:1}}" "${{*: -4:1}}" >&3
-    exit 0
-  fi
-fi
-{slots}
-if [[ ${{0##*/}} == bats-exec-test && -z ${{AUTARK8S_TRACED_TEST:-}} && -z ${{AUTARK8S_TRACE_SURVEY:-}} ]]; then
-  export AUTARK8S_TRACED_TEST=1
-  name=nested
-  [[ ! ${{*: -5:1}} -ef {task_file} ]] || name=${{*: -3:1}}
-  exec {tracer} "{tests}/$name.$BASHPID" "$BASH" "$0" "$@"
-fi
-"""
-
-
-def trace_bats(task_file, command, env, work):
-    """Each test under its own strace, then everything but the tests under one. Returns status and the logs."""
-    tests = os.path.join(work, "tests")
-    shutil.rmtree(tests, ignore_errors=True)
-    os.mkdir(tests)
-    slots = env.get("BASH_ENV")
-    hook = os.path.join(work, "hook")
-    with open(hook, "w", encoding="utf-8") as handle:
-        handle.write(
-            HOOK.format(
-                slots=f". {shlex.quote(slots)}" if slots else ":",
-                task_file=shlex.quote(task_file),
-                tracer=shlex.join(tracer("")[:-1]),
-                tests=tests,
-            )
-        )
-    env = env | {"BASH_ENV": hook}
-    status = exit_status(subprocess.run(command, env=env))
-    survey = os.path.join(work, "trace")
-    if os.path.exists(survey):
-        os.remove(survey)
-    done = subprocess.run(
-        [*tracer(survey), *command], env=env | {"AUTARK8S_TRACE_SURVEY": task_file}, capture_output=True
-    )
-    if exit_status(done) and not status:
-        sys.stdout.buffer.write(done.stdout + done.stderr)
-        sys.stdout.flush()
-        print("traced: the run that traces what is outside the tests failed", file=sys.stderr)
-        status = exit_status(done)
-    return status, [survey, *(os.path.join(tests, name) for name in sorted(os.listdir(tests)))]
-
-
-def untraced_tests(command, env, logs):
-    """How many of the command's tests left no trace."""
-    count = [command[0], "--count", *command[1:]]
-    counted = subprocess.run(count, env=env, capture_output=True, text=True, check=True)
-    names = [os.path.basename(log).split(".")[0] for log in logs[1:]]
-    return int(counted.stdout.split()[-1]) - len({name for name in names if name != "nested"})
-
-
-def run_traced(task, task_file, command, env, work):
-    """Runs the command traced, once more if a strace dies. Returns its status, its logs and whether one died."""
-    per_test = os.path.basename(command[0]) == "bats"
+def run_traced(task, command, env, log):
+    """Runs the command under strace, once more if strace dies, and returns its status and whether it died."""
     for attempt in (1, 2):
-        if per_test:
-            status, logs = trace_bats(task_file, command, env, work)
-        else:
-            logs = [os.path.join(work, "trace")]
-            if os.path.exists(logs[0]):
-                os.remove(logs[0])
-            status = exit_status(subprocess.run([*tracer(logs[0]), *command], env=env))
-        if not any(tracer_died(log) for log in logs):
-            if per_test and not status:
-                missing = untraced_tests(command, env, logs)
-                if missing:
-                    print(f"traced: {missing} tests ran without a trace, so {task} is not proven", file=sys.stderr)
-                    status = 1
-            return status, logs, False
+        if os.path.exists(log):
+            os.remove(log)
+        status = exit_status(subprocess.run([*tracer(log), *command], env=env))
+        if not tracer_died(log):
+            return status, False
         if attempt == 1:
-            print(f"traced: strace died, running {task} once more", flush=True)
-    return status or 1, logs, True
+            notice(f"strace died, running {task} once more")
+    return status or 1, True
 
 
-def run_checked(root, task, task_file, info, command):
+def notes_file(root, task, info):
+    """The bats task's declared output for what `--output summary` would hide: its skips and traced's notices."""
+    path = ".cache/test-notes/" + task.removeprefix("test:").replace(":", "-")
+    if path not in info.get("outputs", []):
+        sys.exit(f'traced: add outputs=["{path}"] to {task}, for its skipped tests')
+    return os.path.join(root, path)
+
+
+def write_notes(path, task, work):
+    """Writes traced's notices and the report's skipped tests, one a line, each with its task."""
+    try:
+        with open(os.path.join(work, "report.tap"), encoding="utf-8", errors="replace") as handle:
+            skips = [m for m in map(SKIPPED.match, handle.read().splitlines()) if m]
+    except FileNotFoundError:
+        skips = []
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        for note in NOTICES:
+            handle.write(f"{task}: {note}\n")
+        for skip in skips:
+            handle.write(f"{task}: skipped: {skip[1]} ({skip[2].strip() or 'no reason given'})\n")
+
+
+def notice(text):
+    """Says a line about the run, and keeps it for the notes."""
+    NOTICES.append(text)
+    print(f"traced: {text}", flush=True)
+
+
+def run_checked(root, task, task_file, info, command, work):
     """Runs the command, traced where strace is, and returns the task's exit status."""
     sources = info["sources"]
     depends = [dep if isinstance(dep, str) else dep.get("task", "") for dep in info["depends"]]
     require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
-    with tempfile.TemporaryDirectory(prefix="traced-") as work:
-        env = task_environment(root, depends, work)
+    with tempfile.TemporaryDirectory(prefix="traced-", dir=work) as masks:
+        env = task_environment(root, depends, masks)
         if not shutil.which("strace"):
             if os.environ.get("CI") and sys.platform == "linux":
                 sys.exit(f"traced: strace is missing: {task} can't run in CI without it")
-            print(f"traced: strace is not installed: {task} runs untraced, its list of files unchecked", flush=True)
+            notice(f"strace is not installed: {task} runs untraced, its list of files unchecked")
             return subprocess.run(command, env=env).returncode
-        status, logs, died = run_traced(task, task_file, command, env, work)
+        log = os.path.join(work, "trace")
+        status, died = run_traced(task, command, env, log)
         if died:
             print(f"traced: strace died twice, so {task} is not proven", file=sys.stderr)
             return status
         trace = Trace(root)
         try:
-            for log in logs:
-                with open(log, encoding="utf-8", errors="surrogateescape") as handle:
-                    trace.read(handle)
+            with open(log, encoding="utf-8", errors="surrogateescape") as handle:
+                trace.read(handle)
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1
@@ -548,11 +505,18 @@ def main(command):
     root = os.path.realpath(root)
     info = json.loads(mise(root, "tasks", "info", task, "--json"))
     status = 1
-    try:
-        status = run_checked(root, task, task_file, info, command)
-    finally:
-        if status:
-            remove_outputs(root, info)
+    with tempfile.TemporaryDirectory(prefix="traced-") as work:
+        notes = None
+        if os.path.basename(command[0]) == "bats":
+            notes = notes_file(root, task, info)
+            command = [*command, "--report-formatter", "tap", "--output", work]
+        try:
+            status = run_checked(root, task, task_file, info, command, work)
+        finally:
+            if status:
+                remove_outputs(root, info)
+            if notes:
+                write_notes(notes, task, work)
     return status
 
 
