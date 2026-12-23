@@ -50,7 +50,8 @@ Scenario: A manual step is forgotten
   Given a release that asks the adopter to change a file a new project also has
   And no script that does it
   When the journey runs
-  Then it fails and names the file
+  Then the arrival at that release reports the file
+  And the journey fails if the difference is still there at main
 
 Scenario: A script fails
   Given a script that ends with an error

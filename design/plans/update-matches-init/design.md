@@ -16,9 +16,18 @@ Status: approved 2026-12-23
 4. It is compared with a fresh project of that release holding the same adopter changes, and every difference is reported.
 5. Steps 3 and 4 are repeated with a build of the working tree.
 
-No difference is excused. Keys, certificates, secrets and the tools' lock files are random in every project: they have to exist, and secrets have to decrypt. YAML is compared as data, and its comments apart from it, since the order of entries follows the order of the commands.
+No difference is excused. Keys, certificates and secrets are random in every project: they have to exist, and secrets have to decrypt. So are two values of the tools' locks: `exclude-newer` in `uv.lock`, and that file's digest in `mise.lock`. The rest of every lock file is compared, OpenTofu's providers included. YAML is compared as data, and its comments apart from it, since the order of entries follows the order of the commands.
 
 The report on the released version blocks nothing, since that version is frozen. The report on the working tree has to be clean.
+
+### The working tree's arrival
+
+No release exists for the working tree, and `cluster add` verifies its CLI's release on GitHub. So the same source is used twice:
+
+- **Updated project:** `update` runs as the version in progress, with the tests' fake releases, which answer the real digests of the released version the project pins.
+- **Fresh project:** a CLI built from the same source and stamped as the latest release.
+
+The release's tag, its archive names and its digests are masked in both before they are compared. The walk was done this way (`findings.md`).
 
 ## The manual steps' scripts
 
@@ -34,9 +43,9 @@ The report on the released version blocks nothing, since that version is frozen.
    - **Shown by:** a project from v0.1.0 has a new project's versions after `update`.
    - **Watch:** a version that is a range, or an image from another registry, is the adopter's and stays.
 3. **The journey:** from the oldest supported version to the working tree.
-   - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as scripts, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.
+   - **Holds:** the file that states the oldest version, the journey, v0.2.0's manual steps as scripts, and the steps that repair what v0.2.0's update left behind. It replaces the tests that update an unedited project. A test of an adopter's threshold, alert, link or conflict stays, since the seed does not promise those cases.
    - **Shown by:** a starter file changed without a step fails the test, which names the file.
-   - **Watch:** a manual step counts for what it does to the project's files; its live part is left out. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: the journey replaces it.
+   - **Watch:** a manual step counts for what it does to the project's files; its live part is left out. `update` refuses a version GitHub does not list. `host_alert_links_test.go` makes its older projects from today's starter: its test of an unedited project goes, and those of an adopter's edits stay.
 4. **Releases:** the journey as a gate when a release is cut.
    - **Holds:** a run in `scripts/prepare-release` and in the release's gate.
    - **Shown by:** a release prepared with a missing step is refused.
