@@ -76,7 +76,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  # shellcheck source=../../scripts/capture-inventory.sh
+  # shellcheck source=../../../scripts/capture-inventory.sh
   source "$repo/scripts/capture-inventory.sh"
   export HOME=$BATS_TEST_TMPDIR
   touch "$fx/autark8s.yaml"
