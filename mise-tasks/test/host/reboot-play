@@ -7,9 +7,6 @@
 #MISE   "ansible/ansible_collections/autark8s/host/playbooks/**",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "shell_plugins",
-#MISE   "setup_suite.bash",
-#MISE   "mise-tasks/test/host/setup_suite.bash",
-#MISE   "mise-tasks/test/host/.bats/run-logs",
 #MISE ]
 #MISE outputs=[]
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}

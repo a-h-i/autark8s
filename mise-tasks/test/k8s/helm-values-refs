@@ -7,8 +7,6 @@
 #MISE   "fixture-projects/forgejo/kubernetes/**",
 #MISE   "fixture-projects/forgejo/topology/**",
 #MISE   "kubernetes/**",
-#MISE   "mise-tasks/test/k8s/setup_suite.bash",
-#MISE   "mise-tasks/test/k8s/.bats/run-logs",
 #MISE ]
 #MISE outputs=[]
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}

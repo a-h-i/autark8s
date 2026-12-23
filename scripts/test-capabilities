@@ -15,3 +15,20 @@ if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespa
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
 # In CI on Linux a test without strace fails, so a pass stored without it elsewhere is not one there.
 if ! command -v strace >/dev/null && [[ -n ${CI:-} && $(uname -s) == Linux ]]; then echo "strace required: yes"; fi
+
+# The paths bats and the compiler cache look for beside any task. Each one that exists is named here with its
+# contents, so no task lists them in its sources: scripts/traced reads them from the `ambient:` line.
+cd "$(dirname "$0")/.." || exit 1
+ambient=(ccache.conf setup_suite.bash 'mise-tasks/test/*/setup_suite.bash' 'mise-tasks/test/*/.bats/run-logs')
+echo "ambient: ${ambient[*]}"
+shopt -s nullglob
+for pattern in "${ambient[@]}"; do
+  # shellcheck disable=SC2086
+  for path in $pattern; do
+    if [[ -f $path ]]; then
+      echo "$path: $(git hash-object -- "$path")"
+    elif [[ -e $path ]]; then
+      echo "$path: there"
+    fi
+  done
+done

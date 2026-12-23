@@ -10,7 +10,7 @@ Runs the command under strace and fails the task when it used a file of the repo
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
-Paths git ignores are not held. A trace that can't be read fails the task, and so does a git that can't say what
+Paths git ignores are not held, nor the ones scripts/test-capabilities puts in the key. A trace that can't be read fails the task, and so does a git that can't say what
 is ignored. A trace without the command's end is a strace that died: the command runs once more. Without strace the command runs untraced, except on Linux in CI. TRACED_WRITE=1 adds what is missing to
 the task's `sources`. The command's bats tests wait for a slot of scripts/test-slots. A task that depends on build:cli finds that CLI on PATH; any other finds no autark8s there.
 A dependency that left no output fails the task, unless MISE_TASK_SKIP names it: mise then stores no result.
@@ -228,12 +228,24 @@ def keyed_files(root, task):
     raise Unreadable(f"mise explains no cache key for {task}")
 
 
-def unlisted(root, trace, sources, keyed):
+def shared_patterns(root, info):
+    """The paths every task's key holds through scripts/test-capabilities, when this task's does."""
+    keyed_by = "scripts/test-capabilities"
+    if keyed_by not in (info.get("cache") or {}).get("command_inputs", []):
+        return []
+    done = subprocess.run([os.path.join(root, keyed_by)], cwd=root, capture_output=True, text=True, check=True)
+    lines = [line.removeprefix("ambient: ") for line in done.stdout.splitlines() if line.startswith("ambient: ")]
+    return [pattern(source) for line in lines for source in line.split()]
+
+
+def unlisted(root, trace, sources, keyed, shared):
     """What the sources miss: (kind, path) pairs."""
     patterns = [pattern(source) for source in sources]
     opened = not_ignored(root, {p for p in in_repo(root, trace.opened) if not os.path.isdir(os.path.join(root, p))})
     missed = not_ignored(root, in_repo(root, trace.missed))
     listed = not_ignored(root, in_repo(root, trace.listed))
+    opened = {path for path in opened if not covered(shared, path)}
+    missed = {path for path in missed if not covered(shared, path)}
     problems = [("opened", path) for path in sorted(opened - keyed)]
     problems += [("listed", path) for path in sorted(listed) if not covered_folder(sources, path)]
     problems += [
@@ -361,7 +373,7 @@ def run_checked(root, task, task_file, info, command):
     if "scripts/traced" not in sources:
         print(f"traced: add scripts/traced to the sources of {task}", file=sys.stderr)
         return status or 1
-    problems = unlisted(root, trace, sources, keyed_files(root, task))
+    problems = unlisted(root, trace, sources, keyed_files(root, task), shared_patterns(root, info))
     if not problems:
         return status
     report(task, task_file, sources, problems)

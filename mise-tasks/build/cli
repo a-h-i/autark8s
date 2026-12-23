@@ -4,7 +4,6 @@
 #MISE   "scripts/traced",
 #MISE   "cli/**",
 #MISE   "adi/**",
-#MISE   "ccache.conf",
 #MISE   "go.work",
 #MISE ]
 #MISE outputs=[".cache/bin/autark8s"]

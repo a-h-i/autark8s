@@ -205,6 +205,32 @@ printf "1 +++ exited with 0 +++\n" >>"$log"'
 
 runs() { wc -l <"$BATS_TEST_TMPDIR/runs" | tr -d ' '; }
 
+@test "a path on the shared list needs no source, and its appearance and change run the test again" {
+  task '"data/one"' 'cat setup_suite.bash 2>/dev/null; cat data/one'
+  one
+  [ "$status" -eq 0 ]
+  one
+  replayed
+  echo first >setup_suite.bash
+  one
+  [ "$status" -eq 0 ]
+  ran
+  [[ $output == *first* ]]
+  echo second >setup_suite.bash
+  one
+  [ "$status" -eq 0 ]
+  ran
+  [[ $output == *second* ]]
+}
+
+@test "a task whose key lacks the shared list lists its paths itself" {
+  task '"data/one"' 'cat setup_suite.bash 2>/dev/null; cat data/one'
+  sed -i 's/, command_inputs=\["scripts\/test-capabilities"\]//' mise-tasks/test/a/one
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"looked for: setup_suite.bash"* ]]
+}
+
 @test "a task's bats tests keep to the machine's limit" {
   cp "$repo/scripts/test-slots" scripts/
   unset AUTARK8S_TEST_SLOT
