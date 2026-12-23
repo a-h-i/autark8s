@@ -1,6 +1,6 @@
 # Security guarantees
 
-What autark8s promises its adopters about security, and the test that proves each. A guarantee belongs in a test that `gate` runs, so this page only says where: the security board checks on every run that each test is still there and still asserts it (`.agents/skills/security-board/SKILL.md`, "Check what already guards").
+What autark8s promises its adopters about security, and the test that proves each. A guarantee belongs in a test that `gate` runs, so this page only says where: the security board checks on every run of its `merged` scope that each test is still there and still asserts it (`.agents/skills/security-board/SKILL.md`, "The guards, on every `merged` run").
 
 | Guarantee                                                                | Proved by                                                                                                |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |

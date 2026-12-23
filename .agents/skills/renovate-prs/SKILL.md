@@ -7,6 +7,14 @@ description: Use when asked to go through, triage, fix, merge or backport autark
 
 Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update. This round takes each to a decision: merged, ready for the maintainer, or held with an issue that says why. Renovate runs on `main` only, so the round then looks at each release line for the patches upstream has published for what that line ships.
 
+A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, when it stops and how it is recorded.
+
+| Scope   | `scripts/board work renovate <scope>` gives          | The run does     |
+| ------- | ---------------------------------------------------- | ---------------- |
+| `bumps` | Renovate's open pull requests, without the held ones | steps 1 to 7     |
+| `lines` | The release branches                                 | step 8           |
+| `open`  | The round's own open pull requests and issues        | what closes each |
+
 ## Rules
 
 - **`DO NOT MERGE` is the maintainer's hold.** Skip a pull request that carries it: don't assess, fix or comment. Add it yourself only with the issue that explains it, and only the maintainer removes one you didn't add.
@@ -23,10 +31,11 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 ## 1. List the open pull requests
 
 ```sh
-gh pr list --author 'app/autark8s-renovate' --state open --json number,title,labels,headRefName,body,statusCheckRollup,createdAt
+scripts/board work renovate bumps
+gh pr view <n> --json body,statusCheckRollup
 ```
 
-Leave out those labelled `DO NOT MERGE`. Read the last comment on the open issue `Renovate: run log` (label `agent/renovate`) for what the last run left waiting.
+The dashboard's `Waiting` table says what the last runs left waiting, and on what.
 
 ## 2. Assess each
 
@@ -35,7 +44,7 @@ Leave out those labelled `DO NOT MERGE`. Read the last comment on the open issue
 3. **What upstream says:** read the release notes or changelog between the two versions. Note breaking changes, removed settings, migrations and CVEs fixed.
 4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`, then read the failing job's log:
    - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it through the Dependency Dashboard issue, a-h-i/autark8s#3. Tick the `<!-- rebase-branch=<headRefName> -->` checkbox under "Open" in the issue's body, and mark the pull request **wait** until the next round. Ticking starts the `renovate` workflow (`.github/workflows/renovate.yaml`)
-   - **It fails again on the current base:** stop the run (`Stopped:` in the log), and file an issue for the flaky check as step 6 says.
+   - **It fails again on the current base:** stop the run (`--stopped` when it is recorded), and file an issue for the flaky check as step 6 says.
    - Never re-run jobs on an old base.
    - **Otherwise** the bump caused it: find the cause.
 
@@ -99,7 +108,7 @@ If the backport would require conflict resolution make the backport branch yours
 
 Step 7 covers a fix `main` carries as the same bump. This step covers the rest: a line whose dependency has a newer patch upstream that `main` never had, because `main` is already on a later minor or major of it, or its bump does not cherry-pick.
 
-For each line that still gets fixes (`SECURITY.md`, "Supported versions"; `git branch -r --list 'origin/release/*'`):
+For each line that still gets fixes (`SECURITY.md`, "Supported versions"), of the branches `scripts/board work renovate lines` gives:
 
 ```sh
 git worktree add .claude/worktrees/deps-vX.Y origin/release/vX.Y
@@ -129,20 +138,16 @@ git -C .claude/worktrees/deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
 
 Remove the worktree once its pull requests are open.
 
-## 9. Log the run
+## 9. Record the run
 
-Comment on the log issue, labelled `agent/renovate`, in the form `.agents/review-boards/run-log.md` gives. This board's own lines:
+Comment and record as `.agents/review-boards/scopes.md` ("The record") says. The table has a row for each pull request the run decided, with its state:
 
-```text
-Merged: #<n> <dep> <from> → <to>, ... | none
-Ready for the maintainer: #<n> <dep>: <proof run, or why none> | none
-Held: #<n> → issue #<m>, ... | none
-Backport: #<n> → backport/vX.Y, ... | by hand: #<n> | none
-Release lines: #<n> <dep> <from> → <to> into release/vX.Y, ... | none
-Left out: <dep> <version> on vX.Y: <why>, ... | none
-Skipped (DO NOT MERGE): #<n>, ... | none
-```
+- `merged`, with the dependency and its versions;
+- `ready for the maintainer`, with the proof run or why there is none. Name it with `--waiting` too;
+- `held`, with its issue;
+- `backport/vX.Y`, or `backport by hand`;
+- `into release/vX.Y`, for one the run opened into a line;
+- `left out`, with the dependency, the line and why;
+- `skipped`, for each one `work` lists under `held`: it carries `DO NOT MERGE`.
 
-## 10. Report
-
-The first line says what was merged, what is ready for the maintainer, what was held and what was opened into a release line. Then one line for each pull request.
+`--read` names the pull requests or the lines the run went through.
