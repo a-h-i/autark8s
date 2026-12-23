@@ -33,7 +33,7 @@ func clusterProject(t *testing.T) string {
 		}
 	}
 	root := projectWithHost(t)
-	if _, err := Init(root, Tools{Release: "v0.1.0"}); err != nil {
+	if _, err := Init(root, Platform{Release: "v0.1.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(root, "mise.toml")); err != nil {

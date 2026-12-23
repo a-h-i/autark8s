@@ -36,7 +36,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 			if len(args) == 1 {
 				dir = homepath.Expand(args[0])
 			}
-			from := project.Tools{Release: build.Tag()}
+			from := project.Platform{Release: build.Tag()}
 			if from.Release == "" {
 				var err error
 				from, err = project.Checkout(dir, homepath.Expand(checkout))
