@@ -532,7 +532,7 @@ func checkInterruptedLock(t *testing.T, o update.Options, signal os.Signal, kind
 	}
 	start := git(t, root, "rev-parse", "HEAD")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockProcessExit$")
-	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String(), "AUTARK8S_TEST_EARLY="+kind)
+	cmd.Env = append(os.Environ(), "AUTARK8S_TEST_EXIT_ROOT="+root, "AUTARK8S_TEST_INTERRUPT="+signal.String(), "AUTARK8S_TEST_EARLY="+kind, "TMPDIR="+t.TempDir())
 	out, err := cmd.CombinedOutput()
 	if err == nil || cmd.ProcessState == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != signal {
 		t.Fatalf("%v %s", err, out)
