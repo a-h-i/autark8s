@@ -19,7 +19,7 @@ spec:
           annotations:
             summary: A host may be down, cut off, or waiting for its unlock after a reboot.
             description: "Host {{ $labels.host }} has sent no metrics for several minutes. Its VMs are probably down with it."
-            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-boot-and-unlock.md
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-boot-and-unlock/
         - alert: ArrayDegraded
           expr: |
             node_md_disks{state="failed"} > 0
@@ -31,7 +31,7 @@ spec:
           annotations:
             summary: A mirror has lost a drive; a second failure loses its data.
             description: "Array {{ $labels.device }} on host {{ $labels.host }} has a failed or missing drive."
-            runbook_url: https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-storage.md
+            runbook_url: https://autark8s.org/docs/latest/troubleshooting/host-storage/
         - alert: DriveSaturated
           # Time a drive takes per request (queued requests, by Little's law) over 5 minutes, drives only: not arrays, volumes or partitions.
           # Only while more than 2 requests are queued on average. Silent while any array of the host is in a check, a resync or a rebuild.
