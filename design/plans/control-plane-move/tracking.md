@@ -66,7 +66,7 @@ Each page's state, then every open item. An item leaves this file when its chang
 
 ## Iteration 3: a dead host
 
-Discovery done 2026-12-23, on the dev platform, one control plane and three on three hosts. The path that works: forget the host's module in the state, take the host out of `hosts` and give the control plane a live host, `cluster sync`, `host configure` on the live hosts, `cluster sync` again; then the recovery page of the case. `talos_cluster` was never created or replaced.
+Discovery done 2026-12-23, on the dev platform, one control plane and three on three hosts. The path that works: forget the host's module in the state, take the host out of `hosts` and give the control plane a live host, `cluster sync`, `host configure` on each live host that runs a control plane, `cluster sync` again; then the recovery page of the case. `talos_cluster` was never created or replaced.
 
 | Item                                                                                                                                                                                                          | Kind         | State          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | -------------- |
@@ -105,8 +105,9 @@ Discovery done 2026-12-23, on the dev platform, one control plane and three on t
 
 ## Later
 
-| Item                                                                                  | Kind  |
-| ------------------------------------------------------------------------------------- | ----- |
-| Scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029))          | build |
-| `cluster sync` refuses to replace `talos_cluster`, and to start a reset control plane | build |
-| The pages' checks as one command                                                      | build |
+| Item                                                                                                                                                                                                                     | Kind  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| Scheduled snapshots ([#1029](https://github.com/a-h-i/autark8s/issues/1029))                                                                                                                                             | build |
+| `cluster sync` refuses to replace `talos_cluster`, and to start a reset control plane                                                                                                                                    | build |
+| A shell cannot reach the wrong cluster: [#1061](https://github.com/a-h-i/autark8s/issues/1061) and [#1065](https://github.com/a-h-i/autark8s/issues/1065), built together; no page workaround for #1065 (`decisions.md`) | build |
+| The pages' checks as one command                                                                                                                                                                                         | build |

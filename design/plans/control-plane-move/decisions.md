@@ -11,7 +11,7 @@
 ### A dead host gets a page with today's commands first, then `cluster forget-host`
 
 - **Decided (Ahmed, 2026-12-23):** first a page, "the host is gone for good", with the commands the discovery proved, leading into the recovery pages; then a guarded command, `autark8s cluster forget-host <cluster> <host>`, and the page is edited to use it.
-- **Why:** the path is proven now and an adopter with a dead server needs it now. Its one dangerous step, `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off.
+- **Why:** the discovery runs showed a path with today's commands, by hand, and an adopter with a dead server needs it now. Its one dangerous step, `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off.
 - **Rejected:** the command first, because adopters would have no path until it ships. The page alone, because the step stays unguarded.
 - **Rejected:** `cluster sync` skipping a host that does not answer. `talos_machine` depends on the VM ids of every host (`tofu/modules/talos-cluster/main.tf:11,35`), and a cluster changed around a host that is still alive is how two control planes with one address happen. Reopen when clusters must change while a host is away for days.
 
@@ -38,7 +38,7 @@
 
 ### The two wrong-cluster faults of the CLI are fixed together, after the primary work
 
-- **Decided (Ahmed, 2026-12-23):** [#1061](https://github.com/a-h-i/autark8s/issues/1061) (a failed `cluster kubeconfig` or `talosconfig` leaves the shell on what it used before; `cluster kubeconfig` fails when the first control plane is down) and [#1065](https://github.com/a-h-i/autark8s/issues/1065) (two projects with a cluster of one name share its runtime folder) are built together, after the pages and their proofs.
+- **Decided (Ahmed, 2026-12-23):** [#1061](https://github.com/a-h-i/autark8s/issues/1061) (a failed `cluster kubeconfig` leaves `KUBECONFIG` as it was, and a failed `cluster talosconfig` leaves `TALOSCONFIG` empty, so neither stops the next command; `cluster kubeconfig` fails when the first control plane is down) and [#1065](https://github.com/a-h-i/autark8s/issues/1065) (two projects with a cluster of one name share its runtime folder) are built together, after the pages and their proofs.
 - **Decided:** no page gets a workaround for #1065 before its fix ships. The `export KUBECONFIG=/dev/null` lines the pages carry for #1061 stay until its fix.
 
 ## Pages
