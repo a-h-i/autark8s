@@ -8,6 +8,13 @@
 - **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
 - **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
 
+### A dead host gets a page with today's commands first, then `cluster forget-host`
+
+- **Decided (Ahmed, 2026-12-23):** first a page, "the host is gone for good", with the commands used in the discovery runs, leading into the recovery pages; then a guarded command, `autark8s cluster forget-host <cluster> <host>`, and the page is edited to use it.
+- **Why:** the discovery runs showed a path with today's commands, by hand, and an adopter with a dead server needs it now. Its one dangerous step, `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off.
+- **Rejected:** the command first, because adopters would have no path until it ships. The page alone, because the step stays unguarded.
+- **Rejected:** `cluster sync` skipping a host that does not answer. `talos_machine` depends on the VM ids of every host (`tofu/modules/talos-cluster/main.tf:11,35`), and a cluster changed around a host that is still alive is how two control planes with one address happen. Reopen when clusters must change while a host is away for days.
+
 ### Three control planes with quorum lost is run
 
 - **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
@@ -28,6 +35,11 @@
 - **Decided (Ahmed, 2026-12-23):** the four pages new in v0.2.0 go out as they are, and the fixes that keep a reader from harm follow within days as v0.2.1.
 - **Why:** the tag was cut before the reviews; the reader at risk is one in an outage on a release that is days old.
 - **Rejected:** keeping the recovery pages off the website until fixed, and fixing before publishing: both need a commit after the tag.
+
+### The two wrong-cluster faults of the CLI are fixed together, after the primary work
+
+- **Decided (Ahmed, 2026-12-23):** [#1061](https://github.com/a-h-i/autark8s/issues/1061) (a failed `cluster kubeconfig` leaves `KUBECONFIG` as it was, and a failed `cluster talosconfig` leaves `TALOSCONFIG` empty, so neither stops the next command; `cluster kubeconfig` fails when the first control plane is down) and [#1065](https://github.com/a-h-i/autark8s/issues/1065) (two projects with a cluster of one name share its runtime folder) are built together, after the pages and their proofs.
+- **Decided:** no page gets a workaround for #1065 before its fix ships. The `export KUBECONFIG=/dev/null` lines the pages carry for #1061 stay until its fix.
 
 ## Pages
 
