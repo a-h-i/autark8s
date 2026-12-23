@@ -1,19 +1,28 @@
-#!/usr/bin/env bats
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's install playbook"
+#MISE depends=["build:cli", "ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/**",
+#MISE   "fixture-projects/forgejo/autark8s.yaml",
+#MISE   "fixture-projects/forgejo/topology/**",
+#MISE   "scripts/capture-inventory.sh",
+#MISE   "tests/scripts/fixtures/install-guard/**",
+#MISE ]
+#MISE outputs=[]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for ansible/ansible_collections/autark8s/host/playbooks/install.yml in a TEST-NET fixture repo, with a stub ssh answering from scenarios.
 
-setup_file() {
-  go build -C "$BATS_TEST_DIRNAME/../../cli" -o "$BATS_FILE_TMPDIR/autark8s" ./autark8s
-}
-
 setup() {
-  repo=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # yq looks for a file named as its expression: not in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   gfx=$repo/tests/scripts/fixtures/install-guard
-  # The repo's pinned tools stay on PATH when HOME moves to the test's folder.
-  if command -v mise >/dev/null 2>&1; then eval "$(mise -C "$repo" env -s bash 2>/dev/null)" || true; fi
   fx=$BATS_TEST_TMPDIR/repo
   mkdir -p "$fx"
   cp -R "$repo/fixture-projects/forgejo/topology" "$fx/"
@@ -33,7 +42,7 @@ setup() {
   K=$(yq '.admins[].ssh_key' "$repo/fixture-projects/forgejo/autark8s.yaml") yq -n '.admins.example-admin.ssh_key = strenv(K)' >"$fx/autark8s.yaml"
   export AUTARK8S_PROJECT=$fx
   mkdir -p "$fx/ansible"
-  (cd "$repo/ansible" && tar --exclude=./collections --exclude='*.sops.yaml' -cf - .) | tar -C "$fx/ansible" -xf -
+  (cd "$repo/ansible" && tar --exclude='*.sops.yaml' -cf - ansible_collections) | tar -C "$fx/ansible" -xf -
   ln -s "$repo/ansible/collections" "$fx/ansible/collections"
   mkdir -p "$fx/ansible/inventory/host_vars"
   # TEST-NET addresses (RFC 5737): no real server answers, even without the stub.
@@ -354,7 +363,7 @@ snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | 
 # play <args>...: runs the real install playbook of the fixture's collection.
 play() {
   cd "$fx/ansible" || return
-  capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
+  capture_inventory "$repo/.cache/bin/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
   run ansible-playbook autark8s.host.install -e "install_tree=$tree_url" "$@"
   cd - >/dev/null
 }
@@ -1299,7 +1308,7 @@ EOF
   for vars in '{}' '{"install_verdict": {"ok": false, "errors": ["G2 running system: x"], "warnings": [], "targets": []}, "install_kickstart_problems": []}' \
     '{"install_verdict": {"ok": true, "warnings": ["1 VM runs"], "targets": [{"id": "a", "device": "/dev/a"}]}, "install_kickstart_problems": []}' \
     '{"install_verdict": {"ok": true, "warnings": [], "targets": [{"id": "a", "device": "/dev/a"}]}}'; do
-    capture_inventory "$BATS_FILE_TMPDIR/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
+    capture_inventory "$repo/.cache/bin/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
     run ansible-playbook "$BATS_TEST_TMPDIR/jump.yml" -e "$vars"
     [ "$status" -ne 0 ] || {
       echo "jumped with $vars"; return 1
