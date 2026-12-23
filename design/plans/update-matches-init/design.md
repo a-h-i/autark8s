@@ -20,7 +20,7 @@ The working tree is compared on every change. A release is compared once, when i
 ## Iterations
 
 1. **Links:** the host alerts' runbook links open the website, in new and existing projects.
-   - **Holds:** the starter, the reference project and the fixture; a step in the next minor's snapshot; the comparison with v0.2.0's snapshot goes, as the release flow says it should once that version is out.
+   - **Holds:** the starter, the reference project and the fixture; a step in v0.2.1's snapshot; the comparison with v0.2.0's snapshot goes, as the release flow says it should once that version is out.
    - **Shown by:** [the scenarios](iterations/1-links-scenarios.md).
 2. **Working tree:** the comparison for the version in progress.
    - **Holds:** the file that states the oldest version, the comparison, its exceptions, and the steps that repair what v0.2.0's update left behind. It replaces the tests of single merges it covers.

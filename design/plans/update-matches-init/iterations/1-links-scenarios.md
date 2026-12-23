@@ -1,6 +1,6 @@
 # Iteration 1: links, scenarios
 
-Status: draft
+Status: approved 2026-12-23
 
 ```text
 Scenario: A new project's host alerts link to the website
@@ -9,20 +9,20 @@ Scenario: A new project's host alerts link to the website
   Then a troubleshooting page of autark8s.org opens
 
 Scenario: An existing project gets the new links
-  Given a project made at v0.1 or v0.2, with its host alerts unedited
-  When it is updated to the next minor
+  Given a project made at v0.1 or v0.2.0, with its host alerts unedited
+  When it is updated to v0.2.1
   Then its host alert files are the ones a new project gets
 
 Scenario: An adopter's own changes are kept
   Given a project whose adopter changed a threshold beside a link and added an alert
-  When it is updated to the next minor
+  When it is updated to v0.2.1
   Then the threshold and the alert are as the adopter wrote them
   And the platform's alerts link to the website
   And the update does not stop
 
 Scenario: An adopter's own link is kept
   Given a project whose adopter pointed a host alert at their own page
-  When it is updated to the next minor
+  When it is updated to v0.2.1
   Then that alert still links to their page
 
 Scenario: The reference project passes its alert check

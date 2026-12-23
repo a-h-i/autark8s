@@ -25,6 +25,13 @@
 
 ### The links reach existing projects by replacing the address
 
-- **Proposed (2026-12-23):** a `RenameText` step in v0.3.0's snapshot.
+- **Decided (maintainer, 2026-12-23):** a `RenameText` step in v0.2.1's snapshot.
 - **Why:** only the old address changes, so an adopter's edit is kept and never stops the update.
 - **Rejected:** `Merge`. An edit next to a link would stop the update for a link.
+
+## The release
+
+### The steps are registered under v0.2.1, on `main`
+
+- **Decided (maintainer, 2026-12-23):** the next release is a patch of v0.2. `main` is merged into `release/v0.2` when it is tagged, so nothing is backported.
+- **Watch:** an update to a newer minor skips a patch whose commit is not on `main`. A fast-forward keeps the tag's commit on `main`; after a merge commit, v0.3.0's snapshot has to repeat v0.2.1's steps.
