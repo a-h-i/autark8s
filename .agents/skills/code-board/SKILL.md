@@ -28,7 +28,7 @@ Start as `.agents/review-boards/a-run.md` ("Finish open work first") says, with 
 
     One that removes or loosens a test waits for the maintainer, also when the test guards nothing;
 
-  - a fresh reviewer has passed it: an agent that did not write it, on another model family where one is installed, given the diff, the description with its proof, this skill, `docs/contributing/changes.md` and `docs/contributing/merging.md`, and none of the author's reasoning, finds no BLOCKER or SHOULD-FIX, no change in behaviour, and no test removed or loosened. It posts its review on the pull request in the finding format `groundwork:handoff` gives. When it finds something, fix it and have a fresh reviewer look again. Still a BLOCKER or SHOULD-FIX after the second round: stop, and leave that pull request for the maintainer.
+  - its review (`docs/contributing/merging.md`) also asked two questions of the reviewer, who was given the description's proof: does behaviour change, and is a test removed or loosened. A yes to either leaves the pull request for the maintainer.
 - **A merge that turns out wrong:** open the revert, say why in the run log's `Stopped:` line, and merge nothing else in that run.
 
 ## 1. Settle the range
