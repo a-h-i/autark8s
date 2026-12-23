@@ -11,7 +11,7 @@ Read 1 to 8 one by one: they keep a cached pass honest.
 3. **Given** a test that failed, **when** it is run again with nothing changed, **then** it runs again and fails again.
 4. **Given** a stored pass, **when** the nightly run or the release's run starts, **then** every script test runs, and none is replayed.
 
-5. **Given** a stored pass of a test that lists or copies a folder, **when** a new file appears in that folder and nothing else changes, **then** the test runs again. A list that does not cover the folder fails the run, as in 1.
+5. **Given** a stored pass of a test that lists or copies a folder, **when** a new file appears in that folder and nothing else changes, **then** the test runs again. The same holds for a file it looked for and did not find: a `go.work` that breaks the CLI's build, added at the root, makes the build run and fail. A list that covers neither fails the run, as in 1.
 6. **Given** a list that lacks a file, **when** the pre-push hook runs the test with an empty cache, **then** the hook fails as in 1, and a later run elsewhere finds no stored pass.
 7. **Given** a stored pass from a machine without `strace` or without something a test skips for, **when** the same test runs where it is there, **then** it runs.
 8. **Given** stored passes and stored dependencies for two versions of `ansible/requirements.yml`, **when** the version changes, **then** `reboot-play` gives the result that belongs to that version, never the other's.

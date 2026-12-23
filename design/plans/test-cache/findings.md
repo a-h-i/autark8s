@@ -23,6 +23,7 @@ Measured on 2026-12-23 with mise 2026.12.12, at `3c13819a`.
 - All 1035 tests pass traced, those that start containers (`publish-deb`, `publish-releases`) or a network namespace (`nftables`) included. They open 1912 of the 2708 tracked files; 138 Markdown files are never read, but some of `design/` is.
 - One `strace` over 8 parallel jobs is slow: 917 tests took 273 seconds, on a machine busy with other work. What a container reads through a daemon is not in the trace: not checked.
 - Every test that uses `tests/scripts/setup_suite.bash` reads some 350 files of `cli/` and `adi/`, since it builds the CLI. Outside `check`, `publish-deb` and `publish-releases`, which were not looked at, 9 files run that CLI; others build their own.
+- Files looked for and absent, once ignored paths and the folders on the list are left out: 3 for `helm-values-refs`, 2 for `reboot-play`, 293 for the CLI's build with Go's version stamping, nearly all from its `git status`. A source that does not exist is accepted by mise, and its appearance makes the task run.
 - `reboot-play` opens 2 of the 136 files of the host collection.
 
 ## Seen beside the plan
