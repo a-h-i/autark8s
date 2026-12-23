@@ -7,7 +7,8 @@
 #
 # Prints the folder of the host VM test's image, building it first when the
 # cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this install playbook,
-# this fixture, these packages of a host and this release of AlmaLinux. The image is what the install
+# this fixture, these packages of a host, these locked tools (mise.lock) and this
+# release of AlmaLinux. The image is what the install
 # playbook leaves on the fixture's host: a VM with UEFI firmware boots
 # AlmaLinux's installer from memory, as a server's rescue system; the playbook
 # runs against it through `autark8s host install`, jumps into the installer and
@@ -54,8 +55,8 @@ key=$({
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
     tests/host-vm/repo.sh packaging images/alma-build-tools \
     tests/host-vm/fixture/topology tests/host-vm/fixture/vars.yml \
-    | sort -z | xargs -0 sha256sum
-  cat "$HOST_VM_TOOLS/mise.toml" "$HOST_VM_TOOLS/mise.lock" | sha256sum
+    | LC_ALL=C sort -z | xargs -0 sha256sum
+  sha256sum <"$HOST_VM_TOOLS/mise.lock"
   echo "$treeinfo $HOST_VM_SYSTEM_GIB"
 } | sha256sum | cut -c1-16)
 image=$cache/image/$key
