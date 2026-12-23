@@ -1,24 +1,17 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
-# The tools the autark8s scripts run, as release v0.1.3 pins them. A pin in [tools] below wins.
 include = [
-  "git::https://github.com/a-h-i/autark8s.git//autark8s-tools/mise.toml?ref=v0.1.3",
+  ".mise/autark8s.toml",
 ]
 
-# The autark8s CLI and the autark8s scripts and checks: two archives of one release.
 [tool_alias]
 autark8s = "github:a-h-i/autark8s"
-autark8s-tools = "github:a-h-i/autark8s"
 # The DNS driver of the provider in autark8s.yaml's dns.providers: an ADI release of its own.
 autark8s-dns-route53 = "github:a-h-i/autark8s"
 
-# Keep both on the release the include above names.
 [tools.autark8s]
-version = "v0.1.3"
+version = "v0.2.0"
 matching_regex = "^autark8s-[0-9]"
 
-[tools.autark8s-tools]
-version = "v0.1.3"
-matching_regex = "^autark8s-tools-"
 
 [tools.autark8s-dns-route53]
 version = "0.2"
@@ -26,7 +19,6 @@ version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 
 [tools]
-prettier = "3.10.3"
 
 [settings]
 # Tasks run in parallel print each task's output whole, in order, every line
@@ -42,7 +34,7 @@ lockfile_platforms = [
   "macos-arm64",
 ]
 # A new release of autark8s installs without mise's minimum release age; `autark8s update` verifies its attestation itself.
-minimum_release_age_excludes = ["autark8s", "autark8s-tools"]
+minimum_release_age_excludes = ["autark8s"]
 
 # `mise run check`: the static checks and the admin key checks, in parallel.
 [tasks.check]
