@@ -43,7 +43,7 @@ Each is one pull request unless it says otherwise, reviewable alone. An iteratio
 | 3b  | Three control planes with quorum lost has a page, from a run                                                                                                                       | discovery running                                                         |
 | 4   | Each page is proven as written: the judgements that pass either way, the waits the stages hide, the steps run by hand                                                              | planned                                                                   |
 | 5   | A cluster's etcd is snapshotted without a person remembering                                                                                                                       | later                                                                     |
-| 6   | `cluster sync` refuses the two mistakes; the checks are one command                                                                                                                | later                                                                     |
+| 6   | `cluster sync` refuses the two mistakes; the checks are one command; a shell cannot reach the wrong cluster (#1061, #1065)                                                         | later                                                                     |
 
 - **1 first, before 0 lands:** v0.2.0 publishes the four pages on `main` as they are, so their fixes are cut from `main` and the two pull requests of iteration 0 rebase onto them.
 - **1 before 2:** a harmful step is fixed in the page as it is, in days; the new shape takes longer and should not hold it.

@@ -36,6 +36,11 @@
 - **Why:** the tag was cut before the reviews; the reader at risk is one in an outage on a release that is days old.
 - **Rejected:** keeping the recovery pages off the website until fixed, and fixing before publishing: both need a commit after the tag.
 
+### The two wrong-cluster faults of the CLI are fixed together, after the primary work
+
+- **Decided (Ahmed, 2026-12-23):** [#1061](https://github.com/a-h-i/autark8s/issues/1061) (a failed `cluster kubeconfig` or `talosconfig` leaves the shell on what it used before; `cluster kubeconfig` fails when the first control plane is down) and [#1065](https://github.com/a-h-i/autark8s/issues/1065) (two projects with a cluster of one name share its runtime folder) are built together, after the pages and their proofs.
+- **Decided:** no page gets a workaround for #1065 before its fix ships. The `export KUBECONFIG=/dev/null` lines the pages carry for #1061 stay until its fix.
+
 ## Pages
 
 ### One runbook per recovery case, shared steps in a procedure
