@@ -66,11 +66,18 @@ Each page's state, then every open item. An item leaves this file when its chang
 
 ## Iteration 3: a dead host
 
-| Item                                                                                                                                                                                                       | Kind     | State                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------- |
-| What `cluster sync`, `cluster kubeconfig` and `host configure` do when a host of the cluster does not answer, with one control plane and with three ([#378](https://github.com/a-h-i/autark8s/issues/378)) | discover | open                    |
-| Whether the dev platform can lose a host: powered off, and gone for good                                                                                                                                   | discover | open                    |
-| The options: a page with today's commands, a change to sync, or both                                                                                                                                       | decide   | waits for the discovery |
+Discovery done 2026-12-23, on the dev platform, one control plane and three on three hosts. The path that works: forget the host's module in the state, take the host out of `hosts` and give the control plane a live host, `cluster sync`, `host configure` on the live hosts, `cluster sync` again; then the recovery page of the case. `talos_cluster` was never created or replaced.
+
+| Item                                                                                                                                                                                                          | Kind         | State          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | -------------- |
+| 3a: the page "the host is gone for good", and the entry page's route to it                                                                                                                                    | write        | open           |
+| 3a: an e2e stage that loses a host for good, with its breaks                                                                                                                                                  | prove        | open           |
+| 3a: the recovery from a snapshot restarts the kubelet on each worker; without it the Cilium restart hung in one run                                                                                           | write, prove | open           |
+| 3a: the page says never to let the old host back on the network or unlock it before it is wiped; seen: two control planes with one address, and `sync` saying "No changes"                                    | write        | open           |
+| 3a: `docs/project/topology.md:71` gets the dead-host exception; the entry page says `check` passes with a dead host                                                                                           | write        | open           |
+| 3c: `cluster forget-host`: dry by default, lists what the state holds on the host, refuses while the topology uses the host or the host answers, asks for its name                                            | build        | open, after 3a |
+| Not run: the path without a snapshot starting from its own dead host; a dead host with data disks or only workers; two clusters on one dead host; a wiped server rejoining under the same name; real hardware | verify       | open           |
+| Both CoreDNS pods can sit on one control plane, so losing its host stops DNS in the cluster until they move                                                                                                   | decide       | open, to Ahmed |
 
 ## Iteration 3b: quorum lost
 

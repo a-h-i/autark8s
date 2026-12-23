@@ -8,6 +8,13 @@
 - **Why:** it is the likeliest real disaster, and [#378](https://github.com/a-h-i/autark8s/issues/378) says such a host fails every plan of its clusters, so the pages as run lead the reader into a dead end.
 - **Rejected:** saying "not run" on the entry page. The reader would have no path at all.
 
+### A dead host gets a page with today's commands first, then `cluster forget-host`
+
+- **Decided (Ahmed, 2026-12-23):** first a page, "the host is gone for good", with the commands the discovery proved, leading into the recovery pages; then a guarded command, `autark8s cluster forget-host <cluster> <host>`, and the page is edited to use it.
+- **Why:** the path is proven now and an adopter with a dead server needs it now. Its one dangerous step, `cluster tofu <cluster> -- state rm 'module.host["<dead>"]'`, is typed by hand with no check of the name, of what is forgotten, or of whether the host is really off.
+- **Rejected:** the command first, because adopters would have no path until it ships. The page alone, because the step stays unguarded.
+- **Rejected:** `cluster sync` skipping a host that does not answer. `talos_machine` depends on the VM ids of every host (`tofu/modules/talos-cluster/main.tf:11,35`), and a cluster changed around a host that is still alive is how two control planes with one address happen. Reopen when clusters must change while a host is away for days.
+
 ### Three control planes with quorum lost is run
 
 - **Decided (Ahmed, 2026-12-23):** the case gets a run on the dev platform and a page, in this plan, after the dead host.
