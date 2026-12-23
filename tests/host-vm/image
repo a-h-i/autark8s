@@ -7,7 +7,8 @@
 #
 # Prints the folder of the host VM test's image, building it first when the
 # cache (.cache/host-vm, or $HOST_VM_CACHE) has none for this install playbook,
-# this fixture, these packages of a host and this release of AlmaLinux. The image is what the install
+# this fixture, these packages of a host, these locked tools (mise.lock) and this
+# release of AlmaLinux. The image is what the install
 # playbook leaves on the fixture's host: a VM with UEFI firmware boots
 # AlmaLinux's installer from memory, as a server's rescue system; the playbook
 # runs against it through `autark8s host install`, jumps into the installer and
@@ -17,7 +18,8 @@
 # cache (tests/host-vm/check-install), and the installer must never have taken
 # a login without a password. The folder holds the drive (base.qcow2), the firmware's variables,
 # the host's key (known_hosts), the key pair root accepts, and the SOPS file with the passphrase the install
-# gave the host (host.sops.yaml) with the key that opens it (age.key). A build that fails
+# gave the host (host.sops.yaml) with the key that opens it (age.key). The drive holds only the blocks
+# the installed system uses. A build that fails
 # leaves its logs in the cache's image/failed/. The cache keeps the two images
 # used last. --rebuild ignores a cached image; --path prints the folder and
 # builds nothing. $HOST_VM_TREE names another
@@ -53,8 +55,8 @@ key=$({
     tests/host-vm/image tests/host-vm/installer.sh tests/host-vm/check-install tests/host-vm/vm.sh tests/host-vm/tree.sh \
     tests/host-vm/repo.sh packaging images/alma-build-tools \
     tests/host-vm/fixture/topology tests/host-vm/fixture/vars.yml \
-    | sort -z | xargs -0 sha256sum
-  cat "$HOST_VM_TOOLS/mise.toml" "$HOST_VM_TOOLS/mise.lock" | sha256sum
+    | LC_ALL=C sort -z | xargs -0 sha256sum
+  sha256sum <"$HOST_VM_TOOLS/mise.lock"
   echo "$treeinfo $HOST_VM_SYSTEM_GIB"
 } | sha256sum | cut -c1-16)
 image=$cache/image/$key
@@ -85,16 +87,28 @@ finish() {
 }
 trap finish EXIT
 
+# trim_image: discards the unused blocks, through a LUKS volume opened to discards until the VM's power-off.
+trim_image() {
+  local passphrase
+  passphrase=$(tree_passphrase "$work/tree-head") || vm_die "can't read the passphrase the install left"
+  printf '%s' "$passphrase" | vm_ssh 'name=$(lsblk -nlo NAME,TYPE | awk '\''$2 == "crypt" { print $1; exit }'\'') && cryptsetup refresh --allow-discards --key-file=- "$name" && fstrim --all --verbose' >&2 \
+    || vm_die "can't trim the image"
+}
+
 vm_say "building the image from $installer_tree with the install playbook; this takes about ten minutes"
 install_setup
 install_host alma
 install_check
+trim_image
 install_power_off
+# A discarded block stays in the file's length until the drive is copied.
+qemu-img convert -O qcow2 "$work/system1.qcow2" "$work/drive.qcow2"
 rm -rf "$image"
 mkdir -p "$image"
-mv "$work/system1.qcow2" "$image/base.qcow2"
 mv "$work/vars.fd" "$work/known_hosts" "$work/id_ed25519" "$work/id_ed25519.pub" "$work/age.key" "$image/"
 mv "$(tree_secrets "$work/tree-head")" "$image/host.sops.yaml"
+# base.qcow2 marks the image as built, so the whole drive is renamed to it last.
+mv "$work/drive.qcow2" "$image/base.qcow2"
 built=true
 touch "$image/used"
 # shellcheck disable=SC2012 # ls -t orders by use time

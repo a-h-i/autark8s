@@ -7,7 +7,7 @@ Run every command from the repo root, on `main`, or on `release/vX.Y` for a patc
 
 ## 1. While you work
 
-**Release notes are for adopters only:** people who run hosts and clusters with the platform. A change an adopter must know about or act on adds a note file to `docs/releases/unreleased/` in the same change. A change an adopter would never meet gets none: tests, CI, refactors, contributor docs, the dev platform. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
+**A change an adopter must know about or act on adds a note file** to `docs/releases/unreleased/` in the same change. [The release flow](release-flow.md#2-the-notes-and-scriptsprepare-release) says what a note holds and which changes get one.
 
 **The release's checklist is an issue,** titled `vX.Y checklist` for a major or minor release, such as `v0.2 checklist`, with the label `area/ci`. It lists what can only be done once a candidate of that release exists: a run that needs a published tag, or a step by hand. A change that leaves such a step adds a line to it in the same pull request, with what to run and what shows it worked, and creates the issue when there is none. A patch release has no checklist.
 
@@ -77,7 +77,7 @@ A patch, `vX.Y.Z` with `Z` above 0, is tagged on its line's branch, `release/vX.
 
 ### A patch by cherry-pick
 
-1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)).
+1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)). Every step `main` registers under the patch's version [is among them](release-flow.md#6-a-snapshot-for-autark8s-update).
 2. **Prepare it on the branch:** sections 2 to 4, with `release/vX.Y` in place of `main`. `scripts/prepare-release` takes the branch's own note files.
 
    ```sh

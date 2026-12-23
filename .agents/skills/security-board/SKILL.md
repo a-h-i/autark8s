@@ -9,31 +9,21 @@ A board of named experts audits what was merged into autark8s for what it gives 
 
 ## Rules
 
+- **A run goes as `.agents/review-boards/a-run.md` says.** The steps below hold only what is this board's own.
 - **Findings are public.** A fix is a pull request and a problem is an issue, as for any other work. `SECURITY.md` asks outside reporters to prefer a private report; it does not bind this board.
 - **A live secret is the exception.** A key, token or password found in the repository or its history is told to the maintainer in the run's report, with where it is and never its value. Nothing of it goes in a pull request, an issue or the log until the maintainer says it is rotated.
-- **A fix is its own pull request.** It needs the path, cited by `file:line`, and a test that fails before the fix and passes after. Without both, file it. Labels `security` and `agent/security-board`.
-- **One concern per pull request,** small enough to review in a few minutes. A fix that needs a design decision, or changes a name an adopter's files carry, is an issue.
-- **Merge nothing.** Every fix waits for the maintainer (`AGENTS.md`, "What agents merge").
-- **Leave alone code an open pull request touches:** someone is working there.
+- **Follow `docs/contributing/changes.md`:** one concern per pull request, a fix with its path, by `file:line`, and its failing test, and what an open pull request touches left alone.
+- **A fix without its path or its test is filed,** not made. Labels `security` and `agent/security-board`.
+- **Merge nothing.** Every fix waits for the maintainer (`docs/contributing/merging.md`).
 - **Never attack anything.** Prove a path by reading the code, by a test, or by a run on a VM or the dev platform this run started. Never against a real host, cluster, provider account or another party's service.
-- **Secrets:** never open a `*.sops.yaml` or anything under `~/.ssh/`.
-- **Follow `AGENTS.md`** (precedent first, checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
-- **Limits per run:** at most ten pull requests and ten new issues. With ten open pull requests labelled `agent/security-board`, open none. Findings past the limit are not dropped: list them in the run log's `Carried over:` line, and the next run takes the ones that still hold first.
+- **Follow `AGENTS.md`** (checks, safety rules), `SECURITY.md` (scope, supported versions) and the layout (`docs/contributing/layout.md`).
+- **Limits per run:** at most ten pull requests and ten new issues. With ten open pull requests labelled `agent/security-board`, open none.
 
 ## 1. Settle the range
 
-- **Given a pull request, a commit range or a path:** audit that. A path means the code under it as it is.
-- **Otherwise:** find the open issue labelled `agent/security-board` titled `Security board: run log`. Its last comment's `Reviewed through: <sha>` is the base. With no log issue, the base is the first commit on `origin/main` of the last 7 days.
-- **Freeze the head:** fetch, then take the commit `origin/main` names now as the head for the whole run. What merges during the run is the next run's.
-- **Check the base is an ancestor of the head** (`git merge-base --is-ancestor <base> <head>`). When it is not, use the 7-day base and say so in the log's `Not checked:` line.
+As `.agents/review-boards/a-run.md` says, with the log `Security board: run log`.
 
-```sh
-gh issue list --label agent/security-board --search '"Security board: run log" in:title' --state open --json number
-git fetch origin && head=$(git rev-parse origin/main)
-git log --format='%h %s' --name-only <base>.."$head"
-```
-
-Leave out commits from this board's own pull requests. The last log comment's `Carried over:` findings join this run's. Nothing left: do step 4 and step 9, log the run and stop.
+- **Nothing left:** do step 4 and step 9, log the run and stop.
 
 ## 2. Seat the board
 
@@ -41,13 +31,13 @@ Seat it from the files the range touched, as the roster (`.agents/review-boards/
 
 ## 3. See what is already open
 
+As `.agents/review-boards/a-run.md` says, with the issues labelled `security`, and the open code scanning alerts:
+
 ```sh
-gh pr list --state open --json number,title,files,labels
-gh issue list --state open --label security --json number,title,body
 gh api 'repos/a-h-i/autark8s/code-scanning/alerts?state=open' --jq '.[] | {number, rule: .rule.id, path: .most_recent_instance.location.path}'
 ```
 
-Note every file an open pull request touches: those are out of bounds for a fix. A finding an open issue, pull request or alert already covers is dropped, or added there when it adds something new.
+A finding an alert already covers is dropped too.
 
 ## 4. Check what already guards
 
@@ -84,12 +74,10 @@ A vulnerability has a path someone can take. Hardening is a defence that is miss
 
 ## 6. Synthesize
 
-Act as the orchestrator, not another auditor:
+As `.agents/review-boards/a-run.md` says, and:
 
-- Merge duplicates, keeping each expert who raised it.
-- Check each path yourself against the code at the head. A path that does not hold is dropped.
 - Check each against the supported lines (`SECURITY.md`): a flaw in code a release already ships says which lines, so the maintainer can backport.
-- Rank by severity. Split into **fix now** (a path shown, a test that can fail on it, small) and **issue**. Fixes stay outside files open pull requests touch.
+- Rank by severity. **Fix now** is a path shown, a test that can fail on it, and small.
 
 ## 7. Fix, one pull request per concern
 
@@ -107,7 +95,7 @@ git worktree add .claude/worktrees/security-board-<slug> -b security-board/<slug
 
 ## 8. File the rest as issues
 
-One issue per problem, up to the limit, in the problem shape `CONTRIBUTING.md` ("Issues") gives, with the severity in `Why it matters` beside the expert's name. Labels: the `area/` label, `security`, and `agent/security-board`.
+As `.agents/review-boards/a-run.md` says, with the severity in `Why it matters` beside the expert's name. Labels: the `area/` label, `security`, and `agent/security-board`.
 
 ## 9. Follow fixes to a release
 
@@ -133,4 +121,4 @@ A live secret sets `Stopped: yes, see the report to the maintainer`, and nothing
 
 ## 11. Report
 
-Never call a run with something in `Not checked:` a clean one. The first line says the state: the pull requests and issues opened with the highest severity among them, or nothing found. A live secret comes before everything else. Then the range and who sat. End with at most one question.
+As `.agents/review-boards/a-run.md` says. The first line names the highest severity among what was opened, and a live secret comes before everything else.

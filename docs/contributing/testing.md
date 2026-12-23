@@ -26,7 +26,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 ## 2. Where they run
 
 - **While working:** the part that covers the change. [AGENTS.md](../../AGENTS.md#how-to-work) has the commands.
-- **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([CONTRIBUTING.md](../../CONTRIBUTING.md#setting-up)).
+- **Before each push:** the git pre-push hook runs the affected checks and tests on the tip of each pushed branch, and names each skipped task ([workstation-setup.md](workstation-setup.md)).
 - **In CI, on every pull request and on `main`:** the same set, plus the heavier workflows: the VM tests, the package checks, the live driver tests, the repo's image scan (`images.yaml`), the Go module scan (`scan-go.yaml`) and CodeQL. A heavy workflow runs only when a path it watches changes; its `on.push.paths` lists them. A pull request reports one required result, `ci / gate`, which also passes for a workflow that was skipped.
 - **A passed script test is replayed,** where it is a [file task](test-writing-guide.md#test-files-as-tasks) and nothing it reads has changed: on a workstation, in the hook, and in CI, where `actions/cache` keeps the results and a pull request reads what its base branch stored. Each night on `main`, and in the release workflow before anything is published, every script test runs with no stored result (`gh workflow run check.yaml --ref <branch>` by hand).
 - **On a schedule:** the host upgrade from the last release, nightly; the scans of images (`images.yaml` and `scan-cluster-images`, which is schedule-only) and Go modules (`scan-go.yaml`), daily; and CodeQL, weekly. No pull request waits for them.

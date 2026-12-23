@@ -33,7 +33,7 @@ type Merge struct {
 // Apply leaves a missing file alone, and writes the merge into one that differs from theirs. A merge with a
 // conflict is written with git's markers, and stops the update once every file is merged.
 func (m Merge) Apply(env Env) ([]string, error) {
-	paths, err := m.paths(env.Root)
+	paths, err := clusterPaths(env.Root, m.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -57,10 +57,10 @@ func (m Merge) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
-// paths returns Path, or Path for each cluster with a Flux entry file in the project.
-func (m Merge) paths(root string) ([]string, error) {
-	if !strings.Contains(m.Path, clusterToken) {
-		return []string{m.Path}, nil
+// clusterPaths returns path, or path for each cluster with a Flux entry file in the project.
+func clusterPaths(root, path string) ([]string, error) {
+	if !strings.Contains(path, clusterToken) {
+		return []string{path}, nil
 	}
 	entries, err := topology.EntryFiles(root)
 	if err != nil {
@@ -68,7 +68,7 @@ func (m Merge) paths(root string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		out = append(out, strings.ReplaceAll(m.Path, clusterToken, e.Cluster))
+		out = append(out, strings.ReplaceAll(path, clusterToken, e.Cluster))
 	}
 	return out, nil
 }

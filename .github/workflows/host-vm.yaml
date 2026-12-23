@@ -3,7 +3,8 @@ name: host-vm
 # just installed, on one that the base commit installed and nothing has set up, and on
 # one that the base commit set up. The VM is the image the install
 # playbook makes (tests/host-vm/image), this commit's or the base commit's (tests/host-vm/base-image),
-# each built here only when no cache holds it. A change
+# each built here only when no cache holds it. Only a run on main saves an image to the cache; the image
+# job hands one it built to the run jobs as an artifact kept for one day. A change
 # to the install runs this workflow too, beside install-vm: the host playbook must still
 # set up what the install makes. The VM gets a host's packages as the commit builds them, signed
 # with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
@@ -171,7 +172,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: .cache/host-vm/image/${{ env.IMAGE }}
@@ -207,6 +208,23 @@ jobs:
             exec tests/host-vm/base-image "$BASE"
           fi
           exec tests/host-vm/image
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          key: host-vm-image-${{ env.IMAGE }}-${{ needs.base.outputs.week }}
+      # On main too: a save can fail, and the run jobs still need the image.
+      - name: Hand the built image to the run jobs
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-vm-image-${{ env.IMAGE }}
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
       - name: Keep the logs of a failed build
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -236,10 +254,26 @@ jobs:
           version: 2026.12.12
           cache: false
           install_args: --locked
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
         with:
           path: .cache/host-vm/image/${{ env.IMAGE }}
           key: host-vm-image-${{ env.IMAGE }}-${{ needs.base.outputs.week }}
+      # A pattern that matches nothing downloads nothing, and tests/host-vm/run then builds the image.
+      - name: The image this run's image job built
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: host-vm-image-${{ env.IMAGE }}
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          merge-multiple: true
+      # An artifact keeps no file modes, and ssh refuses a key others can read.
+      - name: Close the downloaded image's keys
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          for key in ".cache/host-vm/image/$IMAGE"/{id_ed25519,age.key}; do
+            [[ ! -f $key ]] || chmod 600 "$key"
+          done
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/host-vm/collections

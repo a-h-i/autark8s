@@ -46,7 +46,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    ```
 
    - It moves the project to the newest full release GitHub lists. `--to <release>` names another, newer one, a release candidate too.
-   - It takes each full release between the pinned one and the target, then the target: from v0.1.0 to v0.4.0, it takes v0.2.0, v0.3.0 and v0.4.0.
+   - It takes each full release between the pinned one and the target, patches too, then the target: from v0.2.0 to v0.4.0, it takes v0.2.1, v0.3.0 and v0.4.0, with any other patch released between them.
    - It runs the target's CLI when the running one isn't it, after it has verified that CLI ([what it verifies](#what-update-verifies)).
    - From v0.2.0 on, it writes `.mise/autark8s.toml`, the release's versions of the tools the CLI runs and of mise, and makes `mise.toml` include it. It replaces the file whole: don't edit it. Everything else in `mise.toml` stays. When the release needs a newer mise than yours, `mise lock` stops and names it: update mise, then run `autark8s update --continue`.
    - A tool you pin in `[tools]` of `mise.toml` wins over the release's pin, with every option of it. The update leaves it and names it each time: remove the pin to go back to the release's version. It doesn't name a tool pinned by another file you include.
@@ -63,6 +63,9 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
    - a release in the range that GitHub no longer lists: it names that release and the two it falls between.
 4. **The branch:** `deps/autark8s`, made from `HEAD` and checked out; `deps/autark8s-1`, `-2`, … when the name is taken.
 5. **One commit per version,** `chore(deps): update autark8s to vX.Y.Z`. Each commit moves every pin of its release, in every cluster: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's `OCIRepository`. A version whose release needs more also adds a file, writes a block or a setting into a file, as its notes say. Everything else in a file stays as it is. An adopter with another commit convention rewords the commits before merging.
+   - **The versions of the platform's core parts in your files,** from v0.2.1 on: the last commit, the target's, also raises the ones older than a new project's. They are the Ansible collections in `ansible/requirements.yml` and the `mikefarah/yq` image (tag and digest) in each cluster's `apps/lgtm/alertmanager-patch.yaml`. Only the value changes, and only where the starter has it: in that file, the `render-configs` container. A container you added or renamed is yours, and so is the version of every app you deploy, Forgejo too.
+   - It never lowers a version, and adds no collection or file. To stay on an older version, set it back after each update.
+   - It leaves, and names in its output, what it can't compare or what is yours: a range or a branch, a collection from another source, an image from another registry or name, and a file git doesn't track, unless the update already changed it for the release's pins.
 6. **A version deployed on its own ends the update.** The merge moves the clusters straight to the branch's last version, skipping those between. A release that can't be skipped says so in its notes. `update` commits it and stops there, even when the target is later, and says why. Then:
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.
@@ -74,7 +77,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 ### Special cases
 
 - **A release candidate** is taken only as the target, and makes every change its release makes. From a candidate, a later candidate or the release moves only the pins, unless it changes something the candidate didn't.
-- **A patch of an older line:** moving to a newer minor line, `update` skips a patch release of an older line, made on that line's branch: from v0.0.3 to v0.1.0, it takes v0.1.0 alone, though v0.0.4 is out. A fix lands on `main` first, so v0.1.0 already holds v0.0.4's. From v0.1 on, `--to` takes such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. A v0.0.x patch is taken by hand, as its release notes say: v0.0.x's CLI has no `update`.
+- **A patch of an older line** is a release like any other: `update` takes every full release between the pin and the target, in version order, so from v0.0.3 to v0.2.1 it takes v0.0.4 on the way. The target's CLI runs the update, so a target before v0.2.1 keeps that release's behaviour: it skips a patch of an older line made on that line's release branch, as v0.1.0 skips v0.0.4. From v0.1 on, `--to` can end at such a patch: with v0.2.0 out, `--to v0.1.1` takes v0.1.1. It can't end at a v0.0.x patch, as v0.0.x's CLI has no `update`: take one by hand, as its release notes say, or pass it on the way to a later release.
 
 ## When `update` stops
 

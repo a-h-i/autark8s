@@ -95,11 +95,11 @@ vm_free_port() {
   python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
-# vm_add_drive <name> <qcow2> <serial>: one more drive of the VM, on the variant's bus.
+# vm_add_drive <name> <qcow2> <serial>: one more drive of the VM, on the variant's bus, which frees what the VM discards.
 vm_add_drive() {
   local device=nvme
   [[ $HOST_VM_BUS == nvme ]] || device=virtio-blk-pci
-  vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2" -device "$device,drive=$1,serial=$3")
+  vm_drives+=(-drive "file=$2,if=none,id=$1,format=qcow2,discard=unmap" -device "$device,drive=$1,serial=$3")
 }
 
 vm_prepare() {
