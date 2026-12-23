@@ -439,3 +439,134 @@ push() {
   one
   [ "$status" -eq 0 ]
 }
+
+# bats_task <sources> <bats file body>: writes the task test:a:one as a file of bats tests.
+bats_task() {
+  unset BASH_ENV AUTARK8S_TEST_SLOT AUTARK8S_TRACED_TEST
+  # By its folder: on PATH bats may be a mise shim, which needs a tool config.
+  cat >mise-tasks/test/a/one <<EOF
+#!/usr/bin/env -S scripts/traced $BATS_ROOT/bin/bats --no-parallelize-across-files
+#MISE sources=["scripts/traced", $1]
+#MISE outputs=[]
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+$2
+EOF
+  chmod +x mise-tasks/test/a/one
+}
+
+@test "a bats task: what one test of several reads unlisted fails, and listed it is replayed" {
+  echo two >data/two
+  bats_task '"data/one"' $'@test "a" { cat data/one; }\n@test "b" { cat data/two; }'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/two"* ]]
+  bats_task '"data/one", "data/two"' $'@test "a" { cat data/one; }\n@test "b" { cat data/two; }'
+  one
+  [ "$status" -eq 0 ]
+  one
+  replayed
+}
+
+@test "a bats task: what runs outside the tests is traced too" {
+  local name
+  for name in top setup_file teardown_file setup_suite; do echo "$name" >"data/$name"; done
+  echo 'setup_suite() { cat data/setup_suite >/dev/null; }' >mise-tasks/test/a/setup_suite.bash
+  bats_task '"data/one"' 'cat data/top >/dev/null
+setup_file() { cat data/setup_file >/dev/null; }
+teardown_file() { cat data/teardown_file >/dev/null; }
+@test "a" { true; }'
+  one
+  [ "$status" -ne 0 ]
+  for name in top setup_file teardown_file setup_suite; do [[ $output == *"opened: data/$name"* ]]; done
+}
+
+@test "a bats task: a test that ran without a trace fails it" {
+  bats_task '"data/one"' 'setup_file() { unset BASH_ENV; }
+@test "a" { true; }'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"1 tests ran without a trace"* ]]
+}
+
+# cutting_strace <times>: a strace that loses the end of a test's trace that many times.
+cutting_strace() {
+  rm -rf "$BATS_TEST_TMPDIR/cut" "$BATS_TEST_TMPDIR/cuts"
+  mkdir "$BATS_TEST_TMPDIR/cut"
+  cat >"$BATS_TEST_TMPDIR/cut/strace" <<EOF
+#!/usr/bin/env bash
+"$(command -v strace)" "\$@"
+status=\$?
+log= previous=
+for word; do [[ \$previous != -o ]] || { log=\$word; break; }; previous=\$word; done
+if [[ \$log == */tests/* && \$(cat "$BATS_TEST_TMPDIR/cuts" 2>/dev/null | wc -l) -lt $1 ]]; then
+  echo cut >>"$BATS_TEST_TMPDIR/cuts"
+  sed -i '/+++ /d' "\$log"
+fi
+exit \$status
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/cut/strace"
+}
+
+@test "a bats task: a test's cut trace runs everything once more, and a second one fails" {
+  bats_task '"data/one"' '@test "a" { cat data/one; }'
+  cutting_strace 1
+  PATH=$BATS_TEST_TMPDIR/cut:$PATH one
+  [ "$status" -eq 0 ]
+  [[ $output == *"strace died, running test:a:one once more"* ]]
+  echo two >data/one
+  cutting_strace 2
+  PATH=$BATS_TEST_TMPDIR/cut:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"strace died twice"* ]]
+}
+
+@test "a program run by a relative path as a new process's first call is read" {
+  printf '#!/bin/sh\ncat one\n' >data/run
+  chmod +x data/run
+  task '"data/**"' 'cd data && ./run; true'
+  one
+  [ "$status" -eq 0 ]
+}
+
+# A process that forbids dumps: strace can't name its descriptors, nor, without CAP_SYS_PTRACE, read its paths.
+@test "a descriptor strace can't name lists every folder the process, or its parent, opened" {
+  task '"data/one"' true
+  fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"data\", O_RDONLY|O_DIRECTORY) = 3" \
+    "1 clone(child_stack=NULL, flags=SIGCHLD) = 2" "2 getdents64(3, 0x55d1 /* 3 entries */, 32768) = 72" \
+    "2 +++ exited with 0 +++" "1 +++ exited with 0 +++" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data"* ]]
+}
+
+@test "a descriptor strace can't name, in a process that opened no folder, fails the run" {
+  task '"data/**"' true
+  local call
+  for call in 'getdents64(3, 0x55d1 /* 3 entries */, 32768) = 72' 'openat(7, \"one\", O_RDONLY) = 3'; do
+    fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 '"$call"'" "1 +++ exited with 0 +++" >"$log"'
+    PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+    [ "$status" -ne 0 ]
+    [[ $output == *"can't read the trace"* ]]
+  done
+}
+
+@test "a process that forbids dumps never passes on what it listed unseen" {
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  local list='import ctypes, os; ctypes.CDLL(None).prctl(4, 0); os.listdir("data")'
+  task '"data/one"' "python3 -c '$list'"
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data"* || $output == *"can't read the trace"* ]]
+}
+
+@test "a bats task's tests keep to the machine's limit" {
+  cp "$repo/scripts/test-slots" scripts/
+  export AUTARK8S_TEST_SLOTS=1 TMPDIR=$BATS_TEST_TMPDIR COUNTS=$BATS_TEST_TMPDIR/counts
+  bats_task '"data/one"' 'count() { mkdir -p "$TMPDIR/running/$$"; sleep 0.5; ls "$TMPDIR/running" | wc -l >>"$COUNTS"; rmdir "$TMPDIR/running/$$"; }
+@test "one" { count; }
+@test "two" { count; }'
+  sed -i '1s/--no-parallelize-across-files/--no-parallelize-across-files --jobs 2/' mise-tasks/test/a/one
+  one
+  [ "$status" -eq 0 ]
+  [ "$(sort -n "$COUNTS" | tail -1)" -eq 1 ]
+}
