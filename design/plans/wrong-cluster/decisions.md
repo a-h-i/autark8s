@@ -1,18 +1,13 @@
 # Decisions
 
-## The folder's name
+## The folder
 
 ### The project's folder tells two projects apart
 
 - **Decided (maintainer, 2026-12-23):** the project's folder, not its repository's address.
 - **Why:** two checkouts of one repository, such as a worktree, must not share the files either.
-- **What follows:** a snapshot taken in one checkout is not in the folder of another. A project removed and another made at the same path have the same name.
 
-### The path is escaped as systemd does
-
-- **Decided (maintainer, 2026-12-23):** as `systemd-escape --path`, `-` escaped too.
-- **Why:** the name stays readable and leads back to its project, and two paths never share a name.
-- **Rejected:** a hash, which nobody can read; `/` to `-` alone, which gives `/a/b-c` and `/a/b/c` one name.
+How the folder's path becomes a name was decided the same day, as `systemd-escape --path` writes it, and opened again by the maintainer once the limit of 255 bytes was known: [question 1](questions.md).
 
 ## The pages
 
@@ -22,6 +17,6 @@
 
 ## Scope
 
-### #1061 and #1065 are built together
+### #1065 and #1061 are separate iterations
 
-- **Decided (maintainer, 2026-12-23):** after the primary work of `design/plans/control-plane-move`.
+- **Decided (maintainer, 2026-12-23):** #1065 first, then #1061, after the primary work of `design/plans/control-plane-move`. This plan does not design #1061.

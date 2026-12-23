@@ -2,7 +2,7 @@
 
 **Goal:** a shell set up for one project's cluster can never reach another project's cluster of the same name.
 
-**Tracked by:** [#1065](https://github.com/a-h-i/autark8s/issues/1065), with [#1061](https://github.com/a-h-i/autark8s/issues/1061). Both came from [#1158](https://github.com/a-h-i/autark8s/issues/1158).
+**Tracked by:** [#1065](https://github.com/a-h-i/autark8s/issues/1065), then [#1061](https://github.com/a-h-i/autark8s/issues/1061). The wider work is [#1158](https://github.com/a-h-i/autark8s/issues/1158).
 
 | File                         | Holds                                                         |
 | ---------------------------- | ------------------------------------------------------------- |

@@ -6,7 +6,7 @@ Read and run on 2026-12-23 at `7a7810e2`, on Linux. Nothing was run on macOS.
 
 Two copies of `fixture-projects/small`, each with its own `api_hostname`, one runtime folder, the real `sops` and `talosctl`, no cluster.
 
-| Command                                                | CLI of `main`                                             | Scratch build with the new name                             |
+| Command                                                | CLI of `main`                                             | Scratch build, name escaped                                 |
 | ------------------------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------- |
 | `cluster talosconfig small` in one, then in two        | the same path twice                                       | two paths                                                   |
 | `talosctl config info` in the shell of one             | `Endpoints: api.two.example.com`: **the other project's** | `Endpoints: api.one.example.com`                            |
@@ -16,22 +16,39 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 - The scratch build's second project was in a folder with a space and a `:`. Its folder was `…trial\x20two\x3ax-p/small`, mode 0700 at each level, and `systemd-escape -u --path` gave the path back.
 - **Not run:** `cluster kubeconfig` without `--oidc` with two projects, which needs two clusters that answer. It writes to the same folder (`cli/autark8s/cmd/cluster/access.go:127`).
 
-## Names and lengths
+## Four ways to name the project
 
-- `systemd-escape --path` leaves `:`, `_` and `.` (but for a leading one), and writes any other byte as `\xNN`, each byte of a letter outside ASCII too (systemd 262).
-- **It has no limit of its own:** a path of 386 characters gave a name of 384. Creating a folder with a 256-byte name fails with `File name too long`.
-- **Lengths:** `/home/li/项目/我的家庭服务器集群配置仓库` gives 189 bytes, `/home/user/مشاريع/المنصة التجريبية` 183. The longest of the folders up to three levels under this workstation's repositories and worktrees gives 138.
-- **systemd's own answer to a long unit name** is to cut it and add `_` and 16 hexadecimal digits of a hash (`unit_name_hash_long` in `src/basic/unit-name.c`, v262).
-- **A `:` in the path of `KUBECONFIG`:** `kubectl config current-context` says `current-context is not set`, and `kubectl get` tries `localhost:8080`. A file that is gone gives the same. A backslash in the path works.
-- **The project's root keeps its links:** `project.Root` uses `filepath.Abs` (`cli/internal/project/project.go:72`), which gave the link's path when run from a link.
-- **macOS, from memory:** the CLI's RAM disk is HFS+, which ignores case. Two projects whose paths differ only in case, possible on a case-sensitive volume, would share a folder.
+**A path in the module's shell command,** `"${path.module}/build-iso.sh ${var.build_dir}/${var.vm.name}"` (`tofu/modules/talos-vm/iso.tf:17`), tried in a scratch root of the same form with OpenTofu 1.13.12:
 
-## The module and a backslash
+| Build folder                    | What the script got                         |
+| ------------------------------- | ------------------------------------------- |
+| escaped, `…my\x2dproject/…`     | `…myx2dproject/…`: the wrong folder         |
+| nested, `…/my-project/…`        | the right one                               |
+| nested, `…/my project/…`        | two arguments, which `build-iso.sh` refuses |
+| `my-project-3f9a1c2b7d60e415/…` | the right one                               |
+| escaped, quoted in the module   | the right one                               |
 
-- `tofu/modules/talos-vm/iso.tf:17` has `"${path.module}/build-iso.sh ${var.build_dir}/${var.vm.name}"`.
-- The same form in a scratch root, OpenTofu 1.13.12, `build_dir` with `my\x2dproject`: the script got `myx2dproject`. With the folder in `environment` and `"$ISO_DIR"` in the command, it got the right one.
 - The upload (`iso.tf:43`) takes the path as it is: the provider opens a plain path with `os.Open` (dmacvicar/libvirt v0.9.9, `internal/provider/volume_upload.go`). Read, not run.
-- A new build folder should cause no plan for a VM that exists: `create` is under `ignore_changes` (`iso.tf:46-48`). Read, not run; the live run shows it.
+- The review of this plan showed that a `tofu test` with the mocked provider catches the first row without a VM.
+
+**A `:` in `KUBECONFIG`:** `kubectl` reads it as a list. With a nested path `…/a:b/demo/kubeconfig`, run from a folder that has a `b/demo/kubeconfig`, `kubectl config current-context` gave that other file's context. With no such file it finds no config and tries `localhost:8080`, as it does for a file that is gone. A backslash works.
+
+**Lengths:** a name is at most 255 bytes (`File name too long` at 256).
+
+- `systemd-escape --path` writes each byte of a letter outside ASCII as `\xNN`, and leaves `:`, `_` and `.` but for a leading one (systemd 262). It has no limit: a path of 386 characters gave a name of 384.
+- `/home/li/项目/我的家庭服务器集群配置仓库` gives 189 bytes, `/home/user/مشاريع/المنصة التجريبية` 183. The longest of the folders up to three levels under this workstation's repositories and worktrees gives 138.
+- systemd's own answer to a unit name that is too long is to cut it and add `_` and 16 hexadecimal digits of a hash (`unit_name_hash_long` in `src/basic/unit-name.c`, v262).
+- `kubectl` and `talosctl` both read their config in nested folders 626 bytes deep.
+
+**Two projects in one nested folder:** a project `/a` with a cluster `b` and a project `/a/b` with a cluster `build` both use `a/b/build`. A cluster may be called `build` (`cluster.schema.json:82`). By reading; two projects never get one `kubeconfig` this way.
+
+**macOS, from memory:** the CLI's RAM disk is HFS+, which ignores case. Two project paths that differ only in case would share an escaped or a nested folder there, and not a hashed one.
+
+## Other facts the design rests on
+
+- **The project's root keeps its links:** `project.Root` uses `filepath.Abs` (`cli/internal/project/project.go:72`), which gave the link's path when run from a link.
+- **A new build folder should cause no plan for a VM that exists:** `create` is under `ignore_changes` (`iso.tf:46-48`). Read, not run; the live run shows it.
+- **An ISO built before the change is not built again after it:** the build step is in the state, and only a new system disk replaces it (`iso.tf:13-28`). The review showed it in a scratch root.
 
 ## Every place that spells the folder
 
@@ -67,6 +84,7 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 
 - `docs/runbooks/replace-a-lost-control-plane.md:22-23` takes it from the talosconfig's path and needs no change.
 - `docs/concepts/secrets.md:29`, `docs/project/talos.md:87-89` and `docs/project/opentofu.md:64` name no cluster folder: read them again with the change.
+- Only if the module changes: `tofu/modules/talos-vm/README.md:21` says what the build command gets.
 - `web-docs/`, `docs/quickstart.md` and the two other repositories spell it nowhere.
 
 **Spells it, for us**
