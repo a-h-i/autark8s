@@ -13,6 +13,7 @@ The maintainer merges, or approves and lets an agent merge. An agent merges its 
 - **Two questions decide,** and a yes to either sends the pull request to the maintainer:
   - Does anything an adopter runs or relies on behave differently afterwards?
   - Is a test or a check removed, skipped or loosened?
+- **A test that is replaced is not removed** while what replaces it fails on the same breakages: three tests become one table, or a test moves to a shared helper. One that asserts less is loosened. The description names each test it replaced and what asserts the behaviour now.
 - **A fix and a feature always wait,** also in a contributor's script: each changes what the code does. The table's examples are what is left: internal pages, a refactor that keeps behaviour, new or stricter tests, a cosmetic or verified change to an adopter page.
 - **The author's answer is not enough.** The review is asked the same question, and a reviewer who is unsure leaves the pull request for the maintainer.
 
