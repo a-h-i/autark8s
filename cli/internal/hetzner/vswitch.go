@@ -17,7 +17,6 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
-var emptySwitchList = errors.New("Robot has no vSwitches")
 var missingSwitch = errors.New("Robot vSwitch not found")
 
 type summary struct {
@@ -84,7 +83,7 @@ func (n network) validate() error {
 func (r robot) switches(ctx context.Context, confirm bool) ([]summary, error) {
 	var rows []summary
 	err := r.get(ctx, "/vswitch", &rows)
-	if err == emptySwitchList && !confirm {
+	if !confirm && isAbsent(err, "NOT_FOUND") {
 		return []summary{}, nil
 	}
 	if err != nil {
@@ -107,7 +106,11 @@ func switchPath(id int) string { return fmt.Sprintf("/vswitch/%d", id) }
 
 func (r robot) detail(ctx context.Context, id int) (network, error) {
 	var n network
-	if err := r.get(ctx, switchPath(id), &n); err != nil {
+	err := r.get(ctx, switchPath(id), &n)
+	if isAbsent(err, "NOT_FOUND") {
+		return n, missingSwitch
+	}
+	if err != nil {
 		return n, err
 	}
 	if err := n.validate(); err != nil {
