@@ -2,6 +2,7 @@
 #MISE description="Tests for scripts/lib"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-lib"]
 #MISE output="summary"

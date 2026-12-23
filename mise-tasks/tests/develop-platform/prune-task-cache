@@ -2,6 +2,7 @@
 #MISE description="Tests for scripts/prune-task-cache"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/prune-task-cache",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-prune-task-cache"]
 #MISE output="summary"

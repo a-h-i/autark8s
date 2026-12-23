@@ -2,6 +2,8 @@
 #MISE description="Tests for the pre-commit hook"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/pre-commit",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-commit"]
 #MISE output="summary"

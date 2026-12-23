@@ -2,6 +2,29 @@
 #MISE description="Tests for the end-to-end test's runner"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "*",
+#MISE   ".agents/**",
+#MISE   ".claude/**",
+#MISE   ".github/**",
+#MISE   ".mise/**",
+#MISE   "adi/**",
+#MISE   "ansible/**",
+#MISE   "cli/**",
+#MISE   "dashboards/**",
+#MISE   "design/**",
+#MISE   "dev-platform/**",
+#MISE   "docs/**",
+#MISE   "examples/**",
+#MISE   "fixture-projects/**",
+#MISE   "images/**",
+#MISE   "kubernetes/**",
+#MISE   "mise-tasks/**",
+#MISE   "packaging/**",
+#MISE   "scripts/**",
+#MISE   "tests/**",
+#MISE   "tofu/**",
+#MISE   "web-docs/**",
+#MISE   "!**/__pycache__/**",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
 #MISE output="summary"
@@ -16,6 +39,8 @@
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # What a tool looks for in the working folder is not looked for in the repository.
+  cd "$BATS_TEST_TMPDIR" || return
   for tool in go git ssh ssh-keygen curl jq yq age-keygen sops talosctl tofu; do
     command -v "$tool" >/dev/null || skip "$tool is not installed"
   done

@@ -2,6 +2,8 @@
 #MISE description="Tests for mise's enter hook"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-enter-hook"]
 #MISE output="summary"

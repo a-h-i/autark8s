@@ -2,6 +2,10 @@
 #MISE description="Tests for mise run setup"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "mise-tasks/ansible-deps",
+#MISE   "mise.lock",
+#MISE   "mise.toml",
+#MISE   "scripts/run-tests",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-setup"]
 #MISE output="summary"

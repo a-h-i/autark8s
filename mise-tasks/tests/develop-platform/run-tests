@@ -2,6 +2,8 @@
 #MISE description="Tests for scripts/run-tests"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/list-skips",
+#MISE   "scripts/run-tests",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-run-tests"]
 #MISE output="summary"

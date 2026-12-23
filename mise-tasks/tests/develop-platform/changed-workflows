@@ -2,6 +2,8 @@
 #MISE description="Tests for scripts/changed-workflows"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   ".github/workflows/**",
+#MISE   "scripts/changed-workflows",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-changed-workflows"]
 #MISE output="summary"

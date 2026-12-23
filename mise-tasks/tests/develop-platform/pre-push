@@ -2,6 +2,8 @@
 #MISE description="Tests for the pre-push hook"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/pre-push",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
 #MISE output="summary"

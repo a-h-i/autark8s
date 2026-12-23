@@ -2,6 +2,7 @@
 #MISE description="Tests for the host VM tests' package repository"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "tests/host-vm/repo.sh",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-host-vm-repo"]
 #MISE output="summary"

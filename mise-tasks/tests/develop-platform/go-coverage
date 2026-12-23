@@ -2,6 +2,7 @@
 #MISE description="Tests for scripts/go-coverage"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-go-coverage"]
 #MISE output="summary"
