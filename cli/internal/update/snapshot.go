@@ -45,7 +45,9 @@ type Snapshot struct {
 	// EmbeddedTools writes the CLI's file of tool pins into the project, in place of the release's include and the tools
 	// archive, before the tools are locked, at this version and every later one.
 	EmbeddedTools bool
-	Steps         []Step
+	// RaisesVersions raises the versions a starter pins in the project's files, at this release as the target and every later one.
+	RaisesVersions bool
+	Steps          []Step
 	// DeployAlone marks a version that must be deployed on its own: Run commits it and ends there, even
 	// when the target is later, and the rest is a later run.
 	DeployAlone bool
@@ -60,7 +62,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.2.1":              {Steps: hostAlertLinks},
+	"v0.2.1":              {RaisesVersions: true, Steps: hostAlertLinks},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.4":              {Steps: []Step{alertmanagerPatchFix, mimirRulesFix}},
@@ -265,13 +267,23 @@ func (s Snapshots) For(tag string) Snapshot {
 
 // embedsTools says whether the snapshot of the tag's release, or of an earlier one, puts the CLI's tool pins in the project.
 func (s Snapshots) embedsTools(tag string) bool {
+	return s.since(tag, func(snap Snapshot) bool { return snap.EmbeddedTools })
+}
+
+// raisesVersions says whether an update that targets the tag raises the versions a starter pins.
+func (s Snapshots) raisesVersions(tag string) bool {
+	return s.since(tag, func(snap Snapshot) bool { return snap.RaisesVersions })
+}
+
+// since says whether the snapshot of the tag's release, or of an earlier one, has the property.
+func (s Snapshots) since(tag string, has func(Snapshot) bool) bool {
 	at, err := parseVersion(tag)
 	if err != nil {
 		return false
 	}
 	for name, snap := range s {
 		since, err := parseVersion(name)
-		if err == nil && snap.EmbeddedTools && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
+		if err == nil && has(snap) && slices.Compare(since.nums[:], at.nums[:]) <= 0 {
 			return true
 		}
 	}

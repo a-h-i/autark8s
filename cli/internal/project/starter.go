@@ -60,6 +60,11 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 // Pins returns the file of the tools the CLI runs, at this release's versions.
 func Pins() ([]byte, error) { return starter.ReadFile("starter/mise/autark8s.toml") }
 
+// Requirements returns a new project's ansible/requirements.yml, for an unnamed release of the platform.
+func Requirements() ([]byte, error) {
+	return starterFile{source: "ansible/requirements.yml.tmpl", template: true}.render(Platform{})
+}
+
 func (f starterFile) render(platform Platform) ([]byte, error) {
 	raw, err := starter.ReadFile("starter/" + f.source)
 	if err != nil || !f.template {

@@ -1,0 +1,7 @@
+component: Changed
+kind: cli
+body: |-
+  Before, `autark8s update` left the versions your own files pin as they were, so only a new project got newer ones. It now raises those that are older than a new project's: the Ansible collections in `ansible/requirements.yml`, the `mikefarah/yq` image in `kubernetes/<cluster>/apps/lgtm/alertmanager-patch.yaml` and Forgejo's tag in `kubernetes/<cluster>/apps/forgejo/image-patch.yaml`. After you merge the branch, your clusters run the newer `yq` and Forgejo, and `mise run ansible-deps` installs the newer collections. It never lowers a version, and names what it leaves: your own image or source, a version range, or a newer major of Forgejo. To stay on an older version, set it back after the update.
+custom:
+  Title: |-
+    `autark8s update` raises the versions your files pin.

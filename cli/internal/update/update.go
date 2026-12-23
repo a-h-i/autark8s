@@ -421,7 +421,18 @@ func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettl
 			return changed, stopped, err
 		}
 	}
+	// A stopped target is raised by --continue, once its files are fixed.
+	if len(stopped) == 0 && o.raises(st, v) {
+		files, err := raiseVersions{st}.Apply(env)
+		return append(changed, files...), stopped, err
+	}
 	return changed, stopped, nil
+}
+
+// raises says whether the commit of version v raises the versions a starter pins: the target's alone, so no
+// merge of a version before it meets a raised value.
+func (o Options) raises(st *state, v string) bool {
+	return v == st.Target && o.Snapshots.raisesVersions(v)
 }
 
 // install asks to run the commands that install what the new pins name, or prints them.
