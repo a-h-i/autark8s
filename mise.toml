@@ -11,8 +11,6 @@ node = "24.24.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
 bats = "1.14.0"
-# rush runs the bats tests in parallel (bats --jobs).
-"aqua:shenwei356/rush" = "0.11.1"
 "pipx:ansible-lint" = "26.11.1"
 shfmt = "3.15.0"
 shellcheck = "0.12.0"
@@ -162,7 +160,7 @@ run = "buf generate"
 # `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/tests/,
 # replayed while nothing it reads has changed, or still a file of tests/scripts/, which `test-bats` runs.
 [tasks.test]
-description = "Run the script tests in parallel, or the files named"
+description = "Run the script tests, or the files named"
 # Installed here, so that a run beside `check` installs each once: the mise that run-tests starts finds them.
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A test file to run instead of them all"'
@@ -173,8 +171,7 @@ description = "Run the script tests in tests/scripts, or the files named"
 hide = true
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A file of tests to run instead of them all"'
-# Its own jobs, beside those of `mise run`, while tests/scripts has files.
-run = "bats --jobs 2 --parallel-binary-name rush ${usage_file:-tests/scripts}"
+run = "bats ${usage_file:-tests/scripts}"
 
 # `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
 # With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.

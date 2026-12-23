@@ -8,13 +8,11 @@
 # replayed only where the same ones would skip. A test that skips for a new reason adds its line here.
 set -uo pipefail
 
-for tool in docker flock flux gpg haproxy jq mise nft nmcli podman python3 sha256sum ssh strace xorriso yq; do
+for tool in docker flock flux gpg haproxy jq mise nft nmcli podman python3 sha256sum ssh xorriso yq; do
   if command -v "$tool" >/dev/null; then echo "$tool: yes"; else echo "$tool: no"; fi
 done
 if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespaces: no"; fi
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
-# In CI on Linux a test without strace fails, so a pass stored without it elsewhere is not one there.
-if ! command -v strace >/dev/null && [[ -n ${CI:-} && $(uname -s) == Linux ]]; then echo "strace required: yes"; fi
 
 # The paths bats and the compiler cache look for beside any task. Each one that exists is named here with its
 # contents, so no task lists them in its sources: scripts/traced reads them from the `ambient:` line.

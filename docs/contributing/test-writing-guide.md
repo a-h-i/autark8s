@@ -18,7 +18,7 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 ## 2. Script tests
 
 - **A test file is a mise file task, or a file of `tests/scripts/`.** `mise run test` runs both, `mise run test <file>` one, and `mise run tests:<flow>:<name>` a task. A new test file is a task ([below](#test-files-as-tasks)).
-- **A task runs its tests one at a time,** and mise decides how many tasks run at once. A file too long for that is split by behaviour, its helpers in a `.bash` file of `tests/scripts/` that each part loads. The files of `tests/scripts/` run their tests in parallel. A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
+- **A task runs its tests one at a time,** and mise decides how many tasks run at once. A file too long for that is split by behaviour, its helpers in a `.bash` file of `tests/scripts/` that each part loads. No file runs its tests in parallel: `mise run -j` is the one limit. A test shares nothing with another: its files go in its own `$BATS_TEST_TMPDIR` or a `mktemp` folder, never a fixed path.
 - **Tests never touch real state.**
   - A test builds a fixture tree in `$BATS_TEST_TMPDIR`. A check runs against it with `autark8s check --root <dir> --only <name>`.
   - Stubs for the tools the code calls (`ssh`, `nmcli`, `kubectl`, `helm`, `sops`, `curl` for the Robot API) go first on `PATH` and record their arguments to a file. The test then asserts what was asked for.
@@ -29,19 +29,21 @@ How to write a test or a check in this repo. [testing.md](testing.md) says how t
 - **A test that needs a tool, or a capability of the machine, skips and says why:** `skip "xorriso is not installed"`, `skip "/dev/shm is not tmpfs"`. It never fails for a missing one, so a workstation runs more tests than CI does.
 - **A secret a test must hide is a sentinel.** The test plants a known value and asserts it appears in no output, log or file. Secrets in fixtures are throwaway, made by the test.
 - **Never put a `! cmd` line in the middle of a test.** bats runs a test with `set -e`, and bash never stops on a negated command, so the line asserts nothing unless it is the test's last. Write `if cmd; then echo "why it failed"; return 1; fi`.
-- **A time limit in a test leaves room for a busy runner.** Every test file runs at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
+- **A time limit in a test leaves room for a busy runner.** Test tasks run at once, so a step that takes a second alone can take several. Only a test of the limit itself sets a short one.
 - **No test runs every check on the real repo.** `mise run pre-push` runs `autark8s check` on it beside the tests, so a new check can't land while the repo fails it.
 
 ### Test files as tasks
 
 A file task is an executable bats file, `mise-tasks/tests/<flow>/<name>`, grouped by what someone is doing: `manage-hosts`, `manage-clusters`, `manage-projects`, `release-platform`, `develop-platform`. mise replays it from its cache while nothing it reads has changed. A failure is never stored. [helm-values-refs](../../mise-tasks/tests/manage-clusters/helm-values-refs) is one to copy.
 
-- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. [scripts/traced](../../scripts/traced), the file's interpreter, runs the tests under `strace`, and fails the task when the list is short, naming what is missing: a file it opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). A glob that takes Python files ends the list with `"!**/__pycache__/**"`, so that the bytecode Python writes is in no key. `TRACED_WRITE=1 mise run tests:<flow>:<name>` adds them. Read what it added: a glob is often better than many names.
+- **The header lists what the test reads,** in `sources`: plain paths, `*`, `**` and `?`. A glob that takes Python files ends the list with `"!**/__pycache__/**"`, so that the bytecode Python writes is in no key.
+- **Write and check the list with a trace** (Linux, with `strace`): `TRACED_WRITE=1 mise run -f tests:<flow>:<name>` adds what is missing: a file the test opened, a file it looked for and did not find, a folder it listed (`<folder>/**`). Read what it added: a glob is often better than many names. Run it for a new test and after a change to what a test reads. An ordinary run traces nothing: [scripts/traced](../../scripts/traced), the file's interpreter, traces at night and fails a short list then. `TRACED=1 mise run -f <task>` checks without writing.
+- **A test whose reads cannot be traced,** such as one that runs in a container, declares no `sources` and no `cache`, and runs every time.
 - **A passing task prints one line:** the header has `output="summary"` and declares `outputs=[".cache/test-notes/<flow>-<name>"]`, where `scripts/traced` writes the skipped tests for the list at the end of the run. It fails a bats task without that output.
 - **A test depends on what builds its input:** `depends=["build:cli"]` puts the checkout's `autark8s` on `PATH`, and no task without it finds one. `depends=["ansible-deps"]` installs the collections. What tests share is a file task too, since a task of `mise.toml` has the whole of `mise.toml` in its key.
 - **The paths every task looks for,** such as a `setup_suite.bash`, are listed once, in [scripts/test-capabilities](../../scripts/test-capabilities), not in `sources`.
 - **A test that skips for something a machine may lack** adds it to [scripts/test-capabilities](../../scripts/test-capabilities), whose output is in every task's key.
-- **The test never reads the clock, the network or an environment variable for its verdict.** No trace sees them; only the nightly run would catch it. A test that must run every time stays out of the cache.
+- **The test never reads the clock, the network or an environment variable for its verdict.** No list holds them; only the nightly run would catch it. A test that must run every time stays out of the cache.
 - **Run a tool from `$BATS_TEST_TMPDIR`** when it looks for files in the working folder, so that they are not looked for in the repository.
 
 ### Roles and scripts that change a machine
