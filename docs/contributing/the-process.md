@@ -2,14 +2,26 @@
 
 How a piece of work moves through autark8s, from an idea to an outcome someone has seen, for the people and the agents who do it. It follows [Politeia Katachi](https://github.com/a-h-i/claude-plugins/blob/main/design/manifesto.md), which has the reasons behind each rule here.
 
-- **What is planned, and in which order,** is in [CONTRIBUTING.md](../../CONTRIBUTING.md#how-work-is-planned).
-- **How agents run the stations** is in [AGENTS.md](../../AGENTS.md#running-the-line).
-
 ## What it is built around
 
 - **The maintainer's attention is what is scarce.** Code, rework and agents are not. Every rule here spends attention where it counts: on what is wanted, on the choices that are costly to reverse, and on what the work could not show.
 - **Outcome comes before output.** A merged change counts for nothing until what it was meant to cause has been seen.
 - **Work starts because an outcome asks for it,** never because someone is free.
+
+## What is planned
+
+Each question has one home:
+
+| Question                                                      | Where                                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Why: the outcomes autark8s works toward, and each item's aim  | [autark8s.org/vision](https://autark8s.org/vision/)                       |
+| How: the design of a piece of work before it is built         | `design/plans/<name>/`, one folder per plan                               |
+| What and when: what is planned, in which order, and its state | [the Autark8s Roadmap project](https://github.com/users/a-h-i/projects/2) |
+
+- **A milestone** is an outcome, such as `M2 · Try it on a workstation`, not a version. The vision page says what it means and which items it needs. The GitHub milestone of the same name holds the issues that reach it: closing it marks it shipped on the vision page.
+- **An item** on the vision page is an issue. Its sub-issues are the steps, each filed under the milestone it serves.
+- **The project's fields:** `Status` moves Idea, Shaping, Ready, In progress, In review, Done. `Initiative` groups the items under the vision page's four initiatives.
+- **Shipped** on the vision page comes from the issue: an item has shipped when its issue is closed as completed. Close a dropped one as not planned.
 
 ## The states of work
 
@@ -23,7 +35,7 @@ A piece of work is in one of three states, and a message about it claims no more
 
 ## The line
 
-Work runs as a line of stations. Each station moves the item's `Status` on [the roadmap](https://github.com/users/a-h-i/projects/2).
+Work runs as a line of stations. Each station moves the item's `Status` on the roadmap.
 
 | Station     | What happens                                                                                                          | It ends in                                                                                         | `Status`               |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------- |
