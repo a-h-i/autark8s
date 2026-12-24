@@ -1,0 +1,36 @@
+# Findings
+
+Read on `main` at `d5376ed7`, 2026-12-24.
+
+## Today
+
+- **A new cluster has Alloy and no writer.** `cli/internal/project/kubernetes/controllers.yaml.tmpl` lists `alloy` and the signals `metrics`, `logs` and `audit`. They forward to `prometheus.remote_write.default` and `loki.write.default`, which only `kubernetes/controllers/alloy/write/{local,remote}/write.alloy` define.
+- **Nothing names the cluster of the ingest.** It is the one that has `app:lgtm` and `write/local` (`cli/internal/component/apps.go`, `alloy.go`). The ingest's name is `observability.base_remote_url`, else `https://observability.<dns.infra.zone>` (`cli/internal/project/ingest.go:16`), so "no ingest" can't be said while the zone is set.
+- **The ingest's side takes the same name:** `kubernetes/apps/lgtm/listenerset.yaml:18` and `certificates.yaml:10` read `${OBSERVABILITY_REMOTE_HOST}` from `kubernetes/settings/observability-vars.yaml`, which both Flux layers require (`kubernetes/cluster/infrastructure.yaml:29`, `apps.yaml:31`).
+- **A host's Alloy role refuses without a URL and a password** (`ansible/ansible_collections/autark8s/host/roles/alloy/tasks/main.yml:2`). It is the last role of `playbooks/host.yml:34`, and `playbooks/update.yml:14` runs its install tasks. No other role reads it. It also gives the `alloy` group the audit log.
+- **The inventory leaves the URL out** when neither the setting nor the zone is set (`cli/internal/ansible/inventory.go:179`).
+- **A writer's credential and its hash are made by hand,** and so are its Alertmanager route and its place in Grafana ([the runbook](../../../docs/runbooks/add-an-observability-tenant.md)). The LGTM starter writes them once, for the clusters there are then (`cli/internal/component/component.go:107`).
+
+## The update
+
+- **A step is tied to a release** and frozen once it is out (`cli/internal/update/snapshot.go:38`, [the release flow](../../../docs/contributing/release-flow.md)). v0.2.1 is the open one (`snapshot.go:65`).
+- **A step has moved entries into `generated/` before:** `cli/internal/update/generated_folder.go` did it for TopoLVM. On a set-up it doesn't recognise it changes nothing and says what to do (`:95`).
+- **A step can add a key to `autark8s.yaml`** and keep the comments (`cli/internal/update/repo_block.go:164`).
+- **`cluster sync` refuses an entry that both kustomizations would list** (`cli/internal/entail/entail.go:253`).
+- **The generated kustomization has no `components`** yet (`cli/internal/entail/vars.go:98`).
+- **A platform path that moves breaks a project that still lists it:** nothing aliases one. The paths under `controllers/alloy/` therefore stay.
+
+## What the reviews found
+
+- **The ingest's name does not follow its cluster's.** It is `observability.<zone>` whatever the cluster is called (`cli/internal/project/ingest.go:45`), and the update journey's ingest cluster is `obs` (`tests/update-journey/inputs.sh:16`).
+- **Every sync writes the shared `observability-vars.yaml`** (`cli/internal/entail/entail.go:187`), which the writer, its egress policy, and LGTM's listener and certificate read.
+- **`cluster add` derives the cluster's files itself** (`cli/autark8s/cmd/cluster/add.go:99`), and calls `IngestURL` before (`:67`, `cli/internal/project/clusteradd.go:129`).
+- **`update` refuses a release that is not listed** (`cli/internal/update/update.go:360`), so a live update waits for a candidate. The reference project moves after publication ([the release flow](../../../docs/contributing/release-flow.md)).
+- **The `substitution` check refuses a variable with no key,** so a project with no ingest keeps both keys, empty (a reviewer's reading, not run).
+- **A sync makes a TSIG secret with sops and the cluster's rule, and no age key** (`cli/internal/entail/tsig.go:91`).
+
+## Tried
+
+- **Alloy builds from inside `generated/`.** With `alloy`, the three signals and `write/remote` in `controllers/generated/kustomization.yaml`, and a `metrics-drop.alloy` of the cluster's own and `signals/traces` as components of the cluster's kustomization, `kustomize build` (v5.8.3, a scratch copy of `kubernetes/controllers/alloy`) gives one `alloy-node` ConfigMap with all nine files, the cluster's `metrics-drop.alloy` in it, and the writer's patch on both HelmReleases.
+- **An addition without Alloy does not build:** `signals/traces` with no `alloy` fails with "does not exist; cannot merge or replace" (a reviewer's build, not repeated).
+- **Not tried:** what Flux does with a ConfigMap of `observability-vars` that has no ingest in it; a full `autark8s update` of a project.

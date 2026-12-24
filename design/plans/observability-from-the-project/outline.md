@@ -1,0 +1,13 @@
+# Outline
+
+Status: draft
+
+**Problem:** nothing in a project says where its telemetry goes. A person picks each cluster's Alloy writer by hand, in a file they own, and a cluster without one crash-loops and never syncs ([#639](https://github.com/a-h-i/autark8s/issues/639)). A host refuses to be set up until someone makes up a password for an ingest the project may not have ([#1040](https://github.com/a-h-i/autark8s/issues/1040)).
+
+**Outcome:** the project states its ingest once, or states none. `autark8s cluster sync` derives each cluster's Alloy from that, and a host's Alloy follows the same fact. A project without an ingest sends nothing and runs no Alloy, and a cluster made by `cluster add` needs no Alloy edit to sync.
+
+**Must hold:** no breaking change. A project on v0.2 moves over with `autark8s update`, and its clusters apply the same manifests afterwards. A project that takes the release and has not yet moved behaves as before, in every command.
+
+**How we will know:** a project made by `init` and `cluster add`, bootstrapped with a worker and no other edit, has every Flux layer Ready; the worker is [#418](https://github.com/a-h-i/autark8s/issues/418). The reference project and the fixtures build the same manifests before and after the update. No adopter reports #639 or #416 again.
+
+**Out of scope:** moving the derived files that predate [the `generated/` rule](../../the-project-model.md#what-follows-from-the-model); taking Alloy off a host or a cluster's nodes when a project drops its ingest; a writer's credential made by a command; an ingest in more than one cluster.
