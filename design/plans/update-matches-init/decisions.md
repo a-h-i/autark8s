@@ -31,7 +31,7 @@
 ### The older projects are made by the released CLIs
 
 - **Decided (maintainer, 2026-12-23):** the test downloads a release's archive from GitHub and makes the project with it. HTTPS is enough: no checksum is checked.
-- **Why:** it is what the release really writes, and the release gate's comparison needs the same code. A project takes 6 to 8 seconds, and is cached by version, since a release's output does not change.
+- **Why:** it is what the release really writes, and the release gate's comparison needs the same code. The downloads are cached, and the project is made fresh each run: it takes well under a minute, and a cached one would go stale when the script that makes it changes.
 - **Rejected:** projects stored in the repository. They work without a network, but are copies someone has to trust and regenerate.
 - **Watch:** with no network and no cache the test fails, and says that it could not make the older project.
 

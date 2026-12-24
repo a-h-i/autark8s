@@ -20,11 +20,11 @@ Working file of the builder, removed before the merge. The scenarios are in [3-j
 - **Versions.** Published releases come from GitHub. The latest is the highest one whose notes are in `docs/releases/`, so a release branch does not aim at a newer line. In progress is every registered snapshot above it, or else the next patch.
 - **Project.** Three clusters: one at Route 53 with nearly every component, one at Azure DNS, one with no provider. The repository is on github.com. No Forgejo.
 - **Edits.** Each kind is a rule for finding a place, not a file name: an own app, a patch, a changed value, a comment, an own alert, an own tool, an own text file. The seed picks kinds, places and values. The places beside changed lines are found by diffing the two versions' untouched projects. One own list item always goes where a release inserts an item in a file it merges, so the first leg conflicts. The run prints its seed, its edits and its conflicts.
-- **Conflicts** are resolved by one rule: the release's side, plus the lines the adopter added.
+- **Conflicts** are resolved by one rule: the release's side, plus the lines the adopter added. The fresh project gets its edits by each edit's own rule, never from the resolved file, so a wrong resolution shows as a difference.
 - **First leg:** the released CLI runs `update --to <latest>`, which hands off to the latest release's CLI, as for an adopter.
 - **Second leg:** `update.Run` from the working tree, as the version in progress, with fake releases that answer the real digests of the latest release. `mise lock` runs for real, with the unreleased CLI's pin swapped for the latest release's while it runs.
 - **Pins.** On each side only that side's own version and digests become a placeholder. A pin left behind keeps its old value and shows as a difference, so nothing is masked before it is checked.
-- **Comparison.** YAML and TOML as data, comments as a sorted list, everything else by bytes. Secrets: both decrypt, with the same keys and recipients. Excused: the random values `design.md` lists. A starter app's version is the adopter's: an image version under a cluster's `apps/` that `update` does not raise.
+- **Comparison.** YAML and TOML as data, comments as a sorted list, everything else by bytes. Secrets: both decrypt, with the same keys and recipients. Excused: the random values `design.md` lists. No image version is excused: the project has no starter app that pins its own, so a new pin `raise.go` does not know is a difference.
 - **Network guard.** Every command runs behind a local proxy that lets through only the hosts needed to download and verify. A call to any other host, a DNS provider above all, is refused and fails the journey with the host's name. `cluster sync` is run with `--files-only` or `--check` as well.
 - **Cache.** `~/.cache/autark8s-update-journey`, on disk and under `$HOME`: release archives, mise's data, OpenTofu's providers. Only the tools the project needs to be made and updated are installed, not all 5.5 GB. CI keys it on the lock files and `oldest-supported`.
 
@@ -75,6 +75,11 @@ Each replaces only text exactly as a release shipped it, so an edited line stays
 ## Tests it replaces
 
 Only one today: `TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts`. The first leg runs the _released_ v0.2.0 CLI, so the journey never runs the working tree's copy of the steps for v0.2.0 and before. Their tests (`host_alerts_merge_test.go`, `lgtm_merge_test.go`, `dashboards_test.go`) stay.
+
+## Not covered
+
+- A project that goes from v0.1.0 straight to the working tree in one update.
+- A project that leaves `dns.tf` after its update to v0.2.1 keeps the unused provider: that belongs in `cluster sync`.
 
 ## Pages
 
