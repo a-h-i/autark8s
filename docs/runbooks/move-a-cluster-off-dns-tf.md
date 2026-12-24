@@ -45,7 +45,6 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - in each zone that holds TXT sets naming the cluster's v0.1 external-dns as their owner, a note of how many, with one example: [step 5](#3-take-each-cluster-over) hands them over;
    - each address it removes from the OpenTofu state, a resource with its provider ID; a data source of `dns.tf` has none to keep;
    - the `aws` and `azurerm` providers it takes out of `tofu/clusters/ci/versions.tf` and `.terraform.lock.hcl`, because nothing else uses them;
-   - a provider it keeps because the state still holds something of it that `dns.tf` doesn't declare, such as a resource whose block you deleted by hand. To have the provider taken out too, first make the state forget what it names, which deletes nothing at the provider: `autark8s cluster tofu ci -- state rm <address>`. Then run the dry run again;
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
 
@@ -55,13 +54,16 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - the root holds `dns.tofu`, a `*.tf.json`, `*.tofu.json` or `*.tfvars.json`, which sync doesn't read (it names the file): merge `dns.tofu` into `dns.tf`, and write a JSON file as HCL;
    - a file of the root doesn't parse (it names the file and line): fix it;
    - a `moved` block in `dns.tf` moves to something `dns.tf` doesn't declare as a `resource`: move the block to another file, or remove it;
-   - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`.
+   - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`;
+   - the state holds a resource `dns.tf` doesn't declare whose provider goes with `dns.tf`, such as one whose block you deleted by hand (it names each): only `dns.tf` configures the provider, or no file would name it any more. OpenTofu could make no plan then. For each resource, one of the two:
+     - **You still want OpenTofu to manage it:** put its block in another file of the root, with its provider's configuration: move the `provider` block, with what it reads from `dns.tf`, to that file. The provider then stays.
+     - **You don't:** `autark8s cluster tofu ci -- state rm <address>`. OpenTofu no longer knows it: it stays at the provider as it is, and nothing changes or deletes it until you do so by hand.
 
    Then run it again.
 
    [What stays](#what-stays) says which other providers sync leaves, without a word in the dry run.
 
-   Sync doesn't read modules: a module that relies on a provider configuration only `dns.tf` declares must get one from another file of the root first.
+   Sync doesn't read modules: it sees that a module relies on a provider configuration only `dns.tf` declares by the resources the state holds, and not when the module has only data sources or was never applied. Give such a module its provider's configuration in another file of the root first.
 
 2. **Keep the dry run's output:** each address with its ID is what `tofu import` needs to bring a resource back into the state. `dns.tf` comes back from git.
 
@@ -102,6 +104,7 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 ## What stays
 
 - **A provider in `versions.tf` and its lock** that sync can't tell is unused: another file of the root names it, or you changed its block. Both providers stay where the root holds a module of your own, or where its `versions.tf` or lock is a link or is shared with another cluster. Once nothing uses a provider, delete its block from `versions.tf` by hand; the next `cluster sync` takes it out of the lock.
+- **A data source in the state that no file declares,** when you deleted its block by hand. It needs no provider for a plan, but each `tofu init` locks its provider's newest version until you run `autark8s cluster tofu <cluster> -- state rm data.<type>.<name>`.
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
 - **`kubernetes/settings/dns-vars.yaml`,** for `AWS_REGION`, while a cluster lists v0.1's Route 53 entries.
 - **v0.1's ownership records**, `a-<name>` and the like, until you delete them ([step 6](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.

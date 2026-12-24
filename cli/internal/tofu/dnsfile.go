@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,6 +32,8 @@ type DNSFile struct {
 	Data []string
 	// Moved are its moved blocks, each to one of Resources.
 	Moved []Move
+	// providers are the provider configurations it declares: each one's address in the state, by its name in the root.
+	providers map[string]string
 	// path is its path on disk.
 	path string
 	// projectRoot and cluster say whose root it is in.
@@ -83,6 +86,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	if err != nil {
 		return f, false, err
 	}
+	sources := map[string]string{}
 	var refs, unread []string
 	providers := false
 	for _, entry := range entries {
@@ -103,6 +107,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		if err != nil {
 			return f, false, err
 		}
+		maps.Copy(sources, requiredSources(string(src)))
 		found, err := declared.references(src, rel)
 		if err != nil {
 			return f, false, err
@@ -124,6 +129,10 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		}
 		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares:\n  %s\n%s, then run sync again",
 			cluster, f.Rel, strings.Join(refs, "\n  "), fix)
+	}
+	f.providers = map[string]string{}
+	for name := range declared.providers {
+		f.providers[name] = configAddress(name, sources)
 	}
 	return f, true, nil
 }

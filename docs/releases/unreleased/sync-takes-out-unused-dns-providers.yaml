@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  When `autark8s cluster sync <cluster> --apply` took a cluster off its `dns.tf`, it left the `aws` and `azurerm` providers v0.1 wrote for that file. It now takes them out of the cluster's `versions.tf` and `.terraform.lock.hcl` when nothing else in the folder uses them, by the rule `autark8s update` has, and the dry run says so first. A provider stays when the OpenTofu state still holds something of it that `dns.tf` doesn't declare: the dry run names it. The data sources `dns.tf` reads now leave the state with its resources, since `tofu init` would lock the provider's newest version for them.
+  When `autark8s cluster sync <cluster> --apply` took a cluster off its `dns.tf`, it left the `aws` and `azurerm` providers v0.1 wrote for that file. It now takes them out of the cluster's `versions.tf` and `.terraform.lock.hcl` when nothing else in the folder uses them, by the rule `autark8s update` has, and the dry run says so first. It stops before it changes anything when the OpenTofu state holds a resource `dns.tf` doesn't declare that would lose its provider, names it, and says what to do. The data sources `dns.tf` reads now leave the state with its resources, since `tofu init` would lock the provider's newest version for them. If a cluster left `dns.tf` with v0.2.0 and its state still holds an `aws` or `azurerm` data source of your own, `autark8s cluster tofu <cluster> -- state rm data.<type>.<name>` takes it out.
 custom:
   Title: |-
     `autark8s cluster sync` takes out a DNS provider nothing uses any more.

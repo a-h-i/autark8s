@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Held is a resource or data source the state holds: its address, and each instance with its provider ID.
@@ -62,20 +61,11 @@ func (f DNSFile) InState(ctx context.Context, r Root) (InState, error) {
 	return in, nil
 }
 
-// user is the address of something beside dns.tf's that the state holds of a hashicorp provider, or "".
-func (in InState) user(provider string) string {
-	for _, res := range in.others {
-		if slices.ContainsFunc(res.providers, func(p string) bool { return strings.Contains(p, "/hashicorp/"+provider+`"]`) }) {
-			return res.address
-		}
-	}
-	return ""
-}
-
 // stateResource is a resource or data source of a state, with the addresses of its provider configurations: the state names
 // one per instance when the configuration has for_each.
 type stateResource struct {
 	address   string
+	managed   bool
 	providers []string
 	instances []Instance
 }
@@ -108,7 +98,7 @@ func parseState(raw []byte) ([]stateResource, error) {
 		if res.Module != "" {
 			address = res.Module + "." + address
 		}
-		parsed := stateResource{address: address, providers: []string{res.Provider}}
+		parsed := stateResource{address: address, managed: managed, providers: []string{res.Provider}}
 		for _, i := range res.Instances {
 			instance := Instance{Address: address + indexSuffix(i.IndexKey)}
 			if managed {
