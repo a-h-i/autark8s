@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when `autark8s update` was killed after it had written some of a release's files, `--continue` committed that release without those files and left them uncommitted, and `--abort` refused to run because they had changed.
+custom:
+  Title: |-
+    `autark8s update --continue` and `--abort` include every file a killed update had written.
