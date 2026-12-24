@@ -42,7 +42,7 @@ A unit's RPMs go to `packaging/<unit>/build/<distribution><release>/rpm/RPMS/`, 
 
 **The same commit and the same build image give the same package,** byte for byte, before signing. `check-unit` builds the unit twice and fails when the two differ, naming what differs.
 
-- An RPM's build time is the date of its last changelog entry, and its build host is `reproducible`.
+- A package's build time is midnight UTC of the day of its last changelog entry, and no file in it is later. An RPM's build host is `reproducible`.
 - A signed RPM still differs from one signing to the next: its signature holds a time.
 - The build images install their distribution's packages without a version, so an image built on another day can hold newer tools and give another package.
 
