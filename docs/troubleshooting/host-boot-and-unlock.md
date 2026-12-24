@@ -74,59 +74,52 @@ The boot is held in the initramfs until step 5. Up to there the initramfs keeps 
    ssh root@<ip> 'd=/run/systemd/system/initrd-cleanup.service.d
    mkdir -p $d && : >/run/hold &&
    printf "[Service]\nExecStartPre=/bin/sh -c \"while [ -e /run/hold ]; do sleep 1; done\"\n" >$d/hold.conf &&
-   systemctl daemon-reload && echo HELD || echo "STOP: the boot is not held. Do not unlock the host: run this step again."
-   for c in /sys/class/net/*; do [ ! -e $c/device ] || echo "card ${c##*/}: MAC $(cat $c/address), $(cat $c/operstate)"; done'
+   systemctl daemon-reload && systemctl show -p ExecStartPre initrd-cleanup.service | grep -q /run/hold &&
+   echo HELD || echo "STOP: the boot is not held. Do not unlock the host: run this step again."'
    ```
-
-   Expected: `HELD`, then a line for each card, with its name and its MAC. The one that is `up` is the new card.
 
 3. **Unlock it:** `autark8s host unlock <host>`. The root opens, and the host stays in the initramfs.
-4. **Put the new MAC in the network profile.** `<new mac>` is the one from step 2:
+4. **Put the new card's MAC in the network profile.** The card is the one that has `<ip>` now. The new profile is written beside the old one and takes its place only when it is complete, so the step can be run again after a stop at any point:
 
    ```sh
-   ssh root@<ip> 'mac=<new mac>
-   stop() { echo "STOP: $1 Then run this step again."; exit 1; }
-   [ -e /run/hold ] || stop "The boot is not held: run step 2."
-   card=; for c in /sys/class/net/*; do [ ! -e $c/device ] || [ "$(cat $c/address)" != "$mac" ] || card=${c##*/}; done
-   [ -n "$card" ] || stop "No card has the MAC $mac: copy it from step 2."
-   grep -q " /sysroot " /proc/mounts || stop "The root is not mounted: run step 3, and wait 10 seconds."
+   ssh root@<ip> 'stop() { echo "STOP: $1"; exit 1; }
+   systemctl show -p ExecStartPre initrd-cleanup.service | grep -q /run/hold && [ -e /run/hold ] || stop "The boot is not held: run step 2 again."
+   card=$(ip -br -4 addr show to <ip>/32 | sed "s/[ @].*//")
+   [ -e "/sys/class/net/$card/device" ] || stop "<ip> is not on one physical card, but on \"$card\". Leave only the uplink connected, and start at step 1."
+   mac=$(cat "/sys/class/net/$card/address")
+   echo "New card: $card, MAC $mac"
+
+   cd /sysroot/etc/NetworkManager/system-connections 2>/dev/null || stop "The root is not open: run step 3, wait 10 seconds, then run this step again."
+   n=0
+   for f in *.nmconnection; do
+     [ -e "$f" ] || continue
+     text=$(cat "$f") || stop "$f can not be read: see below."
+     echo "$text" | grep -q "^type=ethernet" && echo "$text" | grep -qE "^address(es)?[0-9]*=<ip>/" || continue
+     echo "Profile: $f"; n=$((n + 1)); old=$f; keep=$text
+   done
+   [ $n = 1 ] || stop "$n profiles have <ip>, not one: see below."
+
+   macs() { sed -n "/^\[ethernet\]/,/^\[/{/^mac-address *=/p}" "$1"; }
    mount -o remount,rw /sysroot || stop "The root can not be written: see below."
-   n=0; for f in /sysroot/etc/NetworkManager/system-connections/*; do
-     grep -qE "^address(es)?[0-9]*=<ip>/" "$f" && profile=$f && n=$((n + 1)); done
-   [ $n = 1 ] || stop "$n profiles in /sysroot/etc/NetworkManager/system-connections have the address <ip>, not one: see below."
-   sed "s/^mac-address=.*/mac-address=$mac/; s/^interface-name=.*/interface-name=$card/" "$profile" >/run/profile &&
-     [ -s /run/profile ] && cat /run/profile >"$profile" || stop "$profile was not written: look at it."
-   mount -o remount,ro /sysroot && echo 3 >/proc/sys/vm/drop_caches || stop "The root did not become read-only."
-   names=$(grep -E "^(mac-address|interface-name)=" "$profile") || stop "$profile names no card: add mac-address=$mac below [ethernet]."
-   ! echo "$names" | grep -vxE "mac-address=$mac|interface-name=$card" || stop "$profile names another card."
-   echo "READY: $profile on the disk has" $names'
+   rm -f .new && (umask 077; printf "%s\n" "$keep" | sed "/^interface-name *=/d; /^mac-address *=/d; /^\[ethernet\]/a mac-address=$mac" >.new) &&
+     [ "$(macs .new)" = "mac-address=$mac" ] && chroot /sysroot chcon --reference="${PWD#/sysroot}" "${PWD#/sysroot}/.new" &&
+     mv .new "$old" || stop "$old was not changed: see below."
+   mount -o remount,ro /sysroot && echo 3 >/proc/sys/vm/drop_caches && [ "$(macs "$old")" = "mac-address=$mac" ] ||
+     stop "The new MAC is not on the disk: run this step again."
+   echo "READY: $old on the disk has the MAC $mac"'
    ```
 
-   Expected: `READY`, with the new MAC. When it says `see below`:
-   - **The root can't be written:** the drive or its file system has a fault, and `ssh root@<ip> dmesg` says which. Put the old card back, which needs no change on the root, or repair the root from a rescue system ([the way back](#the-way-back)).
-   - **More than one profile:** `ssh root@<ip> 'grep -l "=<ip>/" /sysroot/etc/NetworkManager/system-connections/*'` lists them. Remove the ones that aren't the uplink's, then run the step again.
-   - **No profile:** write one, then run the step again:
+   Expected: `READY`. Write down the MAC. When it says `see below`:
+   - **The root can't be written, or a profile can't be read or changed:** the drive, its file system or the profile has a fault, and `ssh root@<ip> dmesg` can say which. Put the old card back, which needs no change on the root, or repair the root from a rescue system ([the way back](#the-way-back)).
+   - **More than one profile:** move the ones that aren't the uplink's to `/sysroot/root/`, after `mount -o remount,rw /sysroot`. Then run the step again.
+   - **No profile:** make one, then run the step again. It gives the profile its MAC:
 
      ```sh
-     ssh root@<ip> 'd=/sysroot/etc/NetworkManager/system-connections
-     mount -o remount,rw /sysroot && (umask 077; cat >$d/uplink.nmconnection) &&
-     chroot /sysroot chcon --reference=${d#/sysroot} ${d#/sysroot}/uplink.nmconnection &&
-     echo WRITTEN || echo "STOP: the profile was not written. The boot is still held: run this again."' <<'END'
-     [connection]
-     id=uplink
-     type=ethernet
-
-     [ethernet]
-     mac-address=<new mac>
-
-     [ipv4]
-     method=manual
-     address1=<ip>/<prefix length>,<gateway>
-     dns=<a DNS server>;
-
-     [ipv6]
-     method=auto
-     END
+     ssh root@<ip> 'cd /sysroot/etc/NetworkManager/system-connections && mount -o remount,rw /sysroot &&
+     (umask 077; printf "%s\n" "[connection]" id=uplink type=ethernet "[ethernet]" \
+       "[ipv4]" method=manual address1=<ip>/<prefix length>,<gateway> "dns=<a DNS server>;" "[ipv6]" method=auto >.made) &&
+     ln .made uplink.nmconnection && rm .made && echo MADE ||
+     echo "STOP: no profile was made. If uplink.nmconnection exists, it is not the one of <ip>: put another name in this command."'
      ```
 
 5. **Let the boot go on, only after `READY`.** The connection ends, and the system answers about a minute later:
