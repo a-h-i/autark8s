@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Format the Ansible YAML with ansible-lint"
 #MISE depends=["ansible-deps"]
-#MISE sources=["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
+#MISE sources=["{{ config_root }}/ansible/**/*.yml", "{{ config_root }}/ansible/**/*.yaml", "!@gitignore"]
 #MISE dir="{{ config_root }}/ansible/ansible_collections/autark8s/host"
 #MISE env={ANSIBLE_COLLECTIONS_PATH="{{ config_root }}/ansible:{{ config_root }}/ansible/collections"}
 # shellcheck shell=bash

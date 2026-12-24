@@ -1,0 +1,80 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the pre-commit hook on an Ansible file, with the real formatter"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "mise-tasks/format-ansible",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/lib.sh",
+#MISE   "scripts/pre-commit",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-pre-commit-ansible"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# scripts/pre-commit on a checkout of the test's own, where the real mise picks the repository's format-ansible by its
+# sources and the pinned ansible-lint formats. The collections are stood in for: the file under test needs none.
+
+setup() {
+  command -v mise >/dev/null || skip "mise is not installed"
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  root=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+  # The tools the test's run has on PATH, linked: the mise of the checkout below drops the paths of pins it lacks.
+  mkdir "$root/bin"
+  local tool path
+  for tool in ansible-lint ansible-playbook ansible-config ansible-galaxy; do
+    path=$(type -P "$tool") || skip "$tool is not installed"
+    ln -s "$path" "$root/bin/$tool"
+  done
+  export PATH=$root/bin:$PATH
+  co=$root/checkout
+  file=ansible/ansible_collections/autark8s/host/playbooks/play.yml
+  # mise keeps its own folders where they are; the checkout sits under the HOME the test gives it.
+  export MISE_DATA_DIR=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
+  export MISE_CONFIG_DIR=${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}
+  export MISE_CACHE_DIR=${MISE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/mise}
+  export HOME=$root MISE_TRUSTED_CONFIG_PATHS=$root MISE_STATE_DIR=$root/state MISE_CEILING_PATHS=$root
+  export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  unset MISE_TASK_SKIP GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  git init -q "$co"
+  mkdir -p "$co/scripts/lib" "$co/cli/internal/check/home/lib" "$co/mise-tasks" "$co/${file%/*}"
+  cp "$repo/scripts/pre-commit" "$co/scripts/"
+  cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
+  cp "$repo/cli/internal/check/home/lib/lib.sh" "$co/cli/internal/check/home/lib/"
+  cp "$repo/mise-tasks/format-ansible" "$co/mise-tasks/"
+  printf '#!/bin/sh\nmkdir -p ansible/collections/ansible_collections\n' >"$co/mise-tasks/ansible-deps"
+  chmod +x "$co/mise-tasks/ansible-deps"
+  printf '[settings]\nexperimental = true\n' >"$co/mise.toml"
+  echo 'ansible/collections/' >"$co/.gitignore"
+  cd "$co" || return
+  git add -A
+  git -c user.name=t -c user.email=t@example.invalid commit -qm files
+}
+
+# stage_play <line>...: writes the playbook from the lines, and stages it.
+stage_play() {
+  printf '%s\n' "$@" >"$file"
+  git add "$file"
+}
+
+@test "refuses a staged Ansible file that is not formatted, and formats it" {
+  stage_play '---' '- name: Play' '  hosts: all' '  tasks:' '  -   name: Say' '      ansible.builtin.debug:' '          msg: a'
+  run scripts/pre-commit
+  [ "$status" -eq 1 ]
+  [[ $output == *"git add $file"* ]]
+  [[ $(cat "$file") == *$'    - name: Say\n      ansible.builtin.debug:\n        msg: a' ]]
+}
+
+@test "passes a staged Ansible file that is formatted" {
+  stage_play '---' '- name: Play' '  hosts: all' '  tasks:' '    - name: Say' '      ansible.builtin.debug:' '        msg: a'
+  run scripts/pre-commit
+  [ "$status" -eq 0 ] || {
+    echo "$output"
+    return 1
+  }
+}
