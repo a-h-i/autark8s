@@ -37,6 +37,7 @@ setup() {
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
 if [ "\$1" = run ]; then
+  [ -z "\${STUB_LIST+set}" ] || { echo "\$STUB_LIST"; exit 0; }
   printf '{"tasks": ['
   sep=
   for task in \${STUB_TASKS-format-text}; do
@@ -127,6 +128,17 @@ hook() { (cd "$co" && "$co/scripts/pre-commit" "$@"); }
   git -C "$co" add b.txt
   STUB_TASKS='' run hook
   [ "$status" -eq 0 ]
+  [ ! -e "$seen" ]
+}
+
+@test "refuses the commit when mise's list of formatters can't be read" {
+  echo LOUD >"$co/b.txt"
+  git -C "$co" add b.txt
+  for list in '' 'not json' '{"tasks": null}' '{"tasks": {}}' '{"tasks": [{}]}' '{"tasks": [{"name": ""}]}'; do
+    STUB_LIST=$list run hook
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"can't read mise's list of formatters"* ]]
+  done
   [ ! -e "$seen" ]
 }
 
