@@ -10,13 +10,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/zclconf/go-cty/cty"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
@@ -124,21 +120,10 @@ func wantsGitHubKeys(docs []*yaml.Node) bool {
 	return err == nil && url.SSH && url.IsGitHub()
 }
 
-// UnusedProviders takes the aws and azurerm providers v0.1's dns.tf used, with their locks, out of a cluster root that has no dns.tf
-// any more. It leaves a block that was changed, a provider another part of the root names, and a whole root that has a module that is
-// not the platform's, JSON configuration, a file that does not parse, text beside such a provider's lock entry, or a versions.tf or
-// lock that is a link or another root's too. A lock entry goes with its provider, an adopter's edits in it included.
+// UnusedProviders takes the providers only v0.1's dns.tf used out of each cluster root that has no dns.tf any more, as tofu.FindUnusedProviders finds them.
 type UnusedProviders struct{}
 
-// dnsProviders are the providers' blocks in versions.tf as v0.1 ships them.
-var dnsProviders = map[string]string{
-	"aws":     "    aws = {\n      source  = \"hashicorp/aws\"\n      version = \"6.74.0\"\n    }\n",
-	"azurerm": "    azurerm = {\n      source  = \"hashicorp/azurerm\"\n      version = \"5.15.0\"\n    }\n",
-}
-
-const providerLock = ".terraform.lock.hcl"
-
-// Apply removes the blocks and returns the files it changed.
+// Apply removes the providers and returns the files it changed.
 func (UnusedProviders) Apply(env Env) ([]string, error) {
 	files, err := fs.Glob(os.DirFS(env.Root), "tofu/clusters/*/versions.tf")
 	if err != nil {
@@ -146,199 +131,17 @@ func (UnusedProviders) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	for _, versions := range files {
-		if shared, err := sharesFiles(env.Root, versions, files); err != nil {
+		unused, err := tofu.FindUnusedProviders(env.Root, path.Base(path.Dir(versions)))
+		if err != nil {
 			return changed, err
-		} else if shared {
-			continue
 		}
-		wrote, err := removeUnusedProviders(env.Root, path.Dir(versions))
-		changed = append(changed, wrote...)
+		wrote, err := unused.Remove()
+		for _, f := range wrote {
+			changed = append(changed, f.Rel)
+		}
 		if err != nil {
 			return changed, err
 		}
 	}
 	return changed, nil
-}
-
-// sharesFiles says whether the versions.tf or the lock beside it is a link, or the same file as that of another root in all.
-func sharesFiles(project, versions string, all []string) (bool, error) {
-	for _, name := range []string{"versions.tf", providerLock} {
-		at := func(versions string) string {
-			return filepath.Join(project, filepath.FromSlash(path.Dir(versions)), name)
-		}
-		own, err := os.Lstat(at(versions))
-		if os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return false, err
-		}
-		if own.Mode()&os.ModeSymlink != 0 {
-			return true, nil
-		}
-		for _, other := range all {
-			if info, err := os.Stat(at(other)); other != versions && err == nil && os.SameFile(own, info) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
-}
-
-// removeUnusedProviders takes the providers out of the root at rel and returns the files it wrote.
-func removeUnusedProviders(project, rel string) ([]string, error) {
-	dir := filepath.Join(project, filepath.FromSlash(rel))
-	raw, err := os.ReadFile(filepath.Join(dir, "versions.tf"))
-	if err != nil {
-		return nil, err
-	}
-	others, ok, err := otherConfig(dir)
-	if err != nil || !ok {
-		return nil, err
-	}
-	left, removed := string(raw), []string(nil)
-	for _, name := range []string{"aws", "azurerm"} {
-		without, ok := withoutProvider(left, name)
-		if ok && !regexp.MustCompile(`\b`+name+`(\b|_)`).MatchString(without+others) {
-			left, removed = without, append(removed, name)
-		}
-	}
-	if len(removed) == 0 {
-		return nil, nil
-	}
-	lock, err := os.ReadFile(filepath.Join(dir, providerLock))
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	unlocked, ok := withoutLocks(string(lock), removed)
-	if !ok {
-		return nil, nil
-	}
-	// The lock goes first: a run that stops after it leaves the block that makes the next run finish.
-	var wrote []string
-	for _, f := range []struct{ name, was, is string }{{providerLock, string(lock), unlocked}, {"versions.tf", string(raw), left}} {
-		if f.is == f.was {
-			continue
-		}
-		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.is), 0o644); err != nil {
-			return wrote, err
-		}
-		wrote = append(wrote, rel+"/"+f.name)
-	}
-	return wrote, nil
-}
-
-// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone.
-func otherConfig(dir string) (string, bool, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", false, err
-	}
-	var text strings.Builder
-	for _, entry := range entries {
-		name := entry.Name()
-		asHCL, asJSON := tofu.ConfigFile(name)
-		if asJSON || name == "dns.tf" || name == "dns.tofu" {
-			return "", false, nil
-		} else if !asHCL {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return "", false, err
-		}
-		if name != "versions.tf" {
-			text.Write(raw)
-		}
-		body, ok := parseHCL(string(raw))
-		if !ok {
-			return "", false, nil
-		}
-		for _, block := range body.Blocks {
-			if block.Type == "module" && !ofPlatform(block) {
-				return "", false, nil
-			}
-		}
-	}
-	return text.String(), true, nil
-}
-
-func parseHCL(text string) (*hclsyntax.Body, bool) {
-	file, diags := hclsyntax.ParseConfig([]byte(text), "", hcl.InitialPos)
-	if diags.HasErrors() {
-		return nil, false
-	}
-	body, ok := file.Body.(*hclsyntax.Body)
-	return body, ok
-}
-
-// withoutProvider returns versions.tf without the provider's entry in required_providers, and false when it has none as v0.1 ships it.
-func withoutProvider(versions, name string) (string, bool) {
-	body, ok := parseHCL(versions)
-	if !ok {
-		return versions, false
-	}
-	for _, block := range body.Blocks {
-		if block.Type != "terraform" {
-			continue
-		}
-		for _, required := range block.Body.Blocks {
-			entry, ok := required.Body.Attributes[name]
-			if required.Type != "required_providers" || !ok {
-				continue
-			}
-			start, end := linesOf(versions, entry.SrcRange)
-			return versions[:start] + versions[end:], versions[start:end] == dnsProviders[name]
-		}
-	}
-	return versions, false
-}
-
-// withoutLocks returns the lock file without the providers, and false when it does not parse or one of them shares a line with something else.
-func withoutLocks(lock string, names []string) (string, bool) {
-	body, ok := parseHCL(lock)
-	if !ok {
-		return lock, false
-	}
-	for _, block := range slices.Backward(body.Blocks) {
-		if block.Type != "provider" || len(block.Labels) != 1 || !slices.Contains(names, strings.TrimPrefix(block.Labels[0], "registry.opentofu.org/hashicorp/")) {
-			continue
-		}
-		start, end := linesOf(lock, block.Range())
-		if strings.TrimSpace(lock[start:end]) != lock[block.Range().Start.Byte:block.Range().End.Byte] {
-			return lock, false
-		}
-		// The empty line that sets it off goes too: the one below, or above the last block.
-		if below := emptyLine.FindString(lock[end:]); below != "" {
-			end += len(below)
-		} else if above := strings.TrimRight(lock[:start], "\r\n"); end == len(lock) && above != "" {
-			start = len(above) + len(emptyLine.FindString(lock[len(above):]))
-		}
-		lock = lock[:start] + lock[end:]
-	}
-	return lock, true
-}
-
-var emptyLine = regexp.MustCompile(`^\r?\n`)
-
-// linesOf is where the lines the range is on start and end in text.
-func linesOf(text string, r hcl.Range) (start, end int) {
-	start = strings.LastIndexByte(text[:r.Start.Byte], '\n') + 1
-	if at := strings.IndexByte(text[r.End.Byte:], '\n'); at >= 0 {
-		return start, r.End.Byte + at + 1
-	}
-	return start, len(text)
-}
-
-// ofPlatform says whether the module's source is the platform's modules on ghcr.io.
-func ofPlatform(module *hclsyntax.Block) bool {
-	source, ok := module.Body.Attributes["source"]
-	if !ok {
-		return false
-	}
-	value, diags := source.Expr.Value(nil)
-	if diags.HasErrors() || value.Type() != cty.String || !value.IsKnown() || value.IsNull() {
-		return false
-	}
-	address := value.AsString()
-	return strings.HasPrefix(address, release.ModuleArtifact+"?") || strings.HasPrefix(address, release.ModuleArtifact+"//")
 }
