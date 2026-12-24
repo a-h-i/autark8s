@@ -173,10 +173,10 @@ The `macos` job is the only proof on BSD tools: no local command stands in for a
 The CLI, the dev platform and ADI are tested with `go test`, run with their coverage report by `mise run test-go`.
 
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
-- **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build. A test that sets one does not run in parallel with its package's others.
+- **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
 - **A branch on the operating system is tested for each one,** by passing the system in. In CI the Go tests run on Linux only, so a macOS branch that no test passes in is run nowhere there.
-- **A test that changes the environment or the working folder can't run in parallel.** Pass the value in where the code allows it.
+- **A test that changes the environment, the working folder or a package variable can't run in parallel.** Passing the value in as an argument keeps it parallel. Neither is the rule: take the argument where the function already has a place for it, and the variable where an argument would split a function only for its test.
 
 ## 6. Python unit tests
 
