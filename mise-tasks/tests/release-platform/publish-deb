@@ -244,6 +244,17 @@ AWS
   [[ $(versions trixie) == 1 ]]
 }
 
+@test "a deb built before the time in its changelog entry is the same from build to build" {
+  cp -R "$fixture/v1/packaging/unit/." packaging/unit/
+  cp "$repo/LICENSE" .
+  sed -i.bak "/^ -- /s/  ..., .*/  $(LC_ALL=C date -u '+%a, %d %b %Y') 23:59:59 +0000/" packaging/unit/debian/changelog
+  rm packaging/unit/debian/changelog.bak
+  run images/debian-build-tools/run bash -c \
+    '/src/packaging/build-deb unit first && sleep 1 && /src/packaging/build-deb unit second && cmp first/*.deb second/*.deb'
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "test-install passes a package that installs and purges, and fails one whose installed file is not the package's" {
   built v1
   run images/debian-build-tools/run --root packaging/test-install unit debian trixie

@@ -101,8 +101,7 @@ setup() {
   [[ ${lines[-1]} == packaging/three/build/local/debiantrixie/deb/three_1.local.1_amd64.deb ]]
 }
 
-# building: the alma image writes each unit's RPM, with a build time that changes between builds when CLOCK is set,
-# and runs packaging/compare-builds, where a stub `rpm` prints the package's fields.
+# building: stubs that write and describe each unit's RPM; with CLOCK set, a build differs from the one before.
 building() {
   mkdir -p bin
   cat >images/alma-build-tools/run <<'RUN'
@@ -122,6 +121,8 @@ RUN
 file=${*: -1}
 printf '<rpmTag name="Buildhost">\n\t<string>%s</string>\n' "$(sed -n 1p "$file")"
 printf '<rpmTag name="Buildtime">\n\t<integer>%s</integer>\n' "$(sed -n 2p "$file")"
+# A field only the first build of two has.
+[[ $(sed -n 2p "$file") != 1 ]] || printf '<rpmTag name="Onlyfirst">\n\t<string>x</string>\n'
 RPM
   chmod +x bin/rpm
   PATH=$PWD/bin:$PATH
@@ -139,7 +140,7 @@ RPM
   building
   CLOCK=1 run packaging/check-unit two alma 10
   [ "$status" -eq 1 ]
-  [[ $output == *"RPMS/noarch/two.rpm differs between two builds in: Buildtime"* ]]
+  [[ $output == *"RPMS/noarch/two.rpm differs between two builds in: Buildtime Onlyfirst"* ]]
   [[ $output != *Buildhost* ]]
 }
 

@@ -47,7 +47,7 @@ while IFS= read -r package; do
   # diff exits 1 when they differ.
   lines=$(diff <(describe "$first/$package") <(describe "$second/$package")) || true
   if [[ $package == *.rpm ]]; then
-    fields=$(sed -nE 's/^> ([^:]+):.*/\1/p' <<<"$lines" | paste -sd' ' -)
+    fields=$(sed -nE 's/^[<>] ([^:]+):.*/\1/p' <<<"$lines" | awk '!seen[$0]++' | paste -sd' ' -)
     echo "compare-builds: $package differs between two builds in: ${fields:-no header field}" >&2
   else
     echo "compare-builds: $package differs between two builds:"$'\n'"${lines:-in no member, field or file listed}" >&2
