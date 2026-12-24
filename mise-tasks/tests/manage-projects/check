@@ -330,6 +330,7 @@ format_stub() {
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
 echo "\$2" >>"$BATS_TEST_TMPDIR/seen"
+echo "\$*" >>"$BATS_TEST_TMPDIR/asked"
 find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
 find "\$2" -name '*.bak' -exec rm {} +
 [ -z "\${STUB_STATUS:-}" ] || echo "formatter broke"
@@ -349,6 +350,13 @@ STUB
   [[ "$output" == *"PASS format"* ]]
   [ -s "$BATS_TEST_TMPDIR/seen" ]
   [[ "$(cat "$BATS_TEST_TMPDIR/seen")" != "$fx" ]]
+}
+
+@test "format runs the formatters one at a time, inside the job it has" {
+  format_stub
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/asked")" == *" run --jobs 1 "* ]]
 }
 
 @test "format fails on a file the formatters would change, names it and leaves the tree alone" {
@@ -2904,4 +2912,44 @@ tool_pins_tree() {
   run autark8s_check --root "$fx" --only mise-env
   [ "$status" -eq 1 ]
   [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
+}
+
+@test "hadolint takes no rule to ignore from the environment" {
+  mkdir -p "$fx/images/app"
+  printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"
+  printf 'ignored: []\n' >"$fx/.hadolint.yaml"
+  HADOLINT_IGNORE=DL3007 run autark8s_check --root "$fx" --only hadolint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DL3007"* ]]
+}
+
+# environment_of <check>: what the tools of a check of that name see, run as a task file runs it.
+environment_of() {
+  printf 'source "$1/scripts/lib/check-task.sh"\ncheck_%s() { env; }\nrun_check %s "$2"\n' "${1//-/_}" "$1" >probe
+  bash probe "$repo" "$fx"
+}
+
+@test "a check's tools see nothing of the environment that no cache key holds, and keep what our scripts set" {
+  local name names=(HADOLINT_IGNORE ANSIBLE_CONFIG YAMLLINT_CONFIG_FILE BUF_BEAUTY TF_CLI_ARGS TF_CLI_ARGS_test
+    TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
+  for name in "${names[@]}"; do export "$name=from-the-caller"; done
+  export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
+  run environment_of probe
+  [ "$status" -eq 0 ]
+  for name in "${names[@]}"; do
+    [[ $'\n'$output != *$'\n'"$name="* ]] || {
+      echo "$name is still set"; return 1
+    }
+  done
+  [[ $output == *"TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers"* ]]
+}
+
+@test "the caller's Ansible collections are kept only where no pass can be stored" {
+  export ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections
+  MISE_TASK_SKIP='' run environment_of ansible-lint
+  [[ $output != *ANSIBLE_COLLECTIONS_PATH=* ]]
+  MISE_TASK_SKIP=check:hadolint,ansible-deps run environment_of ansible-lint
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+  MISE_TASK_SKIP='' run environment_of format
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
 }

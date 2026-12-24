@@ -24,8 +24,6 @@
 
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
-# The key holds none of these, and each changes what is built.
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 
 # docs/reference/playbooks/ holds what scripts/playbook-docs generates from the host collection's playbooks and roles:
 # each committed page equals the generator's output, and no page is missing or left over.

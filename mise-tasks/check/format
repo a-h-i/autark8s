@@ -52,7 +52,7 @@ format_compare() {
   fi
   [[ -z $collections || ! -d $copy/ansible || -e $copy/ansible/collections ]] \
     || ln -s -- "$collections" "$copy/ansible/collections"
-  if ! MISE_TRUSTED_CONFIG_PATHS=$copy mise -C "$copy" run --force --skip-deps 'format-*' </dev/null >"$tmp/format.log" 2>&1; then
+  if ! MISE_TRUSTED_CONFIG_PATHS=$copy mise -C "$copy" run --jobs 1 --force --skip-deps 'format-*' </dev/null >"$tmp/format.log" 2>&1; then
     echo "the formatters failed:"
     sed 's/^/  /' "$tmp/format.log"
     return 1

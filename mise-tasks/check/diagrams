@@ -26,8 +26,6 @@
 
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
-# The key holds none of these, and each changes what is built.
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 
 # The README's diagrams in design/assets/ are what scripts/diagrams generates from
 # the example topology and web-docs/components.yaml: each committed SVG equals the generator's output.

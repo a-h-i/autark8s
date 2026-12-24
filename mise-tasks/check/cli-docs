@@ -23,8 +23,6 @@
 
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
-# The key holds none of these, and each changes what is built.
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 
 # docs/cli/autark8s.md is what cli/gendocs writes from the autark8s command's help.
 # Passes when the tree has no cli/gendocs.

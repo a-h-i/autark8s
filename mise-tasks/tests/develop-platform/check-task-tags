@@ -16,6 +16,8 @@ setup() {
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts"
   cp "$repo/scripts/check-task-tags" "$co/scripts/"
+  # The journey starts its tasks by name.
+  printf '# mise run update-journey:only-named\nmise run update-journey:first\n  exec mise run update-journey:run\n' >"$co/scripts/update-journey"
   # mise keeps its own folders where they are; the checkout sits under the HOME the test gives it.
   export MISE_DATA_DIR=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
   export HOME=$BATS_TEST_TMPDIR MISE_TRUSTED_CONFIG_PATHS=$co MISE_CEILING_PATHS=$BATS_TEST_TMPDIR
@@ -25,7 +27,9 @@ setup() {
   task tests/area/one '#MISE depends=["helper"]'
   task helper
   task unit/two
-  task update-journey/run
+  task update-journey/first
+  task update-journey/run '#MISE depends=["update-journey:needed"]'
+  task update-journey/needed
 }
 
 # task <name> <header line>...: an executable file task.
@@ -50,6 +54,13 @@ task() {
   [ "$status" -eq 1 ]
   [ "$output" = 'mise-tasks/check/forgotten: nothing runs it: give it #MISE tags=["check"], or name it in the exceptions of scripts/check-task-tags
 mise-tasks/elsewhere/forgotten: nothing runs it: give it #MISE tags=["check"], or name it in the exceptions of scripts/check-task-tags' ]
+}
+
+@test "fails for a journey task that nothing starts, a comment naming it or not" {
+  task update-journey/only-named
+  run "$co/scripts/check-task-tags"
+  [ "$status" -eq 1 ]
+  [ "$output" = 'mise-tasks/update-journey/only-named: nothing runs it: give it #MISE tags=["check"], or name it in the exceptions of scripts/check-task-tags' ]
 }
 
 @test "fails for a tagged file that is not executable, which is no task to mise" {

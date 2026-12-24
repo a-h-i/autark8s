@@ -3,8 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Fails on a file under mise-tasks/ that nothing runs: it needs the tag check, or to be a test, a unit test or an update
-# journey task, or a dependency of one of these, or an entry in `exceptions`. Usage: scripts/check-task-tags
+# Fails on a file under mise-tasks/ that nothing runs: it needs the tag check, or to be a test, a unit test, a task
+# scripts/update-journey starts, or a dependency of one of these, or an entry in `exceptions`. Usage: scripts/check-task-tags
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
@@ -12,13 +12,16 @@ cd -- "$(dirname -- "$0")/.."
 exceptions=()
 
 tasks=$(mise tasks ls --hidden --json)
-reached=$(jq -r '
+# The journey's tasks are started by name.
+journey=$(grep -E '^[^#]*mise run update-journey:' scripts/update-journey | grep -oE 'update-journey:[a-z0-9-]+')
+reached=$(jq -r --arg journey "$journey" '
   . as $all
   | def depended: .depends[]? | if type == "string" then split(" ")[0] else .task? // empty end;
   def close($names):
     ([$all[] | select(.name as $n | $names | index($n)) | depended] + $names | unique) as $more
     | if $more == $names then $names else close($more) end;
-  close([$all[] | select((.tags | index("check")) or (.name | test("^(tests|unit|update-journey):"))) | .name] | unique) as $names
+  close([$all[] | .name as $n | select((.tags | index("check")) or ($n | test("^(tests|unit):"))
+      or ($journey | split("\n") | index($n))) | $n] | unique) as $names
   | $all[] | select(.name as $n | $names | index($n)) | .file // empty' <<<"$tasks")
 
 status=0

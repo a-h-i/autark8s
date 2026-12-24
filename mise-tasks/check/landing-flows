@@ -25,14 +25,12 @@
 
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
-# The key holds none of these, and each changes what is built.
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
-# Without it, the drivers' builds read the whole checkout for their version stamp.
-export GOFLAGS=-buildvcs=false
 
 # web-docs/flows/*.yaml match web-docs/flows.schema.json, and web-docs/flows.json is what cli/genflows writes.
 # Passes when the tree has no cli/genflows or web-docs/flows/.
 check_landing_flows() {
+  # Without it, the drivers' builds read the whole checkout for their version stamp.
+  export GOFLAGS=-buildvcs=false
   local dir=$REPO_ROOT/cli flows_dir=$REPO_ROOT/web-docs/flows schema=$REPO_ROOT/web-docs/flows.schema.json
   local target=$REPO_ROOT/web-docs/flows.json
   [[ -d $dir/genflows && -d $flows_dir ]] || return 0
