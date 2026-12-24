@@ -61,6 +61,7 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
+- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run's failed jobs (`gh run rerun <run id> --failed`) to repair it; the next push to `main` does too.
 
 ## The deb repository
 

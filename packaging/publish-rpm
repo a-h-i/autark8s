@@ -47,8 +47,9 @@ require_release "$dist" "$releasever"
 distro=$dist
 [[ $dist != alma ]] || distro=almalinux
 
+# Ten attempts, not the CLI's three, keep a failing upload trying for longer than a blip.
 s3() {
-  AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
+  AWS_MAX_ATTEMPTS=10 AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
 }
 pull() { # PREFIX TREE
   if [[ $target == s3://* ]]; then

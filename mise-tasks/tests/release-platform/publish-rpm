@@ -9,7 +9,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for packaging/publish-rpm on a local folder, in a fixture repository with one unit built for two releases of
-# AlmaLinux, signed with a key made for the run in the AlmaLinux build-tools image.
+# AlmaLinux, signed with a key made for the run in the AlmaLinux build-tools image. The target is a local folder, or a
+# stub `aws` over one.
 
 setup_file() {
   local repo fixture
@@ -91,6 +92,91 @@ sums() { # FOLDER
 }
 packages() { # RELEASE
   (cd "published/almalinux/$1/x86_64" && echo *.rpm)
+}
+
+# bucket: makes the target s3://rpm, the folder bucket/ behind a stub `aws`, which writes each upload to the file
+# uploads. STOP_AT makes the upload of that number fail. The key is where lib.sh has the hosts' key.
+bucket() {
+  mkdir -p bin bucket
+  cat >bin/aws <<'AWS'
+#!/usr/bin/env bash
+[[ $1 == s3 && -n $AWS_DEFAULT_REGION && $AWS_MAX_ATTEMPTS == 10 && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
+case $2 in
+  sync)
+    from=bucket/${3#s3://rpm/}
+    [[ ! -d $from ]] || cp -a "$from." "$4"
+    ;;
+  cp)
+    if [[ $3 == s3://* ]]; then
+      [[ ! -f bucket/${3#s3://rpm/} ]] || cp "bucket/${3#s3://rpm/}" "$4"
+      exit
+    fi
+    [[ $(($(wc -l <uploads) + 1)) != "${STOP_AT-}" ]] || exit 1
+    echo "${4#s3://rpm/}" >>uploads
+    mkdir -p "$(dirname "bucket/${4#s3://rpm/}")"
+    cp "$3" "bucket/${4#s3://rpm/}"
+    ;;
+  *) exit 2 ;;
+esac
+AWS
+  chmod +x bin/aws
+  : >uploads
+  PATH=$tree/bin:$PATH
+  key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
+  mkdir -p "$(dirname "$key")"
+  cp "$fixture/key.pub" "$key"
+  export R2_ENDPOINT=https://r2.example
+  unset PUBLISH_TARGET PUBLISH_KEY
+}
+
+# verify: rpm and dnf check the published repository of alma 10 as a new machine would.
+verify() {
+  run images/alma-build-tools/run packaging/verify-rpm-repo bucket/almalinux/10/x86_64 "$key"
+  echo "$output"
+}
+# versions: the versions of the package that repository's index lists, as dnf reads it.
+versions() {
+  images/alma-build-tools/run dnf --quiet --setopt=reposdir=/dev/null --setopt=cachedir=/tmp/cache \
+    --repofrompath="check,file:///src/${tree#"$repo"/}/bucket/almalinux/10/x86_64" --repo=check \
+    repoquery --queryformat '%{version}' publish-test | paste -sd' ' -
+}
+
+@test "after a stop at any upload the next run completes it, and only between the signature and the index does dnf refuse" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  local prefix=almalinux/10/x86_64 total stop
+  local package=publish-test-2-1.el10.noarch.rpm
+  bucket
+  publish_all 1
+  cp -a bucket first
+  : >uploads
+  publish_all 2
+  total=$(($(wc -l <uploads)))
+  [[ $(tail -2 uploads) == "$prefix/repodata/repomd.xml.asc"$'\n'"$prefix/repodata/repomd.xml" ]]
+  for ((stop = 1; stop <= total; stop++)); do
+    rm -rf bucket uploaded.rpm
+    cp -a first bucket
+    : >uploads
+    STOP_AT=$stop run publish_all 2
+    echo "$output"
+    echo "stopped at upload $stop of $total"
+    [ "$status" -ne 0 ]
+    [[ $(($(wc -l <uploads))) == $((stop - 1)) ]]
+    verify
+    if ((stop == total)); then
+      [ "$status" -eq 1 ]
+      [[ $output == *"repomd.xml GPG signature verification error: Bad PGP signature"* ]]
+    else
+      [ "$status" -eq 0 ]
+      [[ $(versions) == 1 ]]
+    fi
+    [[ ! -f bucket/$prefix/$package ]] || cp "bucket/$prefix/$package" uploaded.rpm
+    publish_all 2
+    verify
+    [ "$status" -eq 0 ]
+    [[ $(versions) == "1 2" ]]
+    # A package the stopped run uploaded stays as it was.
+    [[ ! -f uploaded.rpm ]] || cmp uploaded.rpm "bucket/$prefix/$package"
+  done
 }
 
 @test "a release taken out of the file gets no new package, and its tree stays as it was" {
