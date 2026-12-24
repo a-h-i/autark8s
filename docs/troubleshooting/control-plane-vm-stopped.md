@@ -26,7 +26,7 @@ talosctl -n <ip> etcd members
 The first line here that fits any of them is yours:
 
 1. **`STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and [ask for help](control-plane-failed.md#ask-for-help).
-2. **`etcdserver: no leader`:** the cluster can't tell you. Go on if everyone you asked said that none has begun.
+2. **`etcdserver: no leader`:** the cluster can't tell you. Go on.
 3. **An ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start it, and [ask for help](control-plane-failed.md#ask-for-help).
 4. **An ID under `LEADER`, and `<vm>` is among the members:** go on.
 
@@ -62,18 +62,21 @@ talosctl -n <ip>,<ip>,<ip> etcd status
 talosctl -n <ip> etcd members
 ```
 
-- **You should see** a line for each in the first, all with the same ID under `LEADER` and nothing under `ERRORS`. The second lists every control plane, with `LEARNER` `false`.
+- **You should see** a line for each in the first, all with the same nonzero ID under `LEADER` and nothing under `ERRORS`. The second lists every control plane, with `LEARNER` `false`.
 - **The VM you started waits for `talosctl bootstrap`, or its etcd stays `Preparing`:** stop, even if the others name a leader. Don't bootstrap it, and [ask for help](control-plane-failed.md#ask-for-help).
-- **Different IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
+- **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which saves the state you have.
 - **One is still missing:** begin again at [a control plane has failed](control-plane-failed.md).
 
 ## An old VM came back
 
-After a recovery, control planes from before it can form a second cluster, with a leader of its own.
+After a recovery, control planes that were off during it can form a second cluster, with a leader of its own.
 
-- **Stop writing to the cluster.** What is written to one of the two is not in the other.
-- **Cut off only a VM you know is from before the recovery,** each on its own host. `virsh destroy` turns it off and keeps its disk; a reboot of the host starts it again. If you can't tell which are old, turn none off.
+- **Stop writing to the cluster.**
+- **Never turn off the VM that the recovery was run on.** It can be as old as the others, and the only one with the recovered state.
+- **Turn off another only if whoever ran the recovery, or their record, confirms** that this VM, on this host, was not recovered and has not joined the recovered cluster since. If you can't establish that, turn none off and [ask for help](control-plane-failed.md#ask-for-help).
+
+`virsh destroy` turns the VM off and keeps its disk. A reboot of the host starts it again.
 
 ```sh
 ssh root@<host> virsh destroy <vm>

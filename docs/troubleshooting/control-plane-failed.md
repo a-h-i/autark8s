@@ -1,6 +1,6 @@
 # A control plane has failed
 
-For a cluster whose API doesn't answer, or with a control plane that is down. Three questions at most lead to your page.
+For a cluster whose API doesn't answer, or with a control plane that is down.
 
 **Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: logging out deletes a snapshot in the runtime folder.
 
@@ -50,9 +50,9 @@ Ask each control plane that may still run. If none does, go to question 2. `<ip>
 talosctl -n <ip> etcd status
 ```
 
-- **An ID under `LEADER`, the same from each that names one:** yes. All zeros is no leader. If every control plane in that file shows this ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
-- **Different IDs,** still there after a minute: two clusters may run at once. Stop writing to the cluster, start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
-- **`etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
+- **The same nonzero ID under `LEADER`, from each that names one:** yes. All zeros is no leader, also without an error. If every control plane in that file shows the same nonzero ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
+- **Different nonzero IDs:** stop writing to the cluster, and ask again after a minute. If they still differ, two clusters may run at once: start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
+- **Zeros or `etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
 - **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
 
 ## 2. Is its VM still there?
@@ -77,7 +77,7 @@ With several, the first line here that fits any of them is yours:
 
 ## 3. Do you have a snapshot?
 
-A file with etcd's whole state. It exists only if someone took one.
+A file with etcd's whole state.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -115,7 +115,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 - **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: logging out deletes it.
 - **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
 
-Whether one runs or not, keep every snapshot, VM and disk that is left, and [ask for help](#ask-for-help).
+Keep every snapshot, VM and disk that is left, and [ask for help](#ask-for-help).
 
 ### The secrets can't be read
 
