@@ -316,8 +316,11 @@ SETUP
   [ "$(grep '^table inet \|^delete table' "$out" | grep -vc autark8s)" = 0 ]
 }
 
-# earlier <names as JSON>: runs the role's earlier-name tasks on this machine in check mode.
+# earlier <names as JSON>: runs the role's earlier-name tasks on this machine in check mode, with a stub systemctl.
 earlier() {
+  mkdir "$BATS_TEST_TMPDIR/systemd"
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/systemd/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/systemd/systemctl"
   cat >"$BATS_TEST_TMPDIR/earlier.yml" <<'PLAY'
 - name: Earlier names
   hosts: localhost
@@ -326,7 +329,7 @@ earlier() {
     - name: The role's earlier-name tasks
       ansible.builtin.include_tasks: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml"
 PLAY
-  run ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
+  run env PATH="$BATS_TEST_TMPDIR/systemd:$PATH" ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
     -e "{\"nftables_earlier_names\": $1}"
 }
 
