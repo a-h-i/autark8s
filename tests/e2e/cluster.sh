@@ -91,7 +91,7 @@ e2e_step1_names() {
   for host in "${E2E_HOSTS[@]}"; do
     e2e_select_host "$host"
     vms=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh list --all") || return 1
-    volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'for p in \$(virsh pool-list --all --name); do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1
+    volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'pools=\$(virsh pool-list --all --name) || exit 1; for p in \$pools; do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1
     printf '%s\n' "$vms" "$volumes"
     found+=$(awk -v host="$host" -v cp="$1" '$2 == cp { $1 = $2 = ""; sub(/^ +/, ""); print host " VM " $0 }' <<<"$vms")$'\n'
     found+=$(awk -v host="$host" -v cp="$1" 'index($1, cp "-") == 1 { print host " volume " $1 }' <<<"$volumes")$'\n'
