@@ -93,7 +93,7 @@ jobs:
         run: scripts/check-test-modes
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run -j 4 --continue-on-error check-platform ::: check-fixture ::: 'tests:**'"
+        run: "mise run --continue-on-error check-platform ::: check-fixture ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:

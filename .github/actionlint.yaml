@@ -1,4 +1,4 @@
-# actionlint's settings for the lint-workflows task (mise.toml).
+# actionlint's settings for the lint:workflows task (mise-tasks/lint/workflows).
 paths:
   .github/workflows/adi-live-azure.yaml:
     ignore:

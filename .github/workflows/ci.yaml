@@ -36,6 +36,8 @@ jobs:
       codeql-go: ${{ steps.match.outputs.codeql-go }}
       codeql-actions: ${{ steps.match.outputs.codeql-actions }}
       codeql-python: ${{ steps.match.outputs.codeql-python }}
+      publish-deb-test: ${{ steps.match.outputs.publish-deb-test }}
+      publish-rpm-test: ${{ steps.match.outputs.publish-rpm-test }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,7 +50,7 @@ jobs:
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             go-unit update-journey python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
             autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
-            codeql-go codeql-actions codeql-python > matched
+            codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
@@ -167,6 +169,14 @@ jobs:
     permissions:
       contents: read
       security-events: write
+  publish-deb-test:
+    needs: changes
+    if: needs.changes.outputs.publish-deb-test == 'true'
+    uses: ./.github/workflows/publish-deb-test.yaml
+  publish-rpm-test:
+    needs: changes
+    if: needs.changes.outputs.publish-rpm-test == 'true'
+    uses: ./.github/workflows/publish-rpm-test.yaml
   gate:
     if: always()
     needs:
@@ -193,6 +203,8 @@ jobs:
       - codeql-go
       - codeql-actions
       - codeql-python
+      - publish-deb-test
+      - publish-rpm-test
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

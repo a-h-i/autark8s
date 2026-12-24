@@ -29,6 +29,9 @@ setup() {
   mkdir -p "$co/scripts" "$co/scripts/lib" "$BATS_TEST_TMPDIR/bin"
   cp "$repo/scripts/pre-push" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
+  # The hook takes its lints from these names.
+  mkdir -p "$co/mise-tasks/lint"
+  touch "$co/mise-tasks/lint/"{go,schemas,shell,workflows}
   git -C "$co" init -q -b main
   git -C "$co" config user.name test
   git -C "$co" config user.email test@example.com
@@ -52,7 +55,7 @@ case " \$* " in
     if [ -n "\${STUB_AFFECTED_JSON:-}" ]; then
       printf '%s\n' "\$STUB_AFFECTED_JSON"
     else
-      printf '%s\n' '{"tasks":[{"name":"check-platform"},{"name":"check-fixture"},{"name":"schema-lint"},{"name":"lint-go"},{"name":"lint-shell"},{"name":"lint-workflows"},{"name":"test"},{"name":"test-go"},{"name":"test-python"}]}'
+      printf '%s\n' '{"tasks":[{"name":"check-platform"},{"name":"check-fixture"},{"name":"lint:schemas"},{"name":"lint:go"},{"name":"lint:shell"},{"name":"lint:workflows"},{"name":"test"},{"name":"test-go"},{"name":"test-python"}]}'
     fi
     exit 0
     ;;
@@ -112,6 +115,23 @@ wait_for() {
 running() { kill -0 "$1" 2>/dev/null; }
 needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 
+@test "a lint is one of the hook's tasks by being a file of the pushed commit" {
+  touch "$co/mise-tasks/lint/new"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m lint
+  run push "$(git -C "$co" rev-parse HEAD)" "$zero"
+  [ "$status" -eq 0 ]
+  [[ $output == *"pre-push: skipping lint:new (no source changed since "* ]]
+}
+
+@test "a lint the pushed commit has and the checkout lost runs all checks" {
+  rm "$co/mise-tasks/lint/go"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [[ $output == *"running all checks (mise.toml or mise-tasks/ in checkout differs from ${head:0:12})"* ]]
+  grep -qxF "run pre-push" "$seen"
+}
+
 @test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
   echo changed >"$co/a.txt"
   echo junk >"$co/untracked.txt"
@@ -169,7 +189,8 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   git -C "$co" commit -q -m ignore
   run push "$(git -C "$co" rev-parse HEAD)" "$zero"
   [ "$status" -eq 0 ]
-  grep -qx "collections its own, skips nothing" "$seen"
+  grep -qx "collections its own, skips tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo" "$seen"
+  [[ $output == *"pre-push: leaving the tests of package publishing to CI"* ]]
   grep -qx "lists a.txt" "$seen"
   if grep -q "^lists ansible/" "$seen"; then
     echo "listed an ignored file"; return 1
@@ -180,7 +201,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 @test "with ANSIBLE_COLLECTIONS_PATH set, the checks use those collections and install none" {
   ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/elsewhere run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  grep -qx "collections $BATS_TEST_TMPDIR/elsewhere, skips ansible-deps" "$seen"
+  grep -qx "collections $BATS_TEST_TMPDIR/elsewhere, skips ansible-deps,tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo" "$seen"
 }
 
 @test "a push of three commits is checked once, on the tip's files" {
@@ -309,7 +330,7 @@ STUB
   grep -qxF "run check-platform --skip tofu-test --skip ansible-lint --skip talos-validate ::: tests:**" "$seen"
   grep -qx "env AUTARK8S_FORMAT_TASKS=format-markdown" "$seen"
   grep -q -- "--affected-committed --affected-base $head --affected-head $tip" "$BATS_TEST_TMPDIR/affected"
-  for task in check-fixture schema-lint lint-go lint-shell lint-workflows test-go test-python; do
+  for task in check-fixture lint:schemas lint:go lint:shell lint:workflows test-go test-python; do
     [[ $output == *"pre-push: skipping $task (no source changed since ${head:0:12})"* ]]
   done
   for check in tofu-test ansible-lint talos-validate; do
@@ -478,7 +499,7 @@ STUB
   STUB_AFFECTED_JSON='{"tasks":[]}' run push "$tip" "$head"
   [ "$status" -eq 0 ]
   grep -qx "run pre-push" "$seen"
-  [[ $output == *"pre-push: running all checks (mise.toml in checkout differs from ${tip:0:12})"* ]]
+  [[ $output == *"pre-push: running all checks (mise.toml or mise-tasks/ in checkout differs from ${tip:0:12})"* ]]
 }
 
 @test "multiple refs with the same tip run the union of their affected tasks" {

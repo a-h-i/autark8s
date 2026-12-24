@@ -11,8 +11,9 @@
 # untracked file. What changed is measured against the remote commit git gives,
 # or the merge base with origin/main (then main) for a new ref, using
 # `mise run --affected` in the checkout. When no safe base exists, when a shared
-# file (mise.toml, mise.lock, scripts/pre-push, scripts/lib/) changed, or when checkout mise.toml differs from the
-# pushed commit, every task runs. Within check-platform, slow isolated checks
+# file (mise.toml, mise.lock, scripts/pre-push, scripts/lib/) changed, or when
+# checkout mise.toml or mise-tasks/ differs from the pushed commit, every task
+# runs. Within check-platform, slow isolated checks
 # (tofu-test, ansible-lint, talos-validate) and unaffected formatters are also
 # skipped when none of their inputs changed. Each skipped task, check and
 # scoped formatter set is named.
@@ -92,7 +93,15 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
-leaf_tasks=(check-platform check-fixture schema-lint lint-go lint-shell lint-workflows test test-go test-python)
+# set_leaf_tasks <commit>: sets leaf_tasks to the tasks `pre-push` runs, the lints by the names the commit has.
+set_leaf_tasks() {
+  local file
+  leaf_tasks=(check-platform check-fixture)
+  while IFS= read -r file; do
+    [[ -z $file ]] || leaf_tasks+=("lint:${file##*/}")
+  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/lint/)
+  leaf_tasks+=(test test-go test-python)
+}
 
 # join_tasks <task>...: writes the tasks separated by `:::` to joined.
 join_tasks() {
@@ -123,10 +132,12 @@ select_tasks() {
 
   platform_skips=()
   format_tasks_env=""
+  set_leaf_tasks "$commit"
 
-  if ! git -C "$root" diff --quiet "$commit" -- mise.toml 2>/dev/null \
-    || [[ -n $(git -C "$root" status --porcelain -- mise.toml 2>/dev/null) ]]; then
-    run_all "mise.toml in checkout differs from ${commit:0:12}"
+  # mise reads the checkout's tasks to say what changed.
+  if ! git -C "$root" diff --quiet "$commit" -- mise.toml mise-tasks 2>/dev/null \
+    || [[ -n $(git -C "$root" status --porcelain -- mise.toml mise-tasks 2>/dev/null) ]]; then
+    run_all "mise.toml or mise-tasks/ in checkout differs from ${commit:0:12}"
     return 0
   fi
 
@@ -275,6 +286,8 @@ mkdir -p -- "$providers" || die "can't create $providers"
 # With collections of the caller's, the copy needs none.
 skip=${MISE_TASK_SKIP:-}
 [[ -z ${ANSIBLE_COLLECTIONS_PATH:-} ]] || skip+=${skip:+,}ansible-deps
+skip+=${skip:+,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
+echo "pre-push: leaving the tests of package publishing to CI" >&2
 
 status=0
 for commit in "${tips[@]}"; do

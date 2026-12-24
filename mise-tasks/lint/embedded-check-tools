@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Fail on rg or fd in a check that ships to adopters"
+#MISE sources=["mise-tasks/lint/embedded-check-tools", "cli/internal/check/home/check.d/**", "cli/internal/check/home/lib/**"]
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Fails on `rg` or `fd` in the checks the CLI carries and the library they source: the root mise.toml pins them
+# for contributors, and an adopter's machine has neither. Comment lines are not read. A folder that is gone fails
+# too, since the check would then read nothing. Usage: mise run lint:embedded-check-tools
+set -uo pipefail
+for folder in cli/internal/check/home/check.d cli/internal/check/home/lib; do
+  [[ -d $folder ]] || {
+    echo "$folder: not there, so nothing was checked: name the folder the embedded checks moved to" >&2; exit 1
+  }
+done
+found=$(grep -rnE '(^|[^A-Za-z0-9_./$-])(rg|fd)([[:space:]]|$)' cli/internal/check/home/check.d cli/internal/check/home/lib | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+[[ -n $found ]] || exit 0
+while IFS= read -r line; do
+  echo "${line%%:*}:$(cut -d: -f2 <<<"$line"): rg or fd in an embedded check: adopters have neither, use grep or find" >&2
+done <<<"$found"
+exit 1

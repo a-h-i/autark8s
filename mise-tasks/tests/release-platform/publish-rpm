@@ -1,6 +1,6 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for publishing releases"
-#MISE outputs=[".cache/test-notes/release-platform-publish-releases"]
+#MISE description="Tests for packaging/publish-rpm"
+#MISE outputs=[".cache/test-notes/release-platform-publish-rpm"]
 #MISE output="summary"
 # Not cached: the tests run the checkout in a container, whose reads strace can't see.
 # shellcheck shell=bats
@@ -8,7 +8,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for packaging/publish on a local folder, in a fixture repository with one unit built for two releases of
+# Tests for packaging/publish-rpm on a local folder, in a fixture repository with one unit built for two releases of
 # AlmaLinux, signed with a key made for the run in the AlmaLinux build-tools image.
 
 setup_file() {
@@ -60,7 +60,7 @@ setup() {
   fixture=$(cat "$BATS_FILE_TMPDIR/fixture")
   tree=$fixture/tree-$BATS_TEST_NUMBER
   mkdir -p "$tree/packaging/unit" "$tree/images/alma-build-tools" "$tree/published"
-  cp "$repo"/packaging/{lib.sh,releases,publish,sign-repo,verify-repo} "$tree/packaging/"
+  cp "$repo"/packaging/{lib.sh,releases,publish-rpm,sign-rpm-repo,verify-rpm-repo} "$tree/packaging/"
   echo 'distributions: [alma]' >"$tree/packaging/unit/unit.yaml"
   # The image of the one release this repo builds for signs and checks the tree of either.
   cat >"$tree/images/alma-build-tools/run" <<RUN
@@ -82,7 +82,7 @@ publish_all() {
     rm -rf "packaging/unit/build/$dist$release"
     mkdir -p "packaging/unit/build/$dist$release"
     cp -a "$fixture/v$1-$release" "packaging/unit/build/$dist$release/rpm"
-    packaging/publish "$dist" "$release"
+    packaging/publish-rpm "$dist" "$release"
   done < <(packaging/releases)
 }
 
@@ -113,7 +113,7 @@ packages() { # RELEASE
   # The same file name with other contents.
   rm -rf packaging/unit/build/alma10 && mkdir -p packaging/unit/build/alma10/rpm/RPMS/noarch
   cp "$fixture"/v2-10/RPMS/noarch/*.rpm packaging/unit/build/alma10/rpm/RPMS/noarch/publish-test-1-1.el10.noarch.rpm
-  run packaging/publish alma 10
+  run packaging/publish-rpm alma 10
   [ "$status" -eq 0 ]
   [[ $output == *"publish-test-1-1.el10.noarch.rpm is published; skipped"* ]]
   [[ $(sha256sum published/almalinux/10/x86_64/*.rpm) == "$before" ]]
@@ -121,7 +121,7 @@ packages() { # RELEASE
 
 @test "publishing for a release the file does not list is refused, and writes nothing" {
   echo 'alma: [10]' >packaging/distributions.yaml
-  run packaging/publish alma 9
+  run packaging/publish-rpm alma 9
   [ "$status" -eq 1 ]
   [[ $output == *"packaging/distributions.yaml lists no release 9 of alma"* ]]
   [[ -z $(ls -A published) ]]
