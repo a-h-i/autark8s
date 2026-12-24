@@ -1829,6 +1829,20 @@ lb_pools_overlay_tree() {
   }
 }
 
+@test "lb-pools asks for no schema that the cache holds" {
+  lb_pools_overlay_tree
+  run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  # No proxy listens there, so anything asked for now fails.
+  HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 NO_PROXY='' no_proxy='' \
+    run autark8s_check --root "$fx" --only lb-pools
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
 @test "lb-pools fails for a template typo, naming the missing key" {
   lb_pools_overlay_tree
   sed_file 's/inputs\.ip | replace/inputs.adress | replace/' "$platform/configs/lb-ipam/pools.yaml"
