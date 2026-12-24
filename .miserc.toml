@@ -1,3 +1,2 @@
-# mise looks for no config above this repository. It judges `!@gitignore` by the git repository of the outermost one,
-# so a worktree below .claude/worktrees would be judged by the main checkout's rules, which ignore all of it.
-ceiling_paths = ["{{ config_root | dirname }}"]
+# mise stops looking for config here, so that `!@gitignore` is judged by the rules of the checkout it works in.
+ceiling_paths = ["{{ config_root | dirname }}", "{{ config_root }}/.claude/worktrees"]

@@ -79,13 +79,35 @@ worktree() {
   [ "$status" -eq 0 ]
 }
 
-@test "without the ceiling the same faults pass, and check:task-sources fails" {
+@test "mise started in the checkout with -C finds a worktree's faults" {
+  checkout
+  worktree
+  cd "$co" || return
+  local task
+  for task in check:planted unit:planted lint:planted; do
+    run mise -C "$wt" run "$task"
+    [[ $status -ne 0 && $output != *"no matching files"* ]] || {
+      echo "$task: $status $output"
+      return 1
+    }
+  done
+}
+
+@test "without the ceiling mise finds no sources there, and check:task-sources fails" {
+  # Bounds the search at the test's own folder, wherever TMPDIR puts it.
+  export MISE_CEILING_PATHS=$root
   checkout
   git -C "$co" rm -q .miserc.toml
   git -C "$co" -c user.name=t -c user.email=t@example.invalid commit -qm no-ceiling
   worktree
-  run mise run check:planted ::: unit:planted ::: lint:planted
-  [ "$status" -eq 0 ]
+  local task
+  for task in check:planted unit:planted lint:planted; do
+    run mise run "$task"
+    [[ $output == *"task $task has sources defined but no matching files found"* ]] || {
+      echo "$task: $status $output"
+      return 1
+    }
+  done
   run mise run check:task-sources
   [ "$status" -ne 0 ]
   [[ $output == *"check:planted: its sources match no file"* ]]
