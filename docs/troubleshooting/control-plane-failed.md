@@ -15,10 +15,12 @@ flowchart TB
   restore["Restore etcd<br>after quorum is lost"]
   with["Recover every control plane<br>with a snapshot"]
   without["Recover every control plane<br>without a snapshot"]
+  help["Ask for help"]
   q1 -->|yes| q2a
-  q1 -->|no| q2b
+  q1 -->|"no leader,<br>no answer,<br>or none runs"| q2b
   q2a -->|gone| replace
-  q2b -->|runs| q3a
+  q2b -->|"runs, and etcd is<br>Preparing or Failed"| q3a
+  q2b -->|"runs, and<br>anything else"| help
   q2b -->|gone| q3b
   q3a -->|yes| restore
   q3b -->|yes| with
@@ -64,10 +66,10 @@ With several, the first line here that fits any of them is yours:
 3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. [Ask for help](#ask-for-help).
 4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
 
-| Its VM   | Another one names a leader                                                                                                      | It is the only control plane | One of several, and none names a leader |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------------- |
-| **Runs** | No page covers it: [ask for help](#ask-for-help)                                                                                | Question 3                   | [Several are lost](#several-are-lost)   |
-| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                   | [Several are lost](#several-are-lost)   |
+| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | No page covers it: [ask for help](#ask-for-help)                                                                                | Question 3 only if `talosctl -n <ip> service etcd` says `Preparing` or `Failed`. Anything else, or no answer: [ask for help](#ask-for-help) | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                                  | [Several are lost](#several-are-lost)   |
 
 ## 3. Do you have a snapshot?
 
@@ -88,27 +90,27 @@ Look for `etcd.snapshot`, then where you or another admin keep copies. A move's 
 
 ### The host doesn't answer
 
-Not tested. The cause may be the host, your network or a changed SSH host key: don't accept a changed key without knowing why it changed.
+Not tested. It may be your network. Don't accept a changed SSH host key without knowing why it changed.
 
-- **Get the host back if you can:** [a host doesn't come back](host-boot-and-unlock.md). Its VMs start with it. Then begin again at question 1.
-- **Has anyone begun a recovery since it went down?** Then keep it off, and [ask for help](#ask-for-help).
+- **Keep it off if a recovery has begun since it went down, or may have,** and [ask for help](#ask-for-help). Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
+- **Only when you know that none has,** get it back: [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 - **Don't** take it out of `hosts`, start a runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer.
 
 If it is gone for good, [ask for help](#ask-for-help).
 
 ### The VM is stopped
 
-Not tested as a recovery. Its disk may still hold etcd's whole state, so this can be the mildest case.
+Not tested. Its disk may still hold etcd's whole state.
 
 - **Keep the VM and its disk.** Don't restore a snapshot, remove its etcd member or make the VM again.
-- **Don't start it** if a move reset it, or if a recovery has begun since it stopped, or may have. It can bring the old cluster back beside the new one, and writes are lost.
+- **Don't start it** if a move reset it, or if a recovery has begun since it stopped, or may have: the old cluster can come back beside the new one, as above.
 - **Find out why it stopped:** on its host, the end of `/var/log/libvirt/qemu/<vm>.log` gives a reason.
 
 Then [ask for help](#ask-for-help) before you start it.
 
 ### Several are lost
 
-Not tested. No runbook here covers a cluster of several control planes whose etcd has no leader.
+Not tested: no runbook here covers it.
 
 - **One still runs:** don't restart, reset or wipe it, and don't bootstrap another beside it. It may hold the newest state.
 - **All are gone:** keep every snapshot you have.
