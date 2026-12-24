@@ -1,0 +1,95 @@
+# Findings
+
+Run on 2026-12-24 at `29690ff3` in the VMs of `tests/host-vm`: UEFI, one encrypted system drive, two data drives, all NVMe. The guest is AlmaLinux 10.3 with kernel 6.12.0-264.29.1, dracut 107-11, systemd 257-33, NetworkManager 1.58.0-4, dracut-sshd 0.7.1, grubby 8.40-83 and nftables 1.1.5. On the unchanged tree `tests/host-vm/run fresh` passes. Each case ran once unless it says otherwise.
+
+The uplink has the MAC `52:54:00:00:53:01` and is `enp0s4` at the install. Hardware changed between two starts of one VM. "No SSH" is 40 seconds without an answer (60 in the first runs); every initramfs that did answer took 7 to 14.
+
+## The two faults
+
+| Hardware at the second start            | Uplink's name | Initramfs, today's line                                                |
+| --------------------------------------- | ------------- | ---------------------------------------------------------------------- |
+| The same                                | `enp0s4`      | SSH                                                                    |
+| One more NVMe drive                     | `enp0s5`      | **No SSH:** no card has an address                                     |
+| One data drive gone                     | `enp0s3`      | **No SSH**                                                             |
+| A second card before the uplink         | `enp0s5`      | **No SSH: the second card is now `enp0s4` and has the host's address** |
+| The uplink replaced: same slot, new MAC | `enp0s4`      | SSH, but the unlocked system has no network                            |
+
+**The firewall,** on a host `configure` set up, after one more NVMe drive: from outside, 6443 gives no answer in 4 seconds, where it reached HAProxy before; a machine on `br-out-61` can't reach `1.1.1.1:443`, where it could before. `systemctl is-system-running` says `running`: nothing on the host shows the fault. This host had the `BOOTIF` line below, so that it could be unlocked.
+
+**What follows the card by itself:** the `uplink` profile, `vlan4000` (now on `enp0s5`), `br-vlan4000` and the default route.
+
+## The command line
+
+| Line                                                      | One more NVMe drive                                                                                        |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ip=…:::none BOOTIF=01-<mac>`                             | SSH, then `running`                                                                                        |
+| `ip=…::<mac with dashes>:none`                            | SSH, then `degraded`: `systemd-network-generator`: `Failed to parse kernel command line: Invalid argument` |
+| `ifname=uplink0:<mac> ip=…::uplink0:none`                 | SSH, then `running`, and the card stays `uplink0`                                                          |
+| `ip=…::uplink0:none` and a `.link` file, `hostonly` on    | The same                                                                                                   |
+| The same, `hostonly="no"`                                 | **No SSH:** the file is not in the initramfs                                                               |
+| The same, `hostonly="no"` and the file in `install_items` | SSH, then `running`                                                                                        |
+
+**`BOOTIF` in the other cases:** SSH, then `running`, with two more NVMe drives and `hostonly="no"`, with a second card before the uplink, and with a data drive gone. With the uplink replaced: no SSH. With `rd.bootif=0` added and the uplink replaced: SSH, then a booted system with no network.
+
+**`ip=…:::none` alone, with two connected cards:** four starts, three right. In the fourth (second card after the uplink, one more NVMe drive) the second card had the address: no SSH.
+
+**The old `ip=` with `BOOTIF` added, the same hardware:** SSH, then `running`.
+
+**`ifname=` on a host with a VLAN:** at each boot the journal has `vlan4000: Failed to rename network interface 3 from 'vlan4000' to 'uplink0': File exists`. The VLAN works. The `.link` file with `PermanentMACAddress=` doesn't do it.
+
+### From the sources
+
+- **NetworkManager binds a nameless `ip=` to `BOOTIF`:** the wired connection that has no interface name and no other MAC gets `mac-address`. The last `BOOTIF` counts, and `rd.bootif=0` ignores it. `src/nm-initrd-generator/nmi-cmdline-reader.c`, 1.58.0, lines 1671 and 1722 to 1768.
+- **A static address goes to one card only:** "We don't want to have multiple devices up with the same static address." Same file, line 712.
+- **dracut documents both arguments,** `BOOTIF=` as the card "to use routing and netroot information from", and `rd.bootif=0` as "Disable BOOTIF parsing, which is provided by PXE". `man/dracut.cmdline.7`, 107.
+- **dracut copies `/etc/systemd/network/*.link` only with `hostonly`:** `modules.d/35network-manager/module-setup.sh`, 107.
+- **systemd turns `ifname=` into a `.link` file with `MACAddress=`,** the current MAC, not the permanent one: `src/network/generator/network-generator.c`, v257, line 1405. It refuses an interface name that isn't valid, line 220.
+- **NetworkManager compares `mac-address` with the permanent MAC.** "this connection will only apply to the Ethernet device whose permanent MAC address matches", `nm-settings-nmcli(5)`, 1.58.1. No card here had two MACs, so it was not run.
+
+## The firewall's rules
+
+Each set ran in a network namespace with an uplink, a second card, a way-out bridge with a machine on it, and a VLAN on the uplink in a bridge. Every result was the same before and after the uplink's rename, but for today's rules.
+
+| From → to                                            | Today                 | No name, `iifname != "br-*"` | `ether daddr` alone | **Both**   | Both, and `rt ip nexthop` |
+| ---------------------------------------------------- | --------------------- | ---------------------------- | ------------------- | ---------- | ------------------------- |
+| Internet → host, 6443                                | open, **then closed** | open                         | open                | **open**   | open                      |
+| Machine on `br-out` → internet                       | open, **then closed** | open                         | open                | **open**   | open                      |
+| Second card → host, 6443                             | closed                | open                         | closed              | **closed** | closed                    |
+| Machine on `br-out` → the host's address, 6443       | closed                | closed                       | closed              | **closed** | closed                    |
+| vSwitch machine, frame to the uplink's MAC → 6443    | closed                | closed                       | open                | **closed** | closed                    |
+| Machine on `br-out` → address behind the second card | closed                | open                         | open                | **open**   | closed                    |
+| Host → machine on `br-out`, 6443 (the API proxy)     | open                  | open                         | open                | **open**   | open                      |
+
+**On the configured VM,** the set "both" was loaded with `systemctl reload autark8s-firewall`. 6443 and the way out were open before a reboot, after one more NVMe drive, and after a second card that took the name `enp0s4`.
+
+**Matching the kind of device** (`iifkind`, `oifkind`) can't name a physical card: it has no kind, and the kernel then ends the rule. `net/netfilter/nft_meta.c`, v6.12, lines 185 to 193. Not run.
+
+## Changing the line on a host in use
+
+- **One `grubby --update-kernel=ALL --args="ip=… BOOTIF=…"` replaces the old `ip=`** in both boot entries, `/etc/default/grub` and `/etc/kernel/cmdline`, in 0.06 seconds. A second call changes nothing.
+- **A kernel installed afterwards** (`kernel-install add`) has the new line.
+- **Killed with `kill -9` after 10 to 99 ms, 60 times:** each of the four files held the whole old line or the whole new one.
+
+| Entries | `/etc/default/grub` | `/etc/kernel/cmdline` | Times |
+| ------- | ------------------- | --------------------- | ----: |
+| new     | new                 | new                   |    33 |
+| new     | new                 | old                   |     7 |
+| mixed   | new                 | old                   |     6 |
+| old     | new                 | old                   |     5 |
+| old     | old                 | old                   |     9 |
+
+- **`grubby` writes `/etc/kernel/cmdline` in place** (`echo … >`), so a stop at that moment can leave it empty. Not seen in the 60. Every change of the arguments has this today.
+- **A power loss** instead of a kill was not tried.
+- **`/usr/libexec/nm-initrd-generator --stdout -- rd.neednet=1 <line>`** prints the profiles a line gives, on the running host, and writes nothing.
+
+## Ways back
+
+- **The rescue boot entry can't be unlocked over SSH.** Started with `grub2-reboot 1`, it had the address and no SSH server: its image is made before `dracut-sshd` is installed, and `dracut --regenerate-all` doesn't rebuild it.
+- **GRUB's one-time boot** started the entry it was given. It keeps `next_entry` in `/boot/grub2/grubenv`, and GRUB's manual says of that storage: "only available when installed on a plain disk (no LVM or RAID)". Not run on a mirror.
+
+## Beyond the question
+
+- **A script test forbids `br-` in the input chain,** `mise-tasks/tests/manage-hosts/nftables`, line 68, to keep DNS and DHCP from a bridge out. Iteration 1 has to narrow it to rules that accept from a bridge.
+- **#1145 says the rules do need a name,** as nftables can't choose an outgoing card by its MAC. It can't, and they don't.
+- **#1144 says a `.link` file is not enough with `hostonly="no"`.** It is, when `install_items` names it.
+- **`tests/host-vm` can't keep its cache outside the repository:** the tree it makes there is one `mise` doesn't trust. `MISE_TRUSTED_CONFIG_PATHS` for the run solves it.
