@@ -53,12 +53,19 @@ expected() {
   diff <(expected) "$lcov"
 }
 
-@test "an area below its minimum fails, naming the area, its figure and the minimum" {
+@test "an area below its minimum fails, and the summary has its figure until it passes" {
   module
   minimums 67
   run scripts/go-coverage m m
   [ "$status" -eq 1 ]
   [[ $output == *"check-coverage: m covers 66.6% of its lines (2 of 3), below its minimum of 67%"* ]]
+  # As scripts/traced does with a failed task's output.
+  rm "$lcov"
+  run scripts/check-coverage --summary
+  [[ $output == *'| `m` | **66.6%, below** | 67% |'* ]]
+  minimums 66
+  scripts/go-coverage m m
+  [ ! -e .cache/coverage/m.below ]
 }
 
 @test "leaves out the packages under the module's tests folder" {

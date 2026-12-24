@@ -13,7 +13,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/coverage-post, with a stub `gh` that keeps pull request 7's head in $GH/head and its comments
-# in $GH/comments.json, as GitHub lists them.
+# in $GH/comments.json, as GitHub lists them: 30 a page, and only the first page without --paginate.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -24,12 +24,12 @@ setup() {
   echo '[]' >"$GH/comments.json"
   cat >bin/gh <<'STUB'
 #!/bin/sh
-method=GET path= body=
+method=GET path= body= shown=.[:30]
 [ "$1" = api ] && shift
 while [ $# -gt 0 ]; do
   case "$1" in
   --method) method=$2; shift ;;
-  --paginate) ;;
+  --paginate) shown=. ;;
   -F) body=${2#body=@}; shift ;;
   *) path=$1 ;;
   esac
@@ -40,7 +40,7 @@ change() {
 }
 case "$method $path" in
 'GET repos/o/r/pulls/7') sha=$(cat "$GH/head") || exit 1; printf '{"head": {"sha": "%s"}}\n' "$sha" ;;
-'GET repos/o/r/issues/7/comments') cat "$GH/comments.json" ;;
+'GET repos/o/r/issues/7/comments') jq "$shown" "$GH/comments.json" ;;
 'POST repos/o/r/issues/7/comments')
   change --rawfile body "$body" '. + [{id: (length + 1), user: {login: "github-actions[bot]"}, body: $body}]' ;;
 'PATCH repos/o/r/issues/comments/'*)
@@ -86,13 +86,17 @@ comments() {
   [ "$(comments)" = 'github-actions[bot]: newer' ]
 }
 
-@test "leaves someone else's comment with the marker, and posts its own" {
+@test "leaves a full page of someone else's comments with the marker, and edits its own on the next" {
   echo aaa >"$GH/head"
-  jq -n '[{id: 1, user: {login: "someone"}, body: "<!-- coverage -->\ntheirs"}]' >"$GH/comments.json"
+  jq -n '[range(30) | {id: (. + 1), user: {login: "someone"}, body: "<!-- coverage -->\ntheirs \(.)"}]' >"$GH/comments.json"
+  local theirs
+  theirs=$(comments)
   post aaa ours
   [ "$status" -eq 0 ]
-  [ "$(comments)" = 'someone: theirs
-github-actions[bot]: ours' ]
+  post aaa again
+  [ "$status" -eq 0 ]
+  [ "$(comments)" = "$theirs
+github-actions[bot]: again" ]
 }
 
 @test "posts nothing when GitHub gives no head" {
