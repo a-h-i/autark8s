@@ -20,7 +20,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](../troubleshooting/control-plane-failed.md#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
 ## 1. Check that you can start
 
@@ -158,11 +158,11 @@ Nothing changes in this step.
 
    - It ends with `401`.
 
-2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. On macOS, first run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
+2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one. On macOS, first run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
 
    ```sh
    snapshot="${XDG_RUNTIME_DIR:?missing runtime directory}/autark8s/<cluster>/etcd-before-move.snapshot" &&
-     talosctl -n <old ip> etcd snapshot "$snapshot"
+     talosctl -n <kept ip> etcd snapshot "$snapshot"
    ```
 
    - **You should see** that the snapshot was saved, and no error.
@@ -200,9 +200,11 @@ Nothing changes in this step.
 
    - **You should see** both checks pass. Commit.
 
-2. **Delete the VM.** The command shows the volumes it deletes, the DNS changes and the plan, then asks. It warns that `<old>`'s etcd member is lost, which is right: step 3 took it out. Answer yes only when no other control plane is named there, and the lines are these:
+2. **Delete the VM.** The command shows what it deletes, the DNS changes and the plan, then asks. Answer yes only when no other control plane is named there, and the lines are these. The warning about etcd is expected: step 3 took the member out.
 
    ```text
+   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, <old-host>'s Talos ISO
+   <old> is a control plane: its etcd member is lost and is not removed for you; this can break quorum
    dns: would change <api name> A ...                     <old-host address> is gone
    ...talos_cluster.talos_cluster.this                    updated in-place, never created or replaced
    ...talos_cluster.terraform_data.vms                    updated in-place
@@ -271,7 +273,3 @@ Nothing changes in this step.
    ```
 
 **The move is done.** Keep the old host running: it is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer.
-
-## Ask for help
-
-Ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), with the step, the command and its exact error. They are public: never attach a snapshot, a kubeconfig, a talosconfig or a Secret.
