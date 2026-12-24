@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -239,6 +240,10 @@ func runOne(ctx context.Context, env tool.Env, name string, item entry) Result {
 	if interrupted {
 		// A tool that outlived the SIGTERM must not outlive the run, which removes its TMPDIR.
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	var exited *exec.ExitError
+	if err != nil && !errors.As(err, &exited) {
+		fmt.Fprintf(&out, "the check could not be run to its end: %v\n", err)
 	}
 	return Result{Name: name, Passed: err == nil, Output: strings.TrimRight(out.String(), "\n")}
 }
