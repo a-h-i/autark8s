@@ -76,14 +76,16 @@ kubectl delete node <dead>
 2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read the plan before you answer.
    - **Answer no and stop if the plan does any of these:**
      - creates or replaces `talos_cluster`, or says it is tainted: a create aimed at an empty control plane would bootstrap a second etcd;
-     - destroys or replaces any `libvirt_domain` or `libvirt_volume`;
+     - changes, replaces or destroys a `libvirt_domain` or `libvirt_volume` that exists, `updated in-place` too: the apply would shut that VM down, and the cluster needs both control planes that run;
      - creates a VM (`libvirt_domain`) or a volume (`libvirt_volume`) of any node but `<new>`.
    - When you stop, change nothing more and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
-   - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine created; `<dead>`'s Talos machine and its `terraform_data` entries destroyed; no change to the DNS records, since the host keeps its control plane.
+   - Expected in the plan: `<new>`'s domain, system volume, config ISO and Talos machine created; `<dead>`'s Talos machine and its `terraform_data` entries destroyed. No DNS record changes, since the host keeps its control plane.
+   - When `<new>` is on another host, the API's name gains that host's address, and a host with no other node of the cluster gets its network and Talos ISO. This was not run.
    - Also expected, and harmless: `talos_cluster`, the other nodes' Talos machines and `terraform_data.vms` updated in place. When `<new>` sorts before both other control planes by name, this moves `talos_cluster`'s `node` to `<new>`'s address.
    - Above the plan, OpenTofu may say that `<dead>`'s domain or volumes have `been deleted`: that is the loss, not something the apply does.
-   - **Answer yes when the plan creates `<new>`'s domain and Talos machine and does none of the three things above; otherwise answer no and stop.**
-   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when the plan does none of the three things above; otherwise answer no and stop.
+   - **Answer yes when the plan creates `<new>`'s domain, system volume, config ISO and Talos machine, destroys `<dead>`'s Talos machine, changes no DNS record but the one for another host, and does none of the three things above; otherwise answer no and stop.**
+   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting. The next plan shows what is left: **answer yes only when all of it is part of the first plan**, with `<new>`'s Talos machine created or replaced, and none of the three things above; otherwise, and on any other change, such as to DNS, answer no and stop.
+   - Then wait a minute and run `autark8s cluster sync <cluster>` again.
 3. `autark8s host configure <host> --apply`
    - Expected: the host's proxy has `<new>` as its server in place of `<dead>`.
 
