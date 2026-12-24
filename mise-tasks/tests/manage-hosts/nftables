@@ -3,7 +3,8 @@
 #MISE depends=["build:cli", "ansible-deps"]
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/defaults/main.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/tasks/**/*.yml",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/vars/main.yml",
 #MISE   "tests/scripts/firewall_traffic.bash",
@@ -137,7 +138,7 @@ admits_ssh() {
   }
 }
 
-# traffic <ruleset> grouped|renamed|ungrouped: what each connection through that firewall comes to.
+# traffic <ruleset> grouped|renamed|ungrouped|rerouted: what each connection through that firewall comes to.
 traffic() {
   unshare --user --map-root-user --net --pid --fork --mount-proc \
     bash "$repo/tests/scripts/firewall_traffic.bash" "$1" "$group" "$2" 2>"$BATS_TEST_TMPDIR/traffic.err" || {
@@ -185,6 +186,102 @@ host to a node, 6443: open"
   echo 'table inet open { chain out { type nat hook postrouting priority srcnat; ip saddr 10.33.0.0/16 masquerade; }; }' >"$out"
   got=$(traffic "$out" grouped)
   expect "${allowed//: closed/: open}" "$got"
+}
+
+@test "a node's running flow does not move to the vSwitch with its route, which masquerade is what prevents" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to send packets in"
+  render
+  expect "a node's answered flow, once its route is by the vSwitch: closed" "$(traffic "$out" rerouted)"
+  sed 's/ masquerade$/ snat ip to 198.51.100.1/' "$out" >"$out.snat"
+  expect "a node's answered flow, once its route is by the vSwitch: open" "$(traffic "$out.snat" rerouted)"
+  sed '/ masquerade$/d' "$out" >"$out.none"
+  expect "a node's answered flow, once its route is by the vSwitch: open" "$(traffic "$out.none" rerouted)"
+}
+
+# role <commands>: runs them as root of private namespaces with two cards, new0 and old0, and a udevadm that puts a
+# card in the group when the role's rule holds its MAC. There, `tasks <file> [ansible-playbook args]` runs one of the
+# role's task files for the uplink new0.
+role() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/udevadm" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == trigger ]] || exit 0
+card=${!#}
+card=${card##*/}
+mac=$(ip -j link show dev "$card" | yq -p json '.[0].address')
+if grep -q "$mac" "$RULE" && [[ -z ${UDEV_DOES_NOTHING:-} ]]; then ip link set dev "$card" group "$GROUP"; fi
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/udevadm"
+  cat >"$BATS_TEST_TMPDIR/role.yml" <<'PLAY'
+- name: The role
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: One of its task files
+      ansible.builtin.include_role:
+        name: autark8s.host.nftables
+        tasks_from: "{{ file }}"
+PLAY
+  cat >"$BATS_TEST_TMPDIR/role.sh" <<'SETUP'
+set -euo pipefail
+tasks() {
+  ansible-playbook -i localhost, -c local "$DIR/role.yml" -e "file=$1" -e "@$DIR/vars.json" -e network_uplink=new0 \
+    -e network_uplink_mac=02:00:00:00:00:01 -e "nftables_rules_file=$OUT" -e "nftables_uplink_rule_file=$RULE" "${@:2}" 2>"$DIR/stderr"
+}
+changed() { sed -n 's/^localhost .* changed=\([0-9]*\) .*/changed: \1/p'; }
+members() { ip -j link show group "$GROUP" | yq -p json '[.[].ifname] | join(" ")'; }
+ip link add new0 address 02:00:00:00:00:01 type dummy
+ip link add old0 address 02:00:00:00:00:02 type dummy
+SETUP
+  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" DIR="$BATS_TEST_TMPDIR" OUT="$out" GROUP="$group" RULE="$BATS_TEST_TMPDIR/uplink.rules" \
+    unshare --user --map-root-user --net bash -c "$(cat "$BATS_TEST_TMPDIR/role.sh")"$'\n'"$1"
+}
+
+@test "rules that are loaded and aren't the file's are replaced, and a run that finds them equal changes nothing" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to load rules in"
+  yq -i -p json -o json '.nftables_earlier_names = ["oldname"]' "$BATS_TEST_TMPDIR/vars.json"
+  render
+  for stale in 'sed "s/iifgroup [0-9]*/iifname \"eth0\"/" "$OUT" | nft -f -' \
+    'nft -f "$OUT"; nft insert rule inet autark8s input tcp dport 9 accept' \
+    'nft -f "$OUT"; nft add table inet oldname' 'true'; do
+    role "$stale"'
+      tasks load | changed
+      nft list ruleset >"$DIR/live"
+      tasks load | changed
+      unshare --net sh -c "nft -f \"$OUT\"; nft list ruleset" | diff - "$DIR/live" && echo equal'
+    expect $'changed: 1\nchanged: 0\nequal' "$output"
+  done
+}
+
+@test "a dry run says that the loaded rules differ from the file, and leaves them" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to load rules in"
+  render
+  role 'nft add table inet autark8s; tasks load --check; nft list ruleset'
+  [ "$status" -eq 0 ]
+  [[ $output == *"The loaded rules are not the file's"* ]]
+  [[ $output != *"chain input"* ]]
+}
+
+@test "the group converges on the uplink: a card that was the uplink leaves it in the same run" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
+  role 'ip link set dev old0 group "$GROUP"; tasks uplink >"$DIR/log"; members; tasks uplink | changed'
+  expect $'new0\nchanged: 0' "$output"
+}
+
+@test "when the uplink doesn't join the group, the card in it stays, and the refusal says what to do" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
+  role 'ip link set dev old0 group "$GROUP"; UDEV_DOES_NOTHING=1 tasks uplink || true; echo "members: $(members)"'
+  [[ $output == *"members: old0"* ]]
+  [[ $output == *"must hold the uplink new0 alone, and holds old0"* ]]
+  [[ $output == *"What to do:"* ]]
+}
+
+@test "the group is checked before anything of an earlier name is removed" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
+  role 'UDEV_DOES_NOTHING=1 tasks main -e "{\"nftables_earlier_names\": [\"oldname\"]}"'
+  [ "$status" -ne 0 ]
+  [[ $output == *"must hold the uplink new0 alone, and holds nothing"* ]]
+  [[ $output != *"Remove the firewall units"* ]]
 }
 
 @test "an earlier name's table is deleted in the same file that loads the role's own, whether or not it exists" {

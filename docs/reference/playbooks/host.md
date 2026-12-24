@@ -415,41 +415,55 @@ From `roles/nftables/tasks/main.yml`.
 
 ```mermaid
 flowchart TB
-  subgraph p1 ["Remove what earlier names left"]
-    n2{{"Refuse an earlier name that isn't one, or is this role's own"}}:::refuse
-    n3["Find the firewall units of earlier names"]:::step
-    n4["Stop and disable the firewall units of earlier names"]:::step
-    n5["Remove the firewall units and the tables' files of earlier names"]:::step
+  subgraph p1 ["Put the uplink's card in its interface group"]
+    n2["Write udev's rule for the uplink's card"]:::step
+    n3["Read which interfaces are in the group"]:::step
+    n4["Have udev apply the rule to the uplink's card"]:::step
+    n5["Read the group with the uplink in it"]:::step
+    n6["Take every other interface out of the group, once the uplink is in it"]:::step
+    n7["Read the group again"]:::step
+    n8{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
   end
-  n6["Create the firewall's folder"]:::step
-  subgraph p7 ["Put the uplink's card in its interface group"]
-    n8["Write udev's rule for the uplink's card"]:::step
-    n9["Read which interfaces are in the group"]:::step
-    n10["Have udev apply the rule to the uplink's card"]:::step
-    n11["Read the group again"]:::step
-    n12{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
+  subgraph p9 ["Remove what earlier names left"]
+    n10{{"Refuse an earlier name that isn't one, or is this role's own"}}:::refuse
+    n11["Find the firewall units of earlier names"]:::step
+    n12["Stop and disable the firewall units of earlier names"]:::step
+    n13["Remove the firewall units and the tables' files of earlier names"]:::step
   end
-  n13["Write the firewall's table"]:::step
-  n14["Install the firewall's unit"]:::step
-  n15["Keep nftables.service off, since its reload flushes every table"]:::step
-  n16[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
-  n17(["End the role in a dry run before the firewall's unit is installed"]):::stop
-  n18["Run the firewall"]:::step
+  n14["Create the firewall's folder"]:::step
+  n15["Write the firewall's table"]:::step
+  n16["Install the firewall's unit"]:::step
+  n17["Keep nftables.service off, since its reload flushes every table"]:::step
+  n18[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
+  n19(["End the role in a dry run before the firewall's unit is installed"]):::stop
+  n20["Run the firewall"]:::step
+  subgraph p21 ["Have the loaded rules be the file's"]
+    n22["Read the loaded rules, and the tables of earlier names"]:::step
+    n23["Read the rules the file loads, in a network namespace of their own"]:::step
+    n24[/"Say what a dry run would load"/]:::inform
+    n25["Load the file's rules"]:::step
+  end
   n2 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
-  n6 --> n8
-  n8 --> n9
-  n9 --> n10
+  n6 --> n7
+  n7 -->|"not a dry run"| n8
+  n8 --> n10
   n10 --> n11
-  n11 -->|"not a dry run"| n12
+  n11 --> n12
   n12 --> n13
   n13 --> n14
   n14 --> n15
   n15 --> n16
   n16 --> n17
   n17 --> n18
+  n18 --> n19
+  n19 --> n20
+  n20 --> n22
+  n22 --> n23
+  n23 --> n24
+  n24 --> n25
 ```
 
 ## api_proxy

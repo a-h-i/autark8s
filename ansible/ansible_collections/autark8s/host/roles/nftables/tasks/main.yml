@@ -1,4 +1,7 @@
 ---
+- name: Put the uplink's card in its interface group
+  ansible.builtin.include_tasks: uplink.yml
+
 - name: Remove what earlier names left
   ansible.builtin.include_tasks: earlier.yml
 
@@ -10,20 +13,16 @@
     group: root
     mode: "0700"
 
-- name: Put the uplink's card in its interface group
-  ansible.builtin.include_tasks: uplink.yml
-
 - name: Write the firewall's table
   ansible.builtin.template:
     src: autark8s.nft.j2
-    dest: /etc/nftables.d/autark8s.nft
+    dest: "{{ nftables_rules_file }}"
     owner: root
     group: root
     mode: "0600"
     # A file nft rejects never replaces a working one: at boot the firewall
     # would fail to load, and the host would filter nothing.
     validate: nft -c -f %s
-  notify: Reload the firewall
 
 - name: Install the firewall's unit
   ansible.builtin.copy:
@@ -38,8 +37,8 @@
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/usr/sbin/nft -f /etc/nftables.d/autark8s.nft
-      ExecReload=/usr/sbin/nft -f /etc/nftables.d/autark8s.nft
+      ExecStart=/usr/sbin/nft -f {{ nftables_rules_file }}
+      ExecReload=/usr/sbin/nft -f {{ nftables_rules_file }}
 
       [Install]
       WantedBy=multi-user.target
@@ -69,3 +68,6 @@
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Have the loaded rules be the file's
+  ansible.builtin.include_tasks: load.yml

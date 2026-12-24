@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: unshare --user --map-root-user --net --pid --fork --mount-proc bash tests/scripts/firewall_traffic.bash <ruleset> <uplink group> grouped|renamed|ungrouped
+# Usage: unshare --user --map-root-user --net --pid --fork --mount-proc bash tests/scripts/firewall_traffic.bash <ruleset> <uplink group> grouped|renamed|ungrouped|rerouted
 #
 # Sends connections through a host's firewall and prints, for each, `open` or `closed`. It runs in private namespaces
 # and changes nothing on this machine. The namespace it starts in is the host, 198.51.100.1, with these interfaces,
@@ -15,6 +15,8 @@
 #   br-vlan4000    the vSwitch's bridge; the host has an address of the public subnet 203.0.114.0/24 on it
 #   br-out-61      a cluster's way-out bridge, with a node at 10.33.61.10
 # The uplink's card is in the group (grouped), in it and then renamed (renamed), or in no group (ungrouped).
+# With `rerouted` it is in the group, and the script prints one line instead: whether an answered flow of a node goes on
+# by the vSwitch when a route there takes over its destination.
 set -euo pipefail
 rules=$1 group=$2 state=$3
 uplink_mac=02:00:00:00:00:01
@@ -25,9 +27,18 @@ for peer in internet neighbour second other byhand vswitch node; do
   unshare --net sleep infinity &
   pid[$peer]=$!
 done
-for peer in "${!pid[@]}"; do
-  until [[ $(readlink "/proc/${pid[$peer]}/ns/net") != "$(readlink /proc/self/ns/net)" ]]; do sleep 0.05; done
-done
+# await <what> <command...>: runs the command until it succeeds, for 10 seconds at most.
+await() {
+  local deadline=$((SECONDS + 10))
+  until "${@:2}"; do
+    ((SECONDS < deadline)) || {
+      echo "firewall_traffic: after 10 seconds, $1" >&2; exit 1
+    }
+    sleep 0.05
+  done
+}
+own_network() { [[ $(readlink "/proc/${pid[$1]}/ns/net") != "$(readlink /proc/self/ns/net)" ]]; }
+for peer in "${!pid[@]}"; do await "$peer has no network namespace" own_network "$peer"; done
 work=$(mktemp -d)
 trap 'kill "${pid[@]}" $(jobs -p) 2>/dev/null; rm -rf -- "${work:?}"' EXIT
 
@@ -104,6 +115,52 @@ echo 1 >/proc/sys/net/ipv4/ip_forward
 for filter in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 >"$filter"; done
 nft -f "$rules"
 
+# rerouted: a node's flow to 192.0.2.7 is answered over the uplink, then the vSwitch gets a more specific route to it.
+if [[ $state == rerouted ]]; then
+  on vswitch ip addr add 192.0.2.7/32 dev lo
+  # Without NAT, a peer needs a way back to the node to accept its packets.
+  on internet ip route add 10.33.61.0/24 via "$host"
+  on vswitch ip route add 10.33.61.0/24 via 203.0.114.1
+  answer='
+import socket, sys
+server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+server.bind(("192.0.2.7", 9))
+print("ready", file=open(sys.argv[1], "a"), flush=True)
+while True:
+    data, client = server.recvfrom(99)
+    print(data.decode(), file=open(sys.argv[1], "a"), flush=True)
+    server.sendto(data, client)
+'
+  for peer in internet vswitch; do
+    on "$peer" python3 -I -c "$answer" "$work/$peer" &
+    await "$peer does not listen on UDP port 9" test -s "$work/$peer"
+  done
+  on node python3 -I -c '
+import socket, sys, time
+flow = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+flow.settimeout(3)
+flow.connect(("192.0.2.7", 9))
+for _ in range(2):
+    flow.send(b"before")
+    flow.recv(99)
+open(sys.argv[1] + "/answered", "w").write("yes")
+sys.stdin.readline()
+for _ in range(4):
+    flow.send(b"after")
+    time.sleep(0.2)
+' "$work" < <(
+    await "the node's flow is not answered over the uplink" test -s "$work/answered"
+    ip route add 192.0.2.7/32 via 203.0.114.2
+    echo moved
+  )
+  [[ $(grep -c before "$work/internet") == 2 ]] || {
+    echo "firewall_traffic: the flow did not start on the uplink" >&2; exit 1
+  }
+  if grep -q after "$work/vswitch"; then moved=open; else moved=closed; fi
+  echo "a node's answered flow, once its route is by the vSwitch: $moved"
+  exit
+fi
+
 serve='
 import socket, sys, threading
 def serve(port):
@@ -120,12 +177,13 @@ for peer in internet neighbour second other byhand vswitch; do on "$peer" python
 on node python3 -I -c "$serve" 6443 &
 
 # Every server listens before the first connection.
-listening() { grep -q ":$port " <<<"$("$@" ss -Hltn)"; }
-for port in 22 6443 50000; do until listening env; do sleep 0.05; done; done
-port=443
-for peer in internet neighbour second other byhand vswitch; do until listening on "$peer"; do sleep 0.05; done; done
-port=6443
-until listening on node; do sleep 0.05; done
+# listening <port> <command...>: something listens on that TCP port where the command runs.
+listening() { grep -q ":$1 " <<<"$("${@:2}" ss -Hltn)"; }
+for port in 22 6443 50000; do await "the host does not listen on port $port" listening "$port" env; done
+for peer in internet neighbour second other byhand vswitch; do
+  await "$peer does not listen on port 443" listening 443 on "$peer"
+done
+await "the node does not listen on port 6443" listening 6443 on node
 
 connect='
 import socket, sys
