@@ -253,7 +253,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore || $E2E_STAGE == lost || $E2E_STAGE == rebuild ]]; then
+if e2e_has_cluster; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
   e2e_cluster_stage
