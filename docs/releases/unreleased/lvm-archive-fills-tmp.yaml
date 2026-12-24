@@ -1,0 +1,13 @@
+component: Fixed
+kind: cluster
+body: |-
+  Before, LVM on a node with a data disk wrote metadata files to the node's `/tmp/archive` for every volume made or removed. That `/tmp` holds 64 MiB. Once it was full, pods that needed a new volume stayed pending, and deleted volumes were not released, until the node rebooted. A cluster that makes many short-lived volumes, such as one with CI runners, can fill it within days.
+
+  With this release LVM writes nothing there, and a node whose `/tmp` is already full makes volumes again without a reboot. The files already in `/tmp/archive` stay until the node reboots. They do no harm to volumes.
+
+  When Flux applies the release, lvmd and TopoLVM's node plugin restart on each node with a data disk. Volumes in use keep working. A volume made or deleted in that minute or two waits, and Kubernetes retries it.
+
+  If your project has a patch of its own that removes `LVM_SYSTEM_DIR` from TopoLVM's `HelmRelease`, delete the patch in the same change: there is nothing left for it to remove, and a JSON patch then fails the build.
+custom:
+  Title: |-
+    TopoLVM no longer fills a node's `/tmp` until no volume can be made or removed.
