@@ -52,6 +52,70 @@ jobs:
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
     uses: ./.github/workflows/check.yaml
+  # One comment on the pull request about line coverage, edited on each run. Write access is this job's alone, and it
+  # runs nothing that check made. Not one of gate's needs: a comment that can't be posted holds no pull request.
+  coverage-comment:
+    needs: check
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      # The merge commit and its first parent, the base branch's tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: scripts
+      - name: The coverage files of this run
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/head
+      - name: Probe
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name == "coverage") | .id')
+          echo "this run's artifact: $id"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-base" --jq .total_count
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" >"$RUNNER_TEMP/probe.zip"
+          unzip -l "$RUNNER_TEMP/probe.zip"
+      - name: Main's coverage files
+        id: base
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.base_ref }}
+        run: |
+          commit=$(scripts/coverage-base "$GITHUB_REPOSITORY" "$BRANCH" "$(git rev-parse HEAD^1)" "$RUNNER_TEMP/base")
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+      - name: Write the comment, and add it to the job summary
+        env:
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          BASE_COMMIT: ${{ steps.base.outputs.commit }}
+        run: |
+          args=(--head "$RUNNER_TEMP/head" --head-commit "$HEAD_COMMIT")
+          [ -z "$BASE_COMMIT" ] || args+=(--base "$RUNNER_TEMP/base" --base-commit "$BASE_COMMIT")
+          scripts/coverage-report "${args[@]}" >"$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >>"$GITHUB_STEP_SUMMARY"
+      # A fork's token can't write: its pull request has the job summary alone.
+      - name: Post the comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coverage -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi
   selinux-pkg-check:
     needs: changes
     if: needs.changes.outputs.selinux-pkg-check == 'true'

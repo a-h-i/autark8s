@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/coverage-base <owner/repository> <branch> <commit> <folder>
+#
+# Puts into <folder> the coverage files that check stored (the artifact coverage-base) for <commit> of <branch>, or
+# else for its nearest ancestor with some, and prints that commit's hash. Prints nothing when none of the last 100
+# commits has any. A fork's artifact is never taken. Needs `gh`, logged in.
+set -euo pipefail
+(($# == 4)) || {
+  echo "usage: scripts/coverage-base <owner/repository> <branch> <commit> <folder>" >&2; exit 2
+}
+repo=$1 branch=$2 commit=$3 folder=$4
+
+history=$(gh api "repos/$repo/commits?sha=$commit&per_page=100" --jq '.[].sha')
+# A line for each artifact of the branch: its commit and its id.
+stored=$(gh api --paginate "repos/$repo/actions/artifacts?name=coverage-base&per_page=100" \
+  | jq -r --arg branch "$branch" '.artifacts[]
+    | select((.expired | not) and .workflow_run.head_branch == $branch
+        and .workflow_run.head_repository_id == .workflow_run.repository_id)
+    | "\(.workflow_run.head_sha) \(.id)"')
+# The first commit of the history with an artifact, and the newest of that commit's.
+read -r found id < <(awk '
+  NR == FNR { if ($2 + 0 > id[$1]) id[$1] = $2; next }
+  $1 in id { print $1, id[$1]; exit }
+' <(echo "$stored") <(echo "$history")) || exit 0
+
+work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
+gh api "repos/$repo/actions/artifacts/$id/zip" >"$work/coverage.zip"
+mkdir -p "$folder"
+unzip -q "$work/coverage.zip" -d "$folder"
+echo "$found"
