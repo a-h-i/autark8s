@@ -22,7 +22,9 @@ components_ci=(infra:cert-manager:selfsigned infra:alloy:write-remote)
 
 autark8s init "$project"
 cd "$project"
-mise install --quiet sops age talosctl opentofu yq autark8s autark8s-tools
+# The tools are separate words.
+# shellcheck disable=SC2086
+mise install --quiet $JOURNEY_TOOLS autark8s autark8s-tools
 mise lock --quiet
 eval "$(mise env -s bash)"
 PATH=$JOURNEY_CLI:$PATH

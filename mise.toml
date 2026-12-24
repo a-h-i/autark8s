@@ -154,6 +154,13 @@ description = "Generate web-docs/flows.json for the website landing page"
 dir = "cli"
 run = "go run ./genflows --root .. --out ../web-docs/flows.json"
 
+# `mise run update-journey [--seed N]`: takes a project of the oldest supported release to the latest one and to this source.
+# It needs the network, so it is no script test: those replay from their sources.
+[tasks.update-journey]
+description = "Update a project of the oldest supported release to this source, and compare it with a new one"
+dir = "cli"
+run = "go run ./updatejourney --root .."
+
 # `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
 [tasks.adi-proto]
 description = "Generate the Go code of ADI's schema"

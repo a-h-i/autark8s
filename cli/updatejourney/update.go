@@ -1,0 +1,139 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// update.go takes a project to a version as an adopter does.
+
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/update"
+)
+
+// maxStops is how often an update may stop before the journey gives up on it.
+const maxStops = 20
+
+// settle calls start, then goOn as often as the update stops on conflicts, resolving them, and returns the files that had one.
+func settle(m *machine, root string, start, goOn func() (string, error)) ([]string, error) {
+	var settled []string
+	out, err := start()
+	for range maxStops {
+		if err == nil {
+			return settled, nil
+		}
+		names, listErr := m.run(root, "", "git", "grep", "-lE", "^<<<<<<< ")
+		if listErr != nil {
+			return settled, failure(out, err)
+		}
+		for name := range strings.Lines(names) {
+			name = strings.TrimSpace(name)
+			raw, err := os.ReadFile(filepath.Join(root, name))
+			if err != nil {
+				return settled, err
+			}
+			text, err := resolve(string(raw))
+			if err != nil {
+				return settled, fmt.Errorf("%s: %w", name, err)
+			}
+			if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+				return settled, err
+			}
+			settled = append(settled, name)
+		}
+		out, err = goOn()
+	}
+	return settled, failure(out, fmt.Errorf("the update still stops after %d times", maxStops))
+}
+
+// updateToRelease runs the released CLI's update to the published version tag.
+func updateToRelease(m *machine, root, cli, tag string) ([]string, error) {
+	return settle(m, root,
+		func() (string, error) { return m.inProject(root, cli, "autark8s", "update", "--to", tag) },
+		func() (string, error) { return m.inProject(root, cli, "autark8s", "update", "--continue") })
+}
+
+// unreleased answers for the versions in progress as if they were released, with the digests of the latest release.
+type unreleased struct{ route }
+
+func (u unreleased) List() ([]release.Release, error) {
+	var out []release.Release
+	for _, tag := range slices.Concat(u.Published, u.Unreleased) {
+		if compareTags(tag, u.Latest) <= 0 || slices.Contains(u.Unreleased, tag) {
+			out = append(out, release.Release{Tag: tag})
+		}
+	}
+	return out, nil
+}
+
+func (u unreleased) Digest(artifact, tag string, insecure bool) (string, error) {
+	if slices.Contains(u.Unreleased, tag) {
+		tag = u.Latest
+	}
+	return release.Registry{}.Digest(artifact, tag, insecure)
+}
+
+func (u unreleased) Artifact(artifact, version string) (string, error) {
+	return u.Digest(artifact, version, false)
+}
+
+func (u unreleased) CLI(version string, _ func(string) error) error {
+	return fmt.Errorf("update asks for the CLI of %s, and it is that CLI", version)
+}
+
+func (u unreleased) Tools(string) error { return nil }
+
+// updateToNext runs this source's update to the version in progress.
+func updateToNext(m *machine, root, cli string, r route) ([]string, error) {
+	var out bytes.Buffer
+	opts := update.Options{
+		Root: root, To: r.Next, Build: buildinfo.Parse(r.Next), Out: &out,
+		Releases: unreleased{r}, Digests: unreleased{r}, Verify: unreleased{r}, Snapshots: update.Registered(),
+		Confirm: func(string) (bool, error) { return false, nil },
+		Handoff: func(string, []string, string, ...string) error {
+			return errors.New("update hands off to another CLI, and it is the version in progress")
+		},
+		Run: func(dir, name string, args ...string) error {
+			restore, err := pinLatest(dir, r)
+			if err != nil {
+				return err
+			}
+			said, err := m.run(dir, cli, name, args...)
+			out.WriteString(said)
+			return errors.Join(err, restore())
+		},
+	}
+	call := func(do func(update.Options) error) func() (string, error) {
+		return func() (string, error) {
+			out.Reset()
+			err := do(opts)
+			return out.String(), err
+		}
+	}
+	return settle(m, root, call(update.Run), call(update.Continue))
+}
+
+// pinLatest puts the latest release in place of an unreleased one in mise.toml, since mise locks only what it can download, and
+// returns what puts the file back.
+func pinLatest(root string, r route) (func() error, error) {
+	path := filepath.Join(root, "mise.toml")
+	was, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, tag := range r.Unreleased {
+		names = append(names, regexp.QuoteMeta(tag))
+	}
+	now := regexp.MustCompile(`(?m)^version = "(`+strings.Join(names, "|")+`)"$`).ReplaceAll(was, []byte(`version = "`+r.Latest+`"`))
+	return func() error { return os.WriteFile(path, was, 0o644) }, os.WriteFile(path, now, 0o644)
+}
