@@ -2,7 +2,7 @@
 
 What the Talos, libvirt and sops providers and OpenTofu's S3 backend and state encryption do, as far as this repo depends on them. Gathered on 2026-10-25 unless a section says otherwise.
 
-- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`, which detect drift. `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
+- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`. `talos_machine` detects drift on a node only with `client_configuration` kept in the state: with the write-only `client_configuration_wo`, its Read doesn't reach the node (V (code): https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L501-L514). `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
 - **Ephemeral resources:** ephemeral values can only flow into write-only arguments. They can't feed `libvirt_cloudinit_disk.user_data`, so the machine config ends up in state. V: https://developer.hashicorp.com/terraform/language/block/ephemeral
 - **Talos secrets field names:** the talosctl secrets bundle and the provider name things differently (`crt`/`cert`, `k8saggregator`/`k8s_aggregator`, `bootstraptoken`/`bootstrap_token`, `secretboxencryptionsecret`/`secretbox_encryption_secret`). V: https://github.com/siderolabs/talos/blob/main/pkg/machinery/config/generate/secrets/secrets.go
 - **dmacvicar/libvirt** v0.9.9 (2026-08-30). V: https://github.com/dmacvicar/terraform-provider-libvirt
