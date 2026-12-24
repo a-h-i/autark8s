@@ -1,7 +1,26 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="Every code block in docs/ and design/ names its language"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "docs/**",
+#MISE   "design/**",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/docs-fences"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # Every fenced code block in docs/ and design/ names its language, so the website
 # highlights it instead of rendering plain text.
@@ -10,7 +29,7 @@ check_docs_fences() {
   out=$(check_files | grep -E '^(docs|design)/.*\.md$' | {
     unread=0
     while IFS= read -r file; do
-      python3 - "$REPO_ROOT/$file" "$file" <<'PY' || unread=1
+      python3 -I - "$REPO_ROOT/$file" "$file" <<'PY' || unread=1
 import re, sys
 
 path, name = sys.argv[1], sys.argv[2]
@@ -43,3 +62,5 @@ PY
   fi
   return "$bad"
 }
+
+run_check docs-fences "$@"

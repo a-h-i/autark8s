@@ -1,7 +1,29 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="The playbooks' reference pages are what their generator writes"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "scripts/playbook-docs/**",
+#MISE   "scripts/go.work",
+#MISE   "go.work",
+#MISE   "ansible/**",
+#MISE   "docs/reference/playbooks/**",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/playbook-docs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # docs/reference/playbooks/ holds what scripts/playbook-docs generates from the host collection's playbooks and roles:
 # each committed page equals the generator's output, and no page is missing or left over.
@@ -25,3 +47,5 @@ check_playbook_docs() {
   done < <({ ls -- "$tmp" && ls -- "$REPO_ROOT/docs/reference/playbooks" 2>/dev/null; } | grep '\.md$' | sort -u)
   return "$bad"
 }
+
+run_check playbook-docs "$@"

@@ -1,10 +1,36 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="web-docs/flows.json is what its generator writes"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "go.work",
+#MISE   "web-docs/**",
+#MISE   "examples/reference/**",
+#MISE   "kubernetes/**",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/landing-flows"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
 # web-docs/flows/*.yaml match web-docs/flows.schema.json, and web-docs/flows.json is what cli/genflows writes.
 # Passes when the tree has no cli/genflows or web-docs/flows/.
 check_landing_flows() {
+  # Without it, the drivers' builds read the whole checkout for their version stamp.
+  export GOFLAGS=-buildvcs=false
   local dir=$REPO_ROOT/cli flows_dir=$REPO_ROOT/web-docs/flows schema=$REPO_ROOT/web-docs/flows.schema.json
   local target=$REPO_ROOT/web-docs/flows.json
   [[ -d $dir/genflows && -d $flows_dir ]] || return 0
@@ -33,3 +59,5 @@ check_landing_flows() {
     return 1
   fi
 }
+
+run_check landing-flows "$@"

@@ -49,6 +49,14 @@ STUB
   chmod +x mise/bin/*
 }
 
+# needs_both <file> <mark> <header line>...: a task that needs both dependencies, and touches <mark> where it finds them.
+needs_both() {
+  local file=$1 mark=$2
+  shift 2
+  printf '%s\n' '#!/bin/sh' "$@" '#MISE depends=["ansible-deps", "diagrams-deps"]' \
+    "test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch $mark" >"$file"
+}
+
 @test "setup installs both dependencies without invoking Claude" {
   mise run setup
   [ -d ansible/collections/ansible_collections ]
@@ -71,15 +79,15 @@ STUB
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh
-test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch "${0##*/}.ran"
+touch "${0##*/}.ran"
 STUB
-  # A test task that needs both, beside the checks.
-  cat >mise-tasks/tests/a/none <<'TASK'
-#!/bin/sh
-#MISE depends=["ansible-deps", "diagrams-deps"]
-test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch tests.ran
-TASK
+  # A check and a test task that each need both.
+  mkdir -p mise-tasks/check
+  needs_both mise-tasks/check/both check.ran '#MISE tags=["check"]'
+  chmod +x mise-tasks/check/both
+  needs_both mise-tasks/tests/a/none tests.ran
   mise run pre-push
   [ -f go.ran ]
+  [ -f check.ran ]
   [ -f tests.ran ]
 }

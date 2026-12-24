@@ -204,7 +204,7 @@ def report(head, base, head_commit, base_commit, base_name):
             out += [f"| | Package | Coverage | Against {against} | Lines covered |", "| --- | --- | ---: | ---: | ---: |"]
             out += changed[:MAX_CHANGED]
             if len(changed) > MAX_CHANGED:
-                out += ["", f"{len(changed) - MAX_CHANGED} more changed: see the areas below."]
+                out += ["", f"{len(changed) - MAX_CHANGED} more changed, not listed here."]
         elif len(uncompared) < len(rows):
             out += ["No package's figures changed" + (" in the areas compared." if uncompared else ".")]
         if uncompared:

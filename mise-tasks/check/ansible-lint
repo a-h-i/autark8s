@@ -1,7 +1,27 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="ansible-lint on the host collection"
+#MISE tags=["check"]
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "ansible/**",
+#MISE   ".gitignore",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/ansible-lint"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # ansible-lint passes on the host collection, with its settings from the collection's .ansible-lint.
 # --offline stops it installing the collections of ansible/requirements.yml; `mise run setup` installs them.
@@ -16,3 +36,5 @@ check_ansible_lint() {
   (cd "$REPO_ROOT/ansible/ansible_collections/autark8s/host" \
     && ANSIBLE_COLLECTIONS_PATH=${ANSIBLE_COLLECTIONS_PATH:-$REPO_ROOT/ansible:$REPO_ROOT/ansible/collections} ansible-lint --offline --nocolor -q . 2>&1)
 }
+
+run_check ansible-lint "$@"

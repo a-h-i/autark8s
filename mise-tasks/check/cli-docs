@@ -1,7 +1,29 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="The autark8s command's reference is what its generator writes"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "docs/cli/**",
+#MISE   "go.work",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/cli-docs"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
 # docs/cli/autark8s.md is what cli/gendocs writes from the autark8s command's help.
 # Passes when the tree has no cli/gendocs.
 check_cli_docs() {
@@ -20,3 +42,5 @@ check_cli_docs() {
     return 1
   fi
 }
+
+run_check cli-docs "$@"

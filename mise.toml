@@ -78,16 +78,16 @@ linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
 macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
 macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
-# `mise run check`: the static checks, each part in parallel.
+# `mise run check`: the static checks, every task tagged `check`, in parallel. A repository check is a file task in mise-tasks/check/.
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = ["check-platform", "check-fixture", "lint:*"]
+depends = [{ tag = "check" }]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
-depends = ["ansible-deps", "diagrams-deps"]
-run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
+tags = ["check"]
+run = "go run -C cli ./autark8s check --root .."
 
 # `mise run scan-go`: each Go module against the Go vulnerability database, which it downloads. Fails when
 # a module's code calls a vulnerable function.

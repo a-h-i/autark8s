@@ -73,7 +73,7 @@ exclude:
 
 ## The check
 
-`mise run check-platform -- --only web-docs` fails, and prints each path, when:
+`mise run check:web-docs` fails, and prints each path, when:
 
 - `nav.yaml` is missing, does not parse, or does not match the schema;
 - a Markdown file under `docs/` or `design/` is neither listed, nor matched by a `glob`, nor matched by `exclude`;
@@ -126,7 +126,7 @@ A cluster's components are the ids found in `examples/reference/kubernetes/<clus
 
 ### The check
 
-`mise run check-platform -- --only diagrams` fails when:
+`mise run check:diagrams` fails when:
 
 - `components.yaml` does not match the schema;
 - a cluster deploys an id with no entry, and the message names the id and the cluster;
@@ -143,4 +143,4 @@ When you add a component to a cluster, add its entry here and run `mise run diag
 
 `mise run landing-flows` runs `cli/genflows`, which executes each scenario's command offline against a temporary copy of `examples/reference/` (with `mise.toml` removed and `AUTARK8S_PLATFORM` pointing at `kubernetes/`), captures the real stdout and Git diff, extracts the Kubernetes resources from the referenced manifests (without running `kustomize build` on uncreated `*.sops.yaml` starter secrets or fabricating live cluster stdout), and writes deterministic JSON to `flows.json`. A scenario may declare an optional `setup` block (`drivers` built from `adi/drivers/`, `yaml_merge` overrides, and prerequisite `files`) applied before the baseline commit so the diff shows only what the CLI command writes.
 
-`mise run check-platform -- --only landing-flows` validates every file in `flows/` against `flows.schema.json` and fails if `flows.json` differs from what `cli/genflows` writes. `flows.json` is excluded from Prettier in `.prettierignore` and `mise.toml`.
+`mise run check:landing-flows` validates every file in `flows/` against `flows.schema.json` and fails if `flows.json` differs from what `cli/genflows` writes. `flows.json` is excluded from Prettier in `.prettierignore` and `mise.toml`.

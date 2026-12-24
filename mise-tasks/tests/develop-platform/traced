@@ -592,8 +592,8 @@ EOF
   [[ $output == *"artifact cache write failed"* ]]
 }
 
-@test "a lint's or a unit test's pass mise did not store fails the check too" {
-  for name in lint:go check-fixture unit:cli; do
+@test "a check's, a lint's or a unit test's pass mise did not store fails the check too" {
+  for name in lint:go check:hadolint check-fixture unit:cli; do
     echo "mise WARN  task $name: data/one changed while the task ran; not caching" >run.log
     run scripts/check-stored run.log
     [ "$status" -eq 1 ]
