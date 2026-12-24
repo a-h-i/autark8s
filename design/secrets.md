@@ -46,11 +46,11 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
   - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins, so the cluster can be rebuilt.
 - **`.sops.yaml`** holds both lists and the rules that apply them by path:
   - **A cluster's Kubernetes secrets** (`kubernetes/<cluster>/{controllers,configs}/`, `kubernetes/<cluster>/apps/`) are encrypted to the admins and that cluster's key. Only `data` and `stringData` are encrypted: Flux can't apply a manifest whose `apiVersion`, `kind` or `metadata` it can't read, and the checks read them too.
-  - **`talos/`, `tofu/`, `ansible/` and `accounts/`** are encrypted to the admins only, and whole.
+  - **`talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/`** are encrypted to the admins only, and whole.
   - **Anywhere else, encrypting fails:** there is no catch-all rule. The first rule that matches a path wins.
 - **A new admin** is added as [the procedure](../docs/procedures/add-an-admin.md) says.
 - **A removed admin** goes from `autark8s.yaml` first, then from the secrets.
-  - `autark8s admin remove <name>` always brings the secrets in line, whoever it names, so running it again finishes an interrupted removal. For a name `autark8s.yaml` doesn't have it then exits 1 and says nobody was removed: it can't tell a finished rerun from a mistyped name, and a typo must not read as a removal. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
+  - `autark8s admin remove <name>` refuses to remove the only admin with an age key. Otherwise it brings the secrets in line, whoever it names, so running it again finishes an interrupted removal; it skips that only where no admin holds an age key. For a name `autark8s.yaml` doesn't have it then exits 1 and says nobody was removed: it can't tell a finished rerun from a mistyped name, and a typo must not read as a removal. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
   - What is left to do is read from each file's own recipients, never from a record of rotations owed, which the files make unnecessary. `sops rotate --rm-age` drops the key and renews the data key in one write.
   - A secret whose key was dropped with `sops updatekeys` alone keeps its data key, and no command can tell: `sops rotate -i <file>` renews it.
   - A secret whose path no rule matches fails `autark8s secret sync` and its `--check`: nobody controls who can read it.
