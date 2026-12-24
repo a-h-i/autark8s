@@ -1,0 +1,9 @@
+component: Fixed
+kind: cli
+body: |-
+  The `lb-pools` check now keeps the schemas it downloads in `.cache/kubeconform` of your project (or
+  `$KUBECONFORM_CACHE`), as the `kustomize` check does. It no longer fails when GitHub is out of reach and
+  the cache holds the schema.
+custom:
+  Title: |-
+    `autark8s check` no longer downloads the load-balancer pools' schema on every run.

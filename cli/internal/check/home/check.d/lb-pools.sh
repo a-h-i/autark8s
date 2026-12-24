@@ -65,7 +65,6 @@ lb_pools_blocks() {
 # cluster's configs, when it builds the ResourceSet lb-pools; prints each problem.
 lb_pools_overlay() {
   local c=$1 blocks=$2 cluster_built=$3 work=$4 tree=$5 configs built rset providers out merged pools got
-  local crds='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
   configs=kubernetes/$c/configs
   [[ -f $configs/kustomization.yaml ]] || return 0
   built=$(kustomize build "$tree/$configs" 2>/dev/null) || return 0
@@ -102,8 +101,7 @@ lb_pools_overlay() {
     echo "  pools:    ${got//$'\n'/ }"
     bad=1
   fi
-  if ! out=$(kubeconform -strict -summary -skip CustomResourceDefinition \
-    -schema-location default -schema-location "$crds" - <<<"$out" 2>&1); then
+  if ! out=$(kubeconform_manifests <<<"$out" 2>&1); then
     echo "$c: the rendered pools fail kubeconform"
     sed 's/^/  /' <<<"$out"
     bad=1
