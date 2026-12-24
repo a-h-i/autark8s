@@ -750,9 +750,14 @@ class Observation:
         found = [e for e in self.arrays if e["suffix"] == v and set(e["devices"]) & set(devs.values())]
         return parts, devs, found[0] if len(found) == 1 else None
 
-    def running(self, uuid):
-        """Returns the one running array of that UUID, or None."""
-        found = [n for n, m in self.md.items() if m["uuid"] == uuid]
+    def running(self, uuid, dids):
+        """Returns the one running array of that UUID with every member on these drives, or None."""
+        devs = {self.drives.get(did, {}).get("dev") for did in dids}
+        found = []
+        for name, array in self.md.items():
+            disks = {disk for member in array["members"] for disk in self.disks_under(member)}
+            if array["uuid"] == uuid and disks <= devs:
+                found.append(name)
         return found[0] if len(found) == 1 else None
 
     def ref(self, dev, holds=False):
@@ -1697,7 +1702,7 @@ class Planner:
             return None
         self.keep_arrays.add(u)
         self.keep |= set(members)
-        md = o.running(u)
+        md = o.running(u, self.arrays[a].get("drives", []))
         if not md:
             self._unknown(
                 st,
@@ -1724,7 +1729,7 @@ class Planner:
         of them; one that holds a superblock, a LUKS header or a signature may be the only copy left, and is refused."""
         o = self.o
         parts, devs, found = o.mirror_on(v, self.sys_present)
-        running = o.running(found["uuid"]) if found else None
+        running = o.running(found["uuid"], self.sys_present) if found else None
         if self.sys_hold:
             accepted = bool(running)
         else:
@@ -2642,9 +2647,9 @@ def storage_prepare(observed, declared):
         dids = (arrays.get(on) or {}).get("drives") or []
         if on in arrays and on == system_on:
             array = o.mirror_on(v, dids)[2]
-            base = o.running(array["uuid"]) if array else None
+            base = o.running(array["uuid"], dids) if array else None
         elif on in arrays:
-            base = o.running(o.array_on(on, dids))
+            base = o.running(o.array_on(on, dids), dids)
         elif spec.get("size_gib") or on == system_on:
             part = o.slice_on(v, on, encrypted=True)
             base = o.partition(on, part["n"]) if part else None

@@ -4171,6 +4171,14 @@ def second_vms_mirror(sc):
     return sc
 
 
+def with_its_uuid(sc, key, running=False):
+    """A scenario whose array on other drives has the UUID of its array key, which is assembled only when running."""
+    sc["arrays"]["other"]["uuid"] = sc["arrays"][key].get("uuid", md_uid(key, "md"))
+    if not running:
+        del sc["arrays"][key]["dev"]
+    return sc
+
+
 def on_drives(decl, *more):
     decl["hardware_drives"] += more
     return decl
@@ -4192,18 +4200,28 @@ def another_arrays_drive(sc):
     return sc
 
 
+def hdd_with_a_third_member(sc):
+    """hdd_built() with a drive in its array that the host file doesn't give it."""
+    sc["drives"]["ata-E"] = {"dev": "/dev/sde", "size": 1024 * GIB, "content": {"md": "hdd"}}
+    return sc
+
+
+def one_scan_line(sc):
+    """A scenario whose arrays with the UUID of vms are one line of mdadm's scan, with the members of all of them."""
+    lines = render(sc)["commands"]["mdadm-examine"]["stdout"].split("ARRAY ")
+    same = [x for x in lines if VMS_MD in x]
+    members = ",".join(x.strip().split("devices=")[-1] for x in same)
+    line = f"/dev/md/vms  level=raid1 metadata=1.2 num-devices=2 UUID={VMS_MD} name=host:vms\n   devices={members}\n"
+    return edit(sc, "mdadm-examine", "ARRAY ".join([x for x in lines if x not in same] + [line]))
+
+
 def vms_mirror_split(sc):
     """A mirrored host whose array vms runs twice, once on each half, with its LUKS volume closed."""
     sc["arrays"]["vms"]["content"]["luks"]["open"] = False
     sc["drives"][H2]["partitions"][-1]["content"] = {"md": "half"}
     sc["arrays"]["vms"]["degraded"] = 1
     sc["arrays"]["half"] = dict(sc["arrays"]["vms"], dev="/dev/md126", name="host:vms")
-    halves = f"{pnode(DEV_H1, 5)},{pnode(DEV_H2, 5)}"
-    listed = [x for x in render(sc)["commands"]["mdadm-examine"]["stdout"].split("ARRAY ") if VMS_MD not in x]
-    listed.append(
-        f"/dev/md/vms  level=raid1 metadata=1.2 num-devices=2 UUID={VMS_MD} name=host:vms\n   devices={halves}\n"
-    )
-    return edit(sc, "mdadm-examine", "ARRAY ".join(listed))
+    return one_scan_line(sc)
 
 
 def vms_with_another_type(sc):
@@ -4224,6 +4242,27 @@ def vms_with_another_type(sc):
             lambda: on_drives(mirror_declared(), "ata-E", "ata-F"),
             ["/dev/md127"],
         ),
+        (
+            lambda: with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd"),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (
+            lambda: edit(with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd"), "mdadm-examine", ""),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (
+            lambda: with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd", running=True),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [HDD_MD],
+        ),
+        (
+            lambda: one_scan_line(with_its_uuid(second_vms_mirror(mirror_built()), "vms")),
+            lambda: on_drives(mirror_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (lambda: hdd_with_a_third_member(hdd_built()), lambda: on_drives(hdd_declared(), "ata-E"), []),
         (lambda: another_arrays_drive(hdd_built()), hdd_declared, []),
         (lambda: vms_mirror_split(mirror_built()), mirror_declared, []),
         (lambda: two_vms_slices(built()), lambda: declared(VMS_DECL), []),
@@ -4232,6 +4271,11 @@ def vms_with_another_type(sc):
     ids=[
         "an array on other drives",
         "a mirror off the system drives",
+        "the declared UUID running on other drives only",
+        "the declared UUID running on other drives only, with an empty scan",
+        "the declared UUID running on other drives too",
+        "a mirror's UUID running off the system drives only",
+        "an array with a member on another drive too",
         "two arrays on the declared drives",
         "one array running twice",
         "two partitions",

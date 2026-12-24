@@ -1,7 +1,7 @@
 component: Fixed
 kind: host
 body: |-
-  Before, when a drive from another autark8s host was attached to a host, the start of `autark8s host configure` looked for encrypted volumes by name alone. It could open the other host's array of the same name, and add this host's keyfile to that volume when both have the same passphrase. When the other volume had other keys, the run stopped there each time. Now a run opens a volume only on the drives the host file names for it, and opens none of them when two could be meant: the run then stops and names them.
+  Before, when a drive from another autark8s host was attached to a host, the start of `autark8s host configure` looked for encrypted volumes by name alone. It could open the other host's array of the same name, and add this host's keyfile to that volume when both have the same passphrase. When the other volume had other keys, the run stopped there each time. Now a run opens a volume only on the drives the host file names for it. When two arrays or partitions on those drives could be meant, it opens neither, and stops. Another host's array of that name can still be opened when it is on one of those drives and no other of them has an array of that name.
 custom:
   Title: |-
-    A storage run no longer opens another host's encrypted volume of the same name.
+    A storage run looks for an encrypted volume only on the drives the host file names for it.
