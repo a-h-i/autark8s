@@ -29,6 +29,8 @@ No hook runs the scans. CI does: `mise run scan-go` and `mise run scan-images` e
 - **To see what runs in it:** `systemctl --user status autark8s_tests.slice`.
 - **To change a limit for good:** `systemctl --user set-property autark8s_tests.slice CPUWeight=50`. The script then sets none, so name each limit you want.
 - **To stop every run:** `systemctl --user stop autark8s_tests.slice`.
+- **Stopping what a run leaves is best effort.** If the slice takes over a run late, on a machine that is slow to answer, its leftovers run until they end by themselves. After a hard kill, podman may still list a stopped container: `podman rm` removes it.
+- **The memory limit slows a run and never kills it.** `systemd-oomd` may still end one, where it watches the whole user session.
 - **podman's containers** that a test starts are in it. **Docker's are not:** they belong to its daemon, and only root can limit them.
 - **macOS, a container and a session without a user systemd** run the tests without it.
 

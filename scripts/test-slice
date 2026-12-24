@@ -5,6 +5,7 @@
 
 # Moves a process, and all it starts from then on, into the systemd user slice every test run of a user shares.
 # Usage: scripts/test-slice <pid>
+#        scripts/test-slice --available
 #        scripts/test-slice --container <podman|docker>
 #
 # The slice gives way to everything else: a low CPU weight, and a soft limit on memory, a share of the machine's, past
@@ -12,10 +13,13 @@
 # (`systemctl --user set-property autark8s_tests.slice CPUWeight=... MemoryHigh=...`) stays. No root is needed.
 #
 # The process gets a scope of its own in the slice. When it ends, or is killed, what it started and left running is
-# stopped. A process in the slice already stays where it is.
+# stopped, as far as systemd can: a scope that starts late is not stopped, and ends with its last process. A process in
+# the slice already stays where it is.
 #
 # Without a systemd user manager (macOS, a container, ssh without a session) and on CI it does nothing.
 # AUTARK8S_TEST_SLICE names another slice, for tests; empty, it does nothing.
+#
+# --available says by its exit status whether there is such a manager.
 #
 # --container prints the flags that keep a container a script starts in the run's scope: podman's, inside the slice.
 # Docker's containers belong to its daemon, which the system's systemd runs: only root can give them limits.
@@ -31,26 +35,38 @@ if [[ ${1:-} == --container ]]; then
   exit 0
 fi
 
-pid=${1:?usage: scripts/test-slice <pid>}
-[[ -n $slice && -z ${CI:-} ]] && command -v busctl >/dev/null || exit 0
-! in_slice "$pid" || exit 0
+# has_manager: true when the user's systemd answers on the session bus, asked for at most 2 seconds.
+has_manager() {
+  command -v busctl >/dev/null && timeout 2 busctl --user --auto-start=no get-property org.freedesktop.systemd1 \
+    /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Version >/dev/null 2>&1
+}
+if [[ ${1:-} == --available ]]; then
+  has_manager
+  exit
+fi
 
-limits=$(systemctl --user show "$slice" -P CPUWeight -P MemoryHigh 2>/dev/null) || exit 0
+pid=${1:?usage: scripts/test-slice <pid>}
+[[ -n $slice && -z ${CI:-} ]] && ! in_slice "$pid" && has_manager || exit 0
+
+limits=$(timeout 5 systemctl --user show "$slice" -P CPUWeight -P MemoryHigh 2>/dev/null) || exit 0
 if [[ $limits == $'[not set]\ninfinity' ]]; then
-  # Without the last, systemd-oomd ends a run that the memory limit slows, on distributions that turn it on.
-  systemctl --user set-property --runtime "$slice" CPUWeight=20 MemoryHigh=50% ManagedOOMMemoryPressure=auto 2>/dev/null || exit 0
+  # The last asks systemd-oomd to leave the slice alone; one that watches the whole user session may still end a run.
+  timeout 5 systemctl --user set-property --runtime "$slice" \
+    CPUWeight=20 MemoryHigh=50% ManagedOOMMemoryPressure=auto 2>/dev/null || exit 0
 fi
 
 unit=autark8s-tests-$pid-$RANDOM.scope
-busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+timeout 5 busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
   StartTransientUnit 'ssa(sv)a(sa(sv))' "$unit" fail 4 \
   PIDs au 1 "$pid" Slice s "$slice" TimeoutStopUSec t 5000000 CollectMode s inactive-or-failed 0 2>/dev/null || exit 0
 for _ in {1..200}; do
-  ! in_slice "$pid" || break
+  # Only a scope the process was seen in is ever stopped.
+  if grep -qsF "/$unit" "/proc/$pid/cgroup"; then
+    # Outside the scope: it stops what is left once the process is gone.
+    # shellcheck disable=SC2016
+    setsid bash -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; systemctl --user stop "$2"' \
+      _ "$pid" "$unit" </dev/null >/dev/null 2>&1 &
+    exit 0
+  fi
   sleep 0.01
 done
-
-# Outside the scope: it stops what is left once the process is gone from it.
-# shellcheck disable=SC2016
-setsid bash -c 'while grep -qsF "/$2" "/proc/$1/cgroup"; do sleep 1; done; systemctl --user stop "$2"' \
-  _ "$pid" "$unit" </dev/null >/dev/null 2>&1 &

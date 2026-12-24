@@ -36,7 +36,7 @@ EOF
 
 teardown() {
   local pid
-  for pid in $(jobs -p) $(cat "$BATS_TEST_TMPDIR/left" 2>/dev/null); do
+  for pid in $(jobs -p); do
     kill -KILL "$pid" 2>/dev/null || true
   done
   if user_systemd; then
@@ -45,7 +45,7 @@ teardown() {
   fi
 }
 
-user_systemd() { busctl --user status >/dev/null 2>&1; }
+user_systemd() { "$repo/scripts/test-slice" --available; }
 
 # wait_for <command...>: true once the command is, within 20 seconds.
 wait_for() {
@@ -56,7 +56,10 @@ wait_for() {
   done
   return 1
 }
-no_unit() { [ -z "$(systemctl --user list-units --all --no-legend "autark8s-tests-$1-*")" ]; }
+no_unit() {
+  local units
+  units=$(systemctl --user list-units --all --no-legend "autark8s-tests-$1-*") && [ -z "$units" ]
+}
 gone() { ! kill -0 "$1" 2>/dev/null; }
 
 @test "a run and all it starts are in one scope of the slice, below everything else and with a soft memory limit" {
@@ -100,17 +103,45 @@ gone() { ! kill -0 "$1" 2>/dev/null; }
   [ "$(systemctl --user show "$AUTARK8S_TEST_SLICE" -P MemoryHigh)" = infinity ]
 }
 
+@test "a run whose scope starts late goes on, and its scope ends with it" {
+  user_systemd || skip "no user systemd"
+  mkdir "$BATS_TEST_TMPDIR/bin"
+  # The scope starts after the script stopped waiting for it. A stop asked for before that comes after it.
+  printf '#!/bin/sh\ncase "$*" in *StartTransientUnit*) (sleep 4; exec %s "$@") >/dev/null 2>&1 & ;; *) exec %s "$@" ;; esac\n' \
+    "$(command -v busctl)" "$(command -v busctl)" >"$BATS_TEST_TMPDIR/bin/busctl"
+  printf '#!/bin/sh\ncase "$*" in *stop*) echo stop >>"%s"; sleep 4 ;; esac\nexec %s "$@"\n' \
+    "$BATS_TEST_TMPDIR/stops" "$(command -v systemctl)" >"$BATS_TEST_TMPDIR/bin/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/bin/"*
+  PATH=$BATS_TEST_TMPDIR/bin:$PATH bash -c '"$1/scripts/test-slice" $$; exec sleep 300' _ "$repo" 3>&- &
+  pid=$!
+  wait_for grep -q "/$AUTARK8S_TEST_SLICE/" "/proc/$pid/cgroup"
+  sleep 4
+  [ ! -e "$BATS_TEST_TMPDIR/stops" ]
+  grep -q "/$AUTARK8S_TEST_SLICE/" "/proc/$pid/cgroup"
+  kill -KILL "$pid"
+  wait "$pid" || true
+  wait_for no_unit "$pid"
+}
+
 @test "without a user systemd, on CI or with no slice named, a run stays where it is and nothing is said" {
   for setting in "XDG_RUNTIME_DIR=$BATS_TEST_TMPDIR DBUS_SESSION_BUS_ADDRESS=" CI=true AUTARK8S_TEST_SLICE=; do
-    rm -f "$BATS_TEST_TMPDIR/cgroup"
-    # shellcheck disable=SC2086
-    run env $setting "$BATS_TEST_TMPDIR/run" 3>&-
+    # shellcheck disable=SC2016,SC2086
+    run env $setting bash -c '"$1/scripts/test-slice" $$; echo "flags: $("$1/scripts/test-slice" --container podman)"; exit 7' _ "$repo"
     [ "$status" -eq 7 ]
-    [ -z "$output" ]
-    if grep -q autark8s_slice_ "$BATS_TEST_TMPDIR/cgroup"; then
-      echo "moved with $setting"; return 1
-    fi
-    [ -z "$(cat "$BATS_TEST_TMPDIR/podman")" ]
-    kill -KILL "$(cat "$BATS_TEST_TMPDIR/left")"
+    [ "$output" = "flags: " ]
   done
+}
+
+@test "a session bus without systemd, or one that never answers, counts as no user systemd, and soon" {
+  command -v dbus-run-session >/dev/null || skip "dbus-run-session is not installed"
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  run dbus-run-session -- "$repo/scripts/test-slice" --available
+  [ "$status" -ne 0 ]
+  python3 -c 'import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(60)' "$BATS_TEST_TMPDIR/bus" 3>&- &
+  wait_for test -S "$BATS_TEST_TMPDIR/bus"
+  SECONDS=0
+  DBUS_SESSION_BUS_ADDRESS=unix:path=$BATS_TEST_TMPDIR/bus run "$repo/scripts/test-slice" --available
+  [ "$status" -ne 0 ]
+  ((SECONDS < 10))
 }

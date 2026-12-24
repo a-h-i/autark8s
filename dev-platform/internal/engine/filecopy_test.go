@@ -144,6 +144,16 @@ func TestAPrivateCopyStopsWhenItsRequestEndsAndLeavesNoCopy(t *testing.T) {
 	if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the cut-off take left a copy: %v", err)
 	}
+	empty := filepath.Join(dir, "empty.img")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := privateCopy(ctx, empty, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a take of an empty image whose request ended: %v", err)
+	}
+	if _, err := os.Stat(to); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the cut-off take of an empty image left a copy: %v", err)
+	}
 	in, err := os.Open(image)
 	if err != nil {
 		t.Fatal(err)

@@ -371,7 +371,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 }
 
 @test "a killed hook's mise and tasks end with it, and the next hook removes what they left" {
-  busctl --user status >/dev/null 2>&1 || skip "no user systemd"
+  "$repo/scripts/test-slice" --available || skip "no user systemd"
   export AUTARK8S_TEST_SLICE=autark8s_hook_$$.slice
   mkfifo "$tmp/block"
   start_hook first BLOCK="$tmp/block"
