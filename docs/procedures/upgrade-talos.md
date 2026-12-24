@@ -23,7 +23,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    ```
 
    - Expected: the snapshot saved, with its size and key count.
-   - To restore from it: [restore-etcd-from-a-snapshot.md](../runbooks/restore-etcd-from-a-snapshot.md).
+   - To restore from it: [restore-etcd-after-quorum-is-lost.md](../runbooks/restore-etcd-after-quorum-is-lost.md).
 
 3. **Check what would block a drain:**
 

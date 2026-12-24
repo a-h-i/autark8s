@@ -27,7 +27,7 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
 
    - Each control plane's address is in the `INTERNAL-IP` column.
    - Expected: one line per control plane, the same `RAFT INDEX` give or take a few, and no `ERRORS`.
-   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. A control plane whose VM is lost: [replace it](../runbooks/replace-a-lost-control-plane.md) first.
+   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. A control plane whose VM is lost: [replace it](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md) first.
 
 2. **Take a snapshot** of etcd before the first reboot. It holds every Secret: keep it where only you read it, and remove it when it is no longer needed.
 
@@ -36,7 +36,7 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
    ```
 
    - Expected: the snapshot saved, with its size and key count.
-   - To restore from it: [restore-etcd-from-a-snapshot.md](../runbooks/restore-etcd-from-a-snapshot.md).
+   - To restore from it: [restore-etcd-after-quorum-is-lost.md](../runbooks/restore-etcd-after-quorum-is-lost.md).
 
 3. **Reboot one control plane:**
 
