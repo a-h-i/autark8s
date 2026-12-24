@@ -1,8 +1,9 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for scripts/go-coverage"
+#MISE description="Tests for scripts/go-coverage and scripts/check-coverage"
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/go-coverage",
+#MISE   "scripts/check-coverage",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-go-coverage"]
 #MISE output="summary"
@@ -12,62 +13,98 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for scripts/go-coverage, on throwaway Go modules made in the test's folder.
+# Tests for scripts/go-coverage and scripts/check-coverage, on a throwaway Go module and minimums of their own.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   cd "$BATS_TEST_TMPDIR"
+  mkdir scripts
+  cp "$repo/scripts/go-coverage" "$repo/scripts/check-coverage" scripts/
+  printf '# areas\nm 66\nother 50\n' >scripts/coverage-minimums
+  lcov=.cache/coverage/m.lcov
 }
 
-# module <folder> <path>: a module whose package a calls package b, and whose test runs a.A only.
+# A module whose package a calls package b, and whose test runs a.A only. b has a test binary of its own, which
+# reports b's lines as not run.
 module() {
-  mkdir -p "$1/a" "$1/b"
-  printf 'module %s\n\ngo 1.22\n' "$2" >"$1/go.mod"
-  printf 'package b\n\nfunc B() int { return 3 }\n' >"$1/b/b.go"
-  printf 'package a\n\nimport "%s/b"\n\nfunc A() int { return b.B() }\n\nfunc Unused() int { return 2 }\n' "$2" >"$1/a/a.go"
-  printf 'package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tif A() != 3 {\n\t\tt.Fatal("A")\n\t}\n}\n' >"$1/a/a_test.go"
+  mkdir -p m/a m/b
+  printf 'module example.com/m\n\ngo 1.22\n' >m/go.mod
+  printf 'package b\n\nfunc B() int { return 3 }\n' >m/b/b.go
+  printf 'package b\n\nimport "testing"\n\nfunc TestNothing(t *testing.T) {}\n' >m/b/b_test.go
+  printf 'package a\n\nimport "example.com/m/b"\n\nfunc A() int { return b.B() }\n\nfunc Unused() int { return 2 }\n' >m/a/a.go
+  printf 'package a\n\nimport "testing"\n\nfunc TestA(t *testing.T) {\n\tif A() != 3 {\n\t\tt.Fatal("A")\n\t}\n}\n' >m/a/a_test.go
 }
 
-@test "prints a table per module: a row per package, counting a line any test of the module runs, then the total" {
-  module m example.com/m
-  run "$repo/scripts/go-coverage" m
+# The LCOV of module: each line once, run when any test binary ran it.
+expected() {
+  printf 'SF:m/a/a.go\nDA:5,1\nDA:7,0\nLF:2\nLH:1\nend_of_record\nSF:m/b/b.go\nDA:3,1\nLF:1\nLH:1\nend_of_record\n'
+}
+
+@test "writes the module's line coverage as LCOV and says the area's figure and minimum" {
+  module
+  run scripts/go-coverage m m
   [ "$status" -eq 0 ]
-  [[ $output == *'### `m`'* ]]
-  [[ $output == *'| `a` | 2 | 1 | 50.0% |'* ]]
-  [[ $output == *'| `b` | 1 | 1 | 100.0% |'* ]]
-  [[ $output == *'| **Total** | **3** | **2** | **66.7%** |'* ]]
+  [[ $output == *"coverage: m covers 66.6% of its lines (2 of 3), minimum 66%"* ]]
+  diff <(expected) "$lcov"
 }
 
-@test "with COVERAGE_MARKDOWN set, writes the tables there too" {
-  module m example.com/m
-  COVERAGE_MARKDOWN=$BATS_TEST_TMPDIR/coverage.md run "$repo/scripts/go-coverage" m
-  [ "$status" -eq 0 ]
-  grep -qF '| `a` | 2 | 1 | 50.0% |' coverage.md
-  grep -qF '### `m`' coverage.md
-}
-
-@test "runs every module after one fails, reports the ones that passed and exits 1" {
-  module bad example.com/bad
-  printf 'package a\n\nimport "testing"\n\nfunc TestFails(t *testing.T) { t.Fatal("no") }\n' >bad/a/fail_test.go
-  module good example.com/good
-  run "$repo/scripts/go-coverage" bad good
+@test "an area below its minimum fails, naming the area, its figure and the minimum" {
+  module
+  sed -i 's/^m 66/m 67/' scripts/coverage-minimums
+  run scripts/go-coverage m m
   [ "$status" -eq 1 ]
-  [[ $output != *'### `bad`'* ]]
-  [[ $output == *'### `good`'* ]]
+  [[ $output == *"check-coverage: m covers 66.6% of its lines (2 of 3), below its minimum of 67%"* ]]
 }
 
-@test "refuses to run without a module" {
-  run "$repo/scripts/go-coverage"
+@test "leaves out the packages under the module's tests folder" {
+  module
+  mkdir -p m/tests/live
+  printf 'package main\n\nfunc main() { println(1) }\n' >m/tests/live/main.go
+  run scripts/go-coverage m m
+  [ "$status" -eq 0 ]
+  diff <(expected) "$lcov"
+}
+
+@test "a failing test fails the run and leaves no coverage file, an earlier one neither" {
+  module
+  mkdir -p .cache/coverage
+  expected >"$lcov"
+  printf 'package a\n\nimport "testing"\n\nfunc TestFails(t *testing.T) { t.Fatal("no") }\n' >m/a/fail_test.go
+  run scripts/go-coverage m m
+  [ "$status" -ne 0 ]
+  [ ! -e "$lcov" ]
+}
+
+@test "refuses to run without an area and a module" {
+  run scripts/go-coverage m
   [ "$status" -eq 2 ]
   [[ $output == *usage* ]]
 }
 
-@test "leaves out the packages under the module's tests folder, from the table and the total" {
-  module m example.com/m
-  mkdir -p m/tests/live
-  printf 'package main\n\nfunc main() { println(1) }\n' >m/tests/live/main.go
-  run "$repo/scripts/go-coverage" m
+@test "an area with no minimum fails" {
+  module
+  run scripts/go-coverage unknown m
+  [ "$status" -eq 1 ]
+  [[ $output == *"scripts/coverage-minimums gives unknown no whole percent"* ]]
+}
+
+@test "the summary is a row per area: its figure, marked when below, or that it has no result" {
+  mkdir -p .cache/coverage
+  expected >"$lcov"
+  run scripts/check-coverage --summary
   [ "$status" -eq 0 ]
-  [[ $output != *'| `tests/live`'* ]]
-  [[ $output == *'| **Total** | **3** | **2** | **66.7%** |'* ]]
+  [ "$output" = '| Area | Lines covered | Minimum |
+| --- | ---: | ---: |
+| `m` | 66.6% | 66% |
+| `other` | no result | 50% |' ]
+  sed -i 's/^m 66/m 67/' scripts/coverage-minimums
+  run scripts/check-coverage --summary
+  [[ $output == *'| `m` | **66.6%, below** | 67% |'* ]]
+}
+
+@test "an area's key holds its own minimum alone" {
+  run scripts/check-coverage --key m
+  [ "$status" -eq 0 ]
+  [ "$output" = 'minimum: 66
+ambient: scripts/coverage-minimums' ]
 }

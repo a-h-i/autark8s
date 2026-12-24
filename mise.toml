@@ -152,31 +152,6 @@ depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A test file to run instead of them all"'
 run = "scripts/run-tests ${usage_file:-}"
 
-# `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
-# With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
-[tasks.test-go]
-description = "Run the Go tests with a coverage report (go test)"
-sources = ["cli/**", "dev-platform/**", "adi/**", "scripts/diagrams/**", "scripts/playbook-docs/**", "scripts/go-coverage", "fixture-projects/forgejo/**"]
-run = "scripts/go-coverage cli dev-platform adi adi/bridge adi/drivers/azure adi/drivers/google adi/drivers/rfc2136 adi/drivers/route53 scripts/diagrams scripts/playbook-docs"
-
-# `mise run test-python`: the Python unit tests, with a line and branch coverage report.
-[tasks.test-python]
-description = "Run the Python unit tests with a coverage report"
-sources = ["plugins/**/*.py", "tests/unit/**"]
-dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { PYTHONDONTWRITEBYTECODE = "1" }
-# The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
-# With COVERAGE_MARKDOWN set, the report is also written there as a Markdown table.
-run = """
-set -e
-work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
-export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
-uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
-if [ -n "${COVERAGE_MARKDOWN:-}" ]; then
-  uv run --quiet --locked --project tests/unit coverage report --format=markdown --show-missing >"$COVERAGE_MARKDOWN"
-fi
-"""
-
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
 [tasks.format]
@@ -253,8 +228,8 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # (scripts/pre-push). The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
-description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["check", "tests:**", "test-go", "test-python"]
+description = "Run the static checks, the script tests and the unit tests in parallel"
+depends = ["check", "tests:**", "unit:*"]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

@@ -90,6 +90,45 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   [[ $output == *changed* ]]
 }
 
+@test "what an exclusion takes out of a listed folder is no source" {
+  mkdir data/out
+  echo two >data/out/two
+  task '"data/**", "!data/out/**"' 'cat data/out/two'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/out/two"* ]]
+  task '"data/**", "!data/out/**"' 'ls data/out >/dev/null; [ ! -e data/out/absent ]'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data/out"* && $output == *"looked for: data/out/absent"* ]]
+}
+
+@test "a source after an exclusion takes its paths back" {
+  mkdir -p data/out/own data/out/other
+  echo two >data/out/own/two
+  echo three >data/out/other/three
+  task '"data/**", "!data/out/*/**", "data/out/own/**"' 'cat data/out/own/two; ls data/out/own >/dev/null; [ ! -e data/out/own/absent ]'
+  one
+  [ "$status" -eq 0 ]
+  one
+  replayed
+  echo new >data/out/own/new
+  one
+  ran
+  task '"data/**", "!data/out/*/**", "data/out/own/**"' 'cat data/out/other/three'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/out/other/three"* ]]
+}
+
+@test "a path a command input names as ambient needs no source" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  sed -i 's|command_inputs=\["scripts/test-capabilities"\]|command_inputs=["scripts/test-capabilities", "echo ambient: data/two"]|' mise-tasks/tests/a/one
+  one
+  [ "$status" -eq 0 ]
+}
+
 @test "a failing test keeps its exit status and runs again" {
   task '"data/one"' 'cat data/one; exit 3'
   one
@@ -199,6 +238,13 @@ fake_strace() {
     }
     [[ $output == *"not proven"* ]]
   done
+}
+
+@test "a call that strace left when it ended doesn't fail the test" {
+  task '"data/one"' 'cat data/one'
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n2 newfstatat(AT_FDCWD, \"/etc/ld.so.cache\" <detached ...>\n1 +++ exited with 0 +++\n" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
 }
 
 @test "a call of a thread that died before strace could read it doesn't fail the test" {
@@ -513,8 +559,8 @@ EOF
   [[ $output == *"artifact cache write failed"* ]]
 }
 
-@test "a lint's pass mise did not store fails the check too" {
-  for name in lint:go check-fixture; do
+@test "a lint's or a unit test's pass mise did not store fails the check too" {
+  for name in lint:go check-fixture unit:cli; do
     echo "mise WARN  task $name: data/one changed while the task ran; not caching" >run.log
     run scripts/check-stored run.log
     [ "$status" -eq 1 ]

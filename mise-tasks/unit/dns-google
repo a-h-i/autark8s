@@ -1,0 +1,24 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Go tests of adi/drivers/google, with line coverage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
+#MISE   "scripts/check-coverage",
+#MISE   "mise.lock",
+#MISE   "go.work",
+#MISE   "adi/**",
+#MISE   "!adi/bridge/**",
+#MISE   "!adi/drivers/*/**",
+#MISE   "adi/drivers/google/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/coverage/dns-google.lcov"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/check-coverage --key dns-google"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+scripts/go-coverage dns-google adi/drivers/google

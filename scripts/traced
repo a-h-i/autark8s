@@ -12,7 +12,8 @@ command under strace and fails the task when it used a file of the repository th
 - a path it looked for and did not find must match a source, so that mise runs the task when it appears;
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
-Paths git ignores are not held, nor the ones scripts/test-capabilities puts in the key. A trace that can't be read
+A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
+held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. A trace that can't be read
 fails the task, and so does a git that can't say what is ignored. A trace without its command's end is a strace that
 died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`.
 A task that declares no cache is never traced: mise runs it every time.
@@ -115,9 +116,10 @@ class Trace:
         self.cwd.setdefault(pid, [None])[0] = path
 
     def line(self, pid, rest, line):
-        # A thread that dies as its process exits leaves a call strace could no longer read, which returned nothing.
-        lost = rest.startswith("???(") and rest.endswith(("<detached ...>", UNFINISHED, "= ?"))
-        if lost or (rest.startswith("<... ??? resumed>") and rest.endswith("= ?")):
+        # A thread that dies as its process exits leaves a call strace could no longer read, which returned nothing,
+        # and so does a process still in a call when strace ends.
+        lost = rest.startswith("???(") and rest.endswith((UNFINISHED, "= ?"))
+        if lost or rest.endswith("<detached ...>") or (rest.startswith("<... ??? resumed>") and rest.endswith("= ?")):
             return
         if rest.startswith("+++"):
             superseded = re.search(r"superseded by execve in pid (\d+)", rest)
@@ -313,29 +315,41 @@ def keyed_files(root, task):
 
 
 def shared_patterns(root, info):
-    """The paths every task's key holds through scripts/test-capabilities, when this task's does."""
-    keyed_by = "scripts/test-capabilities"
-    if keyed_by not in (info.get("cache") or {}).get("command_inputs", []):
-        return []
-    done = subprocess.run([os.path.join(root, keyed_by)], cwd=root, capture_output=True, text=True, check=True)
-    lines = [line.removeprefix("ambient: ") for line in done.stdout.splitlines() if line.startswith("ambient: ")]
+    """The paths a key holds through a command input's output: what the command's `ambient:` lines name."""
+    lines = []
+    for command in (info.get("cache") or {}).get("command_inputs", []):
+        done = subprocess.run(command, shell=True, cwd=root, capture_output=True, text=True, check=True)
+        lines += [line.removeprefix("ambient: ") for line in done.stdout.splitlines() if line.startswith("ambient: ")]
     return [pattern(source) for line in lines for source in line.split()]
+
+
+def last_match(sources, path):
+    """Whether the last source that matches the path adds it (True) or, with `!`, takes it off (False); else None."""
+    added = None
+    for source in sources:
+        if pattern(source.removeprefix("!")).fullmatch(path):
+            added = not source.startswith("!")
+    return added
 
 
 def unlisted(root, trace, sources, keyed, shared):
     """What the sources miss: (kind, path) pairs."""
-    patterns = [pattern(source) for source in sources]
+    added = [source for source in sources if not source.startswith("!")]
     opened = not_ignored(root, {p for p in in_repo(root, trace.opened) if not os.path.isdir(os.path.join(root, p))})
     missed = not_ignored(root, in_repo(root, trace.missed))
     listed = not_ignored(root, in_repo(root, trace.listed))
     opened = {path for path in opened if not covered(shared, path)}
     missed = {path for path in missed if not covered(shared, path)}
     problems = [("opened", path) for path in sorted(opened - keyed)]
-    problems += [("listed", path) for path in sorted(listed) if not covered_folder(sources, path)]
+    problems += [
+        ("listed", path)
+        for path in sorted(listed)
+        if not covered_folder(added, path) or last_match(sources, f"{path}/new") is False
+    ]
     problems += [
         ("looked for", path)
         for path in sorted(missed)
-        if not covered(patterns, path) and not os.path.lexists(os.path.join(root, path))
+        if not last_match(sources, path) and not os.path.lexists(os.path.join(root, path))
     ]
     return problems
 

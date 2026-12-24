@@ -13,7 +13,7 @@ go test ./...
 
 Go tools find the module from `cli/`: open your editor there, or run its Go linters and language server from there. From the repo root, which has no `go.mod`, they report every import of the module as missing.
 
-`mise run check` runs `go vet` and checks the formatting, and `mise run test-go` runs the tests. The pre-push hook and CI run both.
+`mise run check` runs `go vet` and checks the formatting, and `mise run unit:cli` runs the tests. The pre-push hook and CI run both.
 
 ## Layout
 
