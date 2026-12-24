@@ -1,11 +1,11 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices))
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
 1. **A lost control plane's VM or disk still exists and can't be started:** the page keeps the disks and stops.
-2. **Two dead hosts:** the reader goes on only when something keeps both hosts off, and they accept that the last writes may be lost.
+2. **Two dead hosts:** the reader goes on only if neither host can start again before its old control plane can no longer run, and they accept that the last writes may be lost.
 3. **The order:** 4a-i (the all-lost pages refuse), 4a-ii (start or stop safely), 4b (recover the survivor), then 6 (dead hosts), each its own pull request.
 4. **The cut:** only those four are built now, about 11 to 15 hours of machine time. The other four are deferred.
 
@@ -25,7 +25,7 @@ Status: approved 2026-12-23
 
 **16. Control planes that only stopped are started.**
 
-- **Given** two of three control planes shut off with their disks whole, a survivor whose etcd says "no leader", and an operator who knows that nobody has begun a recovery or reset one of them,
+- **Given** two of three control planes shut off with their disks whole, a survivor whose etcd says "no leader", and an operator who knows that nobody has begun a recovery,
 - **when** they start the two VMs,
 - **then** the original quorum is back with nothing wiped: the same three members, each answering and naming the same leader, and an object made just before the loss.
 - **Break:** one of the two is not started.
@@ -35,7 +35,7 @@ Status: approved 2026-12-23
 - **Given** two old control planes shut off, and a recovery that was begun, finished or may have been,
 - **when** the operator comes back to the page,
 - **then** it stops them: start no old VM, unlock no encrypted host, keep the old ones apart, ask for help.
-- **Refusals:** the survivor's etcd is wiped and waits; the survivor is recovered and leads alone; a move had reset one of the VMs; the operator doesn't know.
+- **Refusals:** the survivor's etcd is wiped and waits; the survivor is recovered and leads alone; the operator doesn't know.
 - **If old ones already came back,** the page says to stop writing to the cluster, cut the old ones off, and ask for help before judging whose data is right. It gives no repair: a reset makes them join again, and loses what they alone had written.
 
 **1. The snapshot comes before anything else.**
@@ -77,7 +77,6 @@ Status: approved 2026-12-23
   - an object made just before the loss, and a Secret's value;
   - a bound volume claim, and its file;
   - no gap over five seconds in a worker pod that writes the time every second.
-- **A recent object that is missing never leads to another wipe.** The page treats it as the loss that was accepted.
 - **Breaks:** the recovery is skipped; the object is never made; the Secret has another value; the file is removed; the worker is paused for half a minute.
 
 **4. Sync makes the lost ones new, and touches no old disk.**
@@ -87,20 +86,20 @@ Status: approved 2026-12-23
 - **then** they answer yes only when, for each lost control plane, a VM and a system disk are created and nothing of it is started, replaced or destroyed but its config ISO's entry. Nothing of the survivor's VM or disk changes, and `talos_cluster` is not created or replaced. Afterwards:
   - exactly the three expected members vote, each answers by itself, and all name the same leader;
   - every node is `Ready`, and a pod made now runs on the worker;
-  - a second sync changes nothing, which the page says is not a sign of health by itself.
+  - a second sync changes nothing.
 - **Refusals, never applied:** a plan that starts an old VM; one for a disk left without its VM, whether sync shows a plan or fails; one that creates or replaces `talos_cluster`. A plan that replaces a system disk is refused by the same check, fed a changed copy of a real plan.
 - **Breaks:** a new control plane is paused before the members are asked; the worker is paused before the new pod; the topology is changed before the second sync.
 
 **11. A snapshot just taken from the survivor needs no restart of the kubelet or Cilium.**
 
-- **Given** the recovery of 3 with neither restarted, **when** a new pod is made, **then** it runs on the worker within the page's time, and the page says to skip both restarts.
+- **Given** the recovery of 3 with neither restarted, **when** a new pod is made, **then** it runs on the worker within the page's time. The page's hand-off leaves both restarts out.
 - **Break:** the worker is paused. It tests the check, not the missing restart.
 
 **6. The lost control planes' hosts are dead.** Choice 2; only here may a lost control plane be less than gone.
 
 - **Given** two dead hosts, and the snapshot,
 - **when** the operator reaches the gate before the wipe,
-- **then** they write down, for each host, what keeps it from starting again when power returns or someone else acts, and who keeps it that way until its old control plane can't run. They accept that the last writes may exist only on those disks. The disks are kept, also after a healthy recovery.
+- **then** they go on only if neither host can start again before its old control plane can no longer run; how they ensure it is theirs. They accept that the last writes may exist only on those disks. The disks are kept, also after a healthy recovery.
 - **And when** they recover the survivor and then follow the dead-host steps for both hosts,
 - **then** the checks of 3 hold, the API's name points only at the survivor's host, and a second sync changes nothing. The page says that the cluster has no spare.
 - **Refusals:** a host that is only cut off; a host that is off but may start by itself; a loss that is not accepted; a survivor that has restarted, until 5 has been run with dead hosts.
@@ -154,7 +153,7 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 **14. A cluster with one control plane is still recovered.** Every judgement of `restore`, `lost` and `rebuild` on `main` still passes, by name, with its breaks, and no step asks for a control plane they never had.
 
-**15. Every "no" has a way on:** another step, another page, or "change nothing and ask for help". "No leader" and silence are told apart, and silence alone is never read as a restart or a loss. Read in review and in iteration 2's walk by an agent.
+**15. Every "no" has a way on.** The one stop rule at the top of the page gives it: change nothing and ask for help. A step adds its own only where the reader does something else, such as starting a stopped VM. "No leader" and silence are told apart, and silence alone is never read as a restart or a loss. Read in review and in iteration 2's walk by an agent.
 
 ## Pull requests
 
@@ -171,7 +170,8 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 | later | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
 | last  | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
-- **13, 14 and 15** hold in each of them, and so do two warnings: no restart before the snapshot, and a clean sync is not a sign of health. 14 costs up to 110 minutes when all three stages run.
+- **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
+- **4b hands off only step 1 of `start-etcd-from-a-snapshot`,** and does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
 - **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
 - **4a-ii also brings the entry page's route,** and puts the first half of 12 into the shared procedure.
 - **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
@@ -179,6 +179,15 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 - **The entry page sends nobody to a widened page before its stage has passed.**
 
 ## The choices
+
+**Pages follow the runbook guide's rules (Ahmed, 2026-12-24).** No guard against losing data is dropped.
+
+- **4:** no runbook says that a clean second sync isn't health; the reader has checked the cluster directly. It belongs in troubleshooting.
+- **3:** no page warns against another wipe when a recent object is missing. Nobody has seen one go missing here.
+- **6, and choice 2 as amended:** go on only if neither host can start again before its old control plane can no longer run. Nothing is written down; how the operator ensures it is theirs.
+- **18:** the refusal "a move had reset one of the VMs" leaves the page and the stage, and 16 no longer asks about it. It was never run. Three stay: a wiped survivor, a recovered one, and an operator who doesn't know.
+- **11:** no page says to skip the two restarts; the hand-off leaves them out.
+- **15:** one stop rule at the top of the page, not one at every "no".
 
 **1. A VM or disk that can't be started.** Nobody has checked whether a survivor can lag, or how to tell which disk is newest, so a deleted disk may have been the newest copy. **Rejected:** the operator deletes the VM and its disk once the snapshot is safe, and has a cluster back that night. It could destroy that copy, and was never run as an operator's step. A third way, not run, could replace both later: setting the old disk aside under another name.
 
