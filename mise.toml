@@ -78,7 +78,10 @@ linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
 macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
 macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
-# `mise run check`: the static checks, every task tagged `check`, in parallel. A repository check is a file task in mise-tasks/check/.
+# A task that runs something is a file in mise-tasks/. Here: tasks that name other tasks, check-platform, and tasks whose
+# command takes the files of their `sources`.
+
+# `mise run check`: the static checks, every task tagged `check`, in parallel.
 
 [tasks.check]
 description = "Run the checks in parallel"
@@ -93,66 +96,6 @@ depends = [{ tag = "check" }]
 description = "Run autark8s check on this repo"
 tags = ["check"]
 run = "go run -C cli ./autark8s check --root .."
-
-# `mise run scan-go`: each Go module against the Go vulnerability database, which it downloads. Fails when
-# a module's code calls a vulnerable function.
-[tasks.scan-go]
-description = "Scan the Go modules for known vulnerabilities (govulncheck)"
-run = """
-failed=0
-for mod in $(git ls-files '*go.mod'); do
-  echo "== $(dirname "$mod")"
-  go -C "$(dirname "$mod")" run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... || failed=1
-done
-exit "$failed"
-"""
-
-# `mise run diagrams`: writes the README's two architecture diagrams to design/assets/.
-[tasks.scan-images]
-description = "Build every image under images/ and scan it with trivy"
-run = "scripts/scan-image"
-
-# `mise run scan-cluster-images`: the container images the clusters run. Fails when a newer image clears a critical finding.
-[tasks.scan-cluster-images]
-description = "Scan the container images the clusters run with trivy"
-run = "scripts/scan-cluster-images"
-
-[tasks.diagrams]
-description = "Generate the README's architecture diagrams"
-depends = ["diagrams-deps"]
-dir = "scripts/diagrams"
-run = "go run . --root ../.."
-
-# `mise run playbook-docs`: writes docs/reference/playbooks/, a page per host playbook, from the playbooks and their roles.
-[tasks.format-playbook-docs]
-description = "Generate the host playbooks' reference pages"
-alias = "playbook-docs"
-sources = ["ansible/ansible_collections/autark8s/host/playbooks/*.yml", "ansible/ansible_collections/autark8s/host/roles/*/tasks/**/*.yml", "scripts/playbook-docs/*.go", "docs/reference/playbooks/*.md"]
-run = "go -C scripts/playbook-docs run . --root ../.."
-
-# `mise run cli-docs`: writes docs/cli/autark8s.md, the reference of the autark8s command, from its help.
-[tasks.cli-docs]
-description = "Generate the autark8s command's reference"
-dir = "cli"
-run = "go run ./gendocs > ../docs/cli/autark8s.md"
-
-# `mise run landing-flows`: writes web-docs/flows.json from web-docs/flows/ and examples/reference/.
-[tasks.landing-flows]
-description = "Generate web-docs/flows.json for the website landing page"
-dir = "cli"
-run = "go run ./genflows --root .. --out ../web-docs/flows.json"
-
-# `mise run update-journey [--seed N]`: takes a project of the oldest supported release to the latest one and to this source.
-# Its parts are the file tasks in mise-tasks/update-journey/.
-[tasks.update-journey]
-description = "Update a project of the oldest supported release to this source, and compare it with a new one"
-run = "scripts/update-journey"
-
-# `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
-[tasks.adi-proto]
-description = "Generate the Go code of ADI's schema"
-dir = "adi"
-run = "buf generate"
 
 # `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/tests/,
 # replayed while nothing it reads has changed.
@@ -205,35 +148,11 @@ description = "Format Go with gofmt"
 sources = ["**/*.go", "!@gitignore"]
 run = "gofmt -w {{ task_source_files() | join(sep=' ') }}"
 
-# ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
-[tasks.format-ansible]
-description = "Format the Ansible YAML with ansible-lint"
-depends = ["ansible-deps"]
-sources = ["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
-dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { ANSIBLE_COLLECTIONS_PATH = "{{ config_root }}/ansible:{{ config_root }}/ansible/collections" }
-run = "ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]"
-
-# `mise run collection-build`: the host collection as a tarball, dist/autark8s-host-<version>.tar.gz.
-[tasks.collection-build]
-description = "Build the host collection's tarball into dist/"
-run = "ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force"
-
 # `mise run setup`: what the checkout needs besides its tools, one task each.
 # The `mise install` and entering hooks run it, and tasks depend on the parts they read.
 [tasks.setup]
 description = "Install the checkout's dependencies, or restore them from mise's cache"
 depends = ["ansible-deps", "diagrams-deps"]
-
-# `mise run diagrams-deps`: the npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
-[tasks.diagrams-deps]
-description = "Install the npm packages the diagram generator reads"
-dir = "scripts/diagrams"
-sources = ["package.json", "package-lock.json"]
-outputs = ["node_modules"]
-cache = { enabled = true }
-lock = "{{ config_root }}/scripts/diagrams/node_modules"
-run = "npm ci --ignore-scripts --no-audit --no-fund"
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
 # (scripts/pre-push), by this name. The two run in parallel: the script tests work on
@@ -261,21 +180,3 @@ jobs = 4
 task.output = "keep-order"
 # Platforms `mise lock` records download URLs and checksums for.
 lockfile_platforms = ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"]
-
-# `mise run host-vm`: the host playbook against a throwaway VM (tests/host-vm/run).
-# Needs KVM, QEMU with UEFI firmware (OVMF), make, and podman or docker; CI's host-vm workflow runs the same, and an upgrade from the base commit.
-[tasks.host-vm]
-description = "Run the host playbook against a throwaway VM, twice"
-run = "tests/host-vm/run fresh"
-
-# `mise run e2e`: an adopter's commands on a small project against the dev platform's services (tests/e2e/run services).
-# Needs the dev platform installed and your session in its group (docs/contributing/dev-platform-tests.md).
-[tasks.e2e]
-description = "Run the end-to-end test against the dev platform's services"
-run = "tests/e2e/run services"
-
-# `mise run install-vm`: the install playbook against throwaway VMs, on UEFI and BIOS, one drive and a mirror (tests/host-vm/install).
-# Needs what host-vm needs; CI's install-vm workflow runs the same.
-[tasks.install-vm]
-description = "Run the install playbook against throwaway VMs: UEFI and BIOS, one drive and a mirror"
-run = "tests/host-vm/install"

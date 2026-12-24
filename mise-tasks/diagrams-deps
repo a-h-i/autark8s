@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Install the npm packages the diagram generator reads"
+#MISE dir="{{ config_root }}/scripts/diagrams"
+#MISE sources=["package.json", "package-lock.json"]
+#MISE outputs=["node_modules"]
+#MISE cache={enabled=true}
+#MISE lock="{{ config_root }}/scripts/diagrams/node_modules"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The npm packages scripts/diagrams/package-lock.json pins, which the diagram generator reads.
+exec npm ci --ignore-scripts --no-audit --no-fund "$@"

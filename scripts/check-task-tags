@@ -9,7 +9,22 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
 # A file's path and why nothing has to reach it, as `<path>: <reason>`.
-exceptions=()
+exceptions=(
+  "mise-tasks/adi-proto: run by hand"
+  "mise-tasks/cli-docs: run by hand"
+  "mise-tasks/collection-build: run by hand"
+  "mise-tasks/diagrams: run by hand"
+  "mise-tasks/e2e: run by hand"
+  "mise-tasks/format-ansible: run by \`format\` and the pre-commit hook"
+  "mise-tasks/format-playbook-docs: run by \`format\` and the pre-commit hook"
+  "mise-tasks/host-vm: run by hand"
+  "mise-tasks/install-vm: run by hand"
+  "mise-tasks/landing-flows: run by hand"
+  "mise-tasks/scan-cluster-images: run by hand"
+  "mise-tasks/scan-go: run by the scan-go workflow and by hand"
+  "mise-tasks/scan-images: run by hand"
+  "mise-tasks/update-journey/_default: run by hand"
+)
 
 tasks=$(mise tasks ls --hidden --json)
 # The journey's tasks are started by name.

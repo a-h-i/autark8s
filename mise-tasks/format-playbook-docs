@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Generate the host playbooks' reference pages"
+#MISE alias="playbook-docs"
+#MISE sources=[
+#MISE   "ansible/ansible_collections/autark8s/host/playbooks/*.yml",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/*/tasks/**/*.yml",
+#MISE   "scripts/playbook-docs/*.go",
+#MISE   "docs/reference/playbooks/*.md",
+#MISE ]
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A page per host playbook in docs/reference/playbooks/, from the playbooks and their roles.
+exec go -C scripts/playbook-docs run . --root ../.. "$@"
