@@ -38,7 +38,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 
 ## 2. The update
 
-1. **A clean tree:** commit or stash the changes to tracked files, and commit, stash (`git stash -u`) or move out every untracked file where an update writes: in `ansible/`, `dashboards/`, `kubernetes/`, `tofu/` and `topology/`, and `mise.toml`, `autark8s.yaml`, `AGENTS.md`, `.gitignore`, `.gitleaks.toml` and `.sops.yaml`. Other untracked files, and ignored ones, don't count.
+1. **A clean tree:** commit or stash the changes to tracked files, and commit, stash (`git stash -u`) or move out every untracked file where an update writes: in `ansible/`, `dashboards/`, `kubernetes/`, `tofu/` and `topology/`, and `mise.toml`, `autark8s.yaml`, `AGENTS.md`, `.gitignore`, `.gitleaks.toml` and `.sops.yaml`. Other untracked files, and ignored ones, don't count, but for mise's own under `.mise/` (step 2).
 2. **Run it:**
 
    ```sh

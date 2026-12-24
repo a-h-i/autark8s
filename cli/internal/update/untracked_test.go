@@ -70,7 +70,8 @@ func TestEveryFileARegisteredUpdateWritesIsRefusedWhenUntracked(t *testing.T) {
 	git(t, root, "checkout", "-q", start)
 	var want []string
 	for _, f := range written {
-		if f == "mise.lock" || strings.HasPrefix(f, ".mise/") {
+		// mise's lock files and the pins file have checks of their own.
+		if f == "mise.lock" || f == ".mise/autark8s.toml" || strings.HasPrefix(f, ".mise/locks/") {
 			continue
 		}
 		want = append(want, f)
