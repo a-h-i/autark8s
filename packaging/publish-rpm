@@ -43,9 +43,7 @@ long="public, max-age=31536000, immutable"
 short="public, max-age=300"
 
 require_release "$dist" "$releasever"
-# The distribution's folder in the repo is its ID in /etc/os-release.
-distro=$dist
-[[ $dist != alma ]] || distro=almalinux
+distro=$(repo_folder "$dist")
 
 # Ten attempts, not the CLI's three, keep a failing upload trying for longer than a blip.
 s3() {
@@ -91,15 +89,7 @@ publish_file() {
 }
 
 repofile=$(mktemp)
-cat >"$repofile" <<REPO
-[autark8s]
-name=autark8s
-baseurl=$url/$distro/\$releasever/\$basearch/
-enabled=1
-gpgcheck=1
-repo_gpgcheck=1
-gpgkey=$url/RPM-GPG-KEY-autark8s
-REPO
+repo_file "$dist" "$url" >"$repofile"
 publish_file "$key" RPM-GPG-KEY-autark8s
 publish_file "$repofile" "$distro/autark8s.repo"
 rm -f "$repofile"

@@ -12,6 +12,10 @@
 #   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists, or with a
 #                            UNIT, for each of a distribution one of the units is built for
 #   require_release DIST RELEASE [UNIT...]  ends the script unless releases has that line
+#   package_versions FOLDER FORMAT  the packages a unit's folder makes, by its changelog: <name>-<version>-<release> for an
+#                            RPM, without the release's distribution, and <name>_<version> for a deb
+#   repo_folder DIST         the folder of a distribution in the RPM repository: its ID in /etc/os-release
+#   repo_file DIST URL       the <folder>/autark8s.repo a machine adds the RPM repository at URL with
 #   public_key               the packages' public key: the file the host collection gives the hosts
 
 # shellcheck disable=SC2034 # Read by the scripts that source this file.
@@ -33,6 +37,43 @@ package_format() {
     debian | ubuntu) echo deb ;;
     *) echo rpm ;;
   esac
+}
+
+package_versions() {
+  local spec
+  if [[ $2 == deb ]]; then
+    [[ -f $1/debian/changelog && -f $1/debian/control ]] || return 0
+    awk 'NR == FNR { if (FNR == 1) { version = $2; gsub(/^\(([0-9]+:)?|\)$/, "", version) } next }
+      $1 == "Package:" { print $2 "_" version }' "$1/debian/changelog" "$1/debian/control"
+    return
+  fi
+  for spec in "$1"/*.spec; do
+    [[ -f $spec ]] || continue
+    awk '$1 == "Name:" { names[++n] = name = $2 }
+      $1 == "%package" { names[++n] = $2 == "-n" ? $3 : name "-" $2 }
+      $1 == "%changelog" { entries = 1 }
+      entries && version == "" && $1 == "*" { version = $NF; sub(/^[0-9]+:/, "", version) }
+      END { for (i = 1; i <= n; i++) print names[i] "-" version }' "$spec"
+  done
+}
+
+repo_folder() {
+  case $1 in
+    alma) echo almalinux ;;
+    *) echo "$1" ;;
+  esac
+}
+
+repo_file() {
+  cat <<REPO
+[autark8s]
+name=autark8s
+baseurl=$2/$(repo_folder "$1")/\$releasever/\$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=$2/RPM-GPG-KEY-autark8s
+REPO
 }
 
 built_for_format() {
@@ -75,7 +116,7 @@ require_release() {
 
 # check_lists FILE: ends the script unless every line of FILE is blank, a comment or a list yaml_list reads.
 check_lists() {
-  local item='("[A-Za-z0-9._-]+"|[A-Za-z0-9._-]+)' bad
+  local item='("[A-Za-z0-9._/-]+"|[A-Za-z0-9._/-]+)' bad
   bad=$(grep -nvE "^[[:space:]]*(#.*)?\$|^[a-z0-9-]+:[[:space:]]*\[ *($item( *, *$item)*)? *\][[:space:]]*(#.*)?\$" "$1") || [[ $? -eq 1 ]] || exit 1
   [[ -z $bad ]] || {
     echo "$1: every line must be \`key: [item, ...]\` or a comment, not:"$'\n'"$bad" >&2

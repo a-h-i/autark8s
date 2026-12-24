@@ -2,7 +2,7 @@ name: ci
 # A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
 # each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
 # them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
-# own push, and rpm-publish.yaml calls the packages' checks.
+# own push, and rpm-publish.yaml and deb-publish.yaml call the packages' checks.
 on:
   pull_request:
 permissions:
@@ -35,6 +35,7 @@ jobs:
       codeql-python: ${{ steps.match.outputs.codeql-python }}
       publish-deb-test: ${{ steps.match.outputs.publish-deb-test }}
       publish-rpm-test: ${{ steps.match.outputs.publish-rpm-test }}
+      kept-versions: ${{ steps.kept-versions.outputs.text }}
     steps:
       # The merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,12 +51,25 @@ jobs:
             codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
+      # A warning alone: a failure of it holds no pull request.
+      - name: The packages whose contents change and whose version doesn't
+        id: kept-versions
+        continue-on-error: true
+        run: |
+          packaging/kept-versions HEAD^1 > kept-versions.md
+          cat kept-versions.md >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "text<<END_OF_KEPT_VERSIONS"
+            cat kept-versions.md
+            echo "END_OF_KEPT_VERSIONS"
+          } >> "$GITHUB_OUTPUT"
   check:
     uses: ./.github/workflows/check.yaml
-  # One comment on the pull request about line coverage, edited on each run. Write access is this job's alone, and it
-  # runs nothing that check made. Not one of gate's needs: a comment that can't be posted holds no pull request.
+  # One comment on the pull request, about line coverage and the packages that keep their version, edited on each run.
+  # Write access is this job's alone, and it runs nothing that check made. Not one of gate's needs: a comment that
+  # can't be posted holds no pull request.
   coverage-comment:
-    needs: check
+    needs: [changes, check]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
@@ -87,11 +101,13 @@ jobs:
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
           BASE_COMMIT: ${{ steps.base.outputs.commit }}
           BRANCH: ${{ github.base_ref }}
+          KEPT_VERSIONS: ${{ needs.changes.outputs.kept-versions }}
         run: |
           args=(--head "$RUNNER_TEMP/head" --head-commit "$HEAD_COMMIT" --base-name "$BRANCH")
           [ -z "$BASE_COMMIT" ] || args+=(--base "$RUNNER_TEMP/base" --base-commit "$BASE_COMMIT")
           scripts/coverage-report "${args[@]}" >"$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >>"$GITHUB_STEP_SUMMARY"
+          [ -z "$KEPT_VERSIONS" ] || printf '\n%s\n' "$KEPT_VERSIONS" >>"$RUNNER_TEMP/comment.md"
       # A fork's token can't write: its pull request has the job summary alone.
       - name: Post the comment
         if: github.event.pull_request.head.repo.full_name == github.repository

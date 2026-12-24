@@ -14,13 +14,15 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `releases`                                                  | Prints the releases a unit is built for                                                                                                                                                                        |
 | `build-unit`, `build-rpm`, `build-deb`                      | Build and lint units' packages for a release, in `images/<distribution>-build-tools`                                                                                                                           |
 | `check-unit`, `compare-builds`, `test-install`              | Build a unit and what it needs, build the unit again and compare the two, and run its test: its own `test`, or for a unit with none, an install and a removal                                                  |
+| `unpublished`                                               | Says which units have a version that `rpm.autark8s.org` or `deb.autark8s.org` doesn't have, from its public index                                                                                              |
+| `kept-versions`                                             | Warns of each unit whose contents differ from a commit's and whose version doesn't                                                                                                                             |
 | `require-checks`                                            | Refuses to publish while a unit has no check that the publishing workflow of its format waited for                                                                                                             |
 | `publish-rpm`, `sign-rpm-repo`, `verify-rpm-repo`           | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
 | `publish-deb`, `sign-deb-repo`, `verify-deb-repo`           | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
 | `rpmlint.toml`                                              | rpmlint's settings for every unit                                                                                                                                                                              |
 | `package-signing-key.asc.age`, `maintainers.age.recipients` | The signing key's primary, encrypted with age, and the maintainers it is encrypted to                                                                                                                          |
 
-A unit is a folder with a `unit.yaml`, its specs, its `debian/` when it has a deb, and the files they package. `unit.yaml` names the distributions it is built for, and the units whose packages its test needs:
+A unit is a folder with a `unit.yaml`, its specs, its `debian/` when it has a deb, and the files they package. `unit.yaml` names the distributions it is built for, the units whose packages its test needs, and as `contents` the paths outside its folder that its packages are built from:
 
 ```yaml
 distributions: [alma, fedora]
@@ -63,13 +65,20 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 ## Release a package
 
 1. Change the `Version` or the `Release` in the unit's spec, with its `%changelog` entry, and for a deb, add the version to `debian/changelog`.
-2. Merge it to `main`. `rpm-publish.yaml` and `deb-publish.yaml` run the checks of what changed, and publish every package whose file name their repository doesn't have.
+2. Merge it to `main`. `rpm-publish.yaml` and `deb-publish.yaml` check, build and publish each unit with a version their repository doesn't have.
 
-- **Each of the two publishes one run of a branch at a time,** and each run checks what differs from the last one that succeeded. A package is published later when many runs wait.
-- **A version that a later change reverts or replaces before a publish of it succeeds is not published by itself.** Rerun its run to publish it.
+- **The version is read from the newest changelog entry,** the spec's `%changelog` or `debian/changelog`. The build fails when a spec's `Version` or `Release` differs from it. Write the version out there, without a macro.
+- **Every push to `main` asks the public index what is missing** (`unpublished`), so a version whose publish failed, was cancelled or timed out is found again by the next push, whatever that changes. A push with nothing to publish ends after one short job, and builds nothing.
+  - An index that can't be read counts as empty: everything built for that release is built and checked, with a warning. A version that is there is still never replaced.
+  - A release added to `distributions.yaml`, and a changed public key or `autark8s.repo`, are published the same way.
+- **A version that doesn't pass its checks is built again by every push,** and each of those runs fails, until a change fixes or reverts it.
+- **Each of the two publishes one run of a branch at a time,** so a package is published later when many runs wait.
+- **A version that a later change reverts or replaces before a publish of it succeeds is not published by a later push.** Rerun its run to publish it.
+- **A pull request that changes a package's contents and keeps its version has a warning,** in the comment about coverage and as an annotation (`kept-versions`). It is no failure: several changes can wait for one version. It doesn't see a new build image or a new Go in `mise.toml`.
+- **On a release branch nothing is published.** A push there checks each unit with a version the repository doesn't have.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
-- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next push to `main`: it repairs a release only when it publishes that release again.
+- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. The next push to `main` repairs it. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it at once.
 
 ## The deb repository
 
@@ -84,7 +93,7 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
-- **A publish of debs that stops shows as failed, or cancelled.** Rerun that `deb-publish` run (`gh run rerun <run id>`) to repair it. Don't wait for the next push to `main`, which may not publish that suite, or in a new suite ends at the package that was left. A package a stopped run left in the pool, which no index lists, is overwritten when a run builds the same version and it differs, except in a suite with no `InRelease`, where the run ends.
+- **A publish of debs that stops shows as failed, or cancelled.** The next push to `main` completes it, or a rerun of that `deb-publish` run (`gh run rerun <run id>`) at once. A package a stopped run left in the pool, which no index lists, is overwritten when a run builds the same version and it differs, except in a suite with no `InRelease`, where the run ends.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
 - **The key,** `autark8s.asc`, is the file the hosts get for the RPMs, `RPM-GPG-KEY-autark8s` in the host collection's `autark8s_repo` role.
 - **A release with no package has an empty suite,** which `apt update` accepts.
@@ -98,4 +107,4 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when what it is built from is made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
 2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
-3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in `changes`, a job named as the unit and the `needs` of `publish`. Until then that workflow publishes nothing, for any unit (`require-checks`).
+3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in `changes`, a job named as the unit and the `needs` of `publish`. Until then that workflow fails and publishes nothing, for any unit (`require-checks`).

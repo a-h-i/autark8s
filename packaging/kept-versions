@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Warn of each unit whose contents differ between BASE and HEAD and whose version doesn't: nothing of it is published.
+# Usage: packaging/kept-versions BASE, from the repository's root.
+#
+# Prints the warning as Markdown, or nothing, and in a workflow an annotation for each unit on stderr. A unit's
+# contents are its folder, without its test, its unit.yaml and its Markdown, and the paths its unit.yaml lists as contents,
+# without their tests. A unit with an RPM and a deb is named when either keeps its version. One that BASE doesn't have is
+# not. A new build image or a new Go in mise.toml is no change of contents here. Needs git, with BASE in the checkout.
+set -euo pipefail
+source packaging/lib.sh
+[[ $# -eq 1 ]] || {
+  echo "usage: packaging/kept-versions BASE" >&2
+  exit 2
+}
+base=$1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git archive "$base" packaging | tar -x -C "$work"
+
+lines=()
+for unit in $(units); do
+  [[ -f $work/packaging/$unit/unit.yaml ]] || continue
+  folder=packaging/$unit
+  mapfile -t paths < <(yaml_list "$folder/unit.yaml" contents)
+  changed=$(git diff --name-only "$base" HEAD -- "$folder" "${paths[@]}" ":!$folder/test" ":!$folder/unit.yaml" \
+    ':!*.md' ':!*.checks' ':!*/tests/*' ':!*_test.go' ':!*/testdata/*')
+  [[ -n $changed ]] || continue
+  first=$(head -1 <<<"$changed" | tr -c 'A-Za-z0-9._/\n-' '?')
+  kept=()
+  for format in rpm deb; do
+    packages=$(package_versions "$folder" "$format")
+    [[ -z $packages || $packages != "$(package_versions "$work/$folder" "$format")" ]] || kept+=("${packages%%$'\n'*}")
+  done
+  [[ ${#kept[@]} -gt 0 ]] || continue
+  names=$(printf '%s and ' "${kept[@]}")
+  names=${names% and }
+  others=$(($(wc -l <<<"$changed") - 1))
+  [[ $others -eq 0 ]] || others=" and $others more"
+  lines+=("- **$unit** changes and stays at $names: \`$first\`${others#0}")
+  [[ -z ${GITHUB_ACTIONS:-} ]] \
+    || echo "::warning file=$first,title=The package keeps its version::$unit changes and stays at $names, so the change is not published. See packaging/README.md, Release a package" >&2
+done
+[[ ${#lines[@]} -eq 0 ]] || {
+  printf '%s\n' "## Packages that keep their version" "" "${lines[@]}" "" \
+    "A published version is never replaced, so these changes ship only with the package's next version. That is fine when they wait for it; otherwise raise the version here (\`packaging/README.md\`, Release a package)."
+}

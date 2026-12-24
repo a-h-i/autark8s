@@ -7,3 +7,7 @@ Filters = [
   # Go links these statically too: they are built without cgo.
   'autark8s-dev\.x86_64: E: statically-linked-binary ',
 ]
+
+[Scoring]
+# packaging/unpublished reads a package's version from the changelog, so one that differs from the package's fails the build.
+incoherent-version-in-changelog = 10000

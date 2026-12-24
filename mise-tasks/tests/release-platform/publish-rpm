@@ -44,6 +44,9 @@ setup_file() {
         rpmbuild -bb --define "_topdir $PWD/v$version-$release" --define "dist .el$release" pkg.spec >/dev/null
       done
     done
+    # The package of another unit.
+    sed "s/^Name: .*/Name: publish-other/" pkg.spec >other.spec
+    rpmbuild -bb --define "_topdir $PWD/other-10" --define "dist .el10" other.spec >/dev/null
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -61,7 +64,7 @@ setup() {
   fixture=$(cat "$BATS_FILE_TMPDIR/fixture")
   tree=$fixture/tree-$BATS_TEST_NUMBER
   mkdir -p "$tree/packaging/unit" "$tree/images/alma-build-tools" "$tree/published"
-  cp "$repo"/packaging/{lib.sh,releases,publish-rpm,sign-rpm-repo,verify-rpm-repo} "$tree/packaging/"
+  cp "$repo"/packaging/{lib.sh,releases,publish-rpm,sign-rpm-repo,unpublished,verify-rpm-repo} "$tree/packaging/"
   echo 'distributions: [alma]' >"$tree/packaging/unit/unit.yaml"
   # The image of the one release this repo builds for signs and checks the tree of either.
   cat >"$tree/images/alma-build-tools/run" <<RUN
@@ -129,16 +132,22 @@ AWS
   unset PUBLISH_TARGET PUBLISH_KEY
 }
 
+# lacks VERSION: whether packaging/unpublished finds that the bucket lacks VERSION of the unit's package.
+lacks() {
+  printf 'Name: publish-test\n%%changelog\n* Sat Dec 19 2026 t <t@example.org> - %s-1\n- x\n' "$1" >packaging/unit/unit.spec
+  REPO_URL=file://$tree/bucket packaging/unpublished rpm | grep -qx unit=true
+}
+
 # verify: rpm and dnf check the published repository of alma 10 as a new machine would.
 verify() {
   run images/alma-build-tools/run packaging/verify-rpm-repo bucket/almalinux/10/x86_64 "$key"
   echo "$output"
 }
-# versions: the versions of the package that repository's index lists, as dnf reads it.
+# versions [PACKAGE]: the versions of the package, by default publish-test, that repository's index lists, as dnf reads it.
 versions() {
   images/alma-build-tools/run dnf --quiet --setopt=reposdir=/dev/null --setopt=cachedir=/tmp/cache \
     --repofrompath="check,file:///src/${tree#"$repo"/}/bucket/almalinux/10/x86_64" --repo=check \
-    repoquery --queryformat '%{version}' publish-test | paste -sd' ' -
+    repoquery --queryformat '%{version}' "${1:-publish-test}" | paste -sd' ' -
 }
 
 @test "after a stop at any upload the next run completes it, and only between the signature and the index does dnf refuse" {
@@ -161,6 +170,7 @@ versions() {
     echo "stopped at upload $stop of $total"
     [ "$status" -ne 0 ]
     [[ $(($(wc -l <uploads))) == $((stop - 1)) ]]
+    lacks 2
     verify
     if ((stop == total)); then
       [ "$status" -eq 1 ]
@@ -174,6 +184,8 @@ versions() {
     verify
     [ "$status" -eq 0 ]
     [[ $(versions) == "1 2" ]]
+    run lacks 2
+    [ "$status" -eq 1 ]
     # A package the stopped run uploaded stays as it was.
     [[ ! -f uploaded.rpm ]] || cmp uploaded.rpm "bucket/$prefix/$package"
   done
@@ -192,10 +204,13 @@ versions() {
     echo "$output"
     echo "stopped at upload $stop of $total"
     [ "$status" -ne 0 ]
+    lacks 1
     publish_all 1
     verify
     [ "$status" -eq 0 ]
     [[ $(versions) == 1 ]]
+    run lacks 1
+    [ "$status" -eq 1 ]
   done
 }
 
@@ -210,6 +225,25 @@ versions() {
   publish_all 2
   [[ $(packages 10) == "publish-test-1-1.el10.noarch.rpm publish-test-2-1.el10.noarch.rpm" ]]
   [[ $(sums published/almalinux/9) == "$before" ]]
+}
+
+@test "a publish with one unit built keeps the packages of the others, and lists them" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  rm -rf packaging/unit/build
+  mkdir -p packaging/other/build/alma10
+  cp -a "$fixture/other-10" packaging/other/build/alma10/rpm
+  echo 'distributions: [alma]' >packaging/other/unit.yaml
+  before=$(sha256sum bucket/almalinux/10/x86_64/publish-test-*.rpm)
+  packaging/publish-rpm alma 10
+  [[ $(sha256sum bucket/almalinux/10/x86_64/publish-test-*.rpm) == "$before" ]]
+  [[ $(versions) == 1 ]]
+  run lacks 1
+  [ "$status" -eq 1 ]
+  verify
+  [ "$status" -eq 0 ]
+  [[ $(versions publish-other) == 2 ]]
 }
 
 @test "a package whose file name is published is never replaced" {

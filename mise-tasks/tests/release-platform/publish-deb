@@ -20,7 +20,7 @@ setup_file() {
   fixture=$(mktemp -d "$repo/.cache/test-fixtures/publish-deb-test.XXXXXX")
   echo "$fixture" >"$BATS_FILE_TMPDIR/fixture"
   # v1 and v2 are two versions of the unit's deb, other has another deb under v1's file name, and changed is v1 with a
-  # script that changes the installed file.
+  # script that changes the installed file. unit2 has another package, publish-other.
   for version in v1 v2 other; do
     mkdir -p "$fixture/$version/packaging"
     cp -R "$BATS_TEST_DIRNAME/../../../tests/scripts/fixtures/deb-unit" "$fixture/$version/packaging/unit"
@@ -49,6 +49,10 @@ setup_file() {
     printf "#!/bin/sh\necho changed >/usr/share/publish-test/greeting\n" >changed/deb/DEBIAN/postinst
     chmod 755 changed/deb/DEBIAN/postinst
     dpkg-deb --root-owner-group --build changed/deb changed/out/publish-test_1_all.deb
+    mkdir -p unit2/out
+    dpkg-deb --raw-extract v1/out/publish-test_1_all.deb unit2/deb
+    sed -i "s/^Package: .*/Package: publish-other/" unit2/deb/DEBIAN/control
+    dpkg-deb --root-owner-group --build unit2/deb unit2/out/publish-other_1_all.deb
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -66,7 +70,7 @@ setup() {
   fixture=$(cat "$BATS_FILE_TMPDIR/fixture")
   tree=$fixture/tree-$BATS_TEST_NUMBER
   mkdir -p "$tree/packaging/unit" "$tree/images/debian-build-tools" "$tree/bucket"
-  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-deb-repo,test-install,verify-deb-repo} "$tree/packaging/"
+  cp "$repo"/packaging/{lib.sh,releases,publish-deb,sign-deb-repo,test-install,unpublished,verify-deb-repo} "$tree/packaging/"
   cp "$BATS_TEST_DIRNAME/../../../tests/scripts/fixtures/deb-unit/unit.yaml" "$tree/packaging/unit/"
   key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
   mkdir -p "$tree/$(dirname "$key")"
@@ -105,6 +109,12 @@ built() {
 }
 publish() { # [SUITE]
   run packaging/publish-deb debian "${1:-trixie}"
+}
+# lacks VERSION: whether packaging/unpublished finds that the bucket lacks VERSION of the unit's package.
+lacks() {
+  mkdir -p packaging/unit/debian
+  cp "$fixture/v$1/packaging/unit/debian"/{changelog,control} packaging/unit/debian/
+  REPO_URL=file://$tree/bucket packaging/unpublished deb | grep -qx unit=true
 }
 sums() { # FOLDER
   (cd "$1" && find . -type f | sort | xargs sha256sum)
@@ -216,6 +226,24 @@ AWS
   done
 }
 
+@test "a publish with one unit built, or none, keeps the packages of the others, and lists them" {
+  built v1
+  publish
+  before=$(sha256sum "$pool"/*)
+  built unit2
+  publish
+  [ "$status" -eq 0 ]
+  rm -rf packaging/unit/build
+  publish
+  [ "$status" -eq 0 ]
+  [[ $(sed -n 's/^Package: //p' "$index/Packages" | paste -sd' ' -) == "publish-test publish-other" ]]
+  [[ $(sha256sum "$pool"/*) == "$before" ]]
+  run lacks 1
+  [ "$status" -eq 1 ]
+  verify bucket/debian
+  [ "$status" -eq 0 ]
+}
+
 @test "a suite whose InRelease is gone is not started again without the packages it listed" {
   built v1
   publish
@@ -251,6 +279,7 @@ AWS
   STOP_AT=$total publish
   [ "$status" -ne 0 ]
   [[ -f $pool/publish-test_1_all.deb && ! -f $suite/InRelease ]]
+  lacks 1
   publish
   [ "$status" -eq 0 ]
   [[ $(versions trixie) == 1 ]]
@@ -293,6 +322,7 @@ AWS
     : >uploads
     STOP_AT=$stop publish
     [ "$status" -ne 0 ]
+    lacks 2
     cp "$pool/publish-test_1_all.deb" listed.deb
     verify bucket/debian
     # Version 2 may be in the pool with no index that lists it: apt is asked for version 1 alone.
@@ -301,6 +331,8 @@ AWS
     [ "$status" -eq 0 ]
     [[ $(versions trixie) == "1 2" ]]
     cmp listed.deb "$pool/publish-test_1_all.deb"
+    run lacks 2
+    [ "$status" -eq 1 ]
     verify bucket/debian
     [ "$status" -eq 0 ]
   done
