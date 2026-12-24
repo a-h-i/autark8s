@@ -9,4 +9,3 @@
 | [design.md](design.md)                                                 | The design and the iterations                         |
 | [decisions.md](decisions.md)                                           | The decisions in force, and the alternatives rejected |
 | [iterations/3-journey-scenarios.md](iterations/3-journey-scenarios.md) | What the journey promises                             |
-| [iterations/3-journey.md](iterations/3-journey.md)                     | The builder's plan of the journey                     |
