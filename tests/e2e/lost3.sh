@@ -19,7 +19,7 @@ e2e_lost3_names() {
 # The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
 
 # e2e_lost3_no_quorum <status a> <members a> <status b> <members b> <control plane...>: each of the two answers etcd status itself with no error,
-# both name the same leader, it is one of the two, and each lists exactly the control planes, all voting.
+# both name the same leader, it is one of the two, and both list exactly the control planes, all voting, under the same IDs.
 e2e_lost3_no_quorum() {
   local status_a=$1 members_a=$2 status_b=$3 members_b=$4 a b want
   shift 4
@@ -33,6 +33,12 @@ e2e_lost3_no_quorum() {
   fi
   [[ $(e2e_lost3_member_list "$members_a") == "$want" ]] || echo "the first does not list exactly $*, all voting"
   [[ $(e2e_lost3_member_list "$members_b") == "$want" ]] || echo "the second does not list exactly $*, all voting"
+  [[ $(e2e_lost3_member_ids "$members_a") == "$(e2e_lost3_member_ids "$members_b")" ]] || echo "the two list different member IDs"
+}
+
+# "<hostname> <member id>" for each member of an etcd members table.
+e2e_lost3_member_ids() {
+  awk '$1 ~ /^[0-9.]+$/ { print $3, $2 }' <<<"$1" | sort
 }
 
 # "<member id> <leader id>" of the one row of an etcd status; fails on no row, more than one, no leader or an error.
@@ -66,21 +72,25 @@ e2e_lost3_plan_refused() {
     "$vm.libvirt_volume.system_controlplane[0] will be created" \
     "$vm.terraform_data.config_iso will be replaced due to changes in replace_triggered_by" \
     "$vm.terraform_data.system_disk will be updated in-place" | LC_ALL=C sort)
-  got=$(sed -n 's/^  # \([a-z].*\)$/\1/p' "$plan" | grep -Ev ' has (been deleted|changed)$' | LC_ALL=C sort)
+  # OpenTofu's note of the loss is no change; a note about anything else is.
+  got=$(sed -n 's/^  # \([a-z].*\)$/\1/p' "$plan" \
+    | awk -v lost="$vm.libvirt_" '!(index($0, lost) == 1 && / has been deleted$/)' | LC_ALL=C sort)
   LC_ALL=C comm -13 <(echo "$want") <(echo "$got") | sed '/^$/d; s/^/unexpected: /'
   LC_ALL=C comm -23 <(echo "$want") <(echo "$got") | sed 's/^/missing: /'
   grep -q '^Plan: 4 to add, 2 to change, 1 to destroy\.' "$plan" || echo "the plan does not end 4 to add, 2 to change, 1 to destroy"
-  grep '^dns: would ' "$plan" || true
+  grep -E '^(dns: )?would ' "$plan" || true
 }
 
 # e2e_lost3_not_replaced <members> <old member id> <control plane> <every control plane...>: exactly the control planes, all voting, the one that was
-# lost under another ID than before.
+# lost under another ID than before, and the old ID under no name.
 e2e_lost3_not_replaced() {
   local members=$1 old=$2 dead=$3 id
   shift 3
   [[ $(e2e_lost3_member_list "$members") == "$(printf '%s false\n' "$@" | sort)" ]] || echo "etcd does not list exactly $*, all voting"
   id=$(e2e_lost3_member_id "$members" "$dead")
   [[ -n $old && -n $id && $id != "$old" ]] || echo "$dead's member ID is ${id:-not listed}, and it was ${old:-not read}"
+  ! e2e_lost3_member_ids "$members" | awk -v old="$old" -v dead="$dead" '$1 != dead && $2 == old { found = 1 } END { exit !found }' \
+    || echo "another member has the old ID $old"
 }
 
 e2e_lost3_member_id() {
@@ -181,6 +191,11 @@ git status --short"
     || e2e_fail loss "$L_DEAD is still Ready after the loss"
 }
 
+# What is left of the 5 minutes step 3 of the page gives from the apply's end.
+e2e_lost3_left() {
+  echo $(($(<"$E2E_WORK/lost3-deadline") - SECONDS))
+}
+
 # Step 2 of the page. The stage has no terminal: it judges the plan of the dry run, then applies once. A failed apply fails the run, with its log.
 e2e_lost3_replace() {
   if e2e_broken lost3:plan; then
@@ -193,21 +208,27 @@ e2e_lost3_replace() {
   stops=$(e2e_lost3_plan_refused "$dry.plain" "$L_DEAD_HOST" "$L_DEAD")
   [[ -z $stops ]] || e2e_fail replace "step 2 answers no to this plan: $(tr -s ' \n' ' ' <<<"$stops")"
   e2e_runbook "autark8s cluster sync $M_CLUSTER --apply" || e2e_fail replace "the apply failed, and the page stops here"
+  echo $((SECONDS + 300)) >"$E2E_WORK/lost3-deadline"
 }
 
-# Step 3 of the page.
+# Items 1 and 2 of the page's step 3, all within the 5 minutes.
 e2e_lost3_joined() {
   local members stops
-  e2e_wait 300 eval '[[ -z $(e2e_lost3_not_replaced "$(e2e_adopter talosctl -n "${L_KEEP_IPS[0]}" etcd members)" "$(<"$E2E_WORK/lost3-old-id")" "$L_DEAD" "$L_DEAD" "${L_KEEP[@]}") ]]' || true
+  e2e_wait "$(e2e_lost3_left)" eval '[[ -z $(e2e_lost3_not_replaced "$(e2e_adopter talosctl -n "${L_KEEP_IPS[0]}" etcd members)" "$(<"$E2E_WORK/lost3-old-id")" "$L_DEAD" "$L_DEAD" "${L_KEEP[@]}") ]]' || true
   members=$(e2e_runbook "talosctl -n ${L_KEEP_IPS[0]} etcd members")
   echo "$members"
   stops=$(e2e_lost3_not_replaced "$members" "$(<"$E2E_WORK/lost3-old-id")" "$L_DEAD" "$L_DEAD" "${L_KEEP[@]}")
   [[ -z $stops ]] || e2e_fail joined "5 minutes after the apply: $(tr '\n' ';' <<<"$stops")"
   e2e_runbook 'export KUBECONFIG=/dev/null
 eval "$(autark8s cluster kubeconfig small)"
-talosctl -n '"$L_DEAD_IP,${L_KEEP_IPS[0]},${L_KEEP_IPS[1]}"' etcd status
-kubectl wait node/'"$L_DEAD"' --for=condition=Ready --timeout=5m'
-  e2e_wait 300 e2e_move_new_pods_ready || e2e_fail joined "$L_DEAD's API server, controller manager and scheduler are not Ready"
+kubectl version' || e2e_fail joined "the replacement's kubeconfig does not reach the cluster"
+  e2e_wait "$(e2e_lost3_left)" e2e_nodes_ready || e2e_fail joined "not every node is Ready 5 minutes after the apply"
+  e2e_wait "$(e2e_lost3_left)" e2e_layers_ready || e2e_fail joined "not every Flux layer is Ready 5 minutes after the apply"
+  e2e_wait "$(e2e_lost3_left)" e2e_move_new_pods_ready || e2e_fail joined "$L_DEAD's API server, controller manager and scheduler are not Ready"
+  e2e_runbook "talosctl -n $L_DEAD_IP,${L_KEEP_IPS[0]},${L_KEEP_IPS[1]} etcd status
+kubectl get nodes
+kubectl -n flux-system get kustomizations"
+  (($(e2e_lost3_left) >= 0)) || e2e_fail joined "the checks ended $((-$(e2e_lost3_left))) s after the 5 minutes"
   [[ $(kubectl --request-timeout=30s -n default get configmap lost3-before -o jsonpath='{.metadata.uid}') == "$(<"$E2E_WORK/lost3-uid")" ]] \
     || e2e_fail joined "the ConfigMap made before the loss is not there"
   # The page runs no host configure: the proxies are as they were.
@@ -253,12 +274,10 @@ e2e_judge_lost3_cilium() {
 }
 
 e2e_lost3_final() {
-  e2e_judge_move_settled
-  e2e_runbook "kubectl get nodes
-kubectl -n flux-system get kustomizations"
   e2e_judge_lost3_etcd
   e2e_judge_lost3_nodes
   e2e_judge_move_flux
+  e2e_judge_move_settled
   e2e_judge_move3_pods
   e2e_judge_lost3_cilium
 }

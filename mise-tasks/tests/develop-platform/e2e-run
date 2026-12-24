@@ -740,7 +740,8 @@ changed() { sed "$2" "$said/$1"; }
   [[ $status -eq 0 && -z $output ]]
   run e2e_lost3_no_quorum "$a" "$m" "" "" "${names[@]}"
   [ "$output" = "the second gave no clean etcd status
-the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
+the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting
+the two list different member IDs" ]
   run e2e_lost3_no_quorum "$a" "$m" "$(changed status-cp-3 "s/$leader   5491/$other   5491/")" "$m" "${names[@]}"
   [ "$output" = "they name different leaders: $leader and $other" ]
   run e2e_lost3_no_quorum "$(changed status-cp-2 "s/$leader/$dead/")" "$m" "$(changed status-cp-3 "s/$leader   5491/$dead   5491/")" "$m" "${names[@]}"
@@ -752,7 +753,10 @@ the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_no_quorum "$a" "$m" "$b" "$(changed members-lost '/small-cp-1/s/false$/true/')" "${names[@]}"
   [ "$output" = "the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_no_quorum "$a" "$(changed members-lost '/small-cp-1/d')" "$b" "$m" "${names[@]}"
-  [ "$output" = "the first does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
+  [ "$output" = "the first does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting
+the two list different member IDs" ]
+  run e2e_lost3_no_quorum "$a" "$m" "$b" "$(changed members-lost "s/$dead/362c58d20ef505fa/")" "${names[@]}"
+  [ "$output" = "the two list different member IDs" ]
 }
 
 @test "lost3 goes on only when the host lists no VM and no volume of the lost control plane" {
@@ -795,13 +799,20 @@ the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
     run refused
     [ "$output" = "unexpected: $line" ]
   done
-  echo 'dns: would change api.small.example A 192.0.2.4' | cat "$said/plan" - >"$plan"
+  for line in 'dns: would change api.small.example A 192.0.2.4' 'would create kubernetes/small/autark8s/controllers/dns-main.yaml'; do
+    echo "$line" | cat "$said/plan" - >"$plan"
+    run refused
+    [ "$output" = "$line" ]
+  done
+  # A note of something gone that is not the lost one's.
+  line='module.host["small-host-2"].module.vm["small-cp-2"].libvirt_domain.this has been deleted'
+  { cat "$said/plan" && echo "  # $line"; } >"$plan"
   run refused
-  [ "$output" = 'dns: would change api.small.example A 192.0.2.4' ]
+  [ "$output" = "unexpected: $line" ]
   # Another host: the plan names it, and every change is then unexpected on the lost one's.
   sed 's/\["small-host"\]/["small-host-4"]/' "$said/plan" >"$plan"
   run refused
-  [[ $(grep -c '^unexpected: .*small-host-4' <<<"$output") == 5 && $(grep -c '^missing: .*\["small-host"\]' <<<"$output") == 5 ]]
+  [[ $(grep -c '^unexpected: .*small-host-4' <<<"$output") == 7 && $(grep -c '^missing: .*\["small-host"\]' <<<"$output") == 5 ]]
   while read -r line; do
     grep -vF "$line" "$said/plan" >"$plan"
     run refused
@@ -825,6 +836,8 @@ missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this w
   [[ $status -eq 0 && -z $output ]]
   run e2e_lost3_not_replaced "$(<"$said/members-lost")" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "small-cp-1's member ID is $old, and it was $old" ]
+  run e2e_lost3_not_replaced "$(changed members-replaced "s/6bc3afb201090fb6/$old/")" "$old" small-cp-1 "${names[@]}"
+  [ "$output" = "another member has the old ID $old" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/s/false$/true/')" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '$p;$s/small-cp-3/small-cp-9/')" "$old" small-cp-1 "${names[@]}"

@@ -30,8 +30,8 @@ One `cluster sync` makes the lost control plane again, with the same name and ad
    talosctl -n <other ip> etcd members
    ```
 
-   - Expected: both answer `etcd status`, with nothing under `ERRORS` and the same ID under `LEADER`, which is the `MEMBER` of one of the two. Each lists the three control planes, `LEARNER` `false`.
-   - **Stop** on no answer within a minute, a disagreement or anything unclear. A command can hang: end it with Ctrl-C. A sync runs without quorum too, and says nothing about it.
+   - Expected: both answer `etcd status`, each with its own ID under `MEMBER`, nothing under `ERRORS` and the same ID under `LEADER`, which is the `MEMBER` of one of the two. Both list the three control planes, with the same ID for each, `LEARNER` `false`.
+   - **Stop** on no answer within a minute, a disagreement, of IDs too, or anything unclear. A command can hang: end it with Ctrl-C. A sync runs without quorum too, and says nothing about it.
    - Note the ID of `<dead>`'s member.
 
 3. Check that all of `<dead>` is gone. The second command is meant to fail.
@@ -62,43 +62,56 @@ One `cluster sync` makes the lost control plane again, with the same name and ad
 autark8s cluster sync <cluster>
 ```
 
-It shows a plan and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are these six and no DNS record changes.** The first five are `<dead>`'s, on `<host>`:
+It shows a plan and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are exactly these six and no DNS record changes:**
 
-| In the plan                             | What happens to it |
-| --------------------------------------- | ------------------ |
-| `libvirt_domain.this`                   | created            |
-| `libvirt_volume.system_controlplane[0]` | created            |
-| `libvirt_volume.config_iso`             | created            |
-| `terraform_data.config_iso`             | replaced           |
-| `terraform_data.system_disk`            | updated in-place   |
-| `module.cluster.…terraform_data.vms`    | updated in-place   |
+```text
+module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
+module.host["<host>"].module.vm["<dead>"].libvirt_domain.this will be created
+module.host["<host>"].module.vm["<dead>"].libvirt_volume.config_iso will be created
+module.host["<host>"].module.vm["<dead>"].libvirt_volume.system_controlplane[0] will be created
+module.host["<host>"].module.vm["<dead>"].terraform_data.config_iso will be replaced due to changes in replace_triggered_by
+module.host["<host>"].module.vm["<dead>"].terraform_data.system_disk will be updated in-place
+```
 
 - The plan ends `4 to add, 2 to change, 1 to destroy`.
 - Above the plan, OpenTofu may say that `<dead>`'s domain or volumes have `been deleted`: that is the loss.
-- **Otherwise answer no and stop.** So too if one of the six is missing, or the plan names a Talos machine, `talos_cluster`, a file or another node or host.
+- **Otherwise answer no and stop.** So too if one of the six is missing, or the plan changes a Talos machine, the resource `talos_cluster.this`, a file or another node or host.
 - **If the apply fails, stop.** Don't run the sync again.
 
 ## 3. Check
 
-```sh
-export KUBECONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig <cluster>)"
-talosctl -n <ip> etcd members
-talosctl -n <every control plane's ip> etcd status
-kubectl get nodes
-kubectl -n flux-system get kustomizations
-```
+Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a command again.
 
-- Expected, within 5 minutes of the apply's end: three members, `LEARNER` `false`, and `<dead>` among them with another ID than the one you noted. Every control plane answers `etcd status`, every node is `Ready` and every Kustomization `True`.
-- **Stop** on an extra or a missing member, the old ID or a learner. Remove no member by its name, and don't run the recovery again.
+1. Ask etcd for its members:
 
-Then:
+   ```sh
+   talosctl -n <ip> etcd members
+   ```
 
-```sh
-autark8s cluster sync <cluster>
-```
+   - Expected: three members, `LEARNER` `false`, `<dead>` among them with a new ID. No member has the ID you noted.
+   - **Stop** on an extra or a missing member, the old ID, or a learner still there after 5 minutes. Remove no member by its name, and don't run the recovery again.
 
-- Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
+2. Check the cluster:
+
+   ```sh
+   export KUBECONFIG=/dev/null
+   eval "$(autark8s cluster kubeconfig <cluster>)"
+   talosctl -n <every control plane's ip> etcd status
+   kubectl get nodes
+   kubectl -n flux-system get kustomizations
+   ```
+
+   - Expected: every control plane answers `etcd status`, every node is `Ready` and every Kustomization `True`.
+
+3. Sync once more:
+
+   ```sh
+   autark8s cluster sync <cluster>
+   ```
+
+   - Expected: `<cluster> matches its topology: nothing changed`. If it asks to make changes instead, answer no and **stop**.
+
+Last, inspect the cluster's health: deployments, pods and the rest, across the cluster.
 
 ## What was not run
 
