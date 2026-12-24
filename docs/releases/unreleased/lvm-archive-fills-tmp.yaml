@@ -5,7 +5,7 @@ body: |-
 
   With this release LVM writes nothing there, and a node whose `/tmp` is already full makes volumes again without a reboot. The files already in `/tmp/archive` stay until the node reboots. They do no harm to volumes.
 
-  When Flux applies the release, lvmd and TopoLVM's node plugin restart on each node with a data disk. Volumes in use keep working. A volume made or deleted in that minute or two waits, and Kubernetes retries it.
+  When Flux applies the release, lvmd and TopoLVM's node plugin restart on each node with a data disk, and lvmd is away for about half a minute. Volumes in use keep working. A volume made or deleted meanwhile fails and is retried, as is one that had been failing on a full `/tmp`: that can take up to five minutes.
 
   If your project has a patch of its own that removes `LVM_SYSTEM_DIR` from TopoLVM's `HelmRelease`, delete the patch in the same change: there is nothing left for it to remove, and a JSON patch then fails the build.
 custom:

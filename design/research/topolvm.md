@@ -73,8 +73,8 @@ Checked 2026-12-24, for Talos v1.14.7 (LVM 2.03.44) and chart 17.4.0 (TopoLVM 0.
 - **What fails there is the metadata archive,** which LVM writes before each change unless `lvm.conf` turns it off. V (code): https://github.com/lvmteam/lvm2/blob/v2_03_44/lib/format_text/archiver.c. L: `lvcreate` with `backup{archive=1 backup=1}` exits 5, and without it succeeds.
 - **Talos turns the backup and the archive off** in its `/etc/lvm/lvm.conf`, since June 2023. V: https://github.com/siderolabs/talos/blob/v1.14.7/hack/lvm.conf and https://github.com/siderolabs/talos/pull/7411. L: read on the node.
 - **Nothing else needs the folder writable:** the devices file is off, and locks are in `/run/lock/lvm`. L: `lvm config --type full`, and volumes made and removed.
-- **With `LVM_SYSTEM_DIR=/tmp`** each volume made or removed adds files to the node's `/tmp/archive`, on a 64 MiB tmpfs. Once it is full, lvmd logs `exit status 5` for each create. Without the variable a volume is made while `/tmp` is still full. L.
-- **When lvmd restarts,** the old pod takes its whole 30 seconds to stop, and the node plugin exits with it and restarts. A mounted volume keeps working. Creates asked for meanwhile fail and are retried. L.
+- **With `LVM_SYSTEM_DIR=/tmp`** each volume made or removed adds files to the node's `/tmp/archive`, on a 64 MiB tmpfs. Once it is full, lvmd logs `exit status 5` for each create and each remove. Without the variable both work while `/tmp` is still full. L.
+- **When lvmd restarts,** the old pod takes its whole 30 seconds to stop, and the node plugin exits with it and restarts. A mounted volume keeps working. Creates and deletes asked for meanwhile fail, and csi-provisioner retries them, at most 5 minutes apart by its default. L.
 
 ## Storage classes
 
