@@ -93,6 +93,8 @@ comments() {
   theirs=$(comments)
   post aaa ours
   [ "$status" -eq 0 ]
+  [ "$(comments)" = "$theirs
+github-actions[bot]: ours" ]
   post aaa again
   [ "$status" -eq 0 ]
   [ "$(comments)" = "$theirs
