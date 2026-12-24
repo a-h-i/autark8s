@@ -4,7 +4,7 @@ Status: draft
 
 Iteration 1 of [the plan](../design.md#1-a-command-says-where-a-clusters-files-are). The command is `autark8s cluster runtime-folder <cluster>`.
 
-## Scenario
+## Scenarios
 
 **The command makes the folder when it is missing, and prints it**
 
@@ -12,9 +12,15 @@ Iteration 1 of [the plan](../design.md#1-a-command-says-where-a-clusters-files-a
 - **When** I run `autark8s cluster runtime-folder c`
 - **Then** the folder `<runtime folder>/autark8s/c` exists, and stdout is its path and a newline, nothing else
 
-## How it is shown
+**When it cannot give the folder, it says why and what to do**
 
-By a unit test of the command that the builder writes from this scenario ([decided](../decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+- **Given** I am outside a project, or I name a cluster the topology does not have
+- **When** I run the command
+- **Then** it fails, and its message says what is wrong and what to do about it
+
+## How they are shown
+
+By unit tests of the command that the builder writes from these scenarios ([decided](../decisions.md#unit-tests-show-it-and-no-live-run)). They use the existing `project` and `command` helpers in `cli/autark8s/main_test.go` and add none. `Proven live: no`, with that reason.
 
 ## Not covered
 
