@@ -107,4 +107,9 @@ Checked on 2026-12-19 with OpenTofu 1.13.11.
   - With the state encrypted by `TF_ENCRYPTION` (`pbkdf2`, `aes_gcm`), `tofu state pull` prints it decrypted and the backup beside a local state stays encrypted.
   - An orphaned `data` source, in the state with no block left, is dropped by the next plan with no change listed.
   - Not tried: a remote state backend, which needs `tofu init` and the backend's credentials.
+- **`tofu init` needs each provider the state names,** a data source's too. Checked on 2026-12-24 with OpenTofu 1.13.12. L: scratch roots with `hashicorp/local` and `hashicorp/null`
+  - With the provider out of `versions.tf` and the lock, and a resource or only a data source of it in the state, `tofu init` locks its newest version. So it does when a `.tf` file still uses the provider and `versions.tf` doesn't state it.
+  - `tofu plan` with a resource in the state that no file declares, and its provider's configuration gone, run with no network: `hashicorp/azurerm` 5.15.0 fails for want of `features`; `hashicorp/aws` 6.74.0 fails unless the environment holds credentials; a resource of an aliased configuration fails with "Provider configuration not present" for both, credentials or not. A data source in the same place plans with no changes, aliased or not.
+  - With nothing of it in the state or the configuration, `tofu init` takes its entry out of the lock.
+  - `tofu state rm` takes a data source's address, `data.<type>.<name>`, beside resources'.
 - **Deleting a file's resources while the state holds them destroys what they made.** Checked with a `terraform_data` resource. L: a scratch root

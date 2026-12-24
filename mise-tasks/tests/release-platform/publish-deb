@@ -122,7 +122,7 @@ bucket() {
   mkdir -p bin
   cat >bin/aws <<'AWS'
 #!/usr/bin/env bash
-[[ $1 == s3 && -n $AWS_DEFAULT_REGION && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
+[[ $1 == s3 && $AWS_MAX_ATTEMPTS == 10 && -n $AWS_DEFAULT_REGION && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
 case $2 in
   sync)
     [[ -z ${UNREADABLE-} ]] || { echo "fatal error: Could not connect to the endpoint URL" >&2; exit 1; }
@@ -229,6 +229,18 @@ AWS
   [[ $(sums bucket) == "$before" ]]
 }
 
+@test "a suite whose InRelease is gone has no package overwritten" {
+  built v1
+  publish
+  rm "$suite/InRelease"
+  before=$(sums bucket)
+  built other
+  publish
+  [ "$status" -eq 1 ]
+  [[ $output == *"publish-test_1_all.deb differs from the one built, and with no InRelease"*"delete it"* ]]
+  [[ $(sums bucket) == "$before" ]]
+}
+
 @test "a new suite's first publish that stops before InRelease is completed by the next run" {
   built v1
   bucket
@@ -242,6 +254,17 @@ AWS
   publish
   [ "$status" -eq 0 ]
   [[ $(versions trixie) == 1 ]]
+}
+
+@test "a deb built before the time in its changelog entry is the same from build to build" {
+  cp -R "$fixture/v1/packaging/unit/." packaging/unit/
+  cp "$repo/LICENSE" .
+  sed -i.bak "/^ -- /s/  ..., .*/  $(LC_ALL=C date -u '+%a, %d %b %Y') 23:59:59 +0000/" packaging/unit/debian/changelog
+  rm packaging/unit/debian/changelog.bak
+  run images/debian-build-tools/run bash -c \
+    '/src/packaging/build-deb unit first && sleep 1 && /src/packaging/build-deb unit second && cmp first/*.deb second/*.deb'
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "test-install passes a package that installs and purges, and fails one whose installed file is not the package's" {
@@ -292,21 +315,22 @@ AWS
   [[ ! -s uploads ]]
 }
 
-@test "a file in the pool that no index lists is never signed for" {
+@test "a file in the pool that no index lists is never signed for, and the built package is uploaded over one" {
   built v1
   publish
   # Another package, and another version 2 than the one built next.
   mkdir -p bucket/debian/pool/trixie/main/planted
   cp "$fixture/other/out/publish-test_1_all.deb" bucket/debian/pool/trixie/main/planted/planted_1_all.deb
   cp "$fixture/other/out/publish-test_1_all.deb" "$pool/publish-test_2_all.deb"
-  before=$(sums bucket)
   built v2
   publish
-  [ "$status" -eq 1 ]
-  [[ $output == *"publish-test_2_all.deb is there with other contents and no index lists it"* ]]
-  [[ $(sums bucket) == "$before" ]]
-  rm "$pool/publish-test_2_all.deb"
-  publish
+  [ "$status" -eq 0 ]
+  [[ $(grep -c 'publish-test_2_all.deb.*no index lists' <<<"$output") == 1 ]]
+  cmp "$fixture/v2/out/publish-test_2_all.deb" "$pool/publish-test_2_all.deb"
+  sum=$(sha256sum <"$fixture/v2/out/publish-test_2_all.deb")
+  grep -qx "SHA256: ${sum%% *}" "$index/Packages"
+  [[ $(versions trixie) == "1 2" ]]
+  verify bucket/debian
   [ "$status" -eq 0 ]
   if grep -r planted "$suite"; then return 1; fi
 }
