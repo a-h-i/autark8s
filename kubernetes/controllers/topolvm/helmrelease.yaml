@@ -64,11 +64,6 @@ spec:
             - sourceLabels: [__name__]
               regex: topolvm_volumegroup_(size|available)_bytes
               action: keep
-    lvmd:
-      # Talos's /etc/lvm is read-only.
-      env:
-        - name: LVM_SYSTEM_DIR
-          value: /tmp
     # The snapshot sidecar needs the VolumeSnapshot CRDs and thin volumes; we have neither.
     snapshot:
       enabled: false
