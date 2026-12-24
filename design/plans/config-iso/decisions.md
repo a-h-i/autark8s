@@ -21,6 +21,21 @@
   - **`cluster sync` reads the state and passes `-replace` for such a VM.** It was the plan while the ISO was made once. Nothing is left for it to find.
   - **Plan twice, or print a command after the failure.** Both give the adopter more to read or do, for what the module now does by itself.
 
+### A volume deleted under a running VM fails the sync
+
+- **Decided (maintainer, 2026-12-24):** the sync fails and says that the VM must be restarted. The next sync after the restart writes the ISO.
+- **Why:** someone deleted a volume by hand, which is rare and not the platform's to hide. Nothing touches a running VM's devices, and the sync does not report success for a VM that would install an old config.
+- **What it costs:** until that VM is restarted, no sync changes any node of the cluster ([design](design.md#a-step-that-fails-holds-back-the-nodes)).
+- **Rejected:**
+  - **Eject the drive and insert the new volume.** It needs no restart and was run. But it changes a running VM outside the plan, with a forced eject, for a case that only a hand on the host makes.
+  - **Look only at whether the volume is empty.** It still is after the restart, so the sync would fail for ever. The volume's owner tells the two apart.
+
+### A sync does not read what the host holds
+
+- **Decided (maintainer, 2026-12-24):** the plan trusts the state. [The cases where it can be wrong](design.md#what-the-plan-does-not-promise) are named, each with what repairs it.
+- **Why:** they need a crash at the wrong second, most of them a revert after it, or two syncs at once. They matter only when the node installs before its next config change, and one command repairs them.
+- **Rejected:** `cluster sync` reads each ISO before its plan and builds again what differs. It is a second iteration, a read of the state and one ssh per host in every sync ([measured](findings.md#the-cost-of-asking-the-host)), and `cluster tofu -- apply` would not have it. The module can't do it alone: a trigger that sees a difference once also changes back, and shows a second change in the next plan.
+
 ## How the ISO is written
 
 ### Over ssh to `virsh` on the host, with a checksum before and after

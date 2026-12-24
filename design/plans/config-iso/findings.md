@@ -80,11 +80,28 @@ Module setup. The plan after each retry was empty, where it was run:
 
 ## A volume deleted under a running VM
 
-- **Without giving the VM the new volume** (`gobag`): the sync made and filled the volume, and the next plan was empty. After a reset the node came back on the **old** config. Eject and insert fixed it without a restart.
-- **With it** (module setup): the volume was deleted with `virsh vol-delete` and the config stayed the same. The sync ejected, inserted and then wrote. QEMU opened a new file, the domain ID and the VM's definition stayed the same, and the next plan was empty.
-- **Cut off between eject and insert:** the apply failed and the drive was empty. The next sync gave the VM the volume and wrote it.
-- **With the VM off:** the ISO was written and the VM started on it.
-- **What the guest reads after this order** was not seen, since no Talos ran.
+**With no check** (`gobag`, Talos): the sync made and filled the volume, and the next plan was empty. After a reset the node came back on the **old** config.
+
+**With the check** (module setup, the volume deleted with `virsh vol-delete`):
+
+| Step                                         | The volume           | The sync                                                  |
+| -------------------------------------------- | -------------------- | --------------------------------------------------------- |
+| A config change on a healthy VM              | has an ISO, `qemu`'s | writes it                                                 |
+| The volume is deleted                        | new, empty, root's   | fails with the message, writes nothing                    |
+| The same sync again                          | the same             | fails again                                               |
+| The guest is reset, in the same QEMU process | the same             | fails again                                               |
+| The VM is stopped and started by hand        | empty, `qemu`'s      | writes the ISO, and the next plan is empty                |
+| Deleted again, and the VM only stopped       | new, empty, root's   | writes the ISO, starts the VM, and the next plan is empty |
+
+- **The owner** is what `virsh vol-dumpxml` says, as a user in the `libvirt` group. On `gobag` too, a new volume was `root:root` until a VM had it, and `qemu:qemu` after.
+- **The message is shown** in OpenTofu's error, after the text of the whole command.
+
+## One step fails, with stand-ins
+
+A scratch root with `terraform_data` for each resource and the platform's dependencies: two VMs, each waiting for its ISO step, and two machines, both waiting for all VMs.
+
+- **All well:** both ISO steps ran before both machines.
+- **One ISO step failed:** the other VM's ISO step ran, and neither machine did. The next plan had the failed step and both machines.
 
 ## The state is lost
 
@@ -112,7 +129,7 @@ Module setup, unless it says otherwise:
 
 - A new system disk with Talos.
 - The checksum after the write with a running VM, and over ssh.
-- With Talos: a retry with the same config after a failed write, and a new volume given to a running VM before the write.
+- With Talos: a retry with the same config after a failed write, and the sync after a restart when a volume was deleted.
 - An AlmaLinux host, or any host set up by our playbook.
 - A `libvirt_uri` with a port or a socket; `keyfile` and `knownhosts` as `ssh` options.
 - A host that can't be reached, a host that crashes during the write, and two syncs at once.

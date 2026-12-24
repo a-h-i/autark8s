@@ -23,7 +23,7 @@ It is in `tofu/modules/talos-vm`:
 
 1. **On the workstation:** builds the ISO in a folder of its own, made for this run in the build folder and removed at the end. An ISO over 512 KiB is refused. The config is out of the environment before `ssh` or `virsh` runs.
 2. **On the host:** takes the whole ISO on standard input into a file in `/dev/shm`, which only the user of the connection can read, and compares its sha256. A part of an ISO stops here, with the volume untouched. The file goes at the end, and is in memory if the host crashes first.
-3. **If the volume is empty and the VM runs,** the volume was made again under it: ejects the drive and inserts the new volume ([why](#a-volume-that-is-gone-under-a-running-vm), [question 1](questions.md)).
+3. **If a VM still runs with the deleted volume,** fails and says that the VM must be restarted ([how it tells](#a-volume-that-is-gone-under-a-running-vm)). Nothing is written.
 4. **Writes the volume** with `virsh vol-upload`, reads as many bytes back and compares the sha256.
 
 **Why no restart is needed:** `vol-upload` writes into the file that QEMU holds open. A replaced volume is a new file, which a running VM does not see.
@@ -46,22 +46,30 @@ It is in `tofu/modules/talos-vm`:
 
 The module repairs it, in the one plan. `cluster sync` needs no code for it. Each row was [run](findings.md#a-sync-that-stopped):
 
-| What stopped the sync                               | The next sync                                              |
-| --------------------------------------------------- | ---------------------------------------------------------- |
-| The ISO was written and the VM's first start failed | writes the current ISO, then makes the VM                  |
-| Writing the ISO failed; same config, or another     | builds and writes it again: OpenTofu marks the step failed |
-| The volume is gone from the host                    | makes the volume, gives it to a running VM, writes the ISO |
+| What stopped the sync                                           | The next sync                                              |
+| --------------------------------------------------------------- | ---------------------------------------------------------- |
+| The ISO was written and the VM's first start failed             | writes the current ISO, then makes the VM                  |
+| Writing the ISO failed; same config, or another                 | builds and writes it again: OpenTofu marks the step failed |
+| The volume is gone from the host, and the VM is off or gone too | makes the volume, writes the ISO, starts the VM            |
 
 The first row is the blocker of [the second review](https://github.com/a-h-i/autark8s/pull/1181#issuecomment-8018696419).
 
 ### A volume that is gone under a running VM
 
-Without step 3 above, this case would be a silent success: the sync makes and writes a new volume, while QEMU still holds the deleted file. A reset then boots the old config, and the next plan is empty ([run](findings.md#a-volume-deleted-under-a-running-vm)).
+Someone deleted the ISO's volume on the host by hand. The sync makes the volume again, but QEMU still reads the deleted file, so a reset would boot the old config. The sync has to say so and not end well ([run](findings.md#a-volume-deleted-under-a-running-vm)).
 
-- **What the step can see:** the provider makes the volume empty, and nothing else does. An empty volume under a VM that runs means that the VM has another file open.
-- **What it does:** it ejects and inserts first and writes after. If it is cut off in between, the volume is still empty, so the next sync sees the same and does it again.
+- **How the step tells:** the volume is empty, the VM runs, and the volume still belongs to root. The provider makes a volume empty and as root's. libvirt gives it to `qemu` when a VM is started with it, so after a restart the same empty volume passes. All three come from `virsh`, and need no root.
+- **What the message says:** that `<vm>` must be restarted, and why; `virsh shutdown <vm>` on its host, then the sync again, which writes the ISO and starts the VM; and that a reboot of the node is not enough, since QEMU goes on running.
+- **Until then,** each sync fails with the same message, and no node of the cluster gets a new config or Talos version from it ([why](#a-step-that-fails-holds-back-the-nodes)).
+- **After the restart,** the next sync writes the ISO, whether the VM was only shut down or was started again by hand. Its next plan is empty.
 - **What it can't see:** a volume that someone deleted and filled by hand.
 - **A changed pool** is not this case: the pool is always `images` (`tofu/modules/topology/outputs.tf`), and another one would change the domain, which restarts the VM.
+
+### A step that fails holds back the nodes
+
+Each `talos_machine` waits for every VM of the cluster (`tofu/modules/talos-cluster/main.tf`, `terraform_data.vms`), and each VM now waits for its ISO. So when one ISO can't be written, whatever the reason, that sync changes no node ([run](findings.md#one-step-fails-with-stand-ins)). The other VMs' ISOs are written, and the next good sync does the rest.
+
+This is the right way round: a node's ISO is written before the node gets the config, so the ISO is never the older of the two after a sync that ended well.
 
 ## What the plan does not promise
 
@@ -74,7 +82,7 @@ OpenTofu compares the config with its state, not with the host. In these cases t
 | The host loses power just after a sync that ended well          | possibly the old ISO: the read-back can come from memory (by reading)                                                                                                           | within seconds of the write                              | the next config change, or the command below   |
 | Two syncs of one cluster at the same time                       | the ISO of one and the state of the other                                                                                                                                       | the CLI has no state lock, for anything it applies       | run one sync at a time; then the command below |
 
-**The command** is `autark8s cluster tofu <cluster> -- apply` with `-replace` on that VM's `terraform_data.config_iso`. It goes into the module's README with this list. Whether sync should look at the host itself is [question 2](questions.md).
+**The command** is `autark8s cluster tofu <cluster> -- apply` with `-replace` on that VM's `terraform_data.config_iso`. It goes into the module's README with this list. Sync does not look at the host for them ([why](decisions.md#a-sync-does-not-read-what-the-host-holds)).
 
 Two syncs on one workstation can't mix their ISOs, since each run builds in a folder of its own. Today they share one file.
 
@@ -97,20 +105,21 @@ Two syncs on one workstation can't mix their ISOs, since each run builds in a fo
   - each accepted form of `libvirt_uri` reaches the right command, and each refused one fails the plan;
   - a build folder with a space and shell characters in its path stays one argument;
   - a short input leaves the volume alone; a volume that holds other bytes than were sent fails, with its name; a `virsh` or `ssh` that fails fails the step;
-  - an empty volume is given to a VM that runs, before the write; one that is off or not there yet, and a volume that is not empty, are only written.
+  - an empty volume of root's under a VM that runs fails with the message, and nothing is written; the same volume is written when it is `qemu`'s, or when the VM is off or not there yet.
 - **Proven live on the dev platform, by one VM:** `tests/e2e/run host --keep`, then one control plane VM from the module on one of its AlmaLinux servers, over ssh, from a scratch root without `talos_machine`. That leaves the ISO as the only way for a config to reach a node that installs. "Not restarted" is the same QEMU process ID; the module's `domain_id` output stays the same over a restart. Six results count:
   1. **The upgrade:** installed with the module from `main`, then moved to the new one. The plan is the one above, and the VM has not restarted.
   2. **A config change:** v2 is written and checked under the running VM, which has not restarted, and the next plan is empty.
   3. **A reset:** after `talosctl reset` of STATE the node comes back on v2.
   4. **A new system disk:** only the disk's pool changes, with v2 as it is. The node installs v2.
   5. **A failed write,** made to fail once, and run again with the same config: the ISO is written.
-  6. **The volume deleted under the running VM,** then a sync and a reset: the node comes back on the current config.
+  6. **The volume deleted under the running VM:** the sync fails with the message. After `virsh shutdown`, the next sync writes the ISO and starts the VM, the plan after it is empty, and a reset brings the node back on the current config.
 - **Proven live as a whole** by `tests/e2e/run cluster`: the real `cluster sync` makes both nodes of a cluster with the new module.
 - **Watch:**
   - `vol-upload` does not shorten the volume, so the check reads only as many bytes as were sent. Older bytes can follow the ISO: never claim that the whole volume is equal.
   - `create` and `capacity` stay under `ignore_changes`: a volume from today's module has a `create`, and its own size.
   - An ISO starts with 32 KiB of zeros, so "empty" is read from the label behind them.
   - macOS has no `sha256sum`, and its `stat` takes other options.
+  - OpenTofu hides a provisioner's normal output here, since the config is sensitive, and shows all of it when the step fails, after the whole command. So the command is one short call of the script, and each message says everything by itself.
   - No shell trace, and no `virsh` output on the apply's log but its messages.
   - Pages that list what a sync plans, or tell an adopter when to answer no, have to name the new entry: the control plane runbooks in `docs/runbooks/`, `docs/contributing/dev-platform-tests.md` and the stages in `tests/e2e/`.
   - [The scenarios for replacing a lost control plane](../control-plane-move/iterations/replace-by-sync.md) count six actions that a reader may accept. Without `terraform_data.system_disk` there are five. Whichever of the two is built second brings them in line. They never grow to accept another node's change.
@@ -119,17 +128,17 @@ Two syncs on one workstation can't mix their ISOs, since each run builds in a fo
 
 What no run with a real node has shown yet ([findings](findings.md#not-run)):
 
-| Not run yet                                                          | Covered by                                                   |
-| -------------------------------------------------------------------- | ------------------------------------------------------------ |
-| A new system disk; so far STATE was wiped only                       | the VM run, result 4                                         |
-| The checksum with a running VM and over ssh                          | the VM run, results 2 and 3                                  |
-| An AlmaLinux host set up by our playbook                             | both runs                                                    |
-| The same config again after a failed write; run without Talos        | the VM run, result 5                                         |
-| Giving a new volume to a running VM in this order; run without Talos | the VM run, result 6                                         |
-| The forms of `libvirt_uri`                                           | the tests; the runs use the user, `keyfile` and `knownhosts` |
-| macOS as the workstation                                             | the script's tests in the `macos` job; no live run           |
-| A host that can't be reached                                         | nothing: the provider fails before this step, as today       |
-| A crash of the host during the copy, and two syncs at once           | nothing: [not promised](#what-the-plan-does-not-promise)     |
+| Not run yet                                                       | Covered by                                                   |
+| ----------------------------------------------------------------- | ------------------------------------------------------------ |
+| A new system disk; so far STATE was wiped only                    | the VM run, result 4                                         |
+| The checksum with a running VM and over ssh                       | the VM run, results 2 and 3                                  |
+| An AlmaLinux host set up by our playbook                          | both runs                                                    |
+| The same config again after a failed write; run without Talos     | the VM run, result 5                                         |
+| That libvirt on AlmaLinux gives the volume to `qemu` as on Fedora | the VM run, result 6                                         |
+| The forms of `libvirt_uri`                                        | the tests; the runs use the user, `keyfile` and `knownhosts` |
+| macOS as the workstation                                          | the script's tests in the `macos` job; no live run           |
+| A host that can't be reached                                      | nothing: the provider fails before this step, as today       |
+| A crash of the host during the copy, and two syncs at once        | nothing: [not promised](#what-the-plan-does-not-promise)     |
 
 ## What falls away, and what remains
 
@@ -141,11 +150,11 @@ What no run with a real node has shown yet ([findings](findings.md#not-run)):
 
 **These cases remain:**
 
-- **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh images` on the host. After `virsh vol-delete`, the next sync repairs it.
+- **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh images` on the host. The volume is then gone as after `virsh vol-delete`, and the sync says what to do.
 - **A volume on the host that is not in the state:** each sync fails and says that the volume exists. The way out is to delete it on the host. Making the volume no longer uploads anything, so a cut transfer can't cause this any more.
 - **A config that keeps the sync from reaching the node:** a corrected one does not reach the running node either. Its ISO is right, so a reset or a new disk is enough.
 
-The module's README gets these in "Known gaps". That a plan does not show a node's own drift is [#1180](https://github.com/a-h-i/autark8s/issues/1180).
+The module's README gets these in "Known gaps".
 
 ## Calls made without the maintainer
 
@@ -157,4 +166,4 @@ The module's README gets these in "Known gaps". That a plan does not show a node
 
 ## Left to the builder
 
-Whether the write is a script of its own or part of `build-iso.sh`, and whether the run on `barn` becomes a script that can run again.
+Whether the write is a script of its own or part of `build-iso.sh`, and whether the VM run becomes a script that can run again.

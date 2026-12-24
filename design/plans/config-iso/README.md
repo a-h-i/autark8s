@@ -8,5 +8,4 @@
 | ---------------------------- | --------------------------------------------- |
 | [design.md](design.md)       | The design, the upgrade and the one iteration |
 | [decisions.md](decisions.md) | The decisions, and what was rejected          |
-| [questions.md](questions.md) | What the maintainer still has to decide       |
 | [findings.md](findings.md)   | What was run, and what was not                |
