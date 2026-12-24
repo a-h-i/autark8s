@@ -232,7 +232,7 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 
 ### The `volumes` stage
 
-`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume and removes it. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 35 minutes: what it adds to the cluster stage takes about 2.
+`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume and removes it. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 25 minutes: what it adds to the cluster stage takes under a minute.
 
 | `--break` | What passes                                                                                                | What the break changes                      |
 | --------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
