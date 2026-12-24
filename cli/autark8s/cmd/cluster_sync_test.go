@@ -120,7 +120,7 @@ func (p syncProject) sync(t *testing.T, in io.Reader, args ...string) (string, e
 	t.Helper()
 	os.Remove(filepath.Join(p.answers, "calls"))
 	out, err := runIn(t, in, append([]string{"--project", p.root, "cluster", "sync", "ci"}, args...)...)
-	left, _ := filepath.Glob(filepath.Join(p.runtimeDir, "autark8s", "ci", ".private.*"))
+	left, _ := filepath.Glob(filepath.Join(p.runtimeDir, "autark8s", "*", "*", "ci", ".private.*"))
 	if len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}

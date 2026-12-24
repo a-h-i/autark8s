@@ -1,7 +1,7 @@
 name: rpm-publish
 # Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish-rpm).
-# It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so the
-# changes of a run that failed or was cancelled are checked again before anything is published. All of them run
+# It calls each check, <unit>-pkg-check.yaml, whose paths changed since the last run on the branch that succeeded, so what
+# still differs after a run that failed or was cancelled is checked again before anything is published. All of them run
 # when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
 # Only a push to main publishes, after every check it called has passed, and nothing while a unit with an RPM has no check here
 # (packaging/require-checks); a release branch runs the checks alone.
@@ -11,9 +11,15 @@ on:
     branches: [main, "release/**"]
 permissions:
   contents: read
+# One run of a branch at a time; it compares with the last one that succeeded.
+concurrency:
+  group: rpm-publish-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -75,11 +81,12 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.releases) }}
-    # One publish per tree at a time; a queued one runs after, never cancels it.
+    # A run of an older revision holds this group alone, not the workflow's.
     concurrency:
       group: rpm-publish-${{ matrix.dist }}${{ matrix.release }}
       cancel-in-progress: false

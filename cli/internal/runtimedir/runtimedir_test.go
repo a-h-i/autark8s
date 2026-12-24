@@ -7,6 +7,8 @@ package runtimedir
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +53,12 @@ func mode(t *testing.T, path string) os.FileMode {
 	return info.Mode().Perm()
 }
 
+// isClusterFolder says whether dir is a folder of the cluster, two levels of a project below autark8s in base.
+func isClusterFolder(dir, base, cluster string) bool {
+	ok, err := filepath.Match(filepath.Join(base, "autark8s", "*", "*", cluster), dir)
+	return ok && err == nil
+}
+
 func on(t *testing.T, system string) {
 	t.Helper()
 	was := goos
@@ -63,12 +71,8 @@ func TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs(t *testing.T) {
 	run := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	stub(t, "findmnt", "echo tmpfs")
-	ours := filepath.Join(run, "autark8s", "t")
-	if err := os.MkdirAll(ours, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	dir, err := Cluster(context.Background(), envOf(t), "t")
-	if err != nil || dir != ours || mode(t, ours) != 0o700 || mode(t, filepath.Dir(ours)) != 0o700 {
+	if err != nil || !isClusterFolder(dir, run, "t") {
 		t.Errorf("%s, %v", dir, err)
 	}
 
@@ -136,7 +140,7 @@ func TestOnMacOSARAMDiskInXDGRuntimeDirIsUsed(t *testing.T) {
 	m := fakeMacOS(t, run)
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	dir, err := Cluster(context.Background(), envOf(t), "t")
-	if err != nil || dir != filepath.Join(run, "autark8s", "t") || m.calls(t) != "" {
+	if err != nil || !isClusterFolder(dir, run, "t") || m.calls(t) != "" {
 		t.Errorf("%s, %v, diskutil: %s", dir, err, m.calls(t))
 	}
 }
@@ -148,7 +152,7 @@ func TestOnMacOSTheCLIMakesTheRAMDiskItsOwnersAloneAndSaysSo(t *testing.T) {
 	notices = &notice
 	disk := filepath.Join(m.volumes, RAMDiskName)
 	dir, err := Cluster(context.Background(), envOf(t), "t")
-	if err != nil || dir != filepath.Join(disk, "autark8s", "t") || mode(t, disk) != 0o700 {
+	if err != nil || !isClusterFolder(dir, disk, "t") || mode(t, disk) != 0o700 {
 		t.Fatalf("%s, %v", dir, err)
 	}
 	if want := "image attach --noMount ram://131072\nerasevolume HFS+ autark8s-runtime /dev/disk9\n"; m.calls(t) != want {
@@ -265,5 +269,138 @@ func TestWhereNamesTheFolderAndMakesNothing(t *testing.T) {
 	}
 	if dir, toMake, err := Where(context.Background(), envOf(t)); dir != disk || toMake || err != nil {
 		t.Errorf("macOS after: %s, %v, %v", dir, toMake, err)
+	}
+}
+
+// inTemp makes base return a temporary folder, and returns it.
+func inTemp(t *testing.T) string {
+	t.Helper()
+	dir, was := t.TempDir(), base
+	base = func(context.Context, tool.Env) (string, error) { return dir, nil }
+	t.Cleanup(func() { base = was })
+	return dir
+}
+
+// project makes a folder called name in a folder of its own, and returns its path with the links resolved.
+func project(t *testing.T, name string) string {
+	t.Helper()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(parent, name)
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// folderOf is what Cluster gives the cluster demo of the project at root.
+func folderOf(t *testing.T, root string) string {
+	t.Helper()
+	env, err := tool.For(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := Cluster(context.Background(), env, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func projectFile(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(dir), "project.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestTwoProjectsNeverShareAClustersFolder(t *testing.T) {
+	inTemp(t)
+	one, two := project(t, "my-project"), project(t, "my-project")
+	if a, b := folderOf(t, one), folderOf(t, two); a == b {
+		t.Errorf("both in %s", a)
+	}
+
+	link := filepath.Join(t.TempDir(), "my-project")
+	if err := os.Symlink(one, link); err != nil {
+		t.Fatal(err)
+	}
+	first := folderOf(t, link)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(two, link); err != nil {
+		t.Fatal(err)
+	}
+	if second := folderOf(t, link); first != folderOf(t, one) || second != folderOf(t, two) {
+		t.Errorf("through the link: %s, then %s", first, second)
+	}
+}
+
+func TestTheFolderNamesItsProject(t *testing.T) {
+	run := inTemp(t)
+	root := project(t, "my-project")
+	link := filepath.Join(t.TempDir(), "other-name")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	dir := folderOf(t, link)
+	sum := sha256.Sum256([]byte(root))
+	if want := filepath.Join(run, "autark8s", "my-project", hex.EncodeToString(sum[:])[:16], "demo"); dir != want {
+		t.Errorf("%s, want %s", dir, want)
+	}
+	if got := projectFile(t, dir); got != root+"\n" {
+		t.Errorf("project.txt: %q", got)
+	}
+}
+
+func TestEveryLevelOfTheFolderIsTheOwnersAlone(t *testing.T) {
+	run := inTemp(t)
+	root := project(t, "my-project")
+	dir := folderOf(t, root)
+	levels := []string{dir, filepath.Dir(dir), filepath.Dir(filepath.Dir(dir)), filepath.Join(run, "autark8s")}
+	file := filepath.Join(filepath.Dir(dir), "project.txt")
+	for _, path := range append(levels, file) {
+		if err := os.Chmod(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folderOf(t, root)
+	for _, level := range levels {
+		if mode(t, level) != 0o700 {
+			t.Errorf("%s: %o", level, mode(t, level))
+		}
+	}
+	if mode(t, file) != 0o600 {
+		t.Errorf("project.txt: %o", mode(t, file))
+	}
+	if left, err := os.ReadDir(filepath.Dir(dir)); err != nil || len(left) != 2 {
+		t.Errorf("beside the cluster's folder: %v, %v", left, err)
+	}
+}
+
+func TestTheProjectNameIsSafeInAPath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/home/user/my-project":                 "my-project",
+		"/home/user/v1.2_b":                     "v1.2_b",
+		"/home/user/a b:c;d,e":                  "a_b_c_d_e",
+		"/home/user/项目":                         "______",
+		"/home/user/" + strings.Repeat("a", 65): strings.Repeat("a", 64),
+		"/home/user/" + strings.Repeat("é", 40): strings.Repeat("_", 64),
+		"/":                                     "_",
+	} {
+		if got := projectName(path); got != want {
+			t.Errorf("%q: %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestThePathHashIsTheStartOfThePathsSHA256(t *testing.T) {
+	if got := pathHash("/home/user/my-project"); got != "c7e2f75b53b97886" {
+		t.Errorf("%s", got)
 	}
 }

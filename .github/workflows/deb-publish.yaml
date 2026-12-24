@@ -12,6 +12,11 @@ on:
     branches: [main, "release/**"]
 permissions:
   contents: read
+# One run of a branch at a time; it compares with the last one that succeeded.
+concurrency:
+  group: deb-publish-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 env:
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/*
@@ -22,6 +27,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -63,11 +69,12 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.releases) }}
-    # One publish per suite at a time; a queued one runs after, never cancels it.
+    # A run of an older revision holds this group alone, not the workflow's.
     concurrency:
       group: deb-publish-${{ matrix.dist }}-${{ matrix.release }}
       cancel-in-progress: false

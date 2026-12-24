@@ -18,6 +18,7 @@
 
 # Tests for ansible/ansible_collections/autark8s/host/playbooks/reboot.yml, run by Ansible on this machine: a stub
 # systemctl "reboots", a stub ssh-keyscan answers as the host goes down and comes back, and a stub autark8s records the unlock.
+# The play gets the stub systemctl by its full path: its reboot runs detached, and would find this machine's own once the stub is gone.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -66,7 +67,8 @@ hosts:
       storage: {system: {drives: [d1], encrypted: $encrypted}}
 EOF
   run ansible-playbook -i "$BATS_TEST_TMPDIR/inventory.yml" autark8s.host.reboot \
-    -e reboot_ssh_port=2222 -e '{"reboot_ssh_args": ["-o", "ProxyJump=bastion"]}' "$@"
+    -e reboot_ssh_port=2222 -e '{"reboot_ssh_args": ["-o", "ProxyJump=bastion"]}' \
+    -e "$(jq -nc --arg command "$(printf '%q reboot' "$stubs/systemctl")" '{reboot_command: $command}')" "$@"
 }
 
 @test "a host whose system is not encrypted reboots and answers, and is never unlocked" {
@@ -97,6 +99,9 @@ EOF
   }
   [[ "$output" == *'"unlock": false'* ]]
   reboot true --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *'"unlock": true'* ]]
-  [ ! -e "$STUB_LOG" ] || ! grep -q 'reboot\|^autark8s\|keyscan' "$STUB_LOG"
+  [ ! -s "$STUB_LOG" ]
 }
