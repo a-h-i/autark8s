@@ -32,27 +32,6 @@
   loop_control:
     label: "{{ item.item.device }}"
 
-- name: Open each closed LUKS volume with its keyfile
-  community.crypto.luks_device:
-    device: "{{ item.item.device }}"
-    state: opened
-    name: luks-{{ item.item.uuid }}
-    keyfile: "{{ item.stat.path }}"
-  loop: "{{ storage_found_keys.results | rejectattr('item.open') | selectattr('stat.exists') }}"
-  loop_control:
-    label: "{{ item.item.device }}"
-
-- name: Open each closed LUKS volume without a keyfile with the passphrase
-  community.crypto.luks_device:
-    device: "{{ item.item.device }}"
-    state: opened
-    name: luks-{{ item.item.uuid }}
-    passphrase: "{{ luks_passphrase }}"
-  loop: "{{ storage_found_keys.results | rejectattr('item.open') | rejectattr('stat.exists') }}"
-  loop_control:
-    label: "{{ item.item.device }}"
-  no_log: true
-
 - name: Create the keyfiles' folder
   ansible.builtin.file:
     path: /etc/luks
@@ -61,35 +40,12 @@
     group: root
     mode: "0700"
 
-- name: Create the keyfile of each LUKS volume the run keeps
-  ansible.builtin.command:
-    cmd: dd if=/dev/urandom of=/etc/luks/{{ item.vg }}.key bs=64 count=1 status=none
-    creates: /etc/luks/{{ item.vg }}.key
-  loop: "{{ storage_found_luks }}"
+- name: Open each LUKS volume the run keeps, and give it its keyfile
+  ansible.builtin.include_tasks: keep_luks.yml
+  loop: "{{ storage_found_keys.results }}"
   loop_control:
-    label: "{{ item.vg }}"
-
-- name: Keep each keyfile root's alone
-  ansible.builtin.file:
-    path: /etc/luks/{{ item.vg }}.key
-    owner: root
-    group: root
-    mode: "0600"
-  loop: "{{ storage_found_luks }}"
-  loop_control:
-    label: "{{ item.vg }}"
-
-- name: Add each kept volume's keyfile with the passphrase, as after a reinstall
-  community.crypto.luks_device:
-    device: "{{ item.device }}"
-    state: present
-    passphrase: "{{ luks_passphrase }}"
-    new_keyfile: /etc/luks/{{ item.vg }}.key
-  loop: "{{ storage_found_luks }}"
-  loop_control:
-    label: "{{ item.vg }}"
-  no_log: true
-  when: luks_passphrase is defined
+    loop_var: storage_kept
+    label: "{{ storage_kept.item.device }}"
 
 - name: Activate the volume groups
   ansible.builtin.command: vgchange --activate ay

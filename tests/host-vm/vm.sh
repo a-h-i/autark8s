@@ -10,7 +10,7 @@
 #   vm_drive_id <serial>       the name a drive with that serial has under /dev/disk/by-id on the VM
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
 #   vm_launch [qemu args...]   starts QEMU in the background on VM_PORT
-#   vm_boot_image <image dir>  a copy-on-write copy of a built image, launched
+#   vm_boot_image <image dir> [qemu args...]  a copy-on-write copy of a built image, launched
 #   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
 #   vm_reboot <tree>           reboots the installed system with that tree's `autark8s host reboot`, which opens its root again,
@@ -120,7 +120,6 @@ vm_prepare() {
 }
 
 # No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
-# shellcheck disable=SC2120 # callers may pass QEMU options
 vm_launch() {
   local firmware=()
   [[ $HOST_VM_FIRMWARE == bios ]] || firmware=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$VM_OVMF_CODE"
@@ -137,12 +136,12 @@ vm_launch() {
 
 vm_boot_image() {
   local image=$1
+  shift
   qemu-img create -q -f qcow2 -b "$image/base.qcow2" -F qcow2 "$HOST_VM_STATE/system.qcow2"
   cp "$image/vars.fd" "$image/known_hosts" "$image/id_ed25519" "$image/id_ed25519.pub" "$HOST_VM_STATE/"
   [[ ! -e $image/host.sops.yaml ]] || cp "$image/host.sops.yaml" "$image/age.key" "$HOST_VM_STATE/"
   vm_prepare "$HOST_VM_STATE/system.qcow2"
-  # shellcheck disable=SC2119 # no extra QEMU options
-  vm_launch
+  vm_launch "$@"
 }
 
 # vm_ssh_options: the options every SSH connection to the installed system uses, one per line.
