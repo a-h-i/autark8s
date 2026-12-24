@@ -1,4 +1,4 @@
-# Recovering the only control plane from a snapshot
+# Recovering every control plane with a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
 - **Triggered by:** the control plane's VM is gone and a snapshot of it exists ([a control plane has failed](../troubleshooting/control-plane-failed.md) says which case you are in). This page was run, by the test that proves it, with the VM and its volumes destroyed on a host that kept running and the control plane made again on the same host. On another host it was run once by hand ([step 2](#2-where-it-comes-back)); a host that no longer answers has not been run.
@@ -24,7 +24,7 @@ config="$(autark8s cluster talosconfig <cluster>)" &&
 - Expected: no error. **If it prints an error, run nothing below.**
 - **On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`: the snapshot's folder is the CLI's RAM disk, which `XDG_RUNTIME_DIR` may not point at.
 
-Then look at the snapshot, taken as [restoring etcd](restore-etcd-from-a-snapshot.md#1-when-to-take-a-snapshot) says:
+Then look at the snapshot, taken as [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) says:
 
 ```sh
 snapshot="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"

@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run after the cluster stage passes. It destroys the etcd data of the small cluster's only control plane and
-# restores it from a snapshot with the commands of docs/runbooks/restore-etcd-from-a-snapshot.md, in the run's copy. Each runbook
+# restores it from a snapshot with the commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, in the run's copy. Each runbook
 # command runs as the adopter (e2e_runbook) and is printed first, so a step's log shows the commands in the order the page gives them.
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
 
@@ -49,7 +49,7 @@ kubectl -n flux-system get kustomizations'
   e2e_restore_make after
 }
 
-# The page's step 2 before the wipe: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage before the reset.
+# The page's step 1, before the wipe: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage before the reset.
 e2e_restore_credentials() {
   local mint="autark8s cluster talosconfig $R_CLUSTER"
   ! e2e_broken restore:mint || mint=false

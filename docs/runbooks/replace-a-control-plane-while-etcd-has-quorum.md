@@ -1,9 +1,9 @@
-# Replacing a lost control plane
+# Replacing a control plane while etcd has quorum
 
 - **The goal:** a cluster with three control planes that lost one control plane's VM has three again, with no restore.
 - **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, the other two control planes run and the API answers, and that host can run the replacement. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
 
-Etcd with three members keeps its quorum on two, and the cluster's state is on the two that run: nothing is restored. **Don't follow [the restore page](restore-etcd-from-a-snapshot.md):** it wipes a control plane's etcd data and restores a snapshot, and here it would wipe a member that holds good data and go back to the snapshot's state. With two of the three lost, etcd has no quorum: that is not this page.
+Etcd with three members keeps its quorum on two, and the cluster's state is on the two that run: nothing is restored. **Don't follow [the restore page](restore-etcd-after-quorum-is-lost.md):** it wipes a control plane's etcd data and restores a snapshot, and here it would wipe a member that holds good data and go back to the snapshot's state. With two of the three lost, etcd has no quorum: that is not this page.
 
 Replacing is the steps of [moving a control plane](move-a-control-plane.md), started from a member that is already gone: the new control plane joins (its step 2) and the old one leaves the topology (its step 4). Its step 3, the reset, can't run on a VM that is gone, so the dead member leaves etcd by `remove-member` instead, before the new one joins. And a host with room for one control plane takes the new one only in the commit that takes the old one out.
 
