@@ -19,7 +19,7 @@ A project has two kinds:
 SOPS encrypts a file's values to a list of recipients, and leaves its keys readable.
 
 - **`.sops.yaml`** holds the rules: which recipients a file is encrypted to, by its path. A cluster's Kubernetes secrets go to the admins and that cluster; `talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/` to the admins only. A path no rule matches can't be encrypted.
-- **The CLI writes it** from `autark8s.yaml`, when `autark8s admin add` or `remove` adds or removes an admin key, `autark8s cluster add` adds a cluster key, or you run `autark8s secret sync`. Never edit it by hand.
+- **The CLI writes it** from `autark8s.yaml`, when `autark8s admin add --age`, `autark8s admin remove` or `autark8s cluster add` changes the age keys, or you run `autark8s secret sync`. Never edit it by hand.
 - **A new recipient** doesn't open the files already encrypted: `autark8s admin add --age` re-encrypts them ([adding an admin](../procedures/add-an-admin.md)), and `autark8s secret sync` re-encrypts any file whose recipients don't match `.sops.yaml`.
 - **A removed recipient** may still know every value it could read. `autark8s admin remove` re-encrypts every file without it and with a new data key (`sops rotate`), so it can't read what is written later. Run again after an interruption, it finishes, and exits 1 because the admin is already gone. `autark8s secret sync --check` names every file still encrypted to a key its rule doesn't name. Change each value it could read where the value comes from.
 - **A new secret** is made with `autark8s secret new`, which writes the file encrypted with empty values. Fill it in with `sops edit`, never in an editor.
