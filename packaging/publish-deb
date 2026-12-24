@@ -11,11 +11,12 @@
 # deb.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY), or a local folder. With
 # no package built, a suite that isn't there is published empty. The public key is autark8s.asc at the target's root.
 #
-# Nothing is deleted, and only autark8s.asc, Packages, Packages.xz and InRelease are ever replaced. The order keeps the
-# suite whole for an apt that reads it meanwhile, and after a run that stops: packages, then the index under its
-# hash, then its plain names, and InRelease, which names the index by its hash, last. A package whose file name the suite lists is
-# skipped. One in the pool that no index lists, left by a run that stopped, is listed when it is the one built,
-# and otherwise ends the script. So does a suite with no InRelease whose pool holds a package this run would not list.
+# Nothing is deleted, and only autark8s.asc, Packages, Packages.xz, InRelease and a package no index lists are ever
+# replaced. The order keeps the suite whole for an apt that reads it meanwhile, and after a run that stops: packages,
+# then the index under its hash, then its plain names, and InRelease, which names the index by its hash, last. A package
+# whose file name the suite lists is skipped. One in the pool that no index lists, left by a run that stopped, is
+# overwritten with the one built when they differ, and listed. A suite with no InRelease whose pool holds a package
+# this run would not list ends the script.
 # Packages and the index under its hash are cached for a year, every other file for five minutes.
 # PACKAGE_SIGNING_KEY: see packaging/sign-deb-repo.
 #
@@ -45,8 +46,9 @@ require_release "$dist" "$suite"
   exit 1
 }
 
+# Ten attempts, not the CLI's three, keep a failing upload trying for longer than a blip.
 s3() {
-  AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
+  AWS_MAX_ATTEMPTS=10 AWS_DEFAULT_REGION=auto aws s3 "$@" --endpoint-url "${R2_ENDPOINT:?R2_ENDPOINT}" --only-show-errors
 }
 # pull PREFIX FOLDER [NAME]: the published files under PREFIX, or NAME alone, into FOLDER. None is no error; a target
 # that can't be read is.
@@ -105,8 +107,8 @@ while IFS= read -r file; do
   if [[ ! -f $published/pool/$name ]]; then
     new+=("$file")
   elif ! cmp -s "$tree/$file" "$published/pool/$name"; then
-    echo "packaging/publish-deb: $dist/$file is there with other contents and no index lists it: give the package a new version" >&2
-    exit 1
+    echo "${GITHUB_ACTIONS:+::warning::}$dist/$file: no index lists the one there, which differs from the one built: overwritten"
+    new+=("$file")
   fi
 done < <(files pool)
 for file in "${new[@]}"; do

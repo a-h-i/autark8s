@@ -122,7 +122,7 @@ bucket() {
   mkdir -p bin
   cat >bin/aws <<'AWS'
 #!/usr/bin/env bash
-[[ $1 == s3 && -n $AWS_DEFAULT_REGION && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
+[[ $1 == s3 && $AWS_MAX_ATTEMPTS == 10 && -n $AWS_DEFAULT_REGION && "$*" == *"--endpoint-url https://r2.example"* ]] || exit 2
 case $2 in
   sync)
     [[ -z ${UNREADABLE-} ]] || { echo "fatal error: Could not connect to the endpoint URL" >&2; exit 1; }
@@ -292,21 +292,22 @@ AWS
   [[ ! -s uploads ]]
 }
 
-@test "a file in the pool that no index lists is never signed for" {
+@test "a file in the pool that no index lists is never signed for, and the built package is uploaded over one" {
   built v1
   publish
   # Another package, and another version 2 than the one built next.
   mkdir -p bucket/debian/pool/trixie/main/planted
   cp "$fixture/other/out/publish-test_1_all.deb" bucket/debian/pool/trixie/main/planted/planted_1_all.deb
   cp "$fixture/other/out/publish-test_1_all.deb" "$pool/publish-test_2_all.deb"
-  before=$(sums bucket)
   built v2
   publish
-  [ "$status" -eq 1 ]
-  [[ $output == *"publish-test_2_all.deb is there with other contents and no index lists it"* ]]
-  [[ $(sums bucket) == "$before" ]]
-  rm "$pool/publish-test_2_all.deb"
-  publish
+  [ "$status" -eq 0 ]
+  [[ $(grep -c 'publish-test_2_all.deb.*no index lists' <<<"$output") == 1 ]]
+  cmp "$fixture/v2/out/publish-test_2_all.deb" "$pool/publish-test_2_all.deb"
+  sum=$(sha256sum <"$fixture/v2/out/publish-test_2_all.deb")
+  grep -qx "SHA256: ${sum%% *}" "$index/Packages"
+  [[ $(versions trixie) == "1 2" ]]
+  verify bucket/debian
   [ "$status" -eq 0 ]
   if grep -r planted "$suite"; then return 1; fi
 }
