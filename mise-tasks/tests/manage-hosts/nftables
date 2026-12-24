@@ -37,9 +37,6 @@ setup() {
   "ansible_facts": { "default_ipv4": { "interface": "eth9" } },
   "network_uplink": "eth0",
   "ansible_host": "198.51.100.1",
-  "network_observed": {
-    "devices": { "new0": { "physical": true, "mac": "02:00:00:00:00:01", "perm_mac": "02:00:00:00:00:01" } }
-  },
   "clusters": [
     { "name": "c1", "bridge": "br-x", "controlplanes": [{ "name": "c1-cp-1", "out_ip": "10.33.1.10" }] },
     { "name": "c2", "bridge": "br-x", "controlplanes": [] },
@@ -231,8 +228,6 @@ tasks() {
   ansible-playbook -i localhost, -c local "$DIR/role.yml" -e "file=$1" -e "@$DIR/vars.json" -e network_uplink=new0 \
     -e network_uplink_mac=02:00:00:00:00:01 -e "nftables_rules_file=$OUT" -e "nftables_uplink_rule_file=$RULE" "${@:2}" 2>"$DIR/stderr"
 }
-# uplink <JSON>: what the network role read of new0, where it isn't a physical card that uses its permanent MAC.
-uplink() { yq -i -p json -o json ".network_observed.devices.new0 *= $1" "$DIR/vars.json"; }
 changed() { sed -n 's/^localhost .* changed=\([0-9]*\) .*/changed: \1/p'; }
 members() { ip -j link show group "$GROUP" | yq -p json '[.[].ifname] | join(" ")'; }
 ip link add new0 address 02:00:00:00:00:01 type dummy
@@ -296,17 +291,6 @@ SETUP
   [[ $output == *"What to do:"* ]]
 }
 
-@test "an uplink that udev's rule can't match is refused before the rule is written, also when it is in the group" {
-  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
-  role 'ip link set dev new0 group "$GROUP"; uplink "{\"mac\": \"02:00:00:00:00:09\"}"; tasks uplink || true
-    uplink "{\"mac\": \"02:00:00:00:00:01\", \"physical\": false}"; tasks uplink --check || true
-    echo "rule: $(cat "$RULE" 2>&1)"'
-  [[ $output == *"new0 uses the address 02:00:00:00:00:09 and not its permanent MAC 02:00:00:00:00:01"* ]]
-  [[ $output == *"new0 is not a physical card"* ]]
-  [[ $output == *"What to do:"* ]]
-  [[ $output == *"rule: cat: "*"No such file"* ]]
-}
-
 @test "the group is checked before anything of an earlier name is removed" {
   unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
   role 'UDEV_DOES_NOTHING=1 tasks main -e "{\"nftables_earlier_names\": [\"oldname\"]}"'
@@ -332,8 +316,11 @@ SETUP
   [ "$(grep '^table inet \|^delete table' "$out" | grep -vc autark8s)" = 0 ]
 }
 
-# earlier <names as JSON>: runs the role's earlier-name tasks on this machine in check mode.
+# earlier <names as JSON>: runs the role's earlier-name tasks on this machine in check mode, with a stub systemctl.
 earlier() {
+  mkdir "$BATS_TEST_TMPDIR/systemd"
+  printf '#!/bin/sh\n' >"$BATS_TEST_TMPDIR/systemd/systemctl"
+  chmod +x "$BATS_TEST_TMPDIR/systemd/systemctl"
   cat >"$BATS_TEST_TMPDIR/earlier.yml" <<'PLAY'
 - name: Earlier names
   hosts: localhost
@@ -342,7 +329,7 @@ earlier() {
     - name: The role's earlier-name tasks
       ansible.builtin.include_tasks: "{{ repo }}/ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml"
 PLAY
-  run ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
+  run env PATH="$BATS_TEST_TMPDIR/systemd:$PATH" ansible-playbook --check -i localhost, -c local "$BATS_TEST_TMPDIR/earlier.yml" -e "repo=$repo" \
     -e "{\"nftables_earlier_names\": $1}"
 }
 

@@ -41,6 +41,11 @@ Checked 2026-12-05 on a workstation (util-linux 2.42.4, systemd 262) and in a VM
 - **One typed passphrase opens every volume that shares it:** systemd-cryptsetup caches it in the kernel keyring for 2.5 minutes (`password-cache=`, default `yes`), and the next volume opened with it without asking. V: https://www.freedesktop.org/software/systemd/man/257/crypttab.html (`password-cache=`); the reuse across volumes as built (the boot journal).
 - **systemd names each `crypttab` volume's unit `systemd-cryptsetup@<name>.service`, with each `-` of the name escaped as `\x2d`:** `luks-324736c9-…` becomes `systemd-cryptsetup@luks\x2d324736c9\x2d….service`. An `After=` must use the escaped form, with one backslash: `systemd-escape --template=systemd-cryptsetup@.service <name>` prints it. A name with two backslashes is a unit systemd reports as `not-found`, and the ordering silently does nothing. V (as built: `systemctl list-units --all 'systemd-cryptsetup@*'`).
 - **`nofail` in `crypttab` drops the volume's ordering before `cryptsetup.target`,** so services that need it order themselves after its unit. V: https://www.freedesktop.org/software/systemd/man/257/crypttab.html (`nofail`)
+- **`grubby --update-kernel=ALL --args=…` writes four places:** each boot entry, `/etc/default/grub` and `/etc/kernel/cmdline`, and an argument that is there is replaced, every time it occurs. `kernel-install add` takes a new kernel's line from `/etc/kernel/cmdline`. V (as built: grubby 8.40).
+  - **Each boot entry is replaced as a whole** (`sed -i`), and `/etc/kernel/cmdline` is written in place (`echo … >`). A file of that name that is missing is written from a boot entry; an empty one gets the new arguments only. V: `grubby-bls`, 8.40.
+  - **Killed after 10 to 99 ms, 60 times,** every file held the whole old line or the whole new one. In 7 of them only `/etc/kernel/cmdline` was still old. V (as built). A power loss was not tried.
+- **The rescue boot entry has no SSH server:** its initramfs is made before `dracut-sshd` is installed, and `dracut --regenerate-all` doesn't rebuild it. V (as built).
+- **GRUB's one-time boot (`grub2-reboot`) keeps its state in `/boot/grub2/grubenv`,** which is "only available when installed on a plain disk (no LVM or RAID)". V: GRUB's manual, "The GRUB environment block".
 
 ## A root on md
 

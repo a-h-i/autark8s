@@ -63,6 +63,16 @@ system=$(readlink -f /dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_VMSYS0001)
 
 ok "the uplink is the card with the host file's MAC" test -n "$uplink"
 
+# network_args: from command lines on stdin, the arguments that bring the network up in the initramfs, once per set that differs.
+network_args() { while read -r args || [[ -n $args ]]; do tr ' ' '\n' <<<"$args" | grep -iE '^(ip|bootif|rd\.bootif)=' | xargs; done | sort -u; }
+entry_network() { grubby --info=ALL | sed -n 's/^args="\(.*\)"$/\1/p' | network_args; }
+default_network() { sed -nE "s/^GRUB_CMDLINE_LINUX=(['\"]?)(.*)\1\$/\2/p" /etc/default/grub | network_args; }
+new_kernel_network() { network_args </etc/kernel/cmdline; }
+network="ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-52-54-00-00-53-01"
+is "the initramfs's network on each boot entry's command line" "$network" entry_network
+is "the initramfs's network in /etc/default/grub" "$network" default_network
+is "the initramfs's network in /etc/kernel/cmdline" "$network" new_kernel_network
+
 is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
 is "what the volume group vms sits on" "crypt disk part" under vms
 is "the partition under the volume group vms" "${system}p4" \

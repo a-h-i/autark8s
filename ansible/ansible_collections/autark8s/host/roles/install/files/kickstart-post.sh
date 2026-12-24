@@ -23,9 +23,6 @@ method=auto
 PROFILE
 chmod 600 /etc/NetworkManager/system-connections/uplink.nmconnection
 
-ifname=$(</root/.autark8s-uplink)
-rm -f /root/.autark8s-uplink
-
 if [[ $encrypted == yes ]]; then
   sed -i -E 's/^(luks-[^[:space:]]+)[[:space:]]+(UUID=[^[:space:]]+)[[:space:]]+none.*$/\1 \2 none luks/' /etc/crypttab
   # The initramfs asks for the root's volume only, whatever other LUKS volumes the drives come to hold.
@@ -33,7 +30,7 @@ if [[ $encrypted == yes ]]; then
   [[ ${#luks[@]} -eq 1 ]] || {
     echo "install: /etc/crypttab names ${#luks[@]} LUKS volumes, not the root's one" >&2; exit 1
   }
-  args="rd.neednet=1 ip=${address}::${gateway}:${netmask}::${ifname}:none rd.luks.uuid=${luks[0]}"
+  args="rd.neednet=1 ip=${address}::${gateway}:${netmask}:::none BOOTIF=01-${uplink_mac//:/-} rd.luks.uuid=${luks[0]}"
 
   # EPEL, which kickstart-packages.sh enabled, has it.
   dnf install -y dracut-sshd
@@ -53,5 +50,5 @@ if [[ $encrypted == yes ]]; then
   grubby --update-kernel=ALL --args="$args"
   grub2-mkconfig -o /boot/grub2/grub.cfg
 fi
-# The installer's own initramfs was built with its name for the card.
+# The initramfs the installer built lacks the files above.
 dracut -f --regenerate-all
