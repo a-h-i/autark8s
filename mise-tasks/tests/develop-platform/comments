@@ -61,7 +61,7 @@ kinds = {"login": author, "type": "Bot" if author.endswith("[bot]") else "User"}
 one = {"id": int(number), "user": kinds, "body": body, "created_at": f"2026-01-01T00:00:{int(number):02d}Z"}
 one["html_url"] = f"https://github.com/o/r/issues/7#{anchor}{number}"
 if kind == "reviews":
-    one["state"] = "COMMENTED"
+    one["state"], one["submitted_at"] = "COMMENTED", one.pop("created_at")
 if kind == "lines":
     one["path"], one["line"] = "a/file", 3
 if len(sys.argv) > 6:
@@ -164,6 +164,23 @@ field() {
   [ "$(field '[(w["kind"], w["by"], w.get("asked_by")) for w in d["written"]]')" = "[('review', 'owner', None), ('line', 'stranger', 'owner'), ('line', 'owner', None)]" ]
   [ "$(field 'd["written"][1]["where"]')" = "a/file:3" ]
   [ "$(field 'd["left_out"]')" = "{'stranger': 2}" ]
+}
+
+@test "comments: a review its author has not submitted yet is left out" {
+  top owner pull
+  wrote reviews 1 owner 'a review'
+  wrote reviews 2 owner 'still being written'
+  python3 - "$GH/reviews.json" <<'PY'
+import json, sys
+pages = json.load(open(sys.argv[1]))
+pages[0][1]["state"] = "PENDING"
+del pages[0][1]["submitted_at"]
+json.dump(pages, open(sys.argv[1], "w"))
+PY
+  run "$repo/scripts/comments" 7
+  [ "$status" -eq 0 ]
+  [ "$(field '[w["body"] for w in d["written"]]')" = "['a review']" ]
+  [ "$(field 'd["left_out"]')" = "{}" ]
 }
 
 @test "comments: an issue is not asked for reviews" {
