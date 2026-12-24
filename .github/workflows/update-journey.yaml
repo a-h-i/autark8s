@@ -1,0 +1,53 @@
+name: update-journey
+# Takes a project of the oldest supported release, with random edits of an adopter's, to the latest release and to this
+# source, and fails on a difference from a new project (mise run update-journey). The log has the seed that repeats a run.
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - cli/**
+      - adi/**
+      - tests/update-journey/**
+      - docs/releases/*.md
+      - mise.toml
+      - mise.lock
+      - .github/workflows/update-journey.yaml
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The downloads; mise's own cache in it is larger than what it saves.
+      DOWNLOADS: |
+        ~/.cache/autark8s-update-journey/releases
+        ~/.cache/autark8s-update-journey/providers
+        ~/.cache/autark8s-update-journey/mise/data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # --locked fails the job when a tool has no lock entry.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.12
+          cache: false
+          install_args: --locked go
+      - id: restored
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DOWNLOADS }}
+          key: update-journey-${{ hashFiles('tests/update-journey/oldest-supported', 'docs/releases/*.md', 'cli/internal/project/starter/mise/autark8s.toml', 'cli/internal/project/tofu/versions.tf.tmpl') }}
+          restore-keys: update-journey-
+      - name: The adopter's update journey
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise run update-journey
+      # Only main saves: a pull request's cache would serve that pull request alone.
+      - if: github.ref == 'refs/heads/main' && steps.restored.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.DOWNLOADS }}
+          key: ${{ steps.restored.outputs.cache-primary-key }}

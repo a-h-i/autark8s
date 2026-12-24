@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go-unit: ${{ steps.match.outputs.go-unit }}
+      update-journey: ${{ steps.match.outputs.update-journey }}
       python-unit: ${{ steps.match.outputs.python-unit }}
       selinux-pkg-check: ${{ steps.match.outputs.selinux-pkg-check }}
       host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
@@ -45,7 +46,7 @@ jobs:
         id: match
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+            go-unit update-journey python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
             autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python > matched
           cat matched >> "$GITHUB_OUTPUT"
@@ -59,6 +60,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+  update-journey:
+    needs: changes
+    if: needs.changes.outputs.update-journey == 'true'
+    uses: ./.github/workflows/update-journey.yaml
   python-unit:
     needs: changes
     if: needs.changes.outputs.python-unit == 'true'
@@ -168,6 +173,7 @@ jobs:
       - changes
       - check
       - go-unit
+      - update-journey
       - python-unit
       - selinux-pkg-check
       - host-pkg-check

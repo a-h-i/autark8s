@@ -195,8 +195,10 @@ func flatten(path string, value any) []string {
 		}
 		for i, item := range v {
 			name := fmt.Sprint(i)
-			if m, ok := item.(map[string]any); ok && (m["alert"] != nil || m["record"] != nil) {
-				name = fmt.Sprintf("%v%v", m["alert"], m["record"])
+			if m, ok := item.(map[string]any); ok && m["alert"] != nil {
+				name = fmt.Sprint(m["alert"])
+			} else if ok && m["record"] != nil {
+				name = fmt.Sprint(m["record"])
 			} else if text, ok := item.(string); ok && (strings.HasSuffix(path, ".resources") || strings.HasSuffix(path, ".components")) {
 				name = text
 			}

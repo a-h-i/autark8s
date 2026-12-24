@@ -86,22 +86,6 @@ func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 	}
 }
 
-func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
-	t.Parallel()
-	want := freshAlerts(t)
-	for _, from := range []string{"v0.1.1", "v0.2.0"} {
-		t.Run(from, func(t *testing.T) {
-			root := alertsProject(t, from, unedited)
-			updateToV021(t, root, from)
-			for _, f := range alertFiles {
-				if got := read(t, root, alertsDir+f); got != want[f] {
-					t.Errorf("%s:\n%s\nwant:\n%s", f, got, want[f])
-				}
-			}
-		})
-	}
-}
-
 func TestAnAdoptersThresholdAndAlertAreKeptWhenTheLinksMove(t *testing.T) {
 	t.Parallel()
 	own := "        - alert: AdoptersOwnAlert\n          expr: vector(1)\n"
