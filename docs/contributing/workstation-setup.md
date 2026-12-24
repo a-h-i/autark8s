@@ -4,6 +4,7 @@ What a machine needs to work on this repo, beyond what an adopter's needs. Do st
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. On Linux, `tests:manage-hosts:reboot-container` needs podman itself, rootless, and skips without it. The doctor doesn't check for either.
 - **`mise run setup`** installs what is not a tool: the Ansible collections, and the npm package the diagrams take their colours from. `mise install` runs it, and so does entering the repo in a shell with `mise activate`.
+- **In a worktree, start mise inside it,** or in the main checkout with `-C`. Started elsewhere, `mise -C <worktree>` on a worktree below `.claude/worktrees/` can pass a task without running it ([mise.md](../../design/mise.md#3-working-with-it)).
 - **The hooks** are installed by entering the repo in a shell with `mise activate`. A different existing hook is moved to `<hook>.old`. The headers of [scripts/pre-commit](../../scripts/pre-commit) and [scripts/pre-push](../../scripts/pre-push) say what each does.
   - Never skip one with `--no-verify`. If it fails, fix the cause.
   - A shared machine that relies on CI turns the pre-push hook off with `git config autark8s.prePush off` (`--global` for a user, `--system` for the machine). Then run the check that covers the change, push, and read the pull request's checks.
