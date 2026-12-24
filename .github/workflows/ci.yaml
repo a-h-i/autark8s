@@ -1,7 +1,8 @@
 name: ci
 # A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
 # each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
-# them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
+# them when this file or that script changes; a workflow it skips counts as passed. pkg-check picks the packages a pull
+# request changes by itself (packaging/checks). On main each workflow runs on its
 # own push, and the packages' checks before a publish (rpm-publish.yaml, deb-publish.yaml). No package is published from a
 # release branch, so a pull request into one runs neither the packages' checks nor the tests of publishing.
 on:
@@ -16,11 +17,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      selinux-pkg-check: ${{ steps.match.outputs.selinux-pkg-check }}
-      host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
-      libvirt-exporter-pkg-check: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
-      smartctl-exporter-pkg-check: ${{ steps.match.outputs.smartctl-exporter-pkg-check }}
-      autark8s-dev-pkg-check: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
       host-vm: ${{ steps.match.outputs.host-vm }}
       images: ${{ steps.match.outputs.images }}
       scan-go: ${{ steps.match.outputs.scan-go }}
@@ -48,11 +44,10 @@ jobs:
           BASE_BRANCH: ${{ github.base_ref }}
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
+            host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
           if [[ $BASE_BRANCH == release/* ]]; then
-            sed -i -E 's/^(.*-pkg-check|publish-(deb|rpm)-test)=true$/\1=false/' matched
+            sed -i -E 's/^(publish-(deb|rpm)-test)=true$/\1=false/' matched
           fi
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
@@ -107,26 +102,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: scripts/coverage-post "$GITHUB_REPOSITORY" "$PR" "$HEAD_COMMIT" "$RUNNER_TEMP/comment.md"
-  selinux-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.selinux-pkg-check == 'true'
-    uses: ./.github/workflows/selinux-pkg-check.yaml
-  host-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.host-pkg-check == 'true'
-    uses: ./.github/workflows/host-pkg-check.yaml
-  libvirt-exporter-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.libvirt-exporter-pkg-check == 'true'
-    uses: ./.github/workflows/libvirt-exporter-pkg-check.yaml
-  smartctl-exporter-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.smartctl-exporter-pkg-check == 'true'
-    uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
-  autark8s-dev-pkg-check:
-    needs: changes
-    if: needs.changes.outputs.autark8s-dev-pkg-check == 'true'
-    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
+  pkg-check:
+    if: ${{ !startsWith(github.base_ref, 'release/') }}
+    uses: ./.github/workflows/pkg-check.yaml
+    with:
+      checks: HEAD^1
   host-vm:
     needs: changes
     if: needs.changes.outputs.host-vm == 'true'
@@ -216,11 +196,7 @@ jobs:
     needs:
       - changes
       - check
-      - selinux-pkg-check
-      - host-pkg-check
-      - libvirt-exporter-pkg-check
-      - smartctl-exporter-pkg-check
-      - autark8s-dev-pkg-check
+      - pkg-check
       - host-vm
       - images
       - scan-go

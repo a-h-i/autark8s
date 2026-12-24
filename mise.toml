@@ -121,7 +121,7 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # mise-tasks/ is shell, and shfmt -f doesn't know the shebang of a traced one, so those are named apart.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/compare-builds", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/compare-builds", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shfmt -w"
 
 [tasks.format-python]

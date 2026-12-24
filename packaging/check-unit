@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Build, lint and test a unit's packages for one release of a distribution, in its build-tools image.
-# Usage: packaging/check-unit UNIT DIST RELEASE, from the repository's root. The unit's check workflow runs it.
+# Usage: packaging/check-unit UNIT DIST RELEASE, from the repository's root. pkg-check.yaml runs it.
 #
 # It builds the unit and the units it needs (packaging/build-unit --with-needs), builds the unit once more and fails
 # unless both builds gave the same packages (packaging/compare-builds), then runs the unit's test as root in the

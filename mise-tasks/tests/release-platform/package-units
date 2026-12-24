@@ -4,10 +4,10 @@
 #MISE   "scripts/traced",
 #MISE   "packaging/build-unit",
 #MISE   "packaging/check-unit",
+#MISE   "packaging/checks",
 #MISE   "packaging/compare-builds",
 #MISE   "packaging/lib.sh",
 #MISE   "packaging/releases",
-#MISE   "packaging/require-checks",
 #MISE ]
 #MISE outputs=[".cache/test-notes/release-platform-package-units"]
 #MISE output="summary"
@@ -17,7 +17,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for which releases and units packaging/releases, packaging/build-unit and packaging/require-checks take, in a fixture repository
+# Tests for which releases and units packaging/releases, packaging/build-unit and packaging/checks take, in a fixture repository
 # whose build-tools images print what they are asked to run.
 
 setup() {
@@ -25,7 +25,7 @@ setup() {
   mkdir "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo" || return
   mkdir -p packaging/{one,two,three}
-  cp "$repo"/packaging/{lib.sh,releases,build-unit,check-unit,compare-builds,require-checks} packaging/
+  cp "$repo"/packaging/{lib.sh,releases,build-unit,check-unit,compare-builds,checks} packaging/
   printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\nubuntu: [resolute]\n' >packaging/distributions.yaml
   echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
   printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
@@ -183,54 +183,70 @@ refused() {
   [[ $output == $'alma 10\nalma 11' ]]
 }
 
-# needs FILTER [FORMAT]: what `toJSON(needs)` gives the publish job when the units' checks passed, changed by a jq filter;
-# then packaging/require-checks for FORMAT, by default rpm.
-needs() {
-  NEEDS=$(jq -n '{
-    releases: {result: "success", outputs: {releases: "[]"}},
-    one: {result: "success", outputs: {}}, two: {result: "success", outputs: {}}, three: {result: "success", outputs: {}}
-  } | '"$1")
-  export NEEDS
-  run packaging/require-checks "${2:-rpm}"
+# checks WHAT: packaging/checks, as lines `UNIT DIST RELEASE`.
+checks() {
+  command -v jq >/dev/null || skip "jq is not installed"
+  packaging/checks "$1" | jq -r '.[] | "\(.unit) \(.dist) \(.release)"'
 }
 
-@test "units whose checks passed may be published" {
-  needs .
-  [ "$status" -eq 0 ]
-}
-
-@test "a unit with no check the publish job waited for stops the publish" {
-  # A new folder nobody wired, and a job left out of the needs.
-  mkdir packaging/four
-  echo 'distributions: [alma]' >packaging/four/unit.yaml
-  needs .
-  [ "$status" -eq 1 ]
-  [[ $output == *"four: "* ]]
-  rm -r packaging/four
-  needs 'del(.two)'
-  [ "$status" -eq 1 ]
-  [[ $output == *"two: "* ]]
-}
-
-@test "each publishing workflow needs the checks of the units with its format alone" {
-  needs 'del(.one, .two, .three)' deb
-  [ "$status" -eq 0 ]
-  echo 'distributions: [debian]' >packaging/two/unit.yaml
-  needs 'del(.two)'
-  [ "$status" -eq 0 ]
-  needs 'del(.two)' deb
-  [ "$status" -eq 1 ]
-  [[ $output == *"two: "*"deb-publish.yaml"* ]]
-  run packaging/require-checks
-  [ "$status" -eq 2 ]
-}
-
-@test "a check that did not pass stops the publish, and so does a run with no needs" {
-  for result in skipped failure cancelled; do
-    needs ".one.result = \"$result\""
-    [ "$status" -eq 1 ]
-    [[ $output == *"one: "*"$result"* ]]
+# change FILE...: commits a change to each, and prints the units it has checked.
+change() {
+  local file
+  for file in "$@"; do
+    mkdir -p "$(dirname "$file")"
+    echo "# x" >>"$file"
   done
-  NEEDS='' run packaging/require-checks rpm
+  git add -A
+  git commit -qm change
+  checks HEAD^ | cut -d' ' -f1 | uniq | paste -sd' ' -
+}
+
+# history: makes the fixture a git repository.
+history() {
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.org GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.org
+  git init -q
+  git add -A
+  git commit -qm base
+}
+
+@test "a publish has every unit checked, a folder just added too, for each release with its format" {
+  mkdir packaging/four
+  echo 'distributions: [alma, debian]' >packaging/four/unit.yaml
+  [[ $(checks rpm) == $'four alma 10\nfour alma 11\none alma 10\none alma 11\none fedora 45\nthree fedora 45\ntwo alma 10\ntwo alma 11' ]]
+  [[ $(checks deb) == "four debian trixie" ]]
+}
+
+@test "a change to a unit has it checked, and the units that need it, for every release" {
+  history
+  [[ $(change packaging/three/a.spec) == three ]]
+  [[ $(checks HEAD^) == "three fedora 45" ]]
+  [[ $(change packaging/two/a.spec) == two ]]
+  [[ $(change packaging/one/folder/a) == "one two" ]]
+}
+
+@test "a change to a path a unit is built from has it checked, unless the unit leaves the path out" {
+  echo 'built-from: [src, ":!src/tests", go.mod]' >>packaging/three/unit.yaml
+  history
+  [[ $(change src/new/a.go) == three ]]
+  [[ $(change go.mod) == three ]]
+  [[ -z $(change src/tests/a.go src-other/a.go) ]]
+  git mv src/new/a.go moved.go
+  [[ $(change other) == three ]]
+}
+
+@test "a change to a file the units share has them all checked, and one outside them none" {
+  history
+  for file in packaging/build-rpm packaging/distributions.yaml images/alma-build-tools/files/a LICENSE .github/workflows/pkg-check.yaml; do
+    [[ $(change "$file") == "one three two" ]]
+  done
+  [[ -z $(change docs/a.md packaging/README.md images/other/Dockerfile .github/workflows/other.yaml) ]]
+  [[ $(packaging/checks HEAD^) == '[]' ]]
+}
+
+@test "a commit that does not exist is refused, never read as no change" {
+  history
+  run packaging/checks nosuch
   [ "$status" -ne 0 ]
+  [[ $output != *'[]'* ]]
 }

@@ -5,10 +5,9 @@
 
 # Sourced by the scripts of this folder, which run from the repository's root. It ends the script when
 # packaging/distributions.yaml or a unit.yaml is in a form yaml_list does not read, or a unit.yaml names no distribution.
-#   units                    every unit: a folder of packaging/ with a unit.yaml
+#   units [DIST]             every unit, a folder of packaging/ with a unit.yaml, or those built for a distribution
 #   yaml_list FILE KEY       the items of the line `KEY: [item, ...]` of FILE, one a line
 #   package_format DIST      the format of a distribution's packages: deb or rpm
-#   built_for_format UNIT FORMAT  whether a distribution the unit is built for has packages of FORMAT
 #   releases [UNIT...]       a line `DIST RELEASE` for each release packaging/distributions.yaml lists, or with a
 #                            UNIT, for each of a distribution one of the units is built for
 #   require_release DIST RELEASE [UNIT...]  ends the script unless releases has that line
@@ -18,9 +17,9 @@
 public_key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
 
 units() {
-  local file
+  local file dist=${1-}
   for file in packaging/*/unit.yaml; do
-    basename "$(dirname "$file")"
+    [[ -n $dist ]] && ! yaml_list "$file" distributions | grep -xF "$dist" >/dev/null || basename "$(dirname "$file")"
   done
 }
 
@@ -33,14 +32,6 @@ package_format() {
     debian | ubuntu) echo deb ;;
     *) echo rpm ;;
   esac
-}
-
-built_for_format() {
-  local dist
-  while IFS= read -r dist; do
-    [[ $(package_format "$dist") != "$2" ]] || return 0
-  done < <(yaml_list "packaging/$1/unit.yaml" distributions)
-  return 1
 }
 
 releases() {
@@ -75,7 +66,7 @@ require_release() {
 
 # check_lists FILE: ends the script unless every line of FILE is blank, a comment or a list yaml_list reads.
 check_lists() {
-  local item='("[A-Za-z0-9._-]+"|[A-Za-z0-9._-]+)' bad
+  local item='("[A-Za-z0-9._/:!-]+"|[A-Za-z0-9._/-]+)' bad
   bad=$(grep -nvE "^[[:space:]]*(#.*)?\$|^[a-z0-9-]+:[[:space:]]*\[ *($item( *, *$item)*)? *\][[:space:]]*(#.*)?\$" "$1") || [[ $? -eq 1 ]] || exit 1
   [[ -z $bad ]] || {
     echo "$1: every line must be \`key: [item, ...]\` or a comment, not:"$'\n'"$bad" >&2

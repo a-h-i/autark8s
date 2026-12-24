@@ -1,55 +1,85 @@
 name: pkg-check
-# Builds, lints and tests one unit's packages (packaging/check-unit) for each release it is built for
-# (packaging/releases). Each unit's own check, <unit>-pkg-check.yaml, calls it. The packages are kept as an artifact.
+# Builds, lints and tests the units' packages (packaging/check-unit), each for every release it is built for. ci.yaml runs
+# it for the units a pull request changes, rpm-publish.yaml and deb-publish.yaml for every unit of their format
+# (packaging/checks).
+# The packages of a check that passed are the run's artifact <unit>-<distribution><release>, which a publish takes.
+# The SELinux policy is also checked against what each module's .checks file lists, and its artifact holds sediff's report
+# of it against the release's, and on a pull request, of what that changes (packaging/selinux/delta), as the job summary does.
 on:
   workflow_call:
     inputs:
-      unit:
-        description: The unit's folder in packaging/.
+      checks:
+        description: The argument of packaging/checks, rpm, deb or the commit to compare with.
         type: string
         required: true
 permissions:
   contents: read
 jobs:
-  releases:
+  units:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     outputs:
-      releases: ${{ steps.list.outputs.releases }}
+      checks: ${{ steps.list.outputs.checks }}
     steps:
+      # A pull request's merge commit and its first parent, the base branch's tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - id: list
         env:
-          UNIT: ${{ inputs.unit }}
+          CHECKS: ${{ inputs.checks }}
         run: |
-          releases=$(packaging/releases --json "$UNIT")
-          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          checks=$(packaging/checks "$CHECKS")
+          echo "checks=$checks" | tee -a "$GITHUB_OUTPUT"
   check:
-    needs: releases
+    needs: units
+    if: needs.units.outputs.checks != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.releases.outputs.releases) }}
+        include: ${{ fromJSON(needs.units.outputs.checks) }}
+    env:
+      IMAGE_RUNTIME: docker
+      UNIT: ${{ matrix.unit }}
+      DIST: ${{ matrix.dist }}
+      RELEASE: ${{ matrix.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Build, lint and test
-        env:
-          IMAGE_RUNTIME: docker
-          UNIT: ${{ inputs.unit }}
-          DIST: ${{ matrix.dist }}
-          RELEASE: ${{ matrix.release }}
         run: packaging/check-unit "$UNIT" "$DIST" "$RELEASE"
+      - name: Check the SELinux policy and report on it
+        if: matrix.unit == 'selinux'
+        run: make -C packaging/selinux check diff DIST="$DIST" RELEASE="$RELEASE"
+      - name: What the pull request changes in the policy
+        if: matrix.unit == 'selinux' && github.event_name == 'pull_request'
+        run: |
+          out=$(packaging/selinux/delta HEAD^1 "$DIST" "$RELEASE")
+          {
+            echo "### $DIST $RELEASE: what this pull request changes in the policy"
+            if [[ -z $out ]]; then
+              echo "The base has no SELinux policy to compare with."
+            elif [[ ! -s $out ]]; then
+              echo "Nothing."
+            else
+              echo "$(wc -l <"$out") lines; the first 300, the rest in the artifact:"
+              echo '```text'
+              head -n 300 "$out"
+              echo '```'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+      # Every path is below the unit's build/, which makes that folder the artifact's root.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
         with:
-          name: ${{ inputs.unit }}-${{ matrix.dist }}${{ matrix.release }}
+          name: ${{ matrix.unit }}-${{ matrix.dist }}${{ matrix.release }}
           path: |
-            packaging/${{ inputs.unit }}/build/*/rpm/RPMS/*/*.rpm
-            packaging/${{ inputs.unit }}/build/*/deb/*.deb
-          if-no-files-found: ignore
+            packaging/${{ matrix.unit }}/build/*/rpm/RPMS/*/*.rpm
+            packaging/${{ matrix.unit }}/build/*/deb/*.deb
+            packaging/${{ matrix.unit }}/build/*/sediff.txt
+            packaging/${{ matrix.unit }}/build/delta-*.txt
+          if-no-files-found: error

@@ -9,8 +9,7 @@
 # file that differs between BASE and HEAD, and `<workflow>=false` for each other one: the lines a
 # workflow's step adds to $GITHUB_OUTPUT.
 #
-# A workflow's paths are its `on.push.paths`, or where it has none the patterns of its top-level `env` value
-# PKG_CHECK_TRIGGER_PATHS, one a line. They match as GitHub matches `on.push.paths`: `*` stops at a `/`, `**`
+# A workflow's paths are its `on.push.paths`. They match as GitHub matches them: `*` stops at a `/`, `**`
 # doesn't, and a file counts when the last pattern that matches it has no `!`. A pattern with another
 # special character, or a workflow with no paths, ends the script with status 1.
 # --all-on PATTERN prints true for every WORKFLOW when a changed file matches it.
@@ -82,8 +81,8 @@ done
 for workflow in "$@"; do
   file=.github/workflows/$workflow.yaml
   [[ -f $file ]] || die "no workflow $file"
-  listed=$(yq '(.on.push.paths // [] | .[]), (.env.PKG_CHECK_TRIGGER_PATHS // "")' "$file" | sed '/^$/d') || die "can't read $file"
-  [[ -n $listed ]] || die "$file has no on.push.paths and no PKG_CHECK_TRIGGER_PATHS"
+  listed=$(yq '.on.push.paths // [] | .[]' "$file") || die "can't read $file"
+  [[ -n $listed ]] || die "$file has no on.push.paths"
   mapfile -t patterns <<<"$listed"
   run=$all
   # Matched even when every workflow runs, so a pattern that can't be matched is reported at once.
