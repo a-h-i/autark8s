@@ -12,7 +12,7 @@ Status: draft
 
 A cluster of three lost one control plane's VM and system disk. Its reader checks the case, runs `cluster sync`, reads the plan, types `yes`, and has three control planes again under the same names. Nothing is removed from etcd by hand and the topology is not edited.
 
-**Why:** the published page takes six commands and a topology change to do what one sync did in four runs out of four. Those runs applied with `--apply` and had no change waiting.
+**Why:** the published page has the reader remove the member by hand, delete the node and rename the control plane in the topology, to do what one sync did in four runs out of four. Those runs applied with `--apply` and had no change waiting.
 
 ## Words
 
