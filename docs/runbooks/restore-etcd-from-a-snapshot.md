@@ -5,7 +5,7 @@
 
 A cluster with one control plane has one etcd member, so its snapshot is the only copy of the cluster's state. A change made after the snapshot is undone: an app changed since then, a Secret rotated since then.
 
-This page is for a cluster with one control plane, whose VM runs.
+This page is for a cluster with one control plane, whose VM runs. When the VM and its volumes are gone: [recover-every-control-plane-with-a-snapshot.md](recover-every-control-plane-with-a-snapshot.md).
 
 `<cluster>` is the cluster and `<ip>` its control plane's address. Run every command from the project's root, in one shell.
 
@@ -21,12 +21,13 @@ This section is for a healthy cluster. When etcd doesn't run, go to step 2: don'
 **On macOS,** run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"` after the first block and before the `etcd snapshot` command: the snapshot's folder is the CLI's RAM disk, which `XDG_RUNTIME_DIR` may not point at.
 
 ```sh
-export KUBECONFIG=/dev/null
+export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
 eval "$(autark8s cluster kubeconfig <cluster>)"
-export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+config="$(autark8s cluster talosconfig <cluster>)" &&
+  export TALOSCONFIG="$config"
 ```
 
-- **If `cluster kubeconfig` or `cluster talosconfig` prints an error, stop.** `KUBECONFIG=/dev/null` makes every `kubectl` fail after a failed `cluster kubeconfig`, instead of reaching another cluster.
+- **If `cluster kubeconfig` or `cluster talosconfig` prints an error, stop.** The two `/dev/null` values make every `kubectl` and `talosctl` fail after a failed command, instead of reaching another cluster.
 
 Then check the cluster:
 
@@ -51,9 +52,12 @@ talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapsho
 The wipe can't be undone. Before it, in the shell you will recover in:
 
 ```sh
-export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
-export KUBECONFIG=/dev/null
+export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+config="$(autark8s cluster talosconfig <cluster>)" &&
+  export TALOSCONFIG="$config"
 ```
+
+- Expected: no error. **If it prints an error, run nothing below, and don't wipe:** `talosctl` would use another cluster's config.
 
 **On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
 
@@ -95,39 +99,14 @@ autark8s cluster sync <cluster>
 
 ## 4. Recover
 
-```sh
-talosctl -n <ip> bootstrap --recover-from="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
-eval "$(autark8s cluster kubeconfig <cluster>)"
-```
-
-- Expected: it prints the snapshot's hash, revision and key count. The API answers within a minute or two: `kubectl get --raw /readyz` prints `ok`.
-- **If `cluster kubeconfig` prints an error, stop:** until it succeeds, every `kubectl` fails rather than reach another cluster.
-- The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
-
-## 5. Restart Cilium
-
-After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts. Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
+Follow [recovering etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), then check:
 
 ```sh
-talosctl -n <ip> etcd members
-kubectl get nodes
-kubectl -n kube-system rollout restart daemonset/cilium
-kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
-```
-
-- Expected: one member; every node `Ready`; the rollout finishes within a few minutes.
-- The pods that crashed come back by themselves, after a restart delay of up to five minutes.
-
-## 6. Check
-
-```sh
-kubectl get pods -A
 flux reconcile kustomization apps
-kubectl -n flux-system get kustomizations
 autark8s cluster sync <cluster>
 ```
 
-- Expected: within ten minutes every pod is `Running` or `Completed`; `flux reconcile` ends with an applied revision; every Kustomization is `True`; sync ends with `<cluster> matches its topology: nothing changed`.
+- Expected: `flux reconcile` ends with an applied revision; sync ends with `<cluster> matches its topology: nothing changed`.
 - Remove the snapshot when it is no longer needed.
 - If `cluster sync` asks to make changes, answer no, and read what it would change.
 
