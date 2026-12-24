@@ -827,6 +827,8 @@ missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this w
   [ "$output" = "small-cp-1's member ID is $old, and it was $old" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/s/false$/true/')" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
+  run e2e_lost3_not_replaced "$(changed members-replaced '$p;$s/small-cp-3/small-cp-9/')" "$old" small-cp-1 "${names[@]}"
+  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '$p')" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/d')" "$old" small-cp-1 "${names[@]}"
