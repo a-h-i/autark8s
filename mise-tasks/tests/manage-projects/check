@@ -1125,6 +1125,16 @@ plugin_collection() {
   [[ "$output" == *"DOCUMENTATION.description.0: Must be a string"* ]]
 }
 
+@test "ansible-sanity finds a broken helper that a .gitignore of the collection names" {
+  plugin_collection
+  local c=$fx/ansible/ansible_collections/autark8s/host
+  printf 'def broken(\n' >"$c/plugins/plugin_utils/broken.py"
+  echo broken.py >"$c/plugins/plugin_utils/.gitignore"
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plugins/plugin_utils/broken.py"*"SyntaxError"* ]]
+}
+
 # encrypted <path>: write a Kubernetes Secret shaped like SOPS output: data and
 # stringData encrypted (encrypted_regex), the rest in plain text, and sops.mac.
 encrypted() {
