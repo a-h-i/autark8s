@@ -16,8 +16,8 @@ import (
 )
 
 func TestARequestOverGitHubsLimitSaysWhenToTryAgainAndHowToRaiseIt(t *testing.T) {
-	reset := time.Now().Add(20 * time.Minute)
-	at := "try again after " + reset.Format("15:04")
+	reset := time.Date(2026, time.December, 24, 12, 34, 1, 0, time.Local)
+	const at = "try again after 12:35"
 	for name, c := range map[string]struct{ remaining, token, want string }{
 		"over it without a token":    {"0", "", "403 Forbidden: its limit on requests is reached; " + at + ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"},
 		"over it with a token":       {"0", "example-token", "403 Forbidden: its limit on requests is reached; " + at},

@@ -216,7 +216,7 @@ func refusal(resp *http.Response) error {
 	}
 	wait := "later"
 	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-		wait = "after " + time.Unix(reset, 0).Format("15:04")
+		wait = "after " + time.Unix(reset+59, 0).Format("15:04")
 	}
 	if os.Getenv("GITHUB_TOKEN") == "" {
 		wait += ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"
