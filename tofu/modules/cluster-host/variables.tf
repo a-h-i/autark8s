@@ -32,6 +32,6 @@ variable "factory_iso_url" {
 }
 
 variable "build_dir" {
-  description = "Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/<cluster>/build)."
+  description = "Folder in memory for config ISOs: build/ in the cluster's runtime folder."
   type        = string
 }

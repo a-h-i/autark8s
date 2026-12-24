@@ -22,19 +22,24 @@ config="$(autark8s cluster talosconfig <cluster>)" &&
 ```
 
 - Expected: no error. **If it prints an error, run nothing below.**
-- **On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`: the snapshot's folder is the CLI's RAM disk, which `XDG_RUNTIME_DIR` may not point at.
 
 Then look at the snapshot, taken as [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) says:
 
 ```sh
-snapshot="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
-test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
+snapshot=
+if folder="$(autark8s cluster runtime-folder <cluster>)"; then
+  snapshot="$folder/etcd.snapshot"
+  test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
+else
+  echo "STOP: no runtime folder"
+fi
 ```
 
 - Expected: the snapshot is listed, with a size and a date.
 - **Say which cluster it is from and when it was taken.** The date `ls` shows is not proof: a copy gets the date it was made. If you can't say both, stop. Everything changed since it was taken is lost.
 - **If you can't establish that the snapshot command finished successfully, and that any copy completed intact, stop.** A copy cut short passes this check. Keep the original and the node as they are, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a snapshot or a secret there.
-- **On `STOP`, look for a snapshot kept elsewhere:** your own private copy, or one taken before a reboot or an upgrade. Copy it to the path above with `cp`, and run the block again.
+- **On `STOP: no runtime folder`, stop** and copy nothing: fix the error printed above it, then run the block again.
+- **On `STOP: no snapshot`, look for a snapshot kept elsewhere:** your own private copy, or one taken before a reboot or an upgrade. Copy it to `"$snapshot"`, the path the block sets, with `cp`, and run the block again.
 - **No command here shows that the file is whole.** Damage can surface late: a damaged file passes the recovery's first command and is found only by `service etcd` after it ([step 4](#4-recover)). Keep the original and the node as they are, whatever that shows.
 
 ## 2. Where it comes back

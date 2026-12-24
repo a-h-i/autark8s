@@ -14,6 +14,8 @@ from ansible_collections.autark8s.host.plugins.filter.network import (
     network_observe,
     network_plan,
     network_preflight,
+    network_unlock_line,
+    network_unlock_problems,
     network_verify,
 )
 
@@ -44,7 +46,8 @@ def dev(name, **kw):
 
 
 def uplink_dev(**kw):
-    return dev("eno1", nm_type="ethernet", physical=True, perm_mac=UPLINK_MAC, inet=[f"{HOST}/24"], **kw)
+    card = {"nm_type": "ethernet", "physical": True, "mac": UPLINK_MAC, "perm_mac": UPLINK_MAC, "inet": [f"{HOST}/24"]}
+    return dev("eno1", **{**card, **kw})
 
 
 def con(name, device=None, type_="ethernet", uuid=None, filename=None):
@@ -280,9 +283,27 @@ def test_preflight_refuses_an_uplink_off_the_default_route():
     assert result["problems"] == ["the uplink eno1 is not the default route's interface (eno2)"]
 
 
+def test_preflight_refuses_an_uplink_that_is_not_a_physical_card():
+    bond = dev("bond0", kind="bond", mac=UPLINK_MAC, perm_mac=UPLINK_MAC, inet=[f"{HOST}/24"])
+    got = network_preflight(
+        observed(bond, connections=[con("Wired", "bond0")], default_dev="bond0"), declared(uplink_mac=None)
+    )
+    assert len(got["problems"]) == 1
+    assert got["problems"][0].startswith("the uplink bond0 is not a physical card, so ")
+
+
+def test_preflight_refuses_an_uplink_that_uses_another_address_than_its_permanent_mac():
+    card = uplink_dev(mac="aa:bb:cc:dd:ee:99")
+    got = network_preflight(observed(card, connections=[con("Wired", "eno1")]), declared())
+    assert len(got["problems"]) == 1
+    assert got["problems"][0].startswith(
+        f"the uplink eno1 uses the address aa:bb:cc:dd:ee:99 and not its permanent MAC {UPLINK_MAC}, so "
+    )
+
+
 def test_preflight_refuses_an_uplink_without_ansible_host():
     o = observed(
-        dev("eno1", nm_type="ethernet", physical=True, perm_mac=UPLINK_MAC, inet=["198.51.100.11/24"]),
+        uplink_dev(inet=["198.51.100.11/24"]),
         connections=[con("Wired", "eno1")],
     )
     assert network_preflight(o, declared())["problems"] == [f"the uplink eno1 does not hold ansible_host {HOST}"]
@@ -641,3 +662,197 @@ def test_checkpoint_is_the_path_busctl_prints():
 def test_checkpoint_without_a_path_fails(output):
     with pytest.raises(ValueError, match="no checkpoint path"):
         network_checkpoint(output)
+
+
+# network_unlock_line
+
+OLD = f"ip={HOST}::198.51.100.1:255.255.255.0::enp0s4:none"
+NEW = f"ip={HOST}::198.51.100.1:255.255.255.0:::none BOOTIF=01-aa-bb-cc-dd-ee-01"
+LUKS = "rd.luks.uuid=0a1b"
+UNTOUCHED = {
+    "args": None,
+    "remove": [],
+    "change": False,
+    "rebuild_cmdline": False,
+    "lines": [],
+    "notes": [],
+    "problems": [],
+}
+
+
+def boot(*entries, default=None, cmdline=None, luks=LUKS, quote='"'):
+    """What the role reads: grubby's list of the entries, /etc/default/grub and /etc/kernel/cmdline."""
+    info = "".join(
+        f'index={n}\nkernel="/boot/vmlinuz-{n}"\nargs="{luks} {args}"\nroot="/dev/mapper/system-root"\n'
+        for n, args in enumerate(entries)
+    )
+    grub = "" if default is None else f"GRUB_TIMEOUT=1\nGRUB_CMDLINE_LINUX={quote}{default}{quote}\n"
+    return {"entries": info, "default_grub": grub, "cmdline": cmdline}
+
+
+def unlock(read):
+    return network_unlock_line(read, UPLINK_MAC.upper(), HOST)
+
+
+def everywhere(line):
+    return boot(f"ro {line}", f"ro {line}", default=line, cmdline=f"root=/dev/mapper/system-root ro {line}\n")
+
+
+def test_unlock_takes_the_cards_name_out_and_adds_its_mac():
+    got = unlock(everywhere(f"rd.neednet=1 {OLD} psi=1"))
+    assert got == {
+        **UNTOUCHED,
+        "args": NEW,
+        "change": True,
+        "lines": [f"{LUKS} ro rd.neednet=1 psi=1 {NEW}"],
+    }
+
+
+def test_unlock_changes_nothing_when_every_place_holds_the_line():
+    got = unlock(everywhere(f"rd.neednet=1 {NEW}"))
+    assert (got["args"], got["change"], got["problems"]) == (NEW, False, [])
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        boot(f"ro {OLD}", f"ro {NEW}", default=NEW, cmdline=f"root=/dev/a {NEW}"),
+        boot(f"ro {NEW}", default=OLD, cmdline=f"root=/dev/a {NEW}"),
+        boot(f"ro {NEW}", default=NEW, cmdline=f"root=/dev/a {OLD}"),
+        boot(f"ro {NEW}", "ro quiet", default=NEW, cmdline=f"root=/dev/a {NEW}"),
+        boot(f"ro {NEW} BOOTIF=01-aa-bb-cc-dd-ee-02", default=NEW, cmdline=f"root=/dev/a {NEW}"),
+        boot(f"ro {NEW.split()[0]}", default=NEW, cmdline=f"root=/dev/a {NEW}"),
+        boot(f"ro {NEW} {OLD}", default=NEW, cmdline=f"root=/dev/a {NEW}"),
+    ],
+    ids=["one entry old", "default old", "cmdline old", "an entry without it", "two MACs", "no MAC", "both lines"],
+)
+def test_unlock_changes_the_line_when_one_place_differs(read):
+    got = unlock(read)
+    assert (got["args"], got["change"], got["rebuild_cmdline"], got["problems"]) == (NEW, True, False, [])
+
+
+@pytest.mark.parametrize(
+    "cmdline",
+    ["", "\n", NEW, f"rd.neednet=1 {OLD}", f"rd.neednet rd.bootif=0 bootif=01-aa-bb-cc-dd-ee-02 {NEW}"],
+    ids=["empty", "a newline", "the new line", "the old line", "each argument it may hold"],
+)
+def test_unlock_has_a_kernel_cmdline_that_holds_only_the_network_rebuilt(cmdline):
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=cmdline))
+    assert (got["change"], got["rebuild_cmdline"], got["notes"]) == (True, True, [])
+
+
+@pytest.mark.parametrize(
+    "own", ["quiet", "rd.neednet.extra=1", "rd.neednet=2", "ip", "BOOTIF", "root=", "quiet root=", "xroot=/dev/a"]
+)
+def test_unlock_keeps_a_kernel_cmdline_with_options_of_its_own_and_says_that_it_names_no_root(own):
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"{own} {NEW}\n"))
+    assert (got["change"], got["rebuild_cmdline"]) == (False, False)
+    assert len(got["notes"]) == 1
+    assert got["notes"][0].startswith("/etc/kernel/cmdline names no root=, so a kernel installed later may not boot")
+
+
+@pytest.mark.parametrize("quote", ['"', "'", ""], ids=["double quotes", "single quotes", "no quotes"])
+@pytest.mark.parametrize("default", ["", " "], ids=["empty", "a space"])
+def test_unlock_does_not_count_an_empty_default_which_grubby_leaves(quote, default):
+    assert unlock(boot(f"ro {NEW}", default=default, quote=quote))["change"] is False
+
+
+def test_unlock_reads_a_default_in_single_quotes():
+    assert unlock(boot(f"ro {NEW}", default=NEW, quote="'"))["change"] is False
+    assert unlock(boot(f"ro {NEW}", default=OLD, quote="'"))["change"] is True
+
+
+@pytest.mark.parametrize(
+    ("more", "key"),
+    [("bootif=01-aa-bb-cc-dd-ee-02", "bootif"), ("rd.bootif=0", "rd.bootif")],
+    ids=["a lowercase bootif", "BOOTIF switched off"],
+)
+def test_unlock_takes_out_what_overrides_the_mac(more, key):
+    got = unlock(boot(f"ro {NEW} {more}", f"ro {NEW}", default=NEW))
+    assert (got["args"], got["remove"], got["change"]) == (NEW, [key], True)
+    assert got["lines"] == [f"{LUKS} ro {NEW}"]
+
+
+def test_unlock_needs_neither_file():
+    assert unlock(boot(f"ro {NEW}"))["change"] is False
+
+
+def test_unlock_keeps_a_hostname_and_a_setting_after_the_method():
+    got = unlock(boot(f"ip={HOST}::198.51.100.1:255.255.255.0:host-1:eno1:none:9000"))
+    assert got["args"].split()[0] == f"ip={HOST}::198.51.100.1:255.255.255.0:host-1::none:9000"
+
+
+@pytest.mark.parametrize("name", ["rd.luks.uuid", "rd.luks.name", "luks.uuid", "luks.name"])
+def test_unlock_changes_a_host_by_each_argument_that_opens_a_volume(name):
+    assert unlock(boot(f"ro {OLD}", luks=f"{name}=0a1b"))["change"] is True
+
+
+def test_unlock_leaves_a_host_without_remote_unlock_alone():
+    assert unlock(boot("ro quiet", default="quiet", cmdline="")) == UNTOUCHED
+
+
+def test_unlock_leaves_an_unencrypted_host_with_a_static_address_alone():
+    assert unlock(boot(f"ro {OLD}", default=OLD, cmdline="", luks="")) == UNTOUCHED
+
+
+@pytest.mark.parametrize("line", ["ip=dhcp", "ip=eno1:dhcp", "ip=[2001:db8::2]::[2001:db8::1]:64::eno1:none"])
+def test_unlock_leaves_a_line_of_another_form_alone_and_says_so(line):
+    got = unlock(everywhere(line))
+    assert {**got, "notes": []} == UNTOUCHED
+    assert len(got["notes"]) == 1
+    assert line in got["notes"][0]
+
+
+def test_unlock_refuses_an_address_that_is_not_the_hosts_and_gives_the_command():
+    got = unlock(everywhere(OLD.replace(HOST, "198.51.100.99")))
+    assert (got["args"], got["change"]) == (None, False)
+    assert got["problems"] == [
+        f"the kernels' command lines give the initramfs 198.51.100.99, and the host has {HOST}: if the gateway and the "
+        f"netmask are right, run grubby --update-kernel=ALL --args='{NEW}' on the host, then run this again"
+    ]
+
+
+def test_unlock_refuses_boot_entries_that_disagree_and_gives_a_command_for_each():
+    got = unlock(boot(f"ro {OLD}", f"ro {OLD.replace('100.1:', '100.2:')}"))
+    assert (got["args"], got["change"]) == (None, False)
+    assert len(got["problems"]) == 1
+    assert got["problems"][0].startswith("the kernels' command lines hold different networks: ")
+    for line in (NEW, NEW.replace("100.1:", "100.2:")):
+        assert f"grubby --update-kernel=ALL --args='{line}'" in got["problems"][0]
+
+
+# network_unlock_problems
+
+
+def profile(name="default_connection", ethernet=f"mac-address={UPLINK_MAC.upper()}", address=f"{HOST}/24", more=""):
+    """A profile as nm-initrd-generator prints it."""
+    return (
+        f"\n*** Connection '{name}' ***\n\n[connection]\nid=x\ntype=ethernet\n{more}\n[ethernet]\n{ethernet}\n\n"
+        f"[ipv4]\naddress1={address}\ngateway=198.51.100.1\nmethod=manual\n"
+    )
+
+
+CONFIGURATION = "\n*** Configuration '15-carrier-timeout.conf' ***\n\n[device-15-carrier-timeout]\nmatch-device=*\n"
+
+
+def test_a_line_that_gives_the_uplinks_mac_the_hosts_address_has_no_problem():
+    assert network_unlock_problems(CONFIGURATION + profile(), UPLINK_MAC, HOST) == []
+
+
+@pytest.mark.parametrize(
+    "printed",
+    [
+        "",
+        CONFIGURATION,
+        profile() + profile("second"),
+        profile(ethernet=""),
+        profile(ethernet="mac-address=aa:bb:cc:dd:ee:02"),
+        profile(address="198.51.100.99/24"),
+        profile(more="interface-name=eno1\n"),
+    ],
+    ids=["nothing", "no profile", "two profiles", "no MAC", "another MAC", "another address", "a card's name"],
+)
+def test_a_line_the_generator_reads_otherwise_is_a_problem(printed):
+    got = network_unlock_problems(printed, UPLINK_MAC, HOST)
+    assert len(got) == 1
+    assert got[0].startswith("the host's nm-initrd-generator")

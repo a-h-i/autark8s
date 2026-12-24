@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/component"
 	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
@@ -135,7 +136,7 @@ func (r raiseVersions) raise(env Env, rel string, find func([]*yaml.Node) []find
 	if err := r.st.save(env.Root); err != nil {
 		return false, err
 	}
-	if err := writeAtomic(path, out, info.Mode().Perm()); err != nil {
+	if err := atomicfile.Write(path, out, info.Mode().Perm()); err != nil {
 		// The file is as it was, so --abort must not take it for one this step changed.
 		if !owned {
 			r.st.Pending.Changed = slices.DeleteFunc(r.st.Pending.Changed, func(f string) bool { return f == rel })

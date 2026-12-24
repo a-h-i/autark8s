@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Fail on a test that skips without saying why"
+#MISE tags=["check"]
 #MISE sources=["mise-tasks/lint/skip-reasons", "mise-tasks/tests/**", "tests/**"]
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

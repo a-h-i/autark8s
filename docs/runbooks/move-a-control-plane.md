@@ -158,10 +158,11 @@ Nothing changes in this step.
 
    - It ends with `401`.
 
-2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one. On macOS, first run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
+2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one.
 
    ```sh
-   snapshot="${XDG_RUNTIME_DIR:?missing runtime directory}/autark8s/<cluster>/etcd-before-move.snapshot" &&
+   folder="$(autark8s cluster runtime-folder <cluster>)" &&
+     snapshot="$folder/etcd-before-move.snapshot" &&
      talosctl -n <kept ip> etcd snapshot "$snapshot"
    ```
 

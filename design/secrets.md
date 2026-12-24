@@ -20,6 +20,11 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
 
+`autark8s cluster runtime-folder <cluster>` prints a cluster's folder, and makes it when it is missing, so no page and no script spells the path.
+
+- **Why a command:** it needs no age key, and it doesn't depend on what `TALOSCONFIG` is in that shell. A path taken from `TALOSCONFIG` puts a snapshot on disk when that is a person's own `~/.talos/config`.
+- **It has no `--oidc`:** that folder is on disk, and must not be offered for a snapshot.
+
 ## 2. Who can decrypt what
 
 - **Admin keys:** one per person, at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.

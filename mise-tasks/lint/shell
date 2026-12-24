@@ -1,5 +1,6 @@
 #!/usr/bin/env -S scripts/traced --source-files bash
 #MISE description="Lint shell scripts and Bats tests with shellcheck"
+#MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "mise.lock",
@@ -22,6 +23,7 @@
 #MISE   "packaging/build-rpm",
 #MISE   "packaging/build-unit",
 #MISE   "packaging/check-unit",
+#MISE   "packaging/compare-builds",
 #MISE   "packaging/publish-rpm",
 #MISE   "packaging/publish-deb",
 #MISE   "packaging/releases",

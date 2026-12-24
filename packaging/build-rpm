@@ -37,6 +37,8 @@ for spec in "packaging/$unit"/*.spec; do
   else
     cp "$spec" "${specs[-1]}"
   fi
-  rpmbuild -bb --undefine _disable_source_fetch --define "_topdir $(realpath "$out")" "${specs[-1]}"
+  # A fixed build host, and the last changelog date as the build time, so two builds give the same package.
+  rpmbuild -bb --undefine _disable_source_fetch --define "_topdir $(realpath "$out")" \
+    --define "_buildhost reproducible" --define "use_source_date_epoch_as_buildtime 1" "${specs[-1]}"
 done
 [[ -n $release ]] || rpmlint --config packaging/rpmlint.toml "${specs[@]}" "$out"/RPMS/*/*.rpm

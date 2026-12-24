@@ -268,6 +268,7 @@ func TestAProviderARootMayUseIsKept(t *testing.T) {
 		"another version": {"versions.tf": func(s string) string {
 			return strings.NewReplacer("6.74.0", "6.80.0", "5.15.0", "5.16.0").Replace(s)
 		}},
+		"only the lock has it":       {"versions.tf": func(s string) string { return strings.Replace(s, shipped, "", 1) }},
 		"another file names it":      {"own.tf": func(string) string { return own }},
 		"a .tofu file names it":      {"own.tofu": func(string) string { return own }},
 		"a .tf.json file names it":   {"own.tf.json": func(string) string { return ownJSON }},

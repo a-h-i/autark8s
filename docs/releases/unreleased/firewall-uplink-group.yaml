@@ -1,0 +1,11 @@
+component: Fixed
+kind: host
+body: |-
+  Before, the host's firewall named the uplink's network card. A drive or card that was added, taken out or died could change that name at the next boot. The host then dropped every connection to its clusters' API and Talos ports, and its VMs lost their way to the internet, while SSH to the host still worked. The firewall now finds the card by its permanent MAC, whatever its name.
+
+  A host gets this with the next `autark8s host configure <host>`, which needs no reboot. Run it before the next change of hardware.
+
+  `host configure` now refuses two kinds of host, and leaves their firewall's rules as they were: one whose uplink is a bond or another virtual interface, and one whose uplink's card uses another address than its permanent MAC, such as one set by hand. The message says what to do.
+custom:
+  Title: |-
+    A host's firewall keeps working when an added or a dead drive renames the network card.

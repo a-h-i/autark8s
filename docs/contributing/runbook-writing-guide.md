@@ -33,6 +33,7 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 
 - The command, the result that means it worked, and where to look when it didn't.
 - No check that a script or playbook already makes.
+- A file in the CLI's runtime folder is named through `autark8s cluster runtime-folder`, never by a spelled path. Set a variable and chain the use to it: `folder="$(autark8s cluster runtime-folder <cluster>)" &&`. Written as `"$(…)/file"`, a failed command leaves `/file`, on disk.
 - No account of how the tool works: the code and the design docs hold that.
 - Written to the reader who runs it, whoever that is.
 

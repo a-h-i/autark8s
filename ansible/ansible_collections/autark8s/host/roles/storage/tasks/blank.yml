@@ -1,0 +1,21 @@
+---
+# Erases every signature on the unused device storage_ref names, and its first and last 16 MiB.
+- name: Find and check the device to blank
+  ansible.builtin.include_tasks: claim.yml
+
+- name: Blank the device
+  when: storage_device is truthy
+  block:
+    - name: Erase the array's superblock on {{ storage_device }}
+      ansible.builtin.command: mdadm --zero-superblock {{ storage_device }}
+      when: storage_ref.holds is defined and storage_ref.holds.type == 'linux_raid_member'
+      changed_when: true
+
+    - name: Wipe the signatures on {{ storage_device }}
+      ansible.builtin.command: wipefs --all --force {{ storage_device }}
+      changed_when: true
+
+    - name: Scrub {{ storage_device }}
+      ansible.builtin.include_tasks: scrub.yml
+      vars:
+        storage_scrub_device: "{{ storage_device }}"
