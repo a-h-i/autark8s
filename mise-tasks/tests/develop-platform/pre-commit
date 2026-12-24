@@ -134,7 +134,7 @@ hook() { (cd "$co" && "$co/scripts/pre-commit" "$@"); }
 @test "refuses the commit when mise's list of formatters can't be read" {
   echo LOUD >"$co/b.txt"
   git -C "$co" add b.txt
-  for list in '' 'not json' '{"tasks": null}' '{"tasks": [{}]}' '{"tasks": [{"name": ""}]}'; do
+  for list in '' 'not json' '{"tasks": null}' '{"tasks": {}}' '{"tasks": [{}]}' '{"tasks": [{"name": ""}]}'; do
     STUB_LIST=$list run hook
     [ "$status" -eq 1 ]
     [[ "$output" == *"can't read mise's list of formatters"* ]]
