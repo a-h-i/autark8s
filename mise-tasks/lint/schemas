@@ -1,5 +1,6 @@
 #!/usr/bin/env -S scripts/traced --source-files bash
 #MISE description="Lint the JSON Schemas (jsonschema lint)"
+#MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "mise.lock",

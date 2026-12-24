@@ -108,6 +108,13 @@ e2e_step1_finds() {
   e2e_say "finding: the pages' step 1 names of $cp: $(tr '\n' ',' <<<"${found:-nothing}" | sed 's/,$//; s/,/, /g')"
 }
 
+# e2e_left_on_host <vm>: what the selected host still has of the VM: its domain, a volume of any pool, a logical volume. A listing that fails fails it.
+e2e_left_on_host() {
+  local listing
+  listing=$(e2e_host_ssh 'set -e; virsh list --all --name; pools=$(virsh pool-list --all --name); for pool in $pools; do virsh vol-list "$pool"; done; lvs --noheadings -o lv_name') || return 1
+  rg "$1" <<<"$listing" || true
+}
+
 # e2e_destroy_vm <host> <vm>: the VM and its volumes are gone from its host; the host and its other VMs stay. On the way, step 1 of both
 # recovery pages must name what is left: the running VM, the VM shut off, and the disk without its VM.
 e2e_destroy_vm() {
@@ -270,7 +277,8 @@ e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3 cp=$4 worker_ip=$5
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
-    e2e_runbook "talosctl -n $cp_ip bootstrap --recover-from=\"\$XDG_RUNTIME_DIR/autark8s/$cluster/etcd.snapshot\""
+    e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
+  talosctl -n $cp_ip bootstrap --recover-from=\"\$folder/etcd.snapshot\""
   fi
   e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_state "$cp_ip" || true))"
   e2e_runbook "talosctl -n $cp_ip service etcd"

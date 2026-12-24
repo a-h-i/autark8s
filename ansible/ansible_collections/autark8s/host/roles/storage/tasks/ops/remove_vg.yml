@@ -5,6 +5,12 @@
     fail_msg: "{{ storage_action.vg }} is the root's volume group. Nothing was removed."
     quiet: true
 
+- name: "Find each physical volume where LVM finds it, before removing the volume group: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  loop: "{{ storage_action.pvs }}"
+  loop_control:
+    loop_var: storage_ref
+
 - name: Deactivate the volume group {{ storage_action.vg }}
   ansible.builtin.command: vgchange --activate n --select vg_uuid={{ storage_action.vg_uuid }}
   changed_when: true
@@ -13,13 +19,8 @@
   ansible.builtin.command: vgremove --force --select vg_uuid={{ storage_action.vg_uuid }}
   changed_when: true
 
-- name: "Check each physical volume before removing it: {{ storage_action.vg }}"
-  ansible.builtin.include_tasks: preflight.yml
-  vars:
-    storage_pf_device: "{{ item }}"
+- name: Remove each physical volume of {{ storage_action.vg }}
+  ansible.builtin.include_tasks: remove_pv.yml
   loop: "{{ storage_action.pvs }}"
-
-- name: Remove the physical volumes of {{ storage_action.vg }}
-  ansible.builtin.command: pvremove --force --force --yes {{ item }}
-  loop: "{{ storage_action.pvs }}"
-  changed_when: true
+  loop_control:
+    loop_var: storage_ref

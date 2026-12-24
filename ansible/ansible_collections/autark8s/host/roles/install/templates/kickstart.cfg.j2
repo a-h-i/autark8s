@@ -48,13 +48,6 @@ luks_options={{ luks | quote }}
 {{ lookup('ansible.builtin.file', 'kickstart-pre.sh') }}
 %end
 
-%post --nochroot --interpreter=/bin/bash --erroronfail
-set -euo pipefail
-trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT
-uplink_mac={{ uplink.mac | quote }}
-{{ lookup('ansible.builtin.file', 'kickstart-uplink.sh') }}
-%end
-
 %post --interpreter=/bin/bash --erroronfail --log=/tmp/autark8s-post.log
 set -euo pipefail
 trap '[[ $? -eq 0 ]] || touch /tmp/autark8s-failed' EXIT

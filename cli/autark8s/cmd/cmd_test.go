@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 	"os"
 	"os/exec"
@@ -337,6 +338,20 @@ func TestClusterAddPrintsTheDeployKeysPublicHalfAndNoPrivateKey(t *testing.T) {
 		if strings.Contains(out, private) {
 			t.Errorf("the output holds a %s", private)
 		}
+	}
+}
+
+func TestClusterAddGivesTheClusterAPostQuantumAgeKey(t *testing.T) {
+	root := clusterProject(t)
+	if _, err := run(t, append([]string{"--project", root}, clusterArgs("ci", "--modules", "../modules", "--tag", "v0.0.1")...)...); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := project.ReadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := age.ParseHybridRecipient(settings.Clusters["ci"].AgeKey); err != nil {
+		t.Errorf("clusters.ci.age_key is not post-quantum: %v", err)
 	}
 }
 

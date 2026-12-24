@@ -1,8 +1,13 @@
 ---
+- name: "Find the physical volume to resize: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
 - name: Resize the physical volume of {{ storage_action.vg }}
   ansible.builtin.command:
     argv: >-
       {{ ['pvresize', '--yes']
       + (['--setphysicalvolumesize', storage_action.size ~ 'B'] if storage_action.size else [])
-      + [storage_action.pv] }}
+      + [storage_device] }}
   changed_when: true

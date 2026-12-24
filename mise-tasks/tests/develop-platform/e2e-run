@@ -820,7 +820,8 @@ case $1 in
   vol-list) cat "pool-$2" ;;
 esac
 STUB
-  chmod +x "$stub/ssh" "$stub/virsh"
+  printf '#!/usr/bin/env bash\n[[ "${PWD##*/} lvs" != "${STUB_FAIL:-}" ]] && cat lvs\n' >"$stub/lvs"
+  chmod +x "$stub/ssh" "$stub/virsh" "$stub/lvs"
   mkdir -p hosts/192.0.2.4 hosts/192.0.2.5
   e2e_host_address() { echo "192.0.2.$1"; }
   e2e_adopter() { "$@"; }
@@ -873,6 +874,27 @@ volumes() { printf '%s\n' ' Name                    Path' '---------------------
       STUB_FAIL="$host $listing" run e2e_step1_finds down small-cp-1
       [[ $status -eq 1 && $output == *"step 1 failed on a host that answers"* ]]
     done
+  done
+}
+
+@test "a VM is gone from a host only when every listing answers and none names it" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/move.sh"
+  step1_hosts
+  M_OLD=small-cp-1 M_OLD_HOST=small-host
+  local host=hosts/192.0.2.4 listing file
+  for file in vms pool-images pool-vms lvs; do : >"$host/$file"; done
+  e2e_judge_move_gone
+  for file in vms pool-images pool-vms lvs; do
+    echo ' small-cp-1-left' >"$host/$file"
+    run e2e_judge_move_gone
+    [[ $status -eq 1 && $output == *"small-host still has:"*small-cp-1-left* ]]
+    : >"$host/$file"
+  done
+  for listing in list pool-list vol-list lvs; do
+    STUB_FAIL="192.0.2.4 $listing" run e2e_judge_move_gone
+    [[ $status -eq 1 && $output == *"could not list the VMs and volumes of small-host"* ]]
   done
 }
 

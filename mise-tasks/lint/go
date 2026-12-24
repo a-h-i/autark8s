@@ -1,5 +1,6 @@
 #!/usr/bin/env -S scripts/traced bash
 #MISE description="Vet the Go modules (go vet)"
+#MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "mise.lock",

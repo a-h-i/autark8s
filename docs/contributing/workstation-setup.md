@@ -10,17 +10,29 @@ What a machine needs to work on this repo, beyond what an adopter's needs. Do st
 
 ## What to run
 
-| Command                | Runs                                                                                   |
-| ---------------------- | -------------------------------------------------------------------------------------- |
-| `mise run check`       | `autark8s check` on the platform and on the `forgejo` fixture project, and the linters |
-| `mise run test`        | The script tests and the unit tests                                                    |
-| `mise run unit:<area>` | One area's unit tests, held to its minimum coverage (`mise tasks` lists the areas)     |
-| `mise run pre-push`    | The first two in parallel. The pre-push hook and CI run the ones a change affects      |
-| `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change |
+| Command                | Runs                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `mise run check`       | Every task tagged `check`: `autark8s check` on the platform and on the fixture projects, the checks of this repo and the linters |
+| `mise run test`        | The script tests and the unit tests                                                                                              |
+| `mise run unit:<area>` | One area's unit tests, held to its minimum coverage (`mise tasks` lists the areas)                                               |
+| `mise run pre-push`    | The first two in parallel. The pre-push hook and CI run the same, and replay what passed before on the same inputs               |
+| `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change                                           |
 
 `mise tasks` lists the rest, each with what it does. [testing.md](testing.md#2-where-they-run) says where each runs.
 
 No hook runs the scans. CI does: `mise run scan-go` and `mise run scan-images` each day and on a pull request that changes what they scan, `mise run scan-cluster-images` each day. A CodeQL finding shows on the pull request and fails no check.
+
+## The tests' slice
+
+[scripts/test-slice](../../scripts/test-slice) puts each test run into the systemd user slice `autark8s_tests.slice`, without root. Its CPU weight is 20, where other work has 100. Past half of the machine's memory, its processes are slowed and their memory is reclaimed.
+
+- **To see what runs in it:** `systemctl --user status autark8s_tests.slice`.
+- **To change a limit for good:** `systemctl --user set-property autark8s_tests.slice CPUWeight=50`. The script then sets none, so name each limit you want.
+- **To stop every run:** `systemctl --user stop autark8s_tests.slice`.
+- **Stopping what a run leaves is best effort.** If the slice takes over a run late, on a machine that is slow to answer, its leftovers run until they end by themselves. After a hard kill, podman may still list a stopped container: `podman rm` removes it.
+- **The memory limit slows a run and never kills it.** `systemd-oomd` may still end one, where it watches the whole user session.
+- **podman's containers** that a test starts are in it. **Docker's are not:** they belong to its daemon, and only root can limit them.
+- **macOS, a container and a session without a user systemd** run the tests without it.
 
 ## Adding a dependency that is not a tool
 

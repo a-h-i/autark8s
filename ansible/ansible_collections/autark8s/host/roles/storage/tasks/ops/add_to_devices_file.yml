@@ -1,4 +1,9 @@
 ---
-- name: "Add the physical volume to LVM's devices file: {{ storage_action.device }}"
-  ansible.builtin.command: lvmdevices --adddev {{ storage_action.device }}
+- name: "Find the physical volume: {{ storage_action.target }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
+- name: "Add the physical volume to LVM's devices file: {{ storage_action.target }}"
+  ansible.builtin.command: lvmdevices --adddev {{ storage_device }}
   changed_when: true

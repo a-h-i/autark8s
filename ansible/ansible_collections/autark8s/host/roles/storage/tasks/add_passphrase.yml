@@ -1,0 +1,13 @@
+---
+- name: Find the LUKS volume of {{ storage_wired.vg }}
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_wired.at }}"
+
+- name: Make the host's passphrase a key of {{ storage_wired.vg }}
+  community.crypto.luks_device:
+    device: "{{ storage_device }}"
+    state: present
+    keyfile: /etc/luks/{{ storage_wired.vg }}.key
+    new_passphrase: "{{ luks_passphrase }}"
+  no_log: true

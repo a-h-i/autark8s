@@ -5,6 +5,7 @@
 #MISE   "scripts/check-test-modes",
 #MISE   "scripts/list-skips",
 #MISE   "scripts/run-tests",
+#MISE   "scripts/test-slice",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-run-tests"]
 #MISE output="summary"
@@ -21,10 +22,11 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   unset MISE_TASK_SKIP MISE_TASK_CACHE
+  export AUTARK8S_TEST_SLICE=
   cd -P "$BATS_TEST_TMPDIR" || return
   export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   mkdir -p scripts mise-tasks/tests/a mise-tasks/unit
-  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" scripts/
+  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" "$repo/scripts/test-slice" scripts/
   : >mise.toml
   local name
   for name in first second; do
@@ -41,6 +43,13 @@ setup() {
   [[ $output == *"first ran"* && $output == *"second ran"* && $output == *"unit ran"* ]]
 }
 
+@test "the run is put into the tests' slice before any test starts" {
+  printf '#!/bin/sh\nps -o args= -p "$1"\n' >scripts/test-slice
+  run scripts/run-tests
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} == *scripts/run-tests* && $output == *"first ran"* ]]
+}
+
 @test "a test file that isn't executable fails the run before anything runs" {
   chmod -x mise-tasks/tests/a/second
   run scripts/run-tests
@@ -53,6 +62,15 @@ setup() {
   run scripts/run-tests
   [ "$status" -ne 0 ]
   [[ $output == *"mise-tasks/unit/third: not executable"* && $output != *"first ran"* ]]
+}
+
+@test "a MISE line below a task file's header, which mise would read as the task's own, fails the run" {
+  printf '#!/bin/sh\n#MISE description="x"\n\n# a comment\necho first ran\ncat <<E\n#MISE tags=["check"]\n# [MISE] depends=["a"]\nE\n' \
+    >mise-tasks/tests/a/first
+  run scripts/run-tests
+  [ "$status" -ne 0 ]
+  [[ $output == *"mise-tasks/tests/a/first:7: mise reads this line as the task's own setting"* ]]
+  [[ $output == *"mise-tasks/tests/a/first:8: mise reads"* && $output != *"first:2:"* && $output != *"first ran"* ]]
 }
 
 @test "a task's file runs that task alone, however the path is written" {

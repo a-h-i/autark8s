@@ -98,4 +98,5 @@ done
 tty=()
 [[ ! -t 0 || ! -t 1 ]] || tty=(-it)
 [[ $# -gt 0 ]] || set -- bash
-exec "$runtime" run --rm "${tty[@]}" "${user[@]}" "${mounts[@]}" "${env[@]}" -e HOME=/tmp -w /src "$image" "$@"
+read -ra slice < <("$repo/scripts/test-slice" --container "$runtime")
+exec "$runtime" run --rm "${slice[@]}" "${tty[@]}" "${user[@]}" "${mounts[@]}" "${env[@]}" -e HOME=/tmp -w /src "$image" "$@"

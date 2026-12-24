@@ -10,6 +10,7 @@
 # with the list of what they skipped (scripts/list-skips).
 set -uo pipefail
 
+"$(dirname -- "$0")/test-slice" "$$"
 "$(dirname -- "$0")/check-test-modes" || exit 1
 
 # run <task>...: the tasks, then the list of this run's skips alone.

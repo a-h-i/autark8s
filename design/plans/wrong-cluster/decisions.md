@@ -26,12 +26,6 @@
 
 ## The pages
 
-### A command prints the runtime folder
-
-- **Decided (maintainer, 2026-12-24):** a command prints it, and the pages use that.
-- **Why:** it is clearer in a page, needs no age key, and does not depend on what `TALOSCONFIG` is in that shell: with a person's own `~/.talos/config` there, a snapshot would land on disk.
-- **Rejected:** `"${TALOSCONFIG%/*}"`, which needs no new command but is a shell idiom to read, and has that weak point.
-
 ### No workaround before the fix ships
 
 - **Decided (maintainer, 2026-12-23):** no runbook or guide gets one for #1065. The `export KUBECONFIG=/dev/null` lines for #1061 stay until its fix.
@@ -47,6 +41,14 @@
 - **Decided (maintainer, 2026-12-24):** the command and the pages first, then the folder's new levels.
 - **Why:** the change to where admin credentials are written is then small, and no page changes with it.
 - **Rejected:** one pull request for both. The new levels before the pages: their snapshot step would write into a folder that is not there.
+
+## The update
+
+### Update rewrites the description of `build_dir`
+
+- **Decided (lead, 2026-12-24):** a v0.2.1 step rewrites the line as the starter wrote it, in each cluster's `main.tf`, and leaves an edited one. It replaces the call that `update` leaves it as it is.
+- **Why:** the update journey (#1169) landed after the plan was approved, and fails when an updated project differs from a new one ([section 3](../../../docs/contributing/update-journey.md#3-when-it-fails)).
+- **Rejected:** the old text back in the starter. Every new project would spell the folder.
 
 ## The proof
 
