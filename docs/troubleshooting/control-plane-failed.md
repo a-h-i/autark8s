@@ -67,13 +67,13 @@ With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
 2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
-3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. [Ask for help](#ask-for-help).
+3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. Ask for help.
 4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
 
-| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                | One of several, and none names a leader |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Runs** | No page covers it: [ask for help](#ask-for-help)                                                                                | Question 3 only if `talosctl -n <ip> service etcd` says `Preparing` or `Failed`. Anything else, or no answer: [ask for help](#ask-for-help) | [Several are lost](#several-are-lost)   |
-| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                                  | [Several are lost](#several-are-lost)   |
+| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                               | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | No page covers it: ask for help                                                                                                 | Question 3 only if `talosctl -n <ip> service etcd` says `Preparing` or `Failed`. Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                 | [Several are lost](#several-are-lost)   |
 
 ## 3. Do you have a snapshot?
 
@@ -84,11 +84,11 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
   ls -l "$folder"
 ```
 
-Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, [ask for help](#ask-for-help).
+Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, ask for help.
 
 | Its VM   | A snapshot: you lose what changed after it                                                                                                     | None anywhere                                                                                                                                                                                                                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. [Ask for help](#ask-for-help)                                                                                                                                                          |
+| **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. Ask for help                                                                                                                                                                           |
 | **Gone** | [Recover every control plane with a snapshot](../runbooks/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
 
 ## Where there are no steps yet
@@ -97,11 +97,11 @@ Look for `etcd.snapshot`, then where you or another admin keep copies. A move's 
 
 Not tested. It may be your network. Don't accept a changed SSH host key without knowing why it changed.
 
-- **Keep it off if a recovery has begun since it went down, or may have,** and [ask for help](#ask-for-help). Don't unlock its disks either. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
+- **Keep it off if a recovery has begun since it went down, or may have,** and ask for help. Don't unlock its disks either. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
 - **Only when you know that none has,** get it back: [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 - **Don't** take it out of `hosts`, start a runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer.
 
-If it is gone for good, [ask for help](#ask-for-help).
+If it is gone for good, ask for help.
 
 ### Several are lost
 
@@ -115,7 +115,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 - **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: logging out deletes it.
 - **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
 
-Keep every snapshot, VM and disk that is left, and [ask for help](#ask-for-help).
+Keep every snapshot, VM and disk that is left, and ask for help.
 
 ### The secrets can't be read
 

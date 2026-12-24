@@ -5,7 +5,7 @@ For a control plane whose VM is `shut off`, on a host that answers. If its disk 
 - **Don't run `talosctl bootstrap`,** even where a node's log asks for it: it can start an empty cluster beside your data. Follow the steps below instead.
 - **Don't reboot the host** before you have decided: the VM starts again with it, also one that was shut off by hand.
 
-**If you don't see what a step says, stop:** keep every VM and disk, and [ask for help](control-plane-failed.md#ask-for-help).
+**If you don't see what a step says, stop:** keep every VM and disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
 `<vm>` is the stopped control plane, `<host>` its host and `<ip>` a control plane's address, `10.32.<id>.<ip_last_octet>`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file. Use the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader).
 
@@ -13,7 +13,7 @@ For a control plane whose VM is `shut off`, on a host that answers. If its disk 
 
 If one has, the old VM can bring the old cluster back beside the new one, and writes are lost.
 
-**Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: don't start `<vm>`, and [ask for help](control-plane-failed.md#ask-for-help).
+**Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: don't start `<vm>`, and ask for help.
 
 Then ask each control plane that runs. If none does, go to step 2.
 
@@ -25,9 +25,9 @@ talosctl -n <ip> etcd members
 
 The first line here that fits any of them is yours:
 
-1. **`STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and [ask for help](control-plane-failed.md#ask-for-help).
+1. **`STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
 2. **`etcdserver: no leader`:** the cluster can't tell you. Go on.
-3. **An ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start it, and [ask for help](control-plane-failed.md#ask-for-help).
+3. **An ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start it, and ask for help.
 4. **An ID under `LEADER`, and `<vm>` is among the members:** go on.
 
 ## 2. Look at why it stopped
@@ -63,7 +63,7 @@ talosctl -n <ip> etcd members
 ```
 
 - **You should see** a line for each in the first, all with the same nonzero ID under `LEADER` and nothing under `ERRORS`. The second lists every control plane, with `LEARNER` `false`.
-- **The VM you started waits for `talosctl bootstrap`, or its etcd stays `Preparing`:** stop, even if the others name a leader. Don't bootstrap it, and [ask for help](control-plane-failed.md#ask-for-help).
+- **The VM you started waits for `talosctl bootstrap`, or its etcd stays `Preparing`:** stop, even if the others name a leader. Don't bootstrap it, and ask for help.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which saves the state you have.
 - **One is still missing:** begin again at [a control plane has failed](control-plane-failed.md).
@@ -74,7 +74,7 @@ After a recovery, control planes that were off during it can form a second clust
 
 - **Stop writing to the cluster.**
 - **Never turn off the VM that the recovery was run on.** It can be as old as the others, and the only one with the recovered state.
-- **Turn off another only if whoever ran the recovery, or their record, confirms** that this VM, on this host, was not recovered and has not joined the recovered cluster since. If you can't establish that, turn none off and [ask for help](control-plane-failed.md#ask-for-help).
+- **Turn off another only if whoever ran the recovery, or their record, confirms** that this VM, on this host, was not recovered and has not joined the recovered cluster since. If you can't establish that, turn none off and ask for help.
 
 `virsh destroy` turns the VM off and keeps its disk. A reboot of the host starts it again.
 
