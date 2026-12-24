@@ -16,6 +16,7 @@ import pytest
 
 from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
     Observation,
+    Planner,
     main,
     storage_collect,
     storage_describe,
@@ -1293,6 +1294,19 @@ def test_a_physical_volume_lvm_names_by_a_stable_path_is_the_device_lsblk_names(
     for rows in ("pvs", "pvs-all", "pvs-segments"):
         set_rows(obs, rows, [dict(p, pv_name=path) if p["pv_name"] == device else p for p in lvm_rows(obs, rows)])
     assert plan(observation=obs, decl=plain_declared()) == plan(plain_built(), plain_declared())
+
+
+def test_a_physical_volume_lvm_names_by_a_guid_two_partitions_have_is_taken_for_neither():
+    sc = cloned(plain_built(), A, key="drives", only=4)
+    sc["drives"]["usb-Z"]["partitions"][0]["content"] = None
+    obs, path = render(sc), f"/dev/disk/by-partuuid/{uid(A, 4, 'part')}"
+    for rows in ("pvs", "pvs-all", "pvs-segments"):
+        set_rows(obs, rows, [dict(p, pv_name=path) if p["pv_name"] == A4 else p for p in lvm_rows(obs, rows)])
+    found = errors(observation=obs, decl=dict(plain_declared(), hardware_drives=[A, B, "usb-Z"]))
+    assert found[:2] == [
+        f"wipefs finds an LVM signature on {A4} that LVM doesn't report: check it by hand",
+        f"LVM reports {path} as a physical volume, which lsblk doesn't list",
+    ]
 
 
 def test_a_physical_volume_named_by_its_arrays_md_uuid_path_is_the_array():
@@ -3952,6 +3966,16 @@ def test_the_guard_and_the_invariant_refuse_a_plan_that_touches_a_mirrored_hosts
     assert breaches(observation, {"actions": [bad]}) != []
 
 
+def test_a_plan_with_an_action_on_the_protected_set_is_refused_whole(monkeypatch):
+    bad = {"action": "delete_partition", "target": "x", "at": part_at(A, 2, 4096), "devs": [A2]}
+    monkeypatch.setattr(Planner, "_held_changes", lambda planner: planner.actions.append(bad))
+    result = plan(built(), declared(VMS_DECL))
+    assert (result["errors"], result["actions"]) == (
+        [f"delete_partition x reaches {A2}, which is protected; nothing was planned"],
+        [],
+    )
+
+
 def test_the_guard_passes_a_plan_that_only_touches_other_drives(tmp_path, capsys):
     bad = {"action": "wipe_drive", "target": B, "drive": B, "device": f"/dev/disk/by-id/{B}"}
     assert guard(tmp_path, capsys, render(built()), declared(), [bad]) == []
@@ -4818,6 +4842,7 @@ OTHER = "11111111-1111-4111-8111-111111111111"
     [
         ({"drive": B}, f"resolve:{B}", (1, ""), f"/dev/disk/by-id/{B} names nothing, which isn't a drive"),
         ({"drive": B}, f"resolve:{B}", (0, "/dev/sdq\n"), f"/dev/disk/by-id/{B} names /dev/sdq, which isn't a drive"),
+        ({"drive": B}, f"resolve:{B}", (0, A4 + "\n"), f"/dev/disk/by-id/{B} names {A4}, which isn't a drive"),
         ({"drive": B}, "lsblk", (0, ""), "lsblk gave no usable answer"),
         (VMS_AT["on"], f"sfdisk:{A}", (1, ""), f"sfdisk:{A} gave no usable answer"),
         (dict(part_at(A, 4, 85987328), partuuid=OTHER), None, None, f"partition 4 of {A} isn't {OTHER} any more"),
@@ -4825,10 +4850,22 @@ OTHER = "11111111-1111-4111-8111-111111111111"
         (part_at(A, 9, 2048), None, None, f"partition 9 of {A} is in the partition table 0 times, not once"),
         (VMS_AT["on"], f"wipefs:{A4}", (1, ""), f"wipefs gave no usable answer for {A4}"),
         (VMS_AT["on"], f"wipefs:{A4}", (0, '{"signatures": []}'), "but nothing with a UUID"),
+        (
+            VMS_AT["on"],
+            f"wipefs:{A4}",
+            (0, wipefs(("crypto_LUKS", VMS_LUKS), ("crypto_LUKS", OTHER))),
+            f"doesn't hold crypto_LUKS {VMS_LUKS} any more, but crypto_LUKS {VMS_LUKS}, crypto_LUKS {OTHER}",
+        ),
         (holding({"drive": B}, "crypto_LUKS", OTHER), None, None, f"{B} ({DEV_B}) doesn't hold crypto_LUKS {OTHER}"),
         ({"mapper": "luks-x", "on": DATA_AT["on"]}, None, None, "/dev/mapper/luks-x isn't the LUKS volume open on"),
         (dict(VMS_AT, on=DATA_AT["on"]), None, None, f"{VMS_MAPPER} isn't the LUKS volume open on {DEV_B}"),
         ({"mapper": None, "on": {"drive": B}}, f"wipefs:{DEV_B}", (0, '{"signatures": []}'), "holds 0 LUKS volumes"),
+        (
+            {"mapper": None, "on": {"drive": B}},
+            f"wipefs:{DEV_B}",
+            (0, wipefs(("crypto_LUKS", DATA_LUKS), ("crypto_LUKS", OTHER))),
+            f"{DEV_B} holds 2 LUKS volumes, not one",
+        ),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (0, ""), "on no device (exit code 0)"),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (5, ""), "on no device (exit code 5)"),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (0, "  8  33\n"), f"on 8:33 (exit code 0), not on {VMS_MAPPER}"),
@@ -4836,6 +4873,7 @@ OTHER = "11111111-1111-4111-8111-111111111111"
     ids=[
         "a drive that isn't there",
         "a drive lsblk doesn't list",
+        "a drive's name that leads to a partition",
         "an empty lsblk",
         "an unreadable table",
         "another GUID",
@@ -4843,10 +4881,12 @@ OTHER = "11111111-1111-4111-8111-111111111111"
         "no such partition",
         "an unreadable signature",
         "an erased LUKS header",
+        "a second LUKS volume beside the planned one",
         "another LUKS volume",
         "a mapping that isn't open",
         "a mapping on another device",
         "no LUKS header under a new mapping",
+        "two LUKS headers under a new mapping",
         "a physical volume LVM doesn't list",
         "a failing pvs",
         "a physical volume LVM finds elsewhere",
@@ -4905,6 +4945,26 @@ def test_a_mapping_that_also_sits_on_another_device_names_no_device():
     result = storage_resolve(edited(reading(built(), VMS_AT), "lsblk", shared), VMS_AT)
     assert result["device"] is None
     assert result["problems"] == [f"{VMS_MAPPER} isn't the LUKS volume open on {A4}"]
+
+
+def test_a_device_with_a_mappings_name_that_isnt_a_luks_mapping_is_not_found():
+    def linear(tree):
+        [row] = [n for n in lsblk_rows(tree["blockdevices"]) if n["name"] == VMS_MAPPER]
+        row["type"] = "dm"
+
+    result = storage_resolve(edited(reading(built(), VMS_AT), "lsblk", linear), VMS_AT)
+    assert (result["device"], result["problems"]) == (None, [f"{VMS_MAPPER} isn't the LUKS volume open on {A4}"])
+
+
+def test_two_arrays_on_the_planned_members_are_not_one():
+    sc = hdd_built()
+    sc["drives"][D]["content"] = {"md": "half"}
+    sc["arrays"]["half"] = {"dev": "/dev/md126", "uuid": md_uid("hdd", "md"), "name": "host:hdd"}
+    result = storage_resolve(reading(sc, HDD_AT), HDD_AT)
+    assert result["device"] is None
+    assert result["problems"] == [
+        f"the array {md_uid('hdd', 'md')} is /dev/md126, /dev/md127 on its members, not one array"
+    ]
 
 
 def test_an_array_on_other_members_than_planned_is_not_found():
