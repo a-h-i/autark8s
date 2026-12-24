@@ -35,12 +35,12 @@ func TestPreflightRefusesWhatCannotBeUpdatedAndReturnsTheVersionOfACleanProject(
 			want:    "commit or stash the uncommitted changes first:\n  mise.toml\n  AGENTS.md",
 		},
 	} {
-		if _, err := preflight(&pinSet{pins: c.pins}, c.changes); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := preflight(&pinSet{pins: c.pins}, c.changes, nil); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want %q", name, err, c.want)
 		}
 	}
 
-	current, err := preflight(&pinSet{pins: []pin{release("mise.toml", "v0.0.2"), release("ansible/requirements.yml", "v0.0.2")}}, nil)
+	current, err := preflight(&pinSet{pins: []pin{release("mise.toml", "v0.0.2"), release("ansible/requirements.yml", "v0.0.2")}}, nil, nil)
 	if err != nil || current.tag != "v0.0.2" {
 		t.Errorf("a clean project: %+v, %v, want v0.0.2", current, err)
 	}

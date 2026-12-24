@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, an update could change such a file and commit it to its branch, and `autark8s update --abort` then deleted the file without a word. `update` now lists these files before it changes anything: commit them, stash them with `git stash -u`, or move them out of the project. Ignored files, and untracked ones elsewhere, don't stop it.
+custom:
+  Title: |-
+    `autark8s update` refuses to start while the project has untracked files where it writes.

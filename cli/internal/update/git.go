@@ -49,6 +49,23 @@ func trackedChanges(root string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+// writtenFolders and writtenFiles are where an update's steps write, but for mise's lock files and the pins file, which have checks of their own.
+var (
+	writtenFolders = []string{"ansible/", "dashboards/", "kubernetes/", "tofu/", "topology/"}
+	writtenFiles   = []string{miseFile, projectFile, "AGENTS.md", ".gitignore", ".gitleaks.toml", ".sops.yaml"}
+)
+
+// inReach says whether an update may write the path; a folder's path ends in a slash.
+func inReach(path string) bool {
+	return slices.Contains(writtenFiles, path) || slices.ContainsFunc(writtenFolders, func(f string) bool { return strings.HasPrefix(path, f) })
+}
+
+// untrackedInReach lists the files where an update writes that git neither tracks nor ignores, a folder of only such files as one.
+func untrackedInReach(root string) ([]string, error) {
+	files, err := gitFiles(root, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory")
+	return slices.DeleteFunc(files, func(f string) bool { return !inReach(f) }), err
+}
+
 // freeBranch returns deps/autark8s, or deps/autark8s-1, -2, … when the name is taken.
 func freeBranch(root string) (string, error) {
 	for n := 0; ; n++ {

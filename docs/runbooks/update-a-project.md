@@ -38,7 +38,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 
 ## 2. The update
 
-1. **A clean tree:** commit or stash the changes to tracked files. Untracked files don't count.
+1. **A clean tree:** commit or stash the changes to tracked files, and commit, stash (`git stash -u`) or move out every untracked file where an update writes: in `ansible/`, `dashboards/`, `kubernetes/`, `tofu/` and `topology/`, and `mise.toml`, `autark8s.yaml`, `AGENTS.md`, `.gitignore`, `.gitleaks.toml` and `.sops.yaml`. Other untracked files, and ignored ones, don't count.
 2. **Run it:**
 
    ```sh
@@ -57,6 +57,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 
 3. **What it refuses,** before it makes the branch or changes a file:
    - uncommitted changes to tracked files, which it lists;
+   - untracked files where it writes, which it lists: `--abort` could not bring them back;
    - a pin on a folder (a development checkout, or a cluster's modules at a path): the project follows that checkout and can't be updated;
    - pins that name different releases: it lists each pin with its release. Make them name one, then run it again;
    - `--to` naming a release GitHub doesn't list, or an older one;
@@ -65,7 +66,7 @@ It needs the GitHub CLI (`gh`), installed and logged in. A v0.0 project's CLI do
 5. **One commit per version,** `chore(deps): update autark8s to vX.Y.Z`. Each commit moves every pin of its release, in every cluster: `mise.toml`, `.mise/autark8s.toml`, `ansible/requirements.yml`, each cluster's OpenTofu modules and each cluster's `OCIRepository`. A version whose release needs more also adds a file, writes a block or a setting into a file, as its notes say. Everything else in a file stays as it is. An adopter with another commit convention rewords the commits before merging.
    - **The versions of the platform's core parts in your files,** from v0.2.1 on: the last commit, the target's, also raises the ones older than a new project's. They are the Ansible collections in `ansible/requirements.yml` and the `mikefarah/yq` image (tag, and digest when one is set) in each cluster's `apps/lgtm/alertmanager-patch.yaml`. Only the value changes, and only where the starter has it: in that file, the `render-configs` container. A container you added or renamed is yours, and so is the version of every app you deploy, Forgejo too, and every database's ([how we ship apps](../../design/apps.md)).
    - It never lowers a version, and adds no collection or file. To stay on an older version, set it back after each update.
-   - It leaves, and names in its output, what it can't compare or what is yours: a range or a branch, a collection from another source or with no version of its own, an image from another registry or name, and a file git doesn't track, unless the update already changed it for the release's pins.
+   - It leaves, and names in its output, what it can't compare or what is yours: a range or a branch, a collection from another source or with no version of its own, an image from another registry or name, and a file git ignores, unless the update already changed it for the release's pins.
 6. **A version deployed on its own ends the update.** The merge moves the clusters straight to the branch's last version, skipping those between. A release that can't be skipped says so in its notes. `update` commits it and stops there, even when the target is later, and says why. Then:
    1. Merge the branch ([section 3](#3-merging-and-what-moves-when)).
    2. Deploy that release as its notes say.

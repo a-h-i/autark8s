@@ -342,10 +342,12 @@ func TestASymbolicLinkIsKeptAndNamed(t *testing.T) {
 	}
 }
 
-func TestAFileGitDoesNotTrackIsNotRaised(t *testing.T) {
+func TestAFileGitIgnoresIsNotRaised(t *testing.T) {
 	t.Parallel()
 	root := versionsProject(t, map[string]string{requirementsFile: older(t, "v0.2.0")[requirementsFile]})
 	patch := older(t, "v0.2.0")[yqPatch]
+	write(t, root, ".gitignore", read(t, root, ".gitignore")+yqPatch+"\n")
+	git(t, root, "commit", "-qam", "ignore")
 	write(t, root, yqPatch, patch)
 
 	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
