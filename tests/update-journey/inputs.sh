@@ -81,11 +81,15 @@ use_idp() {
   done
 }
 
-# lock_providers: each root's provider lock. One at a time: OpenTofu's plugin cache is not safe to fill twice at once.
+# lock_providers: each root's provider lock, made once the plugin cache has the providers: OpenTofu records more hashes of one it
+# downloads than of one it finds there. One at a time: the cache is not safe to fill twice at once.
 lock_providers() {
-  local cluster
+  local cluster root
   for cluster in "${clusters[@]}"; do
-    flock "$TF_PLUGIN_CACHE_DIR/.lock" tofu -chdir="tofu/clusters/$cluster" init -backend=false -input=false >/dev/null
+    root=tofu/clusters/$cluster
+    flock "$TF_PLUGIN_CACHE_DIR/.lock" tofu -chdir="$root" init -backend=false -input=false >/dev/null
+    rm "$root/.terraform.lock.hcl"
+    flock "$TF_PLUGIN_CACHE_DIR/.lock" tofu -chdir="$root" init -backend=false -input=false >/dev/null
   done
 }
 
