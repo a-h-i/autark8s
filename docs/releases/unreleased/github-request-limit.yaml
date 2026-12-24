@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when GitHub refused a request because too many had been made, commands such as `autark8s update` said only `GitHub answered 403`.
+custom:
+  Title: |-
+    The CLI says when GitHub's request limit is reached, when to try again, and that a `GITHUB_TOKEN` raises it.
