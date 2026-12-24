@@ -63,12 +63,13 @@ Each is one pull request, in this order. The second needs the first: without it,
 
 - **Outcome:** `autark8s cluster sync <cluster>` finishes what a stopped or failed one began, with the config the project states now.
 - **Holds:** the third part; the module's README, whose way out by hand then concerns only `cluster tofu <cluster> -- apply` and a volume deleted on the host; a `Fixed` note, area `cli`.
-- **Shown by a unit test of sync,** on a state taken from a real `tofu state pull`, with its values replaced:
-  - a VM without its ISO volume and a VM without its domain each get a `-replace`, in one plan;
-  - a whole VM, and one whose build is not in the state, get none.
-- **`Proven live: no`:** what is new is which addresses our code picks from the state. What OpenTofu and the provider do with them was run on the real provider for this plan.
+- **Shown by a unit test of the function that picks the builds,** in `cli/internal/tofu`, on a state taken from a real `tofu state pull` with its values replaced:
+  - a VM without its ISO volume and a VM without its domain are each picked;
+  - a whole VM, and one whose build is not in the state, are not.
+- **And by one test of sync,** that it plans once, with a `-replace` for each build that was picked.
+- **`Proven live: no`:** what is new is which addresses our code picks from the state, and the first test runs that code for real. What OpenTofu and the provider do with a `-replace` was run on the real provider for this plan ([run](findings.md#a-vm-whose-first-start-failed)).
 - **Watch:**
-  - OpenTofu ignores a `-replace` address that does not exist and says nothing, so the test compares whole addresses, with the host's and the VM's module. The stub `tofu` has to record the arguments of `plan`, which it does not today.
+  - OpenTofu ignores a `-replace` address that does not exist and says nothing, so the first test compares whole addresses, with the host's and the VM's module. The stub `tofu` has to record the arguments of `plan`, which it does not today.
   - The state holds secrets. `Held` in `cli/internal/tofu/state.go` lets only addresses and IDs out, and this read has to do the same.
 
 ## What stays possible
