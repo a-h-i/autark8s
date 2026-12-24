@@ -21,7 +21,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 | Everyone runs the same version of every tool           | `mise install --locked`, which fails rather than resolve a version `mise.lock` doesn't have               |
 | CI installs the same way                               | `install_args: --locked` in [.github/workflows/check.yaml](../.github/workflows/check.yaml)               |
 | A download is the file that was pinned                 | `mise.lock`, which holds each tool's download URL and checksum for every platform in `lockfile_platforms` |
-| This repository's `mise.toml` has no top-level `[env]` | `check:mise-env`, because no cache notices it                                                             |
+| This repository's `mise.toml` has no top-level `[env]` | `check:mise-env`: no cache notices a change to `[env]`, so stored results would be replayed               |
 
 ## 2. Why mise
 
