@@ -53,6 +53,7 @@
 #MISE   "fixture-projects/forgejo/**",
 #MISE   "go.work",
 #MISE   "kubernetes/**",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-dns-components"]
 #MISE output="summary"

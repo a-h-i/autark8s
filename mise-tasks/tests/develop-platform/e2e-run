@@ -57,6 +57,7 @@
 #MISE   "tests/e2e/move.sh",
 #MISE   "tests/e2e/restore.sh",
 #MISE   "tests/e2e/run",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
 #MISE output="summary"
