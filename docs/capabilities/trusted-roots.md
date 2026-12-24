@@ -28,7 +28,7 @@ Not yet: Grafana's and Radar's sign-in, Alloy on a cluster, Flux and the registr
 
 ## How it works
 
-When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
+When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cluster's `controllers/generated/` folder, lists trust-manager there, and lists the patches that point the platform's apps and any Postgres `ObjectStore` in `apps` or `controllers` labelled `autark8s.org/trust-roots: "true"` at the bundle in the cluster's `controllers/kustomization.yaml` and `apps/kustomization.yaml`. Taking the root away takes all of that out again. How and why: [design/trusted-roots.md](../../design/trusted-roots.md).
 
 - **The bundle holds the public roots too,** because an app given a CA file trusts that file alone. They come with trust-manager's chart, so a public CA removed upstream leaves the bundle only when a release updates the chart.
 - **Loki, Mimir, Tempo, the snapshot job and Postgres wait for the bundle.** Their pods mount it (every Mimir pod does, Kafka and the rollout operator excepted), so a pod that starts before trust-manager has written the bundle into its namespace stays in `ContainerCreating` or `Init`, and starts once it is there.
@@ -79,7 +79,7 @@ When `autark8s.yaml` names a root, `autark8s cluster sync` writes it into the cl
 
    It counts the public roots and yours, well over a hundred. If the ConfigMap is missing, `kubectl get bundle autark8s-trust-roots` shows why, and `kubectl -n trust-manager logs deploy/trust-manager` more.
 
-4. If the cluster already ran Forgejo's database, restart it, as [How it works](#how-it-works) shows, so its backups read the bundle.
+4. If the cluster already ran Forgejo's database or another labelled `ObjectStore`, restart it, as [How it works](#how-it-works) shows, so its backups read the bundle.
 
 ## Your own apps
 
@@ -95,7 +95,7 @@ The bundle is in every namespace under one name, `autark8s-trust-roots`, key `bu
         optional: true
   ```
 
-- **An app or an operator that takes a Secret reference** names the Secret `autark8s-trust-roots` and the key `bundle.pem`. A Postgres object store needs only the label, and the platform writes the reference ([Postgres](postgres.md#3-back-it-up)):
+- **An app or an operator that takes a Secret reference** names the Secret `autark8s-trust-roots` and the key `bundle.pem`. A Postgres `ObjectStore` in the cluster's `apps` or `controllers` layer needs only the label, and the platform writes the reference ([Postgres](postgres.md#3-back-it-up)). A store in a separate Flux Kustomization must set `endpointCA` itself:
 
   ```yaml
   metadata:
@@ -125,4 +125,4 @@ Then remove the root from `trust.roots` and run `autark8s cluster sync <cluster>
 
 A Postgres pod made while Flux applies the change, between the Secret going and its object store dropping it, waits in `Init` with `secret "autark8s-trust-roots" not found`. Once Flux has applied the apps layer, delete any Postgres pod still in `Init`, and the operator makes it again without the bundle.
 
-These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo, OpenBao's snapshot job and a Postgres cluster's backups, writing to the dev platform's S3 store behind its CA; not yet on a VM (the bundle itself is proven on a VM by a probe pod reaching S3).
+These steps were run on a Talos cluster in Docker, by hand, with Loki, Mimir and Tempo, OpenBao's snapshot job and a Postgres cluster's backups, writing to the dev platform's S3 store behind its CA; not yet on a VM (the bundle itself is proven on a VM by a probe pod reaching S3). That run used the earlier name/namespace patch for Postgres backups; the `autark8s.org/trust-roots: "true"` label path is covered by kustomize and bats tests (`mise-tasks/tests/manage-clusters/trust-roots-component`) and has not yet been run live on a cluster.
