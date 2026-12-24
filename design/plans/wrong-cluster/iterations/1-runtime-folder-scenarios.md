@@ -20,7 +20,7 @@ Iteration 1 of [the plan](../design.md#1-a-command-says-where-a-clusters-files-a
 
 ## How they are shown
 
-By unit tests of the command that the builder writes from these scenarios ([decided](../decisions.md#unit-tests-show-it-and-no-live-run)). They use the existing `project` and `command` helpers in `cli/autark8s/main_test.go` and add none. `Proven live: no`, with that reason.
+Iteration 1 computes nothing new: the command calls the existing function and prints, with the errors that code already gives. No test is written for it, and review reads the command against the two scenarios ([decided](../decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
 
 ## Not covered
 
