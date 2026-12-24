@@ -5,6 +5,7 @@
 #MISE   "cli/**",
 #MISE   "adi/**",
 #MISE   "go.work",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/bin/autark8s"]
 #MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
