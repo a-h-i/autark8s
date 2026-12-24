@@ -61,8 +61,8 @@ func Defaults(root string, build buildinfo.Build, out io.Writer) Options {
 // Handoff runs a command in dir with env added to the environment, showing its output.
 type Handoff func(dir string, env []string, name string, args ...string) error
 
-// Run updates the project: it refuses a project with a pin on a folder, pins on different releases or
-// uncommitted changes to tracked files, verifies every version (verify), makes the branch from HEAD, commits
+// Run updates the project: it refuses a project with a pin on a folder, pins on different releases,
+// uncommitted changes to tracked files or untracked files where it writes, verifies every version (verify), makes the branch from HEAD, commits
 // each version, then offers to install the dependencies and prints the release-notes links. It changes files
 // only. When the running CLI is not the target's, it verifies and runs the target's instead (handOff).
 func Run(o Options) error {
@@ -81,7 +81,11 @@ func Run(o Options) error {
 	if err != nil {
 		return err
 	}
-	current, err := preflight(pins, changes)
+	untracked, err := untrackedInReach(o.Root)
+	if err != nil {
+		return err
+	}
+	current, err := preflight(pins, changes, untracked)
 	if err != nil {
 		return err
 	}
@@ -126,8 +130,8 @@ func Run(o Options) error {
 }
 
 // preflight returns the release the project pins, or why it cannot be updated: a pin on a folder, pins on
-// different releases, or uncommitted changes to tracked files.
-func preflight(pins *pinSet, changes []string) (version, error) {
+// different releases, uncommitted changes to tracked files, or untracked files where an update writes.
+func preflight(pins *pinSet, changes, untracked []string) (version, error) {
 	if err := pins.refuseFolders(); err != nil {
 		return version{}, err
 	}
@@ -141,6 +145,9 @@ func preflight(pins *pinSet, changes []string) (version, error) {
 	}
 	if len(changes) > 0 {
 		return version{}, fmt.Errorf("commit or stash the uncommitted changes first:\n  %s", strings.Join(changes, "\n  "))
+	}
+	if len(untracked) > 0 {
+		return version{}, fmt.Errorf("git does not track these files, and they are where an update writes, so --abort could not bring them back; commit them, stash them with git stash -u, or move them out of the project first:\n  %s", strings.Join(untracked, "\n  "))
 	}
 	return current, nil
 }
