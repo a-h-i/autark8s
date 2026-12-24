@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, restore, lost or rebuild), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost or rebuild), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 

@@ -145,6 +145,20 @@ With the old control plane reset and still in the topology, it prints the same `
 | `settled` | A sync after the replacement changes nothing.                                                                                                     | Changes the worker's vCPUs in the topology.                 |
 | `cilium`  | The worker's Cilium has a backend for the API's Service address at each control plane, and at no other.                                           | Expects a backend at an address that is no control plane's. |
 
+### The `quorum` stage
+
+`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 26, the rest about 3.
+
+| `--break`  | What passes                                                                                                                                                   | What the break changes         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `loss`     | With one stopped, etcd names a leader and lists it. With two, the one that is left says `no leader`.                                                          | Leaves the second one running. |
+| `snapshot` | The one that is left gives a snapshot without a leader, into a folder that has none, with a hash, a revision and a key count. Its raft index does not change. | Takes no snapshot.             |
+| `start`    | The same three members, by name and ID, answer and name one leader without an error, an object made just before the loss is there, and every node is Ready.   | Starts one of the two.         |
+| `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                         | Skips the wipe.                |
+| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                             | Skips the recovery.            |
+
+It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. The snapshot's command is run with two stopped VMs, a case the entry page sends to the page on a stopped VM. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
+
 ### The `restore` stage
 
 `tests/e2e/run restore` runs `cluster`, [takes an etcd snapshot](../procedures/take-an-etcd-snapshot.md), wipes the small cluster's only control plane's etcd data, and restores it by the commands of [the runbook](../runbooks/restore-etcd-after-quorum-is-lost.md). It needs what `cluster` needs. Allow about 36 minutes: the cluster stage takes about 30, the restore about 5, of which 1 is the wipe, 1 the recovery with the Cilium restart and 2.5 the wait for the pods.
