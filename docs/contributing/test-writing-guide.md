@@ -135,6 +135,7 @@ These are tested on rendered scenarios and fakes, on this machine. None reaches 
   - Every plan passes an invariant that works out what must not be touched from the raw outputs alone, never by asking the planner. It catches a plan no single test expected.
   - It is tested with bad observations, not only bad declarations: a command that prints nothing, fails, is missing or isn't in its format must be a refusal. An empty answer read as "nothing there" is how an intact array gets destroyed.
   - A change to the storage planner is also dry-run on every existing host, expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
+- **A test gives devices in an order the code doesn't expect,** and with names that changed: code finds a device by its ID ([design/hosts.md](../../design/hosts.md#how-a-device-is-found)).
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
 - **Tasks that change a machine run against fakes that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call ([network-activate](../../mise-tasks/tests/manage-hosts/network-activate)).
 - **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a fake `ssh` that plays the server ([install-play-real-run](../../mise-tasks/tests/manage-hosts/install-play-real-run)).
