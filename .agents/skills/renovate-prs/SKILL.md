@@ -77,7 +77,7 @@ Then assess the pull request again from its checks. A pull request the round com
 
 ## 4. Prove a runtime bump
 
-Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. Comment the command and its result on the pull request.
+Run the proof `docs/contributing/live-proofs.md` names for what the dependency reaches: the host VM tests for host packages, a cluster on the dev platform for images, charts, Talos and Kubernetes, a throwaway project for the CLI. A Talos or TopoLVM bump runs `tests/e2e/run volumes`, not only `cluster`, because the `cluster` stage has no data disk. Comment the command and its result on the pull request.
 
 When no machine can run it, comment why and what would, and treat it as proven by its checks alone; the report says so.
 
