@@ -5,7 +5,7 @@
 
 # Sourced by tests/e2e/run after the cluster stage passes on the copy tests/e2e/three.sh made, with the first three hosts. It destroys the VM and
 # the volumes of small-cp-1, the first control plane by name, on small-host and replaces it with small-cp-0 on the same host, by the commands of
-# docs/runbooks/replace-a-lost-control-plane.md, in the run's copy. The fault is made with virsh and is not a runbook step. Each runbook
+# docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, in the run's copy. The fault is made with virsh and is not a runbook step. Each runbook
 # command runs as the adopter (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
 
 e2e_lost3_names() {
@@ -77,12 +77,15 @@ e2e_lost3_kubeconfig() {
   if e2e_broken lost3:kubeconfig; then
     ip=$L_DEAD_IP
   fi
-  rm -f -- "${TALOSCONFIG%/*}/kubeconfig"
+  local folder
+  folder=$(e2e_adopter autark8s cluster runtime-folder small) || e2e_fail kubeconfig "no runtime folder to take the old kubeconfig from"
+  rm -f -- "$folder/kubeconfig"
   e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
 config="$(autark8s cluster talosconfig small)" &&
   export TALOSCONFIG="$config" &&
-  talosctl -n '"$ip"' kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
-  export KUBECONFIG="${config%/*}/kubeconfig"
+  folder="$(autark8s cluster runtime-folder small)" &&
+  talosctl -n '"$ip"' kubeconfig --force --merge=false "$folder/kubeconfig" &&
+  export KUBECONFIG="$folder/kubeconfig"
 kubectl get nodes' || e2e_fail kubeconfig "with $L_DEAD lost, step 1 gives no kubeconfig that reaches the cluster"
 }
 
@@ -95,7 +98,7 @@ for pool in \$(virsh pool-list --all --name); do
 done
 true"
   local left
-  left=$(e2e_host_ssh "virsh list --all --name; for pool in \$(virsh pool-list --all --name); do virsh vol-list \$pool | awk 'NR > 2 { print \$1 }'; done; lvs --noheadings -o lv_name" | rg "$L_DEAD" || true)
+  left=$(e2e_left_on_host "$L_DEAD") || e2e_fail loss "could not list the VMs and volumes of $L_DEAD_HOST"
   [[ -z $left ]] || e2e_fail loss "$L_DEAD_HOST still has: $left"
 }
 

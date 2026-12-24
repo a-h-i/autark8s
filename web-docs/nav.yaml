@@ -46,6 +46,10 @@ sections:
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/update-a-project.md
+      - page: docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md
+        was: [runbooks/replace-a-lost-control-plane]
+      - page: docs/runbooks/restore-etcd-after-quorum-is-lost.md
+        was: [runbooks/restore-etcd-from-a-snapshot]
       - glob: docs/runbooks/*.md
   - label: Procedures
     route: procedures
@@ -57,6 +61,7 @@ sections:
       - docs/procedures/install-a-host.md
       - docs/procedures/upgrade-talos.md
       - docs/procedures/reboot-control-planes.md
+      - docs/procedures/take-an-etcd-snapshot.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md
       - docs/procedures/change-statefulset-volume-claims.md

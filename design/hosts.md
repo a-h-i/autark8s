@@ -22,6 +22,24 @@ What a host is for, what runs on it and what doesn't, and how to divide its memo
 | The host itself answers SSH and ping, and the API ports where it runs a control plane; it forwards only what the clusters' networks need | The host's nftables rules ([firewalls.md](networking/firewalls.md))                                   |
 | A VM's memory is never taken back while it runs                                                                                          | No balloon device, in `tofu/modules/talos-vm/main.tf`                                                 |
 
+### How a device is found
+
+Code finds a device only by something that stays with it, never by its place in a list or by a name the kernel gave it. Those change between two boots, and with each drive or card that is added or dies.
+
+| Device                                  | Found by                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A drive                                 | Its name in `/dev/disk/by-id`                                                                           |
+| A partition                             | Its GUID, or its number on a drive found by its ID                                                      |
+| An array, a LUKS volume, a volume group | Its UUID, or the name the platform gave it                                                              |
+| A network card                          | Its permanent MAC, on a physical card only: a VLAN or a bridge on top of the card can have the same MAC |
+
+- **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.
+- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID. Nothing needs one today: the firewall takes the uplink's interface group ([firewalls.md](networking/firewalls.md#3-the-host)), and the remote unlock its MAC ([§7](#7-the-network-before-the-unlock)).
+- **When nothing matches, or more than one device does,** the code stops.
+- **A link in `/dev/disk/by-partuuid` or `by-uuid` isn't enough to write by.** With a cloned drive attached, two partitions have one GUID, and the link leads to whichever udev saw last. The storage role finds a partition by its number on its drive, checks its GUID and start, and finds an array, a LUKS volume or a physical volume by its UUID on the partition just found. Every step that writes does this with the same task file, `resolve.yml`, right before it writes.
+- **Two devices with one ID stop a storage run only when it would change one of them.** The plan is then refused before it changes any device, and names both. One write may come before the refusal: the start of a run opens the volumes it keeps, and when a volume's keyfile is missing, it makes a new one and adds it to that volume, found by its ID as every run finds it. Otherwise the run goes on with a note: a clone that is attached for a while doesn't keep a host from being configured. A full copy of the system drive is refused even with no change planned, as `/etc/fstab` then names two file systems.
+- **A drive that can't be read stops a removal or a resize.** When it shows partitions but no readable table, the kernel has a partition its table lacks, or its signatures can't be listed, it may hold a copy of what would change. A blank drive or an empty card reader stops nothing.
+
 ## 3. What runs on a host
 
 The host playbook installs all of it, in this order (`ansible/ansible_collections/autark8s/host/playbooks/host.yml`).
@@ -118,3 +136,43 @@ Both follow the same idea, and have pages of their own.
 - **Disk:** a VM's disk is a raw volume in one of the host's volume groups, encrypted and mirrored or not as the host file says ([topolvm.md](storage/topolvm.md#3-from-a-drive-to-a-claim)). The root holds only the operating system and the `images` pool.
 - **Network:** the host bridges and forwards, and filters only its own ports and what crosses between clusters ([firewalls.md](networking/firewalls.md)).
 - **An encrypted host needs unlocking after every boot,** over SSH, before its VMs start ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md)). That is the price of drives that can leave the datacentre unreadable.
+
+## 7. The network before the unlock
+
+An encrypted host is unlocked over SSH, so its initramfs needs the network before the root is open. A mistake here leaves a locked server that nobody can reach. The kernel's command line gives the address, and names the card by its permanent MAC:
+
+```text
+rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with dashes>
+```
+
+- **NetworkManager in the initramfs makes one profile of it,** bound to the card with that permanent MAC. A drive or card that comes, goes or dies changes the card's name, and the line still fits.
+- **Nothing for it goes into the initramfs,** so dracut's `hostonly` setting doesn't matter.
+- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have an `rd.luks.uuid=` or `rd.luks.name=` (with or without `rd.`), and a static `ip=`. A host whose initramfs unlocks nothing isn't touched. An `ip=` of another form (DHCP, IPv6) is left as it is, with a message.
+
+### How a run changes it
+
+1. **The checks.** One physical card has the host file's MAC, uses it, and has the default route and the host's address. The line on the host has the same address. The host's own `nm-initrd-generator` reads each new command line, and must turn it into one profile with that MAC and that address. If one of these fails, the run stops with nothing changed.
+2. **One `grubby --update-kernel=ALL`,** when a place differs: a boot entry, `/etc/default/grub`, or `/etc/kernel/cmdline`, from which the next kernel takes its line. The same call takes out a lowercase `bootif=` and an `rd.bootif=`, which both override the MAC.
+
+- **A run that stops leaves a host that unlocks at the next boot,** as far as it was tried, in VMs: runs stopped after each step, and `grubby` killed 60 times. Each boot entry then held the whole old line or the whole new one, and the old one works as long as the card keeps its name.
+- **`grubby` writes `/etc/kernel/cmdline` in place,** so a stop at that moment can leave it empty, and the next kernel would get no line at all. When the file holds nothing but the network's arguments, the role removes it, and `grubby` then writes it from a boot entry. A file with options of its own and no `root=` stays, with a message that says what to add.
+- **The initramfs isn't rebuilt for the line.** One that was built before the change reads it too: the host VM test boots the one of an earlier commit's install with the new line.
+- **Open:**
+  - **A power loss** while `grubby` writes was not tried.
+  - **The check runs the installed `nm-initrd-generator`,** and the boot runs the copy in the initramfs. They differ when NetworkManager was updated and no kernel came with it. If the two ever read the line differently, the check says nothing about that boot.
+  - **Not run:** real hardware, a mirrored system drive, and a host installed by Hetzner's `installimage`.
+- **There is no way back that works by itself.** Every entry gets the same line, GRUB changes entry only when a kernel doesn't load, and the rescue entry has no SSH server. That is why the host's own generator is asked first. The ways back by hand are in [host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md#the-way-back).
+
+### What it costs
+
+- **A replaced card ends the remote unlock,** as its MAC is new. That is accepted: the alternative is an initramfs that gives the host's address to whichever card is there.
+- **`BOOTIF` for a static address rests on NetworkManager's behaviour** ([research](research/networkmanager.md#in-the-initramfs)). dracut's manual describes it for a network boot. A later release could change it: the host VM test starts a host whose card has another name than at its install.
+
+### Turned down
+
+| Option                                          | Why not                                                                                                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ifname=uplink0:<mac>` with `ip=…:uplink0:none` | It renames the card on every host in use. systemd matches the current MAC, so at each boot udev also tries to rename the VLAN on the card, and fails                                                                |
+| A `.link` file with `PermanentMACAddress=`      | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
+| `ip=…:<mac>:none`                               | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
+| `ip=…:::none` alone                             | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |

@@ -19,16 +19,18 @@ const pulled = `{"version":4,"serial":3,"resources":[
 {"mode":"managed","type":"libvirt_domain","name":"cp","instances":[{"attributes":{"id":"u-1"}}]}]}`
 
 func TestHeldPicksTheAddressesTheStateHoldsWithTheirIDs(t *testing.T) {
-	got, err := held([]byte(pulled), []string{
-		"azurerm_role_assignment.app", "aws_route53_record.cluster", "azurerm_dns_zone.ci", "module.cluster.azurerm_dns_zone.ci", "data.azurerm_dns_zone.parent",
-	})
+	all, err := parseState([]byte(pulled))
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := held(all, []string{
+		"azurerm_role_assignment.app", "aws_route53_record.cluster", "azurerm_dns_zone.ci", "module.cluster.azurerm_dns_zone.ci", "data.azurerm_dns_zone.parent",
+	})
 	want := []Held{
 		{"azurerm_role_assignment.app", []Instance{{"azurerm_role_assignment.app[0]", "/ra/0"}, {"azurerm_role_assignment.app[1]", "/ra/1"}}},
 		{"aws_route53_record.cluster", []Instance{{`aws_route53_record.cluster["k8s.ci.example.com A"]`, "Z1_k8s.ci.example.com_A"}}},
 		{"module.cluster.azurerm_dns_zone.ci", []Instance{{"module.cluster.azurerm_dns_zone.ci", "/zones/ci"}}},
+		{"data.azurerm_dns_zone.parent", []Instance{{"data.azurerm_dns_zone.parent", ""}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -41,10 +43,11 @@ func TestHeldReadsAStateWhoseIDsAreNotAllStrings(t *testing.T) {
 {"mode":"managed","type":"other_thing","name":"o","instances":[{"attributes":{"id":{"a":1}}}]},
 {"mode":"managed","type":"azurerm_dns_zone","name":"ci","instances":[{"attributes":{"id":"/zones/ci"}}]},
 {"mode":"managed","type":"azurerm_dns_a_record","name":"api","instances":[{"attributes":{"id":12}}]}]}`
-	got, err := held([]byte(state), []string{"azurerm_dns_zone.ci", "azurerm_dns_a_record.api"})
+	all, err := parseState([]byte(state))
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := held(all, []string{"azurerm_dns_zone.ci", "azurerm_dns_a_record.api"})
 	want := []Held{
 		{"azurerm_dns_zone.ci", []Instance{{"azurerm_dns_zone.ci", "/zones/ci"}}},
 		{"azurerm_dns_a_record.api", []Instance{{"azurerm_dns_a_record.api", "12"}}},
@@ -55,13 +58,13 @@ func TestHeldReadsAStateWhoseIDsAreNotAllStrings(t *testing.T) {
 }
 
 func TestHeldOfAnEmptyState(t *testing.T) {
-	if got, err := held(nil, []string{"a.b"}); err != nil || got != nil {
+	if got, err := parseState(nil); err != nil || got != nil {
 		t.Errorf("%v, %v", got, err)
 	}
 }
 
 func TestHeldNeverRepeatsTheState(t *testing.T) {
-	_, err := held([]byte(`{"secret":"s3cret"`), []string{"a.b"})
+	_, err := parseState([]byte(`{"secret":"s3cret"`))
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("got %v", err)
 	}

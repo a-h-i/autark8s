@@ -1,0 +1,41 @@
+---
+# Sets storage_device to the kernel's name, now, of the device storage_ref names by what stays with it, or stops.
+# With storage_ref_optional, a partition that is in the table and not in the kernel gives an empty name.
+- name: Read the drives to find a planned device
+  ansible.builtin.command:
+    argv: "{{ storage_observe_argv + storage_ref_read.argv }}"
+  loop: "{{ storage_ref | autark8s.host.storage_resolve_commands }}"
+  loop_control:
+    loop_var: storage_ref_read
+    label: "{{ storage_ref_read.key }}"
+  register: storage_ref_drives
+  changed_when: false
+  failed_when: false
+
+- name: Read what the planned device holds
+  ansible.builtin.command:
+    argv: "{{ storage_observe_argv + storage_ref_read.argv }}"
+  loop: "{{ (storage_ref_drives.results | autark8s.host.storage_collect(None, 'storage_ref_read') | autark8s.host.storage_resolve(storage_ref)).probes }}"
+  loop_control:
+    loop_var: storage_ref_read
+    label: "{{ storage_ref_read.key }}"
+  register: storage_ref_layers
+  changed_when: false
+  failed_when: false
+
+- name: Find the planned device
+  ansible.builtin.set_fact:
+    storage_ref_found: >-
+      {{ storage_ref_layers.results
+      | autark8s.host.storage_collect(storage_ref_drives.results | autark8s.host.storage_collect(None, 'storage_ref_read'), 'storage_ref_read')
+      | autark8s.host.storage_resolve(storage_ref) }}
+
+- name: Refuse to go on without the planned device
+  ansible.builtin.assert:
+    that: storage_ref_found.device is truthy or (storage_ref_found.absent and storage_ref_optional | default(false))
+    fail_msg: "{{ storage_ref_found.problems | join('; ') or 'Its layers could not be read' }}. Nothing was changed on it; run again for a new plan."
+    quiet: true
+
+- name: Name the device
+  ansible.builtin.set_fact:
+    storage_device: "{{ storage_ref_found.device or '' }}"

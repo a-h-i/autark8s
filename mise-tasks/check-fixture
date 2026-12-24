@@ -1,5 +1,6 @@
 #!/usr/bin/env -S scripts/traced bash
 #MISE description="Run autark8s check on the fixture projects"
+#MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "cli/**",

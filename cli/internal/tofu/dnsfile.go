@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,12 +26,18 @@ import (
 type DNSFile struct {
 	// Rel is its path, relative to the project's root.
 	Rel string
-	// Resources are its resource blocks' addresses, in the order it declares them: those the takeover removes.
+	// Resources are its resource blocks' addresses, in the order it declares them.
 	Resources []string
+	// Data are its data blocks' addresses, in the order it declares them.
+	Data []string
 	// Moved are its moved blocks, each to one of Resources.
 	Moved []Move
+	// providers are the provider configurations it declares: each one's address in the state, by its name in the root.
+	providers map[string]string
 	// path is its path on disk.
 	path string
+	// projectRoot and cluster say whose root it is in.
+	projectRoot, cluster string
 }
 
 // Move is a moved block of dns.tf.
@@ -64,6 +71,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	dir := topology.TofuDir("", cluster)
 	f.Rel = filepath.ToSlash(filepath.Join(dir, "dns.tf"))
 	f.path = filepath.Join(projectRoot, dir, "dns.tf")
+	f.projectRoot, f.cluster = projectRoot, cluster
 	src, err := os.ReadFile(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, false, nil
@@ -78,6 +86,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	if err != nil {
 		return f, false, err
 	}
+	sources := map[string]string{}
 	var refs, unread []string
 	providers := false
 	for _, entry := range entries {
@@ -86,16 +95,19 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		switch {
 		case entry.IsDir() || name == "dns.tf":
 			continue
-		case name == "dns.tofu" || filepath.Ext(name) == ".json" && slices.Contains(scanned, filepath.Ext(strings.TrimSuffix(name, ".json"))):
+		}
+		hcl, json := ConfigFile(name)
+		if name == "dns.tofu" || json {
 			unread = append(unread, rel)
 			continue
-		case !slices.Contains(scanned, filepath.Ext(name)):
+		} else if !hcl {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(projectRoot, dir, name))
 		if err != nil {
 			return f, false, err
 		}
+		maps.Copy(sources, requiredSources(string(src)))
 		found, err := declared.references(src, rel)
 		if err != nil {
 			return f, false, err
@@ -118,11 +130,22 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		return f, false, fmt.Errorf("sync takes %s off %s and deletes it, but other files use what it declares:\n  %s\n%s, then run sync again",
 			cluster, f.Rel, strings.Join(refs, "\n  "), fix)
 	}
+	f.providers = map[string]string{}
+	for name := range declared.providers {
+		f.providers[name] = configAddress(name, sources)
+	}
 	return f, true, nil
 }
 
-// scanned are the extensions of the root's files ReadDNSFile reads for uses of what dns.tf declares.
-var scanned = []string{".tf", ".tofu", ".tfvars"}
+// configExts are the extensions of the files OpenTofu takes a root's configuration and variables from; each may have .json after it.
+var configExts = []string{".tf", ".tofu", ".tfvars"}
+
+// ConfigFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
+func ConfigFile(name string) (hcl, json bool) {
+	stem, json := strings.CutSuffix(name, ".json")
+	known := slices.Contains(configExts, filepath.Ext(stem))
+	return known && !json, known && json
+}
 
 // declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name,
 // and the provider configurations by name, with their alias after a dot.
@@ -172,7 +195,9 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			if len(block.Labels) != 2 {
 				return d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
 			}
-			d.data[block.Labels[0]+"."+block.Labels[1]] = true
+			address := block.Labels[0] + "." + block.Labels[1]
+			d.data[address] = true
+			f.Data = append(f.Data, "data."+address)
 		case "variable":
 			if len(block.Labels) != 1 {
 				return d, fmt.Errorf("%s: a variable block has %d labels, want its name", at, len(block.Labels))

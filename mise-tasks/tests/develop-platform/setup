@@ -31,9 +31,11 @@ setup() {
   cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/lint" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under tests/, and mise fails on a pattern that matches none.
-  mkdir -p mise-tasks/tests/a
+  # `pre-push` names both folders' tasks.
+  mkdir -p mise-tasks/tests/a mise-tasks/unit
   printf '#!/bin/sh\ntrue\n' >mise-tasks/tests/a/none
-  chmod +x mise-tasks/tests/a/none
+  printf '#!/bin/sh\ntrue\n' >mise-tasks/unit/none
+  chmod +x mise-tasks/tests/a/none mise-tasks/unit/none
   printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
   cat >mise/bin/ansible-galaxy <<'STUB'
@@ -45,6 +47,14 @@ STUB
   printf '#!/bin/sh\ntest -d node_modules\n' >mise/bin/go
   printf '#!/bin/sh\ntest -d ../../../collections/ansible_collections\n' >mise/bin/ansible-lint
   chmod +x mise/bin/*
+}
+
+# needs_both <file> <mark> <header line>...: a task that needs both dependencies, and touches <mark> where it finds them.
+needs_both() {
+  local file=$1 mark=$2
+  shift 2
+  printf '%s\n' '#!/bin/sh' "$@" '#MISE depends=["ansible-deps", "diagrams-deps"]' \
+    "test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch $mark" >"$file"
 }
 
 @test "setup installs both dependencies without invoking Claude" {
@@ -65,19 +75,23 @@ STUB
 }
 
 @test "parallel checks and tests share one cold install" {
-  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities,test-go,test-python
+  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh
-test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch "${0##*/}.ran"
+touch "${0##*/}.ran"
 STUB
-  # A test task that needs both, beside the checks.
-  cat >mise-tasks/tests/a/none <<'TASK'
-#!/bin/sh
-#MISE depends=["ansible-deps", "diagrams-deps"]
-test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch tests.ran
-TASK
+  # A check and a test task that each need both.
+  mkdir -p mise-tasks/check
+  needs_both mise-tasks/check/both check.ran '#MISE tags=["check"]'
+  chmod +x mise-tasks/check/both
+  needs_both mise-tasks/tests/a/none tests.ran
+  # What puts mise into the tests' slice runs before any check or test.
+  printf '#!/bin/sh\n[ ! -e check.ran ] && [ ! -e tests.ran ] && ps -o comm= -p "$1" >slice.ran\n' >scripts/test-slice
+  chmod +x scripts/test-slice
   mise run pre-push
+  [[ $(cat slice.ran) == *mise ]]
   [ -f go.ran ]
+  [ -f check.ran ]
   [ -f tests.ran ]
 }

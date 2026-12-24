@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Fail on a test task that skips for a tool scripts/test-capabilities does not name"
+#MISE tags=["check"]
 #MISE sources=["mise-tasks/lint/skip-capabilities", "mise-tasks/tests/**", "scripts/test-capabilities"]
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

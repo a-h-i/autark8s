@@ -1,5 +1,6 @@
 #!/usr/bin/env -S scripts/traced bash
 #MISE description="Lint the GitHub workflows (actionlint, zizmor)"
+#MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "mise.lock",

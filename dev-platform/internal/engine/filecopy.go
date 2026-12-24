@@ -67,10 +67,12 @@ func privateCopy(ctx context.Context, image, to string) (err error) {
 			err = errors.Join(err, os.Remove(to))
 		}
 	}()
-	if unix.IoctlFileClone(int(out.Fd()), int(in.Fd())) == nil {
-		return nil
+	if unix.IoctlFileClone(int(out.Fd()), int(in.Fd())) != nil {
+		if err := copyData(ctx, in, out); err != nil {
+			return err
+		}
 	}
-	return copyData(ctx, in, out)
+	return ctx.Err()
 }
 
 // copyChunk is how much copyData copies between two looks at its context.

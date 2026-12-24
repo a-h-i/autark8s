@@ -1,24 +1,27 @@
 ---
-- name: Read the physical volume inside the LUKS volume of {{ storage_action.vg }}
-  ansible.builtin.command: pvs --noheadings --units b --nosuffix -o pe_start,pv_size /dev/mapper/{{ storage_action.mapper }}
-  register: storage_resize_luks_pv
-  changed_when: false
-  when: storage_action.direction == 'shrink'
+- name: "Find the LUKS volume to resize: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
 
-- name: Refuse to shrink the LUKS volume under the physical volume inside it
-  ansible.builtin.assert:
-    that: storage_resize_luks_pv.stdout.split() | map('int') | sum <= storage_action.size | int * 512
-    fail_msg: >-
-      The physical volume inside {{ storage_action.mapper }} ends at byte
-      {{ storage_resize_luks_pv.stdout.split() | map('int') | sum }}, beyond the planned size of
-      {{ storage_action.size | int * 512 }} bytes. Nothing was changed.
-    quiet: true
-  when: storage_action.direction == 'shrink'
+- name: Check what is inside the LUKS volume before shrinking it
+  when: storage_action.direction == 'shrink' and storage_action.at.holds is defined
+  block:
+    - name: "Read where the physical volume inside it ends: {{ storage_action.vg }}"
+      ansible.builtin.include_tasks: pv_end.yml
+
+    - name: Refuse to shrink the LUKS volume under the physical volume inside it
+      ansible.builtin.assert:
+        that: storage_pv_end | int <= storage_action.size | int * 512
+        fail_msg: >-
+          The physical volume inside {{ storage_device }} ends at byte {{ storage_pv_end }}, beyond the planned size of
+          {{ storage_action.size | int * 512 }} bytes. Nothing was changed.
+        quiet: true
 
 - name: Resize the LUKS volume of {{ storage_action.vg }}
   ansible.builtin.command:
     argv: >-
       {{ ['cryptsetup', 'resize']
       + (['--size', storage_action.size | string] if storage_action.size else [])
-      + ['--key-file', '/etc/luks/' ~ storage_action.vg ~ '.key', storage_action.mapper] }}
+      + ['--key-file', '/etc/luks/' ~ storage_action.vg ~ '.key', storage_device | basename] }}
   changed_when: true

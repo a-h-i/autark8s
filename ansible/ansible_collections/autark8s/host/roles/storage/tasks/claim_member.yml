@@ -1,0 +1,7 @@
+---
+- name: Find and check the member
+  ansible.builtin.include_tasks: claim.yml
+
+- name: "Add the partition to the members: {{ storage_device }}"
+  ansible.builtin.set_fact:
+    storage_members: "{{ (storage_members if storage_member_index > 0 else []) + [storage_device] }}"

@@ -1,0 +1,330 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+package main
+
+import (
+	"github.com/a-h-i/autark8s/cli/internal/release"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// folderWith is a tests/update-journey folder with the files; one whose content starts with #! is executable.
+func folderWith(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	writeAll(t, filepath.Join(root, "tests/update-journey"), files)
+	return filepath.Join(root, "tests/update-journey")
+}
+
+func writeAll(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mode := os.FileMode(0o644)
+		if strings.HasPrefix(content, "#!") {
+			mode = 0o755
+		}
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func always(string) bool { return true }
+
+func TestTheRouteEndsAtTheVersionInProgress(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{"oldest-supported": "v1.0.0\n"})
+	all := []string{"v1.10.0", "v1.0.0", "v1.2.0", "v2.0.0"}
+	noted := func(tag string) bool { return tag != "v2.0.0" }
+	for name, c := range map[string]struct {
+		snapshots  []string
+		unreleased []string
+	}{
+		"update has steps for it": {[]string{"v1.2.0", "v1.12.0", "v1.11.0"}, []string{"v1.11.0", "v1.12.0"}},
+		"update has none":         {[]string{"v1.2.0"}, []string{"v1.10.1"}},
+	} {
+		r, err := newRoute(folder, all, noted, c.snapshots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Oldest != "v1.0.0" || r.Latest != "v1.10.0" || !slices.Equal(r.Unreleased, c.unreleased) || r.Next != c.unreleased[len(c.unreleased)-1] {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+}
+
+func TestAnOldestVersionThatIsNotPublishedIsRefused(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{"oldest-supported": "v1.1.0\n"})
+	if _, err := newRoute(folder, []string{"v1.0.0", "v1.2.0"}, always, nil); err == nil || !strings.Contains(err.Error(), "v1.1.0") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestManualStepsRunByVersionThenName(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{
+		"v1.10.0/01-a.sh": "#!", "v1.9.0/02-b.sh": "#!", "v1.9.0/01-c.sh": "#!", "v1.8.0/01-d.sh": "#!", "v1.11.0/01-e.sh": "#!",
+	})
+	r := route{Published: []string{"v1.8.0", "v1.9.0", "v1.10.0"}, Unreleased: []string{"v1.11.0"}}
+	steps, err := manualSteps(folder, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range between(steps, "v1.8.0", "v1.10.0") {
+		got = append(got, rel(folder, s))
+	}
+	want := []string{"tests/update-journey/v1.9.0/01-c.sh", "tests/update-journey/v1.9.0/02-b.sh", "tests/update-journey/v1.10.0/01-a.sh"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestAMisplacedManualStepIsNamed(t *testing.T) {
+	t.Parallel()
+	r := route{Published: []string{"v1.0.0"}, Unreleased: []string{"v1.0.1"}}
+	for file, content := range map[string]string{"v1.0.0/01-a.sh": "echo", "v3.0.0/01-a.sh": "#!"} {
+		_, err := manualSteps(folderWith(t, map[string]string{file: content}), r)
+		if err == nil || !strings.Contains(err.Error(), "tests/update-journey/"+strings.Split(file, "/")[0]) {
+			t.Errorf("%s: error %v", file, err)
+		}
+	}
+}
+
+func TestAProjectIsMadeByTheNewestScriptAtOrBelowItsVersion(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{"make/v1.2.0": "#!", "make/v1.10.0": "#!"})
+	for tag, want := range map[string]string{"v1.2.0": "v1.2.0", "v1.9.0": "v1.2.0", "v1.11.0": "v1.10.0"} {
+		if got, err := makeScript(folder, tag); err != nil || filepath.Base(got) != want {
+			t.Errorf("%s: %s, %v; want %s", tag, got, err, want)
+		}
+	}
+	if _, err := makeScript(folder, "v1.0.0"); err == nil {
+		t.Error("a version older than every script has one")
+	}
+}
+
+func TestAConflictTakesTheReleasesSideAndTheAdoptersChanges(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string][2]string{
+		"both add":                              {"a\n<<<<<<< ours\nmine\n||||||| v1\n=======\ntheirs\n>>>>>>> v2\nb\n", "a\nmine\ntheirs\nb\n"},
+		"the adopter's value beside a new line": {"<<<<<<< ours\nfor: 90m\n||||||| v1\nfor: 5m\n=======\nfor: 5m\nnew\n>>>>>>> v2\n", "for: 90m\nnew\n"},
+		"the adopter adds in the middle":        {"<<<<<<< ours\nx\nmine\ny\n||||||| v1\nx\ny\n=======\nx\ny2\n>>>>>>> v2\n", "x\nmine\ny2\n"},
+	} {
+		if got, err := resolve(c[0]); err != nil || got != c[1] {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, c[1])
+		}
+	}
+	if _, err := resolve("<<<<<<< ours\na\n"); err == nil {
+		t.Error("a conflict without its end is resolved")
+	}
+}
+
+// starter is a project of a version; added is an alert the version has more than the first.
+func starter(t *testing.T, added string) string {
+	t.Helper()
+	root := t.TempDir()
+	rules := "groups:\n  - name: g\n    rules:\n"
+	for _, name := range []string{"One", "Two", "Three", "Four"} {
+		rules += "      - alert: " + name + "\n        expr: up == 0\n        # Why " + name + ".\n        for: " + map[string]string{"One": "1m", "Two": "2m", "Three": "3m", "Four": "4m"}[name] + "\n"
+		if name == "Two" && added != "" {
+			rules += "      - alert: " + added + "\n        expr: up == 1\n"
+		}
+	}
+	writeAll(t, root, map[string]string{
+		"rules.yaml": rules, "derived.yaml": "# Generated. Don't edit.\nresources:\n  - x\n", "AGENTS.md": "# A\n\n## B\n\ntext\n",
+		"app/kustomization.yaml": "# The app.\nkind: Kustomization\nresources:\n  - a.yaml\n", "own.toml": "# Tasks.\n# Two lines.\n[tasks.a]\nrun = \"a\"\n",
+	})
+	return root
+}
+
+func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
+	t.Parallel()
+	projects := []string{starter(t, ""), starter(t, "New"), starter(t, "New")}
+	first, err := pick(7, projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := pick(7, projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pick(8, projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, again) || reflect.DeepEqual(first, other) {
+		t.Error("the seed does not decide the edits")
+	}
+	if first[0].Anchor != "      - alert: Two\n" || first[0].Place != afterItem {
+		t.Errorf("no edit is beside the added alert: %v", first[0])
+	}
+	for _, e := range first {
+		if e.File == "derived.yaml" {
+			t.Errorf("an adopter edits a derived file: %s", e)
+		}
+		for _, p := range projects {
+			if err := e.apply(p); err != nil {
+				t.Fatal(err)
+			}
+			if !e.kept(p) {
+				t.Errorf("%s is not in the project", e)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(projects[0], first[0].File), []byte("rules: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if first[0].kept(projects[0]) {
+		t.Error("a lost edit counts as kept")
+	}
+}
+
+// ownDigests are the digests of a release of the test's.
+func ownDigests(tag string) digests {
+	return digests{Platform: digestOf("platform", tag), Modules: digestOf("modules", tag)}
+}
+
+// repository is a project of the release with the files, in git.
+func repository(t *testing.T, tag string, files map[string]string) side {
+	t.Helper()
+	root := t.TempDir()
+	writeAll(t, root, files)
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	return side{Root: root, Release: tag, Digests: ownDigests(tag), Open: func(root, file string) ([]byte, error) { return os.ReadFile(filepath.Join(root, file)) }}
+}
+
+func moduleSource(tag string) string {
+	return "module \"a\" {\n  source = \"" + release.ModuleArtifact + "//cluster?digest=" + ownDigests(tag).Modules + "\"\n}\n"
+}
+
+func platformPin(tag string) string {
+	return "spec:\n  url: " + release.PlatformArtifact + "\n  ref:\n    digest: " + ownDigests(tag).Platform + "\n"
+}
+
+func TestAPinOnAnotherDigestIsNamedThoughBothSidesHaveIt(t *testing.T) {
+	t.Parallel()
+	for file, content := range map[string]string{"main.tf": moduleSource("v0.9.0"), "c.yaml": platformPin("v0.9.0")} {
+		got, err := compare(repository(t, "v1.1.0", map[string]string{file: content}), repository(t, "v1.0.0", map[string]string{file: content}))
+		if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], file) || !strings.Contains(got[0], "digest") {
+			t.Errorf("%s: differences %q, %v", file, got, err)
+		}
+	}
+}
+
+func TestAFileForAnotherRecipientIsNamed(t *testing.T) {
+	t.Parallel()
+	admin, cluster := "age1"+strings.Repeat("a", 58), "age1"+strings.Repeat("c", 58)
+	files := func(recipient string) map[string]string {
+		return map[string]string{
+			".sops.yaml":  "keys:\n  - &admin " + admin + "\n  - &cluster " + cluster + "\n",
+			"s.sops.yaml": "a: one\nsops:\n  age:\n    - recipient: " + recipient + "\n",
+		}
+	}
+	got, err := compare(repository(t, "v1.1.0", files(admin)), repository(t, "v1.0.0", files(cluster)))
+	if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], "s.sops.yaml") || !strings.Contains(got[0], "admin") {
+		t.Errorf("differences %q, %v", got, err)
+	}
+}
+
+func TestASecretsValueIsNeverShown(t *testing.T) {
+	t.Parallel()
+	const head = "apiVersion: v1\nkind: Secret\nmetadata:\n  name: "
+	got, err := compare(repository(t, "v1.1.0", map[string]string{"s.sops.yaml": head + "one\nstringData:\n  k: hidden\n"}),
+		repository(t, "v1.0.0", map[string]string{"s.sops.yaml": head + "two\nstringData:\n  l: hidden\n"}))
+	if err != nil || len(got) != 4 || strings.Contains(strings.Join(got, "\n"), "hidden") {
+		t.Errorf("differences %q, %v", got, err)
+	}
+}
+
+func TestOrderKeysAndTheReleaseAreNoDifference(t *testing.T) {
+	t.Parallel()
+	recipient := func(c string) string { return "age1" + strings.Repeat(c, 58) }
+	updated := repository(t, "v1.1.0", map[string]string{
+		"kustomization.yaml": "resources:\n  # The b.\n  - b\n  - a\n", "rules.yaml": "rules:\n  - alert: B\n  - alert: A\n",
+		"x.yaml": "tag: v1.1.0\nkey: " + recipient("a") + "\n", "s.sops.yaml": "stringData:\n  a: one\nsops:\n  age:\n    - recipient: " + recipient("a") + "\n",
+		".sops.yaml": "keys:\n  - &cluster " + recipient("a") + "\n", "main.tf": moduleSource("v1.1.0"), "c.yaml": platformPin("v1.1.0"),
+	})
+	fresh := repository(t, "v1.0.0", map[string]string{
+		"kustomization.yaml": "resources:\n  - a\n  # The b.\n  - b\n", "rules.yaml": "rules:\n  - alert: A\n  - alert: B\n",
+		"x.yaml": "key: " + recipient("b") + "\ntag: v1.0.0\n", "s.sops.yaml": "stringData:\n  a: two\nsops:\n  age:\n    - recipient: " + recipient("b") + "\n",
+		".sops.yaml": "keys:\n  - &cluster " + recipient("b") + "\n", "main.tf": moduleSource("v1.0.0"), "c.yaml": platformPin("v1.0.0"),
+	})
+	if got, err := compare(updated, fresh); err != nil || len(got) > 0 {
+		t.Errorf("differences %v, %v", got, err)
+	}
+}
+
+func TestEveryOtherDifferenceNamesItsFile(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string][2]string{
+		"a pin left behind":     {"x.yaml:tag: v1.0.0\n", "x.yaml:tag: v1.0.0\n"},
+		"a value":               {"x.yaml:a: 1\n", "x.yaml:a: 2\n"},
+		"a comment":             {"x.yaml:# One.\na: 1\n", "x.yaml:a: 1\n"},
+		"an argument's order":   {"x.yaml:args: [a, b]\n", "x.yaml:args: [b, a]\n"},
+		"a line's order":        {"x.tf:a\nb\n", "x.tf:b\na\n"},
+		"a setting":             {"x.toml:a = 1\n", "x.toml:a = 2\n"},
+		"another tool's pin":    {"x.lock:v = \"1.1.0\"\n", "x.lock:v = \"1.0.0\"\n"},
+		"a type":                {"x.yaml:a: true\n", "x.yaml:a: \"true\"\n"},
+		"a number's type":       {"x.toml:a = 1\n", "x.toml:a = \"1\"\n"},
+		"a key with a dot":      {"x.yaml:a.b: 1\n", "x.yaml:a:\n  b: 1\n"},
+		"a comment, no space":   {"x.yaml:a: 1 #ours\n", "x.yaml:a: 1\n"},
+		"a Secret's namespace":  {"x.sops.yaml:apiVersion: v1\nkind: Secret\nmetadata:\n  namespace: a\n", "x.sops.yaml:apiVersion: v1\nkind: Secret\nmetadata:\n  namespace: b\n"},
+		"a Secret's type":       {"x.sops.yaml:apiVersion: v1\nkind: Secret\ntype: Opaque\n", "x.sops.yaml:apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\n"},
+		"a secret's key":        {"x.sops.yaml:a: s\n", "x.sops.yaml:b: s\n"},
+		"a file that is gone":   {"y.txt:\n", "x.txt:\n"},
+		"a file no one can run": {"x.sh:echo\n", "x.sh:#!echo\n"},
+	} {
+		files := func(s string) map[string]string {
+			file, content, _ := strings.Cut(s, ":")
+			return map[string]string{file: content}
+		}
+		got, err := compare(repository(t, "v1.1.0", files(c[0])), repository(t, "v1.0.0", files(c[1])))
+		if err != nil || len(got) == 0 {
+			t.Errorf("%s: no difference, %v", name, err)
+		}
+		for _, l := range got {
+			if !strings.HasPrefix(l, "x.") && !strings.HasPrefix(l, "y.") {
+				t.Errorf("%s: %q does not start with its file", name, l)
+			}
+		}
+	}
+}
+
+func TestAHostThatIsNotListedIsRefusedAndNamed(t *testing.T) {
+	t.Parallel()
+	m := &machine{}
+	server := httptest.NewServer(http.HandlerFunc(m.proxy))
+	defer server.Close()
+	proxy, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy), DialContext: (&net.Dialer{}).DialContext}}
+	if resp, err := client.Get("https://route53.amazonaws.com/"); err == nil {
+		resp.Body.Close()
+		t.Error("the request went through")
+	}
+	if err := m.checkHosts(); err == nil || !strings.Contains(err.Error(), "route53.amazonaws.com") {
+		t.Errorf("error %v", err)
+	}
+}

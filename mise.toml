@@ -78,16 +78,21 @@ linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
 macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
 macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
-# `mise run check`: the static checks, each part in parallel.
+# `mise run check`: the static checks, every task tagged `check`, in parallel. A repository check is a file task in mise-tasks/check/.
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = ["check-platform", "check-fixture", "lint:*"]
+run = ["scripts/test-slice $PPID", { task = "check-tasks" }]
+
+# `check` starts these once mise itself is in the tests' slice (scripts/test-slice).
+[tasks.check-tasks]
+hide = true
+depends = [{ tag = "check" }]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
-depends = ["ansible-deps", "diagrams-deps"]
-run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
+tags = ["check"]
+run = "go run -C cli ./autark8s check --root .."
 
 # `mise run scan-go`: each Go module against the Go vulnerability database, which it downloads. Fails when
 # a module's code calls a vulnerable function.
@@ -137,6 +142,12 @@ description = "Generate web-docs/flows.json for the website landing page"
 dir = "cli"
 run = "go run ./genflows --root .. --out ../web-docs/flows.json"
 
+# `mise run update-journey [--seed N]`: takes a project of the oldest supported release to the latest one and to this source.
+# Its parts are the file tasks in mise-tasks/update-journey/.
+[tasks.update-journey]
+description = "Update a project of the oldest supported release to this source, and compare it with a new one"
+run = "scripts/update-journey"
+
 # `mise run adi-proto`: writes the Go code of ADI's schema, beside it in adi/proto/.
 [tasks.adi-proto]
 description = "Generate the Go code of ADI's schema"
@@ -151,31 +162,6 @@ description = "Run the script tests, or the files named"
 depends = ["ansible-deps", "diagrams-deps"]
 usage = 'arg "[file]" var=#true help="A test file to run instead of them all"'
 run = "scripts/run-tests ${usage_file:-}"
-
-# `mise run test-go`: the Go tests of each module, with a statement coverage report per package, only when its files changed since its last run.
-# With COVERAGE_MARKDOWN set, the report is also written there as Markdown tables.
-[tasks.test-go]
-description = "Run the Go tests with a coverage report (go test)"
-sources = ["cli/**", "dev-platform/**", "adi/**", "scripts/diagrams/**", "scripts/playbook-docs/**", "scripts/go-coverage", "fixture-projects/forgejo/**"]
-run = "scripts/go-coverage cli dev-platform adi adi/bridge adi/drivers/azure adi/drivers/google adi/drivers/rfc2136 adi/drivers/route53 scripts/diagrams scripts/playbook-docs"
-
-# `mise run test-python`: the Python unit tests, with a line and branch coverage report.
-[tasks.test-python]
-description = "Run the Python unit tests with a coverage report"
-sources = ["plugins/**/*.py", "tests/unit/**"]
-dir = "{{ config_root }}/ansible/ansible_collections/autark8s/host"
-env = { PYTHONDONTWRITEBYTECODE = "1" }
-# The environment and the coverage data go in a temporary folder: the checks read every file of a tree they run on.
-# With COVERAGE_MARKDOWN set, the report is also written there as a Markdown table.
-run = """
-set -e
-work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
-export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
-uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
-if [ -n "${COVERAGE_MARKDOWN:-}" ]; then
-  uv run --quiet --locked --project tests/unit coverage report --format=markdown --show-missing >"$COVERAGE_MARKDOWN"
-fi
-"""
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.
@@ -206,7 +192,7 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 # mise-tasks/ is shell, and shfmt -f doesn't know the shebang of a traced one, so those are named apart.
 [tasks.format-shell]
 description = "Format shell scripts and Bats tests with shfmt"
-sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
+sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/compare-builds", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shfmt -w"
 
 [tasks.format-python]
@@ -250,11 +236,11 @@ lock = "{{ config_root }}/scripts/diagrams/node_modules"
 run = "npm ci --ignore-scripts --no-audit --no-fund"
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
-# (scripts/pre-push). The two run in parallel: the script tests work on
+# (scripts/pre-push), by this name. The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
-description = "Run the static checks, the script tests, the Go tests and the Python unit tests in parallel"
-depends = ["check", "tests:**", "test-go", "test-python"]
+description = "Run the static checks, the script tests and the unit tests in parallel"
+run = ["scripts/test-slice $PPID", { tasks = ["check-tasks", "tests:**", "unit:*"] }]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

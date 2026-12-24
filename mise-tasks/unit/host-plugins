@@ -1,0 +1,36 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Python unit tests of the host collection's plugins, with line coverage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/check-coverage",
+#MISE   "mise.lock",
+#MISE   "ansible/**",
+#MISE   "pyproject.toml",
+#MISE   "pyvenv.cfg",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/coverage/host-plugins.lcov"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/check-coverage --key host-plugins"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+# The key doesn't hold it, and it can change what runs.
+unset PYTEST_ADDOPTS
+export PYTHONDONTWRITEBYTECODE=1
+work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT
+export UV_PROJECT_ENVIRONMENT=$work/venv COVERAGE_FILE=$work/coverage
+rm -f .cache/coverage/host-plugins.lcov
+host=ansible/ansible_collections/autark8s/host
+(
+  cd "$host"
+  uv run --quiet --locked --project tests/unit pytest -q --cov=plugins --cov-branch --cov-report=term-missing tests/unit
+  uv run --quiet --locked --project tests/unit coverage lcov -q -o "$work/lcov"
+)
+mkdir -p .cache/coverage
+sed "s|^SF:|SF:$host/|" "$work/lcov" >.cache/coverage/host-plugins.lcov
+scripts/check-coverage host-plugins .cache/coverage/host-plugins.lcov

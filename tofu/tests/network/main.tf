@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Test-only root: every cluster's network as the topology module derives it,
-# for scripts/check.d/network-agreement.sh. Needs no provider; never used against a cluster.
+# for mise-tasks/check/network-agreement. Needs no provider; never used against a cluster.
 
 terraform {
   required_version = ">= 1.11"

@@ -42,11 +42,11 @@
 #MISE   "mise.toml",
 #MISE   "mise.unix.local.toml",
 #MISE   "mise.unix.toml",
+#MISE   "mise-tasks/check/**",
 #MISE   "mise/conf.d",
 #MISE   "mise/config.local.toml",
 #MISE   "mise/config.toml",
 #MISE   "scripts/capture-inventory.sh",
-#MISE   "scripts/check.d/**",
 #MISE   "scripts/dashboard-assets",
 #MISE   "scripts/diagrams/**",
 #MISE   "scripts/lib/**",
@@ -69,7 +69,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for `autark8s check` and the checks it embeds, and those in scripts/check.d/.
+# Tests for `autark8s check` and the checks it embeds, and those in mise-tasks/check/.
 # Each test builds a fixture tree and runs one check against it with --root.
 
 setup() {
@@ -87,8 +87,6 @@ setup() {
   # A git hook exports these for the real repo; tools would then read the real
   # repo instead of the fixture.
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
-  # The pre-push hook exports this to scope its formatters; a test sets it itself.
-  unset AUTARK8S_FORMAT_TASKS
   PATH=$BATS_FILE_TMPDIR/bin:$PATH
   export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$repo/.cache/kubeconform}
   platform=$BATS_FILE_TMPDIR/platform
@@ -140,9 +138,26 @@ project() {
   cluster_folder "${1:-ci}"
 }
 
-# autark8s_check <args>: autark8s check with the repo's own checks added, as `mise run check` runs it.
+# autark8s_check --root <tree> --only <name>...: a name of mise-tasks/check/ runs that task on the tree and reports as
+# autark8s check does; any other call is autark8s check itself.
 autark8s_check() {
-  autark8s check --checks "$repo/scripts/check.d" "$@"
+  local root=$2 name out status=0
+  if [[ $1 != --root || $3 != --only || ! -f $repo/mise-tasks/check/$4 ]]; then
+    autark8s check "$@"
+    return
+  fi
+  shift 2
+  while (($#)); do
+    name=$2
+    shift 2
+    if out=$(bash "$repo/mise-tasks/check/$name" "$root" 2>&1); then
+      echo "PASS $name"
+    else
+      printf 'FAIL %s\n%s:\n  %s\n' "$name" "$name" "${out//$'\n'/$'\n'  }"
+      status=1
+    fi
+  done
+  return "$status"
 }
 
 @test "gitleaks fails on a private key" {
@@ -315,6 +330,7 @@ format_stub() {
   cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
 #!/bin/sh
 echo "\$2" >>"$BATS_TEST_TMPDIR/seen"
+echo "\$*" >>"$BATS_TEST_TMPDIR/asked"
 find "\$2" -name '*.txt' -not -path '*/.git/*' -exec sed -i.bak 's/LOUD/quiet/' {} +
 find "\$2" -name '*.bak' -exec rm {} +
 [ -z "\${STUB_STATUS:-}" ] || echo "formatter broke"
@@ -334,6 +350,13 @@ STUB
   [[ "$output" == *"PASS format"* ]]
   [ -s "$BATS_TEST_TMPDIR/seen" ]
   [[ "$(cat "$BATS_TEST_TMPDIR/seen")" != "$fx" ]]
+}
+
+@test "format runs the formatters one at a time, inside the job it has" {
+  format_stub
+  run autark8s_check --root "$fx" --only format
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/asked")" == *" run --jobs 1 "* ]]
 }
 
 @test "format fails on a file the formatters would change, names it and leaves the tree alone" {
@@ -361,31 +384,6 @@ STUB
   [ "$status" -eq 1 ]
   [[ "$output" == *"the formatters failed"* ]]
   [[ "$output" == *"formatter broke"* ]]
-}
-
-@test "format runs only AUTARK8S_FORMAT_TASKS and skips requiring Ansible collections without format-ansible" {
-  mkdir -p "$BATS_TEST_TMPDIR/bin"
-  cat >"$BATS_TEST_TMPDIR/bin/mise" <<STUB
-#!/bin/sh
-echo "\$*" >>"$BATS_TEST_TMPDIR/args"
-exit 0
-STUB
-  chmod +x "$BATS_TEST_TMPDIR/bin/mise"
-  PATH=$BATS_TEST_TMPDIR/bin:$PATH
-  echo 'collections: []' >"$fx/ansible/requirements.yml" 2>/dev/null || {
-    mkdir -p "$fx/ansible"
-    echo 'collections: []' >"$fx/ansible/requirements.yml"
-  }
-  echo ok >"$fx/page.md"
-  ANSIBLE_COLLECTIONS_PATH='' AUTARK8S_FORMAT_TASKS="format-markdown format-yaml" \
-    run autark8s_check --root "$fx" --only format
-  [ "$status" -eq 0 ]
-  grep -q 'run --force --skip-deps format-markdown ::: format-yaml$' "$BATS_TEST_TMPDIR/args"
-  rm -f "$BATS_TEST_TMPDIR/args"
-  ANSIBLE_COLLECTIONS_PATH='' AUTARK8S_FORMAT_TASKS="format-ansible" \
-    run autark8s_check --root "$fx" --only format
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"the Ansible collections are not installed"* ]]
 }
 
 # tofu_module <assert value> [dir]: a module in tofu/<dir> (default modules/x)
@@ -913,7 +911,7 @@ HOST
 
 # network_check runs the fixture's shell rules and records the built CLI's inventory.
 network_check() {
-  autark8s check --checks "$repo/scripts/check.d" --root "$fx" --only network-agreement
+  autark8s_check --root "$fx" --only network-agreement
 }
 
 # autark8s_vars <cluster>: the ConfigMap the CLI renders for the cluster, from its topology's id.
@@ -2913,5 +2911,45 @@ tool_pins_tree() {
   echo '[env' >"$fx/mise.toml"
   run autark8s_check --root "$fx" --only mise-env
   [ "$status" -eq 1 ]
-  [[ "$output" == *"TOML parse error at line 1"* ]]
+  [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
+}
+
+@test "hadolint takes no rule to ignore from the environment" {
+  mkdir -p "$fx/images/app"
+  printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"
+  printf 'ignored: []\n' >"$fx/.hadolint.yaml"
+  HADOLINT_IGNORE=DL3007 run autark8s_check --root "$fx" --only hadolint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DL3007"* ]]
+}
+
+# environment_of <check>: what the tools of a check of that name see, run as a task file runs it.
+environment_of() {
+  printf 'source "$1/scripts/lib/check-task.sh"\ncheck_%s() { env; }\nrun_check %s "$2"\n' "${1//-/_}" "$1" >probe
+  bash probe "$repo" "$fx"
+}
+
+@test "a check's tools see nothing of the environment that no cache key holds, and keep what our scripts set" {
+  local name names=(HADOLINT_IGNORE ANSIBLE_CONFIG YAMLLINT_CONFIG_FILE BUF_BEAUTY TF_CLI_ARGS TF_CLI_ARGS_test
+    TF_VAR_a TF_WORKSPACE TOFU_X TALOS_HOME AUTARK8S_PROJECT SOPS_AGE_KEY GOFLAGS GOTOOLCHAIN GOOS GOARCH GOWORK GODEBUG CGO_ENABLED)
+  for name in "${names[@]}"; do export "$name=from-the-caller"; done
+  export TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers
+  run environment_of probe
+  [ "$status" -eq 0 ]
+  for name in "${names[@]}"; do
+    [[ $'\n'$output != *$'\n'"$name="* ]] || {
+      echo "$name is still set"; return 1
+    }
+  done
+  [[ $output == *"TF_PLUGIN_CACHE_DIR=$BATS_TEST_TMPDIR/providers"* ]]
+}
+
+@test "the caller's Ansible collections are kept only where no pass can be stored" {
+  export ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections
+  MISE_TASK_SKIP='' run environment_of ansible-lint
+  [[ $output != *ANSIBLE_COLLECTIONS_PATH=* ]]
+  MISE_TASK_SKIP=check:hadolint,ansible-deps run environment_of ansible-lint
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
+  MISE_TASK_SKIP='' run environment_of format
+  [[ $output == *"ANSIBLE_COLLECTIONS_PATH=$BATS_TEST_TMPDIR/collections"* ]]
 }

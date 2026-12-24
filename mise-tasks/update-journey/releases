@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="List the published releases for the update journey"
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Writes the tag of each full release to .cache/update-journey/releases, one a line. It declares no sources, so it runs
+# every time: a new release changes the file, and with it the keys of update-journey:clis and update-journey:run.
+set -euo pipefail
+folder=.cache/update-journey
+rm -f "$folder/releases"
+mkdir -p "$folder"
+partial=$(mktemp "$folder/.releases.XXXXXX")
+answer=$(mktemp "$folder/.answer.XXXXXX")
+trap 'rm -f "$partial" "$answer"' EXIT
+# The token raises GitHub's rate limit. It goes through a file, never on the command line.
+auth() { [[ -z ${GITHUB_TOKEN:-} ]] || printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN"; }
+for ((page = 1; ; page++)); do
+  curl -fsSL --retry 3 -K <(auth) -o "$answer" "https://api.github.com/repos/a-h-i/autark8s/releases?per_page=100&page=$page" || {
+    echo "update-journey: the older project could not be made: the releases can't be listed" >&2; exit 1
+  }
+  [[ $(jq length "$answer") != 0 ]] || break
+  jq -r '.[] | select((.draft or .prerelease) | not).tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$answer" >>"$partial"
+done
+sort -V -o "$partial" "$partial"
+mv "$partial" "$folder/releases"

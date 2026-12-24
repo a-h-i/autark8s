@@ -5,6 +5,8 @@
 
 # Usage: tests/host-vm/run fresh [--base <git-ref>] [--keep]
 #        tests/host-vm/run upgrade --base <git-ref> [--no-change] [--keep]
+#        tests/host-vm/run resize [--only data|plain] [--base <git-ref>] [--keep]
+#        tests/host-vm/run clone --only data|plain [--base <git-ref>] [--keep]
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes; tests/host-vm/base-image for <git-ref>'s), as the host file
@@ -22,8 +24,24 @@
 #             With --no-change, a changed task fails the run. It then runs the
 #             working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
-# Both then check the host with tests/host-vm/verify, reboot it, open its root
-# again, and check it once more; fresh also checks that udev's database says what
+#   resize    gives each data drive a volume group of its own, `data` encrypted and `plain` not, makes each one bigger,
+#             then smaller, and fails if a second run of any step changes anything, or if a layer has the wrong
+#             size or a logical volume lost its content. It ends with a reboot and the same checks.
+#             --only resizes one of the two groups, so that two runs can share the work.
+#             With --base, the VM is one that <git-ref> installed and set up, and the tree at <git-ref> tries
+#             each resize first. It has to refuse the NVMe partition because lsblk lists what sits on it first,
+#             and to leave the sizes that this refusal leaves; the working tree's run then finishes the resize.
+#   clone     sets a mirror up, changes it for the two groups of resize, and copies the drive of the group --only names
+#             onto a spare drive, whose partitions the links in /dev/disk/by-partuuid then lead to. A run that changes nothing
+#             has to pass and name both, and one that resizes or removes the group has to refuse, name both and leave
+#             the copy as it was. With the copy gone, the group is removed and made again, each with a second run
+#             that changes nothing.
+#             The same holds for a partition that the host file doesn't have, which the run would delete.
+#             With --base, the VM is one that <git-ref> installed, and the tree at <git-ref> deletes that partition beside the
+#             copy: it has to change the copy, and the script prints what that did to it.
+# The first two then check the host with tests/host-vm/verify, reboot it, open its root
+# again, and check it once more. They then start it with one more drive and a second card, which change the name of
+# the uplink's card, and check it a last time; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files, and whose autark8s.yaml names the stand-ins' certificate as a trusted root
@@ -42,11 +60,11 @@ source "$here/vm.sh"
 source "$here/tree.sh"
 source "$here/repo.sh"
 
-usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep]"
+usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep] | resize [--only data|plain] [--base <git-ref>] [--keep] | clone --only data|plain [--base <git-ref>] [--keep]"
 scenario=${1:-}
-[[ $scenario == fresh || $scenario == upgrade ]] || vm_die "$usage"
+[[ $scenario == fresh || $scenario == upgrade || $scenario == resize || $scenario == clone ]] || vm_die "$usage"
 shift
-base='' no_change=false keep=false
+base='' only='' no_change=false keep=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -56,6 +74,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || vm_die "$usage"
       base=$2; shift 2
       ;;
+    --only)
+      [[ $scenario == resize || $scenario == clone ]] && [[ -z $only && ${2:-} =~ ^(data|plain)$ ]] || vm_die "$usage"
+      only=$2; shift 2
+      ;;
     --no-change)
       [[ $scenario == upgrade ]] || vm_die "$usage"
       no_change=true; shift
@@ -63,7 +85,8 @@ while [[ $# -gt 0 ]]; do
     *) vm_die "$usage" ;;
   esac
 done
-[[ $scenario == fresh || -n $base ]] || vm_die "$usage"
+[[ $scenario != upgrade || -n $base ]] || vm_die "$usage"
+[[ $scenario != clone || -n $only ]] || vm_die "$usage"
 
 if [[ -n $base ]]; then
   git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
@@ -144,6 +167,162 @@ verify_host() {
     || vm_die "udev's database does not say what the disks hold"
 }
 
+# verify_api: the host answers on 6443 from outside. Its proxy closes a connection that names no API (35);
+# its firewall leaves one unanswered (28).
+verify_api() {
+  local status=0
+  curl -sk --max-time 10 "https://127.0.0.1:$VM_API_PORT/" >/dev/null || status=$?
+  [[ $status == 35 ]] || vm_die "$1: 6443 does not answer from outside (curl exits $status)"
+}
+
+# uplink_name: the name of the uplink's card.
+uplink_name() {
+  vm_ssh "ip -4 route show default" </dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p'
+}
+
+# second_run <what> <tree> <log>: runs the tree's playbook again, and stops if that changes anything.
+second_run() {
+  run_play "$1" "$2" "$3"
+  [[ $(changed_count "$3") == 0 ]] && return
+  changed_tasks "$3" >&2
+  vm_die "$1 changed the tasks above; a run on a host that is already set up must change nothing"
+}
+
+# in_host_files <yq expression>: changes each tree's host file; ONE and TWO are the data drives' ids.
+in_host_files() {
+  local tree
+  for tree in "$HOST_VM_STATE"/tree-*; do
+    ONE=$(vm_drive_id "${HOST_VM_DATA_SERIALS[0]}") TWO=$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}") GIB=$HOST_VM_DATA_GIB \
+      mise -C "$HOST_VM_TOOLS" exec -- yq -i "$1" "$tree/topology/hosts/$HOST_VM_NAME.yaml"
+  done
+}
+
+# declare_groups <data's GiB> <plain's GiB>: each tree's host file asks for these two groups, one on each data drive.
+declare_groups() {
+  DATA=$1 PLAIN=$2 in_host_files 'del(.storage.arrays)
+    | .storage.volume_groups.data = {"on": strenv(ONE), "encrypted": true, "size_gib": env(DATA)}
+    | .storage.volume_groups.plain = {"on": strenv(TWO), "encrypted": false, "size_gib": env(PLAIN)}
+    | (.hardware.drives[] | select(.id == strenv(ONE) or .id == strenv(TWO))).capacity_gib = env(GIB)'
+}
+
+# read_layers <group>: its layers in bytes, as `<partition> <LUKS header> <LUKS mapping> <LVM header> <LVM extent> <extents>`;
+# without LUKS the header is 0 and the mapping is the partition. Fails unless the group has one physical volume, right on its layers.
+read_layers() {
+  local n=0
+  [[ $1 == data ]] || n=1
+  vm_ssh "set -euo pipefail
+    part=\$(readlink -e /dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[n]}")-part1)
+    volumes=\$(pvs --noheadings --units b --nosuffix -o pv_name,pe_start,vg_extent_size,pv_pe_count -S vg_name=$1)
+    [[ \$(wc -l <<<\"\$volumes\") == 1 ]]
+    read -r pv start extent count <<<\"\$volumes\"
+    size=\$(blockdev --getsize64 \$part) header=0
+    if [[ $1 == data ]]; then
+      status=\$(cryptsetup status \$pv)
+      [[ \$(awk '\$1 == \"device:\" { print \$2 }' <<<\"\$status\") == \"\$part\" ]]
+      header=\$((\$(awk '\$1 == \"offset:\" { print \$2 }' <<<\"\$status\") * 512))
+      ((header > 0))
+    else
+      [[ \$(readlink -e \$pv) == \"\$part\" ]]
+    fi
+    echo \$size \$header \$(blockdev --getsize64 \$pv) \$start \$extent \$count"
+}
+
+# layers_are <read_layers' numbers> <partition's GiB> <GiB the layers on it fill>: every layer has exactly that size.
+# LVM hands out whole extents, so less than one extent at the end of the physical volume is the only slack.
+layers_are() {
+  local part header mapping start extent count end=$(($3 << 30)) rest
+  read -r part header mapping start extent count <<<"$1"
+  rest=$((end - header - start - extent * count))
+  ((part == $2 << 30 && header + mapping == (header ? end : part) && count > 0 && rest >= 0 && rest < extent))
+}
+
+# check_layers <group> <partition's GiB> <GiB the layers on it fill>: stops unless layers_are.
+check_layers() {
+  local got
+  got=$(read_layers "$1") || vm_die "can't read the layers of the volume group $1"
+  say "$1, in bytes: partition, LUKS header, LUKS mapping, LVM header, LVM extent, extents: $got"
+  layers_are "$got" "$2" "$3" || vm_die "the volume group $1 isn't a partition of $2 GiB whose layers fill $3 GiB"
+}
+
+# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and its volume holds what was written.
+check_groups() {
+  local group sum
+  check_layers data "$1" "$1"
+  check_layers plain "$2" "$2"
+  for group in data plain; do
+    sum=$(vm_ssh "sha256sum < /dev/$group/kept") || vm_die "can't read the volume of $group"
+    [[ $sum == "${kept[$group]}" ]] || vm_die "the volume of $group lost its content"
+  done
+}
+
+# base_stops <group> <log>: the tree at <git-ref> refuses the group's partition because lsblk lists what sits on it first.
+base_stops() {
+  local above=luks
+  [[ $1 == data ]] || above=plain
+  if tree_play "$HOST_VM_STATE/tree-base" host "$2" --apply; then
+    vm_die "the tree at $base resized $1: --base takes a commit that refuses an NVMe partition"
+  fi
+  grep -m 1 -oE "lsblk lists /dev/mapper/$above-[^ ]+ \(253:[0-9]+\) first, not /dev/nvme[0-9]+n1p1 \(259:[0-9]+\)" "$2" >&2 \
+    || vm_die "the tree at $base stopped for another reason ($2)"
+}
+
+# resize <group> <from GiB> <to GiB> <the other group's GiB>: the working tree's run resizes, and a second changes nothing.
+# With --base its tree tries first: it leaves a group to grow as it was, and one to shrink with only its partition too big.
+resize() {
+  local group=$1 from=$2 to=$3 other=$4 name=$1-$2-to-$3 sizes
+  sizes=("$to" "$other")
+  [[ $group == data ]] || sizes=("$other" "$to")
+  declare_groups "${sizes[@]}"
+  if [[ -n $base ]]; then
+    say "$group from $from to $to GiB, by the tree at $base, which has to stop"
+    base_stops "$group" "$HOST_VM_STATE/$name-base.log"
+    check_layers "$group" "$from" "$((from < to ? from : to))"
+  fi
+  run_play "$group from $from to $to GiB" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name.log"
+  check_groups "${sizes[@]}"
+  second_run "$group from $from to $to GiB, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name-again.log"
+}
+
+# copy_drive <by-id path of a drive>: its bytes on the spare drive, whose partitions the by-partuuid links then lead to.
+copy_drive() {
+  vm_ssh "set -euo pipefail
+    sync
+    dd if=$1 of=$spare bs=4M oflag=direct conv=fsync status=none
+    blockdev --rereadpt $spare
+    udevadm settle
+    for part in $spare-part*; do
+      udevadm trigger --settle \$(readlink -e \$part)
+      guid=\$(lsblk --nodeps --noheadings --output PARTUUID \$part)
+      [[ \$(readlink -e /dev/disk/by-partuuid/\$guid) == \$(readlink -e \$part) ]]
+    done" >&2 \
+    || vm_die "can't copy $1 so that its partitions' links lead to the copy"
+}
+
+# spare_state: the checksum of the whole spare drive, and what each of its partitions holds.
+spare_state() {
+  vm_ssh "sha256sum < $spare | cut -c 1-16; for part in $spare-part*; do echo \${part##*-}: \$(wipefs --noheadings --output TYPE,UUID \$part | sort -u); done"
+}
+
+# names_both <log>: the log names a partition of the group's drive and its copy as having the same GUID.
+names_both() {
+  local line
+  line=$(grep -m 1 -F 'have the same' "$1") || return 1
+  [[ $line == *"$(vm_drive_id "$serial")"* && $line =~ /dev/nvme[0-9]+n1p[12]\ .*\ and\ /dev/nvme[0-9]+n1p[12]\  ]]
+}
+
+# refuses_beside_copy <what> <log>: the working tree's run refuses before any change, names both, and leaves the copy as it was.
+refuses_beside_copy() {
+  local before after
+  before=$(spare_state)
+  say "$1, which has to refuse"
+  ! tree_play "$HOST_VM_STATE/tree-head" host "$2" --apply || vm_die "$1: the run went through"
+  names_both "$2" && grep -q 'and the plan would change one' "$2" || vm_die "$1: the run stopped for another reason ($2)"
+  grep -m 1 -oE '[^"]*and the plan would change one[^"]*' "$2" >&2
+  after=$(spare_state)
+  [[ $after == "$before" ]] || vm_die "$1: the copy changed, from $before to $after"
+  say "the copy is as it was: ${after//$'\n'/ }"
+}
+
 if [[ -n $base ]]; then
   image=$("$here/base-image" "$base")
 else
@@ -154,8 +333,17 @@ if [[ $scenario == fresh && -n $base && $image == "$("$here/image" --path)" ]]; 
   passed=true
   exit 0
 fi
+# A group of 2 GiB needs a drive with room for its GPT too.
+[[ $scenario != resize && $scenario != clone ]] || HOST_VM_DATA_GIB=3
 say "starting the VM"
-vm_boot_image "$image"
+extra=()
+if [[ $scenario == clone ]]; then
+  # The spare drive goes after the network card, whose name follows its place on the bus.
+  spare=/dev/disk/by-id/$(vm_drive_id VMSPARE0001)
+  qemu-img create -q -f qcow2 "$HOST_VM_STATE/spare.qcow2" "${HOST_VM_DATA_GIB}G"
+  extra=(-drive "file=$HOST_VM_STATE/spare.qcow2,if=none,id=spare,format=qcow2,discard=unmap" -device "nvme,drive=spare,serial=VMSPARE0001")
+fi
+vm_boot_image "$image" "${extra[@]}"
 make_tree head WORKTREE
 repo_serve
 repo_build head
@@ -168,6 +356,10 @@ if [[ $scenario == fresh ]]; then
   say "the host loses the unlock settings its install wrote, and its initramfs is rebuilt without them"
   vm_ssh 'rm -f /etc/dracut.conf.d/90-autark8s-unlock.conf /etc/NetworkManager/conf.d/90-autark8s.conf && dracut --force --regenerate-all' >&2 \
     || vm_die "can't take the unlock settings away"
+  say "every kernel's command line, and the two files a new one comes from, get arguments that override the uplink's MAC"
+  vm_ssh "grubby --update-kernel=ALL --args='rd.bootif=0 bootif=01-52-54-00-00-53-99' \
+    && grep -q '^GRUB_CMDLINE_LINUX=.*rd.bootif=0' /etc/default/grub && grep -q rd.bootif=0 /etc/kernel/cmdline" >&2 \
+    || vm_die "can't add the overriding arguments"
   repo_point_host
   say "a dry run before the first run"
   if ! tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/dry.log"; then
@@ -180,7 +372,7 @@ if [[ $scenario == fresh ]]; then
     changed_tasks "$HOST_VM_STATE/second.log" >&2
     vm_die "the second run changed the tasks above; a run on a host that is already set up must change nothing"
   fi
-else
+elif [[ $scenario == upgrade ]]; then
   make_tree base "$base"
   if [[ -f $HOST_VM_STATE/tree-base/packaging/host/autark8s-host.spec || -f $HOST_VM_STATE/tree-base/packaging/autark8s-host.spec ]]; then
     repo_build base
@@ -200,9 +392,97 @@ else
     changed_tasks "$HOST_VM_STATE/again.log" >&2
     vm_die "the second run of this tree changed the tasks above; a run on a host it has set up must change nothing"
   fi
+elif [[ $scenario == clone ]]; then
+  if [[ -n $base ]]; then
+    make_tree base "$base"
+    repo_build base
+  fi
+  serial=${HOST_VM_DATA_SERIALS[0]}
+  [[ $only == data ]] || serial=${HOST_VM_DATA_SERIALS[1]}
+  in_host_files '(.hardware.drives[] | select(.id == strenv(ONE) or .id == strenv(TWO))).capacity_gib = env(GIB)'
+  run_play "setting the host up with a mirror" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/first.log"
+  declare_groups 1 1
+  run_play "a volume group on each drive in place of the mirror" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/groups.log"
+  second_run "the same, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/groups-again.log"
+  copy_drive "/dev/disk/by-id/$(vm_drive_id "$serial")"
+  before=$(spare_state)
+  second_run "a run beside a copy of the drive of $only, with nothing to change" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/beside.log"
+  names_both "$HOST_VM_STATE/beside.log" || vm_die "the run beside the copy doesn't name both ($HOST_VM_STATE/beside.log)"
+  [[ $(spare_state) == "$before" ]] || vm_die "the run beside the copy changed it"
+  sizes=(2 1)
+  [[ $only == data ]] || sizes=(1 2)
+  declare_groups "${sizes[@]}"
+  refuses_beside_copy "making $only bigger beside the copy" "$HOST_VM_STATE/resize.log"
+  declare_groups 1 1
+  in_host_files "del(.storage.volume_groups.$only)"
+  refuses_beside_copy "removing $only beside the copy" "$HOST_VM_STATE/refused.log"
+  declare_groups 1 1
+  drive=/dev/disk/by-id/$(vm_drive_id "$serial")
+  vm_ssh "sgdisk --new=2:0:+100M --change-name=2:old $drive && partx --update $drive && udevadm settle && mkfs.ext4 -q -F $drive-part2" >&2 \
+    || vm_die "can't make a partition that the host file doesn't have"
+  copy_drive "$drive"
+  refuses_beside_copy "deleting a partition beside its copy" "$HOST_VM_STATE/partition.log"
+  if [[ -n $base ]]; then
+    say "deleting the partition beside its copy, by the tree at $base"
+    before=$(spare_state)
+    tree_play "$HOST_VM_STATE/tree-base" host "$HOST_VM_STATE/base-deletes.log" --apply && ended=well || ended="with a failure"
+    after=$(spare_state)
+    say "the run of $base ended $ended"
+    say "the copy before: ${before//$'\n'/ }"
+    say "the copy after:  ${after//$'\n'/ }"
+    [[ $after != "$before" ]] || vm_die "the tree at $base left the copy alone: --base takes a commit that finds a partition by its GUID's link"
+  fi
+  vm_ssh "blkdiscard --force --zeroout $spare && blockdev --rereadpt $spare && udevadm settle && udevadm trigger --settle --subsystem-match=block" >&2 \
+    || vm_die "can't empty the spare drive"
+  in_host_files "del(.storage.volume_groups.$only)"
+  run_play "removing $only" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/removed.log"
+  second_run "removing $only, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/removed-again.log"
+  ! vm_ssh "vgs $only || lsblk --noheadings --output NAME /dev/disk/by-id/$(vm_drive_id "$serial")-part1" >/dev/null 2>&1 \
+    || vm_die "something of $only is left"
+  declare_groups 1 1
+  run_play "making $only" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/made.log"
+  second_run "making $only, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/made-again.log"
+  check_layers data 1 1
+  check_layers plain 1 1
+  passed=true
+  say "passed: refused to change $only beside a copy of its drive, then removed it and made it again"
+  exit 0
+else
+  first="head"
+  if [[ -n $base ]]; then
+    first=base
+    make_tree base "$base"
+    repo_build base
+  fi
+  declare_groups 1 1
+  run_play "setting the host up with two volume groups of 1 GiB" "$HOST_VM_STATE/tree-$first" "$HOST_VM_STATE/first.log"
+  declare -A kept
+  for group in data plain; do
+    kept[$group]=$(vm_ssh "lvcreate --yes --quiet --quiet -L 64m -n kept $group >&2 && dd if=/dev/urandom of=/dev/$group/kept bs=1M count=64 oflag=direct status=none && sha256sum < /dev/$group/kept") \
+      || vm_die "can't write a volume in $group"
+  done
+  check_groups 1 1
+  for group in ${only:-data plain}; do
+    resize "$group" 1 2 1
+    resize "$group" 2 1 1
+  done
+  vm_reboot "$HOST_VM_STATE/tree-head"
+  check_groups 1 1
+  passed=true
+  say "passed: resized ${only:-data and plain}"
+  exit 0
 fi
 verify_host "what the playbook left on the host"
+verify_api "after the playbook"
 vm_reboot "$HOST_VM_STATE/tree-head"
 verify_host "the host after a reboot"
+verify_api "after a reboot"
+
+name=$(uplink_name)
+say "starting the host with one more drive and a second card"
+vm_new_hardware "$HOST_VM_STATE/tree-head"
+[[ $(uplink_name) != "$name" ]] || vm_die "the uplink is still $name with one more drive and a second card, so this start shows nothing"
+verify_host "the host with one more drive and a second card"
+verify_api "with one more drive and a second card"
 passed=true
 say "passed"

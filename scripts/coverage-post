@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/coverage-post <owner/repository> <pull request> <head commit> <file>
+#
+# Posts <file> as the pull request's coverage comment, or edits the one github-actions posted before. Posts
+# nothing when the pull request's head is no longer <head commit>, and says so. Needs `gh`, logged in.
+set -euo pipefail
+(($# == 4)) || {
+  echo "usage: scripts/coverage-post <owner/repository> <pull request> <head commit> <file>" >&2; exit 2
+}
+repo=$1 pr=$2 head=$3 file=$4
+
+current=$(gh api "repos/$repo/pulls/$pr" | jq -r .head.sha)
+if [[ $current != "$head" ]]; then
+  echo "coverage-post: the pull request is at $current and this run is of $head: not posted"
+  exit 0
+fi
+ids=$(gh api --paginate "repos/$repo/issues/$pr/comments" \
+  | jq -r '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coverage -->"))) | .id')
+id=${ids%%$'\n'*}
+if [[ -n $id ]]; then
+  gh api --method PATCH "repos/$repo/issues/comments/$id" -F body=@"$file" >/dev/null
+else
+  gh api --method POST "repos/$repo/issues/$pr/comments" -F body=@"$file" >/dev/null
+fi

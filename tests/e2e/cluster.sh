@@ -63,6 +63,73 @@ e2e_layers_ready() {
       any(.status.conditions[]; .type == "Ready" and .status == "True"))'
 }
 
+# Every pod is ready, or has completed.
+e2e_pods_ready() {
+  kubectl --request-timeout=30s get pods -A -o json | jq -e '
+    all(.items[]; .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
+}
+
+# Every Deployment, StatefulSet and DaemonSet is at its wanted count, and every pod that did not end Failed is ready: a Failed pod is left, as the page says.
+e2e_workloads_ready() {
+  kubectl --request-timeout=30s get deployments,statefulsets,daemonsets -A -o json | jq -e '
+    all(.items[];
+      if .kind == "DaemonSet" then (.status.desiredNumberScheduled // 0) == (.status.numberReady // 0)
+      else (.spec.replicas // 1) == (.status.readyReplicas // 0) end)' \
+    && kubectl --request-timeout=30s get pods -A -o json | jq -e '
+      all(.items[] | select(.status.phase != "Failed"); .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
+}
+
+# The restarts of every container, to tell a pod that stays up from one that is ready between two crashes.
+e2e_container_restarts() {
+  kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+}
+
+# e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run, and prints on fd 3 what they
+# name of the control plane, sorted: "<host> VM <state>" and "<host> volume <name>". A command that fails fails it, as it stops the reader.
+e2e_step1_names() {
+  local host vms volumes found=''
+  for host in "${E2E_HOSTS[@]}"; do
+    e2e_select_host "$host"
+    vms=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh list --all") || return 1
+    volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'pools=\$(virsh pool-list --all --name) || exit 1; for p in \$pools; do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1
+    printf '%s\n' "$vms" "$volumes"
+    found+=$(awk -v host="$host" -v cp="$1" '$2 == cp { $1 = $2 = ""; sub(/^ +/, ""); print host " VM " $0 }' <<<"$vms")$'\n'
+    found+=$(awk -v host="$host" -v cp="$1" 'index($1, cp "-") == 1 { print host " volume " $1 }' <<<"$volumes")$'\n'
+  done
+  sed '/^$/d' <<<"$found" | sort >&3
+}
+
+# e2e_step1_finds <step> <control plane> [<line>...]: step 1 of both recovery pages names exactly these of the control plane.
+e2e_step1_finds() {
+  local step=$1 cp=$2 found
+  shift 2
+  { found=$(e2e_step1_names "$cp" 3>&1 >&4); } 4>&1 || e2e_fail "$step" "a command of the pages' step 1 failed on a host that answers"
+  [[ $found == "$(printf '%s\n' "$@" | sort)" ]] || e2e_fail "$step" "the pages' step 1 must name of $cp: ${*:-nothing}; it names: ${found:-nothing}"
+  e2e_say "finding: the pages' step 1 names of $cp: $(tr '\n' ',' <<<"${found:-nothing}" | sed 's/,$//; s/,/, /g')"
+}
+
+# e2e_left_on_host <vm>: what the selected host still has of the VM: its domain, a volume of any pool, a logical volume. A listing that fails fails it.
+e2e_left_on_host() {
+  local listing
+  listing=$(e2e_host_ssh 'set -e; virsh list --all --name; pools=$(virsh pool-list --all --name); for pool in $pools; do virsh vol-list "$pool"; done; lvs --noheadings -o lv_name') || return 1
+  rg "$1" <<<"$listing" || true
+}
+
+# e2e_destroy_vm <host> <vm>: the VM and its volumes are gone from its host; the host and its other VMs stay. On the way, step 1 of both
+# recovery pages must name what is left: the running VM, the VM shut off, and the disk without its VM.
+e2e_destroy_vm() {
+  local disk="$1 volume $2-system" iso="$1 volume $2-config.iso"
+  e2e_step1_finds down "$2" "$1 VM running" "$disk" "$iso"
+  e2e_select_host "$1"
+  e2e_host_ssh virsh destroy "$2" >/dev/null
+  e2e_step1_finds down "$2" "$1 VM shut off" "$disk" "$iso"
+  e2e_select_host "$1"
+  e2e_host_ssh "virsh undefine $2 --nvram && virsh vol-delete $2-config.iso --pool images" >/dev/null
+  e2e_step1_finds down "$2" "$disk"
+  e2e_select_host "$1"
+  e2e_host_ssh virsh vol-delete "$2-system" --pool vms >/dev/null
+}
+
 e2e_judge_flux() {
   local url revision
   url=$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")
@@ -197,4 +264,64 @@ e2e_cluster_stage() {
     e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
   done
   e2e_say "cluster: every step passed"
+}
+
+# The state of etcd's service on a control plane: Running, Preparing, ...
+e2e_etcd_state() {
+  e2e_adopter talosctl -n "$1" service etcd | awk '$1 == "STATE" { print $2 }'
+}
+
+# e2e_recover_etcd <stage> <cluster> <control plane's address> <control plane> <worker's address>: steps 1 to 5 of
+# docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
+e2e_recover_etcd() {
+  local stage=$1 cluster=$2 cp_ip=$3 cp=$4 worker_ip=$5
+  rm -f "$KUBECONFIG"
+  if ! e2e_broken "$stage:recover"; then
+    e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
+  talosctl -n $cp_ip bootstrap --recover-from=\"\$folder/etcd.snapshot\""
+  fi
+  e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_state "$cp_ip" || true))"
+  e2e_runbook "talosctl -n $cp_ip service etcd"
+  e2e_runbook 'export KUBECONFIG=/dev/null
+eval "$(autark8s cluster kubeconfig '"$cluster"')"'
+  [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
+  e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
+  e2e_runbook "kubectl get --raw /readyz"
+  e2e_runbook "talosctl -n $cp_ip etcd members
+kubectl get nodes"
+  [[ $(e2e_adopter talosctl -n "$cp_ip" etcd members | awk 'NR > 1 { print $3, $NF }') == "$cp false" ]] || e2e_fail recover "etcd must have one member, $cp, after the recovery"
+  e2e_wait 300 e2e_nodes_ready || e2e_fail recover "a node is not Ready within 5 minutes of the recovery"
+  if ! e2e_broken "$stage:kubelet"; then
+    e2e_runbook "talosctl -n $worker_ip service kubelet restart"
+  fi
+  if ! e2e_broken "$stage:pods"; then
+    e2e_runbook "kubectl -n kube-system rollout restart daemonset/cilium
+kubectl -n kube-system rollout status daemonset/cilium --timeout=10m"
+  fi
+}
+
+# The page's check that a new pod starts on a worker, run as written.
+e2e_new_pod_starts() {
+  e2e_runbook 'probe=$(kubectl -n default create -o name -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  generateName: restart-check-
+spec:
+  nodeSelector: {kubernetes.io/hostname: '"$1"'}
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: probe
+      image: curlimages/curl:8.12.1
+      command: [sleep, "300"]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}, runAsNonRoot: true, runAsUser: 100}
+YAML
+) && kubectl -n default wait --for=condition=Ready "$probe" --timeout=120s &&
+  kubectl -n default delete "$probe"'
+}
+
+# The Failed pods, as the page lists them: with owner and reason, and none deleted.
+e2e_list_failed_pods() {
+  e2e_runbook "kubectl get pods -A --field-selector=status.phase=Failed -o 'custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,OWNER:.metadata.ownerReferences[0].kind,REASON:.status.reason,MESSAGE:.status.message'"
 }

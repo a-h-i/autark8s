@@ -41,9 +41,9 @@ func syncCommand() *cobra.Command {
 			"Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.\n\n" +
 			"A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. " +
 			"Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. " +
-			"Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. " +
+			"Then each resource and data source `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, a resource printed with its provider ID for `tofu import`. The `aws` and `azurerm` providers, as v0.1 wrote them, leave `versions.tf` and its lock when nothing else uses them, and `dns.tf` is deleted. Nothing `dns.tf` made is changed or deleted at its provider. " +
 			"That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. " +
-			"Another file of the root that uses what `dns.tf` declares stops it.\n\n" +
+			"Another file of the root that uses what `dns.tf` declares stops it, and so does a resource in the state that would lose its provider with `dns.tf`.\n\n" +
 			"In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. " +
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +

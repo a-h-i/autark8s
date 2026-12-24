@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  In v0.2.0, `autark8s cluster add` gave a new cluster a classic X25519 `age` key. It gives a post-quantum one again, as v0.1 did. A secret is only as safe from a future quantum computer as the weakest key it is encrypted to, so the admins' keys count too: `age-keygen` makes post-quantum ones. A cluster you added with v0.2.0 keeps its classic key: its `clusters.<name>.age_key` in `autark8s.yaml` doesn't start with `age1pq1`. Nothing stops working.
+custom:
+  Title: |-
+    `autark8s cluster add` gives a new cluster a post-quantum `age` key again.

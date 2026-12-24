@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/check-coverage <area> <LCOV file>
+#        scripts/check-coverage --key <area>
+#        scripts/check-coverage --summary
+#
+# Fails when the file's line coverage is below the area's minimum in scripts/coverage-minimums, and then leaves a
+# copy of it in .cache/coverage/<area>.below, for --summary. --key prints what an area's task keys on instead of the
+# whole file: the area's minimum, and the file's path for scripts/traced. --summary prints a Markdown table of
+# every area, from the LCOV files in .cache/coverage.
+set -euo pipefail
+minimums=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/coverage-minimums
+
+die() {
+  echo "check-coverage: $*" >&2
+  exit 1
+}
+
+minimum_of() {
+  local found
+  found=$(awk -v area="$1" '$1 == area { print $2 }' "$minimums")
+  [[ $found =~ ^(0|[1-9][0-9]?|100)$ ]] || die "scripts/coverage-minimums gives $1 no whole percent from 0 to 100"
+  echo "$found"
+}
+
+# lines_of <LCOV file>: the lines found and the lines hit.
+lines_of() {
+  awk -F '[:,]' '$1 == "DA" { found++; if ($3 > 0) hit++ } END { print found + 0, hit + 0 }' "$1"
+}
+
+# percent <found> <hit>: rounded down, to one decimal.
+percent() {
+  local tenths=$(($2 * 1000 / $1))
+  echo "$((tenths / 10)).$((tenths % 10))%"
+}
+
+summary() {
+  local area minimum lcov found hit figure
+  echo "| Area | Lines covered | Minimum |"
+  echo "| --- | ---: | ---: |"
+  while read -r area _; do
+    [[ -n $area && $area != '#'* ]] || continue
+    minimum=$(minimum_of "$area")
+    lcov=.cache/coverage/$area.lcov
+    [[ -f $lcov ]] || lcov=.cache/coverage/$area.below
+    if [[ -f $lcov ]]; then
+      read -r found hit <<<"$(lines_of "$lcov")"
+      figure=$(percent "$found" "$hit")
+      ((hit * 100 >= minimum * found)) || figure="**$figure, below**"
+    else
+      figure="no result"
+    fi
+    echo "| \`$area\` | $figure | $minimum% |"
+  done <"$minimums"
+}
+
+case ${1:-} in
+  --summary) summary ;;
+  --key)
+    (($# == 2)) || die "usage: scripts/check-coverage --key <area>"
+    minimum=$(minimum_of "$2")
+    echo "minimum: $minimum"
+    echo "ambient: scripts/coverage-minimums"
+    ;;
+  *)
+    (($# == 2)) || die "usage: scripts/check-coverage <area> <LCOV file>"
+    area=$1 lcov=$2
+    minimum=$(minimum_of "$area")
+    read -r found hit <<<"$(lines_of "$lcov")"
+    ((found > 0)) || die "$lcov of $area holds no line"
+    figure=$(percent "$found" "$hit")
+    rm -f -- ".cache/coverage/$area.below"
+    # Passes only on a true comparison: a value bash can't compare fails.
+    if ! ((hit * 100 >= minimum * found)); then
+      # The task's outputs are removed when it fails: the summary reads this copy.
+      mkdir -p .cache/coverage
+      cp -- "$lcov" ".cache/coverage/$area.below"
+      die "$area covers $figure of its lines ($hit of $found), below its minimum of $minimum%"
+    fi
+    echo "coverage: $area covers $figure of its lines ($hit of $found), minimum $minimum%"
+    ;;
+esac

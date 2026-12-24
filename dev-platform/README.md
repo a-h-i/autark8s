@@ -159,7 +159,7 @@ go test ./...
 go vet ./...
 ```
 
-`mise run test-go` and `mise run lint:go` run the same, with the pre-push hook and CI.
+`mise run unit:dev-platform` and `mise run lint:go` run the same, with the pre-push hook and CI.
 
 ## Layout
 

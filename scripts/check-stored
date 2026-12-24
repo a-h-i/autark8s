@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Fails when the log of a mise run says a test or lint task passed and its result was not stored: mise only warns, and the
+# Fails when the log of a mise run says a test, check, lint or update journey task passed and its result was not stored: mise only warns, and the
 # task then runs again on every change. A task that declares no cache gets no such warning.
 # Usage: scripts/check-stored <log>
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 # mise colours its own lines on CI.
 log=$(sed $'s/\x1b\\[[0-9;]*m//g' "$1")
 # A task's output starts with its name in brackets, so only mise's own lines start with `mise WARN`.
-if grep -E '^mise WARN +task (tests:[^ ]+|lint:[^ ]+|check-fixture[^ ]*) .*(not caching|artifact cache write failed)' <<<"$log"; then
+if grep -E '^mise WARN +task (tests:[^ ]+|unit:[^ ]+|check:[^ ]+|lint:[^ ]+|update-journey:[^ ]+|check-fixture[^ ]*) .*(not caching|artifact cache write failed)' <<<"$log"; then
   echo "::error::a task passed and its result was not stored: see the lines above"
   exit 1
 fi

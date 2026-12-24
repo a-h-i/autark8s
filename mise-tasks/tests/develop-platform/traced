@@ -17,11 +17,11 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
-  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$repo/scripts/test-slice" "$co/scripts/"
   cp "$repo/scripts/check-test-modes" "$repo/scripts/check-stored" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cd "$co" || return
@@ -29,7 +29,8 @@ setup() {
   export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   # As the nightly run; a test of an ordinary run unsets it.
   export TRACED=1
-  export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR
+  # The hook's runs and mise's worktrees are the test's own, in no slice.
+  export AUTARK8S_TEST_SLICE='' AUTARK8S_PRE_PUSH_RUNS=$BATS_TEST_TMPDIR/runs MISE_STATE_DIR=$BATS_TEST_TMPDIR/state
   cat >mise.toml <<'EOF'
 [settings]
 experimental = true
@@ -88,6 +89,51 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   [ "$status" -eq 0 ]
   ran
   [[ $output == *changed* ]]
+}
+
+@test "what an exclusion takes out of a listed folder is no source" {
+  mkdir data/out
+  echo two >data/out/two
+  task '"data/**", "!data/out/**"' 'cat data/out/two'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/out/two"* ]]
+  task '"data/**", "!data/out/**"' 'ls data/out >/dev/null; [ ! -e data/out/absent ]'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"listed: data/out"* && $output == *"looked for: data/out/absent"* ]]
+}
+
+@test "a source after an exclusion takes its paths back" {
+  mkdir -p data/out/own data/out/other
+  echo two >data/out/own/two
+  echo three >data/out/other/three
+  task '"data/**", "!data/out/*/**", "data/out/own/**"' 'cat data/out/own/two; ls data/out/own >/dev/null; [ ! -e data/out/own/absent ]'
+  one
+  [ "$status" -eq 0 ]
+  one
+  replayed
+  echo new >data/out/own/new
+  one
+  ran
+  task '"data/**", "!data/out/*/**", "data/out/own/**"' 'cat data/out/other/three'
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"opened: data/out/other/three"* ]]
+}
+
+@test "a path a command input names as ambient needs no source" {
+  echo two >data/two
+  task '"data/one"' 'cat data/one data/two'
+  sed -i 's|command_inputs=\["scripts/test-capabilities"\]|command_inputs=["scripts/test-capabilities", "echo ambient: data/two"]|' mise-tasks/tests/a/one
+  one
+  [ "$status" -eq 0 ]
+}
+
+@test "a task's go reads no go env file, traced or not" {
+  task '"data/one"' 'cat data/one; [ "$GOENV" = off ]'
+  GOENV=$BATS_TEST_TMPDIR/goenv one
+  [ "$status" -eq 0 ]
 }
 
 @test "a failing test keeps its exit status and runs again" {
@@ -199,6 +245,13 @@ fake_strace() {
     }
     [[ $output == *"not proven"* ]]
   done
+}
+
+@test "a call that strace left when it ended doesn't fail the test" {
+  task '"data/one"' 'cat data/one'
+  fake_strace 'printf "1 execve(\"/bin/sh\", [], []) = 0\n2 newfstatat(AT_FDCWD, \"/etc/ld.so.cache\" <detached ...>\n1 +++ exited with 0 +++\n" >"$log"'
+  PATH=$BATS_TEST_TMPDIR/fake:$PATH one
+  [ "$status" -eq 0 ]
 }
 
 @test "a call of a thread that died before strace could read it doesn't fail the test" {
@@ -408,7 +461,7 @@ push() {
     | scripts/pre-push
 }
 
-@test "the hook's copy, traced, whose index is empty, catches a short list and stores no pass" {
+@test "the hook's worktree, traced, catches a short list and stores no pass" {
   echo two >data/two
   task '"data/one"' 'cat data/one data/two'
   run push
@@ -540,8 +593,8 @@ EOF
   [[ $output == *"artifact cache write failed"* ]]
 }
 
-@test "a lint's pass mise did not store fails the check too" {
-  for name in lint:go check-fixture; do
+@test "a check's, a lint's or a unit test's pass mise did not store fails the check too" {
+  for name in lint:go check:hadolint check-fixture unit:cli; do
     echo "mise WARN  task $name: data/one changed while the task ran; not caching" >run.log
     run scripts/check-stored run.log
     [ "$status" -eq 1 ]

@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 )
 
 // Kind is why a step could not settle a file.
@@ -173,30 +175,10 @@ func (st *state) save(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(path, raw, 0o600); err != nil {
+	if err := atomicfile.Write(path, raw, 0o600); err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target), 0o600)
-}
-
-// writeAtomic writes a file with perm through a temporary one in its folder and a rename: it holds the old content or the new, whole.
-func writeAtomic(path string, content []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(content)
-	if merr := tmp.Chmod(perm); werr == nil {
-		werr = merr
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		os.Remove(tmp.Name())
-		return werr
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(filepath.Join(filepath.Dir(path), targetFile), []byte(st.Target), 0o600)
 }
 
 // targetFile is the file in the state's folder whose whole content is the target's tag. It is the only part of

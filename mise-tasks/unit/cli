@@ -1,0 +1,36 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Go tests of cli, with line coverage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
+#MISE   "scripts/check-coverage",
+#MISE   "mise.lock",
+#MISE   "go.work",
+#MISE   "cli/**",
+#MISE   "adi/**",
+#MISE   "!adi/bridge/**",
+#MISE   "!adi/drivers/*/**",
+#MISE   "adi/drivers/rfc2136/**",
+#MISE   "adi/drivers/route53/**",
+#MISE   "dashboards/**",
+#MISE   "docs/releases/**",
+#MISE   "examples/reference/**",
+#MISE   "fixture-projects/forgejo/**",
+#MISE   "kubernetes/**",
+#MISE   "web-docs/components.yaml",
+#MISE   "web-docs/flows/**",
+#MISE   ".sops.yaml",
+#MISE   ".sops.yml",
+#MISE   "autark8s.yaml",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/coverage/cli.lcov"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/check-coverage --key cli", "scripts/unit-capabilities cli", "git tag --list 'v*'"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+scripts/go-coverage cli cli

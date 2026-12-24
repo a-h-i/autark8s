@@ -233,7 +233,7 @@ providers:
 ## Change it
 
 - **After a change to the schema,** run `mise run adi-proto` and commit what it generates. The `adi-proto` check fails on generated code that is out of date.
-- **Tests:** `mise run test-go` and `mise run lint:go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
+- **Tests:** the `unit:adi`, `unit:adi-bridge` and `unit:dns-<driver>` tasks and `mise run lint:go` cover every module. The Azure tests run on the Azure SDK's fake servers, the Google ones on a fake of its API, the RFC 2136 ones on a fake server in the test's own process, and the Route 53 ones on a fake of AWS's HTTP APIs; only the live tests reach a provider, or BIND.
 - **Azure's live test** runs the conformance test on a zone `adi-live-<time>-<random>.invalid` that it makes at Azure and deletes, after deleting any such zone older than an hour that a killed run left, logs what each operation takes, and fails where Azure answers an error other than its fake does. It can't show how long a new role assignment takes to work, only how long until Azure lists it. It runs only with `ADI_AZURE_LIVE=1`:
 
   ```sh
@@ -265,7 +265,7 @@ providers:
 
 - **The bridge's live test,** `adi/bridge/live/run`, makes a kind cluster from the platform's manifests, with Cilium in default deny, and has external-dns and cert-manager write two zones of a BIND server through the bridge and the RFC 2136 driver, with certificates from Pebble, a test ACME server. It covers a refused record, a refused zone, a DNS server that stops answering, a driver that can't reach it and a zone added to `bridge.yaml`, and prints what the driver's calls took. `--keep` leaves the cluster. The [adi-live-bridge](../.github/workflows/adi-live-bridge.yaml) workflow runs it.
 
-- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to [mise-tasks/lint/go](../mise-tasks/lint/go) and to the `test-go` task in `mise.toml`, give it an image, `images/adi-driver-<driver>`, like the others, and a live test whose workflow is `adi-live-<driver>`: its release's gate.
+- **A new driver** is a folder in `drivers/` with its own `go.mod`, which takes the SDK by a `replace` line. Add it to [mise-tasks/lint/go](../mise-tasks/lint/go) give it a `unit:dns-<driver>` task in [mise-tasks/unit](../mise-tasks/unit/) with a line in [scripts/coverage-minimums](../scripts/coverage-minimums), give it an image, `images/adi-driver-<driver>`, like the others, and a live test whose workflow is `adi-live-<driver>`: its release's gate.
 
 ## Release it
 

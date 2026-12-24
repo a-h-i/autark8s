@@ -26,7 +26,7 @@ nft list chain inet autark8s input | grep 6443
 - **The service:** `active (running)`.
 - **The log:** one line per connection: the client's address and port, the frontend (`kubernetes` or `talos`), `<backend>/<server>`, the times and the bytes. `kubernetes_ci/ci-cp-1` is ci's control plane `ci-cp-1`. `<NOSRV>` means no backend matched the server name, or no server was up.
 - **The servers:** each control plane on this host has `state="UP"` at `1`. A backup, named after another host, is `UP` while that host's proxy answers.
-- **The firewall:** the input chain accepts 6443 and 50000 on the host's address from the uplink.
+- **The firewall:** the input chain accepts 6443 and 50000 on the host's address from an interface group, which holds the uplink ([host-network.md](host-network.md#healthy)).
 
 ## Causes seen
 

@@ -1,0 +1,44 @@
+---
+# Opens the LUKS volume storage_kept names when it is closed, and adds its volume group's keyfile to it.
+- name: Find the LUKS volume of {{ storage_kept.item.vg }}
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_kept.item.at }}"
+
+- name: Open the closed LUKS volume with its keyfile
+  community.crypto.luks_device:
+    device: "{{ storage_device }}"
+    state: opened
+    name: luks-{{ storage_kept.item.uuid }}
+    keyfile: "{{ storage_kept.stat.path }}"
+  when: not storage_kept.item.open and storage_kept.stat.exists
+
+- name: Open the closed LUKS volume without a keyfile with the passphrase
+  community.crypto.luks_device:
+    device: "{{ storage_device }}"
+    state: opened
+    name: luks-{{ storage_kept.item.uuid }}
+    passphrase: "{{ luks_passphrase }}"
+  no_log: true
+  when: not storage_kept.item.open and not storage_kept.stat.exists
+
+- name: Create the keyfile of {{ storage_kept.item.vg }}
+  ansible.builtin.command:
+    cmd: dd if=/dev/urandom of=/etc/luks/{{ storage_kept.item.vg }}.key bs=64 count=1 status=none
+    creates: /etc/luks/{{ storage_kept.item.vg }}.key
+
+- name: Keep the keyfile root's alone
+  ansible.builtin.file:
+    path: /etc/luks/{{ storage_kept.item.vg }}.key
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Add the keyfile with the passphrase, as after a reinstall
+  community.crypto.luks_device:
+    device: "{{ storage_device }}"
+    state: present
+    passphrase: "{{ luks_passphrase }}"
+    new_keyfile: /etc/luks/{{ storage_kept.item.vg }}.key
+  no_log: true
+  when: luks_passphrase is defined
