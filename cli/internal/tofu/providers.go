@@ -38,7 +38,7 @@ type Stranded struct {
 	Configured bool
 }
 
-// Stranded finds the resources that lose their provider, which no plan can be made with. A data source is none: a plan drops
+// Stranded finds the resources that lose their provider: a plan would fail or lack its settings. A data source is none: a plan drops
 // one that no file declares without its provider.
 func (f DNSFile) Stranded(in InState, unused UnusedProviders) []Stranded {
 	needs := map[string]Stranded{}

@@ -48,14 +48,14 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
 
-   It stops, changing nothing, and names what stopped it:
+   It stops before it takes anything over, and names what stopped it:
    - a record that exists unmarked holds other values than the cluster wants (it names both): fix the record;
    - another file of the root (`*.tf`, `*.tofu`, `*.tfvars`) uses what `dns.tf` declares, its provider configuration included, or an override file redeclares it (it names the file and line): remove the use; for a provider configuration, move its `provider` block, with what it reads from `dns.tf`, to another file;
    - the root holds `dns.tofu`, a `*.tf.json`, `*.tofu.json` or `*.tfvars.json`, which sync doesn't read (it names the file): merge `dns.tofu` into `dns.tf`, and write a JSON file as HCL;
    - a file of the root doesn't parse (it names the file and line): fix it;
    - a `moved` block in `dns.tf` moves to something `dns.tf` doesn't declare as a `resource`: move the block to another file, or remove it;
    - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`;
-   - the state holds a resource `dns.tf` doesn't declare whose provider goes with `dns.tf`, such as one whose block you deleted by hand (it names each): only `dns.tf` configures the provider, or no file would name it any more. OpenTofu could make no plan then. For each resource, one of the two:
+   - the state holds a resource `dns.tf` doesn't declare whose provider goes with `dns.tf`, such as one whose block you deleted by hand (it names each): only `dns.tf` configures the provider, or no file would name it any more. OpenTofu's plan would fail or lack the provider's settings then. For each resource, one of the two:
      - **You still want OpenTofu to manage it:** put its block in another file of the root, with its provider's configuration: move the `provider` block, with what it reads from `dns.tf`, to that file. The provider then stays.
      - **You don't:** `autark8s cluster tofu ci -- state rm <address>`. OpenTofu no longer knows it: it stays at the provider as it is, and nothing changes or deletes it until you do so by hand.
 

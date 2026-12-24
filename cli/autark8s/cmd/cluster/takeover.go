@@ -96,7 +96,7 @@ func (t takeover) refuseStranded(stranded []tofu.Stranded) error {
 		}
 		lines = append(lines, fmt.Sprintf("%s needs the provider %s, which %s", s.Address, s.Provider, why))
 	}
-	return fmt.Errorf("sync takes %s off %s, but the state holds resources that would lose their provider, and OpenTofu could make no plan:\n  %s\n"+
+	return fmt.Errorf("sync takes %s off %s, but the state holds resources that would lose their provider, and OpenTofu's plan would fail or lack the provider's settings:\n  %s\n"+
 		"to keep managing one, have its block and its provider's configuration in another file of the root; "+
 		"to stop managing one, which leaves it at its provider, run `autark8s cluster tofu %s -- state rm <address>`; then run sync again",
 		t.cluster, t.file.Rel, strings.Join(lines, "\n  "), t.cluster)
