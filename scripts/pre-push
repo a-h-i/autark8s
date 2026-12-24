@@ -26,11 +26,13 @@
 # The lock goes with the hook's process, also when it is killed: the tasks it
 # starts don't hold it. Without flock (macOS) the hook runs without the lock.
 #
-# A run keeps its temporary files in a folder of its own in
-# /var/tmp/autark8s-pre-push-<uid> (AUTARK8S_PRE_PUSH_RUNS, for tests), outside
-# the home folder: a test's own mise would read the user's settings there. The
-# folder goes when the run ends. A killed run leaves it, and mise's worktree:
-# the next hook removes both.
+# Each run makes a folder of its own in /var/tmp/autark8s-pre-push-<uid>
+# (AUTARK8S_PRE_PUSH_RUNS, for tests) for its temporary files, outside the home
+# folder: a test's own mise would read the user's settings there. The folder
+# goes when the run ends. A killed run leaves it, and mise's worktree. The run's
+# processes hold a lock in the folder, so the next hook knows when all of them
+# are gone, and then removes both. What it can't be sure of stays, and it says
+# so. Without flock (macOS) nothing a killed run left is removed.
 #
 # The kubeconform schemas and OpenTofu's providers are cached in the main
 # checkout's .cache, which every worktree shares.
@@ -82,16 +84,26 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
-# remove_run <folder>: removes a run's folder, and the worktree a killed mise left; nothing while its mise runs.
+# remove_worktree <path>: has git remove it, if git lists it for this repository, in mise's folder for `--at`.
+remove_worktree() {
+  local tree=$1 at
+  [[ -e $tree ]] || return 0
+  at=$(cd -- "${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}/run-at" 2>/dev/null && pwd -P)
+  if [[ -z $at || ${tree%/*/*} != "$at" ]] \
+    || ! git -C "$root" worktree list --porcelain | grep -xF -- "worktree $tree" >/dev/null \
+    || ! git -C "$root" worktree remove --force "$tree"; then
+    echo "pre-push: left in place: $tree: a killed run named it, and git did not remove it as a worktree mise made for this repository" >&2
+    return 1
+  fi
+  rmdir -- "${tree%/*}/.no-hooks" "${tree%/*}" 2>/dev/null || true
+}
+
+# remove_run <folder>: removes a run that ended: the worktree a killed mise left, and the run's folder.
 remove_run() {
-  local folder=$1 pid tree _
-  if [[ -s $folder/mise ]]; then
-    { read -r pid && read -r tree; } <"$folder/mise"
-    ! kill -0 "$pid" 2>/dev/null || return 0
-    if [[ $tree == */run-at/*/* && -d $tree ]]; then
-      git -C "$tree" worktree remove --force "$tree"
-      rm -rf -- "${tree%/*}"
-    fi
+  local folder=$1 tree="" _
+  if [[ -e $folder/worktree ]]; then
+    read -r tree <"$folder/worktree" || tree=""
+    [[ -z $tree ]] || remove_worktree "$tree" || return 0
   fi
   # Stopped tests may still be writing their results: try again until none is left.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -100,9 +112,20 @@ remove_run() {
   done
 }
 
-# Git sets variables that name the checkout; the tasks' own git would then read it.
-mapfile -t git_variables < <(git rev-parse --local-env-vars)
-unset "${git_variables[@]}"
+# remove_dead_runs: removes each run whose lock is free; one with no lock to ask stays.
+remove_dead_runs() {
+  local folder held
+  command -v flock >/dev/null || return 0
+  for folder in "$runs"/run.*; do
+    [[ -f $folder/lock && ! -L $folder ]] || continue
+    { exec {held}<"$folder/lock"; } 2>/dev/null || continue
+    ! flock -n "$held" || remove_run "$folder"
+    exec {held}<&-
+  done
+}
+
+# Git sets these for the checkout; the tasks' own git would then read it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 
 tips=()
 declare -A seen=()
@@ -115,14 +138,16 @@ done
 take_lock
 
 runs=${AUTARK8S_PRE_PUSH_RUNS:-/var/tmp/autark8s-pre-push-$UID}
-mkdir -m 700 -- "$runs" 2>/dev/null
-[[ -O $runs && ! -L $runs ]] || die "$runs is not a folder of yours"
-# Each run's folder has its hook's PID as its name.
-for folder in "$runs"/*/; do
-  [[ ! -d $folder ]] || kill -0 "$(basename -- "$folder")" 2>/dev/null || remove_run "${folder%/}"
-done
-run=$runs/$$
-trap 'remove_run "$run"' EXIT
+mkdir -m 700 -- "$runs" 2>/dev/null || [[ -e $runs || -L $runs ]] || die "can't make the folder $runs"
+[[ -d $runs && -O $runs && ! -L $runs ]] || die "$runs is not a folder of yours"
+run=$(mktemp -d -- "$runs/run.XXXXXX") || die "can't make a folder in $runs"
+in_mise=""
+trap '[[ -n $in_mise ]] || remove_run "$run"' EXIT
+if command -v flock >/dev/null; then
+  # Locked before it has its name, so that no other hook finds it free.
+  exec {run_lock}>"$run/lock.new" && flock -n "$run_lock" && mv -- "$run/lock.new" "$run/lock" || die "can't lock $run"
+fi
+remove_dead_runs
 
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || die "not a git checkout: $root"
 [[ $common == */.git ]] && cache=${common%/.git}/.cache || cache=$root/.cache
@@ -132,16 +157,19 @@ export AUTARK8S_PRE_PUSH_RUN=$run TMPDIR=$run/tmp
 export MISE_TASK_SKIP=${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
 echo "pre-push: leaving the tests of package publishing to CI" >&2
 
-# Runs in the worktree, as a child of mise. A commit from before a script has nothing for it to check.
+# Runs in the worktree. A commit from before a script has nothing for it to check.
 # shellcheck disable=SC2016
-setup='printf "%s\n" "$PPID" "$PWD" >"$AUTARK8S_PRE_PUSH_RUN/mise"
+setup='pwd -P >"$AUTARK8S_PRE_PUSH_RUN/worktree.new" && mv "$AUTARK8S_PRE_PUSH_RUN/worktree.new" "$AUTARK8S_PRE_PUSH_RUN/worktree"
 for check in scripts/check-test-modes scripts/check-task-tags; do [ ! -x "$check" ] || "$check" || exit 1; done'
 
+mkdir -- "$TMPDIR" || die "can't make $TMPDIR"
 status=0
 for commit in "${tips[@]}"; do
   echo "pre-push: checking commit ${commit:0:12}" >&2
-  mkdir -p -- "$TMPDIR" || die "can't create $TMPDIR"
+  in_mise=1
   mise -C "$root" run --at "$commit" --at-setup "$setup" pre-push </dev/null {lock_fd}<&- || status=1
-  remove_run "$run"
+  in_mise=""
+  # A mise that was killed left it.
+  if [[ -e $run/worktree ]] && read -r tree <"$run/worktree"; then remove_worktree "$tree"; fi
 done
 exit "$status"

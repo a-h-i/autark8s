@@ -20,6 +20,8 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX TF_PLUGIN_CACHE_DIR KUBECONFORM_CACHE MISE_TASK_SKIP MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
+  # mise writes its lines another way on CI and in colour.
+  unset CI GITHUB_ACTIONS FORCE_COLOR CLICOLOR_FORCE
   # Git reads only the checkout's config: an off switch on this machine doesn't reach the tests.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   tmp=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
@@ -46,7 +48,7 @@ setup() {
 } >>"$SEEN"
 : >"$TMPDIR/left-by-a-task"
 [ -z "${BLOCK:-}" ] || cat "$BLOCK" >/dev/null
-exit "${STATUS:-0}"
+! grep -qx "${FAIL:-none}" a.txt
 EOF
   chmod +x "$co/scripts/task"
   git -C "$co" init -q -b main
@@ -61,7 +63,7 @@ EOF
 # A failed test leaves no hook running, nor a task waiting on its FIFO.
 teardown() {
   local pid w
-  for pid in ${first_pid:-} ${second_pid:-} ${hook_pid:-}; do
+  for pid in $(jobs -p); do
     kill "$pid" 2>/dev/null || true
   done
   if [ -p "$BATS_TEST_TMPDIR/block" ]; then
@@ -106,6 +108,15 @@ wait_for() {
 }
 
 running() { kill -0 "$1" 2>/dev/null; }
+# mise_of <hook pid>: the PID of the mise the hook runs.
+mise_of() { ps -A -o ppid=,pid=,comm= | awk -v hook="$1" '$1 == hook && $3 ~ /mise$/ { print $2 }'; }
+# dead_run <record>: a run's folder as a killed hook leaves it, with that record; its path in dead.
+dead_run() {
+  mkdir -p "$runs"
+  dead=$(mktemp -d "$runs/run.XXXXXX")
+  : >"$dead/lock"
+  printf %s "$1" >"$dead/worktree"
+}
 needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 
 @test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
@@ -121,7 +132,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 }
 
 @test "a failing check stops the push and is named, and nothing is left" {
-  STATUS=1 run push "$head" "$zero"
+  FAIL=committed run push "$head" "$zero"
   [ "$status" -eq 1 ]
   [[ $output == *"[pre-push] ERROR task failed"* ]]
   nothing_left
@@ -142,13 +153,31 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ ! -e "$SEEN" ]
 }
 
-@test "the tasks' temporary files are outside the home folder" {
-  unset AUTARK8S_PRE_PUSH_RUNS
+@test "with no writable place for its folder, a deleted ref and an empty input pass, and a commit fails with the reason" {
+  export AUTARK8S_PRE_PUSH_RUNS=$tmp/missing/runs
+  run push "$zero" "$head"
+  [ "$status" -eq 0 ]
+  run bash -c 'cd "$1" && scripts/pre-push </dev/null' _ "$co"
+  [ "$status" -eq 0 ]
+  run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"can't make the folder $tmp/missing/runs"* ]]
+}
+
+@test "a run's folder is outside the home folder unless told otherwise, and the tasks' temporary files are in it" {
   run push "$head" "$zero"
   [ "$status" -eq 0 ]
-  temporary=$(sed -n 's/^temporary files in //p' "$SEEN")
-  [[ $temporary == /var/tmp/autark8s-pre-push-"$UID"/* ]]
-  [ ! -e "$temporary" ]
+  grep -qE "^temporary files in $runs/run\.[^/]+/tmp\$" "$SEEN"
+  rm "$SEEN"
+  # These make nothing, so the hook names the folder it would have used and stops.
+  mkdir "$tmp/bin"
+  printf '#!/bin/sh\nexit 1\n' | tee "$tmp/bin/mktemp" >"$tmp/bin/mkdir"
+  chmod +x "$tmp/bin/mktemp" "$tmp/bin/mkdir"
+  unset AUTARK8S_PRE_PUSH_RUNS
+  PATH=$tmp/bin:$PATH run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [[ $output == *"/var/tmp/autark8s-pre-push-$UID"* ]]
+  [ ! -e "$SEEN" ]
 }
 
 @test "checks nothing when the push only deletes a branch" {
@@ -202,7 +231,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   grep -qx 'commit 4' "$SEEN"
 }
 
-@test "two refs with the same tip are checked once, two with different tips each once, also when the first fails" {
+@test "two refs with the same tip are checked once, two with different tips each once, and the first one failing stops the push" {
   echo second >"$co/a.txt"
   second=$(commit second)
   printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$head" "$zero" "$head" "$zero" >"$tmp/same"
@@ -211,7 +240,7 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ "$(grep -c '^tree ' "$SEEN")" -eq 1 ]
   rm "$SEEN"
   printf 'refs/heads/a %s refs/heads/a %s\nrefs/heads/b %s refs/heads/b %s\n' "$head" "$zero" "$second" "$zero" >"$tmp/two"
-  STATUS=1 run bash -c 'cd "$1" && scripts/pre-push <"$2"' _ "$co" "$tmp/two"
+  FAIL=committed run bash -c 'cd "$1" && scripts/pre-push <"$2"' _ "$co" "$tmp/two"
   [ "$status" -eq 1 ]
   [ "$(grep -c '^tree ' "$SEEN")" -eq 2 ]
   grep -qx committed "$SEEN"
@@ -252,13 +281,15 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   grep -qs '^tree ' "$SEEN"
 }
 
-@test "a killed hook frees the lock; its run is left alone while its mise runs, and removed by the next hook after" {
+@test "a killed hook's run is left alone while its mise runs, and the next hook after removes it" {
   needs_flock
   mkfifo "$tmp/block"
   start_hook first BLOCK="$tmp/block"
   first_pid=$last_pid
   wait_for grep -qs '^git reads ' "$SEEN"
-  { read -r mise_pid && read -r tree; } <"$runs/$first_pid/mise"
+  mise_pid=$(mise_of "$first_pid")
+  first=$(echo "$runs"/run.*)
+  read -r tree <"$first/worktree"
   exec {probe}<"$lock"
   run flock -n "$probe"
   [ "$status" -ne 0 ]
@@ -270,14 +301,60 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ "$status" -eq 0 ]
   running "$mise_pid"
   [ -e "$tree/a.txt" ]
-  [ -d "$runs/$first_pid/tmp" ]
+  [ -d "$first/tmp" ]
 
   kill -KILL "$mise_pid"
-  wait_for bash -c '! kill -0 "$1" 2>/dev/null' _ "$mise_pid"
+  # The task still holds the run: end it, and only then is the run dead.
+  run push "$head" "$zero"
   [ -e "$tree/a.txt" ]
+  echo go >"$tmp/block"
+  exec {probe}<"$first/lock"
+  wait_for flock -n "$probe"
+  exec {probe}<&-
   run push "$head" "$zero"
   [ "$status" -eq 0 ]
   nothing_left
+}
+
+@test "a dead run's record never deletes what git does not list as a worktree in mise's folder" {
+  needs_flock
+  mkdir -p "$tmp/x/run-at/project/src" "$MISE_STATE_DIR/run-at/abc/project"
+  git -C "$co" worktree add -q "$tmp/run-at/mine/wt"
+  for path in "$tmp/x/run-at/project/src" "$MISE_STATE_DIR/run-at/abc/project" "$tmp/run-at/mine/wt" \
+    "$MISE_STATE_DIR/run-at/../../run-at/mine/wt" "$co"; do
+    dead_run "$path"$'\n'
+    run push "$head" "$zero"
+    [ "$status" -eq 0 ]
+    [ -d "$path" ]
+    [ -d "$dead" ]
+    [ "$(grep -cF "pre-push: left in place: $path:" <<<"$output")" -eq 1 ]
+    rm -r "$dead"
+  done
+  [ -e "$tmp/run-at/mine/wt/a.txt" ]
+}
+
+@test "an empty or a half record, or none, stops no push and deletes no worktree" {
+  needs_flock
+  git -C "$co" worktree add -q --detach "$MISE_STATE_DIR/run-at/abc/checkout"
+  for record in '' "$MISE_STATE_DIR/run-at/abc/checkout" '123'; do
+    dead_run "$record"
+    run push "$head" "$zero"
+    [ "$status" -eq 0 ]
+    [ -e "$MISE_STATE_DIR/run-at/abc/checkout/a.txt" ]
+  done
+  dead_run ''
+  rm "$dead/worktree"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ -e "$MISE_STATE_DIR/run-at/abc/checkout/a.txt" ]
+}
+
+@test "a run whose folder has no lock to ask is left alone" {
+  dead_run ''
+  rm "$dead/lock"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [ -d "$dead" ]
 }
 
 @test "a hook whose mise is killed fails and leaves nothing" {
@@ -285,11 +362,24 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   start_hook hook BLOCK="$tmp/block"
   hook_pid=$last_pid
   wait_for grep -qs '^git reads ' "$SEEN"
-  read -r mise_pid <"$runs/$hook_pid/mise"
-  kill -KILL "$mise_pid"
+  kill -KILL "$(mise_of "$hook_pid")"
   status=0
   wait "$hook_pid" || status=$?
   [ "$status" -ne 0 ]
+  nothing_left
+}
+
+@test "git push runs the installed hook, which stops a commit that fails and lets one that passes through" {
+  git init -q --bare "$tmp/remote.git"
+  git -C "$co" remote add origin "$tmp/remote.git"
+  (cd "$co" && scripts/pre-push --install)
+  FAIL=committed run git -C "$co" push -q origin main
+  [ "$status" -ne 0 ]
+  [[ $output == *"[pre-push] ERROR task failed"* ]]
+  [ -z "$(git -C "$tmp/remote.git" branch --list)" ]
+  run git -C "$co" push -q origin main
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$tmp/remote.git" rev-parse main)" = "$head" ]
   nothing_left
 }
 
