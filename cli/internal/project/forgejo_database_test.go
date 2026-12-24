@@ -11,6 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 // projectWithForgejo adds app:forgejo to cluster a and returns the project and what was added.
@@ -68,7 +72,9 @@ func TestAddingForgejoWritesItsDatabaseInTheProject(t *testing.T) {
 	}
 }
 
-func TestForgejosDatabaseRendersFromTheProjectsFilesOverThePlatformsApp(t *testing.T) {
+// builtForgejo is what kustomize builds of cluster a's apps once app:forgejo is added.
+func builtForgejo(t *testing.T) []byte {
+	t.Helper()
 	if _, err := exec.LookPath("kustomize"); err != nil {
 		t.Skip("kustomize is not installed")
 	}
@@ -88,13 +94,76 @@ func TestForgejosDatabaseRendersFromTheProjectsFilesOverThePlatformsApp(t *testi
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	return out
+}
+
+func TestForgejosDatabaseRendersFromTheProjectsFilesOverThePlatformsApp(t *testing.T) {
+	out := string(builtForgejo(t))
 	for _, want := range []string{
 		"kind: Cluster\n", "imageName: ghcr.io/cloudnative-pg/postgresql:",
 		"kind: ScheduledBackup\n", "destinationPath: s3://forgejo-db/", "endpointURL: https://s3.region-1.example.com",
 		"name: db-postgres-ingress\n", "name: db-postgres-egress-to-object-storage\n", "name: db-postgres-backup\n",
 	} {
-		if !strings.Contains(string(out), want) {
+		if !strings.Contains(out, want) {
 			t.Errorf("no %q in the build", want)
 		}
 	}
+}
+
+func TestForgejosDatabaseHasTheNamesThePlatformsForgejoAsksFor(t *testing.T) {
+	built, err := yamledit.Decode(builtForgejo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type names struct{ kind, name string }
+	docs := map[names]*yaml.Node{}
+	for _, doc := range built {
+		root := doc.Content[0]
+		docs[names{yamledit.Scalar(root, "kind"), at(root, "metadata", "name")}] = root
+	}
+	release := docs[names{"HelmRelease", "forgejo"}]
+	database := []string{"spec", "values", "gitea", "config", "database"}
+	host, _, _ := strings.Cut(at(release, append(database, "HOST")...), ":")
+	name, primary := strings.CutSuffix(host, "-rw")
+	cluster := docs[names{"Cluster", name}]
+	if !primary || cluster == nil {
+		t.Fatalf("Forgejo connects to %q, which is no Cluster's read-write Service", host)
+	}
+	store := at(first(cluster, "spec", "plugins"), "parameters", "barmanObjectName")
+	if docs[names{"ObjectStore", store}] == nil {
+		t.Errorf("the database archives to the ObjectStore %q, which the project lacks", store)
+	}
+	for what, c := range map[string]struct{ got, want string }{
+		"the database":                    {at(cluster, "spec", "bootstrap", "initdb", "database"), at(release, append(database, "NAME")...)},
+		"its owner":                       {at(cluster, "spec", "bootstrap", "initdb", "owner"), at(release, append(database, "USER")...)},
+		"the operator's Secret":           {name + "-app", at(first(release, "spec", "values", "gitea", "additionalConfigFromEnvs"), "valueFrom", "secretKeyRef", "name")},
+		"what the backup backs up":        {at(docs[names{"ScheduledBackup", name}], "spec", "cluster", "name"), name},
+		"the pods Forgejo may reach":      {at(first(first(docs[names{"NetworkPolicy", "forgejo-to-db-postgres"}], "spec", "egress"), "to"), "podSelector", "matchLabels", "cnpg.io/cluster"), name},
+		"the pods that let Forgejo in":    {at(docs[names{"NetworkPolicy", "db-postgres-ingress"}], "spec", "podSelector", "matchLabels", "cnpg.io/cluster"), name},
+		"the pods that reach the storage": {at(docs[names{"CiliumNetworkPolicy", "db-postgres-egress-to-object-storage"}], "spec", "endpointSelector", "matchLabels", "cnpg.io/cluster"), name},
+	} {
+		if c.got == "" || c.got != c.want {
+			t.Errorf("%s: %q, want %q", what, c.got, c.want)
+		}
+	}
+}
+
+// at is the text at the path of keys, or "" when there is none.
+func at(node *yaml.Node, path ...string) string {
+	last := len(path) - 1
+	for _, key := range path[:last] {
+		node = yamledit.Get(node, key)
+	}
+	return yamledit.Scalar(node, path[last])
+}
+
+// first is the first item of the list at the path of keys, or nil when there is none.
+func first(node *yaml.Node, path ...string) *yaml.Node {
+	for _, key := range path {
+		node = yamledit.Get(node, key)
+	}
+	if node == nil || len(node.Content) == 0 {
+		return nil
+	}
+	return node.Content[0]
 }
