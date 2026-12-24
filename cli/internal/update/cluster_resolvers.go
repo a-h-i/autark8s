@@ -73,7 +73,8 @@ func moveResolvers(doc []byte) ([]byte, error) {
 	start := lineStart(doc, dns.Line) + dns.Column - 1
 	if dns.Style&yaml.FlowStyle != 0 {
 		end := bytes.IndexByte(doc[start:], '}')
-		if end < 0 || bytes.IndexByte(doc[start:start+end], '\n') >= 0 {
+		// A '#' before the brace starts a comment, which holds the brace.
+		if end < 0 || bytes.ContainsAny(doc[start:start+end], "\n#") {
 			return nil, fmt.Errorf("line %d: dns is a flow mapping over several lines: move primary and secondary under dns.resolvers by hand", dns.Line)
 		}
 		end += start + 1
