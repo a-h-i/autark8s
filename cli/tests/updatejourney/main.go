@@ -130,6 +130,16 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	return nil
 }
 
+// manualStep runs a script in the project with the latest release in place of an unreleased pin, as update's own commands run.
+func manualStep(m *machine, root, cli, script string, r route) (string, error) {
+	pinned, err := pinLatest(root, r)
+	if err != nil {
+		return "", err
+	}
+	out, err := m.inProject(root, cli, script)
+	return out, errors.Join(err, pinned.restore())
+}
+
 // arrive updates the project at root to tag, runs the manual steps, and returns its differences from the new project and the files that
 // had a conflict.
 func arrive(m *machine, folder, root string, r route, tag string, fresh project, edits []edit, scripts []string, goThere func() ([]string, error)) (differences, conflicts []string, err error) {
@@ -140,7 +150,7 @@ func arrive(m *machine, folder, root string, r route, tag string, fresh project,
 	}
 	fmt.Printf("updated to %s in %s; conflicts resolved: %s\n", tag, since(started), orNone(conflicts))
 	for _, script := range scripts {
-		if out, err := m.inProject(root, fresh.cli, script); err != nil {
+		if out, err := manualStep(m, root, fresh.cli, script, r); err != nil {
 			return nil, nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
 		}
 		fmt.Printf("ran %s\n", rel(folder, script))
