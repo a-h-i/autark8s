@@ -65,6 +65,8 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - **No list of what `update` may leave behind.** Only what is random in every project is left out of the comparison: keys, certificates, secrets, and the time and digest of a tool's lock. A list of exceptions would hide the next gap.
 - **The project has no Forgejo,** since a starter app's version in a project's files is the adopter's.
 - **A released CLI makes the older project,** not files kept in this repository, which someone would have to trust and renew. Its archive is downloaded over HTTPS, and no checksum is checked.
+- **It is a step of `check`, not a job of its own.** `check` already has the stored results, the nightly run and the release's run with none. The cost: a download that fails fails `check`.
+- **`scripts/prepare-release` does not run it.** `check` runs it on the commit before the tag, and the release's workflow runs it again at the tag before anything is published. A third run would repeat `check`'s, on a machine that may have to download gigabytes first.
 - **Your checkout is used twice.** `cluster add` verifies its CLI's release on GitHub, so the new project comes from your source stamped as the latest release. `update` runs as the version in progress, on releases the program answers for, with digests no release has. A pin that `update` leaves on the latest release's digest is named. Each project's own version counts as the same in the comparison, so a pin on any other version shows.
 
 ## 7. What it can't show
