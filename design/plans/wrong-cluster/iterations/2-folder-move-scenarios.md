@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-24
 
 # Two projects never share a cluster's files
 
