@@ -47,7 +47,7 @@ Each is one pull request, and both ship in one release, in this order. The secon
   - a second plan that still lacks the build is refused, and nothing is applied.
 - **`Proven live: no`:** what is new is which address our code picks from a plan's JSON. That OpenTofu and the provider then build and upload was run for this plan, on the real provider.
 - **Watch:**
-  - The stub `tofu` of these tests records no arguments and gives every plan the same answer. It has to do both.
+  - The stub `tofu` of these tests records no arguments and gives every plan the same answer. For these tests it has to record them, and answer the first and the second plan differently.
   - The checks on the plan (deleted DNS, deleted volumes) apply to the second plan.
 
 ### 2. A VM with a new disk installs the current config
