@@ -15,10 +15,13 @@ flowchart TB
   restore["Restore etcd<br>after quorum is lost"]
   with["Recover every control plane<br>with a snapshot"]
   without["Recover every control plane<br>without a snapshot"]
+  stopped["A control plane's<br>VM is stopped"]
   help["Ask for help"]
   q1 -->|yes| q2a
   q1 -->|"no leader,<br>no answer,<br>or none runs"| q2b
   q2a -->|gone| replace
+  q2a -->|"shut off"| stopped
+  q2b -->|"shut off"| stopped
   q2b -->|"runs, and etcd is<br>Preparing or Failed"| q3a
   q2b -->|"runs, and<br>anything else"| help
   q2b -->|gone| q3b
@@ -47,7 +50,7 @@ Ask each control plane that may still run. If none does, go to question 2. `<ip>
 talosctl -n <ip> etcd status
 ```
 
-- **An ID under `LEADER`, from any of them:** yes. The cluster's state is safe. If all of them show it, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
+- **An ID under `LEADER`, from any of them:** yes, unless it is all zeros, which is no leader. The cluster's state is safe. If every control plane in that file shows it, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
 - **`etcdserver: no leader`,** still there after a minute: no. Go to question 2.
 - **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
 
@@ -62,7 +65,7 @@ ssh root@<host> virsh domstate <vm>
 With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
-2. **`shut off`,** or another state that isn't `running`: [the VM is stopped](#the-vm-is-stopped).
+2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Starting it can bring everything back. Another state that isn't `running`: [ask for help](#ask-for-help).
 3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. [Ask for help](#ask-for-help).
 4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
 
@@ -93,30 +96,29 @@ Look for `etcd.snapshot`, then where you or another admin keep copies. A move's 
 
 Not tested. It may be your network. Don't accept a changed SSH host key without knowing why it changed.
 
-- **Keep it off if a recovery has begun since it went down, or may have,** and [ask for help](#ask-for-help). Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
+- **Keep it off if a recovery has begun since it went down, or may have,** and [ask for help](#ask-for-help). Don't unlock its disks either. Its VMs start with it: they can bring the old cluster back beside the new one, and writes are lost.
 - **Only when you know that none has,** get it back: [a host doesn't come back](host-boot-and-unlock.md). Then begin again at question 1.
 - **Don't** take it out of `hosts`, start a runbook, or wipe a control plane that still runs. `cluster sync` fails while a listed host doesn't answer.
 
 If it is gone for good, [ask for help](#ask-for-help).
 
-### The VM is stopped
-
-Not tested. Its disk may still hold etcd's whole state.
-
-- **Keep the VM and its disk.** Don't restore a snapshot, remove its etcd member or make the VM again.
-- **Don't start it** if a move reset it, or if a recovery has begun since it stopped, or may have: the old cluster can come back beside the new one, as above.
-- **Find out why it stopped:** on its host, the end of `/var/log/libvirt/qemu/<vm>.log` gives a reason.
-
-Then [ask for help](#ask-for-help) before you start it.
-
 ### Several are lost
 
-Not tested: no runbook here covers it.
+No runbook covers it yet.
 
-- **One still runs:** don't restart, reset or wipe it, and don't bootstrap another beside it. It may hold the newest state.
-- **All are gone:** keep every snapshot you have.
+**For each one that runs and says `no leader`:** it may hold the newest state. Save that first, and don't restart, reset or wipe it, nor bootstrap another beside it:
 
-Then [ask for help](#ask-for-help).
+```sh
+folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  talosctl -n <ip> etcd snapshot "$folder/etcd-<vm>.snapshot"
+```
+
+- **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: logging out deletes it.
+- **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
+
+**None runs:** keep every snapshot you have.
+
+Either way, keep every VM and disk that is left, and [ask for help](#ask-for-help).
 
 ### The secrets can't be read
 
