@@ -36,7 +36,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 - **when** the operator comes back to the page,
 - **then** it stops them: start no old VM, unlock no encrypted host, keep the old ones apart, ask for help.
 - **Refusals:** the survivor's etcd is wiped and waits; the survivor is recovered and leads alone; the operator doesn't know.
-- **If old ones already came back,** the page says to stop writing to the cluster, cut the old ones off, and ask for help before judging whose data is right. It gives no repair: a reset makes them join again, and loses what they alone had written.
+- **If old ones already came back,** the page says to stop writing to the cluster, and to ask for help before judging whose data is right. The VM that the recovery was run on is never turned off. Another is turned off only if whoever ran the recovery, or their record, confirms that it was not recovered and has not joined since; otherwise none is. It gives no repair: a reset makes them join again, and loses what they alone had written.
 
 **1. The snapshot comes before anything else.**
 
