@@ -51,10 +51,11 @@ jobs:
           install_args: --locked
       # For the traced run at night, and for the tests of scripts/traced itself.
       - name: strace
-        run: |
-          command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
-          # gpg-agent forbids others its memory: without this, strace shows an address in place of each path it opens.
-          sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
+        run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      # gpg-agent forbids others its memory: without this, strace shows an address in place of each path it opens.
+      - name: strace may read a process that protects its memory
+        if: env.UNCACHED == 'true' && !inputs.uncached
+        run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
       - name: Every test file is a task
         run: scripts/check-test-modes
       - uses: ./.github/actions/cache-dependencies
