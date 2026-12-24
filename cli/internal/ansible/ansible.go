@@ -109,7 +109,11 @@ func Run(ctx context.Context, env tool.Env, p Play, stdout, stderr io.Writer) (e
 			return err
 		}
 	}
-	return cmd.Run()
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 func yamlEnabled(plugins string) bool {

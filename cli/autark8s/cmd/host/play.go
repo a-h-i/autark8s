@@ -71,6 +71,7 @@ func playCommand(v playVerb) *cobra.Command {
 		Long:    v.long + "\n\nEach host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.",
 		Example: v.example,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			defer interact.Interruptible(cmd)()
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {
 				return err
