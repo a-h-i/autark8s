@@ -96,12 +96,22 @@ func (GitHubHostKeys) Apply(env Env) ([]string, error) {
 	if !wantsGitHubKeys(docs) {
 		return nil, nil
 	}
+	lines := slices.Sorted(slices.Values(gitrepo.GitHubLines()))
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if at, indent, err := yamledit.EndOfMapping(raw, yamledit.Get(docs[0].Content[0], "repo")); err == nil {
+		pad := "\n" + strings.Repeat(" ", indent)
+		block := pad + "known_hosts:" + pad + "  - " + strings.Join(lines, pad+"  - ")
+		return []string{projectFile}, os.WriteFile(file, slices.Concat(raw[:at], []byte(block), raw[at:]), 0o644)
+	}
 	return []string{projectFile}, yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
 		keys, err := yamledit.EnsureSeq(yamledit.Get(docs[0].Content[0], "repo"), "known_hosts")
 		if err != nil {
 			return false, err
 		}
-		for _, line := range slices.Sorted(slices.Values(gitrepo.GitHubLines())) {
+		for _, line := range lines {
 			keys.Content = append(keys.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: line})
 		}
 		return true, nil
