@@ -20,11 +20,12 @@ Managed Kubernetes trades away your margins, data residency, and exit path. Buil
 
 ## Evaluate without hardware
 
-You don't need bare-metal servers to inspect how a project works:
+You don't need bare-metal servers to inspect or try autark8s:
 
 - **Walk day-2 changes** on [autark8s.org](https://autark8s.org/) (generated directly from the `autark8s` CLI).
 - **Browse a complete project** in [examples/reference/](examples/reference/README.md): hosts, clusters, vSwitches, Talos patches, and Flux layers.
-- **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the project layout, schemas, and `autark8s check` offline. A guided single-workstation local cluster trial is tracked on [the roadmap](https://autark8s.org/vision/).
+- **Try the CLI locally:** run `autark8s init` in an empty folder to inspect the starter project layout and run `autark8s check` without a cluster or age key (after `mise install` fetches the pinned tools).
+- **Try a cluster on your own Linux machine:** follow [Trying autark8s on your own machine](https://autark8s.org/docs/latest/runbooks/try-on-your-own-machine/) to run the quickstart on a single `x86_64` workstation (Fedora, AlmaLinux 10, Debian 13, or Ubuntu 26.04) with the [dev platform](https://autark8s.org/docs/latest/architecture/dev-platform/), which provides a local VM server, Git repository, S3 bucket, DNS, and a private CA.
 
 ## Principles
 
@@ -70,8 +71,8 @@ Read the versioned adopter documentation at **[autark8s.org/docs](https://autark
 - **[Procedures](https://autark8s.org/docs/latest/procedures/):** steps several runbooks share, such as installing a host or upgrading Talos.
 - **[Troubleshooting](https://autark8s.org/docs/latest/troubleshooting/):** what healthy looks like, how to check it, and the causes seen.
 - **[Concepts](https://autark8s.org/docs/latest/concepts/):** terms the other pages use, explained briefly.
-- **[CLI](https://autark8s.org/docs/latest/cli/):** command references for `autark8s` and the tools.
-- **[Playbooks](https://autark8s.org/docs/latest/playbooks/):** reference pages for each host playbook.
+- **[CLI](https://autark8s.org/docs/latest/cli/autark8s/):** command reference for `autark8s` and its Hetzner auction watcher.
+- **[Playbooks](https://autark8s.org/docs/latest/playbooks/install/):** reference pages for each host playbook.
 - **[Architecture](https://autark8s.org/docs/latest/architecture/):** how each part works, and why.
 
 ## Contributing
