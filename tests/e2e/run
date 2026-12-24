@@ -9,6 +9,7 @@
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
+#        tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
 #        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
@@ -69,6 +70,14 @@
 #     flux       every Flux layer is Ready
 #     settled    a sync after the replacement changes nothing
 #     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
+#   quorum    runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), shuts two of them off, the first by name among them,
+#             and starts them again by the commands of docs/troubleshooting/control-plane-vm-stopped.md, and judges:
+#     loss       with one stopped etcd names a leader and lists it; with two, the one that is left says there is no leader
+#     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and its etcd does not change
+#     start      the same three members are back, each answering and naming one leader, with an object made just before the loss
+#     begun      with both off again and the one that is left wiped, step 1 of the page says not to start them
+#     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and neither ran
+#             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd is Preparing and the API does not answer
@@ -130,6 +139,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
+       tests/e2e/run quorum [--keep] [--break loss|snapshot|start|begun|alone]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]"
@@ -145,6 +155,10 @@ case $E2E_STAGE in
     ;;
   lost3)
     breaks='loss|quorum|plan|nodes|pods|flux|settled|cilium' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
+  quorum)
+    breaks='loss|snapshot|start|begun|alone' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
@@ -237,7 +251,7 @@ export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
 export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
 export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
-if [[ $E2E_STAGE == move3 || $E2E_STAGE == lost3 ]]; then
+if [[ $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; then
   # shellcheck source=tests/e2e/three.sh
   source "$here/three.sh"
   e2e_three_names
@@ -277,6 +291,11 @@ if [[ $E2E_STAGE == lost3 ]]; then
   # shellcheck source=tests/e2e/lost3.sh
   source "$here/lost3.sh"
   e2e_lost3_stage
+fi
+if [[ $E2E_STAGE == quorum ]]; then
+  # shellcheck source=tests/e2e/quorum.sh
+  source "$here/quorum.sh"
+  e2e_quorum_stage
 fi
 if [[ $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/restore.sh

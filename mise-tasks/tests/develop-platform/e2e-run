@@ -654,6 +654,38 @@ STUB
   done
 }
 
+@test "quorum accepts its five breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in loss snapshot start begun alone; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" quorum --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"quorum stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" quorum --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
+# The outputs are recorded from three control planes on the dev platform.
+@test "a stopped control plane is started only while etcd lists it, and never beside one that waits or leads without it" {
+  source "$repo/tests/e2e/quorum.sh"
+  local running=$'NODE     10.32.1.12\nID       etcd\nSTATE    Running\nHEALTH   OK' waiting=$'NODE     10.32.1.12\nID       etcd\nSTATE    Preparing\nHEALTH   ?'
+  local head='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
+  local leads="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
+  local alone="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     21 MB (48.53%)   0000000000000000   11540        3           11540                false     3.7.4      3.7.0     etcdserver: no leader'
+  local members=$'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER\n10.32.1.12   a784cee9de3b196f   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false\n10.32.1.12   c1f6167d20310d9d   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false'
+  local none=$'NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER\nerror from node 10.32.1.12: rpc error: code = Unknown desc = etcdserver: no leader'
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "$members")" = "go on: listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$leads" "$members")" = "stop: not listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$alone" "$none")" = "ask: no leader" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$waiting" "$head" "$none")" = "stop: Preparing" ]
+  [ "$(e2e_quorum_verdict small-cp-3 "" "" "")" = unknown ]
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "")" = unknown ]
+  [ "$(e2e_quorum_raft <<<"$(tail -n 1 <<<"$leads")")" = "a784cee9de3b196f 11215" ]
+}
+
 @test "restore accepts its ten breaks and refuses the cluster and host breaks" {
   require_cluster_tools
   for step in down bootstrap recover nodes pods flux object marker secret sync; do
