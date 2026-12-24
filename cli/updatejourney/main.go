@@ -6,18 +6,13 @@
 package main
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"math/rand/v2"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -69,11 +64,12 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	if err := m.adopt(); err != nil {
 		return err
 	}
-	listed, err := release.GitHub{}.List()
+	downloads := filepath.Join(repo, ".cache/update-journey")
+	published, err := os.ReadFile(filepath.Join(downloads, "releases"))
 	if err != nil {
-		return fmt.Errorf("the older project could not be made: %w", err)
+		return fmt.Errorf("the older project could not be made: start the journey with `mise run update-journey`: %w", err)
 	}
-	r, err := newRoute(folder, listed, func(tag string) bool {
+	r, err := newRoute(folder, strings.Fields(string(published)), func(tag string) bool {
 		_, err := os.Stat(filepath.Join(repo, "docs/releases", tag+".md"))
 		return err == nil
 	}, snapshotVersions())
@@ -86,7 +82,7 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 	fmt.Printf("from %s to %s, then to this source as %s\n", r.Oldest, r.Latest, r.Next)
 
-	old, latest, next, err := makeProjects(m, repo, folder, r)
+	old, latest, next, err := makeProjects(m, repo, folder, filepath.Join(downloads, "clis"), r)
 	if err != nil {
 		return err
 	}
@@ -194,7 +190,7 @@ func snapshotVersions() []string {
 type project struct{ root, cli, release string }
 
 // makeProjects makes a project of the oldest version, one of the latest and one of this source, at the same time.
-func makeProjects(m *machine, repo, folder string, r route) (old, latest, next project, err error) {
+func makeProjects(m *machine, repo, folder, clis string, r route) (old, latest, next project, err error) {
 	next = project{root: filepath.Join(m.work, "new-next"), cli: filepath.Join(m.work, "cli-next"), release: r.Latest}
 	old = project{root: filepath.Join(m.work, "updated"), release: r.Oldest}
 	latest = project{root: filepath.Join(m.work, "new-latest"), release: r.Latest}
@@ -202,8 +198,9 @@ func makeProjects(m *machine, repo, folder string, r route) (old, latest, next p
 		return old, latest, next, err
 	}
 	for _, p := range []*project{&old, &latest} {
-		if p.cli, err = download(m.cache, p.release); err != nil {
-			return old, latest, next, fmt.Errorf("the older project could not be made: %w", err)
+		p.cli = filepath.Join(clis, p.release)
+		if _, err := os.Stat(filepath.Join(p.cli, "autark8s")); err != nil {
+			return old, latest, next, fmt.Errorf("the older project could not be made: start the journey with `mise run update-journey`: %w", err)
 		}
 	}
 	made := []project{old, latest, next}
@@ -253,50 +250,4 @@ func buildCLI(repo, dir, tag string) error {
 		return fmt.Errorf("build the CLI: %w", failure(string(out), err))
 	}
 	return nil
-}
-
-// download returns the folder of the release's CLI, from the cache when it is there.
-func download(cache, tag string) (string, error) {
-	dir := filepath.Join(cache, "releases", tag)
-	if _, err := os.Stat(filepath.Join(dir, "autark8s")); err == nil {
-		return dir, nil
-	}
-	asset := fmt.Sprintf("autark8s-%s-%s-%s.tar.gz", strings.TrimPrefix(tag, "v"), runtime.GOOS, runtime.GOARCH)
-	address := release.AssetURL(release.WebBase, tag, asset)
-	resp, err := http.Get(address)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download %s: GitHub answered %s", address, resp.Status)
-	}
-	plain, err := gzip.NewReader(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	for files := tar.NewReader(plain); ; {
-		f, err := files.Next()
-		if err != nil {
-			return "", fmt.Errorf("%s: no autark8s in it: %w", asset, err)
-		}
-		if filepath.Base(f.Name) != "autark8s" || f.Typeflag != tar.TypeReg {
-			continue
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", err
-		}
-		partial := filepath.Join(dir, "partial")
-		out, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-		if err != nil {
-			return "", err
-		}
-		if _, err := io.Copy(out, files); err != nil {
-			return "", errors.Join(err, out.Close())
-		}
-		if err := out.Close(); err != nil {
-			return "", err
-		}
-		return dir, os.Rename(partial, filepath.Join(dir, "autark8s"))
-	}
 }

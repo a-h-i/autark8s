@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The update journey, as `mise run update-journey [--seed <n>] [--keep]` runs it. Without an option a passed run is
+# replayed. With one it always runs, and nothing is stored.
+# The tasks run one after the other: mise computes a task's key when it starts, so the last one's holds the downloads.
+set -euo pipefail
+mise run update-journey:releases
+mise run update-journey:clis
+if (($# == 0)); then
+  exec mise run update-journey:run
+fi
+exec go run -C cli ./updatejourney --root .. "$@"

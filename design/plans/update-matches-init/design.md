@@ -12,6 +12,6 @@ The journey that shows this is built: [update-journey.md](../../../docs/contribu
 
 ## Iterations
 
-4. **Releases:** the journey as a gate when a release is cut.
-   - **Holds:** a run in `scripts/prepare-release` and in the release's gate.
-   - **Shown by:** a release prepared with a missing step is refused.
+4. **A project that leaves `dns.tf` after the update:** `cluster sync` takes out a provider nothing else uses when it deletes `dns.tf`.
+   - **Why:** v0.2.1's update step does it only for a project that has left `dns.tf` already.
+   - **Shown by:** a project that states its DNS provider on v0.2.1 has the `versions.tf` and lock of a new one after `cluster sync`, and a provider that another file uses stays.

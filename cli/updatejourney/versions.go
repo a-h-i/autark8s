@@ -27,20 +27,21 @@ type route struct {
 	Unreleased []string
 }
 
-// newRoute reads the oldest supported version from the file in folder, and finds the others from the listed releases, the
+// newRoute reads the oldest supported version from the file in folder, and finds the others from the published releases, the
 // versions that have notes, and those update has a snapshot for.
-func newRoute(folder string, listed []release.Release, hasNotes func(tag string) bool, snapshots []string) (route, error) {
+func newRoute(folder string, published []string, hasNotes func(tag string) bool, snapshots []string) (route, error) {
 	raw, err := os.ReadFile(filepath.Join(folder, "oldest-supported"))
 	if err != nil {
 		return route{}, err
 	}
 	r := route{Oldest: strings.TrimSpace(string(raw))}
-	for _, l := range listed {
-		if _, extra, err := release.ParseTag(l.Tag); err == nil && extra == "" && !l.Draft && !l.Prerelease {
-			r.Published = append(r.Published, l.Tag)
-			if hasNotes(l.Tag) && (r.Latest == "" || compareTags(l.Tag, r.Latest) > 0) {
-				r.Latest = l.Tag
-			}
+	for _, tag := range published {
+		if _, _, err := release.ParseTag(tag); err != nil {
+			return route{}, err
+		}
+		r.Published = append(r.Published, tag)
+		if hasNotes(tag) && (r.Latest == "" || compareTags(tag, r.Latest) > 0) {
+			r.Latest = tag
 		}
 	}
 	slices.SortFunc(r.Published, compareTags)

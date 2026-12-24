@@ -1,0 +1,35 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Download the released CLIs the update journey uses"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   ".cache/update-journey/releases",
+#MISE   "tests/update-journey/oldest-supported",
+#MISE   "docs/releases/*.md",
+#MISE ]
+#MISE outputs=[".cache/update-journey/clis"]
+#MISE cache={enabled=true}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The oldest supported release's CLI and the latest one's, as .cache/update-journey/clis/<tag>/autark8s. The latest is the
+# newest release this checkout has notes for, so a release branch takes its own line's.
+set -euo pipefail
+folder=.cache/update-journey
+rm -rf "$folder/clis"
+[[ -s $folder/releases ]] || {
+  echo "update-journey: $folder/releases is not there: start it with \`mise run update-journey\`" >&2; exit 1
+}
+oldest=$(<tests/update-journey/oldest-supported)
+latest=$(while read -r tag; do [[ ! -f docs/releases/$tag.md ]] || echo "$tag"; done <"$folder/releases" | tail -1)
+unset GOOS GOARCH
+platform=$(go env GOOS)-$(go env GOARCH)
+for tag in "$oldest" "$latest"; do
+  mkdir -p "$folder/clis/$tag"
+  curl -fsSL --retry 3 "https://github.com/a-h-i/autark8s/releases/download/$tag/autark8s-${tag#v}-$platform.tar.gz" \
+    | tar -xzO --wildcards '*autark8s' >"$folder/clis/$tag/autark8s" || {
+      echo "update-journey: the older project could not be made: the CLI of $tag can't be downloaded" >&2; exit 1
+    }
+  chmod +x "$folder/clis/$tag/autark8s"
+done

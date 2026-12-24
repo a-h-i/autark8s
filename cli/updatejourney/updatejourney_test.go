@@ -15,8 +15,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
 // folderWith is a tests/update-journey folder with the files; one whose content starts with #! is executable.
@@ -44,20 +42,12 @@ func writeAll(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-func listed(tags ...string) []release.Release {
-	var out []release.Release
-	for _, tag := range tags {
-		out = append(out, release.Release{Tag: tag, Prerelease: strings.Contains(tag, "-")})
-	}
-	return out
-}
-
 func always(string) bool { return true }
 
 func TestTheRouteEndsAtTheVersionInProgress(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t, map[string]string{"oldest-supported": "v1.0.0\n"})
-	all := listed("v1.10.0", "v1.0.0", "v1.2.0", "v1.11.0-rc.1", "v2.0.0")
+	all := []string{"v1.10.0", "v1.0.0", "v1.2.0", "v2.0.0"}
 	noted := func(tag string) bool { return tag != "v2.0.0" }
 	for name, c := range map[string]struct {
 		snapshots  []string
@@ -79,7 +69,7 @@ func TestTheRouteEndsAtTheVersionInProgress(t *testing.T) {
 func TestAnOldestVersionThatIsNotPublishedIsRefused(t *testing.T) {
 	t.Parallel()
 	folder := folderWith(t, map[string]string{"oldest-supported": "v1.1.0\n"})
-	if _, err := newRoute(folder, listed("v1.0.0", "v1.2.0"), always, nil); err == nil || !strings.Contains(err.Error(), "v1.1.0") {
+	if _, err := newRoute(folder, []string{"v1.0.0", "v1.2.0"}, always, nil); err == nil || !strings.Contains(err.Error(), "v1.1.0") {
 		t.Errorf("error %v", err)
 	}
 }
