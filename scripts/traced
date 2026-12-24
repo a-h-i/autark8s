@@ -16,14 +16,16 @@ A source that starts with `!` takes paths off the list, and one after it takes t
 held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion that
 takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A trace that can't be read
 fails the task, and so does a git that can't say what is ignored. A trace without its command's end is a strace that
-died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`.
-A task that declares no cache is never traced: mise runs it every time.
+died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`: where
+six or more of the missing paths lie under one top folder, it lists `<folder>/**` in place of every path under it,
+except with --source-files. A task that declares no cache is never traced: mise runs it every time.
 
 A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on
 build:cli finds that CLI on PATH; any other finds no autark8s there. A dependency that left no output fails the task,
 unless MISE_TASK_SKIP names it: mise then stores no result.
 """
 
+import collections
 import glob
 import json
 import os
@@ -354,13 +356,24 @@ def unlisted(root, trace, sources, keyed, shared):
     return problems
 
 
-def write_sources(root, task_file, sources, problems):
+def write_sources(root, task_file, sources, problems, source_files):
     folders = ["*" if path == "." else f"{path}/**" for kind, path in problems if kind == "listed"]
     patterns = [pattern(folder) for folder in folders]
     files = [path for kind, path in problems if kind != "listed" and not covered(patterns, path)]
-    wanted = list(dict.fromkeys([*(source for source in sources if source not in EXCLUSIONS), *folders, *files]))
+    tops = collections.Counter(path.split("/")[0] for path in (*folders, *files) if "/" in path)
+    # A task with --source-files works on each file of its list, so its list is never widened.
+    wide = set() if source_files else {top for top, count in tops.items() if count >= 6}
+    listed = [*(source for source in sources if source not in EXCLUSIONS), *folders, *files]
+    wanted = list(
+        dict.fromkeys(
+            f"{top}/**" if rest and top in wide else top + slash + rest
+            for top, slash, rest in (source.partition("/") for source in listed)
+        )
+    )
     # Last: mise applies an exclusion to what comes before it.
     excluded = [source for source in sources if source in EXCLUSIONS]
+    if wide and NOT_IGNORED not in excluded:
+        excluded.insert(0, NOT_IGNORED)
     if not excluded and lacks_bytecode_line(root, wanted):
         excluded = [BYTECODE]
     wanted += excluded
@@ -549,22 +562,22 @@ def run_checked(root, task, task_file, info, command, work, source_files):
     if problem:
         print(f"traced: {problem}", file=sys.stderr)
         if os.environ.get("TRACED_WRITE"):
-            write_sources(root, task_file, sources, problems)
+            write_sources(root, task_file, sources, problems, source_files)
         return status or 1
     if not problems:
         return status
-    report(root, task, task_file, sources, problems)
+    report(root, task, task_file, sources, problems, source_files)
     return status or 1
 
 
-def report(root, task, task_file, sources, problems):
+def report(root, task, task_file, sources, problems, source_files):
     print(f"traced: {task} used {len(problems)} paths its sources don't list:", file=sys.stderr)
     for kind, path in problems[:20]:
         print(f"  {kind}: {path}", file=sys.stderr)
     if len(problems) > 20:
         print(f"  and {len(problems) - 20} more", file=sys.stderr)
     if os.environ.get("TRACED_WRITE"):
-        write_sources(root, task_file, sources, problems)
+        write_sources(root, task_file, sources, problems, source_files)
         print(f"traced: added them to the sources in {task_file}; run the task again", file=sys.stderr)
     else:
         how = f"`TRACED_WRITE=1 mise run -f {task}` adds them"
