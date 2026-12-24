@@ -40,11 +40,11 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 
 A runbook is followed by someone doing the work, often under pressure. It is a checklist, not the record of what we learned while writing it.
 
-- **What doesn't change what the reader does leaves the page.** A step is what to do, the command and what to expect.
+- **What doesn't change what the reader does leaves the page.**
 - **It doesn't state what the reader obviously has.** Nobody moves a control plane without a cluster and a host to move it to, so no section lists them.
 - **It doesn't repeat what a command says itself.** Where a command's refusal needs a next step, one line says so where the command is.
 - **One stop rule, stated once at the top:** if a result is not what a step says, stop and ask for help. A step adds its own only where the answer to a mismatch is something else.
-- **No link the reader must follow to go on,** and few others.
+- **No link the reader must follow to go on,** but the hand-off to a procedure the step uses, and few others.
 - **A picture where the reader would otherwise build one in their head,** such as what runs before, during and after. [The documentation guide](documentation-guide.md#9-diagrams) says when, and how many.
 - **A change says what it did to the length:** the words before the first step, and the longest step, before and after. A page that grew says what the new words let the reader do.
 
@@ -53,7 +53,7 @@ A runbook is followed by someone doing the work, often under pressure. It is a c
 A path was run on some clusters, not on every one. A runbook is not all-knowing, and neither are its authors.
 
 - **It covers the case that was run,** and its opening says which. A reader outside it gets a stop and a way to ask for help, never a branch nobody ran.
-- **It doesn't try to cover every unknown.** A fault nobody has seen gets no step, no warning and no rule. Once it is seen, it gets a troubleshooting page that says what was seen.
+- **It doesn't invent recovery steps for a fault nobody has seen.** Once it is seen, it gets a troubleshooting page that says what was seen. A guard against a known way to lose data stays, seen or not: the warning rule below decides.
 - **It doesn't decide what is the operator's to decide.** Their workloads, data and environment are theirs: the page says where to look and leaves the judgement. "Inspect the cluster: its nodes, deployments and pods", not a rule for which of their pods to delete.
 - **It doesn't say how another system behaves** unless a step depends on it and a run showed it.
 - **A warning stays only where ignoring it can lose data or leave the reader with no way on.** A review that asks for a sentence says which of the two it prevents.
@@ -74,7 +74,7 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 - **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no.
 - **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
 - **"Ask for help" leads to the entry page's section on it.** That section sends the reader to the repository's GitHub Discussions, and warns never to attach a snapshot or a secret.
-- **After a command: "Expected".** An "If" follows only where the answer to a mismatch is not the page's stop rule. What nobody knows is asked in review, never guessed on the page.
+- **After a command: "Expected".** What nobody knows is asked in review, never guessed on the page.
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
 - **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is.
 - **The machine that runs the VMs is a "host",** as on every other page, and isn't explained again.
