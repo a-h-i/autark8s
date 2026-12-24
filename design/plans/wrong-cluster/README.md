@@ -8,5 +8,4 @@
 | ---------------------------- | ------------------------------------------------------------- |
 | [design.md](design.md)       | The design, the upgrade and the iterations                    |
 | [decisions.md](decisions.md) | The decisions in force, and the alternatives rejected         |
-| [questions.md](questions.md) | What the maintainer has to decide, each with a recommendation |
 | [findings.md](findings.md)   | What was run and read, and every place that spells the folder |

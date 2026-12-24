@@ -1,6 +1,6 @@
 # Findings
 
-Read and run on 2026-12-23 at `7a7810e2`, on Linux. Nothing was run on macOS.
+Read and run on 2026-12-23 at `7a7810e2`, and the chosen shape on 2026-12-24 at `d1d6020f`, on Linux. Nothing was run on macOS.
 
 ## The fault, with two projects
 
@@ -14,10 +14,39 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 | `cluster talosconfig small` from a link to the project | the same path                                             | the same path as without the link, as the build resolves it |
 
 - The scratch build's second project was in a folder with a space and a `:`. Its folder was `…trial\x20two\x3ax-p/small`, mode 0700 at each level, and `systemd-escape -u --path` gave the path back.
-- **The recommended name was built later,** in a second scratch copy, with `project.txt`. Five projects, two of them called `my-project` in different folders, and paths with a space and a `:`, with Chinese letters and with a part of 200 bytes, each got a folder of its own, mode 0700. `talosctl` read each project's endpoint, `project.txt` gave the path back, and a link gave the same folder. The CLI's tests were not judged there.
+- **The name and the hash joined in one level were built later,** in a second scratch copy, with `project.txt`. Five projects, two of them called `my-project` in different folders, and paths with a space and a `:`, with Chinese letters and with a part of 200 bytes, each got a folder of its own, mode 0700. `talosctl` read each project's endpoint, `project.txt` gave the path back, and a link gave the same folder. The CLI's tests were not judged there.
 - **Not run:** `cluster kubeconfig` without `--oidc` with two projects, which needs two clusters that answer. It writes to the same folder (`cli/autark8s/cmd/cluster/access.go:127`).
 
+## The chosen shape
+
+`autark8s/<project-name>/<path-hash>/<cluster>/`, built in a scratch copy of the CLI for the runtime folder and for `--oidc`, with `project.txt` and `cluster runtime-folder`. Seven copies of `fixture-projects/small`, each with its own `api_hostname`; all commands ran in every project before anything was read back.
+
+| Checked                                   | Result                                                                                                                                                                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The name says which project it is         | Its last part. `项目` gives only `______`                                                                                                                                                                                                                                     |
+| The file that holds the path              | `project.txt` gave the resolved path back in all seven, mode 0600                                                                                                                                                                                                             |
+| A name over 255 bytes                     | A last part of 200 bytes was cut to 64. Longest level: 64 bytes. A whole path over 255 bytes was not run: only its hash is used                                                                                                                                               |
+| A `-` in the path                         | Works, `my-project`                                                                                                                                                                                                                                                           |
+| Space, `:`, `;`, `$(…)`, a quote, a comma | One project folder with all of them: `a_b_c_d_touch_INJECTED___touch_INJ2__q`. The script of a local-exec in the form of `iso.tf:17` got one argument, the right one, and no command ran. `kubectl` read the right server, and `helm template -f` a values file in the folder |
+| Two projects in one folder                | Two `my-project` got two hashes. `talosctl config info` and `kubectl config view` gave each project its own endpoint, `--oidc` included, and `cluster tofu` its own `TF_VAR_build_dir` (a stand-in for `tofu` printed it)                                                     |
+| What the commands print                   | As today: a bare path, and an `export` line without quotes                                                                                                                                                                                                                    |
+| How a page reaches the folder             | `cluster runtime-folder`, with no age key, gave the folder `cluster talosconfig` wrote to                                                                                                                                                                                     |
+| A link pointed at another project         | The first project's folder before, the second's after                                                                                                                                                                                                                         |
+| A last part with a leading dot, `.x`      | Works; plain `ls` does not show it                                                                                                                                                                                                                                            |
+| A project called as its cluster, `small`  | The old `autark8s/small/kubeconfig` and the new `autark8s/small/<path-hash>/` lay side by side, also after the CLI of `main` wrote there again                                                                                                                                |
+| Modes in the runtime folder               | 0700 at every level                                                                                                                                                                                                                                                           |
+| The command when it fails                 | Exit 1 and nothing made or printed on stdout: a cluster that does not exist, outside a project, a runtime folder on a disk                                                                                                                                                    |
+
+**Not run:** macOS, where two paths that differ only in case share the name level and not the hash; two live clusters; `cluster kubeconfig` without `--oidc`; a VM, whose ISO the module builds and uploads; a project that is moved; the CLI's own tests on the scratch build.
+
+## A project has no name of its own
+
+- `autark8s.yaml` holds only `observability`, `trust`, `dns`, `state`, `repo`, `admins` and `clusters` (`cli/internal/check/home/share/schemas/project.schema.json`; `Settings`, `cli/internal/project/project.go:34-55`).
+- The nearest is `repo.url` (`project.go:43-46`): it is optional, can change, and is the same in two checkouts.
+
 ## Five ways to name the project
+
+What the decision rests on. None of the five is the shape that was chosen.
 
 **A path in the module's shell command,** `"${path.module}/build-iso.sh ${var.build_dir}/${var.vm.name}"` (`tofu/modules/talos-vm/iso.tf:17`), tried in a scratch root of the same form with OpenTofu 1.13.12:
 
@@ -90,9 +119,8 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 | `cli/internal/project/tofu/main.tf.tmpl`                                      | 16, and the same line in the three clusters of `examples/reference` and of `fixture-projects/forgejo`, and in `fixture-projects/small` |
 | `tofu/modules/cluster-host/variables.tf`                                      | 35                                                                                                                                     |
 
-- `docs/runbooks/replace-a-lost-control-plane.md:22-23` takes it from the talosconfig's path and needs no change.
+- `docs/runbooks/replace-a-lost-control-plane.md:22-23` takes it from the talosconfig's path. It goes on working, and changes to the command so that the pages have one way.
 - `docs/concepts/secrets.md:29`, `docs/project/talos.md:87-89` and `docs/project/opentofu.md:64` name no cluster folder: read them again with the change.
-- Only if the module changes: `tofu/modules/talos-vm/README.md:21` says what the build command gets.
 - `web-docs/`, `docs/quickstart.md` and the two other repositories spell it nowhere.
 
 **Spells it, for us**
@@ -105,5 +133,7 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 | `design/secrets.md:18`                                                                                                                | The rule on decrypted values                         |
 | `cli/internal/update/snapshot.go`                                                                                                     | Where the update step for the two project texts goes |
 | Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                 |
+
+`tests/e2e/lost3.sh:80` takes it from the talosconfig's path, by the replace runbook's commands, and changes with them.
 
 **On open branches:** #1054 and #1081 add `docs/procedures/start-etcd-from-a-snapshot.md`, `docs/runbooks/recover-every-control-plane-with-a-snapshot.md`, `tests/e2e/lost.sh` and a line in `tests/e2e/cluster.sh`, which spell it too.

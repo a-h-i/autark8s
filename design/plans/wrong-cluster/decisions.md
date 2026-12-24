@@ -7,9 +7,30 @@
 - **Decided (maintainer, 2026-12-23):** the project's folder, not its repository's address.
 - **Why:** two checkouts of one repository, such as a worktree, must not share the files either.
 
-How the folder's path becomes a name was decided the same day, as `systemd-escape --path` writes it, and opened again by the maintainer once the limit of 255 bytes was known: [question 1](questions.md).
+### The project's name and the hash of its path are two levels
+
+- **Decided (maintainer, 2026-12-24):** `<runtime folder>/autark8s/<project-name>/<path-hash>/<cluster name>/<thing>`.
+- **Why:** the name can be read, the hash tells apart, and neither needs an exception for any path ([run](findings.md#the-chosen-shape)).
+- **Rejected:**
+  - The path escaped with `\`, as `systemd-escape --path` writes it: `iso.tf:17` loses the backslash, so any path with a `-` creates no VM until the module changes; a long path needs a rule of its own, since a name ends at 255 bytes.
+  - The path escaped with `%`: the same rule for a long path.
+  - The path as nested folders: a `:`, a comma, a space or a `;` in it breaks `kubectl`, Helm or the module's shell command, and one project can lie inside another's folder.
+  - A hash alone: nobody can read whose it is.
+  - The name and the hash joined by a dash in one level: the maintainer chose two levels.
+
+### The sign-in kubeconfig has the same shape
+
+- **Decided (maintainer, 2026-12-24):** `cluster kubeconfig --oidc` gets the same levels under `~/.config/autark8s/`, in the same iteration.
+- **Why:** it has the same fault, and its file does not expire.
+- **Rejected:** leaving it for later. Adopters would change their shells twice.
 
 ## The pages
+
+### A command prints the runtime folder
+
+- **Decided (maintainer, 2026-12-24):** a command prints it, and the pages use that.
+- **Why:** it is clearer in a page, needs no age key, and does not depend on what `TALOSCONFIG` is in that shell: with a person's own `~/.talos/config` there, a snapshot would land on disk.
+- **Rejected:** `"${TALOSCONFIG%/*}"`, which needs no new command but is a shell idiom to read, and has that weak point.
 
 ### No workaround before the fix ships
 
@@ -20,3 +41,11 @@ How the folder's path becomes a name was decided the same day, as `systemd-escap
 ### #1065 and #1061 are separate iterations
 
 - **Decided (maintainer, 2026-12-23):** #1065 first, then #1061, after the primary work of `design/plans/control-plane-move`. This plan does not design #1061.
+
+## The release
+
+### A `Fixed` note in the next v0.2 patch
+
+- **Decided (maintainer, 2026-12-24):** with the upgrade steps in the note.
+- **Why:** a patch may ask of an adopter "a step in the notes" ([release branches](../../../docs/contributing/release-flow.md#7-release-branches)), and running a command again or moving a snapshot is one.
+- **Rejected:** `Breaking` in v0.3.0. Adopters would keep the fault until then.
