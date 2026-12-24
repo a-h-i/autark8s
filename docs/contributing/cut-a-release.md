@@ -7,8 +7,8 @@ Every release is tagged on its line's branch, `release/vX.Y`, once the branch's 
 
 | You release                                                  | The notes are prepared on | The branch                          | Steps                                       |
 | ------------------------------------------------------------ | ------------------------- | ----------------------------------- | ------------------------------------------- |
-| A minor's first candidate, or `vX.Y.0` without one           | `main`                    | is created from `main`              | sections 2 to 5                             |
-| A later candidate, or `vX.Y.0` after one                     | `main`                    | is moved up to `main`               | sections 2 to 5                             |
+| A minor's first candidate                                    | `main`                    | is created from `main`              | sections 2 to 5                             |
+| A later candidate, or `vX.Y.0`                               | `main`                    | is moved up to `main`               | sections 2 to 5                             |
 | A patch, while `main` holds nothing that a patch can't carry | `main`                    | is moved up to `main`               | [by fast-forward](#a-patch-by-fast-forward) |
 | Any other patch                                              | `release/vX.Y`            | takes cherry-picks, by pull request | [by cherry-pick](#a-patch-by-cherry-pick)   |
 
@@ -62,7 +62,7 @@ When it finds a fault, fix it on `main`, run section 2 again if the fix has a no
 
 ## 4. Tag it
 
-`<tag>` is `vX.Y.Z-rc.N`, with the next number, for a candidate, and `vX.Y.Z` for the release. A major or minor release with a checklist needs a candidate. Any other release can go without.
+`<tag>` is `vX.Y.Z-rc.N`, with the next number, for a candidate, and `vX.Y.Z` for the release. A major or minor release gets a candidate first. A patch can go without one.
 
 When the release needs a package version that was just merged, see that its `rpm-publish` or `deb-publish` run on `main` is green. The gate doesn't read it.
 
@@ -77,7 +77,7 @@ git push origin <tag>
 
 A tag pushed too early is fixed by re-running its `release` run once the CI is green (`gh run rerun <id>`).
 
-If there is a `vX.Y checklist` issue, work through it on the first candidate: run each line, tick it, and write the result under it. A line that fails gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
+For a major or minor release, work through the issue `vX.Y checklist` on the first candidate: run each line, tick it, and write the result under it. A line that fails gets a fix on `main` and another candidate. The release is tagged only when every line is ticked.
 
 After a candidate, do sections 2 and 3 once more for the release. The tag is the only version.
 
