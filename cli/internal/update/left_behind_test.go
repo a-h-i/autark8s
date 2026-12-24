@@ -59,6 +59,25 @@ func TestTheUpdateBringsTheStartersWords(t *testing.T) {
 	}
 }
 
+func TestANewProjectHasTheWordsTheUpdateToV021Brings(t *testing.T) {
+	t.Parallel()
+	fresh := newProject(t, "v0.2.1", "a")
+	header, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "dns:\n")
+	links := ""
+	for line := range strings.Lines(read(t, fresh, "AGENTS.md")) {
+		if strings.Contains(line, "](https://autark8s.org/docs/") {
+			links += line
+		}
+	}
+	for file, got := range map[string]string{
+		"after.autark8s.yaml": header, "after.outputs.tf": read(t, fresh, rootA+"outputs.tf"), "after.agents.txt": links,
+	} {
+		if want := read(t, leftBehindData, file); got != want {
+			t.Errorf("%s, in a new project:\n%s\nwant:\n%s", file, got, want)
+		}
+	}
+}
+
 func TestTheUpdateExplainsMiseTomlOnce(t *testing.T) {
 	t.Parallel()
 	const tools, own = "# The tools the autark8s CLI runs are in .mise/autark8s.toml", "# Your own tools."
