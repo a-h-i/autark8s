@@ -1,6 +1,6 @@
 #!/usr/bin/env -S scripts/traced bats
 #MISE description="Tests for autark8s check and its checks"
-#MISE depends=["build:cli", "ansible-deps", "diagrams-deps"]
+#MISE depends=["build:cli", "ansible-deps", "ansible-sanity-deps", "diagrams-deps"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   ".changie.yaml",
@@ -21,6 +21,8 @@
 #MISE   "ansible/ansible_collections/autark8s/host/.ansible-lint",
 #MISE   "ansible/ansible_collections/autark8s/host/galaxy.yml",
 #MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/tests/config.yml",
 #MISE   "autark8s.yaml",
 #MISE   "cli/**",
 #MISE   "dashboards/**",
@@ -1090,6 +1092,37 @@ role() {
   run autark8s_check --root "$fx" --only ansible-lint
   [ "$status" -eq 1 ]
   [[ "$output" == *"name[missing]"* ]]
+}
+
+# plugin_collection: the autark8s.host collection with one action plugin and its documentation, as the repository has them.
+plugin_collection() {
+  local host=$repo/ansible/ansible_collections/autark8s/host c=$fx/ansible/ansible_collections/autark8s/host file
+  mkdir -p "$c/tests/sanity"
+  cp -R "$host/galaxy.yml" "$host/meta" "$c/"
+  cp "$host/tests/config.yml" "$c/tests/"
+  for file in plugins/{action,modules,plugin_utils}/install_jump.py; do
+    mkdir -p "$c/${file%/*}"
+    cp "$host/$file" "$c/$file"
+  done
+  echo 'plugins/modules/install_jump.py validate-modules:missing-gplv3-license' >"$c/tests/sanity/ignore-2.22.txt"
+}
+
+@test "ansible-sanity passes on a documented plugin, and leaves nothing in the tree" {
+  plugin_collection
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 0 ]
+  [ "$output" = "PASS ansible-sanity" ]
+  [ ! -e "$fx/ansible/ansible_collections/autark8s/host/tests/output" ]
+}
+
+@test "ansible-sanity fails on documentation that YAML doesn't read as text" {
+  plugin_collection
+  local doc=$fx/ansible/ansible_collections/autark8s/host/plugins/modules/install_jump.py
+  sed -i.orig "s/^  - 'Runs on the workstation (C(delegate_to: localhost)) \(.*\)'$/  - Runs on the workstation (C(delegate_to: localhost)) \1/" "$doc"
+  rm "$doc.orig"
+  run autark8s_check --root "$fx" --only ansible-sanity
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DOCUMENTATION.description.0: Must be a string"* ]]
 }
 
 # encrypted <path>: write a Kubernetes Secret shaped like SOPS output: data and

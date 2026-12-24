@@ -1,0 +1,4 @@
+---
+# The modules only hold documentation; a module that runs on a host needs that host's Python listed here.
+modules:
+  python_requires: controller
