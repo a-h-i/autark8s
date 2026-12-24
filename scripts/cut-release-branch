@@ -3,57 +3,45 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Usage: scripts/cut-release-branch <tag>
+# Usage: scripts/cut-release-branch <vX.Y> <commit>
 #
-# Cuts the release branch of <tag>, a minor's first release vX.Y.0: creates release/vX.Y on origin
-# at the tag's commit, through the GitHub API, then starts macos, host-vm and install-vm on
-# it, so the gate has a run of each on the branch to read. It cuts none, saying why, for a candidate
-# (vX.Y.Z-rc.N) or a patch. When the branch already exists at the tag's commit it creates nothing,
-# and starts only those of the three with no run on the branch, so a rerun repairs a run that
-# created the branch but started none; at another commit it refuses. It needs the tag fetched,
-# origin readable, and `gh` signed in or GH_TOKEN set, with GH_REPO naming the repository when
-# origin does not. With BRANCH_TOKEN set, it creates the branch with that token, and lists and
-# starts the workflows with GH_TOKEN's. A refusal or failure ends it with status 1 and a line that
-# says why.
+# Creates release/vX.Y on origin at <commit>, a commit of main, through the GitHub API, then starts
+# host-vm and install-vm on it: the new branch starts check and macos by itself, and the VM
+# workflows only when the commit itself changes a path they watch. When the branch already exists at
+# <commit> it creates nothing, and starts only those of the two with no run on the branch, so a rerun
+# repairs a run that created the branch but started none; at another commit it refuses. It needs
+# <commit> fetched, and `gh` signed in as an admin: the release-branches ruleset lets no other person
+# create the branch. A refusal or failure ends it with status 1 and a line that says why.
 set -euo pipefail
 
 fail() {
-  echo "${GITHUB_ACTIONS:+::error::}cut-release-branch: $*" >&2
+  echo "cut-release-branch: $*" >&2
   exit 1
 }
 
-[[ $# -eq 1 ]] || {
-  echo "usage: scripts/cut-release-branch <tag>" >&2
+[[ $# -eq 2 ]] || {
+  echo "usage: scripts/cut-release-branch <vX.Y> <commit>" >&2
   exit 2
 }
-tag=$1
-[[ $tag =~ ^v([0-9]+\.[0-9]+)\.([0-9]+)(-rc\.[0-9]+)?$ ]] || {
-  echo "cut-release-branch: $tag is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+[[ $1 =~ ^v[0-9]+\.[0-9]+$ ]] || {
+  echo "cut-release-branch: $1 is not vX.Y" >&2
   exit 2
 }
-branch=release/v${BASH_REMATCH[1]}
-if [[ -n ${BASH_REMATCH[3]} ]]; then
-  echo "cut-release-branch: $tag is a candidate; $branch is cut at its release" >&2
-  exit 0
-fi
-if [[ ${BASH_REMATCH[2]} != 0 ]]; then
-  echo "cut-release-branch: $tag is a patch; $branch is cut at v${BASH_REMATCH[1]}.0" >&2
-  exit 0
-fi
-workflows=(macos.yaml host-vm.yaml install-vm.yaml)
+branch=release/$1
+workflows=(host-vm.yaml install-vm.yaml)
 
-sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
+sha=$(git rev-parse --verify --quiet "$2^{commit}") || fail "no commit $2 in this repo"
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "could not fetch main from origin"
+git merge-base --is-ancestor "$sha" refs/remotes/origin/main || fail "$sha is not on main"
 found=$(git ls-remote origin "refs/heads/$branch") || fail "could not list origin's branches"
 found=${found%%[[:space:]]*}
 if [[ -z $found ]]; then
-  (
-    [[ -z ${BRANCH_TOKEN:-} ]] || export GH_TOKEN=$BRANCH_TOKEN
-    gh api --method POST 'repos/{owner}/{repo}/git/refs' -f "ref=refs/heads/$branch" -f "sha=$sha" >/dev/null
-  ) || fail "could not create $branch at $tag; cut it by hand"
-  echo "cut-release-branch: created $branch at $tag ($sha)" >&2
+  gh api --method POST 'repos/{owner}/{repo}/git/refs' -f "ref=refs/heads/$branch" -f "sha=$sha" >/dev/null \
+    || fail "could not create $branch at $sha"
+  echo "cut-release-branch: created $branch at $sha" >&2
   start=("${workflows[@]}")
 elif [[ $found == "$sha" ]]; then
-  echo "cut-release-branch: $branch already exists at $tag; creating nothing" >&2
+  echo "cut-release-branch: $branch already exists at $sha; creating nothing" >&2
   start=()
   for workflow in "${workflows[@]}"; do
     runs=$(gh run list --workflow "$workflow" --branch "$branch" --limit 1 --json databaseId --jq length) \
@@ -61,7 +49,7 @@ elif [[ $found == "$sha" ]]; then
     [[ $runs != 0 ]] || start+=("$workflow")
   done
 else
-  fail "$branch already exists at $found, not at $tag ($sha)"
+  fail "$branch already exists at $found, not at $sha"
 fi
 
 for workflow in "${start[@]}"; do
