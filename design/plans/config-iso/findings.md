@@ -2,11 +2,11 @@
 
 What was run for this plan on 2026-12-24. The first spike is [on #1171](https://github.com/a-h-i/autark8s/issues/1171#issuecomment-8015156682). All runs used OpenTofu 1.13.12 and the real libvirt provider 0.9.9.
 
-| Setup       | Host                                                                             | VM                                                       |
-| ----------- | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| **`barn`**  | the workstation, `qemu:///system`                                                | one control plane VM, Talos v1.14.7                      |
-| **`gobag`** | the test rig, over ssh as root; Fedora, SELinux enforcing, a directory pool      | the same                                                 |
-| **Module**  | `barn`, with a trial copy of the module as [design.md](design.md) has it, no ssh | 256 MiB and an empty Talos ISO, so **no Talos ran** here |
+| Setup       | Host                                                                        | VM                                                       |
+| ----------- | --------------------------------------------------------------------------- | -------------------------------------------------------- |
+| **`barn`**  | the workstation, `qemu:///system`                                           | one control plane VM, Talos v1.14.7                      |
+| **`gobag`** | the test rig, over ssh as root; Fedora, SELinux enforcing, a directory pool | the same                                                 |
+| **Module**  | `barn`, with a trial copy of the module, no ssh                             | 256 MiB and an empty Talos ISO, so **no Talos ran** here |
 
 The Talos VMs were never bootstrapped: they installed, took configs and were reset, and ran no cluster.
 
@@ -22,8 +22,9 @@ On `barn`. Each time the config was changed, the ISO written, and STATE wiped wi
 | `virsh vol-upload` into the same volume                         | the current config                                                       |
 | The same with a config 100 KB larger than the VM was started on | the current config                                                       |
 
-- **The provider has no other way** (by reading): a volume's update always fails, and a domain's update shuts the VM down.
-- **QEMU does not see the volume grow.** It does not matter for a config: the ISO ends in about 300 KB of padding, and the script can't take a config over 128 KiB (`argument list too long`).
+- **The provider has no other way** (by reading, dmacvicar/libvirt v0.9.9, `internal/provider/`): a volume's update always fails (`volume_resource.go:473`), a domain's update stops the VM and defines it again (`domain_resource.go`), and no code there calls libvirt to change a device of a running VM.
+- **QEMU does not see the volume grow** (run on `barn`): after an ISO of 495,616 bytes was written over one of 395,264, Talos still logged `size 395 kB`, and read the new config. It does not matter for a config: the ISO ends in about 300 KB of padding.
+- **On Linux the build takes no config over 128 KiB** (`argument list too long`, run with 600 KB). Other systems have other limits.
 
 ## Three ways to send it to a remote host
 
@@ -55,6 +56,10 @@ On `barn`, on a volume of 512 KiB that no VM used, with an ISO's size of random 
 - With `capacity = 524288`, format `iso` and no `create`, the next plan is empty before and after the volume is filled.
 - **A VM made from nothing** that way came up on its config (`gobag`). The volume was made first, then written, then the VM was made.
 
+## Verified before it is written
+
+Module setup, with the host's part of the step as a script: the whole ISO in `/dev/shm`, its hash, then the write and the read-back. An input with the wrong hash ended with exit code 1, and the volume still held the ISO it had. Nothing was left in `/dev/shm`.
+
 ## The upgrade
 
 A VM made by today's module, then the new one:
@@ -65,12 +70,34 @@ A VM made by today's module, then the new one:
 
 ## A sync that stopped
 
-Module setup. The config was changed each time before the retry, and the plan after it was empty:
+Module setup. The plan after each retry was empty, where it was run:
 
 | What stopped it                                                                  | The retry                                                                          |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | The VM's first start failed, on a bridge that does not exist; ISO v1 was written | 2 to add, 1 to destroy: v2 is written, then the VM is made                         |
 | The write failed; then the build folder was wiped                                | 1 to add, 1 to destroy: the step is `tainted` and runs again with the newer config |
+| The write failed, and the config stayed the same                                 | 1 to add, 1 to destroy: written                                                    |
+
+## A volume deleted under a running VM
+
+- **Without giving the VM the new volume** (`gobag`): the sync made and filled the volume, and the next plan was empty. After a reset the node came back on the **old** config. Eject and insert fixed it without a restart.
+- **With it** (module setup): the volume was deleted with `virsh vol-delete` and the config stayed the same. The sync ejected, inserted and then wrote. QEMU opened a new file, the domain ID and the VM's definition stayed the same, and the next plan was empty.
+- **Cut off between eject and insert:** the apply failed and the drive was empty. The next sync gave the VM the volume and wrote it.
+- **With the VM off:** the ISO was written and the VM started on it.
+- **What the guest reads after this order** was not seen, since no Talos ran.
+
+## The state is lost
+
+Module setup. Config v3 was written, and the state from before that, with v2, was put back:
+
+- With v3 still wanted, the next plan writes it again.
+- With v2 wanted again, the plan is empty and the volume holds **v3**. `-replace` on the step wrote v2.
+
+**The read-back can come from memory** (by reading, libvirt v12.6.0): the code that takes an upload, `src/util/virfdstream.c`, has no call that flushes the file to the disk.
+
+## The cost of asking the host
+
+One `ssh` with one `virsh` call, `barn` to `gobag` in the same network: 0.26 s, and 0.7 s the first time. Four ISOs read and hashed on `barn` itself: 0.08 s together.
 
 ## Other cases
 
@@ -78,7 +105,6 @@ Module setup, unless it says otherwise:
 
 - **A new `storage_pool` and a new config in one sync:** the disk is replaced, the ISO written and the VM restarted, and the ISO holds the new config. That the node installs it was not seen, since no Talos ran.
 - **A VM that is off:** the ISO is written and the sync starts the VM, as today.
-- **The volume deleted with `virsh vol-delete`:** made and filled again. The running VM still held the deleted file, and came back on the old config after a reset; eject and insert fixed it without a restart (both on `gobag`).
 - **The volume's file deleted with `rm`:** the plan fails with `Failed to Get Volume XML` until `virsh pool-refresh` (`gobag`).
 - **A volume on the host and not in the state:** `Volume Creation Failed`, on each sync.
 
@@ -86,5 +112,8 @@ Module setup, unless it says otherwise:
 
 - A new system disk with Talos.
 - The checksum after the write with a running VM, and over ssh.
+- With Talos: a retry with the same config after a failed write, and a new volume given to a running VM before the write.
 - An AlmaLinux host, or any host set up by our playbook.
+- A `libvirt_uri` with a port or a socket; `keyfile` and `knownhosts` as `ssh` options.
+- A host that can't be reached, a host that crashes during the write, and two syncs at once.
 - macOS as the workstation.

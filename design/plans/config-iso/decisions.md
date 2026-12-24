@@ -23,10 +23,11 @@
 
 ## How the ISO is written
 
-### Over ssh to `virsh` on the host, with a checksum after
+### Over ssh to `virsh` on the host, with a checksum before and after
 
-- **Decided (maintainer, 2026-12-24):** the ISO is piped over ssh to `virsh vol-upload` on the host. Then the sha256 of what the volume holds is compared with the ISO's, and a mismatch fails the apply.
-- **Why:** the workstation needs nothing new. The host's `virsh` finds the volume by its name, whatever kind of pool it is in, and the same command without ssh serves a `qemu:///system` host. The checksum is needed: `vol-upload` reports success for input that ended early.
+- **Decided (maintainer, 2026-12-24):** the ISO is piped over ssh to `virsh vol-upload` on the host. Then the sha256 of what the volume holds is compared with the ISO's, and a mismatch fails the apply. The host first holds the whole ISO in a file that only its user can read, and writes the volume from there.
+- **Why:** the workstation needs nothing new. The host's `virsh` finds the volume by its name, whatever kind of pool it is in, and the same command without ssh serves a `qemu:///system` host. `vol-upload` reports success for input that ended early, so both checksums are needed: the first keeps a broken connection from touching the volume, the second says what the volume holds.
+- **What it does not cover:** a host that crashes during its own copy ([design](design.md#what-the-plan-does-not-promise)).
 - **Rejected:**
   - **scp onto the volume's file, with a check as a second step.** It works on a real host. But it needs the file's path and root, so it fails on a workstation's own libvirt, where the user can't write to the pool's folder.
   - **`virsh` on the workstation.** Every workstation would need a libvirt client, which on macOS is one more thing to install for a tool that is otherwise used on the host only.
@@ -50,6 +51,14 @@
 - **Proposed:** `libvirt_domain` does not follow the system disk.
 - **Why:** a replace waits for the guest to shut down, and fails when it does not answer, which is likely for a guest that lost its disk. Run with a guest that never answers: the sync stopped with `Timeout Waiting for Domain Shutdown`. Today's update forces the VM off instead.
 
-### The live proof is one VM on `barn`
+### The live proof is two runs on the dev platform
 
-- **Decided (maintainer, 2026-12-24).** It installs, resets and gets a new disk, which no end-to-end stage does. [Question 1](questions.md) asks for a second run next to it, for the ssh pipe.
+- **Decided (maintainer, 2026-12-24):** one VM that installs, resets and gets a new disk, and `tests/e2e/run cluster` next to it. Live runs go on the dev platform.
+- **How it is read here:** the one VM runs on an AlmaLinux server of the dev platform and no longer on `barn`'s own libvirt. That run then uses ssh and a host set up by our playbook, which `barn` could not show.
+- **Why two:** no end-to-end stage resets a node or changes its disk, and one VM from a scratch root does not show the real `cluster sync`.
+- **What it costs:** about 25 minutes for the servers and the time of the VM run, then about 35 for the cluster stage.
+
+### Two syncs at the same time are not guarded
+
+- **Proposed:** the plan states it as a limit.
+- **Why:** the CLI has no state lock, since not every S3 store supports one (`cli/internal/project/tofu/versions.tf.tmpl`). That holds for everything a sync applies, and a lock on the host would not order who saves the state last.
