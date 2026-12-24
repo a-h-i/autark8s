@@ -66,3 +66,4 @@
 - **Decided (maintainer, 2026-12-24):** with the upgrade steps in the note.
 - **Why:** a patch may ask of an adopter "a step in the notes" ([release branches](../../../docs/contributing/release-flow.md#7-release-branches)), and running a command again or moving a snapshot is one.
 - **Rejected:** `Breaking` in v0.3.0. Adopters would keep the fault until then.
+- **The backport to v0.2 is the maintainer's, by hand (maintainer, 2026-12-24).**
