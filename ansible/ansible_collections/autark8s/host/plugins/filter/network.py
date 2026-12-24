@@ -186,6 +186,18 @@ def network_preflight(observed, declared):
             problems.append(f"the uplink {uplink} is not the default route's interface ({observed['default_dev']})")
         if not any(a.split("/")[0] == declared["ansible_host"] for a in devices.get(uplink, {}).get("inet", [])):
             problems.append(f"the uplink {uplink} does not hold ansible_host {declared['ansible_host']}")
+        card = devices.get(uplink)
+        if card and not card["physical"]:
+            problems.append(
+                f"the uplink {uplink} is not a physical card, so neither the firewall nor the remote unlock can find it "
+                "at a boot: put the host's address and default route on a physical card, then run this again"
+            )
+        elif card and card["mac"] != card["perm_mac"]:
+            problems.append(
+                f"the uplink {uplink} uses the address {card['mac']} and not its permanent MAC {card['perm_mac']}, so "
+                "neither the firewall nor the remote unlock can find it at a boot: take the other address off, for example "
+                "cloned-mac-address in the card's NetworkManager profile, reboot, then run this again"
+            )
         active = _active_on(observed, uplink)
         if len(active) != 1:
             problems.append(f"the uplink {uplink} has {len(active)} active profiles; it needs exactly one")
@@ -346,6 +358,68 @@ def network_checkpoint(busctl_output):
     return m.group(1)
 
 
+# ip=<address>:<peer>:<gateway>:<netmask>:<hostname>:<interface>:<method>[:...], the static form of dracut.cmdline(7).
+_STATIC_IP = re.compile(r"ip=([0-9.]+):([^:]*):([0-9.]+):([^:]*):([^:]*):([^:]*):(none|off)(:.*)?")
+
+
+def _network_args(line):
+    return [arg for arg in line.split() if arg.startswith(("ip=", "BOOTIF="))]
+
+
+def network_unlock_line(read, mac, address):
+    """The arguments by which the initramfs finds the uplink by its MAC, and whether a place lacks them.
+
+    read holds grubby's `entries`, the text of /etc/default/grub (`default_grub`) and of /etc/kernel/cmdline (`cmdline`, or none).
+    """
+    result = {"args": None, "change": False, "rebuild_cmdline": False, "lines": [], "skipped": None, "problems": []}
+    entries = re.findall(r'^args="(.*)"$', read["entries"], re.MULTILINE)
+    # grubby leaves an empty GRUB_CMDLINE_LINUX as it is.
+    defaults = re.findall(r"""^GRUB_CMDLINE_LINUX=["']?(.*?\S.*?)["']?$""", read["default_grub"], re.MULTILINE)
+    cmdline = read["cmdline"]
+    places = entries + defaults + ([cmdline] if cmdline is not None else [])
+    if not any(arg.startswith("ip=") for line in entries for arg in line.split()):
+        return result
+    old = sorted({arg for line in places for arg in line.split() if arg.startswith("ip=")})
+    static = [_STATIC_IP.fullmatch(arg) for arg in old]
+    if not all(static):
+        result["skipped"] = f"the kernels' command lines hold {' '.join(old)}, which this role doesn't change"
+        return result
+    new = sorted({f"ip={':'.join(m.groups()[:5])}::{m[7]}{m[8] or ''}" for m in static})
+    if len(new) > 1:
+        result["problems"].append(f"the kernels' command lines hold different networks: {' '.join(old)}")
+        return result
+    if static[0][1] != address:
+        result["problems"].append(
+            f"the kernel's command line gives the initramfs {static[0][1]}, and the host has {address}"
+        )
+        return result
+    wanted = [new[0], f"BOOTIF=01-{mac.lower().replace(':', '-')}"]
+    result["args"] = " ".join(wanted)
+    # grubby would add the arguments to a file without a root, and a later kernel would take its line from there.
+    result["rebuild_cmdline"] = cmdline is not None and not re.search(r"(^|\s)root=", cmdline)
+    result["change"] = result["rebuild_cmdline"] or any(sorted(_network_args(p)) != sorted(wanted) for p in places)
+    result["lines"] = sorted(
+        {" ".join([a for a in line.split() if a not in _network_args(line)] + wanted) for line in entries}
+    )
+    return result
+
+
+def network_unlock_problems(printed, mac, address):
+    """What is wrong with the profiles nm-initrd-generator prints for a line: it must give that MAC that address."""
+    profiles = printed.split("*** Connection ")[1:]
+    if len(profiles) != 1:
+        return [f"the host's nm-initrd-generator makes {len(profiles)} profiles of the new command line, not one"]
+    settings = dict(line.split("=", 1) for line in profiles[0].splitlines() if "=" in line)
+    found = settings.get("mac-address", "no MAC").lower()
+    given = settings.get("address1", "no address").split("/")[0]
+    if found != mac.lower() or given != address or "interface-name" in settings:
+        return [
+            f"the host's nm-initrd-generator gives {given} to {found} "
+            f"(interface {settings.get('interface-name', 'any')}) with the new command line, not {address} to {mac}"
+        ]
+    return []
+
+
 class FilterModule:
     """The network role's filters."""
 
@@ -357,4 +431,6 @@ class FilterModule:
             "network_plan": network_plan,
             "network_verify": network_verify,
             "network_checkpoint": network_checkpoint,
+            "network_unlock_line": network_unlock_line,
+            "network_unlock_problems": network_unlock_problems,
         }

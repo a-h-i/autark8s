@@ -3,3 +3,7 @@
 network_connections_dir: /etc/NetworkManager/system-connections
 # Where the probe looks for each interface's device link, which only physical NICs have.
 network_sysfs_dir: /sys/class/net
+# Where a new kernel's arguments come from, and what makes the initramfs's network of a kernel's command line.
+network_default_grub: /etc/default/grub
+network_kernel_cmdline: /etc/kernel/cmdline
+network_initrd_generator: /usr/libexec/nm-initrd-generator

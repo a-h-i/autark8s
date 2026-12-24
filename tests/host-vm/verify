@@ -63,6 +63,17 @@ system=$(readlink -f /dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_VMSYS0001)
 
 ok "the uplink is the card with the host file's MAC" test -n "$uplink"
 
+# kernel_networks: the arguments that bring the network up in the initramfs, once per command line that differs.
+kernel_networks() {
+  {
+    grubby --info=ALL | sed -n 's/^args="\(.*\)"$/\1/p'
+    cat /etc/kernel/cmdline
+  } \
+    | while read -r args; do tr ' ' '\n' <<<"$args" | grep -E '^(ip|BOOTIF)=' | xargs; done | sort -u
+}
+is "the initramfs's network on each kernel's command line, and on the one for new kernels" \
+  "ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-52-54-00-00-53-01" kernel_networks
+
 is "the volume groups" "data system vms" bash -c "vgs --noheadings -o vg_name | xargs -n 1 | sort | xargs"
 is "what the volume group vms sits on" "crypt disk part" under vms
 is "the partition under the volume group vms" "${system}p4" \

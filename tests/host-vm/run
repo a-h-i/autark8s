@@ -360,9 +360,6 @@ verify_api "after a reboot"
 
 name=$(uplink_name)
 say "starting the host with one more drive and a second card"
-# The install writes the card's name on the command line, and this start changes it.
-vm_ssh "grubby --update-kernel=ALL --args='ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-${HOST_VM_MAC//:/-}'" </dev/null \
-  || vm_die "can't have the initramfs find the uplink by its MAC"
 vm_new_hardware "$HOST_VM_STATE/tree-head"
 [[ $(uplink_name) != "$name" ]] || vm_die "the uplink is still $name with one more drive and a second card, so this start shows nothing"
 verify_host "the host with one more drive and a second card"

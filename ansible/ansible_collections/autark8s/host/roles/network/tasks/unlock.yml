@@ -1,0 +1,72 @@
+---
+# On a host whose initramfs answers SSH for the unlock: has every kernel's command line name the uplink by its MAC.
+- name: Read the kernels' arguments
+  ansible.builtin.command: grubby --info=ALL
+  register: network_unlock_entries
+  changed_when: false
+  check_mode: false
+
+- name: Look for the files new kernels take their arguments from
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: ["{{ network_default_grub }}", "{{ network_kernel_cmdline }}"]
+  register: network_unlock_files
+
+- name: Read those files
+  ansible.builtin.slurp:
+    src: "{{ item.item }}"
+  loop: "{{ network_unlock_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+  register: network_unlock_texts
+
+- name: Work out the arguments
+  ansible.builtin.set_fact:
+    network_unlock: "{{ network_unlock_read | autark8s.host.network_unlock_line(network_uplink_mac, ansible_host) }}"
+  vars:
+    network_unlock_read:
+      entries: "{{ network_unlock_entries.stdout }}"
+      default_grub: "{{ network_unlock_texts.results[0].content | default('') | b64decode }}"
+      cmdline: "{{ (network_unlock_texts.results[1].content | b64decode) if network_unlock_files.results[1].stat.exists else none }}"
+
+- name: Say that a command line of another form stays
+  ansible.builtin.debug:
+    msg: "{{ network_unlock.skipped }}. If it names a network card, a change of hardware can end the remote unlock."
+  when: network_unlock.skipped is truthy
+
+- name: Have the host's own generator read each new command line
+  ansible.builtin.command:
+    argv: "{{ [network_initrd_generator, '--stdout', '--'] + item.split() }}"
+  loop: "{{ network_unlock.lines if network_unlock.change else [] }}"
+  register: network_unlock_generated
+  changed_when: false
+  check_mode: false
+
+- name: Refuse a command line that would not bring the uplink up in the initramfs
+  ansible.builtin.assert:
+    that: network_unlock_refusals | length == 0
+    fail_msg: "{{ network_unlock_refusals | unique | join('; ') }}. The kernels' command lines were not changed."
+    quiet: true
+  vars:
+    network_unlock_refusals: >-
+      {{ network_unlock.problems + (network_unlock_generated.results | map(attribute='stdout')
+      | map('autark8s.host.network_unlock_problems', network_uplink_mac, ansible_host) | flatten) }}
+
+- name: Say what a run would write
+  ansible.builtin.debug:
+    msg: "A run gives every kernel's command line {{ network_unlock.args }}."
+  when: ansible_check_mode and network_unlock.change
+
+# grubby writes a missing file from a boot entry.
+- name: Remove a command line for new kernels that names no root
+  ansible.builtin.file:
+    path: "{{ network_kernel_cmdline }}"
+    state: absent
+  when: network_unlock.rebuild_cmdline
+
+- name: Have the initramfs find the uplink by its MAC
+  ansible.builtin.command:
+    argv: [grubby, --update-kernel=ALL, "--args={{ network_unlock.args }}"]
+  when: network_unlock.change
+  changed_when: true

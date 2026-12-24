@@ -299,7 +299,7 @@ flowchart TB
 From `roles/network/tasks/main.yml`.
 
 The host bridges each cluster's VMs attach to, their VLAN ports on the uplink, and forwarding:
-probe, refuse before any change, then the host-wide settings, render, activate inside a NetworkManager
+probe, refuse before any change, then the kernels' command line for the remote unlock, the host-wide settings, render, activate inside a NetworkManager
 checkpoint, remove what the topology dropped.
 
 ```mermaid
@@ -318,53 +318,65 @@ flowchart TB
     n11["Describe the declared network"]:::step
     n12["Check the host"]:::step
     n13{{"Refuse before any change"}}:::refuse
-    n14["Name the uplink for the firewall"]:::step
+    n14["Name the uplink"]:::step
   end
-  n15["Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects"]:::step
-  n16["Keep br_netfilter from loading, so bridged frames never cross the inet hooks"]:::step
-  n17["Create virtqemud's drop-in folder"]:::step
-  n18["Start virtqemud, and the VMs it autostarts, once the bridges are up"]:::step
-  subgraph p19 ["Write the profiles"]
-    n20["Write each bridge's profile"]:::step
-    n21["Write each VLAN port's profile"]:::step
-    n22["List the profiles this run wrote, and the ones whose files it changed"]:::step
+  subgraph p15 ["Have the remote unlock find the uplink"]
+    n16["Read the kernels' arguments"]:::step
+    n17["Look for the files new kernels take their arguments from"]:::step
+    n18["Read those files"]:::step
+    n19["Work out the arguments"]:::step
+    n20[/"Say that a command line of another form stays"/]:::inform
+    n21["Have the host's own generator read each new command line"]:::step
+    n22{{"Refuse a command line that would not bring the uplink up in the initramfs"}}:::refuse
+    n23[/"Say what a run would write"/]:::inform
+    n24["Remove a command line for new kernels that names no root"]:::step
+    n25["Have the initramfs find the uplink by its MAC"]:::step
   end
-  subgraph p23 ["Activate the profiles inside a checkpoint"]
-    n24["Decide from observed state and the profiles this run changed"]:::step
-    n25[/"Show what differs and the steps that fix it"/]:::inform
-    n26[/"Warn about leftover bridges kept for their ports"/]:::inform
-    n27["Load the profiles, which changes no device"]:::step
-    subgraph p28 ["Activate inside a checkpoint"]
-      n29["Create a checkpoint of every device that deletes new profiles and devices on rollback"]:::step
-      n30["Note the checkpoint"]:::step
-      subgraph p31 ["Apply and verify, or roll back"]
-        n32["Load the profiles"]:::step
-        subgraph p33 ["Run each step"]
-          n34["Strip the addresses of …"]:::step
-          n35["Delete the leftover profile …"]:::step
-          n36["Reapply …"]:::step
-          n37{{"Refuse to bring up a bridge with ports attached when NetworkManager can't reapply it"}}:::refuse
-          n38["Bring up …"]:::step
-          n39["Bring up again the VLAN port that bringing up the bridge detached, of …"]:::step
+  n26["Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects"]:::step
+  n27["Keep br_netfilter from loading, so bridged frames never cross the inet hooks"]:::step
+  n28["Create virtqemud's drop-in folder"]:::step
+  n29["Start virtqemud, and the VMs it autostarts, once the bridges are up"]:::step
+  subgraph p30 ["Write the profiles"]
+    n31["Write each bridge's profile"]:::step
+    n32["Write each VLAN port's profile"]:::step
+    n33["List the profiles this run wrote, and the ones whose files it changed"]:::step
+  end
+  subgraph p34 ["Activate the profiles inside a checkpoint"]
+    n35["Decide from observed state and the profiles this run changed"]:::step
+    n36[/"Show what differs and the steps that fix it"/]:::inform
+    n37[/"Warn about leftover bridges kept for their ports"/]:::inform
+    n38["Load the profiles, which changes no device"]:::step
+    subgraph p39 ["Activate inside a checkpoint"]
+      n40["Create a checkpoint of every device that deletes new profiles and devices on rollback"]:::step
+      n41["Note the checkpoint"]:::step
+      subgraph p42 ["Apply and verify, or roll back"]
+        n43["Load the profiles"]:::step
+        subgraph p44 ["Run each step"]
+          n45["Strip the addresses of …"]:::step
+          n46["Delete the leftover profile …"]:::step
+          n47["Reapply …"]:::step
+          n48{{"Refuse to bring up a bridge with ports attached when NetworkManager can't reapply it"}}:::refuse
+          n49["Bring up …"]:::step
+          n50["Bring up again the VLAN port that bringing up the bridge detached, of …"]:::step
         end
-        subgraph p40 ["Verify from a new session"]
-          n41["Close the SSH connection, so the next task needs a new session"]:::step
-          n42["Open a new session"]:::step
-          n43["Read the host's network again"]:::step
-          n44["Compare it with the declared network"]:::step
-          n45{{"Verify nothing differs and the default route is on the uplink"}}:::refuse
+        subgraph p51 ["Verify from a new session"]
+          n52["Close the SSH connection, so the next task needs a new session"]:::step
+          n53["Open a new session"]:::step
+          n54["Read the host's network again"]:::step
+          n55["Compare it with the declared network"]:::step
+          n56{{"Verify nothing differs and the default route is on the uplink"}}:::refuse
         end
       end
-      subgraph p46 ["If a task fails"]
-        n47["Roll back to the checkpoint"]:::step
-        n48{{"Fail after the rollback"}}:::refuse
+      subgraph p57 ["If a task fails"]
+        n58["Roll back to the checkpoint"]:::step
+        n59{{"Fail after the rollback"}}:::refuse
       end
-      n49["Commit by destroying the checkpoint"]:::step
-      n50{{"Fail when the checkpoint was gone"}}:::refuse
+      n60["Commit by destroying the checkpoint"]:::step
+      n61{{"Fail when the checkpoint was gone"}}:::refuse
     end
   end
-  subgraph p51 ["Remove what the topology no longer declares"]
-    n52["Remove the role's leftover files"]:::step
+  subgraph p62 ["Remove what the topology no longer declares"]
+    n63["Remove the role's leftover files"]:::step
   end
   n2 --> n3
   n3 --> n4
@@ -377,36 +389,46 @@ flowchart TB
   n11 --> n12
   n12 --> n13
   n13 --> n14
-  n14 --> n15
-  n15 --> n16
+  n14 --> n16
   n16 --> n17
   n17 --> n18
-  n18 --> n20
+  n18 --> n19
+  n19 --> n20
   n20 --> n21
   n21 --> n22
-  n22 --> n24
+  n22 --> n23
+  n23 --> n24
   n24 --> n25
   n25 --> n26
   n26 --> n27
-  n27 --> n29
-  n29 --> n30
-  n30 --> n32
-  n32 --> n34
-  n34 --> n35
+  n27 --> n28
+  n28 --> n29
+  n29 --> n31
+  n31 --> n32
+  n32 --> n33
+  n33 --> n35
   n35 --> n36
   n36 --> n37
   n37 --> n38
-  n38 --> n39
-  n39 --> n41
-  n41 --> n42
-  n42 --> n43
-  n43 --> n44
-  n44 --> n45
-  n45 -.->|"a task fails"| n47
+  n38 --> n40
+  n40 --> n41
+  n41 --> n43
+  n43 --> n45
+  n45 --> n46
+  n46 --> n47
   n47 --> n48
-  n45 --> n49
+  n48 --> n49
   n49 --> n50
   n50 --> n52
+  n52 --> n53
+  n53 --> n54
+  n54 --> n55
+  n55 --> n56
+  n56 -.->|"a task fails"| n58
+  n58 --> n59
+  n56 --> n60
+  n60 --> n61
+  n61 --> n63
 ```
 
 ## nftables
@@ -417,34 +439,33 @@ From `roles/nftables/tasks/main.yml`.
 flowchart TB
   n1{{"Refuse an earlier name that isn't one, or is this role's own"}}:::refuse
   subgraph p2 ["Put the uplink's card in its interface group"]
-    n3{{"Refuse an uplink that udev's rule can't match"}}:::refuse
-    n4["Write udev's rule for the uplink's card"]:::step
-    n5["Read which interfaces are in the group"]:::step
-    n6["Have udev apply the rule to the uplink's card"]:::step
-    n7["Read the group with the uplink in it"]:::step
-    n8["Take every other interface out of the group, once the uplink is in it"]:::step
-    n9["Read the group again"]:::step
-    n10{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
+    n3["Write udev's rule for the uplink's card"]:::step
+    n4["Read which interfaces are in the group"]:::step
+    n5["Have udev apply the rule to the uplink's card"]:::step
+    n6["Read the group with the uplink in it"]:::step
+    n7["Take every other interface out of the group, once the uplink is in it"]:::step
+    n8["Read the group again"]:::step
+    n9{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
   end
-  n11["Create the firewall's folder"]:::step
-  n12["Write the firewall's table"]:::step
-  n13["Install the firewall's unit"]:::step
-  n14["Keep nftables.service off, since its reload flushes every table"]:::step
-  n15[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
-  n16(["End the role in a dry run before the firewall's unit is installed"]):::stop
-  n17["Run the firewall"]:::step
-  subgraph p18 ["Have the loaded rules be the file's"]
-    n19["Read which tables are loaded"]:::step
-    n20["Read the loaded rules, and the tables of earlier names"]:::step
-    n21["Read the rules the file loads, in a network namespace of their own"]:::step
-    n22[/"Say what a dry run would load"/]:::inform
-    n23["Load the file's rules"]:::step
+  n10["Create the firewall's folder"]:::step
+  n11["Write the firewall's table"]:::step
+  n12["Install the firewall's unit"]:::step
+  n13["Keep nftables.service off, since its reload flushes every table"]:::step
+  n14[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
+  n15(["End the role in a dry run before the firewall's unit is installed"]):::stop
+  n16["Run the firewall"]:::step
+  subgraph p17 ["Have the loaded rules be the file's"]
+    n18["Read which tables are loaded"]:::step
+    n19["Read the loaded rules, and the tables of earlier names"]:::step
+    n20["Read the rules the file loads, in a network namespace of their own"]:::step
+    n21[/"Say what a dry run would load"/]:::inform
+    n22["Load the file's rules"]:::step
   end
-  subgraph p24 ["Remove what earlier names left"]
-    n25["Find the firewall units of earlier names"]:::step
-    n26["Stop and disable the firewall units of earlier names"]:::step
-    n27["Remove the firewall units and the tables' files of earlier names"]:::step
-    n28["Have systemd forget the removed units"]:::step
+  subgraph p23 ["Remove what earlier names left"]
+    n24["Find the firewall units of earlier names"]:::step
+    n25["Stop and disable the firewall units of earlier names"]:::step
+    n26["Remove the firewall units and the tables' files of earlier names"]:::step
+    n27["Have systemd forget the removed units"]:::step
   end
   n1 --> n3
   n3 --> n4
@@ -452,24 +473,23 @@ flowchart TB
   n5 --> n6
   n6 --> n7
   n7 --> n8
-  n8 --> n9
-  n9 -->|"not a dry run"| n10
+  n8 -->|"not a dry run"| n9
+  n9 --> n10
   n10 --> n11
   n11 --> n12
   n12 --> n13
   n13 --> n14
   n14 --> n15
   n15 --> n16
-  n16 --> n17
-  n17 --> n19
+  n16 --> n18
+  n18 --> n19
   n19 --> n20
   n20 --> n21
   n21 --> n22
-  n22 --> n23
-  n23 --> n25
+  n22 --> n24
+  n24 --> n25
   n25 --> n26
   n26 --> n27
-  n27 --> n28
 ```
 
 ## api_proxy
