@@ -64,6 +64,18 @@ Checked 2026-12-03, at the same tag.
 - **A claim whose class has no capacity on an allowed node stays Pending with its pod:** Kubernetes considers only nodes with enough storage, for a class that waits for its first consumer and a driver that publishes capacity. V: https://kubernetes.io/docs/concepts/storage/storage-capacity/#scheduling
   - That csi-provisioner publishes capacity only for a class's allowed nodes was not read in its source. Seen live on a cluster.
 
+## LVM's system directory on Talos
+
+Checked 2026-12-24, for Talos v1.14.7 (LVM 2.03.44) and chart 17.4.0 (TopoLVM 0.43.0). **L** is seen on a one-node Talos VM with a data disk.
+
+- **lvmd runs the node's `lvm`,** through `nsenter` into PID 1, with its own environment. V (code): https://github.com/topolvm/topolvm/blob/topolvm-chart-v17.4.0/internal/lvmd/command/lvm_command.go
+- **TopoLVM's documentation advises `LVM_SYSTEM_DIR=/tmp`** where `/etc/lvm` is read-only, since `lvcreate` then fails with status 5. V: https://github.com/topolvm/topolvm/blob/topolvm-chart-v17.4.0/docs/advanced-setup.md. It comes from a report about Talos of 2022: https://github.com/topolvm/topolvm/issues/562
+- **What fails there is the metadata archive,** which LVM writes before each change unless `lvm.conf` turns it off. V (code): https://github.com/lvmteam/lvm2/blob/v2_03_44/lib/format_text/archiver.c. L: `lvcreate` with `backup{archive=1 backup=1}` exits 5, and without it succeeds.
+- **Talos turns the backup and the archive off** in its `/etc/lvm/lvm.conf`, since June 2023. V: https://github.com/siderolabs/talos/blob/v1.14.7/hack/lvm.conf and https://github.com/siderolabs/talos/pull/7411. L: read on the node.
+- **Nothing else needs the folder writable:** the devices file is off, and locks are in `/run/lock/lvm`. L: `lvm config --type full`, and volumes made and removed.
+- **With `LVM_SYSTEM_DIR=/tmp`** each volume made or removed adds files to the node's `/tmp/archive`, on a 64 MiB tmpfs. Once it is full, lvmd logs `exit status 5` for each create and each remove. Without the variable both work while `/tmp` is still full. L.
+- **When lvmd restarts,** the old pod takes its whole 30 seconds to stop, and the node plugin exits with it and restarts. A mounted volume keeps working. Creates and deletes asked for meanwhile fail, and csi-provisioner retries them, at most 5 minutes apart by its default. L.
+
 ## Storage classes
 
 - **The chart's default** is one class named `topolvm-provisioner`, not the default class. V: B/charts/topolvm/values.yaml#L704-L725
