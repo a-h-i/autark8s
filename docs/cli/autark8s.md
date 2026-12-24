@@ -245,6 +245,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
+* [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -442,7 +443,7 @@ Make a kubeconfig and print the line to export
 
 **Synopsis**
 
-Fetches an admin kubeconfig through the hosts' API proxy and writes it to `autark8s/<cluster>/kubeconfig` in the runtime folder, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
 
 With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
 
@@ -594,6 +595,43 @@ autark8s cluster prove public-reply <cluster> <hostname> [flags]
 
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 
+## autark8s cluster runtime-folder
+
+Print the folder in memory that holds a cluster's files
+
+**Synopsis**
+
+Prints the path of the cluster's runtime folder, where the commands write its decrypted files, and makes the folder, which only you can read, when it is missing. It needs no age key.
+
+The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
+
+```text
+autark8s cluster runtime-folder <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  folder="$(autark8s cluster runtime-folder ci)" &&
+    ls -l "$folder"
+```
+
+**Options**
+
+```text
+  -h, --help   help for runtime-folder
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
 ## autark8s cluster sync
 
 Bring a cluster in line with its topology
@@ -651,7 +689,7 @@ Make a talosconfig and print its path
 
 **Synopsis**
 
-Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `autark8s/<cluster>/talosconfig` in the runtime folder, which only you can read. Prints its path.
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path.
 
 It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
 

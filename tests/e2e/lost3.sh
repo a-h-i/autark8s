@@ -81,8 +81,9 @@ e2e_lost3_kubeconfig() {
   e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
 config="$(autark8s cluster talosconfig small)" &&
   export TALOSCONFIG="$config" &&
-  talosctl -n '"$ip"' kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
-  export KUBECONFIG="${config%/*}/kubeconfig"
+  folder="$(autark8s cluster runtime-folder small)" &&
+  talosctl -n '"$ip"' kubeconfig --force --merge=false "$folder/kubeconfig" &&
+  export KUBECONFIG="$folder/kubeconfig"
 kubectl get nodes' || e2e_fail kubeconfig "with $L_DEAD lost, step 1 gives no kubeconfig that reaches the cluster"
 }
 

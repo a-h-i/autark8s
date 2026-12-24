@@ -44,8 +44,9 @@ kubectl -n flux-system get kustomizations'
   [[ $(e2e_adopter talosctl -n "$R_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$R_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $R_CP"
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
   e2e_restore_make before
-  e2e_runbook "talosctl -n $R_CP_IP etcd snapshot \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\""
-  e2e_adopter bash -c "test -s \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" &&
+  talosctl -n $R_CP_IP etcd snapshot \"\$folder/etcd.snapshot\""
+  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $R_CLUSTER)\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
   e2e_restore_make after
 }
 

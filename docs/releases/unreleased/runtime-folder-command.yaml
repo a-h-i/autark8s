@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  It prints the folder in memory that holds a cluster's files, and needs no age key. The runbooks now use it where they spelled the path. `autark8s update` rewrites the rule on decrypted values in your project's `AGENTS.md` to match.
+custom:
+  Title: |-
+    `autark8s cluster runtime-folder <cluster>` prints a cluster's runtime folder.
