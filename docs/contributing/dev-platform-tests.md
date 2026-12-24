@@ -202,6 +202,25 @@ The stage runs each runbook command as the adopter and prints it first. It diffe
 
 The snapshot holds the cluster's Secrets. It stays in the run's runtime folder, which goes with the run unless `--keep`.
 
+### The `rebuild` stage
+
+`tests/e2e/run rebuild` runs `cluster`, destroys the VM and the volumes of the small cluster's only control plane on its host, and makes the cluster usable again from the project alone, with no snapshot, by the commands of [the runbook](../runbooks/recover-every-control-plane-without-a-snapshot.md). It needs what `cluster` needs. Allow about 40 minutes: the cluster stage takes about 28, the rebuild about 11, of which 1.5 are the new control plane's start and etcd, 2 the worker (the stage waits two minutes to see that it does not join by itself), 1 `cluster bootstrap` and 3 the wait for Flux. It differs from a reader in these ways: it runs `cluster sync` without a terminal and then with `--apply`, and `cluster bootstrap` with `--apply` directly, where the page answers each prompt `yes` (the page's list of bootstrap's steps comes from `cli/internal/bootstrap/install.go`, not from a run; its list of the sync plan from a real run's log); it waits on the API itself, where the page says to repeat the command; it deletes the kubeconfig of before the loss first; it prints the nodes after a two-minute wait, a finding that it does not judge; it does not check that no snapshot exists, nor that no VM or volume of the control plane is left on any host (it checks `virsh list` on the one host it destroyed on), nor list the deployments, StatefulSets and DaemonSets, where the page ends on the reader inspecting the cluster; and it judges the Kustomizations and the pods in their own steps.
+
+The stage runs each runbook command as the adopter and prints it first. Before the loss it makes a volume claim on the worker with a file (a directory of the worker's disk: the dev platform has no storage class), a Secret from a value it knows and a certificate that cert-manager issues. In the copy only, it makes the `registry-root` Secret again after `cluster bootstrap`, as the cluster stage does: the pushed digest stands in for the release signature check.
+
+| `--break`   | What passes                                                                                                              | What the break changes                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `down`      | After the destruction the VM is gone from its host and the API does not answer.                                          | Skips the destruction.                      |
+| `bootstrap` | Sync's dry run makes the VM again and neither creates nor replaces `talos_cluster`; after its apply etcd is `Preparing`. | Taints `talos_cluster` in the state.        |
+| `etcd`      | After `talosctl bootstrap` the API answers, and etcd has one member.                                                     | Skips `talosctl bootstrap`.                 |
+| `worker`    | Within 5 minutes of the kubelet's restart both nodes are registered.                                                     | Skips the kubelet's restart.                |
+| `nodes`     | Both nodes are Ready.                                                                                                    | Pauses the worker VM.                       |
+| `flux`      | Every layer is Ready from the project.                                                                                   | Suspends the apps layer.                    |
+| `pods`      | Every pod is Running or Completed within 10 minutes, and none restarts in the next minute.                               | Makes a pod that cannot start.              |
+| `lost`      | The volume claim and its volume, the Secret, the certificate and its Secret are gone from the cluster.                   | Makes the Secret again.                     |
+| `data`      | The claim's file is still on the worker's disk.                                                                          | Reads another path.                         |
+| `sync`      | A `cluster sync` after the rebuild prints `small matches its topology: nothing changed`.                                 | Changes the worker's vCPUs in the topology. |
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.

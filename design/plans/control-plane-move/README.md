@@ -24,13 +24,13 @@ The sections below are what the runs before 2026-12-23 showed. They move to `fin
 
 Each case is proven by one run.
 
-| Case                                                                                                  | Run                       |
-| ----------------------------------------------------------------------------------------------------- | ------------------------- |
-| One control plane lost, with a snapshot (VM made again from the project)                              | run: `tests/e2e/run lost` |
-| One control plane lost, without a snapshot                                                            | planned                   |
-| Three control planes, a rolling move                                                                  | run                       |
-| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run                       |
-| Three control planes, quorum lost (two lost, then all three)                                          | by hand                   |
+| Case                                                                                                  | Run                          |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------- |
+| One control plane lost, with a snapshot (VM made again from the project)                              | run: `tests/e2e/run lost`    |
+| One control plane lost, without a snapshot                                                            | run: `tests/e2e/run rebuild` |
+| Three control planes, a rolling move                                                                  | run                          |
+| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run                          |
+| Three control planes, quorum lost (two lost, then all three)                                          | by hand                      |
 
 ## Limits
 
@@ -85,6 +85,13 @@ Run: `tests/e2e/run lost`, [the stage's page](../../../docs/contributing/dev-pla
 - **A volume claim made before the snapshot is bound again with its file.** The data is on the worker's disk and the claim's objects are in the snapshot.
 - **A smaller control plane can stall the cluster.** On the second server a control plane of 5120 MiB in place of one of 6144 MiB came back in one run of two with its scheduler evicted by the kubelet, and the cluster did not recover. The cause is not isolated. The stage therefore recovers on the same host.
 - **The other host was run once by hand.** The plan then moves the API name's record to the new host, and destroys the cluster's network and Talos ISO on the old host. `host configure <new-host>` comes first. The recovery went as on the same host.
+
+The case without a snapshot is run by `tests/e2e/run rebuild`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage).
+
+- **Sync makes the VM again and leaves `talos_cluster` alone**, as with a snapshot. `talosctl bootstrap` then starts an empty etcd, and `cluster bootstrap` installs Cilium, the policies and Flux again.
+- **The worker does not join the new control plane by itself.** Its kubelet does not make its Node object again, so for two minutes and more the cluster lists the control plane only, and `cluster bootstrap` waits five minutes for two nodes and then fails (seen by hand). Restarting the worker's kubelet registers it, with no reset: its disk, config and certificates are those of the old cluster, whose CAs the Talos secrets bundle keeps.
+- **What was lost, read from the cluster:** the volume claim and its volume, a Secret made in the cluster, and a certificate cert-manager issued with its Secret. The claim's file is still on the worker's disk.
+- **#1027 did not appear:** after the rebuild every pod was ready and stayed so for a minute, with no Cilium restart.
 
 ## Not known
 
