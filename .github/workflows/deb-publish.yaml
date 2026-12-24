@@ -12,7 +12,7 @@ on:
     branches: [main, "release/**"]
 permissions:
   contents: read
-# One run per branch at a time, the rest waiting in order: a run compares with what the one before it did.
+# One run of a branch at a time; it compares with the last one that succeeded.
 concurrency:
   group: deb-publish-${{ github.ref }}
   cancel-in-progress: false
@@ -27,6 +27,7 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -68,10 +69,15 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.releases) }}
+    # A run of an older revision holds this group alone, not the workflow's.
+    concurrency:
+      group: deb-publish-${{ matrix.dist }}-${{ matrix.release }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
