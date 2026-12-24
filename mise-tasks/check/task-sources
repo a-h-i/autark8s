@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+#MISE description="Every task that lists sources finds some"
+#MISE tags=["check"]
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
+# A task whose sources match no file is skipped as up to date and exits 0, with only a warning, which this turns into
+# a failure. mise evaluates the sources in a dry run, with the cache off and no dependency run.
+check_task_sources() {
+  [[ -f $REPO_ROOT/mise.toml ]] || return 0
+  # A task and why its sources may match nothing, as `<name>: <reason>`.
+  local exceptions=(
+    "format-ansible: its sources are read from its own folder"
+  )
+  local tasks names=() name run=() out empty exception status=0
+  tasks=$(cd "$REPO_ROOT" && mise tasks ls --hidden --json) || {
+    echo "mise can't list the tasks"
+    return 1
+  }
+  mapfile -t names < <(jq -r '.[] | select(.sources | length > 0) | .name' <<<"$tasks")
+  ((${#names[@]} > 0)) || return 0
+  for name in "${names[@]}"; do
+    run+=(::: "$name")
+  done
+  out=$(cd "$REPO_ROOT" && env -u MISE_TASK_SKIP -u MISE_QUIET -u MISE_SILENT MISE_LOG_LEVEL=info MISE_COLOR=0 \
+    MISE_TASK_CACHE=off mise run --dry-run --skip-deps "${run[@]:1}" 2>&1) || {
+      echo "mise can't dry-run the tasks:"
+      sed 's/^/  /' <<<"$out"
+      return 1
+    }
+  empty=$(sed -n 's/^mise WARN  *task \(.*\) has sources defined but no matching files found.*/\1/p' <<<"$out")
+  for exception in "${exceptions[@]}"; do
+    name=${exception%%: *}
+    printf '%s\n' "${names[@]}" | grep -qxF -- "$name" || continue
+    if ! grep -qxF -- "$name" <<<"$empty"; then
+      echo "$name: its sources match files now; remove it from the exceptions of mise-tasks/check/task-sources"
+      status=1
+    fi
+    empty=$(grep -vxF -- "$name" <<<"$empty")
+  done
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    echo "$name: its sources match no file, so mise skips it and reports a pass"
+    status=1
+  done <<<"$empty"
+  return "$status"
+}
+
+run_check task-sources "$@"

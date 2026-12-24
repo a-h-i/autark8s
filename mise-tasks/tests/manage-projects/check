@@ -2914,6 +2914,41 @@ tool_pins_tree() {
   [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
 }
 
+# sources_tree: a tree whose tasks list sources: `found` matches a file, and each name given matches none.
+sources_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  unset MISE_CEILING_PATHS MISE_TASK_SKIP
+  echo a >"$fx/file"
+  printf '[settings]\nexperimental = true\n[tasks.found]\nsources = ["file"]\nrun = "true"\n' >"$fx/mise.toml"
+  local name
+  for name in "$@"; do
+    printf '[tasks.%s]\nsources = ["no-such-file"]\nrun = "true"\n' "$name" >>"$fx/mise.toml"
+  done
+}
+
+@test "task-sources names each task whose sources match no file, cached or not, and behind a dependency" {
+  sources_tree format-ansible
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sources_tree format-ansible plain
+  printf '[tasks.cached]\nsources = ["no-such-file"]\noutputs = ["out"]\ncache = { enabled = true }\ndepends = ["found"]\nrun = "true"\n' >>"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plain: its sources match no file"* ]]
+  [[ "$output" == *"cached: its sources match no file"* ]]
+  [[ "$output" != *"found: its"* && "$output" != *format-ansible* ]]
+}
+
+@test "task-sources refuses an exception whose task finds its sources" {
+  sources_tree
+  printf '[tasks.format-ansible]\nsources = ["file"]\nrun = "true"\n' >>"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"format-ansible: its sources match files now; remove it from the exceptions"* ]]
+}
+
 @test "hadolint takes no rule to ignore from the environment" {
   mkdir -p "$fx/images/app"
   printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"

@@ -35,6 +35,7 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
 - **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
 - **mise's own version is pinned where it is installed for you:** in the workflows.
+- **This repository reads no mise config above itself** ([.miserc.toml](../.miserc.toml)). mise applies `!@gitignore` with the rules of the git repository that holds the outermost config. Without the ceiling, a worktree below `.claude/worktrees/` is judged by the main checkout's rules: its tasks find no sources, and pass without running. The `task-sources` check fails a task that finds none.
 
 ## 4. What it costs
 
