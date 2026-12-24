@@ -20,7 +20,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 
 - The new host is installed, set up and on the cluster's vSwitch ([add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md), steps 1, 2, 4, 5 and 6; its step 6 builds the cluster's bridge from the topology, so step 2.2 below does that part). It needn't run a node of the cluster or be in its `hosts`: step 2 adds it, with the new control plane as its first node. That was run with three control planes; with one, the run used a host that already ran the cluster's worker.
 - The new host has room for the new control plane beside what it runs. The `host-capacity` check in step 2 names what is over, in memory or in the volume group.
-- Check the cluster. **On macOS,** after the block, also run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`: step 2 saves a snapshot under the CLI's runtime folder, which `XDG_RUNTIME_DIR` may not point at.
+- Check the cluster.
 
   ```sh
   export KUBECONFIG=/dev/null
@@ -75,10 +75,11 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
 5. **Take a snapshot:**
 
    ```sh
-   talosctl -n <any control plane's ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd-before-move.snapshot"
+   folder="$(autark8s cluster runtime-folder <cluster>)" &&
+     talosctl -n <any control plane's ip> etcd snapshot "$folder/etcd-before-move.snapshot"
    ```
 
-   - It holds the cluster's Secrets, so it stays under `$XDG_RUNTIME_DIR`.
+   - It holds the cluster's Secrets, so it stays in the cluster's runtime folder, which is in memory.
    - A restore from it has not been run, so [restoring etcd](restore-etcd-after-quorum-is-lost.md) doesn't use it: that page was run on a cluster with one control plane and its own snapshot.
 
 ## 3. The old control plane leaves
