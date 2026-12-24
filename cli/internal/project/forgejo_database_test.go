@@ -124,10 +124,10 @@ func TestForgejosDatabaseHasTheNamesThePlatformsForgejoAsksFor(t *testing.T) {
 	release := docs[names{"HelmRelease", "forgejo"}]
 	database := []string{"spec", "values", "gitea", "config", "database"}
 	host, _, _ := strings.Cut(at(release, append(database, "HOST")...), ":")
-	name := strings.TrimSuffix(host, "-rw")
+	name, primary := strings.CutSuffix(host, "-rw")
 	cluster := docs[names{"Cluster", name}]
-	if name == "" || cluster == nil {
-		t.Fatalf("Forgejo connects to %q, and no Cluster has that name", host)
+	if !primary || cluster == nil {
+		t.Fatalf("Forgejo connects to %q, which is no Cluster's read-write Service", host)
 	}
 	store := at(first(cluster, "spec", "plugins"), "parameters", "barmanObjectName")
 	if docs[names{"ObjectStore", store}] == nil {
