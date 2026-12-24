@@ -4281,8 +4281,8 @@ ME = json.dumps({"blockdevices": [{"name": "/dev/sdb", "maj:min": "8:16"}]})
         (
             rows(
                 {"name": "/dev/sdb", "type": "disk"},
-                {"name": "/dev/sdb1", "type": "part"},
-                {"name": "/dev/dm-3", "type": "crypt"},
+                {"name": "/dev/sdb1", "maj:min": "8:17", "type": "part"},
+                {"name": "/dev/dm-3", "maj:min": "253:3", "type": "crypt"},
             ),
             [],
             ["part"],
@@ -4299,21 +4299,114 @@ def test_the_preflight_passes_a_device_with_nothing_on_it_and_refuses_one_protec
 
 
 @pytest.mark.parametrize(
-    "tree, ident",
+    "tree, ident, problem",
     [
-        (json.dumps({"blockdevices": [{"name": "/dev/sda", "maj:min": "8:0"}]}), ME),
-        (json.dumps({"blockdevices": []}), ME),
-        (rows({"name": "/dev/sdb", "type": "disk"}), json.dumps({"blockdevices": [{"name": "/dev/sdb"}]})),
-        (rows({"name": "/dev/sdb", "type": "disk"}), json.dumps({"blockdevices": []})),
+        (
+            json.dumps({"blockdevices": [{"name": "/dev/sda", "maj:min": "8:0"}]}),
+            ME,
+            "lsblk lists /dev/sdb (8:16) 0 times, not once, among /dev/sda (8:0)",
+        ),
+        (json.dumps({"blockdevices": []}), ME, "lsblk lists /dev/sdb (8:16) 0 times, not once, among nothing"),
+        (
+            rows({"name": "/dev/sdb", "type": "disk"}, {"name": "/dev/sdb", "type": "disk"}),
+            ME,
+            "lsblk lists /dev/sdb (8:16) 2 times, not once, among /dev/sdb (8:16), /dev/sdb (8:16)",
+        ),
+        (
+            rows({"name": "/dev/sdb", "type": "disk"}),
+            json.dumps({"blockdevices": [{"name": "/dev/sdb"}]}),
+            "lsblk gives no device number for the device itself",
+        ),
+        (
+            json.dumps({"blockdevices": [{"name": "/dev/sdb", "type": "disk"}]}),
+            json.dumps({"blockdevices": [{"name": "/dev/sdb"}]}),
+            "lsblk gives no device number for the device itself",
+        ),
+        (
+            rows({"name": "/dev/sdb", "type": "disk"}),
+            json.dumps({"blockdevices": []}),
+            "lsblk gives 0 rows for the device itself, not one",
+        ),
+        (
+            rows({"name": "/dev/sdb", "type": "disk"}),
+            json.dumps(
+                {"blockdevices": [{"name": "/dev/sdb", "maj:min": "8:16"}, {"name": "/dev/sdc", "maj:min": "8:32"}]}
+            ),
+            "lsblk gives 2 rows for the device itself, not one",
+        ),
     ],
-    ids=["another device first", "an empty tree", "no number of its own", "no row of its own"],
+    ids=[
+        "another device",
+        "an empty tree",
+        "listed twice",
+        "no number of its own",
+        "no number anywhere",
+        "no row of its own",
+        "two rows of its own",
+    ],
 )
-def test_the_preflight_refuses_a_tree_that_doesnt_start_with_the_device_itself(tree, ident):
-    first = (json.loads(tree)["blockdevices"] or [{}])[0]
-    me = (json.loads(ident)["blockdevices"] or [{}])[0]
-    assert storage_preflight(tree, ident, []) == [
-        f"lsblk lists {first.get('name')} ({first.get('maj:min')}) first, not {me.get('name')} ({me.get('maj:min')})"
-    ]
+def test_the_preflight_refuses_a_device_it_cant_find_exactly_once(tree, ident, problem):
+    assert storage_preflight(tree, ident, []) == [problem]
+
+
+NVME_ME = json.dumps({"blockdevices": [{"name": "/dev/nvme0n1p2", "maj:min": "259:2"}]})
+NVME_PART = {"name": "/dev/nvme0n1p2", "maj:min": "259:2", "type": "part"}
+NVME_LV = {"name": "/dev/mapper/vms-a", "maj:min": "253:1", "type": "lvm"}
+NVME_LUKS = {"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt"}
+
+
+@pytest.mark.parametrize(
+    "devs, protected, below, mounts, problems",
+    [
+        ([NVME_LUKS, NVME_LV, NVME_PART], [], ["crypt", "lvm"], False, []),
+        ([NVME_LV, NVME_PART], [], ["crypt", "lvm"], False, []),
+        ([NVME_LUKS, NVME_PART], [], [], True, ["/dev/mapper/luks-x (crypt) is open on it"]),
+        ([NVME_LUKS, NVME_LV, NVME_PART], [], ["crypt"], True, ["/dev/mapper/vms-a (lvm) is open on it"]),
+        ([NVME_LUKS, NVME_PART], ["/dev/nvme0n1p2"], ["crypt"], True, ["/dev/nvme0n1p2 is protected"]),
+        ([NVME_LUKS, NVME_PART], ["/dev/mapper/luks-x"], ["crypt"], True, ["/dev/mapper/luks-x is protected"]),
+        (
+            [dict(NVME_LV, mountpoints=["/srv"]), NVME_PART],
+            [],
+            ["lvm"],
+            True,
+            ["/dev/mapper/vms-a is mounted at /srv"],
+        ),
+        (
+            [NVME_LUKS, dict(NVME_PART, name="/dev/nvme1n1p2", **{"maj:min": "259:7"})],
+            [],
+            ["crypt"],
+            False,
+            [
+                "lsblk lists /dev/nvme0n1p2 (259:2) 0 times, not once, among /dev/mapper/luks-x (253:0), /dev/nvme1n1p2 (259:7)"
+            ],
+        ),
+        (
+            [NVME_LUKS, NVME_PART, NVME_PART],
+            [],
+            ["crypt"],
+            False,
+            [
+                "lsblk lists /dev/nvme0n1p2 (259:2) 2 times, not once, among /dev/mapper/luks-x (253:0), /dev/nvme0n1p2 (259:2), "
+                "/dev/nvme0n1p2 (259:2)"
+            ],
+        ),
+    ],
+    ids=[
+        "encrypted",
+        "not encrypted",
+        "a LUKS volume open on it",
+        "a logical volume the step doesn't allow",
+        "the partition protected",
+        "what sits on it protected",
+        "what sits on it mounted",
+        "another partition",
+        "listed twice",
+    ],
+)
+def test_the_preflight_finds_an_nvme_partition_that_lsblk_lists_after_what_sits_on_it(
+    devs, protected, below, mounts, problems
+):
+    assert storage_preflight(rows(*devs), NVME_ME, protected, below, mounts) == problems
 
 
 def test_the_preflight_knows_a_luks_mapping_by_lsblks_own_name_and_number_for_it():
