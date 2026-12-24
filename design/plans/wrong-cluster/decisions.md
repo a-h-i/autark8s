@@ -26,12 +26,6 @@
 
 ## The pages
 
-### A command prints the runtime folder
-
-- **Decided (maintainer, 2026-12-24):** a command prints it, and the pages use that.
-- **Why:** it is clearer in a page, needs no age key, and does not depend on what `TALOSCONFIG` is in that shell: with a person's own `~/.talos/config` there, a snapshot would land on disk.
-- **Rejected:** `"${TALOSCONFIG%/*}"`, which needs no new command but is a shell idiom to read, and has that weak point.
-
 ### No workaround before the fix ships
 
 - **Decided (maintainer, 2026-12-23):** no runbook or guide gets one for #1065. The `export KUBECONFIG=/dev/null` lines for #1061 stay until its fix.

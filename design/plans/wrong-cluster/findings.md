@@ -94,7 +94,7 @@ What the decision rests on. None of the five is the shape that was chosen.
 
 Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runtime_dir`, `RuntimeDir`, `runtime folder`, `/run/user`, `/dev/shm`, `autark8s/<cluster>`, `autark8s/$`, `autark8s/%`, `autark8s/*`, `autark8s/` and a fixture's or the reference's cluster, `/kubeconfig`, `/talosconfig`, `.snapshot`, `KUBECONFIG`, `TALOSCONFIG`, `build_dir`, `XDG_CONFIG`; for callers of the Go package `runtimedir`; and in the repositories `autark8s.org` and `autark8s-r2-pkg-dir`.
 
-Iteration 1 changes the places that spell it. Iteration 2 changes `runtimedir.go`, `oidc.go`, the help of `--oidc`, `design/secrets.md`, the guarantees and the Go tests.
+The pages, stages and project texts ask `cluster runtime-folder`. Iteration 2 changes `runtimedir.go`, `oidc.go`, the help of `--oidc`, `design/secrets.md`, the guarantees and the Go tests.
 
 **Makes or uses it**
 
@@ -109,37 +109,12 @@ Iteration 1 changes the places that spell it. Iteration 2 changes `runtimedir.go
 
 `cli/internal/doctor/doctor.go:156` reads the runtime folder only, not a cluster's.
 
-**Spells it, for an adopter**
-
-| Where                                                                         | Lines                                                                                                                                  |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/runbooks/restore-etcd-from-a-snapshot.md`                               | 21, 43, 58, 63, 99                                                                                                                     |
-| `docs/runbooks/move-a-control-plane.md`                                       | 23, 78, 81                                                                                                                             |
-| `docs/runbooks/set-up-a-workstation.md`                                       | 107                                                                                                                                    |
-| `docs/procedures/upgrade-talos.md`, `reboot-control-planes.md`                | 22; 35                                                                                                                                 |
-| `docs/troubleshooting/control-plane-failed.md`                                | 21, 27                                                                                                                                 |
-| `docs/concepts/talos-linux.md`                                                | 8                                                                                                                                      |
-| `cli/autark8s/cmd/cluster/access.go`, and `docs/cli/autark8s.md` made from it | 54, 100, 103; 445, 447, 654                                                                                                            |
-| `cli/internal/project/starter/AGENTS.md.tmpl`                                 | 20                                                                                                                                     |
-| `cli/internal/project/tofu/main.tf.tmpl`                                      | 16, and the same line in the three clusters of `examples/reference` and of `fixture-projects/forgejo`, and in `fixture-projects/small` |
-| `tofu/modules/cluster-host/variables.tf`                                      | 35                                                                                                                                     |
-
-- `docs/runbooks/replace-a-lost-control-plane.md:22-23` takes it from the talosconfig's path. It goes on working, and changes to the command so that the pages have one way.
-- `docs/concepts/secrets.md:29`, `docs/project/talos.md:87-89` and `docs/project/opentofu.md:64` name no cluster folder: read them again with the change.
-- `web-docs/`, `docs/quickstart.md` and the two other repositories spell it nowhere.
-
 **Spells it, for us**
 
 | Where                                                                                                                                 | What                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands                           |
-| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage              |
-| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk                          |
-| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                                   |
+| `design/secrets.md`                                                                                                                   | The rule on decrypted values                                   |
 | `.agents/review-boards/guarantees.md`                                                                                                 | Names the test of the runtime folder. A new promise gets a row |
-| `cli/internal/update/snapshot.go`                                                                                                     | Where the update step for the two project texts goes           |
 | Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                           |
 
-`tests/e2e/lost3.sh:80` takes it from the talosconfig's path, by the replace runbook's commands, and changes with them.
-
-**On open branches:** #1054 and #1081 add `docs/procedures/start-etcd-from-a-snapshot.md`, `docs/runbooks/recover-every-control-plane-with-a-snapshot.md`, `tests/e2e/lost.sh` and a line in `tests/e2e/cluster.sh`, which spell it too.
+**On open branches:** #1054 and #1081 add pages and stages that spell the folder, `tests/e2e/lost.sh` and `rebuild.sh` among them. Whoever merges second changes them to `cluster runtime-folder`.
