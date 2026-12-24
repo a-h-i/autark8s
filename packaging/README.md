@@ -61,7 +61,7 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
-- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it; the next push to `main` does too, unless it takes back the change that started the publish.
+- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next push to `main`: it repairs a release only when it publishes that release again.
 
 ## The deb repository
 
@@ -76,7 +76,7 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
-- **A publish of debs that stops shows as failed, or cancelled.** Rerun that `deb-publish` run (`gh run rerun <run id>`) to repair it; the next push to `main` does too, unless it takes back the change that started the publish. A package it left in the pool, which no index lists, is overwritten when the rebuilt one differs, except in a suite with no `InRelease`, where the run ends.
+- **A publish of debs that stops shows as failed, or cancelled.** Rerun that `deb-publish` run (`gh run rerun <run id>`) to repair it. Don't wait for the next push to `main`, which may not publish that suite, or in a new suite ends at the package that was left. A package a stopped run left in the pool, which no index lists, is overwritten when a run builds the same version and it differs, except in a suite with no `InRelease`, where the run ends.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
 - **The key,** `autark8s.asc`, is the file the hosts get for the RPMs, `RPM-GPG-KEY-autark8s` in the host collection's `autark8s_repo` role.
 - **A release with no package has an empty suite,** which `apt update` accepts.
