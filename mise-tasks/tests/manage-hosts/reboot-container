@@ -93,7 +93,7 @@ EOF
   printf '%s\n' "$next" >>"$inventory"
   reboot true -e reboot_command=true -e reboot_timeout=15
   [ "$status" -ne 0 ]
-  [[ "$output" == *"host-1 answers, but it did not start anew (Timed out waiting for last boot time check (timeout=15)). No further host was rebooted."* ]] || {
+  [[ "$output" == *"host-1 answers now, and its reboot could not be confirmed (Timed out waiting for last boot time check (timeout=15)). Look at the host before you reboot it again: it may still be going down, or wait for its unlock. No further host was rebooted."* ]] || {
     echo "$output"; return 1
   }
   [[ "$output" != *host-2* ]]
@@ -103,7 +103,7 @@ EOF
 @test "a host that does not come back fails, and is not unlocked" {
   reboot true -e reboot_timeout=5
   [ "$status" -ne 0 ]
-  [[ "$output" == *"host-1 does not answer (Timed out waiting for last boot time check (timeout=5)). No further host was rebooted."* ]] || {
+  [[ "$output" == *"host-1 does not answer now, and its reboot could not be confirmed (Timed out waiting for last boot time check (timeout=5)). Look at the host before you reboot it again: it may still be going down, or wait for its unlock. No further host was rebooted."* ]] || {
     echo "$output"; return 1
   }
   [ ! -e unlocks ]

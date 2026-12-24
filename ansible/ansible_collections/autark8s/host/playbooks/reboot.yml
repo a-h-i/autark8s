@@ -1,6 +1,6 @@
 ---
 # Reboots a host, unlocks its root with `autark8s host unlock` when its storage says the system is encrypted, and waits until it answers again.
-# A host that doesn't start anew ends the run, before any further host goes down.
+# A reboot that can't be confirmed ends the run, before any further host goes down.
 # A dry run (--check) lists the VMs that would stop and whether the host would be unlocked, and changes nothing.
 - name: Reboot a host and unlock it
   hosts: hosts
@@ -44,20 +44,22 @@
           register: reboot_result
           ignore_errors: true
 
-        - name: Ask a host that did not start anew whether it still answers
-          ansible.builtin.raw: cat /proc/sys/kernel/random/boot_id
+        - name: See whether a host with an unconfirmed reboot answers now
+          ansible.builtin.raw: "true"
           register: reboot_answer
           changed_when: false
           ignore_errors: true
           ignore_unreachable: true
           when: reboot_result is failed
 
-        - name: Refuse to go on with a host that did not start anew
+        - name: Refuse to go on after a reboot that could not be confirmed
           ansible.builtin.fail:
             msg: >-
               {{ inventory_hostname }}
-              {{ 'does not answer' if reboot_answer is unreachable or reboot_answer is failed else 'answers, but it did not start anew' }}
-              ({{ reboot_result.msg }}). No further host was rebooted.
+              {{ 'does not answer now' if reboot_answer is unreachable or reboot_answer is failed else 'answers now' }},
+              and its reboot could not be confirmed ({{ reboot_result.msg }}).
+              Look at the host before you reboot it again: it may still be going down, or wait for its unlock.
+              No further host was rebooted.
           when: reboot_result is failed
 
         - name: Unlock the encrypted root

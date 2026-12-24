@@ -1,7 +1,7 @@
 # The reboot playbook
 
 Reboots a host, unlocks its root with `autark8s host unlock` when its storage says the system is encrypted, and waits until it answers again.
-A host that doesn't start anew ends the run, before any further host goes down.
+A reboot that can't be confirmed ends the run, before any further host goes down.
 A dry run (`--check`) lists the VMs that would stop and whether the host would be unlocked, and changes nothing.
 
 This page is generated from `playbooks/reboot.yml` in the host collection and the task files it runs: their header comments, task names and modules.
@@ -31,8 +31,8 @@ flowchart TB
   n3[/"Show the VMs that would stop, and whether the host is unlocked"/]:::inform
   subgraph p4 ["Reboot, unlock when encrypted, and wait"]
     n5["Reboot the host, and wait until it answers from another boot"]:::step
-    n6["Ask a host that did not start anew whether it still answers"]:::step
-    n7{{"Refuse to go on with a host that did not start anew"}}:::refuse
+    n6["See whether a host with an unconfirmed reboot answers now"]:::step
+    n7{{"Refuse to go on after a reboot that could not be confirmed"}}:::refuse
     n8[["Unlock the encrypted root"]]:::operator
     n9["Drop the connection to the host"]:::step
     n10["Wait until the booted host answers"]:::step
