@@ -51,8 +51,10 @@ A node reads its ISO each time it installs: on a new system disk, and after a `t
 | `libvirt_uri`                                | How                                                                        |
 | -------------------------------------------- | -------------------------------------------------------------------------- |
 | `qemu:///system`                             | directly on this machine                                                   |
-| `qemu+ssh://[<user>@]<host>[:<port>]/system` | `ssh`, with host key checks on whatever `~/.ssh/config` says               |
+| `qemu+ssh://[<user>@]<host>[:<port>]/system` | `ssh`, with host key checks on and no `ssh_config` read                    |
 | the same with `?keyfile=`, `?knownhosts=`    | with that key and that known hosts file; a leading `~/` is the home folder |
+
+The provider reads no `ssh_config` either, so both reach the same host: one that needs a `HostName`, a `ProxyJump` or an `IdentityFile` from `~/.ssh/config` fails the plan already. Without `keyfile`, the key comes from the agent in `SSH_AUTH_SOCK` or is a default one in `~/.ssh`.
 
 ### When an ISO can't be written
 
@@ -92,8 +94,8 @@ A host that crashes during its own copy, or a volume deleted while a sync applie
   - ACPI and APIC, the 300 s clean shutdown, `domain_id` as the UUID, and the boot order.
 - **`tests/libvirt_uri.tftest.hcl`:** what `ssh` is given for each accepted `libvirt_uri`, and that the plan fails for each refused one.
 - **`mise-tasks/tests/manage-clusters/build-iso`:** the ISO's label and content, a build folder with shell characters in its path, and an ISO larger than its volume. It skips without `xorriso`.
-- **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: a wrong host key, a broken connection, a missing volume, a stopped libvirt, and other bytes read back. It has no QEMU, so no VM. It needs podman, on Linux.
-- **`mise-tasks/tests/manage-clusters/empty-iso-volume`:** when an empty volume may be written, by the VM's state and the volume's owner.
+- **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: an `ssh_config` that would change the connection, a wrong host key, a broken connection, a missing volume, a stopped libvirt, and other bytes read back. It has no QEMU, so no VM. It needs podman, on Linux.
+- **`mise-tasks/tests/manage-clusters/empty-iso-volume`:** when an empty volume may be written, by the VM's state and the volume's owner. The container test shows how both are read, except for a VM that is there.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.
 
 ## Known gaps

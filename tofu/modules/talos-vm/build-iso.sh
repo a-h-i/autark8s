@@ -9,6 +9,8 @@
 # boots with talos.config=metal-iso and reads its config from it. <dir> is on
 # tmpfs; the plain config.yaml is deleted once the ISO is built. An ISO larger
 # than <max bytes> is deleted too, and the build fails.
+# An exported SHELLOPTS can turn tracing on, which would print the config.
+set +x
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   echo "build-iso.sh needs bash 5 or later, and this is bash $BASH_VERSION: install bash 5: brew install bash, and put it first on PATH" >&2
   exit 1

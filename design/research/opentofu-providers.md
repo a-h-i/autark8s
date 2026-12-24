@@ -104,6 +104,8 @@ Provider 0.9.9, OpenTofu 1.13.12, libvirt 12.5.0 and 12.6.0. **L** was run, with
 - **A new volume in a folder pool is root's until a VM is started with it,** then `qemu`'s, and stays so after the VM stops when the drive is read-only. L, on Fedora and on an AlmaLinux 10 host our playbook set up
 - **`virsh domstate` ends with 1 both for a VM that is not there and for a failed lookup.** L
 - **`virsh` ignores `knownhosts` in the URI,** where the provider honours it. The provider takes `~` from `$HOME`, `ssh` from the password file. L; V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/libvirt/dialers/factory.go
+- **For `qemu+ssh` the provider reads no `ssh_config`:** its Go client dials the URI's host and port, as the URI's or the current user, with the agent in `SSH_AUTH_SOCK`, the first default key in `~/.ssh` and `~/.ssh/known_hosts`. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/libvirt/dialers/factory.go and https://github.com/digitalocean/go-libvirt/blob/1a83157e1858/socket/dialers/gossh.go
+- **With `ForkAfterAuthentication yes` in its `ssh_config`, `ssh` ends with 0** also when the remote command fails. L, OpenSSH 9.9
 - **Bash reads its rc files when `sshd` starts it,** also for `bash -c`, and AlmaLinux's `/etc/bashrc` fails under `set -u`. `--norc` stops it. L
 
 ## Forgetting resources

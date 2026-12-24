@@ -24,8 +24,8 @@ locals {
     host        = trim(try(regex("^qemu\\+ssh://(?:[^@/]+@)?(${local.uri_host})", var.libvirt_uri)[0], ""), "[]")
     user        = try(regex("^qemu\\+ssh://([^@/]+)@", var.libvirt_uri)[0], "")
     port        = try(regex("^qemu\\+ssh://[^/]+:([0-9]+)/", var.libvirt_uri)[0], "")
-    key_file    = try(regex("[?&]keyfile=([^&]+)", var.libvirt_uri)[0], "")
-    known_hosts = try(regex("[?&]knownhosts=([^&]+)", var.libvirt_uri)[0], "")
+    key_file    = try(regex("^[^?]*\\?(?:[^&]*&)?keyfile=([^&]+)", var.libvirt_uri)[0], "")
+    known_hosts = try(regex("^[^?]*\\?(?:[^&]*&)?knownhosts=([^&]+)", var.libvirt_uri)[0], "")
   }
 }
 

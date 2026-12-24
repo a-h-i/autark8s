@@ -22,9 +22,15 @@ volume_label() {
 
 # volume_owner <pool> <volume>: prints the name of the user who owns the volume, or nothing when it can't be told.
 volume_owner() {
-  local uid
+  local uid entry
   uid=$(libvirt vol-dumpxml --pool "$1" --vol "$2" | sed -n 's|^ *<owner>\([0-9]*\)</owner>$|\1|p') || return 0
-  [[ -z $uid ]] || getent passwd "$uid" | cut -d: -f1 || true
+  entry=$(getent passwd "$uid") || return 0
+  printf '%s\n' "${entry%%:*}"
+}
+
+# is_listed <vm> <names, one on each line>: whether the VM is one of them.
+is_listed() {
+  [[ $'\n'$2$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 # vm_state <vm>: prints libvirt's word for the VM's state, `absent` when there is no such VM, or nothing when it can't be told.
@@ -32,7 +38,7 @@ vm_state() {
   local state names
   if state=$(libvirt domstate --domain "$1" 2>/dev/null); then
     printf '%s\n' "$state"
-  elif names=$(libvirt list --all --name) && ! grep -qxF -- "$1" <<<"$names"; then
+  elif names=$(libvirt list --all --name) && ! is_listed "$1" "$names"; then
     echo absent
   fi
 }

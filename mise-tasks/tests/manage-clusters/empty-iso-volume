@@ -12,7 +12,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for may_write_empty of tofu/modules/talos-vm/host-write-iso.sh. A write that should have been refused hides an old
+# Tests for may_write_empty and is_listed of tofu/modules/talos-vm/host-write-iso.sh. A write that should have been refused hides an old
 # ISO for good, so whatever is not known is refused.
 
 setup() {
@@ -51,4 +51,12 @@ answers() {
 
 @test "a state that can't be read is refused" {
   answers refuse '' root qemu ''
+}
+
+@test "a VM is listed only by its whole name" {
+  is_listed t-w-1 t-w-1
+  is_listed t-w-1 $'t-cp-1\nt-w-1\nt-w-2'
+  run ! is_listed t-w-1 ''
+  run ! is_listed t-w-1 $'t-w-10\nat-w-1\nt-w'
+  run ! is_listed 't-w-*' t-w-1
 }

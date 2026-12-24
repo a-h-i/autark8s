@@ -21,6 +21,7 @@ Why a VM's config ISO always holds the current config, and why it is written the
   - **`scp` onto the volume's file.** It needs the file's path and root, so it fails on a workstation's own libvirt.
   - **`virsh` on the workstation.** Every workstation would need a libvirt client.
   - **A script that also makes the volume.** Deleting it with its VM would need a script too, and sync's list of deleted volumes would not name it.
+- **`ssh` reads no `ssh_config`,** since the libvirt provider reads none. A `HostName` there would send the secrets to another host than the one that has the volume, and a setting that sends `ssh` into the background would report a failed write as a good one.
 - **A `libvirt_uri` option the step can't honour fails the plan,** also where the provider would take it. An ignored `socket` would write a node's secrets into a volume of the same name on another daemon.
 
 ## A volume deleted under a running VM fails the sync

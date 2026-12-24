@@ -122,6 +122,17 @@ run "knownhosts_then_keyfile" {
   }
 }
 
+run "a_question_mark_in_a_path_starts_no_option" {
+  command = plan
+  variables {
+    libvirt_uri = "qemu+ssh://root@192.0.2.1/system?keyfile=/keys/id?knownhosts=/keys/hosts"
+  }
+  assert {
+    condition     = local.ssh == { host = "192.0.2.1", user = "root", port = "", key_file = "/keys/id?knownhosts=/keys/hosts", known_hosts = "" }
+    error_message = "qemu+ssh://root@192.0.2.1/system?keyfile=/keys/id?knownhosts=/keys/hosts was read as ${jsonencode(local.ssh)}."
+  }
+}
+
 run "refuses_a_socket" {
   command = plan
   variables {

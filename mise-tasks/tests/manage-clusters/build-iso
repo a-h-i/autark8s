@@ -51,6 +51,13 @@ setup() {
   [ ! -e owned ]
 }
 
+@test "build-iso.sh prints no config when its caller exports tracing" {
+  TALOS_CONFIG='example: traced' run env SHELLOPTS=xtrace "$script" "$out" 524288
+  [ "$status" -eq 0 ]
+  [ -e "$out/config.iso" ]
+  [[ "$output" != *'example: traced'* ]]
+}
+
 @test "build-iso.sh refuses an ISO larger than its volume, and leaves nothing behind" {
   # Linux passes no variable over 128 KiB, so the limit is lowered and not the config raised.
   TALOS_CONFIG='version: v1alpha1' run "$script" "$out" 300000

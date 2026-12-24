@@ -38,10 +38,10 @@ systemctl restart sshd
 ssh-keygen -q -t ed25519 -N '' -f /keys/id
 cat /keys/id.pub >>/root/.ssh/authorized_keys
 read -r type key _ </etc/ssh/ssh_host_ed25519_key.pub
-printf '%s\n' "localhost $type $key" "[localhost]:2222 $type $key" >/keys/hosts
+printf '%s\n' "localhost $type $key" "[localhost]:2222 $type $key" "[localhost]:2223 $type $key" >/keys/hosts
 read -r type key _ </keys/id.pub
 echo "localhost $type $key" >/keys/wrong-hosts
-for user in root keyless hostless bare cut; do
+for user in root keyless hostless bare configured; do
   [[ $user == root ]] || useradd "$user"
   home=$(getent passwd "$user" | cut -d: -f6)
   mkdir -p -m 700 "$home/.ssh" "$home/elsewhere/.ssh"
@@ -52,10 +52,18 @@ for user in root keyless hostless bare cut; do
   chown -R "$user:" "$home/.ssh" "$home/elsewhere"
 done
 grep -F '[localhost]:2222' /keys/hosts >/home/keyless/.ssh/known_hosts
-# Its connection sends 200000 bytes, less than an ISO, and breaks once a part of the ISO is in the host's file.
-cat >/home/cut/.ssh/config <<'CONFIG'
-ProxyCommand bash -c 'env >/tmp/ssh-environment; exec 3<>/dev/tcp/localhost/22; cat <&3 & stdbuf -o0 head -c 200000 >&3; until [ -s /dev/shm/config-iso.* ]; do sleep 0.1; done; stat -c %%s /dev/shm/config-iso.* >/tmp/arrived; kill $!'
-CONFIG
+# A connection to port 2223 passes 200000 bytes on, less than an ISO, and breaks once a part of the ISO is in the host's file.
+cat >/keys/cut <<'CUT'
+ssh=$(grep -lx ssh /proc/[0-9]*/comm)
+tr '\0' '\n' <"${ssh%/comm}/environ" >/tmp/ssh-environment
+exec 3<>/dev/tcp/localhost/22
+cat <&3 &
+stdbuf -o0 head -c 200000 >&3
+until [ -s /dev/shm/config-iso.* ]; do sleep 0.1; done
+stat -c %s /dev/shm/config-iso.* >/tmp/arrived
+kill $!
+CUT
+systemd-run -q --unit=cut systemd-socket-activate --accept --inetd -l 127.0.0.1:2223 bash /keys/cut
 SH
 }
 
@@ -106,6 +114,15 @@ holds() {
   [ "$config" = "$1" ]
 }
 
+stop_libvirt() {
+  inside root systemctl stop virtqemud.socket virtqemud-ro.socket virtqemud-admin.socket virtqemud.service
+}
+
+# on_host <function> <arguments>: a function of host-write-iso.sh, as write-iso.sh would run it there.
+on_host() {
+  inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh; "$@"' on-host "$@"
+}
+
 # failed_with <text>: the last write failed, for this reason.
 failed_with() {
   [ "$status" -ne 0 ]
@@ -142,6 +159,23 @@ failed_with() {
   holds 'config: tilde'
 }
 
+@test "the workstation's ssh_config changes nothing" {
+  local line
+  for line in 'StdinNull yes' 'HostName 127.0.0.9' 'ProxyCommand false'; do
+    inside configured sh -c 'cat >~/.ssh/config' <<<"$line"
+    write configured "config: $line" SSH_HOST=localhost SSH_USER=root
+    holds "config: $line" || {
+      echo "with $line"; return 1
+    }
+  done
+}
+
+@test "a write that fails is seen where the workstation's ssh_config sends ssh into the background" {
+  inside configured sh -c 'cat >~/.ssh/config' <<<'ForkAfterAuthentication yes'
+  write configured 'config: background' SSH_HOST=localhost SSH_USER=root VOLUME=not-there.iso
+  failed_with "t-w-1's config ISO was not written: its volume not-there.iso in the pool images on"
+}
+
 @test "a host with another key than the known one gets nothing" {
   local before
   before=$(volume_hash)
@@ -155,12 +189,12 @@ failed_with() {
   write root 'config: old'
   holds 'config: old'
   before=$(volume_hash)
-  write cut 'config: new' SSH_HOST=localhost SSH_USER=root
+  write root 'config: new' SSH_HOST=localhost SSH_PORT=2223
   failed_with "ssh to localhost failed, so t-w-1's config ISO may not be written: run the sync again."
   [ "$(inside root cat /tmp/arrived)" -lt 200000 ]
   [ "$(volume_hash)" = "$before" ]
-  # ssh_config's ProxyCommand has ssh's own environment.
-  [ "$(inside root grep -c -e '^VM=' -e '^TALOS_CONFIG=' /tmp/ssh-environment)" -eq 1 ]
+  [ "$(inside root grep -c '^VM=' /tmp/ssh-environment)" -eq 1 ]
+  [ "$(inside root grep -c '^TALOS_CONFIG=' /tmp/ssh-environment)" -eq 0 ]
 }
 
 @test "a volume that is not there fails" {
@@ -171,14 +205,31 @@ failed_with() {
 }
 
 @test "a libvirt that is stopped fails" {
-  local before units='virtqemud.socket virtqemud-ro.socket virtqemud-admin.socket virtqemud.service'
+  local before
   before=$(volume_hash)
-  # shellcheck disable=SC2086
-  inside root systemctl stop $units
+  stop_libvirt
   write root 'config: stopped' SSH_HOST=localhost
   inside root systemctl start virtqemud.socket
   failed_with "t-w-1's config ISO was not written: its volume t-w-1-config.iso in the pool images on"
   [ "$(volume_hash)" = "$before" ]
+}
+
+@test "a VM is absent only when libvirt can say so" {
+  local state
+  [ "$(on_host vm_state t-w-1)" = absent ]
+  stop_libvirt
+  state=$(on_host vm_state t-w-1)
+  inside root systemctl start virtqemud.socket
+  [ -z "$state" ]
+}
+
+@test "a volume's owner is a user's name, or nothing when there is none" {
+  [ "$(on_host volume_owner images t-w-1-config.iso)" = root ]
+  inside root chown qemu /pool/t-w-1-config.iso
+  [ "$(on_host volume_owner images t-w-1-config.iso)" = qemu ]
+  inside root chown 4242 /pool/t-w-1-config.iso
+  [ -z "$(on_host volume_owner images t-w-1-config.iso)" ]
+  [ -z "$(on_host volume_owner images not-there.iso)" ]
 }
 
 @test "a volume that holds other bytes than were sent fails" {

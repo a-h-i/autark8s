@@ -5,7 +5,7 @@ body: |-
 
   - **The first `autark8s cluster sync` after the update writes every ISO once,** also when no config changed. For each VM its plan shows `terraform_data.config_iso` replaced and `terraform_data.system_disk` destroyed: 1 to add and 2 to destroy. No VM restarts, and no volume or VM is in the plan for it.
   - **After that,** each change to a node's config or Talos version also shows its `terraform_data.config_iso` replaced: 1 to add and 1 to destroy.
-  - **A sync fails when an ISO can't be written,** and the nodes keep their config until one ends well. When someone deleted an ISO's volume under a running VM, it says that the VM must be restarted.
+  - **A sync fails when an ISO can't be written,** and no running node gets its new Talos config until one ends well. But a node that installs in between can come up on the new one, and stays on it if you go back to the old config: [check those nodes](https://github.com/a-h-i/autark8s/blob/main/tofu/modules/talos-vm/README.md#when-an-iso-cant-be-written). When someone deleted an ISO's volume under a running VM, it says that the VM must be restarted.
   - **The ISO goes over `ssh` to the host,** so a host file's `libvirt_uri` may hold only the options `keyfile` and `knownhosts`. With any other, such as `socket` or `no_verify`, with a password, or with a space, a quote, `%`, `$` or `+` in a path, the plan fails and names `libvirt_uri`. One that `autark8s host add` wrote has none of these.
   - **Replace a lost node before this update, or after its first sync,** not in it: that sync's plan has an entry for every VM, and the runbooks for a lost control plane expect only the lost one's.
 custom:

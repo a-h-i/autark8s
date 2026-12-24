@@ -10,9 +10,11 @@
 #   POOL, VOLUME   the libvirt volume that is written
 #   MAX_BYTES      the size of an empty volume; a larger ISO is refused
 #   SSH_HOST       the host libvirt runs on; empty for this machine
-#   SSH_USER, SSH_PORT, SSH_KEY_FILE, SSH_KNOWN_HOSTS   how to connect to it; an empty one is left to ssh
+#   SSH_USER, SSH_PORT, SSH_KEY_FILE, SSH_KNOWN_HOSTS   how to connect to it; an empty one is left to ssh, which reads no ssh_config
 #
 # Builds the VM's config ISO and writes it into its volume, on the host and with the functions of host-write-iso.sh.
+# An exported SHELLOPTS can turn tracing on, which would print the config.
+set +x
 if [ "${BASH_VERSINFO[0]}" -lt 5 ]; then
   echo "write-iso.sh needs bash 5 or later, and this is bash $BASH_VERSION: install bash 5: brew install bash, and put it first on PATH" >&2
   exit 1
@@ -54,7 +56,8 @@ if [[ -z $SSH_HOST ]]; then
   exit
 fi
 
-options=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ServerAliveInterval=15)
+# -F: the libvirt provider reads no ssh_config, and one could send ssh to another host or into the background.
+options=(-o ControlMaster=no -o ControlPath=none -F /dev/null -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -o ServerAliveInterval=15)
 [[ -z $SSH_USER ]] || options+=(-l "$SSH_USER")
 [[ -z $SSH_PORT ]] || options+=(-p "$SSH_PORT")
 [[ -z $SSH_KEY_FILE ]] || options+=(-o IdentitiesOnly=yes -o "IdentityFile=$(in_home "$SSH_KEY_FILE")")
