@@ -82,7 +82,7 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
   - Every page, stage, workflow and project text that spells the folder ([the list](findings.md#every-place-that-spells-the-folder)), the help of `talosconfig` and `kubeconfig` included.
   - **The update step:** `autark8s update` rewrites the rule in a project's `AGENTS.md` to "in memory, under `autark8s/` in the runtime folder", which stays true in iteration 2. It belongs here, with the template it follows. The description in `tofu/clusters/<cluster>/main.tf` changes in the template only: it has the cluster's name in its middle, which `RenameText` can't match, and nobody sets that variable by hand.
 - **Release note:** `Added`, area `cli`: `autark8s cluster runtime-folder` prints the folder in memory that holds a cluster's files, without an age key; the runbooks use it, and `autark8s update` rewrites the rule in `AGENTS.md`. Nothing to do. A patch may carry it ([release branches](../../../docs/contributing/release-flow.md#7-release-branches)).
-- **Shown by a unit test of the command:** it prints the cluster's folder without an age key, and nothing on stdout when it fails. The pages, the stages and the macOS job change because they would be wrong otherwise, and no live run of them is asked for ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+- **Shown by review:** the command computes nothing new. It calls the existing function and prints, with the errors that code already gives, so no test is written for it: review reads it against [the two scenarios](iterations/1-runtime-folder-scenarios.md). The tests of the update step are the builder's. The pages, the stages and the macOS job change because they would be wrong otherwise, and no live run of them is asked for ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
 - **Watch:**
   - [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) change the same pages and stages and add more. Start after they merge, and search again.
   - The stages keep their private runtime folder: it goes with the run, snapshot included.
@@ -93,12 +93,13 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
 
 - **Outcome:** two trial projects that both followed the quickstart each keep their own `demo`.
 - **Holds:** the two levels and `project.txt`, in the runtime folder and under `~/.config`; the help of `kubeconfig --oidc`; `design/secrets.md`; a row in `.agents/review-boards/guarantees.md` that names the test of two projects; the `Fixed` note with the upgrade steps. No page changes. Closes #1065.
-- **Shown by unit tests of the one place that makes the levels,** given a parent folder, a project's root and a cluster. No stub `talosctl`, no fixture project, no cluster ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+- **Shown by unit tests of `Cluster`, whole, with `base` swapped.** `base` keeps its own tests. `Cluster` calls it through a package variable, `var base = findBase`, which a test sets to a function that returns a temporary folder, and puts back in a cleanup, as the tests do for `goos` and `volumes`. There is no `findmnt` answer and no project ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
   1. **Two projects:** two roots with the same last part and one cluster name give two folders. A fix that uses the name without the hash fails it.
   2. **The name,** for a last part with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 64 bytes, and for a link that is pointed at another project.
   3. **`project.txt`** gives the path back.
   4. **The modes:** every level exists with 0755 first, and is 0700 afterwards; `project.txt` is 0600.
-  5. **The `--oidc` place** gets the same levels under its own parent.
+- **What the swap costs:** tests that set a shared variable can't run in parallel ([#1130](https://github.com/a-h-i/autark8s/issues/1130)).
+- **The `--oidc` place** has no `base` to swap and gets no test of its own: it uses the same rule for the two levels, and review reads it.
 - **A sync after the upgrade changes nothing:** `build_dir` is in no value a plan compares. No module test holds that today; it was [run once](findings.md#other-facts-the-design-rests-on) on the module with a mocked provider.
 - **Watch:** two tests look for a left-over private folder with a pattern on the old path (`cluster_bootstrap_test.go:85`, `cluster_sync_test.go:123`): unchanged, they pass whatever is left.
 
