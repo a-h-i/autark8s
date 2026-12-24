@@ -1,17 +1,18 @@
 ---
 # Reboots a host, unlocks its root with `autark8s host unlock` when its storage says the system is encrypted, and waits until it answers again.
+# A host that doesn't start anew ends the run, before any further host goes down.
 # A dry run (--check) lists the VMs that would stop and whether the host would be unlocked, and changes nothing.
 - name: Reboot a host and unlock it
   hosts: hosts
   gather_facts: false
   serial: 1
   vars:
-    # The port the initramfs's SSH and the booted system's answer on.
-    reboot_ssh_port: 22
     # Extra ssh options for the unlock, such as a jump host.
     reboot_ssh_args: []
     # The command that reboots the host.
     reboot_command: systemctl reboot
+    # How many seconds a host may take to stop its VMs, go down and answer again, in its initramfs or its system.
+    reboot_timeout: 1200
     reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
   tasks:
     - name: List the VMs that run
@@ -33,34 +34,31 @@
     - name: Reboot, unlock when encrypted, and wait
       when: not ansible_check_mode
       block:
-        - name: Reboot the host
-          ansible.builtin.shell: sleep 2 && {{ reboot_command }}
-          async: 30
-          poll: 0
-          changed_when: true
+        # An encrypted host answers here from its initramfs.
+        - name: Reboot the host, and wait until it answers from another boot
+          ansible.builtin.reboot:
+            reboot_command: "{{ reboot_command }}"
+            reboot_timeout: "{{ reboot_timeout | int }}"
+            connect_timeout: 10
+            test_command: "true"
+          register: reboot_result
+          ignore_errors: true
 
-        # A server's host key read without logging in: a port forward that is open while the host is down answers with none.
-        - name: Wait for its SSH to go down
-          ansible.builtin.command:
-            argv: [ssh-keyscan, -T, "5", -p, "{{ reboot_ssh_port }}", "{{ ansible_host }}"]
-          register: reboot_down
-          until: reboot_down.stdout == ''
-          retries: 150
-          delay: 2
+        - name: Ask a host that did not start anew whether it still answers
+          ansible.builtin.raw: cat /proc/sys/kernel/random/boot_id
+          register: reboot_answer
           changed_when: false
-          failed_when: reboot_down.stdout != ''
-          delegate_to: localhost
+          ignore_errors: true
+          ignore_unreachable: true
+          when: reboot_result is failed
 
-        - name: Wait for its SSH, the initramfs's on an encrypted root
-          ansible.builtin.command:
-            argv: [ssh-keyscan, -T, "5", -p, "{{ reboot_ssh_port }}", "{{ ansible_host }}"]
-          register: reboot_up
-          until: reboot_up.stdout != ''
-          retries: 450
-          delay: 2
-          changed_when: false
-          failed_when: reboot_up.stdout == ''
-          delegate_to: localhost
+        - name: Refuse to go on with a host that did not start anew
+          ansible.builtin.fail:
+            msg: >-
+              {{ inventory_hostname }}
+              {{ 'does not answer' if reboot_answer is unreachable or reboot_answer is failed else 'answers, but it did not start anew' }}
+              ({{ reboot_result.msg }}). No further host was rebooted.
+          when: reboot_result is failed
 
         - name: Unlock the encrypted root
           ansible.builtin.command:
@@ -71,11 +69,11 @@
           changed_when: true
           when: reboot_unlocks | bool
 
-        # The session opened before the reboot went to the old system.
+        # The session opened before the unlock went to the initramfs.
         - name: Drop the connection to the host
           ansible.builtin.meta: reset_connection
 
         - name: Wait until the booted host answers
           ansible.builtin.wait_for_connection:
-            delay: 10
+            sleep: 5
             timeout: 600

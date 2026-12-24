@@ -7,7 +7,7 @@
 # Usage: scripts/scan-image [--sarif DIR] [NAME[:RELEASE]...] | --list
 #
 # With no NAME it scans every image --list prints. `mise run scan-images` and CI run this.
-# --list prints every folder of images/, and for one whose Dockerfile has a base for several releases
+# --list prints every folder of images/, and for one whose Dockerfile or Containerfile has a base for several releases
 # (a stage release-<RELEASE>), NAME:RELEASE for each but the one it builds by default.
 # Fails when any finding has a fixed version, whatever its severity; findings
 # without a fix are printed only.
@@ -21,13 +21,14 @@ die() {
 }
 
 list() {
-  local dockerfile name release
-  for dockerfile in "$repo"/images/*/Dockerfile; do
-    name=$(basename "$(dirname "$dockerfile")")
+  local file name release
+  for file in "$repo"/images/*/{Dockerfile,Containerfile}; do
+    [[ -f $file ]] || continue
+    name=$(basename "$(dirname "$file")")
     echo "$name"
     while IFS= read -r release; do
-      grep -qxF "ARG RELEASE=$release" "$dockerfile" || echo "$name:$release"
-    done < <(sed -nE 's/^FROM .* AS release-(.+)$/\1/p' "$dockerfile")
+      grep -qxF "ARG RELEASE=$release" "$file" || echo "$name:$release"
+    done < <(sed -nE 's/^FROM .* AS release-(.+)$/\1/p' "$file")
   done
 }
 if [[ ${1-} == --list ]]; then
@@ -58,13 +59,15 @@ trap 'rm -rf "$tmp"' EXIT
 failed=0
 for name in "$@"; do
   folder=$repo/images/${name%%:*}
-  [[ -f $folder/Dockerfile ]] || die "no image: images/${name%%:*}/Dockerfile"
+  file=$folder/Dockerfile
+  [[ -f $file ]] || file=$folder/Containerfile
+  [[ -f $file ]] || die "no image: images/${name%%:*} has no Dockerfile or Containerfile"
   image=autark8s-${name/:/-}:scan
   release=()
   [[ $name != *:* ]] || release=(--build-arg "RELEASE=${name#*:}")
   case $runtime in
-    docker) docker buildx build --load -q "${release[@]}" -t "$image" -f "$folder/Dockerfile" "$repo" >/dev/null ;;
-    podman) podman build -q "${release[@]}" -t "$image" -f "$folder/Dockerfile" "$repo" >/dev/null ;;
+    docker) docker buildx build --load -q "${release[@]}" -t "$image" -f "$file" "$repo" >/dev/null ;;
+    podman) podman build -q "${release[@]}" -t "$image" -f "$file" "$repo" >/dev/null ;;
     *) die "unknown runtime: $runtime (podman or docker)" ;;
   esac
   "$runtime" save -o "$tmp/$name.tar" "$image"

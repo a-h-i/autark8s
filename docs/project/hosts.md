@@ -89,4 +89,6 @@ autark8s host reboot <host>... --apply
 
 - The unlock is `autark8s host unlock <host>`: it answers the passphrase prompt of the initramfs's SSH server with the host's `luks_passphrase`, from `ansible/inventory/host_vars/<host>.sops.yaml`.
 - One host at a time: each is back and unlocked before the next goes down.
-- It knows the host is down, and back, by its SSH host key, read with `ssh-keyscan` from `ansible_host` on port 22: a port that stays open while the host is down, as behind a NAT or a port forward, still reads as down. `-e reboot_ssh_port=<port>` reads another port, and `-e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives the unlock extra ssh options.
+- It knows the host has started anew by its boot ID (`/proc/sys/kernel/random/boot_id`), which it reads over SSH before the reboot and then until it is another one. Only then does it unlock the host.
+- A host that hasn't started anew after 20 minutes fails the run, which says whether it still answers. No further host is rebooted. For a host whose VMs take longer to stop, `-- -e reboot_timeout=<seconds>` sets the limit.
+- It reaches the host as the other plays do, with the inventory's `ansible_port` and `ansible_ssh_common_args`. The unlock runs `ssh` itself: `-- -e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives it extra ssh options.

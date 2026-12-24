@@ -1,0 +1,11 @@
+component: Fixed
+kind: host
+body: |-
+  Before, `autark8s host reboot` could take a running host for a rebooted one. It asked the host for its SSH key every two seconds, and the SSH server of AlmaLinux 10 stops answering a client that does so. A host that takes more than about eight seconds to stop its VMs could count as rebooted while it was still going down: the next host was then rebooted too, and an encrypted host was asked for its unlock too early. A reboot that never happened was reported as done.
+
+  The command now compares the host's boot ID from before the reboot with the one after it. It unlocks the host, and goes on to the next, only when the ID is another one. A host that hasn't started anew after 20 minutes fails the run, and no further host is rebooted. `-- -e reboot_timeout=<seconds>` sets another limit.
+
+  The variable `reboot_ssh_port` is gone, and setting it does nothing. The command uses the port of the other plays, `ansible_port`.
+custom:
+  Title: |-
+    `autark8s host reboot` ends in success only when the host has really rebooted.
