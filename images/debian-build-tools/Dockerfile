@@ -5,7 +5,7 @@
 # The release built when none is named.
 ARG RELEASE=trixie
 # A base for each release packaging/distributions.yaml lists; Renovate moves its digest.
-FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS release-trixie
+FROM docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS release-trixie
 
 # Go at mise.lock's pin, not Debian's; CI=1 skips mise.toml's postinstall hook.
 FROM ghcr.io/jdx/mise:2026.12.15-debian@sha256:e6f6997b8df5a28acc2038182023fe3c8e4f2662adca6364273dad9686f69690 AS go
