@@ -3,6 +3,7 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "mise-tasks/ansible-deps",
+#MISE   "mise-tasks/check-fixture",
 #MISE   "mise-tasks/lint/**",
 #MISE   "mise.lock",
 #MISE   "mise.toml",
@@ -26,7 +27,8 @@ setup() {
   cp "$repo/mise.toml" "$repo/mise.lock" .
   mkdir -p mise/bin mise-tasks scripts/diagrams ansible/ansible_collections/autark8s/host
   cp "$repo/mise-tasks/ansible-deps" mise-tasks/
-  cp -R "$repo/mise-tasks/lint" mise-tasks/
+  # `check` names them, so mise needs their files.
+  cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/lint" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under tests/, and mise fails on a pattern that matches none.
   mkdir -p mise-tasks/tests/a
@@ -63,7 +65,7 @@ STUB
 }
 
 @test "parallel checks and tests share one cold install" {
-  export MISE_TASK_SKIP=check-fixture,schema-lint,lint-go,lint-shell,lint-workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities,test-go,test-python
+  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities,test-go,test-python
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh

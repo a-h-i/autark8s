@@ -1,0 +1,62 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="Lint shell scripts and Bats tests with shellcheck"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   ".editorconfig",
+#MISE   "**/.editorconfig",
+#MISE   ".shellcheckrc",
+#MISE   "**/.shellcheckrc",
+#MISE   "shellcheckrc",
+#MISE   "**/shellcheckrc",
+#MISE   "mise-tasks/**",
+#MISE   "**/*.sh",
+#MISE   "**/*.bash",
+#MISE   "scripts/*",
+#MISE   "tests/host-vm/*",
+#MISE   "dev-platform/tests/*/run",
+#MISE   "adi/drivers/rfc2136/live-bind",
+#MISE   "adi/bridge/live/run",
+#MISE   "images/*/run",
+#MISE   "packaging/build-deb",
+#MISE   "packaging/build-rpm",
+#MISE   "packaging/build-unit",
+#MISE   "packaging/check-unit",
+#MISE   "packaging/publish-rpm",
+#MISE   "packaging/publish-deb",
+#MISE   "packaging/releases",
+#MISE   "packaging/require-checks",
+#MISE   "packaging/sign-rpm-repo",
+#MISE   "packaging/sign-deb-repo",
+#MISE   "packaging/test-install",
+#MISE   "packaging/verify-rpm-repo",
+#MISE   "packaging/verify-deb-repo",
+#MISE   "packaging/*/test",
+#MISE   "packaging/selinux/check-rules",
+#MISE   "packaging/selinux/delta",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/lint/shell"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shfmt -f keeps the shell files of the list. Every file in mise-tasks/ is shell, and shfmt -f doesn't know a traced shebang.
+set -euo pipefail
+# The key doesn't hold it, and it can silence a finding.
+unset SHELLCHECK_OPTS
+mapfile -t listed <"$TRACED_SOURCE_FILES"
+shell=$(shfmt -f "${listed[@]}")
+sorted=$({
+  echo "$shell"
+  for file in "${listed[@]}"; do
+    [[ $file != mise-tasks/* ]] || echo "$file"
+  done
+} | sort -u)
+mapfile -t files <<<"$sorted"
+shellcheck "${files[@]}"
+mkdir -p .cache/lint
+echo passed >.cache/lint/shell
