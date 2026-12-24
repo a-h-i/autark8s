@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-24
 
 The problem is in [#1171](https://github.com/a-h-i/autark8s/issues/1171). Why it is built this way is in [decisions.md](decisions.md), and what was run in [findings.md](findings.md).
 
@@ -120,11 +120,18 @@ Two syncs on one workstation can't mix their ISOs, since each run builds in a fo
 
 - **Outcome:** a node that installs again, for any reason, comes up on the config of the last sync that ended well, and a stopped sync can be run again.
 - **Holds:** the change above; the module's README, with [what waits and what may go ahead when an ISO can't be written](#a-step-that-fails-holds-back-the-nodes) and what to check after going back; the pages that say what a sync plans (see Watch); a `Changed` note, area `cluster`, that names the entries of the first sync and the refused options.
-- **Tests,** only for what is ours to compute, with stub `ssh` and `virsh`:
-  - each accepted form of `libvirt_uri` reaches the right command, and each refused one fails the plan;
-  - a build folder with a space and shell characters in its path stays one argument;
-  - a short input leaves the volume alone; a volume that holds other bytes than were sent fails, with its name; a `virsh` or `ssh` that fails fails the step;
-  - whether an empty volume may be written is one function of the VM's state and the volume's owner. A unit test takes it through [its cases](#a-volume-that-is-gone-under-a-running-vm): not there, `shut off`, `running` with each owner, `paused`, a failed lookup, an owner that is not known. It needs no stub of `virsh`.
+- **Tests,** with no stub of `ssh` or `virsh` ([why](decisions.md#the-step-is-tested-in-a-container-not-with-stubs)):
+  - **In a container,** a new file `mise-tasks/tests/manage-clusters/write-iso`. The container is an AlmaLinux host with systemd, a real `sshd` and a real libvirt with a pool in a folder, on rootless podman and with no VM ([tried](findings.md#the-step-in-a-container)). The script runs inside it, as workstation and as host, so the tests never touch the user's own `~/.ssh`:
+    - each accepted form of `libvirt_uri` writes the ISO: without ssh, and with a user, a port, `keyfile`, `knownhosts`, both, and a leading `~/`;
+    - a wrong host key, a volume that is not there and a libvirt that is stopped each fail the step;
+    - an input that is cut leaves the volume as it was;
+    - a volume that holds other bytes than were sent fails, with its name: another process keeps writing one byte of it;
+    - an empty volume is written when the VM is not there.
+  - **As a unit test,** whether an empty volume may be written: one function of the VM's state and the volume's owner, through [its cases](#a-volume-that-is-gone-under-a-running-vm): not there, `shut off`, `running` with each owner, `paused`, a failed lookup, an owner that is not known.
+  - **In the module's `tofu test`,** each accepted `libvirt_uri` is split into the right parts, and each refused one fails the plan.
+  - **In the test of the ISO's build,** which has no stub today: a build folder with a space and shell characters in its path, and an ISO over 512 KiB. It runs on macOS too.
+  - **What none of these covers:** a VM in the container, since the image has no QEMU. The VM run shows `running` and `shut off` as libvirt says them. `paused` is only a word in the unit test, and a word the step does not know fails the sync.
+- **Builds on [#1263](https://github.com/a-h-i/autark8s/pull/1263),** which is open: `images/alma-test-host`, `tests/scripts/test_host.bash`, and hadolint and the image scan for a `Containerfile`. This iteration adds libvirt, `openssh-clients` and `xorriso` to that image, about 75 MB, and runs `reboot-container` again. If #1263 is not merged when the build starts, the build starts with the module and stacks its pull request on #1263's branch. It does not make a second image or go back to stubs.
 - **Proven live on the dev platform, by one VM:** `tests/e2e/run host --keep`, then one control plane VM from the module on one of its AlmaLinux servers, over ssh, from a scratch root without `talos_machine`. That leaves the ISO as the only way for a config to reach a node that installs. "Not restarted" is the same QEMU process ID; the module's `domain_id` output stays the same over a restart. Six results count:
   1. **The upgrade:** installed with the module from `main`, then moved to the new one. The plan is the one above, and the VM has not restarted.
   2. **A config change:** v2 is written and checked under the running VM, which has not restarted, and the next plan is empty.
@@ -149,17 +156,18 @@ Two syncs on one workstation can't mix their ISOs, since each run builds in a fo
 
 What no run with a real node has shown yet ([findings](findings.md#not-run)):
 
-| Not run yet                                                       | Covered by                                                   |
-| ----------------------------------------------------------------- | ------------------------------------------------------------ |
-| A new system disk; so far STATE was wiped only                    | the VM run, result 4                                         |
-| The checksum with a running VM and over ssh                       | the VM run, results 2 and 3                                  |
-| An AlmaLinux host set up by our playbook                          | both runs                                                    |
-| The same config again after a failed write; run without Talos     | the VM run, result 5                                         |
-| That libvirt on AlmaLinux gives the volume to `qemu` as on Fedora | the VM run, result 6                                         |
-| The forms of `libvirt_uri`                                        | the tests; the runs use the user, `keyfile` and `knownhosts` |
-| macOS as the workstation                                          | the script's tests in the `macos` job; no live run           |
-| A host that can't be reached                                      | nothing: the provider fails before this step, as today       |
-| A crash of the host during the copy, and two syncs at once        | nothing: [not promised](#what-the-plan-does-not-promise)     |
+| Not run yet                                                       | Covered by                                                                                                                                                 |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A new system disk; so far STATE was wiped only                    | the VM run, result 4                                                                                                                                       |
+| The checksum with a running VM and over ssh                       | the VM run, results 2 and 3                                                                                                                                |
+| An AlmaLinux host set up by our playbook                          | both runs                                                                                                                                                  |
+| The same config again after a failed write; run without Talos     | the VM run, result 5                                                                                                                                       |
+| That libvirt on AlmaLinux gives the volume to `qemu` as on Fedora | the VM run, result 6                                                                                                                                       |
+| The forms of `libvirt_uri`                                        | the container tests; the runs use the user, `keyfile` and `knownhosts`                                                                                     |
+| macOS as the workstation                                          | in part: the `macos` job runs the ISO's build, the unit test and `tofu test`. The container tests skip there, so nothing runs the step's ssh part on a Mac |
+| A `paused` VM whose volume was deleted                            | the unit test only                                                                                                                                         |
+| A host that can't be reached                                      | nothing: the provider fails before this step, as today                                                                                                     |
+| A crash of the host during the copy, and two syncs at once        | nothing: [not promised](#what-the-plan-does-not-promise)                                                                                                   |
 
 ## What falls away, and what remains
 

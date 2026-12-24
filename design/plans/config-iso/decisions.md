@@ -67,6 +67,13 @@
 - **Proposed:** `libvirt_domain` does not follow the system disk.
 - **Why:** a replace waits for the guest to shut down, and fails when it does not answer, which is likely for a guest that lost its disk. Run with a guest that never answers: the sync stopped with `Timeout Waiting for Domain Shutdown`. Today's update forces the VM off instead.
 
+### The step is tested in a container, not with stubs
+
+- **Decided (maintainer, 2026-12-24),** with his approval of the plan: "Approved, instead of stubs consider tests in podman containers that are generally lightweight and more accurate. https://github.com/a-h-i/autark8s/pull/1263 is starting that principle".
+- **How it is read here:** every case that had a stub `ssh` or `virsh` runs against the real ones in a container ([design](design.md#1-the-config-iso-follows-every-config-change)). What is a pure function, or fails at the plan, needs neither.
+- **Why it works:** writing a volume needs no VM. The whole step ran in rootless podman within three seconds ([run](findings.md#the-step-in-a-container)).
+- **What it costs:** the tests need podman and skip on macOS, so no Mac runs the step's ssh part. The stubs would have.
+
 ### The live proof is two runs on the dev platform
 
 - **Decided (maintainer, 2026-12-24):** one VM that installs, resets and gets a new disk, and `tests/e2e/run cluster` next to it. Live runs go on the dev platform.

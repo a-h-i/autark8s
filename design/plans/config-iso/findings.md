@@ -131,6 +131,19 @@ Module setup, unless it says otherwise:
 - **The volume's file deleted with `rm`:** the plan fails with `Failed to Get Volume XML` until `virsh pool-refresh` (`gobag`).
 - **A volume on the host and not in the state:** `Volume Creation Failed`, on each sync.
 
+## The step in a container
+
+Rootless podman 6.2.1 on `barn`, the image of [#1263](https://github.com/a-h-i/autark8s/pull/1263) with AlmaLinux's libvirt 12.5.0, a pool in a folder, no QEMU, and the host's part of the step as a script:
+
+- **Cost:** about 16 s to add the packages to the image, once, and 75 MB. The host was ready in 0.7 s, and a run of all cases took 3 s.
+- **These did what the design says:** a write without ssh, over ssh, and over ssh with another user and port; an input that was cut, refused before the write; a volume that is not there; a host key that is not known; `virtqemud` stopped.
+- **Other bytes in the volume:** while a loop wrote one byte of it, the read-back failed in 10 of 10 writes.
+- **Another user than root** is refused by libvirt there, since polkit does not start in the container. With `auth_unix_rw = "none"` for `virtqemud` and `virtstoraged` it works.
+- **No VM can be defined** without QEMU: `No emulator found`.
+- **`vol-upload` makes a volume that is too small larger** and succeeds, so only the step's own check refuses an ISO over 512 KiB.
+- **A full disk** fails the upload, but only when libvirt's keepalive ends, after about half a minute. No test is planned for it.
+- **Not tried there:** a host key that is wrong, `keyfile` with a leading `~/`, and the run in CI.
+
 ## Not run
 
 - A new system disk with Talos.
