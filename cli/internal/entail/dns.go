@@ -101,7 +101,7 @@ type volume struct {
 	} `yaml:"secret"`
 }
 
-type socketVolume struct {
+type memoryVolume struct {
 	Name     string `yaml:"name"`
 	EmptyDir struct {
 		Medium    string `yaml:"medium"`
@@ -111,9 +111,9 @@ type socketVolume struct {
 
 func socketVolumeName(provider string) string { return "adi-socket-" + provider }
 
-// driverSocketVolume is the provider's own socket folder, in memory.
-func driverSocketVolume(provider string) socketVolume {
-	v := socketVolume{Name: socketVolumeName(provider)}
+// emptyFolder is a small folder of the pod's own, in memory.
+func emptyFolder(name string) memoryVolume {
+	v := memoryVolume{Name: name}
 	v.EmptyDir.Medium = "Memory"
 	v.EmptyDir.SizeLimit = "1Mi"
 	return v
@@ -126,15 +126,8 @@ func driverSocketMount(provider string) mount {
 // tokenDir is where Kubernetes mounts the pod's ServiceAccount token in each container that mounts nothing there.
 const tokenDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 
+// noTokenVolumeName names the empty folder a driver mounts over tokenDir.
 const noTokenVolumeName = "adi-no-token"
-
-// noTokenVolume is the empty folder a driver mounts over tokenDir.
-func noTokenVolume() socketVolume {
-	v := socketVolume{Name: noTokenVolumeName}
-	v.EmptyDir.Medium = "Memory"
-	v.EmptyDir.SizeLimit = "1Mi"
-	return v
-}
 
 func noTokenMount() mount {
 	return mount{Name: noTokenVolumeName, MountPath: tokenDir, ReadOnly: true}
@@ -221,7 +214,7 @@ func bridgePatch(providers []DNSProvider) any {
 	for _, p := range providers {
 		spec.InitContainers = append(spec.InitContainers, driverSidecar(p))
 		spec.Containers[0].VolumeMounts = append(spec.Containers[0].VolumeMounts, writerVolumeMount(p.Name), driverSocketMount(p.Name))
-		spec.Volumes = append(spec.Volumes, writerVolume(p.Name), driverSocketVolume(p.Name))
+		spec.Volumes = append(spec.Volumes, writerVolume(p.Name), emptyFolder(socketVolumeName(p.Name)))
 	}
 	type template struct {
 		Spec podSpec `yaml:"spec"`
@@ -252,8 +245,8 @@ func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", driverSocketMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
-		{"add", "/spec/values/extraVolumes/-", driverSocketVolume(p.Name)},
-		{"add", "/spec/values/extraVolumes/-", noTokenVolume()},
+		{"add", "/spec/values/extraVolumes/-", emptyFolder(socketVolumeName(p.Name))},
+		{"add", "/spec/values/extraVolumes/-", emptyFolder(noTokenVolumeName)},
 		{"replace", "/spec/values/domainFilters", p.Names},
 		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},

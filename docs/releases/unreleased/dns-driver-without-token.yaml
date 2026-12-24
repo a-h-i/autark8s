@@ -1,7 +1,9 @@
 component: Fixed
 kind: cluster
 body: |-
-  The next `autark8s cluster sync` adds an empty folder to each generated `external-dns-<provider>/helmrelease-patch.yaml`, mounted in the driver where Kubernetes would put the token. A driver needs no access to the Kubernetes API. Its external-dns pod restarts once when Flux applies the change.
+  Before, a provider's driver that runs beside external-dns could read what external-dns reads in the cluster's API, with the token of external-dns's ServiceAccount. A driver needs no access to the Kubernetes API. It keeps the token until you run `autark8s cluster sync` and Flux applies the change: sync adds an empty folder to each generated `external-dns-<provider>/helmrelease-patch.yaml`, mounted in the driver where Kubernetes would put the token. The external-dns pod restarts once.
+
+  A provider whose credentials name a file under `/var/run/secrets/kubernetes.io/serviceaccount` no longer finds it in the driver.
 custom:
   Title: |-
     A DNS provider's driver no longer holds external-dns's ServiceAccount token.

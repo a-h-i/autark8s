@@ -217,6 +217,15 @@ eventually 120 "the bridge is ready" kubectl -n external-dns rollout status depl
 eventually 120 "the configs are applied" applied configs
 eventually 60 "the issuer has an account" kubectl wait clusterissuer letsencrypt-dns01 --for=condition=Ready --timeout=5s
 
+step "the driver beside external-dns has no ServiceAccount token"
+token_mount() {
+  kubectl -n external-dns get pods -o json | jq -r --arg container "$1" '.items[] | select(any(.spec.containers[]; .name == "external-dns"))
+    | (.spec.initContainers + .spec.containers)[] | select(.name == $container).volumeMounts[]
+    | select(.mountPath == "/var/run/secrets/kubernetes.io/serviceaccount").name'
+}
+[[ $(token_mount driver-main) == adi-no-token ]] || fail "the driver beside external-dns mounts $(token_mount driver-main) where the token is, not its empty folder"
+[[ $(token_mount external-dns) == kube-api-access-* ]] || fail "external-dns has no ServiceAccount token: $(token_mount external-dns)"
+
 step "external-dns writes records and their ownership records"
 kubectl apply -f - <<'YAML'
 apiVersion: gateway.networking.k8s.io/v1
