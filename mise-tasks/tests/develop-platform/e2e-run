@@ -734,50 +734,45 @@ changed() { sed "$2" "$said/$1"; }
 
 @test "lost3 goes on only with two survivors that answer, agree on a leader that is one of them and list the three" {
   lost3_said
-  local a b m names=(small-cp-1 small-cp-2 small-cp-4)
-  a=$(<"$said/status-cp-2") b=$(<"$said/status-cp-4") m=$(<"$said/members-lost")
+  local a b m names=(small-cp-1 small-cp-2 small-cp-3) leader=ebdf4a9814402e31 other=6bc3afb201090fb6 dead=5d0d12a43b2d2c28
+  a=$(<"$said/status-cp-2") b=$(<"$said/status-cp-3") m=$(<"$said/members-lost")
   run e2e_lost3_no_quorum "$a" "$m" "$b" "$m" "${names[@]}"
   [[ $status -eq 0 && -z $output ]]
   run e2e_lost3_no_quorum "$a" "$m" "" "" "${names[@]}"
   [ "$output" = "the second gave no clean etcd status
-the second does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting" ]
-  run e2e_lost3_no_quorum "$a" "$m" "$(changed status-cp-4 's/fd7f4fa077457393/948a48cbfb543653/')" "$m" "${names[@]}"
-  [ "$output" = "they name different leaders: fd7f4fa077457393 and 948a48cbfb543653" ]
-  run e2e_lost3_no_quorum "$(changed status-cp-2 's/  fd7f4fa077457393   13848/  5d0d12a43b2d2c28   13848/')" "$m" \
-    "$(changed status-cp-4 's/fd7f4fa077457393/5d0d12a43b2d2c28/')" "$m" "${names[@]}"
-  [ "$output" = "the leader 5d0d12a43b2d2c28 is neither of the two" ]
-  run e2e_lost3_no_quorum "$a" "$m" "$a" "$m" "${names[@]}"
+the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
+  run e2e_lost3_no_quorum "$a" "$m" "$(changed status-cp-3 "s/$leader   5491/$other   5491/")" "$m" "${names[@]}"
+  [ "$output" = "they name different leaders: $leader and $other" ]
+  run e2e_lost3_no_quorum "$(changed status-cp-2 "s/$leader/$dead/")" "$m" "$(changed status-cp-3 "s/$leader   5491/$dead   5491/")" "$m" "${names[@]}"
+  [ "$output" = "the leader $dead is neither of the two" ]
+  run e2e_lost3_no_quorum "$b" "$m" "$b" "$m" "${names[@]}"
   [ "$output" = "both answers are from one member" ]
-  run e2e_lost3_no_quorum "$a" "$m" "$(changed status-cp-4 '2s/ *$/   etcdserver: no leader/')" "$m" "${names[@]}"
-  [[ $output == "the second gave no clean etcd status" ]]
+  run e2e_lost3_no_quorum "$a" "$m" "$(changed status-cp-3 '2s/ *$/   etcdserver: no leader/')" "$m" "${names[@]}"
+  [ "$output" = "the second gave no clean etcd status" ]
   run e2e_lost3_no_quorum "$a" "$m" "$b" "$(changed members-lost '/small-cp-1/s/false$/true/')" "${names[@]}"
-  [ "$output" = "the second does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting" ]
+  [ "$output" = "the second does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_no_quorum "$a" "$(changed members-lost '/small-cp-1/d')" "$b" "$m" "${names[@]}"
-  [ "$output" = "the first does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting" ]
-}
-
-# <VM row> <volume of the images pool> <volume of the vms pool>: what the page's listing prints, one line of each list.
-listing() {
-  printf '%s\n' ' Id   Name             State' '--------------------------------' " $1" '' \
-    ' Name                    Path' '---------------------------------------------------------' " $2" '' \
-    ' Name                    Path' '---------------------------------------------------------' " $3" ''
+  [ "$output" = "the first does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
 }
 
 @test "lost3 goes on only when the host lists no VM and no volume of the lost control plane" {
-  source "$repo/tests/e2e/lost3.sh"
-  local vm='1    small-cp-10   running' iso='talos-small.iso   /var/lib/libvirt/images/talos-small.iso' disk='small-cp-10-system   /dev/vms/small-cp-10-system'
-  run e2e_lost3_not_whole "$(listing "$vm" "$iso" "$disk")" small-cp-1
+  lost3_said
+  run e2e_lost3_not_whole "$(<"$said/listing")" small-cp-1
   [[ $status -eq 0 && -z $output ]]
-  for left in '-    small-cp-1   shut off' '7    small-cp-1   running'; do
-    run e2e_lost3_not_whole "$(listing "$left" "$iso" "$disk")" small-cp-1
-    [ "$output" = "left:  $left" ]
+  # A line under the first, second or third list's rule.
+  left_in() { awk -v n="$1" -v line="$2" '{ print } /^-+$/ && ++rule == n { print line }' "$said/listing"; }
+  local row left
+  for row in '1| -    small-cp-1   shut off' '1| 7    small-cp-1   running' \
+    '2| small-cp-1-config.iso   /var/lib/libvirt/images/small-cp-1-config.iso' '3| small-cp-1-system   /dev/vms/small-cp-1-system'; do
+    left=${row#*|}
+    run e2e_lost3_not_whole "$(left_in "${row%%|*}" "$left")" small-cp-1
+    [ "$output" = "left: $left" ]
   done
-  left='small-cp-1-config.iso   /var/lib/libvirt/images/small-cp-1-config.iso'
-  run e2e_lost3_not_whole "$(listing "$vm" "$left" "$disk")" small-cp-1
-  [ "$output" = "left:  $left" ]
-  left='small-cp-1-system   /dev/vms/small-cp-1-system'
-  run e2e_lost3_not_whole "$(listing "$vm" "$iso" "$left")" small-cp-1
-  [ "$output" = "left:  $left" ]
+  # Another control plane whose name only starts the same stays out of it.
+  run e2e_lost3_not_whole "$(left_in 1 ' 1    small-cp-10   running')" small-cp-1
+  [ -z "$output" ]
+  run e2e_lost3_not_whole "$(left_in 3 ' small-cp-10-system   /dev/vms/small-cp-10-system')" small-cp-1
+  [ -z "$output" ]
   run e2e_lost3_not_whole "" small-cp-1
   [ "$output" = "not one list of VMs and two of volumes" ]
 }
@@ -811,7 +806,7 @@ listing() {
     grep -vF "$line" "$said/plan" >"$plan"
     run refused
     [ "$output" = "missing: ${line#\# }" ]
-  done < <(sed -n 's/^  \(# .*\)$/\1/p' "$said/plan")
+  done < <(sed -n '/has been deleted/!s/^  \(# .*\)$/\1/p' "$said/plan")
   sed 's/libvirt_domain.this will be created/libvirt_domain.this must be replaced/' "$said/plan" >"$plan"
   run refused
   [ "$output" = 'unexpected: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this must be replaced
@@ -823,7 +818,7 @@ missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this w
 
 @test "lost3 goes on after the sync only with three voters, the lost one under a new ID" {
   lost3_said
-  local m old=5d0d12a43b2d2c28 names=(small-cp-1 small-cp-2 small-cp-4)
+  local m old=5d0d12a43b2d2c28 names=(small-cp-1 small-cp-2 small-cp-3)
   m=$(<"$said/members-replaced")
   [ "$(e2e_lost3_member_id "$(<"$said/members-lost")" small-cp-1)" = "$old" ]
   run e2e_lost3_not_replaced "$m" "$old" small-cp-1 "${names[@]}"
@@ -831,11 +826,11 @@ missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this w
   run e2e_lost3_not_replaced "$(<"$said/members-lost")" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "small-cp-1's member ID is $old, and it was $old" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/s/false$/true/')" "$old" small-cp-1 "${names[@]}"
-  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting" ]
+  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '$p')" "$old" small-cp-1 "${names[@]}"
-  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting" ]
+  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting" ]
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/d')" "$old" small-cp-1 "${names[@]}"
-  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-4, all voting
+  [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting
 small-cp-1's member ID is not listed, and it was $old" ]
 }
 

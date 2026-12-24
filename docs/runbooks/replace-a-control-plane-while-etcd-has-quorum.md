@@ -31,7 +31,7 @@ One `cluster sync` makes the lost control plane again, with the same name and ad
    ```
 
    - Expected: both answer `etcd status`, with nothing under `ERRORS` and the same ID under `LEADER`, which is the `MEMBER` of one of the two. Each lists the three control planes, `LEARNER` `false`.
-   - **Stop** on no answer, a disagreement or anything unclear. A sync runs without quorum too, and says nothing about it.
+   - **Stop** on no answer within a minute, a disagreement or anything unclear. A command can hang: end it with Ctrl-C. A sync runs without quorum too, and says nothing about it.
    - Note the ID of `<dead>`'s member.
 
 3. Check that all of `<dead>` is gone. The second command is meant to fail.

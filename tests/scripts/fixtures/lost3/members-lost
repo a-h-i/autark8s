@@ -1,4 +1,4 @@
 NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER
 10.32.1.12   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   false
-10.32.1.12   948a48cbfb543653   small-cp-4   https://10.32.1.14:2380   https://10.32.1.14:2379   false
-10.32.1.12   fd7f4fa077457393   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false
+10.32.1.12   6bc3afb201090fb6   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false
+10.32.1.12   ebdf4a9814402e31   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false

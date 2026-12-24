@@ -1,2 +1,2 @@
-NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS
-10.32.1.12   fd7f4fa077457393   42 MB     20 MB (46.25%)   fd7f4fa077457393   13848        4           13848                false     3.7.4      3.7.0     
+NODE         MEMBER             DB SIZE   IN USE            LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS
+10.32.1.12   6bc3afb201090fb6   40 MB     40 MB (100.00%)   ebdf4a9814402e31   5489         3           5489                 false     3.7.4      3.7.0     
