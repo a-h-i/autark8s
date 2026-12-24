@@ -143,8 +143,11 @@ type pin struct {
 	was, now []byte
 }
 
-// restore puts the file back, and refuses when something changed it meanwhile: that change would be lost.
+// restore puts the file back where it had an unreleased pin, and refuses when something changed it meanwhile.
 func (p pin) restore() error {
+	if bytes.Equal(p.was, p.now) {
+		return nil
+	}
 	if got, err := os.ReadFile(p.path); err != nil {
 		return err
 	} else if !bytes.Equal(got, p.now) {

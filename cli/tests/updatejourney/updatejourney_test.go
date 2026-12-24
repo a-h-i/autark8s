@@ -360,4 +360,21 @@ func TestAPinOfTheLatestReleaseIsPutBackUnlessTheFileChangedMeanwhile(t *testing
 	if err := pinned.restore(); err == nil {
 		t.Error("a change made while the latest release was pinned is overwritten without a word")
 	}
+	const released = "[tools.autark8s]\nversion = \"v0.2.0\"\n"
+	if err := os.WriteFile(file, []byte(released), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err = pinLatest(root, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(released+"[tools.other]\nversion = \"1\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinned.restore(); err != nil {
+		t.Errorf("a project with no unreleased pin may change its mise.toml: %v", err)
+	}
+	if got, _ := os.ReadFile(file); !strings.Contains(string(got), "tools.other") {
+		t.Errorf("the change to a file with no unreleased pin is lost:\n%s", got)
+	}
 }

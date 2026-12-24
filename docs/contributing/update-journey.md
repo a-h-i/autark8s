@@ -53,7 +53,7 @@ A note that asks the adopter to change a file of the project gets a script in `t
 
 - **A script does only what a note or the runbook it links to asks.** One that does more hides what the notes leave out. Nothing checks this but review.
 - **It runs in the project's folder,** with the project's tools and the arrival's CLI on `PATH`. `inputs.sh` has what the scripts share.
-- **A script of the version in progress runs with the latest release in the project's `mise.toml`,** as `update`'s own commands do, since mise cannot download a version that is not released. The file is put back afterwards, so such a script must not change it: the journey fails when it did.
+- **A script of the version in progress runs with the latest release in the project's `mise.toml`,** as `update`'s own commands do, since mise cannot download a version that is not released. The file is put back afterwards, so a script must not change it while it pins an unreleased version: the journey fails when it did.
 - **It does nothing where its step does not apply,** and leaves out what a step does on a cluster, a host or at a provider.
 - **A script that fails, a file that is not executable, or a folder for a version that is neither released nor in progress fails the journey,** which names it.
 
