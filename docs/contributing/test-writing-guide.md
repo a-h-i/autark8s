@@ -18,15 +18,15 @@ A test is evidence for a claim about what our code does. It is judged by two que
 - **A property is tested on each thing by itself,** not on two things expected to be equal. Two things can agree and both be wrong: `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin. `autark8s host prove mirror` reads each drive's own core image.
 - **When a test finds a fault, fix the code.** Don't teach the test to accept it, as a VM test would by accepting a task that changes on the second run. An expectation that matches faulty output keeps the fault.
 - **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for a mirrored system, changed what a host with one system drive plans.
-- **Coverage finds untested paths. It is not a target.** A line is covered by a test of what it does, not by a call made to reach it. `mise run test-go` and `mise run test-python` print the reports.
+- **Coverage finds untested paths. It is not a target.** A line is covered by a test of what it does, not by a call made to reach it. Each `unit:<area>` task writes its report to `.cache/coverage/<area>.lcov`, and fails below the area's minimum in [scripts/coverage-minimums](../../scripts/coverage-minimums).
 
 ## 2. Which test to write
 
-| Kind        | Proves                                             | Runs against                                                                                              |
-| ----------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Unit        | A part behaves as its interface says               | The part, with our own code used for real, and fakes only at the edge ([§3](#3-fakes-and-shared-helpers)) |
-| Integration | An assumption of ours about something else holds   | The real thing: a VM, a kind cluster, a provider's sandbox zone                                           |
-| End-to-end  | An outcome works for an adopter, through the whole | A project's commands against the dev platform                                                             |
+| Kind        | Proves                                             | Runs against                                                                                          |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Unit        | A part behaves as its interface says               | The part alone. What it calls runs for real or is replaced, as [§3](#3-fakes-and-shared-helpers) says |
+| Integration | An assumption of ours about something else holds   | The real thing: a VM, a kind cluster, a provider's sandbox zone                                       |
+| End-to-end  | An outcome works for an adopter, through the whole | A project's commands against the dev platform                                                         |
 
 [testing.md](testing.md#1-the-approach) says which layer each part of the platform is tested at.
 
@@ -49,6 +49,8 @@ A test is evidence for a claim about what our code does. It is judged by two que
   | An iteration with an outcome someone can observe | Its scenarios' tests too, written by someone who will not build it      |
   | Work on a critical path                          | Both, and the maintainer reads the scenarios and the code               |
 
+- **The second author is for a requirement that could be misread:** a builder's test shares the builder's reading of what is wanted. Where the outcome fits in a line and the builder's test states it as plainly, no second set is written, and review reads that test against the scenario.
+- **A scenario says what is new.** It does not restate what the code below already does and has tests for.
 - **An integration test checks our assumption, not the other side.** It is written where the other side's behaviour is undocumented, ambiguous or changing. What it showed is then pinned in the cheap test, with its reason, so the real run need not be repeated.
 - **Try more than the usual case.** Bugs come through where only the expected input and machine were tried:
   - a second project, a second document in a file, an empty value, a list where a string is expected;
@@ -59,16 +61,18 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 ## 3. Fakes and shared helpers
 
-A fake, stub or mock serves the code under test, never the test. Each one is a belief about something we did not run, so there are as few as the test can do with.
+A fake, stub or mock is a belief about something the test did not run. It is sound when something else holds that belief: a type the compiler checks, the replaced part's own tests, output taken from a real run, or a live proof. It earns its place when running the real thing would cost the test more than the belief does.
 
-- **Our own code runs for real:** the checkout's `autark8s`, our scripts, roles and modules. A fake between two of our own parts hides whether they fit.
-- **A tool that runs here offline runs for real too:** the binaries `mise.toml` pins, such as `sops` on a fixture's keys, `kustomize`, `tofu validate` and `mise` itself. A fake of one can only be more forgiving than the tool.
+- **Test the part that holds the new behaviour.** A change to how a path is computed is shown by a test of the function that computes it, not by a run of the command above it with everything the command needs.
+- **Between two parts of our own, a mock is sound when the replaced part has its own tests and the compiler holds its signature.** In Go, the caller reaches it through a package variable of function type or an interface, and the test sets its own ([§5](#5-go-tests)). The caller's test then needs none of what the replaced part needs. The mock answers as that part's contract says, never with whatever makes the test pass.
+- **Where nothing holds the signature, our parts run together:** a script that calls the checkout's `autark8s`, a role and its filter, a check and its library. A fake between them can drift from the real part with no test failing.
+- **A tool that runs here offline runs for real where that is cheap:** the binaries `mise.toml` pins, such as `sops` on a fixture's keys, `kustomize`, `tofu validate` and `mise` itself. A fake of one is a belief that nothing checks. One is fair where the real tool is slow, or can't be made to fail the way the test needs.
 - **A fake stands in for what reaches a host, a cluster, a provider or the network** (`ssh`, `kubectl`, `curl` for the Robot API), **for what would change this machine** (`nmcli`, the disk tools), **and for what can't give the same answer twice,** such as the clock.
 - **It prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A fake more forgiving than the tool hides the fault the test exists for. Take its output from a real run when one exists.
 - **It goes first on `PATH` and records its arguments to a file.** For code whose work is to drive other tools, the calls and their order are the outcome, and the test asserts them. Between our own parts, a test asserts outcomes, not calls.
 - **Each tool has one fake, shared by every suite that needs it.** Copies drift apart, and then two suites believe different things about one tool. Before writing one, search for the one that exists.
 - **A test that skips a step tests less than it says.** A step left out because it needs set-up the tests lack is listed in [testing.md](testing.md#3-what-the-tests-cant-show).
-- **Adding a fake so that a test passes weakens the test.** So does making one more forgiving. Stop, and say so.
+- **Adding a fake so that a failing test passes weakens the test.** So does making one more forgiving. Stop, and say so. A fake a new test is designed around is not that.
 
 Helpers follow the same rule: one, shared, where suites would repeat each other.
 
@@ -170,16 +174,17 @@ The `macos` job is the only proof on BSD tools: no local command stands in for a
 
 ## 5. Go tests
 
-The CLI, the dev platform and ADI are tested with `go test`, run with their coverage report by `mise run test-go`.
+The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage.
 
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
+- **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
 - **A branch on the operating system is tested for each one,** by passing the system in. In CI the Go tests run on Linux only, so a macOS branch that no test passes in is run nowhere there.
-- **A test that changes the environment or the working folder can't run in parallel.** Pass the value in where the code allows it.
+- **A test that changes the environment, the working folder or a package variable can't run in parallel.** Passing the value in as an argument keeps it parallel. Neither is the rule: take the argument where the function already has a place for it, and the variable where an argument would split a function only for its test.
 
 ## 6. Python unit tests
 
-The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run test-python`.
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run unit:host-plugins`.
 
 - **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
 - **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to faked tools, the playbook's wiring.

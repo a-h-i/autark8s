@@ -100,10 +100,10 @@ green() {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
   green release/v0.0 "$branch_tip"
-  run_of python-unit release/v0.0 "$branch_tip" push failure
+  run_of codeql release/v0.0 "$branch_tip" push failure
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"not a success on $branch_tip on release/v0.0: python-unit"* ]]
+  [[ $output == *"not a success on $branch_tip on release/v0.0: codeql"* ]]
 }
 
 @test "a tag on the branch's base commit counts main's runs and prints main" {

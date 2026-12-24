@@ -1,0 +1,24 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Go tests of adi/bridge, with line coverage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/go-coverage",
+#MISE   "scripts/check-coverage",
+#MISE   "mise.lock",
+#MISE   "go.work",
+#MISE   "adi/**",
+#MISE   "!adi/bridge/**",
+#MISE   "!adi/drivers/*/**",
+#MISE   "adi/bridge/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/coverage/adi-bridge.lcov"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities", "scripts/check-coverage --key adi-bridge"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+set -euo pipefail
+scripts/go-coverage adi-bridge adi/bridge

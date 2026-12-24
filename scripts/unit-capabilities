@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/unit-capabilities cli|dev-platform
+#
+# What this machine can do that decides which of an area's Go tests run or skip, beyond scripts/test-capabilities,
+# one line each. The area's task puts the output in its cache key (cache.command_inputs).
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+tools() {
+  local tool
+  for tool in "$@"; do
+    if command -v "$tool" >/dev/null; then echo "$tool: yes"; else echo "$tool: no"; fi
+  done
+}
+# can <name> <command>...: whether the command works.
+can() {
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then echo "$name: yes"; else echo "$name: no"; fi
+}
+# in_namespace <command>: whether it works as root of a private user and network namespace.
+in_namespace() {
+  unshare --user --map-root-user --net sh -c "$1"
+}
+# keeps_holes: whether a file made longer in the temporary folder takes no disk for it.
+keeps_holes() {
+  local file blocks
+  file=$(mktemp) || return
+  truncate -s 64M "$file"
+  blocks=$(du -k "$file" | cut -f1)
+  rm -f -- "$file"
+  ((blocks < 16384))
+}
+
+case ${1:-} in
+  cli) tools age findmnt gitleaks kustomize sops ssh-keygen talosctl tofu ;;
+  dev-platform)
+    tools bridge ip jv nsenter ping qemu-img
+    can links in_namespace 'ip link add name p type veth peer name q && nft list ruleset && echo 1 >/proc/sys/net/ipv4/conf/p/rp_filter && unshare --net true && nsenter --version && ping -V'
+    can bridges in_namespace 'ip link add name p type bridge vlan_filtering 1 && ip link add link p name p.4000 type vlan id 4000 && ip tuntap add dev pt mode tap user 0 && bridge vlan show'
+    can firewall in_namespace "ip link add name p type bridge vlan_filtering 1 && ip tuntap add dev pt mode tap user 0 && nft add table ip p && nft 'add chain ip p c { type filter hook forward priority 0; }' && nft add rule ip p c fib saddr oifname p drop"
+    can "systemd user session" systemctl --user show-environment
+    can "DNS image" podman image exists "$(sed -n 's/^const DNSImage = "\(.*\)"$/\1/p' dev-platform/internal/engine/dns.go)"
+    can "holes in temporary files" keeps_holes
+    ;;
+  *)
+    echo "usage: scripts/unit-capabilities cli|dev-platform" >&2
+    exit 2
+    ;;
+esac

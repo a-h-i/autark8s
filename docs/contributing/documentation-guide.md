@@ -101,3 +101,19 @@ Get the archive from the releases.
 - The first tab is the default.
 - A tab holds any Markdown.
 - GitHub shows the markers as nothing and the tabs as labelled sections, in order.
+
+## 9. Diagrams
+
+A diagram goes where a reader would otherwise build the picture in their head: what talks to what, what state a thing is in before and after a step, or which answer leads to which page.
+
+- **A diagram replaces words.** The sentences it shows leave the page in the same change. One that only repeats the text is left out.
+- **At most two on a page.** A page that is generated as diagrams, such as a playbook's reference, is the exception.
+- **It shows one thing,** with the page's own terms as its labels. A picture that needs a legend is two pictures, or a table.
+- **The page works without it.** A command, a value and a stop condition are in the text, never only in the diagram.
+- **Where one helps:**
+  - a concept page: the thing the term names;
+  - a runbook: the state before, during and after, once;
+  - a troubleshooting page: its questions in order;
+  - an architecture page: the parts and what connects them.
+- **Where it doesn't:** the steps of a runbook drawn as boxes. The numbered list is already that.
+- **Format:** Mermaid in a fenced `mermaid` block where it can draw the picture, as the playbook pages do. Otherwise an SVG in `design/assets/`, with alt text that says what it shows, that reads on a light and on a dark background.

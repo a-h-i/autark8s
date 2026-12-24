@@ -1,0 +1,13 @@
+# Each area's minimum line coverage (scripts/check-coverage): the highest whole percent at least half a point below
+# the lowest figure seen. Raise one as its coverage grows.
+cli 83
+dev-platform 74
+adi 72
+adi-bridge 82
+dns-azure 90
+dns-google 92
+dns-rfc2136 92
+dns-route53 89
+diagrams 87
+playbook-docs 86
+host-plugins 97

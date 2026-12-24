@@ -13,7 +13,7 @@ set -euo pipefail
 # mise colours its own lines on CI.
 log=$(sed $'s/\x1b\\[[0-9;]*m//g' "$1")
 # A task's output starts with its name in brackets, so only mise's own lines start with `mise WARN`.
-if grep -E '^mise WARN +task (tests:[^ ]+|lint:[^ ]+|update-journey:[^ ]+|check-fixture[^ ]*) .*(not caching|artifact cache write failed)' <<<"$log"; then
+if grep -E '^mise WARN +task (tests:[^ ]+|unit:[^ ]+|lint:[^ ]+|update-journey:[^ ]+|check-fixture[^ ]*) .*(not caching|artifact cache write failed)' <<<"$log"; then
   echo "::error::a task passed and its result was not stored: see the lines above"
   exit 1
 fi

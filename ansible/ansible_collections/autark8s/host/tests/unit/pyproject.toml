@@ -1,4 +1,4 @@
-# The host collection's unit tests: run by `mise run test-python` with uv, from the collection's root.
+# The host collection's unit tests: run by `mise run unit:host-plugins` with uv, from the collection's root.
 [project]
 name = "autark8s-host-unit-tests"
 version = "0"

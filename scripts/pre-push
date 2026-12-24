@@ -93,14 +93,17 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
-# set_leaf_tasks <commit>: sets leaf_tasks to the tasks `pre-push` runs, the lints by the names the commit has.
+# set_leaf_tasks <commit>: sets leaf_tasks to the tasks `pre-push` runs, lints and unit tests by the names the commit has.
 set_leaf_tasks() {
   local file
   leaf_tasks=(check-platform check-fixture)
   while IFS= read -r file; do
     [[ -z $file ]] || leaf_tasks+=("lint:${file##*/}")
   done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/lint/)
-  leaf_tasks+=(test test-go test-python)
+  leaf_tasks+=(test)
+  while IFS= read -r file; do
+    [[ -z $file ]] || leaf_tasks+=("unit:${file##*/}")
+  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/unit/)
 }
 
 # join_tasks <task>...: writes the tasks separated by `:::` to joined.

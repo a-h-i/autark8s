@@ -31,9 +31,11 @@ setup() {
   cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/lint" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under tests/, and mise fails on a pattern that matches none.
-  mkdir -p mise-tasks/tests/a
+  # `pre-push` names both folders' tasks.
+  mkdir -p mise-tasks/tests/a mise-tasks/unit
   printf '#!/bin/sh\ntrue\n' >mise-tasks/tests/a/none
-  chmod +x mise-tasks/tests/a/none
+  printf '#!/bin/sh\ntrue\n' >mise-tasks/unit/none
+  chmod +x mise-tasks/tests/a/none mise-tasks/unit/none
   printf '\n[env]\n_.path = ["{{config_root}}/mise/bin"]\n' >>mise.toml
   touch ansible/requirements.yml scripts/diagrams/package{,-lock}.json
   cat >mise/bin/ansible-galaxy <<'STUB'
@@ -65,7 +67,7 @@ STUB
 }
 
 @test "parallel checks and tests share one cold install" {
-  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities,test-go,test-python
+  export MISE_TASK_SKIP=check-fixture,lint:schemas,lint:go,lint:shell,lint:workflows,lint:skip-reasons,lint:embedded-check-tools,lint:skip-capabilities
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh

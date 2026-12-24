@@ -1,7 +1,7 @@
 # Replacing a lost control plane
 
 - **The goal:** a cluster with three control planes that lost one control plane's VM has three again, with no restore.
-- **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, and the other two control planes run and the API answers. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
+- **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, the other two control planes run and the API answers, and that host can run the replacement. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
 
 Etcd with three members keeps its quorum on two, and the cluster's state is on the two that run: nothing is restored. **Don't follow [the restore page](restore-etcd-from-a-snapshot.md):** it wipes a control plane's etcd data and restores a snapshot, and here it would wipe a member that holds good data and go back to the snapshot's state. With two of the three lost, etcd has no quorum: that is not this page.
 
@@ -40,13 +40,14 @@ ssh root@<host> virsh domstate <dead>
 
 - Expected: three members with `LEARNER` `false`, `<dead>` among them; `<ip>` and `<other ip>` answer `etcd status`; `<dead>` `NotReady` within a minute or two; `<dead ip>` prints an error; `virsh` says there is no such domain.
 - **Go on only when all of that holds.** If `<ip>` or `<other ip>` doesn't answer, `<dead ip>` answers or `virsh` shows the domain, change nothing and see [a control plane has failed](../troubleshooting/control-plane-failed.md).
+- **This page puts `<new>` on `<host>`, the lost one's.** If it has to go on another host, stop here and change nothing: that has not been run. The cluster keeps working on the two control planes that run, with none to spare; ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
 - The API answers through its name while a control plane is lost: a proxy whose control plane is gone passes a connection to a healthy one.
 
 ## 2. Don't apply a sync yet
 
-`autark8s cluster sync <cluster>` shows what it would do, then asks `make these changes to <cluster>?`: **answer no**, since a yes applies the plan. It shows that while `<dead>` is lost and in the topology. It doesn't bootstrap etcd, and it doesn't replace `talos_cluster` or any Talos machine. It does plan to make `<dead>`'s domain, config ISO and system volume again, and to replace its `terraform_data` entries: a VM with no machine config, since the plan leaves its Talos machine as it is, and a node that can't join while etcd still lists the old member.
+`autark8s cluster sync <cluster>`, run while `<dead>` is lost and in the topology, shows a plan and asks `make these changes to <cluster>?`: **answer no**, since a yes applies the plan. The plan makes `<dead>`'s VM, config ISO and system volume again under the same name, and doesn't create or replace `talos_cluster`.
 
-- **Don't apply that plan.** Steps 3 and 4 make the change that works.
+- **Don't apply that plan here.** This page replaces `<dead>` with a control plane of another name: go on with step 3.
 
 ## 3. The dead member leaves etcd
 
@@ -71,14 +72,19 @@ kubectl delete node <dead>
    ```
 
    - Expected: both checks pass. Commit.
-   - To put `<new>` on another host, follow [moving a control plane](move-a-control-plane.md) step 2 for that host.
 
-2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them before you answer.
-   - **Answer no and stop if the plan creates or replaces `talos_cluster`,** or says it is tainted and must be replaced: a create aimed at an empty control plane would bootstrap a second etcd. Change nothing more and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions).
-   - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added; `<dead>`'s Talos machine and its `terraform_data` entries destroyed; `talos_cluster` changed in place; no change to the DNS records, since the host keeps its control plane.
-   - When `<new>` sorts before both other control planes by name, the in-place change moves `talos_cluster`'s `node` to `<new>`'s address. That is expected.
-   - When the plan is that, answer yes; otherwise answer no and stop.
-   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting: wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when that is only what remains of the list above; otherwise answer no and stop. **Don't apply** if `talos_cluster` is created or replaced.
+2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read the plan before you answer.
+   - **Answer no and stop if the plan does any of these:**
+     - creates or replaces `talos_cluster`, or says it is tainted: a create aimed at an empty control plane would bootstrap a second etcd;
+     - changes, replaces or destroys a `libvirt_domain` or `libvirt_volume` that exists, `updated in-place` too: the apply would shut that VM down, and the cluster needs both control planes that run;
+     - creates a VM (`libvirt_domain`) or a volume (`libvirt_volume`) of any node but `<new>`.
+   - When you stop, change nothing more and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
+   - Expected in the plan: `<new>`'s domain, system volume, config ISO and Talos machine created; `<dead>`'s Talos machine and its `terraform_data` entries destroyed. No DNS record changes, since the host keeps its control plane.
+   - Also expected, and harmless: `talos_cluster`, the other nodes' Talos machines and `terraform_data.vms` updated in place. When `<new>` sorts before both other control planes by name, this moves `talos_cluster`'s `node` to `<new>`'s address.
+   - Above the plan, OpenTofu may say that `<dead>`'s domain or volumes have `been deleted`: that is the loss, not something the apply does.
+   - **Answer yes when the plan creates `<new>`'s domain, system volume, config ISO and Talos machine, destroys `<dead>`'s Talos machine, changes no DNS record, and does none of the three things above; otherwise answer no and stop.**
+   - When the apply fails with `connection refused` to `<new ip>:50000`, the VM was still booting. The next plan shows what is left: **answer yes only when all of it is part of the first plan**, with `<new>`'s Talos machine created or replaced, and none of the three things above; otherwise, and on any other change, such as to DNS, answer no and stop.
+   - Then wait a minute and run `autark8s cluster sync <cluster>` again.
 3. `autark8s host configure <host> --apply`
    - Expected: the host's proxy has `<new>` as its server in place of `<dead>`.
 

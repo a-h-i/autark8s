@@ -4,10 +4,11 @@ How a change is run on something real before it merges, and on which machine, fo
 
 ## 1. When a change needs one
 
-- **A change to what a host, a VM or a cluster runs needs a live proof:** the host collection, the install, the OpenTofu modules, the manifests, the dev platform, and CLI commands that act on any of them.
+- **A live proof checks a belief the tests hold about something real:** what a host, a VM, a cluster or another tool does with what we send it. Before one, ask what a real run could show that the tests did not.
+- **A change to what a host, a VM or a cluster runs needs a live proof:** the host collection, the install, the OpenTofu modules, the manifests, the dev platform, and what a CLI command sends to any of them.
 - **The proof is part of the iteration.** Its `Done when` names the run, the machine and the result that counts. It runs before the pull request is marked ready, and a missing proof is a finding in review.
-- **`Proven live:` gives the command and its result.** It says `no` only when no machine below can run the change, such as a real server's firmware, and names what would.
-- **Docs, checks, CI and the tests' own machinery need none.** `Proven live: no` with the reason is enough.
+- **`Proven live:` gives the command and its result.** It says `no` when no machine below can run the change, such as a real server's firmware, and names what would. It also says `no` when a real run could show nothing the tests did not, and names the test that ran the changed code for real.
+- **Docs, checks, CI and the tests' own machinery need none.** Nor does a change to what our own code computes on the workstation, such as a path, a message or a parsed file, where a test runs that code for real. `Proven live: no` with the reason is enough.
 
 ## 2. Which run proves what
 

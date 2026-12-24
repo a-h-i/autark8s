@@ -15,8 +15,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      go-unit: ${{ steps.match.outputs.go-unit }}
-      python-unit: ${{ steps.match.outputs.python-unit }}
       selinux-pkg-check: ${{ steps.match.outputs.selinux-pkg-check }}
       host-pkg-check: ${{ steps.match.outputs.host-pkg-check }}
       libvirt-exporter-pkg-check: ${{ steps.match.outputs.libvirt-exporter-pkg-check }}
@@ -47,27 +45,13 @@ jobs:
         id: match
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
+            selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
             autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
   check:
     uses: ./.github/workflows/check.yaml
-  go-unit:
-    needs: changes
-    if: needs.changes.outputs.go-unit == 'true'
-    uses: ./.github/workflows/go-unit.yaml
-    permissions:
-      contents: read
-      pull-requests: write
-  python-unit:
-    needs: changes
-    if: needs.changes.outputs.python-unit == 'true'
-    uses: ./.github/workflows/python-unit.yaml
-    permissions:
-      contents: read
-      pull-requests: write
   selinux-pkg-check:
     needs: changes
     if: needs.changes.outputs.selinux-pkg-check == 'true'
@@ -177,8 +161,6 @@ jobs:
     needs:
       - changes
       - check
-      - go-unit
-      - python-unit
       - selinux-pkg-check
       - host-pkg-check
       - libvirt-exporter-pkg-check
