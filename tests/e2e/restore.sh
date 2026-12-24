@@ -49,7 +49,7 @@ kubectl -n flux-system get kustomizations'
   e2e_restore_make after
 }
 
-# The page's step 2 before the wipe: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage before the reset.
+# The page's step 1, before the wipe: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage before the reset.
 e2e_restore_credentials() {
   local mint="autark8s cluster talosconfig $R_CLUSTER"
   ! e2e_broken restore:mint || mint=false

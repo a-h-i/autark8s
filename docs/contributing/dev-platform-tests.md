@@ -152,7 +152,7 @@ The stage prints what a sync plans while the member is lost: the plan makes the 
 
 ### The `restore` stage
 
-`tests/e2e/run restore` runs `cluster`, takes an etcd snapshot, wipes the small cluster's only control plane's etcd data, and restores it by the commands of [the runbook](../runbooks/restore-etcd-after-quorum-is-lost.md). It needs what `cluster` needs. Allow about 36 minutes: the cluster stage takes about 30, the restore about 5, of which 1 is the wipe, 1 the recovery with the Cilium restart and 2.5 the wait for the pods.
+`tests/e2e/run restore` runs `cluster`, [takes an etcd snapshot](../procedures/take-an-etcd-snapshot.md), wipes the small cluster's only control plane's etcd data, and restores it by the commands of [the runbook](../runbooks/restore-etcd-after-quorum-is-lost.md). It needs what `cluster` needs. Allow about 36 minutes: the cluster stage takes about 30, the restore about 5, of which 1 is the wipe, 1 the recovery with the Cilium restart and 2.5 the wait for the pods.
 
 The stage runs each runbook command as the adopter and prints it first, so a step's log shows the commands in the order the page gives them. Before the snapshot it makes a ConfigMap and a Secret from a value it knows; after it, a second ConfigMap, the marker.
 

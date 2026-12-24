@@ -15,15 +15,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
 
    It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
 
-2. **Take a snapshot** of etcd, which holds every Secret: keep it where only you read it, and remove it when it is no longer needed.
-
-   ```sh
-   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
-   talosctl -n <control plane ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
-   ```
-
-   - Expected: the snapshot saved, with its size and key count.
-   - To restore from it: [restore-etcd-after-quorum-is-lost.md](../runbooks/restore-etcd-after-quorum-is-lost.md).
+2. **Take a snapshot:** follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
 
 3. **Check what would block a drain:**
 
