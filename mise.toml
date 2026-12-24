@@ -82,7 +82,17 @@ macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = ["check-platform", "check-fixture", "schema-lint", "lint-go", "lint-shell", "lint-workflows"]
+depends = [
+  "check-platform",
+  "check-fixture",
+  "schema-lint",
+  "lint-go",
+  "lint-shell",
+  "lint-workflows",
+  "lint:skip-reasons",
+  "lint:embedded-check-tools",
+  "lint:skip-capabilities",
+]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
