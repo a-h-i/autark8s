@@ -82,7 +82,7 @@ func TestBootstrapShowsWhatItWouldDoUntilItIsAgreedTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains(t, string(raw), "helm", "kind: CiliumClusterwideNetworkPolicy", "kind: FluxInstance")
-	if left, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "autark8s", "ci", ".private.*")); left != nil {
+	if left, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "autark8s", "*", "*", "ci", ".private.*")); left != nil {
 		t.Errorf("left behind: %v", left)
 	}
 }

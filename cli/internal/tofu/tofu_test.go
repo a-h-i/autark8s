@@ -65,7 +65,8 @@ func TestStateAndPlansAreEncryptedWithTheRootsPassphrase(t *testing.T) {
 	if e := vars["TF_ENCRYPTION"]; !strings.Contains(e, `passphrase = "stub-passphrase"`) || strings.Count(e, "enforced = true") != 2 {
 		t.Errorf("TF_ENCRYPTION %s", e)
 	}
-	if want := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "autark8s", "c", "build"); vars["TF_VAR_build_dir"] != want {
+	want := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "autark8s", "*", "*", "c", "build")
+	if ok, _ := filepath.Match(want, vars["TF_VAR_build_dir"]); !ok {
 		t.Errorf("build folder %s, want %s", vars["TF_VAR_build_dir"], want)
 	}
 	if vars["AWS_ACCESS_KEY_ID"] != "" || vars["TF_VAR_talos_client"] != "" {

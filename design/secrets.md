@@ -10,15 +10,29 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 1. The rules
 
-| Rule                                                                                                      | Enforced by                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted        | The `sops-encrypted` check                                                                                                                                                  |
-| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies  | The `sops-placement` check                                                                                                                                                  |
-| No secret is in any other file                                                                            | The `gitleaks` check, which skips `*.sops.yaml` encrypted files but scans `.sops.yaml`; it also catches post-quantum age private keys (`AGE-SECRET-KEY-PQ-`)                |
-| A decrypted value lives only in memory, under `autark8s/<cluster>/` in the runtime folder, with mode 0700 | `cli/internal/runtimedir`, which every command that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk, and makes the RAM disk on macOS |
-| A script never replaces a secret that exists                                                              | Each script that creates one                                                                                                                                                |
+| Rule                                                                                                     | Enforced by                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted       | The `sops-encrypted` check                                                                                                                                                  |
+| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies | The `sops-placement` check                                                                                                                                                  |
+| No secret is in any other file                                                                           | The `gitleaks` check, which skips `*.sops.yaml` encrypted files but scans `.sops.yaml`; it also catches post-quantum age private keys (`AGE-SECRET-KEY-PQ-`)                |
+| A decrypted value lives only in memory, under `autark8s/` in the runtime folder, with mode 0700          | `cli/internal/runtimedir`, which every command that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk, and makes the RAM disk on macOS |
+| A script never replaces a secret that exists                                                             | Each script that creates one                                                                                                                                                |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
+
+A project's cluster has a folder of its own, so two projects with a cluster of the same name never share a file:
+
+```text
+<runtime folder>/autark8s/<project-name>/<path-hash>/<cluster>/
+<runtime folder>/autark8s/<project-name>/<path-hash>/project.txt
+```
+
+- **`<path-hash>` tells projects apart:** the first 16 hexadecimal digits of the SHA-256 of the project folder's path, links resolved. So two checkouts of one repository have two folders, and a link pointed at another project does not carry the first one's.
+- **`<project-name>` is there to be read,** and tells nothing apart: the last part of the path, kept to ASCII letters, digits, `.`, `_` and `-`, and to 64 bytes. A project has no name of its own.
+- **`project.txt` holds the whole path,** since the name gives only its last part.
+- **`cluster kubeconfig --oidc` has the same levels** under `~/.config/autark8s/`. Its file holds no secret, and does not expire.
+- **What this accepts:** a project that is moved gets a new folder. One made again at the same path gets the old one. On macOS, one path typed in two cases may give two. Two paths with the same name and the same 16 digits would share a folder: that does not happen by accident, and `project.txt` is replaced without being compared.
+- **Rejected:** the path escaped into one name (the OpenTofu module's shell command loses a `\`, and a deep path passes 255 bytes); the path as nested folders (a `:`, a comma, a space or a `;` breaks `kubectl`, Helm or that command); the hash alone, which nobody can read.
 
 `autark8s cluster runtime-folder <cluster>` prints a cluster's folder, and makes it when it is missing, so no page and no script spells the path.
 
