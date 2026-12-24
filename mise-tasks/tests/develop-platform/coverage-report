@@ -2,6 +2,7 @@
 #MISE description="Tests for scripts/coverage-report and scripts/coverage-base"
 #MISE sources=[
 #MISE   "scripts/traced",
+#MISE   "scripts/check-coverage",
 #MISE   "scripts/coverage-base",
 #MISE   "scripts/coverage-report",
 #MISE ]
@@ -20,7 +21,7 @@ setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   cd "$BATS_TEST_TMPDIR"
   mkdir scripts head base
-  cp "$repo/scripts/coverage-report" scripts/
+  cp "$repo/scripts/coverage-report" "$repo/scripts/check-coverage" scripts/
   printf '# areas\nm 50\nnoisy 50 1.5\n' >scripts/coverage-minimums
 }
 
@@ -41,7 +42,7 @@ both() {
 }
 
 comment() {
-  run scripts/coverage-report --head head --head-commit 1111111111aaaa --base base --base-commit 2222222222bbbb
+  run scripts/coverage-report --head head --head-commit 1111111111aaaa --base base --base-name "${1:-main}" --base-commit 2222222222bbbb
   [ "$status" -eq 0 ]
 }
 
@@ -65,23 +66,23 @@ has() {
 > [!WARNING]
 > Coverage dropped in `m` (-10.0). Every area is still at or above its minimum.
 
-| State | Area | Coverage | Against main | Minimum |
+| State | Area | Coverage | Against `main` | Minimum |
 | --- | --- | ---: | ---: | ---: |
 | 🟡 dropped | `m` | 70.0% | -10.0 | 50% |
 | 🟢 ok | `noisy` | 90.0% | = | 50% |
 
-Coverage of `1111111111`. Compared with main at `2222222222`, in points. A drop of up to 0.5 (1.5 in `noisy`) is not flagged.
+Coverage of `1111111111`. Compared with `main` at `2222222222`, in points. A drop of up to 0.5 (1.5 in `noisy`) is not flagged.
 
 ### What changed, by package
 
-| | Package | Coverage | Against main | Lines covered |
+| | Package | Coverage | Against `main` | Lines covered |
 | --- | --- | ---: | ---: | ---: |
 | 🟡 | `m` | 70.0% | -10.0 | 700 of 1000 |
 
 <details>
 <summary><code>m</code> — 70.0%</summary>
 
-| Package | Coverage | Against main | Lines covered |
+| Package | Coverage | Against `main` | Lines covered |
 | --- | ---: | ---: | ---: |
 | `m` | 70.0% | -10.0 | 700 of 1000 |
 
@@ -89,7 +90,7 @@ Coverage of `1111111111`. Compared with main at `2222222222`, in points. A drop 
 <details>
 <summary><code>noisy</code> — 90.0%</summary>
 
-| Package | Coverage | Against main | Lines covered |
+| Package | Coverage | Against `main` | Lines covered |
 | --- | ---: | ---: | ---: |
 | `noisy` | 90.0% | = | 900 of 1000 |
 
@@ -144,12 +145,12 @@ EXPECTED
 @test "without figures from main the comment says so and shows no change" {
   lcov head/m.lcov m 800 1000
   lcov head/noisy.lcov noisy 900 1000
-  run scripts/coverage-report --head head --base base
+  run scripts/coverage-report --head head --base base --base-name main
   [ "$status" -eq 0 ]
   has '> [!TIP]'
   has '> Every area is at or above its minimum.'
   has '| 🟢 ok | `m` | 80.0% | — | 50% |'
-  has 'No figures from main to compare with, so no change is shown.'
+  has 'No figures from `main` to compare with, so no change is shown.'
   [[ $output != *'What changed'* ]]
 }
 
@@ -188,13 +189,62 @@ EXPECTED
 }
 
 @test "refuses a commit that is no hash, and a tolerance that is no number of points" {
-  run scripts/coverage-report --head head --head-commit '@someone'
+  run scripts/coverage-report --head head --base-name main --head-commit '@someone'
   [ "$status" -eq 2 ]
   [[ $output == *"not a commit hash"* ]]
   printf 'm 50 x\n' >scripts/coverage-minimums
-  run scripts/coverage-report --head head
+  run scripts/coverage-report --head head --base-name main
   [ "$status" -eq 1 ]
   [[ $output == *"gives m no tolerance in points"* ]]
+}
+
+@test "a package past the listing limit still counts, as scripts/check-coverage counts it" {
+  local package line
+  {
+    for ((package = 0; package < 500; package++)); do printf 'SF:p%03d/a.go\nDA:1,1\n' "$package"; done
+    echo SF:zz/a.go
+    for ((line = 1; line <= 600; line++)); do echo "DA:$line,0"; done
+  } >head/m.below
+  cp head/m.below base/m.lcov
+  run scripts/check-coverage m head/m.below
+  [ "$status" -eq 1 ]
+  [[ $output == *"m covers 45.4% of its lines (500 of 1100), below its minimum of 50%"* ]]
+  comment
+  has '| 🔴 below | `m` | 45.4% | = | 50% |'
+  has '1 more package is not shown.'
+  [[ $output != *'| `zz` |'* ]]
+}
+
+@test "paths that look alike once printed are two packages" {
+  lcov head/m.lcov 'a@' 1 1
+  lcov head/m.lcov 'a#' 0 1
+  comment
+  [ "$(grep -F '| `a?` |' <<<"$output")" = '| `a?` | 0.0% | — | 0 of 1 |
+| `a?` | 100.0% | — | 1 of 1 |' ]
+}
+
+@test "the text names the branch compared with" {
+  both m 800 800
+  comment release/1.2
+  has '| State | Area | Coverage | Against `release/1.2` | Minimum |'
+  has '| Package | Coverage | Against `release/1.2` | Lines covered |'
+  [[ $output == *'Compared with `release/1.2` at `2222222222`'* && $output != *main* ]]
+  rm base/*
+  comment release/1.2
+  [[ $output == *'No figures from `release/1.2` to compare with, so no change is shown.'* && $output != *main* ]]
+}
+
+@test "only the areas compared are said to be unchanged, and the others are named" {
+  both m 800 800
+  lcov head/noisy.lcov noisy 900 1000
+  comment
+  has "No package's figures changed in the areas compared."
+  has 'Not compared: `noisy`.'
+  has '> Every area is at or above its minimum, with no drop to flag in the areas compared.'
+  rm head/*
+  comment
+  has 'Not compared: `m`, `noisy`.'
+  [[ $output != *"figures changed"* ]]
 }
 
 # stub_gh <history>...: main's commits, newest first, as gh gives them.

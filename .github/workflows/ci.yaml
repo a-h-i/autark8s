@@ -73,7 +73,7 @@ jobs:
         with:
           name: coverage
           path: ${{ runner.temp }}/head
-      - name: Main's coverage files
+      - name: The base branch's coverage files
         id: base
         continue-on-error: true
         env:
@@ -86,8 +86,9 @@ jobs:
         env:
           HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
           BASE_COMMIT: ${{ steps.base.outputs.commit }}
+          BRANCH: ${{ github.base_ref }}
         run: |
-          args=(--head "$RUNNER_TEMP/head" --head-commit "$HEAD_COMMIT")
+          args=(--head "$RUNNER_TEMP/head" --head-commit "$HEAD_COMMIT" --base-name "$BRANCH")
           [ -z "$BASE_COMMIT" ] || args+=(--base "$RUNNER_TEMP/base" --base-commit "$BASE_COMMIT")
           scripts/coverage-report "${args[@]}" >"$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >>"$GITHUB_STEP_SUMMARY"
@@ -98,14 +99,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: |
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- coverage -->"))) | .id' | head -n 1)
-          if [ -n "$id" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
-          fi
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: scripts/coverage-post "$GITHUB_REPOSITORY" "$PR" "$HEAD_COMMIT" "$RUNNER_TEMP/comment.md"
   selinux-pkg-check:
     needs: changes
     if: needs.changes.outputs.selinux-pkg-check == 'true'

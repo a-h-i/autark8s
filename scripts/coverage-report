@@ -5,10 +5,11 @@
 
 """Print the pull request comment about line coverage, as Markdown.
 
-  scripts/coverage-report --head <folder> [--head-commit <sha>] [--base <folder> --base-commit <sha>]
+  scripts/coverage-report --head <folder> --base-name <branch> [--head-commit <sha>]
+                          [--base <folder> --base-commit <sha>]
 
 Each folder holds the LCOV files of the unit test tasks: `<area>.lcov`, or `<area>.below` for an area below its
-minimum (scripts/check-coverage). --base holds main's. The areas, their minimums and the drop that is not flagged
+minimum (scripts/check-coverage). --base holds those of the branch --base-name. The areas, their minimums and the drop that is not flagged
 are those of scripts/coverage-minimums. The folders are untrusted: from them only numbers and package paths
 are printed, a path as code and stripped to plain characters.
 """
@@ -26,7 +27,7 @@ TOLERANCE = 5
 # GitHub refuses a comment over 65536 characters.
 LIMIT = 60000
 MAX_BYTES = 32 * 1024 * 1024
-MAX_PACKAGES = 500
+MAX_LISTED = 500
 MAX_CHANGED = 50
 RECORD = re.compile(r"DA:\d{1,9},(\d{1,18})(,|$)")
 
@@ -53,7 +54,7 @@ def clean(path):
 
 
 def read(folder, area):
-    """{package: (hit, found)} of the area's LCOV file, or None without one."""
+    """{raw package path: (hit, found)} of every line of the area's LCOV file, or None without one."""
     if folder is None:
         return None
     for suffix in ("lcov", "below"):
@@ -65,9 +66,7 @@ def read(folder, area):
     packages, package = {}, None
     for line in file.read_text(errors="replace").split("\n"):
         if line.startswith("SF:"):
-            package = clean(posixpath.dirname(line[3:]))
-            if package not in packages and len(packages) >= MAX_PACKAGES:
-                package = None
+            package = posixpath.dirname(line[3:]) or "."
         elif package is not None and (record := RECORD.match(line)):
             hit, found = packages.get(package, (0, 0))
             packages[package] = (hit + (int(record[1]) > 0), found + 1)
@@ -109,12 +108,15 @@ def names(found):
     return ", ".join(f"`{name}`" for name in found)
 
 
-def report(head, base, head_commit, base_commit):
-    rows, below, missing, dropped, changed, sections = [], [], [], [], [], []
+def report(head, base, head_commit, base_commit, base_name):
+    rows, below, missing, dropped, changed, sections, uncompared = [], [], [], [], [], [], []
+    against = f"`{clean(base_name)}`"
     compared = False
     for area, minimum, tolerance in areas():
         now, before = read(head, area), read(base, area)
         compared = compared or before is not None
+        if now is None or before is None:
+            uncompared.append(area)
         if now is None:
             missing.append(area)
             rows.append(f"| ⚪ no figures | `{area}` | — | — | {minimum}% |")
@@ -136,24 +138,28 @@ def report(head, base, head_commit, base_commit):
                 if new == was:
                     continue
                 if new is None:
-                    changed.append(f"|  | `{package}` | removed | — | — |")
+                    changed.append(f"|  | `{clean(package)}` | removed | — | — |")
                     continue
                 mark = {-1: "🟡", 0: "", 1: "🟢"}[moved(new, was, tolerance)]
-                against = "new" if was is None else change(new, was)
-                changed.append(f"| {mark} | `{package}` | {percent(new)} | {against} | {new[0]} of {new[1]} |")
+                delta = "new" if was is None else change(new, was)
+                changed.append(f"| {mark} | `{clean(package)}` | {percent(new)} | {delta} | {new[0]} of {new[1]} |")
+        listed = sorted(now.items())
+        left = len(listed) - MAX_LISTED
+        more = f"{left} more package{' is' if left == 1 else 's are'} not shown."
         sections.append(
             "\n".join(
                 [
                     "<details>",
                     f"<summary><code>{area}</code> — {percent(figure)}</summary>",
                     "",
-                    "| Package | Coverage | Against main | Lines covered |",
+                    f"| Package | Coverage | Against {against} | Lines covered |",
                     "| --- | ---: | ---: | ---: |",
                     *(
-                        f"| `{package}` | {percent(counts)} | {change(counts, (before or {}).get(package))} "
+                        f"| `{clean(package)}` | {percent(counts)} | {change(counts, (before or {}).get(package))} "
                         f"| {counts[0]} of {counts[1]} |"
-                        for package, counts in sorted(now.items())
+                        for package, counts in listed[:MAX_LISTED]
                     ),
+                    *(["", more] if left > 0 else []),
                     "",
                     "</details>",
                 ]
@@ -173,33 +179,36 @@ def report(head, base, head_commit, base_commit):
     elif dropped and not missing:
         sentences.append("Every area is still at or above its minimum.")
     if not sentences:
-        sentences.append("Every area is at or above its minimum" + (", with no drop to flag." if compared else "."))
+        quiet = ", with no drop to flag" + (" in the areas compared" if uncompared else "")
+        sentences.append("Every area is at or above its minimum" + (quiet if compared else "") + ".")
 
     out = [MARKER, "## Line coverage", "", f"> [!{alert}]", f"> {' '.join(sentences)}", ""]
-    out += ["| State | Area | Coverage | Against main | Minimum |", "| --- | --- | ---: | ---: | ---: |", *rows, ""]
+    out += [f"| State | Area | Coverage | Against {against} | Minimum |", "| --- | --- | ---: | ---: | ---: |", *rows, ""]
     notes = []
     if head_commit:
         notes.append(f"Coverage of `{head_commit[:10]}`.")
     if compared:
         noisy = ", ".join(f"{t / 10} in `{a}`" for a, _, t in areas() if t != TOLERANCE)
-        against = f"main at `{base_commit[:10]}`" if base_commit else "main"
+        at = f" at `{base_commit[:10]}`" if base_commit else ""
         notes.append(
-            f"Compared with {against}, in points. A drop of up to {TOLERANCE / 10}"
+            f"Compared with {against}{at}, in points. A drop of up to {TOLERANCE / 10}"
             + (f" ({noisy})" if noisy else "")
             + " is not flagged."
         )
     else:
-        notes.append("No figures from main to compare with, so no change is shown.")
+        notes.append(f"No figures from {against} to compare with, so no change is shown.")
     out += [" ".join(notes), ""]
     if compared:
         out += ["### What changed, by package", ""]
         if changed:
-            out += ["| | Package | Coverage | Against main | Lines covered |", "| --- | --- | ---: | ---: | ---: |"]
+            out += [f"| | Package | Coverage | Against {against} | Lines covered |", "| --- | --- | ---: | ---: | ---: |"]
             out += changed[:MAX_CHANGED]
             if len(changed) > MAX_CHANGED:
                 out += ["", f"{len(changed) - MAX_CHANGED} more changed: see the areas below."]
-        else:
-            out += ["No package's figures changed."]
+        elif len(uncompared) < len(rows):
+            out += ["No package's figures changed" + (" in the areas compared." if uncompared else ".")]
+        if uncompared:
+            out += ["", f"Not compared: {names(uncompared)}."]
         out += [""]
     body = "\n".join(out)
     folded = "\n".join(sections)
@@ -220,8 +229,9 @@ def main():
     parser.add_argument("--head-commit", type=commit, default="")
     parser.add_argument("--base", type=pathlib.Path)
     parser.add_argument("--base-commit", type=commit, default="")
+    parser.add_argument("--base-name", required=True)
     args = parser.parse_args()
-    sys.stdout.write(report(args.head, args.base, args.head_commit, args.base_commit))
+    sys.stdout.write(report(args.head, args.base, args.head_commit, args.base_commit, args.base_name))
 
 
 if __name__ == "__main__":
