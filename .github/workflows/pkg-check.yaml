@@ -73,12 +73,13 @@ jobs:
               echo '```'
             fi
           } >>"$GITHUB_STEP_SUMMARY"
+      # Every path is below the unit's build/, which makes that folder the artifact's root.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.unit }}-${{ matrix.dist }}${{ matrix.release }}
           path: |
             packaging/${{ matrix.unit }}/build/*/rpm/RPMS/*/*.rpm
             packaging/${{ matrix.unit }}/build/*/deb/*.deb
-            packaging/selinux/build/*/sediff.txt
-            packaging/selinux/build/delta-*.txt
+            packaging/${{ matrix.unit }}/build/*/sediff.txt
+            packaging/${{ matrix.unit }}/build/delta-*.txt
           if-no-files-found: error

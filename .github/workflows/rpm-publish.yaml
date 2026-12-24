@@ -66,6 +66,7 @@ jobs:
           source packaging/lib.sh
           for unit in $(units "$DIST"); do
             gh run download "$GITHUB_RUN_ID" --name "$unit-$DIST$RELEASE" --dir "packaging/$unit/build"
+            ls "packaging/$unit/build/$DIST$RELEASE"
           done
       - name: Publish what is new
         env:
