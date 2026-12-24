@@ -51,7 +51,7 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 
 - **Given** a passed check,
 - **when** the operator reads sync's plan,
-- **then** they answer yes only when it creates the lost one's VM and volumes, replaces or changes the `terraform_data` entries of that VM, changes `terraform_data.vms` in place, and holds nothing else. Any line for `talos_cluster`, any Talos machine, another node, a host or DNS means no.
+- **then** they answer yes only when it creates the lost one's VM and volumes on its own host, replaces or changes the `terraform_data` entries of that VM, changes `terraform_data.vms` in place, and holds nothing else. Any line for `talos_cluster`, any Talos machine, another node, a host or DNS means no.
 - **Shown on real plans, none applied:** `talos_cluster` tainted; a survivor's VM tainted; a survivor's vCPUs changed in the topology. Each time the page's rule names the line.
 - **Break:** the taint or the change is left out; the rule names nothing where the stage wants it to.
 
@@ -74,12 +74,15 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 
 ## Another host
 
-**7. The swap of names stays, for another host only.**
+Another host belongs to iteration 3a, with the dead host. Here the page stops that reader, as the replace page does with its swap of names, and no swap is left.
 
-- **Given** a lost control plane, and a fourth host installed and on the cluster's network,
-- **when** the operator follows the page's other-host steps: remove the member, delete the node, swap the names in the topology, sync, configure the proxies,
-- **then** the checks of 1 hold with the new name on the new host, and nothing of the lost one is in etcd, the nodes or the old host.
-- **Break:** the member is not removed; the new one must not become a voting member.
+**7. A reader who needs another host is stopped before anything changes.**
+
+- **Given** a lost control plane whose host can't run the replacement,
+- **when** the operator follows the page's check,
+- **then** the page tells them to change nothing, that the cluster keeps working on two control planes with none to spare, and to ask for help. The topology and etcd are as they were.
+- **And** a reader who moved it to another host in the topology anyway is stopped at the plan by 4: the VM it creates is on another host.
+- **How it is shown:** the text is read in review, since no command tells that a host can't run a VM. The script tests feed the rule of 4 a real plan with the VM's host changed, and one with a DNS line added.
 
 ## What must not change
 
@@ -91,16 +94,15 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 
 One stage, `lost3`, rewritten. The faults are made with `virsh`, `talosctl etcd forfeit-leadership` and `tofu taint`, none of which the page does.
 
-- **One clean run:** about 100 minutes and 43 GiB, on four hosts. An estimate: three hosts and a cluster took 36 minutes, a replacement about 6, and the refusals apply nothing.
-- **The breaks** are the larger cost: about 12, each a run up to its judgement, 40 to 100 minutes. That is 10 to 14 hours of machine time, one at a time on a 62 GiB machine.
-- **A cheaper way, to decide:** run live only the breaks of 1, 2, 3 and 6 (about 8 hours), and show those of 4 by feeding the rule changed copies of a real plan in the script tests.
+- **One clean run:** about 75 minutes and 34 GiB, on three hosts. An estimate: three hosts and a cluster took 36 minutes, a replacement about 6, and the refusals apply nothing.
+- **The breaks** are the larger cost: 10, each a run up to its judgement, 40 to 75 minutes. That is 7 to 12 hours of machine time, one at a time on a 62 GiB machine.
+- **A cheaper way, to decide:** run live only the breaks of 1, 2, 3 and 6 (8 breaks, about 6 to 9 hours), and show those of 4 by feeding the rule changed copies of a real plan in the script tests.
 
 ## Choices left open
 
 1. **The typed `yes`.** Recommended: the stage types it through a pseudo-terminal, which the command takes for a terminal (not tried). This goes beyond "a stage runs the plain command and then `--apply`" in [decisions.md](../decisions.md#a-command-that-asks-is-answered-on-the-page), decided because a stage could not answer a prompt.
-2. **Another host.** Recommended: keep 7. It costs the fourth host and about 25 minutes a run. The other way: the page says the swap onto another host was never run.
-3. **A waiting change (5).** Recommended: set it aside as written. The other way: stop and ask for help, which leaves a reader on two control planes.
-4. **The breaks:** the cheaper way above is recommended.
+2. **A waiting change (5).** Recommended: set it aside as written. The other way: stop and ask for help, which leaves a reader on two control planes.
+3. **The breaks:** the cheaper way above is recommended.
 
 ## What a test can't show
 
