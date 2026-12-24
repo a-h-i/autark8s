@@ -5,10 +5,11 @@
 
 # Usage: scripts/notes-to-main <tag>
 #
-# Opens, and never merges, a pull request into main that adds the notes of <tag>, a patch released
-# from its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to origin, one commit
-# on main's tip that adds docs/releases/<tag>.md and the note files in docs/releases/<tag>/ as they are
-# at the tag, and deletes from docs/releases/unreleased/ the files of the same names that main has.
+# Opens, and never merges, a pull request into main that adds the notes of <tag>, a release whose
+# notes were prepared on its line's release/vX.Y branch: from a branch release-notes/<tag> pushed to
+# origin, one commit on main's tip that adds docs/releases/<tag>.md and the note files in
+# docs/releases/<tag>/ as they are at the tag, and deletes from docs/releases/unreleased/ the files
+# of the same names that main has.
 # Prints the pull request's URL.
 # It opens none, saying why, for a candidate (vX.Y.Z-rc.N) or when main already has the file. When
 # the branch already exists on origin it pushes nothing, and prints the branch's pull request, any

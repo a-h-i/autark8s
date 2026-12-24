@@ -13,9 +13,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/release-gate, in a git repo whose origin/main and origin/release/v0.0
-# share a base commit. A stub `gh` answers `gh run list` from the runs the test records
-# with `run_of`, newest last, filtered and shaped as gh does; it fails as gh does on an HTTP
-# error when its arguments contain GH_FAIL_ON.
+# share a base commit, and each have a commit of their own after it. A stub `gh` answers
+# `gh run list` from the runs the test records with `run_of`, newest last, filtered and shaped
+# as gh does; it fails as gh does on an HTTP error when its arguments contain GH_FAIL_ON.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -87,13 +87,12 @@ green() {
   done
 }
 
-@test "a tag on a main commit counts main's runs and prints main" {
-  green main "$base"
-  git tag v0.1.0 "$main_tip"
-  run_of check main "$main_tip" push success
-  run "$repo/scripts/release-gate" v0.1.0
-  [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = main ]
+@test "a tag on a commit of main that its line's branch doesn't hold is refused, though main is green" {
+  green main "$main_tip"
+  git tag v0.0.4 "$main_tip"
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"v0.0.4 ($main_tip) is not on release/v0.0"* ]]
 }
 
 @test "a failed push run on a branch tag's commit fails it, naming the workflow" {
@@ -106,12 +105,21 @@ green() {
   [[ $output == *"not a success on $branch_tip on release/v0.0: codeql"* ]]
 }
 
-@test "a tag on the branch's base commit counts main's runs and prints main" {
-  green main "$base"
+@test "a commit of both main and the branch passes on the branch's runs, though main's were cancelled" {
+  run_of check main "$base" push cancelled
+  run_of host-vm main "$base" push cancelled
+  green release/v0.0 "$base"
   git tag v0.0.4 "$base"
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = main ]
+}
+
+@test "a commit of both main and the branch is refused when the branch has no runs, though main is green" {
+  green main "$base"
+  git tag v0.0.4 "$base"
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"no push run of check on $base on release/v0.0; tag a commit whose push ran CI"* ]]
 }
 
 @test "a newest branch run of host-vm still in progress fails it" {
@@ -125,23 +133,20 @@ green() {
 }
 
 @test "a failed nightly run on the tag's commit is not judged" {
-  green main "$base"
-  git tag v0.1.0 "$main_tip"
-  run_of check main "$main_tip" push success
-  run_of host-vm main "$main_tip" schedule failure
-  run_of host-vm-nightly main "$main_tip" workflow_dispatch failure
-  run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$base"
+  git tag v0.0.4 "$branch_tip"
+  run_of check release/v0.0 "$branch_tip" push success
+  run_of host-vm release/v0.0 "$branch_tip" schedule failure
+  run_of host-vm-nightly release/v0.0 "$branch_tip" workflow_dispatch failure
+  run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = main ]
 }
 
-@test "a tag on a branch commit counts the branch's runs and prints the branch" {
-  green main "$base"
+@test "a tag on a branch commit counts the branch's runs" {
   git tag v0.0.4 "$branch_tip"
   green release/v0.0 "$branch_tip"
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = release/v0.0 ]
 }
 
 @test "a failed newest branch run of host-vm fails it, naming the run, though main's is green" {
@@ -167,14 +172,13 @@ green() {
 }
 
 @test "a failed push run of macos on the tag's commit is a warning that names the run" {
-  green main "$main_tip"
-  git tag v0.1.0 "$main_tip"
-  run_of macos main "$main_tip" push failure
-  GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$branch_tip"
+  git tag v0.0.4 "$branch_tip"
+  run_of macos release/v0.0 "$branch_tip" push failure
+  GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [[ $output == *"::warning::release-gate: macos is advisory: the newest run of macos on main at or before $main_tip is run 104 (push, on ${main_tip:0:7}): completed failure"* ]]
+  [[ $output == *"::warning::release-gate: macos is advisory: the newest run of macos on release/v0.0 at or before $branch_tip is run 104 (push, on ${branch_tip:0:7}): completed failure"* ]]
   [[ $output != *"::error::"* ]]
-  [ "${lines[-1]}" = main ]
 }
 
 @test "a branch with no run of macos is a warning" {
@@ -185,13 +189,12 @@ green() {
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
   [[ $output == *"release-gate: macos is advisory: no run of macos on release/v0.0 at or before $branch_tip"* ]]
-  [ "${lines[-1]}" = release/v0.0 ]
 }
 
 @test "a green newest run of macos gives no warning" {
-  green main "$main_tip"
-  git tag v0.1.0 "$main_tip"
-  run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$branch_tip"
+  git tag v0.0.4 "$branch_tip"
+  run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
   [[ $output != *advisory* ]]
 }
@@ -204,7 +207,6 @@ green() {
   run_of host-vm release/v0.0 "$branch_tip" workflow_dispatch success
   run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = release/v0.0 ]
 }
 
 @test "a branch commit with no run of check is refused, even with one on main" {
@@ -216,26 +218,27 @@ green() {
   [[ $output == *"no push run of check on $branch_tip on release/v0.0; tag a commit whose push ran CI"* ]]
 }
 
-@test "a tag on neither main nor its line's branch is refused, naming the branches" {
-  git tag v0.0.4 "$stray"
-  run "$repo/scripts/release-gate" v0.0.4
+@test "a tag whose line has no branch is refused, naming the branch" {
+  green main "$main_tip"
+  git tag v0.1.0 "$main_tip"
+  run "$repo/scripts/release-gate" v0.1.0
   [ "$status" -eq 1 ]
-  [[ $output == *"v0.0.4 ($stray) is on neither main nor release/v0.0"* ]]
+  [[ $output == *"v0.1.0 ($main_tip) is not on release/v0.1"* ]]
 }
 
-@test "a tag on another line's branch is refused, naming the branches" {
+@test "a tag on another line's branch is refused, naming its own" {
   git tag v0.1.2 "$branch_tip"
   green release/v0.0 "$branch_tip"
   run "$repo/scripts/release-gate" v0.1.2
   [ "$status" -eq 1 ]
-  [[ $output == *"v0.1.2 ($branch_tip) is on neither main nor release/v0.1"* ]]
+  [[ $output == *"v0.1.2 ($branch_tip) is not on release/v0.1"* ]]
 }
 
 @test "a run on another commit than the tag's is refused" {
-  git tag v0.1.0 "$main_tip"
-  GITHUB_SHA=$base run "$repo/scripts/release-gate" v0.1.0
+  git tag v0.0.4 "$branch_tip"
+  GITHUB_SHA=$base run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"this run is on $base, not on v0.1.0 ($main_tip)"* ]]
+  [[ $output == *"this run is on $base, not on v0.0.4 ($branch_tip)"* ]]
 }
 
 @test "a gh failure on the branch's runs of host-vm is refused" {
@@ -249,43 +252,42 @@ green() {
 }
 
 @test "a gh failure on the commit's push runs is refused" {
-  git tag v0.1.0 "$main_tip"
-  GH_FAIL_ON="--commit $main_tip" run "$repo/scripts/release-gate" v0.1.0
+  git tag v0.0.4 "$branch_tip"
+  GH_FAIL_ON="--commit $branch_tip" run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"gh run list failed for the push runs on $main_tip"* ]]
+  [[ $output == *"gh run list failed for the push runs on $branch_tip"* ]]
 }
 
 @test "a refusal is an error annotation in GitHub Actions" {
   git tag v0.0.4 "$stray"
   GITHUB_ACTIONS=true run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"::error::release-gate: v0.0.4 ($stray) is on neither main nor release/v0.0"* ]]
+  [[ $output == *"::error::release-gate: v0.0.4 ($stray) is not on release/v0.0"* ]]
 }
 
 @test "a run of check on an earlier commit doesn't count for the tagged one" {
-  green main "$base"
-  git tag v0.1.0 "$main_tip"
-  run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$base"
+  git tag v0.0.4 "$branch_tip"
+  run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
-  [[ $output == *"no push run of check on $main_tip on main; tag a commit whose push ran CI"* ]]
+  [[ $output == *"no push run of check on $branch_tip on release/v0.0; tag a commit whose push ran CI"* ]]
 }
 
 @test "a failed run of a workflow named like adi-live but not adi-live-* is judged" {
-  green main "$base"
-  git tag v0.1.0 "$main_tip"
-  run_of check main "$main_tip" push success
-  run_of adi-liveness main "$main_tip" push failure
-  run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$base"
+  git tag v0.0.4 "$branch_tip"
+  run_of check release/v0.0 "$branch_tip" push success
+  run_of adi-liveness release/v0.0 "$branch_tip" push failure
+  run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 1 ]
 }
 
 @test "a failed run of any adi-live-* workflow on the tag's commit is not judged" {
-  green main "$base"
-  git tag v0.1.0 "$main_tip"
-  run_of check main "$main_tip" push success
-  run_of adi-live-azure main "$main_tip" push failure
-  run_of adi-live-route53 main "$main_tip" push failure
-  run "$repo/scripts/release-gate" v0.1.0
+  green release/v0.0 "$base"
+  git tag v0.0.4 "$branch_tip"
+  run_of check release/v0.0 "$branch_tip" push success
+  run_of adi-live-azure release/v0.0 "$branch_tip" push failure
+  run_of adi-live-route53 release/v0.0 "$branch_tip" push failure
+  run "$repo/scripts/release-gate" v0.0.4
   [ "$status" -eq 0 ]
-  [ "${lines[-1]}" = main ]
 }

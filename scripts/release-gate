@@ -5,10 +5,8 @@
 
 # Usage: scripts/release-gate <tag>
 #
-# Succeeds, printing the tag's branch, when the commit of <tag> (vX.Y.Z or vX.Y.Z-rc.N)
-# passed its CI. The branch is main when the commit is on origin/main, else
-# release/vX.Y for the tag's own minor when the commit is on origin/release/vX.Y; a tag
-# on neither is refused. On that branch:
+# Succeeds when the commit of <tag> (vX.Y.Z or vX.Y.Z-rc.N) is on origin/release/vX.Y, the
+# release branch of the tag's own minor, and passed its CI there. Only that branch's runs count:
 #   - every push run on the commit succeeded, the release and macos workflows aside, and
 #     every adi-live-* workflow, since ADI has versions of its own;
 #   - check ran on the commit;
@@ -18,7 +16,7 @@
 # not a success, or there is none, the gate prints a warning.
 # With GITHUB_SHA set, it must be the tag's commit. It reads the runs with `gh`, signed
 # in or with GH_TOKEN set, and the history from the repo it runs in, whose tag and
-# origin branches must be fetched. Each refusal ends it with status 1 and a line that
+# origin's release branch must be fetched. Each refusal ends it with status 1 and a line that
 # says why, an error annotation when GITHUB_ACTIONS is set.
 set -euo pipefail
 
@@ -33,25 +31,17 @@ fail() {
 }
 tag=$1
 [[ $tag =~ ^v([0-9]+\.[0-9]+)\.[0-9]+(-rc\.[0-9]+)?$ ]] || fail "$tag is not vX.Y.Z or vX.Y.Z-rc.N"
-line=release/v${BASH_REMATCH[1]}
+branch=release/v${BASH_REMATCH[1]}
 
 sha=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") || fail "no tag $tag in this repo"
 if [[ -n ${GITHUB_SHA:-} && $GITHUB_SHA != "$sha" ]]; then
   fail "this run is on $GITHUB_SHA, not on $tag ($sha); start it on the tag: gh workflow run release.yaml --ref $tag -f tag=$tag"
 fi
 
-on_branch() {
-  git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null \
-    && git merge-base --is-ancestor "$sha" "refs/remotes/origin/$1"
-}
-if on_branch main; then
-  branch=main
-elif on_branch "$line"; then
-  branch=$line
-else
-  fail "$tag ($sha) is on neither main nor $line"
+if ! git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null \
+  || ! git merge-base --is-ancestor "$sha" "refs/remotes/origin/$branch"; then
+  fail "$tag ($sha) is not on $branch"
 fi
-echo "release-gate: $tag is on $branch" >&2
 
 runs=$(gh run list --commit "$sha" --event push --branch "$branch" --limit 100 \
   --json workflowName,status,conclusion) || fail "gh run list failed for the push runs on $sha on $branch"
@@ -96,4 +86,4 @@ if ! reason=$(newest_run macos 2>&1); then
   reason=${reason#*release-gate: }
   echo "${GITHUB_ACTIONS:+::warning::}release-gate: macos is advisory: ${reason:-no run of macos on $branch at or before $sha}" >&2
 fi
-echo "$branch"
+echo "release-gate: $tag passed its CI on $branch" >&2

@@ -1,6 +1,6 @@
 # The release flow
 
-For the people who release autark8s: what a release is made of, the script that prepares one, the workflow that publishes it, the gate a tag has to pass, and the release branches that patches are tagged on. ADI's parts are released apart, on tags of their own: [section 9](#9-adis-releases).
+For the people who release autark8s: what a release is made of, the script that prepares one, the workflow that publishes it, the gate a tag has to pass, and the release branches that every release is tagged on. ADI's parts are released apart, on tags of their own: [section 9](#9-adis-releases).
 
 A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a candidate for a version: it uses that version's notes, goes everywhere a release does, and its GitHub release is marked as a pre-release.
 
@@ -8,8 +8,8 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut on `release/vX.Y`, or on `main` as [a fast-forward](#a-patch-by-fast-forward), when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
-- **`v0.X.0` (minor):** change-boxed. Cut on `main` when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
+- **`v0.X.Y` (patch):** cut when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
+- **`v0.X.0` (minor):** change-boxed. Cut when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
 ## 1. What a release publishes
@@ -83,9 +83,9 @@ scripts/prepare-release vX.Y.Z
 - **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/`, so a note can be edited and the script run again without a commit between.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
-The commit goes to `main` like any other, and its CI runs. The tag goes on that commit or a later one of `main`, whose CI is green: the workflow reads the notes from the tag's commit.
+The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag goes on it once the branch's CI is green: the workflow reads the notes from the tag's commit.
 
-A patch is prepared the same way on its line's branch, `release/vX.Y`, or on `main` when it is [fast-forwarded](#a-patch-by-fast-forward). On the branch:
+A patch made of cherry-picks is prepared the same way on its line's branch:
 
 - **The branch has its own `docs/releases/unreleased/`.** A cherry-pick brings the fix's file with it, and `scripts/prepare-release` runs on the branch.
 - **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` folder, and deletes from `main`'s `docs/releases/unreleased/` the files of the same names, so it merges as it is. A note that was backported and reverted before the release is not in the folder, so it stays.
@@ -93,42 +93,30 @@ A patch is prepared the same way on its line's branch, `release/vX.Y`, or on `ma
 
 ## 3. The gate
 
-The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate), on the tag's branch:
+The release workflow first checks that the tag's commit was tested, with [scripts/release-gate](../../scripts/release-gate). It refuses the release unless all of these hold, counting only the runs of the tag's release branch, never `main`'s:
 
-- **`main`** when the commit is on `main`;
-- **else `release/vX.Y`,** for the tag's own minor, when the commit is on that branch;
-- **else none:** the tag is refused. A tag `v0.1.2` on `release/v0.0` is refused.
-
-It refuses the release unless all of these hold, counting only runs on the tag's branch:
-
+- **The tag's commit is on `release/vX.Y`,** the branch of the tag's own minor. A tag `v0.1.2` on `release/v0.0` is refused, and so is one on a commit that only `main` has.
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
 - **Every push run on the tag's commit succeeded,** whatever the workflow, except `macos` and the `adi-live-*` workflows: ADI has versions of its own.
-  - A commit that starts `rpm-publish` or `deb-publish` ([packaging/README.md](../../packaging/README.md#release-a-package)) can have to wait for an earlier publish. Tag once they are green.
-- **`check` ran on that commit.** It has no path filter, so every commit has a run.
+- **`check` ran on that commit.** It has no path filter, so every push to the branch starts one, on the last commit pushed.
 - **For `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
 
 `macos` is advisory, since GitHub can have no macOS runner to give: the gate prints a warning when its newest run isn't green. Read that run before you go on: a failure of the checks or tests is a fault on an adopter's Mac, and a run that got no runner can be rerun.
 
-"Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
+"Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. A failed or cancelled push run on the tag's commit itself is rerun: no other run replaces it there. What replaces any other failed newest run is a newer one that passes:
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
-- for `host-vm` and `install-vm`, a run started by hand on the tag's branch, which counts like a push run:
+- for `host-vm` and `install-vm`, a run started by hand on the branch, which counts like a push run:
 
   ```sh
-  gh workflow run host-vm.yaml --ref main
+  gh workflow run host-vm.yaml --ref release/vX.Y
   ```
 
   Start it with no inputs. `host-vm` takes a `base` input, and the gate cannot see a base chosen by hand.
 
-A run on `main` never stands in for a release branch's. The release workflow starts the three on a branch it cuts ([section 7](#7-release-branches)). On a branch cut by hand, start them by hand, or a tag whose branch no push has run `host-vm` and `install-vm` on is refused:
-
-```sh
-gh workflow run macos.yaml --ref release/vX.Y
-gh workflow run host-vm.yaml --ref release/vX.Y
-gh workflow run install-vm.yaml --ref release/vX.Y
-```
+**What the gate does not see:** the workflows that run on `main` only, such as `rpm-publish` and `deb-publish` ([packaging/README.md](../../packaging/README.md#release-a-package)). When the release needs a package version that was just merged, see that its publish is green before you tag.
 
 ### Release signing keys
 
@@ -161,18 +149,13 @@ Each `*.asc` file in `.github/release-signing-keys/` is the public key of one pe
 | `smoke`            | Uses what was built as an adopter would: the CLI initializing a fresh project, the collection installed from a URL. Pushes both OCI artifacts to a throwaway registry and pulls them back.                                      |
 | `release`          | Attests the archives, creates a draft GitHub release with them, pushes the two OCI artifacts under `sha-<commit>` and signs each digest with cosign as this workflow. Then it gives them the version and publishes the release. |
 | `website`          | Tells the website's repository that a release was published.                                                                                                                                                                    |
-| `release-branch`   | For a published `vX.Y.0` whose gate branch is `main`: creates `release/vX.Y` at the tag's commit, and starts `macos`, `host-vm` and `install-vm` on it.                                                                         |
-| `notes-to-main`    | For a published patch whose gate branch is a `release/vX.Y`: opens a pull request into `main` that adds the patch's notes.                                                                                                      |
+| `notes-to-main`    | For a published release whose notes `main` doesn't have, a patch of cherry-picks: opens a pull request into `main` that adds them.                                                                                              |
 | `reference-update` | For a published release or candidate not below the highest published full release: opens a pull request into `main` that moves `examples/reference` to it with its own `autark8s update`.                                       |
 
 - **The Latest marker stays on the highest release.** A tag below the highest published full release is created and published with `--latest=false` ([scripts/release-latest](../../scripts/release-latest)), so a patch to an older line doesn't take the marker from a newer one.
-- **`release-branch` cuts each minor's branch.** [scripts/cut-release-branch](../../scripts/cut-release-branch) creates `release/vX.Y` through GitHub's API with the release GitHub App's token, made for this repository only, with `contents: write`. The `release-branches` ruleset lets only the app and admins create a `release/*` branch. It starts the VM workflows with the workflow's own token, with `actions: write`: a `workflow_dispatch` made with it starts a run. It cuts none for a candidate or a patch.
-  - **When the branch exists at the tag's commit,** it creates nothing, and starts only the VM workflows with no run on the branch, so a rerun of a job that failed after the cut repairs it.
-  - **If the branch exists at another commit,** the job fails and says so. The branch is left as it is: [Cutting a branch](#cutting-a-branch) says what to do.
-  - **A failure of `release-branch` leaves the release published.**
-- **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag and adds the note files in `docs/releases/vX.Y.Z/` as they are at the tag, deletes from `docs/releases/unreleased/` the files of the same names, and opens the pull request. It opens none for a candidate or when `main` already has the file. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.
+- **`notes-to-main` never merges.** [scripts/notes-to-main](../../scripts/notes-to-main) pushes a branch `release-notes/vX.Y.Z` from `main`'s tip, with one commit that adds `docs/releases/vX.Y.Z.md` as it is at the tag and adds the note files in `docs/releases/vX.Y.Z/` as they are at the tag, deletes from `docs/releases/unreleased/` the files of the same names, and opens the pull request. It opens none for a candidate, or when `main` already has the file: a minor's notes, and those of a patch by fast-forward, are prepared there. When the branch exists it pushes nothing, and opens its pull request if it has none, so a rerun of a job that failed after the push repairs it. The pull request goes through `main`'s ruleset like any other.
 - **`notes-to-main` uses the release GitHub App's token,** made for this repository only, with `contents: write` and `pull-requests: write`. A pull request opened with the workflow's own token would start no workflow, so `main`'s required CI would never run on it.
-- **A failure of `notes-to-main` leaves the release published.** Open the pull request by hand ([Cutting a release](cut-a-release.md#6-cutting-a-patch)).
+- **A failure of `notes-to-main` leaves the release published.** Open the pull request by hand ([Cutting a release](cut-a-release.md#a-patch-by-cherry-pick)).
 - **`reference-update` moves the reference project as an adopter's project moves.** [scripts/update-reference](../../scripts/update-reference) downloads the tag's CLI from the release, verifies its build attestation by this workflow on the tag, and runs its `autark8s update --to <tag>` in `examples/reference`, on `main`'s tip. It pushes the commits `update` made as a branch `reference-update/<tag>` and opens the pull request, with the same app token as `notes-to-main`, and never merges it. The pull request's CI is the first run of `update` on a real project with a real release.
   - **A candidate's pull request is not merged.** It is for its CI, and for fixing `update` before the release. The full release's pull request is the one that merges, so `main`'s reference project pins only releases.
   - **If `update` stops** for a file it could not merge or a step for the operator, the job commits what `update` left, conflict markers included, and opens the pull request as a draft with `update`'s output in its body. The same when `update` ends before the tag, at a version deployed on its own.
@@ -202,18 +185,18 @@ Started by hand with `publish` off, the workflow runs the gate, builds, runs the
 
 ## 5. Releasing, step by step
 
-1. `scripts/prepare-release vX.Y.Z`, for a candidate or for the release, review the file it wrote, commit and push.
-2. Wait for that commit's CI. If the newest `host-vm` or `install-vm` run is not green, start one by hand, as in section 3. A push to `main` cancels the push runs still going on the commits before it, and a cancelled run fails the gate: tag a commit whose runs finished, which after merging several pull requests at once is the last one.
+[Cutting a release](cut-a-release.md) has the commands, and the order for a patch made of cherry-picks.
+
+1. Prepare the notes on `main`, for a candidate or for the release.
+2. Create `release/vX.Y` at that commit, or move it up to it, and wait for the branch's CI. When it finds a fault, fix it on `main` and move the branch up again.
    Check that the last `host-vm-nightly` run on `main` is green. It tests the host upgrade from the last release, which the gate tests only after the tag; if it is red or predates a host change, start one with `gh workflow run host-vm-nightly.yaml --ref main` and wait for it.
    Read the last `scan-cluster-images` run on `main`. It checks the cluster images, the ADI bridge and the newest released driver images, and fails when an image cannot be scanned, its findings cannot be parsed or a newer image clears a critical finding: take a newer image in this release, or leave it for the next. It never blocks the release.
-3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag: `git tag -s vX.Y.Z-rc.1 -m vX.Y.Z-rc.1 && git push origin vX.Y.Z-rc.1`.
+3. Tag the commit with a signed tag, using a key in `.github/release-signing-keys/`, and push the tag.
 4. Watch the `release` workflow. If it fails, after a fix make a new tag.
 5. Once the release is published, `reference-update` opens its pull request into `main`.
-   - **A candidate's:** read its CI. A failure there, or a stop, is a problem of `update` or of the release: fix it on `main` and tag the next candidate. Then close the pull request, unmerged.
+   - **A candidate's:** read its CI. A failure there, or a stop, is a problem of `update` or of the release: fix it on `main`, move the branch up and tag the next candidate. Then close the pull request, unmerged.
    - **A release's:** if it is a draft, make the fix on its branch, as the body's output says, then mark it ready. Merge it once its CI passes, like any other.
    - **If the job failed,** open the pull request by hand, from a checkout of `main` signed in with `gh`: `scripts/update-reference vX.Y.Z`.
-
-A patch follows the same steps on `release/vX.Y`, or on `main` when it is [fast-forwarded](#a-patch-by-fast-forward): [Cutting a release](cut-a-release.md#6-cutting-a-patch) gives the order.
 
 ## 6. A snapshot for `autark8s update`
 
@@ -250,10 +233,11 @@ A patch follows the same steps on `release/vX.Y`, or on `main` when it is [fast-
 
 ## 7. Release branches
 
-A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that line's branch, `release/vX.Y`.
+Every platform release, a candidate, a minor or a patch, is tagged on its minor line's branch, `release/vX.Y`. Merges to `main` don't touch the branch, so none cancels the CI of a release.
 
-- **One branch per minor line,** `release/vX.Y`. The release workflow cuts it at `vX.Y.0` when that release is published ([section 4](#4-the-release-workflow)). `release/v0.0` was cut by hand from v0.0.3.
-- **What is tagged where:** a minor's first release, `vX.Y.0`, and its candidates are tagged on `main`. A patch, `vX.Y.Z` with `Z` above 0, is tagged on `release/vX.Y`, or on `main` when the branch is [fast-forwarded](#a-patch-by-fast-forward) to it.
+- **The branch comes before the tag.** [scripts/cut-release-branch](../../scripts/cut-release-branch) creates it at a commit of `main`, for the minor's first tag.
+- **It is moved up to `main`** for each later tag, as long as `main` holds nothing the release can't carry. After that it takes cherry-picks.
+- **An admin creates it and moves it.** The rulesets let no other person create a `release/*` branch, or push to one without a pull request.
 - **A fix lands on `main` first,** and, unless the branch is fast-forwarded, is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes, and on the newest minor line also dependency updates and new features that are not breaking. Nothing breaking, nothing an adopter must do beyond a step in the notes.
@@ -266,37 +250,25 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
 - **What stays on `main` only:** Renovate, checking and publishing the RPM and deb packages, and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
-- **The notes:** the branch has its own `docs/releases/unreleased/`, and the notes of a patch tagged on it land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
+- **The notes:** the branch has its own `docs/releases/unreleased/`, and the notes prepared on it land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### A patch by fast-forward
 
-The newest minor line's patches are released from `main` until a breaking change lands there: the patch is tagged on `main`, and `release/vX.Y` is fast-forwarded to the tag.
+The newest minor line's patches are released from `main` until a breaking change lands there: `release/vX.Y` is fast-forwarded to `main`, and the patch is tagged on the branch.
 
 - **Everything on `main` since the line's last release ships,** so all of it must be something a patch may carry.
 - **A breaking change on `main` ends it.** From then until the next minor ships, the line's patches are cherry-picks. Hold a breaking pull request until the line can do without `main`.
 - **Nothing is merged into the branch,** and no pull request gets the line's `backport/vX.Y` label: a commit of the branch's own stops the fast-forward.
-- **A branch with commits of its own can be reset to the tag once,** by an admin, when `main` has the change of each of them and no release is tagged on them. Otherwise the line's patches stay cherry-picks.
-- **The gate reads `main`'s runs,** and the notes are already on `main`, so `notes-to-main` has nothing to do.
+- **A branch with commits of its own can be reset to `main` once,** by an admin, when `main` has the change of each of them and no release is tagged on them. Otherwise the line's patches stay cherry-picks.
+- **The notes are already on `main`,** so `notes-to-main` has nothing to do.
 
 [Cutting a release](cut-a-release.md#a-patch-by-fast-forward) has the steps.
 
-### Cutting a branch
+### What starts on the branch
 
-The release workflow's `release-branch` job cuts the branch. Cut it by hand only if that job failed:
-
-- **It failed before creating the branch,** for a token or a ruleset: fix the cause and re-run the job.
-- **It failed because `release/vX.Y` exists at another commit:** find out why the branch is there. When it should start at the tag, an admin deletes it and re-runs the job. Otherwise leave it, and start the three workflows on it if they have not run.
-- **Re-running is not possible:** an admin cuts it by hand:
-
-  ```sh
-  git fetch origin --tags
-  git push origin vX.Y.0^{commit}:refs/heads/release/vX.Y
-  gh workflow run macos.yaml --ref release/vX.Y
-  gh workflow run host-vm.yaml --ref release/vX.Y
-  gh workflow run install-vm.yaml --ref release/vX.Y
-  ```
-
-The three runs started by hand give the gate a run of each VM workflow on the branch: a run on `main` never stands in for one ([section 3](#3-the-gate)).
+- **Creating it** starts the workflows with no path filter, `check` and `macos`. The others start only when the commit itself changes a path they watch, so `scripts/cut-release-branch` starts `host-vm` and `install-vm`.
+- **Moving it up** starts `check` and `macos`, and each workflow that watches a path changed since the commit the branch was on.
+- **Resetting it** compares with the commit it was on in the same way, so what both sides hold starts nothing, though the gate no longer counts the runs on the commits thrown away. Start `host-vm` and `install-vm` by hand.
 
 ## 8. Backporting a fix
 
