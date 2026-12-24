@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Print the checks pkg-check.yaml runs, one for each unit and release, as a workflow's matrix takes them:
+# [{"unit":"host","dist":"alma","release":"10"}, ...].
+# Usage: packaging/checks rpm|deb|BASE, from the repository's root.
+#
+# rpm and deb give every unit's checks for the releases whose packages have that format. BASE, a commit, gives those
+# of each unit HEAD changes since: its folder or a path in its unit.yaml's built-from, or those of a unit it needs. All units
+# are given when a file they share changed. Needs git and jq.
+set -euo pipefail
+source packaging/lib.sh
+[[ $# -eq 1 ]] || {
+  echo "usage: packaging/checks rpm|deb|BASE" >&2
+  exit 2
+}
+format=''
+case $1 in
+  rpm | deb) format=$1 ;;
+  *) base=$(git rev-parse --verify "$1^{commit}") ;;
+esac
+shared=(':(glob)packaging/*' ':(glob)images/*-build-tools/**' LICENSE .github/workflows/pkg-check.yaml .github/workflows/ci.yaml)
+
+# changed PATHSPEC...: whether HEAD differs from the base there.
+changed() {
+  ! git diff --quiet "$base" HEAD -- "$@" ':!packaging/README.md'
+}
+
+# wanted UNIT: whether the unit is to be checked.
+wanted() {
+  local part
+  [[ -z $format ]] || return 0
+  for part in "$1" $(yaml_list "packaging/$1/unit.yaml" needs); do
+    # shellcheck disable=SC2046 # One word a path.
+    changed "packaging/$part" $(yaml_list "packaging/$part/unit.yaml" built-from) && return 0
+  done
+  changed "${shared[@]}"
+}
+
+for unit in $(units); do
+  ! wanted "$unit" || releases "$unit" | while read -r dist release; do
+    [[ -n $format && $(package_format "$dist") != "$format" ]] || echo "$unit $dist $release"
+  done
+done | jq --raw-input --null-input --compact-output '[inputs | split(" ") | {unit: .[0], dist: .[1], release: .[2]}]'

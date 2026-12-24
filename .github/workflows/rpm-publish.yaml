@@ -1,6 +1,7 @@
 name: rpm-publish
 # Publishes to rpm.autark8s.org each package version of packaging/ it doesn't have yet, signed (packaging/publish-rpm),
-# after the check of every unit with an RPM has passed in this run (packaging/require-checks).
+# after the check of every unit with an RPM has passed in this run (pkg-check.yaml).
+# What it signs are the packages those checks tested, from the run's artifacts; one that is missing ends the publish.
 # It starts when a merge can have something to publish: a spec, which holds a package's version, the list of releases,
 # the public key, or publish-rpm, which writes each distribution's autark8s.repo.
 # Only the publish job reads the signing key and the bucket's credentials.
@@ -20,16 +21,10 @@ concurrency:
   cancel-in-progress: false
   queue: max
 jobs:
-  selinux:
-    uses: ./.github/workflows/selinux-pkg-check.yaml
-  host:
-    uses: ./.github/workflows/host-pkg-check.yaml
-  libvirt-exporter:
-    uses: ./.github/workflows/libvirt-exporter-pkg-check.yaml
-  smartctl-exporter:
-    uses: ./.github/workflows/smartctl-exporter-pkg-check.yaml
-  autark8s-dev:
-    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
+  pkg-check:
+    uses: ./.github/workflows/pkg-check.yaml
+    with:
+      checks: rpm
   releases:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -44,9 +39,12 @@ jobs:
           releases=$(packaging/releases --json --format rpm)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
   publish:
-    needs: [releases, selinux, host, libvirt-exporter, smartctl-exporter, autark8s-dev]
+    needs: [releases, pkg-check]
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -59,16 +57,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Every unit with an RPM has a check this run waited for
+      - name: The packages this run checked, of every unit of the distribution
         env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: packaging/require-checks rpm
-      - name: Build
-        env:
-          IMAGE_RUNTIME: docker
+          GH_TOKEN: ${{ github.token }}
           DIST: ${{ matrix.dist }}
           RELEASE: ${{ matrix.release }}
-        run: packaging/build-unit "$DIST" "$RELEASE"
+        run: |
+          source packaging/lib.sh
+          for unit in $(units "$DIST"); do
+            gh run download "$GITHUB_RUN_ID" --name "$unit-$DIST$RELEASE" --dir "packaging/$unit/build"
+          done
       - name: Publish what is new
         env:
           IMAGE_RUNTIME: docker

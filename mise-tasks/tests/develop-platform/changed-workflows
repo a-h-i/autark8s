@@ -40,13 +40,6 @@ change() {
   git commit -qm change
 }
 
-# checks: the packages' checks that a change since the last commit runs.
-checks() {
-  "$repo/scripts/changed-workflows" HEAD^ selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-    autark8s-dev-pkg-check \
-    | sed -n 's/-pkg-check=true$//p' | paste -sd' ' -
-}
-
 # workflow PATTERN...: .github/workflows/w.yaml with these on.push.paths.
 workflow() {
   P=$(printf '%s\n' "$@") yq -n '.on.push.paths = (strenv(P) | split("\n"))' >.github/workflows/w.yaml
@@ -55,45 +48,6 @@ workflow() {
 runs() {
   run "$repo/scripts/changed-workflows" "${@:-HEAD^}" w
   [ "$status" -eq 0 ]
-}
-
-@test "a change to the host's folder runs the host's check alone" {
-  change packaging/host/autark8s-host.spec
-  [[ $(checks) == "host" ]]
-}
-
-@test "a change to a unit the host's package requires runs that unit's check and the host's, and no other" {
-  change packaging/libvirt-exporter/autark8s-libvirt-exporter.spec
-  [[ $(checks) == "host libvirt-exporter" ]]
-  change packaging/smartctl-exporter/autark8s-smartctl-exporter.spec
-  [[ $(checks) == "host smartctl-exporter" ]]
-  change packaging/selinux/autark8s.te
-  [[ $(checks) == "selinux host" ]]
-}
-
-@test "a change to what the dev platform's package is built from runs its check alone" {
-  for file in packaging/autark8s-dev/autark8s-dev.spec mise.toml LICENSE dev-platform/cmd/autark8s-dev/main.go dev-platform/go.sum \
-    dev-platform/systemd/autark8s-dev-netd.service dev-platform/new-folder/new.go; do
-    change "$file"
-    [[ $(checks) == "autark8s-dev" ]]
-  done
-}
-
-@test "a change to the dev platform's live proofs or its README runs no package's check" {
-  change dev-platform/tests/net-live/run dev-platform/tests/ca-live/cahelper/main.go dev-platform/README.md
-  [[ -z $(checks) ]]
-}
-
-@test "a change to a file or an image every unit is built with runs every check" {
-  for file in packaging/distributions.yaml packaging/publish-rpm images/fedora-build-tools/Dockerfile .github/workflows/pkg-check.yaml; do
-    change "$file"
-    [[ $(checks) == "selinux host libvirt-exporter smartctl-exporter autark8s-dev" ]]
-  done
-}
-
-@test "a change outside packaging/ runs no check" {
-  change docs/a.md images/another-image/Dockerfile
-  [[ -z $(checks) ]]
 }
 
 @test "a change to the ADI schema, the SDK or one driver runs the live test, and another driver's does not" {
@@ -235,5 +189,5 @@ publish() {
   [[ $output == *"can't match the pattern a/[bc]"* ]]
   run "$repo/scripts/changed-workflows" HEAD^ pkg-check
   [ "$status" -eq 1 ]
-  [[ $output == *"pkg-check.yaml has no on.push.paths and no PKG_CHECK_TRIGGER_PATHS"* ]]
+  [[ $output == *"pkg-check.yaml has no on.push.paths"* ]]
 }

@@ -14,7 +14,7 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `releases`                                                  | Prints the releases a unit is built for                                                                                                                                                                        |
 | `build-unit`, `build-rpm`, `build-deb`                      | Build and lint units' packages for a release, in `images/<distribution>-build-tools`                                                                                                                           |
 | `check-unit`, `compare-builds`, `test-install`              | Build a unit and what it needs, build the unit again and compare the two, and run its test: its own `test`, or for a unit with none, an install and a removal                                                  |
-| `require-checks`                                            | Refuses to publish while a unit has no check that the publishing workflow of its format waited for                                                                                                             |
+| `checks`                                                    | Lists the checks to run, each unit for each release: all of a format, or those of the units a pull request changes                                                                                             |
 | `publish-rpm`, `sign-rpm-repo`, `verify-rpm-repo`           | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
 | `publish-deb`, `sign-deb-repo`, `verify-deb-repo`           | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
 | `rpmlint.toml`                                              | rpmlint's settings for every unit                                                                                                                                                                              |
@@ -58,12 +58,12 @@ sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubuntur
 
 Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish-rpm` and `publish-deb` never read that folder.
 
-In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release: on a pull request that changes what the unit is built from, unless it goes into a release branch, and before every publish of the unit's format. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check on every such push to `main`.
+In CI, `pkg-check.yaml` runs `check-unit` for each unit and release `checks` lists: on a pull request, unless it goes into a release branch, for the units it changes, and before every publish for each unit of the publish's format. A pull request changes a unit when it changes the unit's folder, a path in its `built-from`, or a unit it needs, and every unit when it changes a file they share, such as a script of this folder or a build image.
 
 ## Release a package
 
 1. Change the `Version` or the `Release` in the unit's spec, with its `%changelog` entry, and for a deb, add the version to `debian/changelog`.
-2. Merge it to `main`. A changed spec starts `rpm-publish.yaml`, and a changed `debian/changelog` `deb-publish.yaml`. Each checks every unit of its format, and publishes every package whose file name its repository doesn't have.
+2. Merge it to `main`. A changed spec starts `rpm-publish.yaml`, and a changed `debian/changelog` `deb-publish.yaml`. Each checks every unit of its format, and publishes, of the packages it tested, every one whose file name its repository doesn't have.
 
 - **Nothing else that is merged starts a publish,** but a change to `distributions.yaml`, the public key or, for the RPMs, `publish-rpm`, which writes `autark8s.repo`. Each of the two runs one publish at a time.
 - **A publish that fails is red, and nothing tries again by itself:** rerun it (`gh run rerun <run id>`). A rerun builds the same commit, so when the fault is in the repository, give a package a new version with the fix.
@@ -97,6 +97,4 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 ## Add a unit
 
-1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when what it is built from is made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
-2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
-3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in a job named as the unit and the `needs` of `publish`. Until then that workflow publishes nothing, for any unit (`require-checks`).
+Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when what it is built from is made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments. In `unit.yaml`, `built-from` lists every path outside the folder that its packages are built from, so that a pull request that changes one checks the unit. CI and the publishes find the folder by its `unit.yaml`.

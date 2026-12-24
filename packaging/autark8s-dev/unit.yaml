@@ -1,2 +1,4 @@
 # The distributions of packaging/distributions.yaml its package is built for.
 distributions: [fedora, alma, debian, ubuntu]
+# What its package is built from outside its folder, as git pathspecs: `:!` leaves a path out.
+built-from: [dev-platform, ":!dev-platform/tests", ":!dev-platform/README.md", mise.toml, mise.lock]
