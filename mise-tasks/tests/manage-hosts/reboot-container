@@ -1,0 +1,121 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="The host collection's reboot playbook, on a container that goes down and comes back"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/playbooks/**",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-reboot-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for ansible/ansible_collections/autark8s/host/playbooks/reboot.yml on an AlmaLinux container with systemd, which
+# really goes down. A container has no initramfs, so a stub autark8s records the unlock; tests/host-vm unlocks a real one.
+
+load ../../../tests/scripts/test_host
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  export BATS_TEST_TIMEOUT=240
+  needs_podman
+  cd "$BATS_TEST_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible ANSIBLE_PIPELINING=True
+  : >"$ANSIBLE_CONFIG"
+  mkdir stubs
+  # The unlock, and the boot the host was in when it came.
+  cat >stubs/autark8s <<EOF
+#!/usr/bin/env bash
+echo "\$* in boot \$(cat $BATS_TEST_TMPDIR/boot_id)" >>$BATS_TEST_TMPDIR/unlocks
+EOF
+  chmod +x stubs/autark8s
+  export PATH=$BATS_TEST_TMPDIR/stubs:$PATH
+  start_test_host
+  assert_in_test_host
+  first_boot=$(<boot_id)
+}
+
+teardown() {
+  stop_test_host
+}
+
+# reboot <encrypted: true|false> [ansible-playbook args]: the reboot playbook on the container, whose storage says so.
+reboot() {
+  # shellcheck disable=SC2154 # test_host.bash sets it
+  run ansible-playbook -i "$inventory" autark8s.host.reboot -e "{storage: {system: {encrypted: $1}}}" \
+    -e '{"reboot_ssh_args": ["-o", "ProxyJump=bastion"]}' "${@:2}"
+}
+
+ended_well() {
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "a host goes down and comes back, and is not unlocked when its system is not encrypted" {
+  start_again_after 5
+  reboot false
+  ended_well
+  [ "$(<boot_id)" != "$first_boot" ]
+  [ ! -e unlocks ]
+}
+
+@test "an encrypted host that is slow to stop is unlocked only once it has started anew, with the extra ssh options" {
+  # Stopped before sshd, as a host's VMs are: the host answers for another 30 seconds.
+  # shellcheck disable=SC2154 # test_host.bash sets it
+  podman exec -i "$host_id" sh -c 'cat >/etc/systemd/system/slow.service && systemctl daemon-reload && systemctl start slow' <<'EOF'
+[Unit]
+After=sshd.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/sleep 30
+EOF
+  start_again_after 0
+  reboot true
+  ended_well
+  [ "$(<boot_id)" != "$first_boot" ]
+  [ "$(<unlocks)" = "--project . host unlock host-1 -- -o ProxyJump=bastion in boot $(<boot_id)" ]
+}
+
+@test "a host that does not go down fails, is not unlocked, and keeps the next host from rebooting" {
+  local next
+  next=$(sed 's/host-1:/host-2:/; 1,2d' "$inventory")
+  printf '%s\n' "$next" >>"$inventory"
+  reboot true -e reboot_command=true -e reboot_timeout=15
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"host-1 answers now, and its reboot could not be confirmed (Timed out waiting for last boot time check (timeout=15)). Look at the host before you reboot it again: it may still be going down, or wait for its unlock. No further host was rebooted."* ]] || {
+    echo "$output"; return 1
+  }
+  [[ "$output" != *host-2* ]]
+  [ ! -e unlocks ]
+}
+
+@test "a host that does not come back fails, and is not unlocked" {
+  reboot true -e reboot_timeout=5
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"host-1 does not answer now, and its reboot could not be confirmed (Timed out waiting for last boot time check (timeout=5)). Look at the host before you reboot it again: it may still be going down, or wait for its unlock. No further host was rebooted."* ]] || {
+    echo "$output"; return 1
+  }
+  [ ! -e unlocks ]
+}
+
+@test "the dry run says whether each host would be unlocked, and reboots none" {
+  reboot false --check
+  ended_well
+  [[ "$output" == *'"unlock": false'* ]]
+  reboot true --check
+  ended_well
+  [[ "$output" == *'"unlock": true'* ]]
+  [ "$(podman inspect -f '{{.State.Running}}' "$host_id")" = true ]
+  [ ! -e unlocks ]
+}

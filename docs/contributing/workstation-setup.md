@@ -2,7 +2,7 @@
 
 What a machine needs to work on this repo, beyond what an adopter's needs. Do steps 3 and 6 of [setting up a workstation](../runbooks/set-up-a-workstation.md) first, from this repo's root.
 
-- **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. The doctor doesn't check for it.
+- **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. On Linux, `tests:manage-hosts:reboot-container` needs podman itself, rootless, and skips without it. The doctor doesn't check for either.
 - **`mise run setup`** installs what is not a tool: the Ansible collections, and the npm package the diagrams take their colours from. `mise install` runs it, and so does entering the repo in a shell with `mise activate`.
 - **In a worktree, start mise inside it,** or in the main checkout with `-C`. Started elsewhere, `mise -C <worktree>` on a worktree below `.claude/worktrees/` can pass a task without running it ([mise.md](../../design/mise.md#3-working-with-it)).
 - **The hooks** are installed by entering the repo in a shell with `mise activate`. A different existing hook is moved to `<hook>.old`. The headers of [scripts/pre-commit](../../scripts/pre-commit) and [scripts/pre-push](../../scripts/pre-push) say what each does.

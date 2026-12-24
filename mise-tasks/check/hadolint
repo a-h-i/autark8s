@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced --source-files bash
-#MISE description="hadolint on the images' Dockerfiles"
+#MISE description="hadolint on the images' Dockerfiles and Containerfiles"
 #MISE tags=["check"]
 #MISE sources=[
 #MISE   "scripts/traced",
@@ -22,11 +22,11 @@
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
-# hadolint passes on every Dockerfile under images/, with its settings from .hadolint.yaml.
+# hadolint passes on every Dockerfile and Containerfile under images/, with its settings from .hadolint.yaml.
 check_hadolint() {
   local files
   files=$(check_files)
-  files=$(grep -E '^images/[^/]+/Dockerfile$' <<<"$files") || return 0
+  files=$(grep -E '^images/[^/]+/(Dockerfile|Containerfile)$' <<<"$files") || return 0
   (cd "$REPO_ROOT" && xargs hadolint --config .hadolint.yaml --no-color <<<"$files" 2>&1)
 }
 

@@ -204,17 +204,19 @@ vm_booted() {
 }
 
 vm_reboot() {
-  local tree=$1 options
+  local tree=$1 options before after
   vm_say "rebooting the host with autark8s host reboot"
   mapfile -t options < <(vm_ssh_options)
   tree_connection
-  python3 -c 'import json, sys; print(json.dumps({"ansible_host": "127.0.0.1", "reboot_ssh_port": int(sys.argv[1]), "reboot_ssh_args": sys.argv[2:]}))' \
-    "$VM_PORT" "${options[@]}" >"$HOST_VM_STATE/reboot.json"
+  python3 -c 'import json, sys; print(json.dumps({"reboot_ssh_args": sys.argv[1:]}))' "${options[@]}" >"$HOST_VM_STATE/reboot.json"
+  before=$(vm_ssh cat /proc/sys/kernel/random/boot_id) || vm_die "can't read the host's boot ID"
   tree_exec "$tree" ansible reboot "$HOST_VM_NAME" --apply -- -e "@$(tree_vars "$tree")" \
     -e "@$HOST_VM_STATE/connection.yml" -e "@$HOST_VM_STATE/reboot.json" >"$HOST_VM_STATE/reboot.log" 2>&1 || {
       tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
       vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
     }
+  after=$(vm_ssh 'test ! -e /etc/initrd-release && cat /proc/sys/kernel/random/boot_id') || vm_die "autark8s host reboot ended before the host's system answered"
+  [[ $after != "$before" ]] || vm_die "autark8s host reboot ended, and the host has not rebooted"
   vm_booted
 }
 
