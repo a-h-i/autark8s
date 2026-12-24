@@ -288,7 +288,9 @@ spare_state() {
 
 # names_both <log>: the log names a partition of the group's drive and its copy as having the same GUID.
 names_both() {
-  grep -qE "$(vm_drive_id "$serial").*/dev/nvme[0-9]+n1p1.* and .*/dev/nvme[0-9]+n1p1.* have the same" "$1"
+  local line
+  line=$(grep -m 1 -F 'have the same' "$1") || return 1
+  [[ $line == *"$(vm_drive_id "$serial")"* && $line =~ /dev/nvme[0-9]+n1p1\ .*\ and\ /dev/nvme[0-9]+n1p1\  ]]
 }
 
 # refuses_beside_copy <what> <log>: the working tree's run refuses before any change, names both, and leaves the copy as it was.

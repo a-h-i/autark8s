@@ -855,7 +855,7 @@ class Planner:
             elif refused:
                 self.errors.append(f"{who}: {COPY}")
             else:
-                self.notes.append(f"{who}. Nothing on them changes this run; before the next boot, {COPY}")
+                self.notes.append(f"{who}. Nothing on them changes this run, but the next boot may open either: {COPY}")
 
     def _at(self, dev, holds=True):
         """Returns a device's reference for an action, refusing one that nothing lasting names."""
