@@ -84,7 +84,7 @@ What the decision rests on. None of the five is the shape that was chosen.
 ## Other facts the design rests on
 
 - **The project's root keeps its links:** `project.Root` uses `filepath.Abs` (`cli/internal/project/project.go:72`), which gave the link's path when run from a link.
-- **A new build folder should cause no plan for a VM that exists:** `create` is under `ignore_changes` (`iso.tf:46-48`). Read, not run; the live run shows it.
+- **A new build folder changes nothing for a VM that exists:** a provisioner's command is not in the state, and `create` is under `ignore_changes` (`iso.tf:46-48`). Run on 2026-12-24 in a copy of the module with a mocked provider: an apply, then a plan with another `build_dir`, gave `No changes`, and a plan with another MTU gave one change. No test in `tofu/modules/talos-vm/tests/` holds it: they plan with one `build_dir`. Not run on a real VM.
 - **An ISO built before the change is not built again after it:** the build step is in the state, and only a new system disk replaces it (`iso.tf:13-28`). Run in a scratch root of that form, without libvirt: after a failed upload and a change of folder the apply failed again, and it passed once the ISO's folder was moved to the new one.
 - **`RenameText` replaces fixed strings** (`cli/internal/update/rename_text.go`). The description in a project's `main.tf` has the cluster's name in its middle: `$XDG_RUNTIME_DIR/autark8s/small/build`.
 - **A command group prints its help and exits 0 for a subcommand it doesn't have:** `cluster runtime-folder small` with today's CLI, and `host nosuch`. A page's line on an older CLI then goes on with the help text as the folder, and `talosctl` finds no such folder.

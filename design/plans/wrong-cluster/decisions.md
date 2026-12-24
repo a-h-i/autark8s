@@ -42,6 +42,20 @@
 
 - **Decided (maintainer, 2026-12-23):** #1065 first, then #1061, after the primary work of `design/plans/control-plane-move`. This plan does not design #1061.
 
+### #1065 is two iterations, the command first
+
+- **Decided (maintainer, 2026-12-24):** the command and the pages first, then the folder's new levels.
+- **Why:** the change to where admin credentials are written is then small, and no page changes with it.
+- **Rejected:** one pull request for both. The new levels before the pages: their snapshot step would write into a folder that is not there.
+
+## The proof
+
+### Unit tests show it, and no live run
+
+- **Decided (maintainer, 2026-12-24):** "This is a kind of change that only needs tight unit tests, no need for mocks fixtures or live runs." It covers both iterations, which say `Proven live: no` with this reason.
+- **Why:** the fault is which folder a path names, and one place names it. More would be busy work taken for diligence.
+- **Rejected:** a test on the built command with a stub `talosctl` and two fixture projects; the `restore` and `lost3` stages; a live run with one or two clusters.
+
 ## The release
 
 ### A `Fixed` note in the next v0.2 patch

@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-24
 
 The problem is in [#1065](https://github.com/a-h-i/autark8s/issues/1065). Why it is built this way is in [decisions.md](decisions.md).
 
@@ -82,10 +82,7 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
   - Every page, stage, workflow and project text that spells the folder ([the list](findings.md#every-place-that-spells-the-folder)), the help of `talosconfig` and `kubeconfig` included.
   - **The update step:** `autark8s update` rewrites the rule in a project's `AGENTS.md` to "in memory, under `autark8s/` in the runtime folder", which stays true in iteration 2. It belongs here, with the template it follows. The description in `tofu/clusters/<cluster>/main.tf` changes in the template only: it has the cluster's name in its middle, which `RenameText` can't match, and nobody sets that variable by hand.
 - **Release note:** `Added`, area `cli`: `autark8s cluster runtime-folder` prints the folder in memory that holds a cluster's files, without an age key; the runbooks use it, and `autark8s update` rewrites the rule in `AGENTS.md`. Nothing to do. A patch may carry it ([release branches](../../../docs/contributing/release-flow.md#7-release-branches)).
-- **Shown by:**
-  1. **A test of the command,** without an age key: it prints the folder `cluster talosconfig` writes to, and nothing on stdout when it fails.
-  2. **`tests/e2e/run restore`,** which takes a snapshot and restores from it by the page's lines, and `tests/e2e/run lost3` for the replace runbook. `move` and `move3` use the same snapshot line.
-  3. **The macOS job,** read before the merge, since it is advisory: with no RAM disk and no age key, the command makes the disk, and `cluster talosconfig` then writes to the folder it printed.
+- **Shown by a unit test of the command:** it prints the cluster's folder without an age key, and nothing on stdout when it fails. The pages, the stages and the macOS job change because they would be wrong otherwise, and no live run of them is asked for ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
 - **Watch:**
   - [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) change the same pages and stages and add more. Start after they merge, and search again.
   - The stages keep their private runtime folder: it goes with the run, snapshot included.
@@ -95,13 +92,14 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
 ### 2. Two projects never share a cluster's files
 
 - **Outcome:** two trial projects that both followed the quickstart each keep their own `demo`.
-- **Holds:** the two levels and `project.txt`, in the runtime folder and under `~/.config`; the help of `kubeconfig --oidc`; `design/secrets.md`; a row in `.agents/review-boards/guarantees.md` that names test 1; the `Fixed` note with the upgrade steps. No page changes. Closes #1065.
-- **Shown by:**
-  1. **A test with two projects,** on the built command. Both folders are called `my-project`, both projects have the same `repo.url` and a cluster `c`, and they share one runtime folder. After both ran `cluster kubeconfig` (a stub `talosctl` answers with the endpoint of the talosconfig it is given), `cluster talosconfig` and `cluster kubeconfig --oidc`, each file of the first still holds the first's endpoint, and each project's `tofu` got its own build folder. It fails today ([seen](findings.md#the-fault-with-two-projects)). A fix that uses the name without the hash fails it too.
-  2. **A test of the name** for a path with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 255 bytes, and for a link that is pointed at another project; and that `project.txt` gives the path back.
-  3. **A test of the modes:** all four levels exist with 0755 first, and are 0700 afterwards; `project.txt` is 0600.
-  4. **One live run with one cluster:** `tests/e2e/run cluster --keep` with `main`'s CLI, then with the fix `cluster kubeconfig` reaches that cluster and `cluster sync` says that nothing changed.
-- **Not planned: a run with two clusters.** The fault is which file a path names, and test 1 shows it on every change. Two clusters need about 52 GiB (26 each, `tests/e2e/lib.sh:312`), and `barn` had 51 on 2026-12-23. A way in which a real kubeconfig differs from the stub's here would change that.
+- **Holds:** the two levels and `project.txt`, in the runtime folder and under `~/.config`; the help of `kubeconfig --oidc`; `design/secrets.md`; a row in `.agents/review-boards/guarantees.md` that names the test of two projects; the `Fixed` note with the upgrade steps. No page changes. Closes #1065.
+- **Shown by unit tests of the one place that makes the levels,** given a parent folder, a project's root and a cluster. No stub `talosctl`, no fixture project, no cluster ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+  1. **Two projects:** two roots with the same last part and one cluster name give two folders. A fix that uses the name without the hash fails it.
+  2. **The name,** for a last part with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 64 bytes, and for a link that is pointed at another project.
+  3. **`project.txt`** gives the path back.
+  4. **The modes:** every level exists with 0755 first, and is 0700 afterwards; `project.txt` is 0600.
+  5. **The `--oidc` place** gets the same levels under its own parent.
+- **A sync after the upgrade changes nothing:** `build_dir` is in no value a plan compares. No module test holds that today; it was [run once](findings.md#other-facts-the-design-rests-on) on the module with a mocked provider.
 - **Watch:** two tests look for a left-over private folder with a pattern on the old path (`cluster_bootstrap_test.go:85`, `cluster_sync_test.go:123`): unchanged, they pass whatever is left.
 
 ### 3. A failed command leaves no other cluster in the shell
@@ -115,14 +113,14 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
 
 ## Calls made without the user
 
+The maintainer approved the plan with them.
+
 1. `<project-name>` is the last part of the project's folder, made safe and cut at 64 bytes; `<path-hash>` is 16 digits long.
 2. The links in the project's path are resolved.
 3. `project.txt` stays, under `<path-hash>/`.
 4. The command is `cluster runtime-folder`, it makes the folder, and it has no `--oidc`.
 5. The CLI leaves the old files alone, and the release note says what to do.
-6. #1065 is two iterations, the command first.
-7. No run with two clusters.
-8. `autark8s update` leaves the description in a project's `main.tf` as it is.
+6. `autark8s update` leaves the description in a project's `main.tf` as it is.
 
 ## Accepted
 
