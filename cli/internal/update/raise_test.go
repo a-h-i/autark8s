@@ -308,8 +308,12 @@ func TestARaisedFileKeepsItsMode(t *testing.T) {
 	raiseTo(t, root, "v0.2.0", "v0.2.1")
 
 	assertFiles(t, root, map[string]string{requirementsFile: newStarters(t, "v0.2.1")[requirementsFile]})
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
-		t.Errorf("mode %v, error %v, want 0755", info.Mode(), err)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v, want 0755", info.Mode())
 	}
 }
 
