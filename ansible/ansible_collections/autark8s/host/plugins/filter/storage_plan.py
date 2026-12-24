@@ -70,7 +70,7 @@ SAME_SIZE_SECTORS = 2048
 PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
 REINSTALL = "Changing it is a reinstall."
 REPLACE = "docs/procedures/replace-a-mirrored-drive.md"
-COPY = "one is a copy of the other, so detach the one that isn't needed, or see docs/troubleshooting/host-storage.md"
+COPY = "one is a copy, so detach the one that isn't needed, or see docs/troubleshooting/host-storage.md"
 REMOVE_ORDER = [
     "add_to_devices_file",
     "retire_pool",
@@ -82,6 +82,8 @@ REMOVE_ORDER = [
     "wipe_drive",
 ]
 RESIZE_ORDER = ["resume_pvmove", "pvmove", "resize_pv", "resize_luks", "resize_partition"]
+# The actions after which what a device held can't be had back, or has moved.
+LOSES = [a for a in REMOVE_ORDER if a not in ("add_to_devices_file", "retire_pool")] + RESIZE_ORDER
 CREATE_ORDER = ["create_partition", "create_array", "format_luks", "open_luks", "create_vg"]
 
 
@@ -146,7 +148,7 @@ class Observation:
             return
         self._block()
         self._contents()
-        self._guids()
+        self._entries()
         self._mounts()
         self._lvm()
         self._md()
@@ -264,26 +266,38 @@ class Observation:
                 d["fstype"] = keep
                 d["uuid"] = [u for t, u in signs if t == keep][0]
 
-    def _guids(self):
-        """Sets the GUID of every partition on the host, on the host file's drives and off them, from the drives' tables."""
-        self.guids = {n: d["partuuid"] for n, d in self.devs.items() if d["partuuid"]}
+    def _entries(self):
+        """Sets every partition entry of every drive's table, and how to name one that the kernel has no device for."""
+        self.entries, self.unseen, self.tables = [], {}, {}
         for name, d in sorted(self.devs.items()):
-            if d["type"] != "disk" or name in self.drive_of:
+            if d["type"] != "disk":
                 continue
-            key = "table:" + os.path.basename(name)
-            if key not in self.cmds:
-                self.errors.append(f"the observation has no {key}")
-                continue
-            c = self.cmds[key]
-            if c.get("rc", 0) != 0 or not (c.get("stdout") or "").strip():
-                continue
-            table = self.parsed(
-                key, c["stdout"], lambda t: self._table(json.loads(t)["partitiontable"]), "sfdisk --json"
-            )
-            by_number = {p["n"]: p["uuid"] for p in (table or {}).get("parts", [])}
-            for part in self.children[name]:
-                if self.devs[part]["type"] == "part" and by_number.get(self.devs[part]["partn"]):
-                    self.guids[part] = by_number[self.devs[part]["partn"]]
+            if name in self.drive_of:
+                table = self.drives[self.drive_of[name]]["table"]
+            else:
+                table = self._table_off_the_host_file(name)
+            self.tables[name] = table
+            kernel = {self.devs[c]["partn"]: c for c in self.children[name] if self.devs[c]["type"] == "part"}
+            for p in (table or {}).get("parts", []):
+                dev = kernel.get(p["n"])
+                if not dev:
+                    dev = f"partition {p['n']} of {name}"
+                    self.unseen[dev] = name
+                self.entries.append({"dev": dev, "guid": p["uuid"]})
+
+    def _table_off_the_host_file(self, disk):
+        """Returns the table of a drive that isn't in hardware.drives, or None when none can be read."""
+        key = "table:" + os.path.basename(disk)
+        if key not in self.cmds:
+            self.errors.append(f"the observation has no {key}")
+            return None
+        c = self.cmds[key]
+        if c.get("rc", 0) != 0:
+            return None
+        try:
+            return self._table(json.loads(c.get("stdout") or "")["partitiontable"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
 
     def _signatures(self):
         """Refuses a device on a hardware drive whose wipefs reading fails, is unclear or disagrees with sfdisk or the kernel.
@@ -738,22 +752,66 @@ class Observation:
 
     def described(self, dev):
         """Returns a device's kernel name and where it is, for a person to find it."""
-        disks = [x for x in self.disks_under(dev)]
+        disks = [self.unseen[dev]] if dev in self.unseen else self.disks_under(dev)
         where = [self.drive_of.get(x) or f"{x}, which isn't in hardware.drives" for x in disks]
         return f"{dev} (on {' and '.join(where)})"
 
+    def carriers(self, uuid):
+        """Returns the devices with an md superblock of that array, by wipefs."""
+        return sorted(
+            n
+            for n, signs in self.signs.items()
+            if any(t == "linux_raid_member" and plain_uuid(u) == plain_uuid(uuid) for t, u in signs or [])
+        )
+
+    def members(self, uuid):
+        """Returns the devices mdadm lists as an array's, running or not."""
+        own = {x for m in self.md.values() if plain_uuid(m["uuid"]) == plain_uuid(uuid) for x in m["members"]}
+        return sorted(own | {x for e in self.arrays if plain_uuid(e["uuid"]) == plain_uuid(uuid) for x in e["devices"]})
+
     def twins(self):
         """Returns the devices that share an identity, as {(device, ...): [identity, ...]}."""
+        # An array's members can show what is on the array, so they and the array count as one holder.
+        array_of = {n: m["uuid"] for n, m in self.md.items()}
+        for n, signs in self.signs.items():
+            array_of.update({n: u for t, u in signs or [] if t == "linux_raid_member"})
         same = {}
-        for n, guid in self.guids.items():
-            same.setdefault(f"partition GUID {guid.lower()}", []).append(n)
-        for n, d in self.devs.items():
-            if d.get("fstype") in ONE_DEVICE and d.get("uuid"):
-                same.setdefault(f"{ONE_DEVICE[d['fstype']]} UUID {d['uuid']}", []).append(n)
+        for e in self.entries:
+            if e["guid"]:
+                same.setdefault(f"partition GUID {e['guid']}", {}).setdefault(e["dev"], set()).add(e["dev"])
+        for n, signs in self.signs.items():
+            holder = "array " + plain_uuid(array_of[n]) if n in array_of else n
+            for t, u in signs or []:
+                if t in ONE_DEVICE and u:
+                    same.setdefault(f"{ONE_DEVICE[t]} UUID {u}", {}).setdefault(holder, set()).add(n)
         out = {}
-        for what, devs in sorted(same.items()):
-            if len(devs) > 1:
-                out.setdefault(tuple(sorted(devs)), []).append(what)
+        for what, holders in sorted(same.items()):
+            if len(holders) > 1:
+                out.setdefault(tuple(sorted(set().union(*holders.values()))), []).append(what)
+        for uuid in sorted({e["uuid"] for e in self.arrays} | {m["uuid"] for m in self.md.values()}):
+            own = self.members(uuid)
+            others = set(self.carriers(uuid)) - set(own)
+            if own and others:
+                out.setdefault(tuple(sorted(others | set(own))), []).append(f"array UUID {uuid}")
+        return out
+
+    def unread(self):
+        """Returns what can't be read of the devices off the host file's drives, a line for each, by device.
+
+        A drive with no medium has size 0; one that is blank reads as having no signatures."""
+        out = {}
+        for name, d in sorted(self.devs.items()):
+            if not reads_signatures(d["type"]) or self.signed(name) or not _int(d.get("size")):
+                continue
+            signs = self.signs.get(name)
+            shows_table = {t for t, _ in signs or []} & TABLE_SIGNS or any(
+                self.devs[c]["type"] == "part" for c in self.children[name]
+            )
+            failed = [] if signs is not None else [f"`wipefs {name}`"]
+            if d["type"] == "disk" and not self.tables[name] and shows_table:
+                failed.append(f"`sfdisk --json {name}`")
+            if failed:
+                out[name] = f"{self.described(name)} can't be read with {' and '.join(failed)}"
         return out
 
     def signed(self, name):
@@ -824,15 +882,15 @@ class Planner:
     def _copies(self):
         """Names the devices that share an identity: a refusal when an action touches one, or anything else is refused."""
         o = self.o
-        if not hasattr(o, "guids"):
+        if not hasattr(o, "entries") or not hasattr(o, "md"):
             return
         gone = {d for a in self.actions if a["action"] in REMOVE_ORDER for d in a["devs"]}
         for a in self.actions:
             if a["action"] == "create_partition":
-                has = sorted(n for n, g in o.guids.items() if g.lower() == a["partuuid"] and n not in gone)
+                has = sorted({e["dev"] for e in o.entries if e["guid"] == a["partuuid"]} - gone)
                 what = f"partition GUID {a['partuuid']}"
             elif a["action"] == "create_array":
-                has = sorted(n for e in o.arrays if e["uuid"] == a["uuid"] for n in e["devices"] if n not in gone)
+                has = sorted({*o.members(a["uuid"]), *o.carriers(a["uuid"])} - gone)
                 what = f"array UUID {a['uuid']}"
             else:
                 continue
@@ -856,6 +914,17 @@ class Planner:
                 self.errors.append(f"{who}: {COPY}")
             else:
                 self.notes.append(f"{who}. Nothing on them changes this run, but the next boot may open either: {COPY}")
+        loses = [f"{a['action']} {a['target']}" for a in self.actions if a["action"] in LOSES]
+        for name, what in o.unread().items():
+            if loses:
+                self.errors.append(
+                    f"{what}, so it may hold a copy of what the plan would change ({', '.join(loses)}): detach it, or run the "
+                    f"command by hand to see why it fails"
+                )
+            elif not refused:
+                self.notes.append(
+                    f"{what}. This run removes and resizes nothing; one that does is refused until {name} can be read"
+                )
 
     def _at(self, dev, holds=True):
         """Returns a device's reference for an action, refusing one that nothing lasting names."""
@@ -2187,7 +2256,13 @@ class Planner:
         for i in items:
             ns = next_start(i["start"])
             if i["end"] > i["cur"] and i["end"] >= ns:
-                other = next(j for j in items if j["start"] == ns)
+                other = next((j for j in items if j["start"] == ns), None)
+                if not other:
+                    self.errors.append(
+                        f"the slice {i['stack']['vg']} can't grow to {gib((i['end'] - i['start'] + 1) * sector)} on {did}: there is "
+                        f"room for {gib((last - i['start'] + 1) * sector)} up to the end of the drive"
+                    )
+                    continue
                 self.errors.append(
                     f"the slice {i['stack']['vg']} can't grow to {gib((i['end'] - i['start'] + 1) * sector)} on {did}: partition {other['n']}{f' ({other["name"]})' if other['name'] else ''} is in the way"
                 )

@@ -15,6 +15,7 @@ import uuid as uuidlib
 import pytest
 
 from ansible_collections.autark8s.host.plugins.filter.storage_plan import (
+    Observation,
     main,
     storage_collect,
     storage_describe,
@@ -64,6 +65,11 @@ def lvm_uid(*parts):
 def md_uid(*parts):
     h = uuidlib.uuid5(NS, ":".join(str(p) for p in parts)).hex
     return ":".join([h[0:8], h[8:16], h[16:24], h[24:32]])
+
+
+def member_uid(array):
+    """An array's UUID as wipefs prints it on a member; md_uid is the same one as mdadm prints it."""
+    return str(uuidlib.UUID(array.replace(":", "")))
 
 
 def pnode(dev, n):
@@ -116,7 +122,8 @@ class Render:
         elif "pv" in c:
             self.pv(dev, size, c["pv"], where)
         elif "md" in c:
-            b["fstype"], b["uuid"] = "linux_raid_member", uid(c["md"], "member")
+            array = self.sc.get("arrays", {}).get(c["md"], {}).get("uuid", md_uid(c["md"], "md"))
+            b["fstype"], b["uuid"] = "linux_raid_member", member_uid(array)
             self.md_members.setdefault(c["md"], []).append(dev)
 
     def pv(self, dev, size, p, where):
@@ -831,7 +838,7 @@ VMS_PV = holding(VMS_AT, "LVM2_member", lvm_uid(f"{A}:4:luks", "pv"))
 DATA_AT = {"mapper": f"luks-{DATA_LUKS}", "on": holding({"drive": B}, "crypto_LUKS", DATA_LUKS)}
 HDD_AT = {
     "array": md_uid("hdd", "md"),
-    "members": [holding({"drive": d}, "linux_raid_member", uid("hdd", "member")) for d in (C, D)],
+    "members": [holding({"drive": d}, "linux_raid_member", member_uid(md_uid("hdd", "md"))) for d in (C, D)],
 }
 A1, A2, A3, A4 = (pnode(DEV_A, n) for n in range(1, 5))
 
@@ -2562,9 +2569,9 @@ def test_an_array_member_that_holds_something_else_is_wiped_and_another_array_on
         "uuid": md_uid("old", "md"),
         "at": {
             "array": md_uid("old", "md"),
-            "members": [holding({"drive": C}, "linux_raid_member", uid("old", "member"))],
+            "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         },
-        "members": [holding({"drive": C}, "linux_raid_member", uid("old", "member"))],
+        "members": [holding({"drive": C}, "linux_raid_member", member_uid(md_uid("old", "md")))],
         "devs": ["/dev/md5", DEV_C],
     }
     assert [line.split()[:2] for line in storage_erases(result["actions"])][0] == ["stop_array", "/dev/md5"]
@@ -3083,6 +3090,13 @@ def small_after_vms(**small):
     part.update(small)
     sc["drives"][A]["partitions"].append(part)
     return sc
+
+
+def test_growing_the_last_slice_beyond_the_drive_is_refused_with_the_space_there_is():
+    room = (512 * GIB // 512 - 34 - VMS_START + 1) * 512 / GIB
+    assert errors(built(), declared(vms(1024), DATA_DECL)) == [
+        f"the slice vms can't grow to 1024.00 GiB on {A}: there is room for {room:.2f} GiB up to the end of the drive"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -4132,7 +4146,7 @@ def test_prepare_finds_an_arrays_luks_volume_whatever_it_assembled_as(array):
 
 
 def test_prepare_finds_a_mirrors_luks_volume_on_the_system_array():
-    members = [holding(part_at(d, 5, VMS_PART_START), "linux_raid_member", uid("vms", "member")) for d in (H1, H2)]
+    members = [holding(part_at(d, 5, VMS_PART_START), "linux_raid_member", member_uid(VMS_MD)) for d in (H1, H2)]
     at = holding({"array": VMS_MD, "members": members}, "crypto_LUKS", VMS_LUKS)
     assert storage_prepare(render(mirror_built()), mirror_declared()) == [
         {"vg": "vms", "device": "/dev/md127", "at": at, "uuid": VMS_LUKS, "label": "vms", "open": True}
@@ -4471,6 +4485,156 @@ def test_a_new_array_whose_uuid_another_drive_already_has_is_not_made():
     assert refusal.startswith(
         f"create_array hdd would give the array UUID {uuid}, which {USB} (on {ON_USB}) already has"
     )
+
+
+def test_a_partition_only_the_table_has_still_counts_as_a_copy():
+    sc = twin_partition(built(), A, 4)
+    sc["unlisted"]["usb-Z"]["partitions"][0]["kernel_missing"] = True
+    [refusal] = errors(sc, NO_VMS)
+    assert refusal.startswith(
+        f"{A4} (on {A}) and partition 1 of {USB} (on {ON_USB}) have the same partition GUID {uid(A, 4, 'part')}, and the plan "
+        "would change one (remove_vg vms): "
+    )
+
+
+def test_a_new_partition_whose_guid_only_a_table_has_is_not_made():
+    sc = host()
+    guid = uid_of(plan(sc), "create_partition")
+    old = {"n": 4, "start": 85987328, "size": 2048, "uuid": guid, "kernel_missing": True}
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 512 * GIB, "partitions": [old]}}
+    [refusal] = errors(sc)
+    assert f"which partition 4 of {USB} (on {ON_USB}) already has" in refusal
+
+
+VMS_ONLY = declared(("vms", {"on": A, "encrypted": True}))
+PLAIN_DATA = {"pv": {"vg": "data", "lvs": []}}
+DATA_PV = lvm_uid(B, "pv")
+
+
+def plain_data():
+    """built(), with data the physical volume itself on B."""
+    sc = built()
+    sc["drives"][B]["content"] = copy.deepcopy(PLAIN_DATA)
+    return sc
+
+
+def beside(sc, *signs):
+    """A scenario with an unpartitioned drive off the host file on which wipefs finds these signatures."""
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 512 * GIB}}
+    if ("crypto_LUKS", DATA_LUKS) in signs:
+        dump = render(built())["commands"]["luks-dump:" + os.path.basename(DEV_B)]
+        edit(sc, "luks-dump:sdz", dump)
+    return edit(sc, "wipefs:sdz", wipefs(*signs))
+
+
+@pytest.mark.parametrize(
+    "sc, sign, what",
+    [
+        (built, ("crypto_LUKS", DATA_LUKS), f"LUKS UUID {DATA_LUKS}"),
+        (plain_data, ("LVM2_member", DATA_PV), f"physical volume UUID {DATA_PV}"),
+    ],
+    ids=["LUKS", "physical volume"],
+)
+@pytest.mark.parametrize("more", [[], [("ext4", "f0000000-0000-4000-8000-000000000001")]], ids=["alone", "beside ext4"])
+def test_every_luks_and_physical_volume_signature_on_another_drive_counts_as_a_copy(sc, sign, what, more):
+    [refusal] = errors(beside(sc(), sign, *more), VMS_ONLY)
+    assert refusal.startswith(f"{DEV_B} (on {B}) and {USB} (on {ON_USB}) have the same {what}, and the plan would")
+
+
+def test_one_device_with_its_header_twice_is_not_a_copy():
+    sc = beside(built(), ("crypto_LUKS", HDD_LUKS), ("crypto_LUKS", HDD_LUKS))
+    assert plan(sc, VMS_ONLY)["notes"] == plan(built(), VMS_ONLY)["notes"]
+
+
+def test_a_members_signature_off_its_array_counts_as_a_copy_though_mdadms_scan_omits_it():
+    array = md_uid("hdd", "md")
+    sc = beside(hdd_built(), ("linux_raid_member", member_uid(array)))
+    same = f"{DEV_C} (on {C}) and {DEV_D} (on {D}) and {USB} (on {ON_USB}) have the same array UUID {array}"
+    [note] = plan(sc, hdd_declared())["notes"]
+    assert note.startswith(f"{same}. Nothing on them changes this run")
+    [refusal] = errors(sc, declared(hardware_drives=[A, B, C, D]))
+    assert refusal.startswith(f"{same}, and the plan would change one (")
+
+
+def test_a_stopped_array_with_a_copied_member_that_mdadm_lists_is_not_removed():
+    sc = hdd_built()
+    sc["arrays"]["hdd"]["dev"] = None
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 1024 * GIB, "content": {"md": "hdd"}}}
+    assert errors(sc, declared(hardware_drives=[A, B, C, D])) == [
+        f"the md array host:hdd has members outside hardware.drives ({USB}): remove it by hand"
+    ]
+
+
+def test_what_an_arrays_members_show_of_its_content_is_not_a_copy():
+    sc = hdd_built()
+    member = ("linux_raid_member", member_uid(md_uid("hdd", "md")))
+    for disk in (DEV_C, DEV_D):
+        edit(sc, "wipefs:" + os.path.basename(disk), wipefs(member, ("crypto_LUKS", HDD_LUKS)))
+    observation = Observation(render(sc), hdd_declared())
+    assert observation.twins() == {}
+
+
+def test_a_new_array_whose_uuid_only_a_signature_has_is_not_made():
+    uuid = next(a["uuid"] for a in plan(hdd_host(), hdd_declared())["actions"] if a["action"] == "create_array")
+    [refusal] = errors(beside(hdd_host(), ("linux_raid_member", member_uid(uuid))), hdd_declared())
+    assert refusal.startswith(
+        f"create_array hdd would give the array UUID {uuid}, which {USB} (on {ON_USB}) already has"
+    )
+
+
+UNREADABLE = [{"rc": 1, "stdout": ""}, {"rc": 0, "stdout": ""}, {"rc": 0, "stdout": '{"sigs": []}'}]
+UNREADABLE_IDS = ["a failure", "nothing", "another shape"]
+RESIZED = declared(("vms", {"on": A, "size_gib": 200, "encrypted": True}), DATA_DECL)
+
+
+@pytest.mark.parametrize("answer", UNREADABLE, ids=UNREADABLE_IDS)
+@pytest.mark.parametrize("decl, change", [(VMS_ONLY, "remove_vg data"), (RESIZED, "resize_partition vms")])
+def test_nothing_is_removed_or_resized_beside_a_drive_whose_signatures_cant_be_read(answer, decl, change):
+    [refusal] = errors(edit(cloned(built(), B), "wipefs:sdz", answer), decl)
+    assert refusal.startswith(f"{USB} (on {ON_USB}) can't be read with `wipefs {USB}`, so it may hold a copy of what")
+    assert change in refusal and "): detach it, or run the command by hand to see why it fails" in refusal
+
+
+@pytest.mark.parametrize("answer", UNREADABLE, ids=UNREADABLE_IDS)
+@pytest.mark.parametrize("shown_by", ["the kernel's partition", "wipefs"])
+def test_nothing_is_removed_beside_a_drive_that_shows_a_table_which_cant_be_read(answer, shown_by):
+    sc = edit(twin_partition(built(), A, 4), "table:sdz", answer)
+    if shown_by == "wipefs":
+        sc["unlisted"]["usb-Z"]["partitions"][0]["kernel_missing"] = True
+    else:
+        edit(sc, "wipefs:sdz", wipefs())
+    [refusal] = errors(sc, NO_VMS)
+    assert refusal.startswith(f"{USB} (on {ON_USB}) can't be read with `sfdisk --json {USB}`, so it may hold a copy")
+
+
+def test_a_run_with_nothing_to_remove_goes_on_beside_a_drive_that_cant_be_read_and_says_so():
+    failed = {"rc": 1, "stdout": ""}
+    sc = edit(edit(twin_partition(built(), A, 4), "wipefs:sdz", failed), "table:sdz", failed)
+    result = plan(sc)
+    assert (result["errors"], result["actions"]) == ([], [])
+    assert result["notes"] == [
+        f"{USB} (on {ON_USB}) can't be read with `wipefs {USB}` and `sfdisk --json {USB}`. This run removes and resizes "
+        f"nothing; one that does is refused until {USB} can be read"
+    ]
+
+
+def test_a_volume_group_is_made_beside_a_drive_that_cant_be_read():
+    sc = host()
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 512 * GIB}}
+    result = plan(edit(sc, "wipefs:sdz", {"rc": 1, "stdout": ""}))
+    assert (result["errors"], len(result["notes"])) == ([], 1)
+    assert steps(result) == actions(host())
+
+
+@pytest.mark.parametrize(
+    "size, answer", [(512 * GIB, wipefs()), (0, {"rc": 1, "stdout": ""})], ids=["blank", "no medium"]
+)
+def test_a_blank_drive_or_an_empty_card_reader_stops_nothing_and_isnt_mentioned(size, answer):
+    sc = built()
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": size}}
+    result = plan(edit(sc, "wipefs:sdz", answer), NO_VMS)
+    assert (result["errors"], result["notes"]) == ([], plan(built(), NO_VMS)["notes"])
+    assert steps(result) == actions(built(), NO_VMS)
 
 
 def test_a_drive_off_the_host_file_whose_table_wasnt_read_is_refused():

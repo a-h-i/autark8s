@@ -52,6 +52,8 @@ setup() {
   clone='{"name": "/dev/nvme1n1", "maj:min": "259:8", "type": "disk", "start": null, "children": [
     {"name": "/dev/nvme1n1p5", "maj:min": "259:9", "type": "part", "start": 2048},
     {"name": "/dev/nvme1n1p6", "maj:min": "259:10", "type": "part", "start": 4196352}]}'
+  # A logical volume that is open on one of them.
+  held='{"name": "/dev/mapper/old-a", "maj:min": "253:3", "type": "lvm", "start": null}'
   at5="\"drive\": \"$drive\", \"number\": 5, \"partuuid\": \"$guid1\", \"start\": 2048"
   at6="\"drive\": \"$drive\", \"number\": 6, \"partuuid\": \"$guid2\", \"start\": 4196352"
   write_stubs
@@ -80,6 +82,16 @@ host_has() {
     "$*" "$clone" >"$stub/lsblk.json"
 }
 
+# changes_after <command> <partition of the drive as lsblk's JSON>...: what lsblk lists once that command has run.
+changes_after() {
+  mv "$stub/lsblk.json" "$stub/before.json"
+  echo "$1" >"$stub/after"
+  shift
+  host_has "$@"
+  mv "$stub/lsblk.json" "$stub/after.json"
+  mv "$stub/before.json" "$stub/lsblk.json"
+}
+
 # table_has "<number> <GUID> <start>"...: the drive's partition table.
 table_has() {
   local row n guid start rows=()
@@ -101,9 +113,13 @@ holds() {
 
 write_stubs() {
   local t
-  # Every stub records "<tool> <args>" first.
+  # Every stub records "<tool> <args>" first, and changes the host if changes_after named that command.
   for t in "${tools[@]}" "${tripwires[@]}"; do
-    printf '#!/usr/bin/env bash\necho "%s $*" >> "$STUB/calls"\n' "$t" >"$stub/bin/$t"
+    printf '#!/usr/bin/env bash\ncall="%s $*"\n' "$t" >"$stub/bin/$t"
+    cat >>"$stub/bin/$t" <<'EOF'
+echo "$call" >>"$STUB/calls"
+if [[ -f $STUB/after && $call == "$(<"$STUB/after")" ]]; then cp "$STUB/after.json" "$STUB/lsblk.json"; fi
+EOF
   done
   for t in "${tripwires[@]}"; do
     printf 'echo "stub %s: not expected here: $*" >&2\nexit 2\n' "$t" >>"$stub/bin/$t"
@@ -285,12 +301,17 @@ only_the_drive_written() {
   fi
 }
 
-# refuses <message>: the step stopped with that message, and no command that writes ran.
-refuses() {
+# stops <message>: the step stopped with that message.
+stops() {
   fails
   [[ ${output//$'\n'/ } == *"$1"* ]] || {
     echo "$output"; return 1
   }
+}
+
+# refuses <message>: the step stopped with that message, and no command that writes ran.
+refuses() {
+  stops "$1"
   [ "$(calls '^(wipefs --all|blkdiscard|mdadm|sgdisk|partx|vgchange|vgremove|pvremove|pvresize|cryptsetup (erase|close|resize)) ')" -eq 0 ] || {
     echo "it wrote before it stopped"
     cat "$stub/calls"; return 1
@@ -302,18 +323,12 @@ with_child() {
   echo "{\"name\": \"/dev/nvme0n1p$1\", \"maj:min\": \"259:$1\", \"type\": \"part\", \"start\": $2, \"children\": [$3]}"
 }
 
+# stop_array [<what is on the array as lsblk's JSON>]: stops the array on partitions 5 and 6, which then has no members.
 stop_array() {
-  local raid='{"name": "/dev/md127", "maj:min": "9:127", "type": "raid1", "start": null}'
+  local raid="{\"name\": \"/dev/md127\", \"maj:min\": \"9:127\", \"type\": \"raid1\", \"start\": null, \"children\": [${1:-}]}"
   local sb="\"holds\": {\"type\": \"linux_raid_member\", \"uuid\": \"${uuid//:/}\"}"
   host_has "$(with_child 5 2048 "$raid")" "$(with_child 6 4196352 "$raid")"
-  # The array leaves its members once mdadm has stopped it.
-  cat >>"$stub/bin/mdadm" <<EOF
-[[ \$1 != --stop ]] || cp "\$STUB/stopped.json" "\$STUB/lsblk.json"
-EOF
-  cp "$stub/lsblk.json" "$stub/running.json"
-  host_has "$part5" "$part6"
-  mv "$stub/lsblk.json" "$stub/stopped.json"
-  mv "$stub/running.json" "$stub/lsblk.json"
+  changes_after "mdadm --stop /dev/md127" "$part5" "$part6"
   op ops/stop_array "{\"action\": \"stop_array\", \"target\": \"/dev/md127\", \"uuid\": \"$uuid\",
     \"at\": {\"array\": \"$uuid\", \"members\": [{$at5, $sb}, {$at6, $sb}]}, \"members\": [{$at5, $sb}, {$at6, $sb}]}"
 }
@@ -339,6 +354,14 @@ EOF
   refuses "partition 6 of $drive (/dev/nvme0n1p6) doesn't hold linux_raid_member"
 }
 
+@test "an array with something open on it is not stopped" {
+  holds /dev/nvme0n1p5 linux_raid_member "$uuid"
+  holds /dev/nvme0n1p6 linux_raid_member "$uuid"
+  stop_array "$held"
+  refuses "/dev/mapper/old-a (lvm) is open on it"
+}
+
+# wipe_drive: wipes the drive, with partition 6 blanked first and partition 5 last.
 wipe_drive() {
   op ops/wipe_drive "{\"action\": \"wipe_drive\", \"target\": \"$drive\", \"drive\": \"$drive\",
     \"at\": {\"drive\": \"$drive\"}, \"holds\": [], \"partitions\": [{$at6}, {$at5}]}"
@@ -356,10 +379,21 @@ wipe_drive() {
   only_the_drive_written
 }
 
-@test "a drive with something open on one of its partitions is not wiped" {
-  host_has "$part5" "$(with_child 6 4196352 '{"name": "/dev/mapper/old-a", "maj:min": "253:3", "type": "lvm", "start": null}')"
+@test "a drive with something open on one of its partitions is not wiped, whichever is blanked first" {
+  host_has "$part5" "$(with_child 6 4196352 "$held")"
   wipe_drive
   refuses "/dev/mapper/old-a (lvm) is open on it"
+  host_has "$(with_child 5 2048 "$held")" "$part6"
+  wipe_drive
+  refuses "/dev/mapper/old-a (lvm) is open on it"
+}
+
+@test "a drive on which something is opened once its partitions are blank keeps its table" {
+  changes_after "blkdiscard --zeroout --offset $end --length 16777216 /dev/nvme0n1p5" "$part5" "$(with_child 6 4196352 "$held")"
+  wipe_drive
+  stops "/dev/nvme0n1: /dev/mapper/old-a (lvm) is open on it"
+  only_devices_scrubbed 4
+  [ "$(calls '^(sgdisk|partx) |^wipefs --all .* /dev/nvme0n1$')" -eq 0 ]
 }
 
 # delete_partition: deletes partition 5 of the drive.
@@ -444,6 +478,14 @@ remove_vg() {
   removed=$(line '^vgremove --force --select vg_uuid=vg-1$')
   [ "$removed" -gt 0 ] && [ "$(line '^pvremove --force --force --yes /dev/nvme0n1p5$')" -gt "$removed" ]
   only_the_drive_written
+}
+
+@test "a physical volume that something opens once its volume group is gone is not removed" {
+  changes_after "vgremove --force --select vg_uuid=vg-1" "$(with_child 5 2048 "$held")" "$part6"
+  remove_vg
+  stops "/dev/nvme0n1p5: /dev/mapper/old-a (lvm) is open on it"
+  [ "$(calls '^vgremove ')" -eq 1 ]
+  [ "$(calls '^pvremove ')" -eq 0 ]
 }
 
 @test "a volume group whose physical volume LVM finds on another device, or on none, is not removed" {
