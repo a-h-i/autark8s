@@ -25,7 +25,8 @@
 
 - **Decided (maintainer, 2026-12-24):** the sync fails and says that the VM must be restarted. The next sync after the restart writes the ISO.
 - **Why:** someone deleted a volume by hand, which is rare and not the platform's to hide. Nothing touches a running VM's devices, and the sync does not report success for a VM that would install an old config.
-- **What it costs:** until that VM is restarted, no sync changes any node of the cluster ([design](design.md#a-step-that-fails-holds-back-the-nodes)).
+- **What it costs:** until that VM is restarted, every sync fails, and changes to the config or Talos version of the cluster's nodes wait. The other VMs' ISOs and starts may go ahead ([design](design.md#a-step-that-fails-holds-back-the-nodes)).
+- **In doubt it fails:** only a VM that is not there or `shut off` counts as off. A paused VM, a failed lookup and an owner that is not known fail the sync ([design](design.md#a-volume-that-is-gone-under-a-running-vm)). A failure too many costs one more sync; a write too many hides the old ISO for good.
 - **Rejected:**
   - **Eject the drive and insert the new volume.** It needs no restart and was run. But it changes a running VM outside the plan, with a forced eject, for a case that only a hand on the host makes.
   - **Look only at whether the volume is empty.** It still is after the restart, so the sync would fail for ever. The volume's owner tells the two apart.

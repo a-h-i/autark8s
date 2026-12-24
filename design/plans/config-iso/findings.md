@@ -95,6 +95,12 @@ Module setup. The plan after each retry was empty, where it was run:
 
 - **The owner** is what `virsh vol-dumpxml` says, as a user in the `libvirt` group. On `gobag` too, a new volume was `root:root` until a VM had it, and `qemu:qemu` after.
 - **The message is shown** in OpenTofu's error, after the text of the whole command.
+- **A VM that is not there:** `virsh domstate` ends with exit code 1, as it does for any other failure.
+
+**By reading:**
+
+- libvirt v12.6.0, `src/security/security_dac.c`: the owner is set at a start only with `dynamic_ownership`, which is the default. For a read-only disk, such as this drive, the old owner is not put back at the stop. Nothing below `ansible/` sets the option.
+- The libvirt provider v0.9.9, `internal/provider/domain_resource.go`: it compares a VM's state with `running` only, and tries to start a VM in any other state, a paused one too.
 
 ## One step fails, with stand-ins
 
@@ -130,7 +136,8 @@ Module setup, unless it says otherwise:
 - A new system disk with Talos.
 - The checksum after the write with a running VM, and over ssh.
 - With Talos: a retry with the same config after a failed write, and the sync after a restart when a volume was deleted.
-- An AlmaLinux host, or any host set up by our playbook.
+- An AlmaLinux host, or any host set up by our playbook; so also which owner libvirt gives the volume there.
+- A paused VM whose volume was deleted.
 - A `libvirt_uri` with a port or a socket; `keyfile` and `knownhosts` as `ssh` options.
 - A host that can't be reached, a host that crashes during the write, and two syncs at once.
 - macOS as the workstation.
