@@ -4,7 +4,7 @@ Status: approved 2026-12-24
 
 ## Decided (Ahmed, 2026-12-24)
 
-**The page stops when the project may differ from what was last applied** ([5](#the-scenarios)). Reason: a sync applies the whole project, and the six expected actions don't show that no other change is waiting. Cost: a reader with any commit or edit since their last apply, for another cluster or an update too, or who noted no commit, is left on two control planes with no spare, and asks for help.
+**The page stops when the project may differ from what was last applied** ([5](#the-scenarios)). Reason: a sync applies the whole project, and the five expected actions don't show that no other change is waiting. Cost: a reader with any commit or edit since their last apply, for another cluster or an update too, or who noted no commit, is left on two control planes with no spare, and asks for help.
 
 **A failed apply is a stop** ([4](#the-scenarios)), where [replace-a-control-plane-while-etcd-has-quorum](../../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md) allows a limited retry. Reason: nobody has seen a plain sync's retry plan, so there is nothing to judge one against. Cost: a reader whose apply failed on a refused connection waits for help instead of retrying.
 
@@ -41,13 +41,13 @@ A **stop** means: change nothing, keep every disk, and ask for help.
 - **Test: script,** on recorded `virsh` output, with the whole loss as the case that goes on.
 - **Shown by:** script: `mise run test mise-tasks/tests/develop-platform/e2e-run`, passed at `ffa12ab1`, on the lists from the run, with a VM, shut off or running, a system disk and a config ISO each added. A host that does not answer is the command's failure, seen in no test.
 
-**4. The reader answers yes only to the six actions,** for the lost one on its own host: its domain, system volume and config ISO created; its `terraform_data.config_iso` replaced; its `terraform_data.system_disk` and `terraform_data.vms` updated in place. Anything else is no: an existing domain or volume, `talos_cluster`, a Talos machine, DNS, a file, another node or host, or one of the six missing. After a failed apply the reader stops and asks for help: no second sync.
+**4. The reader answers yes only to the five actions,** for the lost one on its own host: its domain, system volume and config ISO created; its `terraform_data.config_iso` replaced; `terraform_data.vms` updated in place. Anything else is no: an existing domain or volume, `talos_cluster`, a Talos machine, DNS, a file, another node or host, or one of the five missing. After a failed apply the reader stops and asks for help: no second sync.
 
 - **Test: script,** on the recorded plain-sync replacement plans, and on copies with one line added, changed or removed.
 - **Test: review** for the stop after a failed apply. The stage does not retry either: a failed apply fails the run.
 - **Shown by:** script: `mise run test mise-tasks/tests/develop-platform/e2e-run`, passed at `ffa12ab1`, on the run's dry plan and changed copies. Review, not done yet: the stop after a failed apply is in step 2 of the page, and the stage applies once.
 
-**5. The reader says yes only when they know the inputs are the applied ones.** The page asks: "Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?" Yes, or not sure, is a stop, even with exactly the six actions. No means all of this: their own record names the commit of an apply of this cluster that finished, from a clean tree, and `HEAD` is that commit with a clean tree now. A preview or a declined prompt is not an apply.
+**5. The reader says yes only when they know the inputs are the applied ones.** The page asks: "Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?" Yes, or not sure, is a stop, even with exactly the five actions. No means all of this: their own record names the commit of an apply of this cluster that finished, from a clean tree, and `HEAD` is that commit with a clean tree now. A preview or a declined prompt is not an apply.
 
 - **Test: review.** autark8s records nothing about the last apply, noted for [#1158](https://github.com/a-h-i/autark8s/issues/1158).
 - **Shown by:** review, not done yet: step 1.4 of the page. No test.

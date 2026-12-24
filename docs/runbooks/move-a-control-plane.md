@@ -101,10 +101,11 @@ Nothing changes in this step.
    ...talos_cluster.terraform_data.vms                    updated in-place
    ...talos_machine.this["<new>"]                         created
    ...talos_machine.this["<each other node>"]             updated in-place
+   module.host["<its host>"].module.vm["<each other node>"].terraform_data.config_iso   replaced: its config ISO is written again, without a restart
    module.host["<new-host>"].module.vm["<new>"]...        created, every line
    module.host["<new-host>"].libvirt_network.out          created, if no VM of the cluster ran there
    module.host["<new-host>"].libvirt_volume.talos_iso     created, if no VM of the cluster ran there
-   Plan: ... 0 to destroy.
+   Plan: ... <one for each other node> to destroy.
    ```
 
    ```sh
@@ -211,10 +212,11 @@ Nothing changes in this step.
    ...talos_cluster.terraform_data.vms                    updated in-place
    ...talos_machine.this["<old>"]                         destroyed
    ...talos_machine.this["<each other node>"]             updated in-place
+   module.host["<its host>"].module.vm["<each other node>"].terraform_data.config_iso   replaced: its config ISO is written again, without a restart
    module.host["<old-host>"].module.vm["<old>"]...        destroyed, every line
    module.host["<old-host>"].libvirt_network.out          destroyed, if no VM of the cluster is left there
    module.host["<old-host>"].libvirt_volume.talos_iso     destroyed, if no VM of the cluster is left there
-   Plan: 0 to add, ...
+   Plan: <one for each other node> to add, ...
    ```
 
    ```sh

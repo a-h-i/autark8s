@@ -6,6 +6,5 @@ dns: the driver of main can't make zones: the cluster's records go into e2e.exam
   # module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this will be created
   # module.host["small-host"].module.vm["small-cp-1"].libvirt_volume.config_iso will be created
   # module.host["small-host"].module.vm["small-cp-1"].libvirt_volume.system_controlplane[0] will be created
-  # module.host["small-host"].module.vm["small-cp-1"].terraform_data.config_iso will be replaced due to changes in replace_triggered_by
-  # module.host["small-host"].module.vm["small-cp-1"].terraform_data.system_disk will be updated in-place
-Plan: 4 to add, 2 to change, 1 to destroy.
+  # module.host["small-host"].module.vm["small-cp-1"].terraform_data.config_iso must be replaced
+Plan: 4 to add, 1 to change, 1 to destroy.
