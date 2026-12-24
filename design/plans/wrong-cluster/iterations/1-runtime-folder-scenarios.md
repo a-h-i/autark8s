@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-24
 
 # A command says where a cluster's files are
 
