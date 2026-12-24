@@ -230,6 +230,23 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 | `data`      | The claim's file is still on the worker's disk.                                                                                                                                                    | Reads another path.                         |
 | `sync`      | A `cluster sync` after the rebuild prints `small matches its topology: nothing changed`.                                                                                                           | Changes the worker's vCPUs in the topology. |
 
+### The `volumes` stage
+
+`tests/e2e/run volumes` runs `cluster` with a data disk on the worker, so the small cluster runs TopoLVM, then makes a volume and removes it. Use it for a change to TopoLVM's manifests, to how a data disk becomes a volume group, or to the storage classes `cluster sync` writes. It needs what `cluster` needs. Allow about 25 minutes: what it adds to the cluster stage takes under a minute.
+
+| `--break` | What passes                                                                                                | What the break changes                      |
+| --------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `ready`   | lvmd is ready on the worker, and the node publishes the data disk's free space.                            | Takes lvmd off the worker.                  |
+| `create`  | A claim of the class `any-disk` is bound, its pod keeps a file on it, and the node has one logical volume. | Cordons the worker.                         |
+| `remove`  | The volume and its logical volume go with the claim.                                                       | Sets the volume's reclaim policy to Retain. |
+| `archive` | No new LVM archive or backup file is in the worker's `/tmp`.                                               | Sets `LVM_SYSTEM_DIR=/tmp` on lvmd.         |
+| `log`     | lvmd logged the volume it made and the one it removed, and no error.                                       | Asks for a volume larger than the disk.     |
+
+The data disk is a slice of a volume group, `data`, on a second drive of the worker's host. Another stage gets both with two lines, in the copy and never in the fixture:
+
+- **The drive:** `E2E_DATA_DRIVES=(["small-host-2"]=ssd)` beside the stage's breaks in [run](../../tests/e2e/run). The host's server then has a second drive of that type, 32 GiB, and its host file the volume group `data` on it, encrypted.
+- **The disk:** `e2e_data_disk <node> <disk> <GiB>` after the host stage and before the cluster stage. TopoLVM keeps 10 GiB of it free.
+
 ## 3. A session older than its group
 
 A session that started before the user joined the group `autark8s-dev` cannot reach the network daemon, even when `id` names the group, and the script refuses. Start a new login session, and run it again.
