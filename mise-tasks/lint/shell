@@ -23,6 +23,7 @@
 #MISE   "packaging/build-rpm",
 #MISE   "packaging/build-unit",
 #MISE   "packaging/check-unit",
+#MISE   "packaging/compare-builds",
 #MISE   "packaging/publish-rpm",
 #MISE   "packaging/publish-deb",
 #MISE   "packaging/releases",

@@ -3,6 +3,8 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "packaging/build-unit",
+#MISE   "packaging/check-unit",
+#MISE   "packaging/compare-builds",
 #MISE   "packaging/lib.sh",
 #MISE   "packaging/releases",
 #MISE   "packaging/require-checks",
@@ -23,7 +25,7 @@ setup() {
   mkdir "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo" || return
   mkdir -p packaging/{one,two,three}
-  cp "$repo"/packaging/{lib.sh,releases,build-unit,require-checks} packaging/
+  cp "$repo"/packaging/{lib.sh,releases,build-unit,check-unit,compare-builds,require-checks} packaging/
   printf 'alma: [10, 11]\nfedora: [45]\ndebian: [trixie]\nubuntu: [resolute]\n' >packaging/distributions.yaml
   echo 'distributions: [alma, fedora]' >packaging/one/unit.yaml
   printf 'distributions: [alma]\nneeds: [one]\n' >packaging/two/unit.yaml
@@ -97,6 +99,49 @@ setup() {
   [ "$status" -eq 0 ]
   [[ $(grep '^debian:' <<<"$output") == 'debian: --release trixie packaging/build-deb --local three packaging/three/build/local/debiantrixie/deb' ]]
   [[ ${lines[-1]} == packaging/three/build/local/debiantrixie/deb/three_1.local.1_amd64.deb ]]
+}
+
+# building: stubs that write and describe each unit's RPM; with CLOCK set, a build differs from the one before.
+building() {
+  mkdir -p bin
+  cat >images/alma-build-tools/run <<'RUN'
+#!/usr/bin/env bash
+shift 2
+case $1 in
+  packaging/build-rpm)
+    echo "$2" >>built
+    mkdir -p "$3/RPMS/noarch"
+    printf 'host\n%s\n' "${CLOCK:+$(($(wc -l <built)))}" >"$3/RPMS/noarch/$2.rpm"
+    ;;
+  packaging/compare-builds) "$@" ;;
+esac
+RUN
+  cat >bin/rpm <<'RPM'
+#!/usr/bin/env bash
+file=${*: -1}
+printf '<rpmTag name="Buildhost">\n\t<string>%s</string>\n' "$(sed -n 1p "$file")"
+printf '<rpmTag name="Buildtime">\n\t<integer>%s</integer>\n' "$(sed -n 2p "$file")"
+# A field only the first build of two has.
+[[ $(sed -n 2p "$file") != 1 ]] || printf '<rpmTag name="Onlyfirst">\n\t<string>x</string>\n'
+RPM
+  chmod +x bin/rpm
+  PATH=$PWD/bin:$PATH
+}
+
+@test "a unit's check builds it a second time, and not what it needs" {
+  building
+  run packaging/check-unit two alma 10
+  [ "$status" -eq 0 ]
+  [[ $(cat built) == $'two\none\ntwo' ]]
+  [[ $(ls packaging/two/build/alma10) == rpm ]]
+}
+
+@test "a unit's check fails when its two builds differ, and names the fields that do" {
+  building
+  CLOCK=1 run packaging/check-unit two alma 10
+  [ "$status" -eq 1 ]
+  [[ $output == *"RPMS/noarch/two.rpm differs between two builds in: Buildtime Onlyfirst"* ]]
+  [[ $output != *Buildhost* ]]
 }
 
 @test "a release the file does not list is refused, and nothing is built" {

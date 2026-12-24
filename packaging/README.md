@@ -13,7 +13,7 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `distributions.yaml`                                        | The releases the packages are built for                                                                                                                                                                        |
 | `releases`                                                  | Prints the releases a unit is built for                                                                                                                                                                        |
 | `build-unit`, `build-rpm`, `build-deb`                      | Build and lint units' packages for a release, in `images/<distribution>-build-tools`                                                                                                                           |
-| `check-unit`, `test-install`                                | Build a unit and what it needs, and run its test: its own `test`, or for a unit with none, an install and a removal                                                                                            |
+| `check-unit`, `compare-builds`, `test-install`              | Build a unit and what it needs, build the unit again and compare the two, and run its test: its own `test`, or for a unit with none, an install and a removal                                                  |
 | `require-checks`                                            | Refuses to publish while a unit has no check that the publishing workflow of its format waited for                                                                                                             |
 | `publish-rpm`, `sign-rpm-repo`, `verify-rpm-repo`           | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
 | `publish-deb`, `sign-deb-repo`, `verify-deb-repo`           | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
@@ -34,11 +34,17 @@ A distribution's packages have one format, which `package_format` in `lib.sh` na
 From the repository's root, with podman or Docker:
 
 ```sh
-packaging/check-unit host alma 10 # build and lint autark8s-host and the units it needs, and run its test
+packaging/check-unit host alma 10 # build and lint autark8s-host and the units it needs, build it again and compare, and run its test
 packaging/build-unit fedora 45    # build and lint every unit built for Fedora
 ```
 
 A unit's RPMs go to `packaging/<unit>/build/<distribution><release>/rpm/RPMS/`, its debs to `packaging/<unit>/build/<distribution><release>/deb/`.
+
+**The same commit and the same build image give the same package,** byte for byte, before signing. `check-unit` builds the unit twice and fails when the two differ, naming what differs.
+
+- A package's build time is midnight UTC of the day of its last changelog entry, and no file in it is later. An RPM's build host is `reproducible`.
+- A signed RPM still differs from one signing to the next: its signature holds a time.
+- The build images install their distribution's packages without a version, so an image built on another day can hold newer tools and give another package.
 
 **To try a checkout's build on your own machine,** build a unit with `--local`, and install the file it prints:
 
