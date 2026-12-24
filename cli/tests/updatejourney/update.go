@@ -118,13 +118,13 @@ func updateToNext(m *machine, root, cli string, r route) ([]string, error) {
 			return errors.New("update hands off to another CLI, and it is the version in progress")
 		},
 		Run: func(dir, name string, args ...string) error {
-			restore, err := pinLatest(dir, r)
+			pinned, err := pinLatest(dir, r)
 			if err != nil {
 				return err
 			}
 			said, err := m.run(dir, cli, name, args...)
 			out.WriteString(said)
-			return errors.Join(err, restore())
+			return errors.Join(err, pinned.restore())
 		},
 	}
 	call := func(do func(update.Options) error) func() (string, error) {
@@ -137,18 +137,36 @@ func updateToNext(m *machine, root, cli string, r route) ([]string, error) {
 	return settle(m, root, call(update.Run), call(update.Continue))
 }
 
-// pinLatest puts the latest release in place of an unreleased one in mise.toml, since mise locks only what it can download, and
-// returns what puts the file back.
-func pinLatest(root string, r route) (func() error, error) {
+// pin is a project's mise.toml with the latest release in place of an unreleased one.
+type pin struct {
+	path     string
+	was, now []byte
+}
+
+// restore puts the file back where it had an unreleased pin, and refuses when something changed it meanwhile.
+func (p pin) restore() error {
+	if bytes.Equal(p.was, p.now) {
+		return nil
+	}
+	if got, err := os.ReadFile(p.path); err != nil {
+		return err
+	} else if !bytes.Equal(got, p.now) {
+		return fmt.Errorf("%s changed while it had the latest release in place of an unreleased one, and the journey cannot keep that change", filepath.Base(p.path))
+	}
+	return os.WriteFile(p.path, p.was, 0o644)
+}
+
+// pinLatest puts the latest release in place of an unreleased one in mise.toml, since mise locks only what it can download.
+func pinLatest(root string, r route) (pin, error) {
 	path := filepath.Join(root, "mise.toml")
 	was, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return pin{}, err
 	}
 	var names []string
 	for _, tag := range r.Unreleased {
 		names = append(names, regexp.QuoteMeta(tag))
 	}
 	now := regexp.MustCompile(`(?m)^version = "(`+strings.Join(names, "|")+`)"$`).ReplaceAll(was, []byte(`version = "`+r.Latest+`"`))
-	return func() error { return os.WriteFile(path, was, 0o644) }, os.WriteFile(path, now, 0o644)
+	return pin{path, was, now}, os.WriteFile(path, now, 0o644)
 }

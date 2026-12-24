@@ -53,6 +53,7 @@ A note that asks the adopter to change a file of the project gets a script in `t
 
 - **A script does only what a note or the runbook it links to asks.** One that does more hides what the notes leave out. Nothing checks this but review.
 - **It runs in the project's folder,** with the project's tools and the arrival's CLI on `PATH`. `inputs.sh` has what the scripts share.
+- **A script of the version in progress runs with the latest release in the project's `mise.toml`,** as `update`'s own commands do, since mise cannot download a version that is not released. The file is put back afterwards, so a script must not change it while it pins an unreleased version: the journey fails when it did.
 - **It does nothing where its step does not apply,** and leaves out what a step does on a cluster, a host or at a provider.
 - **A script that fails, a file that is not executable, or a folder for a version that is neither released nor in progress fails the journey,** which names it.
 
@@ -65,8 +66,6 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - **No list of what `update` may leave behind.** Only what is random in every project is left out of the comparison: keys, certificates, secrets, and the time and digest of a tool's lock. A list of exceptions would hide the next gap.
 - **The project has no Forgejo,** since a starter app's version in a project's files is the adopter's.
 - **A released CLI makes the older project,** not files kept in this repository, which someone would have to trust and renew. Its archive is downloaded over HTTPS, and no checksum is checked.
-- **It is a step of `check`, not a job of its own.** `check` already has the stored results, the nightly run and the release's run with none. The cost: a download that fails fails `check`.
-- **`scripts/prepare-release` does not run it.** `check` runs it on the commit before the tag, and the release's workflow runs it again at the tag before anything is published. A third run would repeat `check`'s, on a machine that may have to download gigabytes first.
 - **Your checkout is used twice.** `cluster add` verifies its CLI's release on GitHub, so the new project comes from your source stamped as the latest release. `update` runs as the version in progress, on releases the program answers for, with digests no release has. A pin that `update` leaves on the latest release's digest is named. Each project's own version counts as the same in the comparison, so a pin on any other version shows.
 
 ## 7. What it can't show
