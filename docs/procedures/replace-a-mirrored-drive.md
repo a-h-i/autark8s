@@ -215,7 +215,7 @@ new_ok && TABLE=$(mktemp) && sgdisk --backup="$TABLE" "$GOOD" && sgdisk --load-b
 
 - **`--backup=` reads the last argument,** `$GOOD`, into a file. **`--load-backup=` overwrites the last argument,** `$NEW`, from that file. With the two drives swapped, the second command destroys the good drive's partition table, and the host's only copy of its data with it.
 - `--randomize-guids` gives the new drive its own disk and partition GUIDs, in the same write as the table, so the two drives never have the same ones. Two that do confuse the kernel and GRUB, and the storage plan refuses to change either.
-- Both print `The operation has completed successfully.` The second may print before it `Creating new GPT entries in memory.` and `Warning: The kernel is still using the old partition table.`, the warning over three lines: the check below shows the kernel has the new one.
+- Both print `The operation has completed successfully.` The second may print before it `Creating new GPT entries in memory.` and `Warning: The kernel is still using the old partition table.`, the warning over three lines: the check below shows the kernel has the new one. On a bigger `$NEW` it also prints `Warning! Current disk size doesn't match that of the backup!`, which is expected.
 
 Check the copy, in the table and in the kernel:
 
