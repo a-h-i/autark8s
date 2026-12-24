@@ -4,6 +4,7 @@
 package update_test
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -175,6 +176,44 @@ func TestAProjectWhosePathIsAPatternChangesOnlyItself(t *testing.T) {
 	}
 	if got := read(t, own, rootA+"versions.tf"); strings.Contains(got, "aws") {
 		t.Errorf("its own versions.tf:\n%s", got)
+	}
+}
+
+func TestClustersThatShareAFileThroughALinkKeepTheirProviders(t *testing.T) {
+	t.Parallel()
+	const rootB, own = "tofu/clusters/b/", "resource \"aws_s3_bucket\" \"own\" {}\nresource \"azurerm_resource_group\" \"own\" {}\n"
+	for name, links := range map[string]map[string]string{
+		"versions.tf, the link where it is unused": {rootA + "versions.tf": rootB + "versions.tf"},
+		"versions.tf, the link where it is used":   {rootB + "versions.tf": rootA + "versions.tf"},
+		"the lock, the link where it is unused":    {rootA + ".terraform.lock.hcl": rootB + ".terraform.lock.hcl"},
+		"the lock, the link where it is used":      {rootB + ".terraform.lock.hcl": rootA + ".terraform.lock.hcl"},
+		"versions.tf in a folder of its own":       {rootA + "versions.tf": "shared/versions.tf", rootB + "versions.tf": "shared/versions.tf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			versions, lock := rootWithProviders(t, root)
+			write(t, root, rootB+"versions.tf", versions)
+			write(t, root, rootB+".terraform.lock.hcl", lock)
+			write(t, root, rootB+"own.tf", own)
+			write(t, root, "shared/versions.tf", versions)
+			for link, target := range links {
+				if err := os.Remove(filepath.Join(root, link)); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if changed, err := (update.UnusedProviders{}).Apply(update.Env{Root: root}); err != nil || len(changed) > 0 {
+				t.Errorf("changed %v, %v", changed, err)
+			}
+			for _, dir := range []string{rootA, rootB} {
+				if read(t, root, dir+"versions.tf") != versions || read(t, root, dir+".terraform.lock.hcl") != lock {
+					t.Errorf("%s lost a provider", dir)
+				}
+			}
+		})
 	}
 }
 

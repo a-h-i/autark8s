@@ -126,7 +126,8 @@ func wantsGitHubKeys(docs []*yaml.Node) bool {
 
 // UnusedProviders takes the aws and azurerm providers v0.1's dns.tf used, with their locks, out of a cluster root that has no dns.tf
 // any more. It leaves a block that was changed, a provider another part of the root names, and a whole root that has a module that is
-// not the platform's, JSON configuration, a file that does not parse, or a changed lock of such a provider.
+// not the platform's, JSON configuration, a file that does not parse, text beside such a provider's lock entry, or a versions.tf or
+// lock that is a link or another root's too. A lock entry goes with its provider, an adopter's edits in it included.
 type UnusedProviders struct{}
 
 // dnsProviders are the providers' blocks in versions.tf as v0.1 ships them.
@@ -145,6 +146,11 @@ func (UnusedProviders) Apply(env Env) ([]string, error) {
 	}
 	var changed []string
 	for _, versions := range files {
+		if shared, err := sharesFiles(env.Root, versions, files); err != nil {
+			return changed, err
+		} else if shared {
+			continue
+		}
 		wrote, err := removeUnusedProviders(env.Root, path.Dir(versions))
 		changed = append(changed, wrote...)
 		if err != nil {
@@ -152,6 +158,30 @@ func (UnusedProviders) Apply(env Env) ([]string, error) {
 		}
 	}
 	return changed, nil
+}
+
+// sharesFiles says whether the versions.tf or the lock beside it is a link, or the same file as that of another root in all.
+func sharesFiles(project, versions string, all []string) (bool, error) {
+	for _, name := range []string{"versions.tf", providerLock} {
+		at := func(versions string) string {
+			return filepath.Join(project, filepath.FromSlash(path.Dir(versions)), name)
+		}
+		own, err := os.Lstat(at(versions))
+		if os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return false, err
+		}
+		if own.Mode()&os.ModeSymlink != 0 {
+			return true, nil
+		}
+		for _, other := range all {
+			if info, err := os.Stat(at(other)); other != versions && err == nil && os.SameFile(own, info) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // removeUnusedProviders takes the providers out of the root at rel and returns the files it wrote.
