@@ -1,0 +1,238 @@
+#!/usr/bin/env -S python3 -P
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Print the pull request comment about line coverage, as Markdown.
+
+  scripts/coverage-report --head <folder> --base-name <branch> [--head-commit <sha>]
+                          [--base <folder> --base-commit <sha>]
+
+Each folder holds the LCOV files of the unit test tasks: `<area>.lcov`, or `<area>.below` for an area below its
+minimum (scripts/check-coverage). --base holds those of the branch --base-name. The areas, their minimums and the drop that is not flagged
+are those of scripts/coverage-minimums. The folders are untrusted: from them only numbers and package paths
+are printed, a path as code and stripped to plain characters.
+"""
+
+import argparse
+import pathlib
+import posixpath
+import re
+import sys
+
+MINIMUMS = pathlib.Path(__file__).resolve().parent / "coverage-minimums"
+MARKER = "<!-- coverage -->"
+# Tenths of a point a figure may fall before it is flagged, unless its area's line says otherwise.
+TOLERANCE = 5
+# GitHub refuses a comment over 65536 characters.
+LIMIT = 60000
+MAX_BYTES = 32 * 1024 * 1024
+MAX_LISTED = 500
+MAX_CHANGED = 50
+RECORD = re.compile(r"DA:\d{1,9},(\d{1,18})(,|$)")
+
+
+def areas():
+    """[(area, minimum, tolerance in tenths)] in the file's order."""
+    found = []
+    for line in MINIMUMS.read_text().splitlines():
+        fields = line.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        area, minimum, *rest = fields
+        tolerance = TOLERANCE
+        if rest:
+            if len(rest) > 1 or not re.fullmatch(r"\d{1,2}(\.\d)?", rest[0]):
+                sys.exit(f"coverage-report: {MINIMUMS.name} gives {area} no tolerance in points, such as 1.5")
+            tolerance = round(float(rest[0]) * 10)
+        found.append((area, int(minimum), tolerance))
+    return found
+
+
+def clean(path):
+    return re.sub(r"[^A-Za-z0-9_./+-]", "?", path)[:120] or "."
+
+
+def read(folder, area):
+    """{raw package path: (hit, found)} of every line of the area's LCOV file, or None without one."""
+    if folder is None:
+        return None
+    for suffix in ("lcov", "below"):
+        file = folder / f"{area}.{suffix}"
+        if file.is_file() and not file.is_symlink() and file.stat().st_size <= MAX_BYTES:
+            break
+    else:
+        return None
+    packages, package = {}, None
+    for line in file.read_text(errors="replace").split("\n"):
+        if line.startswith("SF:"):
+            package = posixpath.dirname(line[3:]) or "."
+        elif package is not None and (record := RECORD.match(line)):
+            hit, found = packages.get(package, (0, 0))
+            packages[package] = (hit + (int(record[1]) > 0), found + 1)
+    return packages or None
+
+
+def total(packages):
+    return tuple(map(sum, zip(*packages.values())))
+
+
+def tenths(figure):
+    """Coverage in tenths of a percent, rounded down as scripts/check-coverage does."""
+    hit, found = figure
+    return hit * 1000 // found
+
+
+def percent(figure):
+    return f"{tenths(figure) // 10}.{tenths(figure) % 10}%"
+
+
+def change(figure, base):
+    if base is None:
+        return "—"
+    delta = tenths(figure) - tenths(base)
+    if not delta:
+        return "="
+    return f"{'+' if delta > 0 else '-'}{abs(delta) // 10}.{abs(delta) % 10}"
+
+
+def moved(figure, base, tolerance):
+    """-1 for a flagged drop, 1 for a rise past the tolerance, else 0."""
+    if base is None:
+        return 0
+    delta = tenths(figure) - tenths(base)
+    return (delta > tolerance) - (delta < -tolerance)
+
+
+def names(found):
+    return ", ".join(f"`{name}`" for name in found)
+
+
+def report(head, base, head_commit, base_commit, base_name):
+    rows, below, missing, dropped, changed, sections, uncompared = [], [], [], [], [], [], []
+    against = f"`{clean(base_name)}`"
+    compared = False
+    for area, minimum, tolerance in areas():
+        now, before = read(head, area), read(base, area)
+        compared = compared or before is not None
+        if now is None or before is None:
+            uncompared.append(area)
+        if now is None:
+            missing.append(area)
+            rows.append(f"| ⚪ no figures | `{area}` | — | — | {minimum}% |")
+            continue
+        figure, old = total(now), before and total(before)
+        direction = moved(figure, old, tolerance)
+        if figure[0] * 100 < minimum * figure[1]:
+            below.append(area)
+            state = "🔴 below"
+        elif direction < 0:
+            dropped.append(f"`{area}` ({change(figure, old)})")
+            state = "🟡 dropped"
+        else:
+            state = "🟢 up" if direction > 0 else "🟢 ok"
+        rows.append(f"| {state} | `{area}` | {percent(figure)} | {change(figure, old)} | {minimum}% |")
+        if before is not None:
+            for package in sorted(now.keys() | before.keys()):
+                new, was = now.get(package), before.get(package)
+                if new == was:
+                    continue
+                if new is None:
+                    changed.append(f"|  | `{clean(package)}` | removed | — | — |")
+                    continue
+                mark = {-1: "🟡", 0: "", 1: "🟢"}[moved(new, was, tolerance)]
+                delta = "new" if was is None else change(new, was)
+                changed.append(f"| {mark} | `{clean(package)}` | {percent(new)} | {delta} | {new[0]} of {new[1]} |")
+        listed = sorted(now.items())
+        left = len(listed) - MAX_LISTED
+        more = f"{left} more package{' is' if left == 1 else 's are'} not shown."
+        sections.append(
+            "\n".join(
+                [
+                    "<details>",
+                    f"<summary><code>{area}</code> — {percent(figure)}</summary>",
+                    "",
+                    f"| Package | Coverage | Against {against} | Lines covered |",
+                    "| --- | ---: | ---: | ---: |",
+                    *(
+                        f"| `{clean(package)}` | {percent(counts)} | {change(counts, (before or {}).get(package))} "
+                        f"| {counts[0]} of {counts[1]} |"
+                        for package, counts in listed[:MAX_LISTED]
+                    ),
+                    *(["", more] if left > 0 else []),
+                    "",
+                    "</details>",
+                ]
+            )
+        )
+
+    alert, sentences = "TIP", []
+    if dropped:
+        alert = "WARNING"
+        sentences.append(f"Coverage dropped in {', '.join(dropped)}.")
+    if missing:
+        alert = "CAUTION"
+        sentences.append(f"No figures for {names(missing)}: the tests failed or did not run.")
+    if below:
+        alert = "CAUTION"
+        sentences.insert(0, f"Below the minimum: {names(below)}.")
+    elif dropped and not missing:
+        sentences.append("Every area is still at or above its minimum.")
+    if not sentences:
+        quiet = ", with no drop to flag" + (" in the areas compared" if uncompared else "")
+        sentences.append("Every area is at or above its minimum" + (quiet if compared else "") + ".")
+
+    out = [MARKER, "## Line coverage", "", f"> [!{alert}]", f"> {' '.join(sentences)}", ""]
+    out += [f"| State | Area | Coverage | Against {against} | Minimum |", "| --- | --- | ---: | ---: | ---: |", *rows, ""]
+    notes = []
+    if head_commit:
+        notes.append(f"Coverage of `{head_commit[:10]}`.")
+    if compared:
+        noisy = ", ".join(f"{t / 10} in `{a}`" for a, _, t in areas() if t != TOLERANCE)
+        at = f" at `{base_commit[:10]}`" if base_commit else ""
+        notes.append(
+            f"Compared with {against}{at}, in points. A drop of up to {TOLERANCE / 10}"
+            + (f" ({noisy})" if noisy else "")
+            + " is not flagged."
+        )
+    else:
+        notes.append(f"No figures from {against} to compare with, so no change is shown.")
+    out += [" ".join(notes), ""]
+    if compared:
+        out += ["### What changed, by package", ""]
+        if changed:
+            out += [f"| | Package | Coverage | Against {against} | Lines covered |", "| --- | --- | ---: | ---: | ---: |"]
+            out += changed[:MAX_CHANGED]
+            if len(changed) > MAX_CHANGED:
+                out += ["", f"{len(changed) - MAX_CHANGED} more changed: see the areas below."]
+        elif len(uncompared) < len(rows):
+            out += ["No package's figures changed" + (" in the areas compared." if uncompared else ".")]
+        if uncompared:
+            out += ["", f"Not compared: {names(uncompared)}."]
+        out += [""]
+    body = "\n".join(out)
+    folded = "\n".join(sections)
+    if len(body) + len(folded) > LIMIT:
+        folded = "The packages of each area are too long for one comment."
+    return f"{body}\n{folded}\n"
+
+
+def commit(value):
+    if value and not re.fullmatch(r"[0-9a-f]{7,64}", value):
+        raise argparse.ArgumentTypeError("not a commit hash")
+    return value
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Print the pull request comment about line coverage.")
+    parser.add_argument("--head", type=pathlib.Path, required=True)
+    parser.add_argument("--head-commit", type=commit, default="")
+    parser.add_argument("--base", type=pathlib.Path)
+    parser.add_argument("--base-commit", type=commit, default="")
+    parser.add_argument("--base-name", required=True)
+    args = parser.parse_args()
+    sys.stdout.write(report(args.head, args.base, args.head_commit, args.base_commit, args.base_name))
+
+
+if __name__ == "__main__":
+    main()

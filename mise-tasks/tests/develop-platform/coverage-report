@@ -1,0 +1,320 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/coverage-report and scripts/coverage-base"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "scripts/check-coverage",
+#MISE   "scripts/coverage-base",
+#MISE   "scripts/coverage-report",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-coverage-report"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/coverage-report, on minimums and LCOV folders of the test's own, and for scripts/coverage-base,
+# with a stub `gh` that answers `gh api` from files in $GH.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  cd "$BATS_TEST_TMPDIR"
+  mkdir scripts head base
+  cp "$repo/scripts/coverage-report" "$repo/scripts/check-coverage" scripts/
+  printf '# areas\nm 50\nnoisy 50 1.5\n' >scripts/coverage-minimums
+}
+
+# lcov <file> <package> <lines hit> <lines found>: one record more in the file.
+lcov() {
+  local line
+  {
+    echo "SF:$2/a.go"
+    for ((line = 1; line <= $4; line++)); do echo "DA:$line,$((line <= $3))"; done
+    echo end_of_record
+  } >>"$1"
+}
+
+# both <area> <lines hit on main> <lines hit here>: one package of 1000 lines in each folder.
+both() {
+  lcov "base/$1.lcov" "$1" "$2" 1000
+  lcov "head/$1.lcov" "$1" "$3" 1000
+}
+
+comment() {
+  run scripts/coverage-report --head head --head-commit 1111111111aaaa --base base --base-name "${1:-main}" --base-commit 2222222222bbbb
+  [ "$status" -eq 0 ]
+}
+
+# has <line>: the comment holds it, as a whole line.
+has() {
+  grep -qxF -- "$1" <<<"$output" || {
+    echo "missing: $1"
+    echo "$output"
+    return 1
+  }
+}
+
+@test "a drop above the minimum is a warning, with the table, the changed packages and each area folded" {
+  both m 800 700
+  both noisy 900 900
+  comment
+  diff <(echo "$output") - <<'EXPECTED'
+<!-- coverage -->
+## Line coverage
+
+> [!WARNING]
+> Coverage dropped in `m` (-10.0). Every area is still at or above its minimum.
+
+| State | Area | Coverage | Against `main` | Minimum |
+| --- | --- | ---: | ---: | ---: |
+| 🟡 dropped | `m` | 70.0% | -10.0 | 50% |
+| 🟢 ok | `noisy` | 90.0% | = | 50% |
+
+Coverage of `1111111111`. Compared with `main` at `2222222222`, in points. A drop of up to 0.5 (1.5 in `noisy`) is not flagged.
+
+### What changed, by package
+
+| | Package | Coverage | Against `main` | Lines covered |
+| --- | --- | ---: | ---: | ---: |
+| 🟡 | `m` | 70.0% | -10.0 | 700 of 1000 |
+
+<details>
+<summary><code>m</code> — 70.0%</summary>
+
+| Package | Coverage | Against `main` | Lines covered |
+| --- | ---: | ---: | ---: |
+| `m` | 70.0% | -10.0 | 700 of 1000 |
+
+</details>
+<details>
+<summary><code>noisy</code> — 90.0%</summary>
+
+| Package | Coverage | Against `main` | Lines covered |
+| --- | ---: | ---: | ---: |
+| `noisy` | 90.0% | = | 900 of 1000 |
+
+</details>
+EXPECTED
+}
+
+@test "better coverage is fine, and its area is marked up" {
+  both m 700 800
+  both noisy 900 900
+  comment
+  has '> [!TIP]'
+  has '> Every area is at or above its minimum, with no drop to flag.'
+  has '| 🟢 up | `m` | 80.0% | +10.0 | 50% |'
+  has '| 🟢 | `m` | 80.0% | +10.0 | 800 of 1000 |'
+}
+
+@test "a drop up to the area's tolerance is not flagged, and one past it is" {
+  both m 800 795
+  both noisy 900 885
+  comment
+  has '> [!TIP]'
+  has '| 🟢 ok | `m` | 79.5% | -0.5 | 50% |'
+  has '| 🟢 ok | `noisy` | 88.5% | -1.5 | 50% |'
+  rm head/*
+  lcov head/m.lcov m 794 1000
+  lcov head/noisy.lcov noisy 884 1000
+  comment
+  has '> Coverage dropped in `m` (-0.6), `noisy` (-1.6). Every area is still at or above its minimum.'
+}
+
+@test "an area below its minimum is a caution, read from the copy its failed task leaves" {
+  both noisy 900 900
+  lcov base/m.lcov m 600 1000
+  lcov head/m.below m 499 1000
+  comment
+  has '> [!CAUTION]'
+  has '> Below the minimum: `m`.'
+  has '| 🔴 below | `m` | 49.9% | -10.1 | 50% |'
+}
+
+@test "an area without a file has no figures, and the others are still shown" {
+  lcov base/m.lcov m 800 1000
+  both noisy 900 800
+  comment
+  has '> [!CAUTION]'
+  has '> Coverage dropped in `noisy` (-10.0). No figures for `m`: the tests failed or did not run.'
+  has '| ⚪ no figures | `m` | — | — | 50% |'
+  has '| 🟡 dropped | `noisy` | 80.0% | -10.0 | 50% |'
+}
+
+@test "without figures from main the comment says so and shows no change" {
+  lcov head/m.lcov m 800 1000
+  lcov head/noisy.lcov noisy 900 1000
+  run scripts/coverage-report --head head --base base --base-name main
+  [ "$status" -eq 0 ]
+  has '> [!TIP]'
+  has '> Every area is at or above its minimum.'
+  has '| 🟢 ok | `m` | 80.0% | — | 50% |'
+  has 'No figures from `main` to compare with, so no change is shown.'
+  [[ $output != *'What changed'* ]]
+}
+
+@test "a new and a removed package are listed as changed" {
+  lcov base/m.lcov m/old 5 10
+  lcov base/m.lcov m/same 5 10
+  lcov head/m.lcov m/new 5 10
+  lcov head/m.lcov m/same 5 10
+  comment
+  [ "$(grep -F '|  | `' <<<"$output")" = '|  | `m/new` | 50.0% | new | 5 of 10 |
+|  | `m/old` | removed | — | — |' ]
+}
+
+@test "from an untrusted folder only numbers and plain package paths are printed" {
+  printf '%s\n' 'SF:a`|@someone [x](http://e) <img>$(id)/a.go' 'DA:1,1' 'DA:2,@someone' 'DA:x,1' '## heading' >head/m.lcov
+  echo 'SF:elsewhere/a.go' >outside
+  echo 'DA:1,1' >>outside
+  ln -s ../outside head/noisy.lcov
+  lcov head/unknown.lcov unknown 1 1
+  comment
+  has '| `a???someone??x??http?//e???img???id?` | 100.0% | — | 1 of 1 |'
+  [[ $output != *'@'* && $output != *'](' && $output != *'<img'* && $output != *'$('* ]]
+  [[ $output != *'## heading'* && $output != *elsewhere* && $output != *unknown* ]]
+  has '| ⚪ no figures | `noisy` | — | — | 50% |'
+}
+
+@test "packages too long for a comment are left out, and the table stays" {
+  local package
+  for ((package = 0; package < 500; package++)); do
+    printf 'SF:%0100d/a.go\nDA:1,1\n' "$package"
+  done >head/m.lcov
+  comment
+  has '| 🟢 ok | `m` | 100.0% | — | 50% |'
+  has 'The packages of each area are too long for one comment.'
+  ((${#output} < 65536))
+}
+
+@test "refuses a commit that is no hash, and a tolerance that is no number of points" {
+  run scripts/coverage-report --head head --base-name main --head-commit '@someone'
+  [ "$status" -eq 2 ]
+  [[ $output == *"not a commit hash"* ]]
+  printf 'm 50 x\n' >scripts/coverage-minimums
+  run scripts/coverage-report --head head --base-name main
+  [ "$status" -eq 1 ]
+  [[ $output == *"gives m no tolerance in points"* ]]
+}
+
+@test "a package past the listing limit still counts, as scripts/check-coverage counts it" {
+  local package line
+  {
+    for ((package = 0; package < 500; package++)); do printf 'SF:p%03d/a.go\nDA:1,1\n' "$package"; done
+    echo SF:zz/a.go
+    for ((line = 1; line <= 600; line++)); do echo "DA:$line,0"; done
+  } >head/m.below
+  cp head/m.below base/m.lcov
+  run scripts/check-coverage m head/m.below
+  [ "$status" -eq 1 ]
+  [[ $output == *"m covers 45.4% of its lines (500 of 1100), below its minimum of 50%"* ]]
+  comment
+  has '| 🔴 below | `m` | 45.4% | = | 50% |'
+  has '1 more package is not shown.'
+  [[ $output != *'| `zz` |'* ]]
+}
+
+@test "paths that look alike once printed are two packages" {
+  lcov head/m.lcov 'a@' 1 1
+  lcov head/m.lcov 'a#' 0 1
+  comment
+  [ "$(grep -F '| `a?` |' <<<"$output")" = '| `a?` | 0.0% | — | 0 of 1 |
+| `a?` | 100.0% | — | 1 of 1 |' ]
+}
+
+@test "the text names the branch compared with" {
+  both m 800 800
+  comment release/1.2
+  has '| State | Area | Coverage | Against `release/1.2` | Minimum |'
+  has '| Package | Coverage | Against `release/1.2` | Lines covered |'
+  [[ $output == *'Compared with `release/1.2` at `2222222222`'* && $output != *main* ]]
+  rm base/*
+  comment release/1.2
+  [[ $output == *'No figures from `release/1.2` to compare with, so no change is shown.'* && $output != *main* ]]
+}
+
+@test "only the areas compared are said to be unchanged, and the others are named" {
+  both m 800 800
+  lcov head/noisy.lcov noisy 900 1000
+  comment
+  has "No package's figures changed in the areas compared."
+  has 'Not compared: `noisy`.'
+  has '> Every area is at or above its minimum, with no drop to flag in the areas compared.'
+  rm head/*
+  comment
+  has 'Not compared: `m`, `noisy`.'
+  [[ $output != *"figures changed"* ]]
+}
+
+# stub_gh <history>...: main's commits, newest first, as gh gives them.
+stub_gh() {
+  export GH=$BATS_TEST_TMPDIR/gh
+  mkdir -p "$GH" bin
+  cp "$repo/scripts/coverage-base" scripts/
+  printf '%s\n' "$@" >"$GH/history"
+  echo '{"artifacts": []}' >"$GH/artifacts"
+  cat >bin/gh <<'STUB'
+#!/bin/sh
+for arg; do
+  case "$arg" in
+  repos/o/r/commits\?sha=c3\&*) exec cat "$GH/history" ;;
+  repos/o/r/actions/artifacts\?name=coverage-base\&*) exec cat "$GH/artifacts" ;;
+  repos/o/r/actions/artifacts/*/zip) id=${arg%/zip}; exec cat "$GH/${id##*/}.zip" ;;
+  esac
+done
+echo "unexpected: gh $*" >&2
+exit 1
+STUB
+  chmod +x bin/gh
+  PATH=$PWD/bin:$PATH
+}
+
+# stored <id> <commit> [<branch> <head repository> <expired>]: one more artifact, holding a file that says its id.
+stored() {
+  echo "$1" >"$1.lcov"
+  python3 -m zipfile -c "$GH/$1.zip" "$1.lcov"
+  jq --argjson id "$1" --arg sha "$2" --arg branch "${3:-main}" --argjson from "${4:-1}" --argjson expired "${5:-false}" \
+    '.artifacts += [{id: $id, expired: $expired, workflow_run: {head_sha: $sha, head_branch: $branch, repository_id: 1, head_repository_id: $from}}]' \
+    "$GH/artifacts" >"$GH/next"
+  mv "$GH/next" "$GH/artifacts"
+}
+
+@test "takes the commit's own newest files, and prints the commit" {
+  stub_gh c3 c2 c1
+  stored 10 c3
+  stored 12 c3
+  stored 11 c2
+  run scripts/coverage-base o/r main c3 out
+  [ "$status" -eq 0 ]
+  [ "$output" = c3 ]
+  [ "$(ls out)" = 12.lcov ]
+}
+
+@test "takes the nearest earlier commit's files when the commit has none" {
+  stub_gh c3 c2 c1
+  stored 30 c1
+  stored 20 c2
+  run scripts/coverage-base o/r main c3 out
+  [ "$output" = c2 ]
+  [ "$(ls out)" = 20.lcov ]
+}
+
+@test "takes no files of another branch, of a fork or expired, and then prints nothing" {
+  stub_gh c3
+  stored 10 c3 other
+  stored 11 c3 main 2
+  stored 12 c3 main 1 true
+  run scripts/coverage-base o/r main c3 out
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+  [ ! -e out ]
+}
+
+@test "fails when GitHub refuses" {
+  stub_gh c3
+  stored 10 c3
+  rm "$GH/10.zip"
+  run scripts/coverage-base o/r main c3 out
+  [ "$status" -ne 0 ]
+}
