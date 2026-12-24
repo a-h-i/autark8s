@@ -88,7 +88,7 @@ Helpers follow the same rule: one, shared, where suites would repeat each other.
 
 ## 4. Script tests
 
-A script test is a bats file that is a mise file task ([below](#test-files-as-tasks)). `mise run test` runs them all, `mise run test <file>` one, and so does `mise run tests:<flow>:<name>`. Where they run in CI is in [testing.md](testing.md#2-where-they-run).
+A script test is a bats file that is a mise file task ([below](#test-files-as-tasks)). `mise run test` runs all script tests and unit tests; `mise run test <file>` runs one test file under `mise-tasks/tests/*/*`, and so does `mise run tests:<flow>:<name>`. Where they run in CI is in [testing.md](testing.md#2-where-they-run).
 
 From here on, a hard rule names what holds it. `Nothing` means only review does, and review can miss: those are the rules to move into a check.
 
@@ -155,15 +155,15 @@ These are tested on rendered scenarios and fakes, on this machine. None reaches 
 
 Scripts and tests run with bash 5 or later, on GNU tools and on BSD tools.
 
-| Rule                                                                                                                                                                       | Why                                                                                          | Held by                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| bash 5 or later. Its features are fine: `declare -A`, `mapfile`, `${x,,}`                                                                                                  | macOS ships bash 3.2                                                                         | [scripts/lib/lib.sh](../../scripts/lib/lib.sh), which refuses an older one and says how to install it |
-| One form of each command that works with both sets of tools, not a branch on the operating system                                                                          | A branch is run on one system only                                                           | The `macos` job, which is advisory                                                                    |
-| A project's embedded checks use no `rg` or `fd`                                                                                                                            | The root `mise.toml` pins them for contributors. Adopters don't have them                    | `mise run lint:embedded-check-tools`                                                                  |
-| Code that runs on a host stays Linux. A test that runs it here starts with `load linux-only`, then `linux_only "<why>"` (a task loads `../../../tests/scripts/linux-only`) | The SSH probes, the roles and the rescue system's commands never run on a Mac                | Nothing                                                                                               |
-| `cmd \| grep -q` under `pipefail`: read the output into a variable first                                                                                                   | `grep` exits early, `cmd` gets SIGPIPE, and the pipe fails                                   | `mise run lint:shell` (shellcheck SC2337)                                                             |
-| A variable an EXIT trap reads is global                                                                                                                                    | The trap can't see a `local` once the function has returned                                  | Nothing                                                                                               |
-| Load the repository's `mise env` before moving to a fixture or changing `HOME`                                                                                             | mise shims pick a tool version by the current folder. A task has the tools on `PATH` already | Nothing                                                                                               |
+| Rule                                                                                                                                           | Why                                                                                          | Held by                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| bash 5 or later. Its features are fine: `declare -A`, `mapfile`, `${x,,}`                                                                      | macOS ships bash 3.2                                                                         | [scripts/lib/lib.sh](../../scripts/lib/lib.sh), which refuses an older one and says how to install it |
+| One form of each command that works with both sets of tools, not a branch on the operating system                                              | A branch is run on one system only                                                           | The `macos` job, which is advisory                                                                    |
+| A project's embedded checks use no `rg` or `fd`                                                                                                | The root `mise.toml` pins them for contributors. Adopters don't have them                    | `mise run lint:embedded-check-tools`                                                                  |
+| Code that runs on a host stays Linux. A test that runs it here starts with `load ../../../tests/scripts/linux-only`, then `linux_only "<why>"` | The SSH probes, the roles and the rescue system's commands never run on a Mac                | Nothing                                                                                               |
+| `cmd \| grep -q` under `pipefail`: read the output into a variable first                                                                       | `grep` exits early, `cmd` gets SIGPIPE, and the pipe fails                                   | `mise run lint:shell` (shellcheck SC2337)                                                             |
+| A variable an EXIT trap reads is global                                                                                                        | The trap can't see a `local` once the function has returned                                  | Nothing                                                                                               |
+| Load the repository's `mise env` before moving to a fixture or changing `HOME`                                                                 | mise shims pick a tool version by the current folder. A task has the tools on `PATH` already | Nothing                                                                                               |
 
 The forms that work with both:
 
@@ -173,7 +173,7 @@ The forms that work with both:
 - `wc -l` pads its count with spaces on macOS: use it in `$((...))`, never in a string;
 - `/var` is a symlink to `/private/var` on macOS: a test that compares paths builds its fixture from `$(cd "$BATS_TEST_TMPDIR" && pwd -P)`.
 
-The `macos` job is the only proof on BSD tools: no local command stands in for a Mac. [Its workflow](../../.github/workflows/macos.yaml) lists the paths that start it. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=<file>.bats`.
+The `macos` job is the only proof on BSD tools: no local command stands in for a Mac. [Its workflow](../../.github/workflows/macos.yaml) runs on every pull request and push to `main` and `release/**`. To run one file of tests on a pushed branch: `gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/<flow>/<name>`.
 
 ## 5. Go tests
 

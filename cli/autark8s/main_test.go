@@ -70,6 +70,16 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 	return cmd.ProcessState.ExitCode(), stderr.String()
 }
 
+// clusterFolder is the one folder of cluster c in the runtime folder.
+func clusterFolder(t *testing.T, runtimeDir string) string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(runtimeDir, "autark8s", "*", "*", "c"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("folders of c: %v, %v", found, err)
+	}
+	return found[0]
+}
+
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -192,7 +202,7 @@ func signalled(t *testing.T, s os.Signal) {
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c"))
+	left, err := os.ReadDir(clusterFolder(t, runtimeDir))
 	if code := cmd.ProcessState.ExitCode(); code != 130 || err != nil || len(left) != 0 {
 		t.Errorf("exit %d, left %v, %v", code, left, err)
 	}
@@ -228,7 +238,7 @@ esac`
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	if left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c")); err != nil || len(left) != 1 || left[0].Name() != "build" {
+	if left, err := os.ReadDir(clusterFolder(t, runtimeDir)); err != nil || len(left) != 1 || left[0].Name() != "build" {
 		t.Errorf("left %v, %v", left, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err != nil {
@@ -241,5 +251,40 @@ esac`
 func TestCtrlCDuringAnApplyReachesTofuOnceAndWaitsForIt(t *testing.T) {
 	if code, seen := interrupted(t, "applying", "--apply"); code != 130 || seen != "interrupt\n" {
 		t.Errorf("exit %d, tofu saw %q", code, seen)
+	}
+}
+
+func TestCtrlCDuringAPlayWaitsForAnsibleAndLeavesNoInventory(t *testing.T) {
+	record, temp := t.TempDir(), t.TempDir()
+	stubs := map[string]string{"ansible-playbook": `trap 'echo interrupt >>` + record + `/seen' INT
+touch ` + record + `/playing
+i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done
+echo ended >>` + record + `/seen; exit 99`}
+	cmd, _ := command(t, project(t), stubs, "host", "configure", "a", "--apply")
+	cmd.Env = append(cmd.Env, "TMPDIR="+temp)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(record, "playing")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			t.Fatal("the play never started")
+		}
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+
+	seen, _ := os.ReadFile(filepath.Join(record, "seen"))
+	if code := cmd.ProcessState.ExitCode(); code != 130 || string(seen) != "interrupt\nended\n" {
+		t.Errorf("exit %d, ansible-playbook saw %q before autark8s ended", code, seen)
+	}
+	if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+		t.Errorf("left %v, %v", left, err)
 	}
 }

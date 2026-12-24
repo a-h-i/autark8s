@@ -103,3 +103,30 @@ func TestClusterResolversLeavesDNSWithNoResolversAlone(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, doc)
 	}
 }
+
+func TestClusterResolversRefusesAFlowMappingOverSeveralLinesAndKeepsTheFile(t *testing.T) {
+	t.Parallel()
+	for name, doc := range map[string]string{
+		"no brace on its first line":  "dns: { primary: 1.1.1.1,\n  secondary: 1.0.0.1 }\n",
+		"a brace in a comment":        "dns: { primary: 1.1.1.1, # }\n  secondary: 1.0.0.1 }\n",
+		"a brace in the last comment": "dns: { primary: 1.1.1.1, secondary: 1.0.0.1 # }\n  }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			file := filepath.Join(root, "topology", "clusters", "a.yaml")
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := update.ClusterResolvers{}.Apply(update.Env{Root: root})
+			if err == nil || !strings.Contains(err.Error(), "topology/clusters/a.yaml: line 1: dns is a flow mapping over several lines") {
+				t.Errorf("error %v, want a refusal", err)
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != doc {
+				t.Errorf("the file is now\n%s\nerror %v", got, err)
+			}
+		})
+	}
+}

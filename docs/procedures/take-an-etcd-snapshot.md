@@ -3,7 +3,7 @@
 Saves etcd's whole state, which is the cluster's, in one file. Nothing takes one for you.
 
 - **Needs:** a healthy cluster. If etcd doesn't run, don't take one over the one you have: see [a control plane has failed](../troubleshooting/control-plane-failed.md).
-- **Leaves:** `$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot`, in place of an earlier one. It holds every Secret of the cluster.
+- **Leaves:** `etcd.snapshot` in the cluster's runtime folder, which `autark8s cluster runtime-folder <cluster>` prints, in place of an earlier one. It holds every Secret of the cluster.
 
 Take one before anything that can lose etcd's data, such as a reboot or an upgrade of a control plane, and after a change you can't make again. `<ip>` is a control plane's address.
 
@@ -17,7 +17,6 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
    ```
 
    - Expected: no error. If there is one, stop here.
-   - On macOS, then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
 
 2. **Check the cluster:**
 
@@ -31,11 +30,12 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
 3. **Take the snapshot:**
 
    ```sh
-   talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+   folder="$(autark8s cluster runtime-folder <cluster>)" &&
+     talosctl -n <ip> etcd snapshot "$folder/etcd.snapshot"
    ```
 
    - Expected: the snapshot saved, with its size and key count. If it prints an error, you have no snapshot: don't start the work you wanted it for.
 
-4. **Copy it to a private place of your own,** never the repository, with the cluster and the time in its name. The runtime folder is emptied when you log out, on macOS at a reboot. Delete the copy when it has served.
+4. **Copy `"$folder/etcd.snapshot"` to a private place of your own,** never the repository, with the cluster and the time in its name. The runtime folder is emptied when you log out, on macOS at a reboot. Delete the copy when it has served.
 
 A restore also needs `talos/<cluster>/secrets.sops.yaml` from the project, and an age key that decrypts it.

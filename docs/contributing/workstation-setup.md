@@ -22,6 +22,18 @@ What a machine needs to work on this repo, beyond what an adopter's needs. Do st
 
 No hook runs the scans. CI does: `mise run scan-go` and `mise run scan-images` each day and on a pull request that changes what they scan, `mise run scan-cluster-images` each day. A CodeQL finding shows on the pull request and fails no check.
 
+## The tests' slice
+
+[scripts/test-slice](../../scripts/test-slice) puts each test run into the systemd user slice `autark8s_tests.slice`, without root. Its CPU weight is 20, where other work has 100. Past half of the machine's memory, its processes are slowed and their memory is reclaimed.
+
+- **To see what runs in it:** `systemctl --user status autark8s_tests.slice`.
+- **To change a limit for good:** `systemctl --user set-property autark8s_tests.slice CPUWeight=50`. The script then sets none, so name each limit you want.
+- **To stop every run:** `systemctl --user stop autark8s_tests.slice`.
+- **Stopping what a run leaves is best effort.** If the slice takes over a run late, on a machine that is slow to answer, its leftovers run until they end by themselves. After a hard kill, podman may still list a stopped container: `podman rm` removes it.
+- **The memory limit slows a run and never kills it.** `systemd-oomd` may still end one, where it watches the whole user session.
+- **podman's containers** that a test starts are in it. **Docker's are not:** they belong to its daemon, and only root can limit them.
+- **macOS, a container and a session without a user systemd** run the tests without it.
+
 ## Adding a dependency that is not a tool
 
 Give it a task like [ansible-deps](../../mise-tasks/ansible-deps): a file in `mise-tasks/` when a script test reads it, and in [mise.toml](../../mise.toml) otherwise. It has its lockfile as `sources`, the folder it fills as `outputs` and `cache = { enabled = true }`. Add it to `depends` in `setup` and in each task that reads it.

@@ -73,10 +73,11 @@ With several, the first line here that fits any of them is yours:
 
 ## 3. Do you have a snapshot?
 
-It is a file with etcd's whole state. Nothing takes one for you, so it exists only if someone did. On macOS, first run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
+It is a file with etcd's whole state. Nothing takes one for you, so it exists only if someone did.
 
 ```sh
-ls -l "$XDG_RUNTIME_DIR/autark8s/<cluster>/"
+folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  ls -l "$folder"
 ```
 
 Look for `etcd.snapshot`, then where you or another admin keep copies. A move's `etcd-before-move.snapshot` isn't tested: if it is all you have, [ask for help](#ask-for-help).

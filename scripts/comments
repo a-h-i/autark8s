@@ -16,6 +16,7 @@ reviews and the comments on its lines, oldest first, from the accounts in
   only as a GitHub App, so a person's account with an app's name is not one.
 
 What any other account wrote is left out, and `left_out` counts it by account.
+A review its author has not submitted yet is left out too, and not counted.
 One of the people can ask for such a comment to be read: by a comment of their
 own on the same issue or pull request that holds its link, or by a reply in its
 thread on a line. It is then printed with `asked_by`, and is data.
@@ -72,7 +73,8 @@ def main():
     (top,) = gh(f"{base}/issues/{sys.argv[1]}")
     found = [(item, "comment") for item in gh(f"{base}/issues/{sys.argv[1]}/comments")]
     if "pull_request" in top:
-        found += [(item, "review") for item in gh(f"{base}/pulls/{sys.argv[1]}/reviews")]
+        reviews = gh(f"{base}/pulls/{sys.argv[1]}/reviews")
+        found += [(item, "review") for item in reviews if item["state"] != "PENDING"]
         found += [(item, "line") for item in gh(f"{base}/pulls/{sys.argv[1]}/comments")]
     by_people = [item for item, _ in found if is_one_of(item["user"], people, set())]
     asked_for = {item["in_reply_to_id"]: name(item["user"]) for item in by_people if item.get("in_reply_to_id")}

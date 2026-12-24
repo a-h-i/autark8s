@@ -22,6 +22,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
@@ -112,7 +113,8 @@ func mode(t *testing.T, path string) os.FileMode {
 }
 
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
-	run, root := inMemory(t), cluster(t)
+	inMemory(t)
+	root := cluster(t)
 	c, err := Mint(context.Background(), envOf(t, root), "t", "os:operator", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +135,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
 		t.Errorf("does not chain to the CA: %v", err)
 	}
-	if left := entries(t, filepath.Join(run, "autark8s", "t")); len(left) != 0 {
+	if left := entries(t, clusterFolder(t, envOf(t, root))); len(left) != 0 {
 		t.Errorf("left in the runtime folder: %v", left)
 	}
 
@@ -206,9 +208,10 @@ echo fetched >"$last"`)
 }
 
 func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
-	run := inMemory(t)
+	inMemory(t)
 	root, count := fakeTalos(t, "3")
-	env, dir := envOf(t, root), filepath.Join(run, "autark8s", "t")
+	env := envOf(t, root)
+	dir := clusterFolder(t, env)
 	var log bytes.Buffer
 	path, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 60, Log: &log})
 	if err != nil {
@@ -225,10 +228,11 @@ func TestTheKubeconfigIsFetchedAgainUntilTheAPIAnswers(t *testing.T) {
 }
 
 func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
-	run := inMemory(t)
+	inMemory(t)
 	root, count := fakeTalos(t, "1000")
-	dir := filepath.Join(run, "autark8s", "t")
-	_, err := Kubeconfig(context.Background(), envOf(t, root), "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
+	env := envOf(t, root)
+	dir := clusterFolder(t, env)
+	_, err := Kubeconfig(context.Background(), env, "t", dir, Wait{Tries: 3, Log: &bytes.Buffer{}})
 	if err == nil || !strings.Contains(err.Error(), "no kubeconfig for t from the API proxy") || !strings.Contains(err.Error(), "rpc error: proxy refused") {
 		t.Errorf("got %v", err)
 	}
@@ -236,6 +240,16 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	if bytes.Count(asked, []byte("x")) != 3 || len(entries(t, dir)) != 0 {
 		t.Errorf("asked %d times, left %v", bytes.Count(asked, []byte("x")), entries(t, dir))
 	}
+}
+
+// clusterFolder is the runtime folder of the project's cluster t.
+func clusterFolder(t *testing.T, env tool.Env) string {
+	t.Helper()
+	dir, err := runtimedir.Cluster(context.Background(), env, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // oidcProject has what an OIDC kubeconfig needs, with a sops and a talosctl that fail.

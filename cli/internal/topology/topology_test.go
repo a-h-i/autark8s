@@ -54,7 +54,9 @@ func TestReadClusterRefusesAPathToAnotherFile(t *testing.T) {
 	root := t.TempDir()
 	write(t, HostFile(root, "a"), "name: a\n")
 	write(t, ClusterFile(root, "c"), "name: c\n")
-	for _, name := range []string{"../hosts/a", "./c", ""} {
+	write(t, ClusterFile(root, "."), "name: c\n")
+	write(t, ClusterFile(root, ".."), "name: c\n")
+	for _, name := range []string{"../hosts/a", "./c", "", ".", ".."} {
 		if _, err := ReadCluster(root, name); err == nil || !strings.Contains(err.Error(), "is not a cluster's name") {
 			t.Errorf("%q: got %v", name, err)
 		}

@@ -14,7 +14,7 @@ A release bumps these, and a cluster takes them with the artifact.
 **An instance belongs to the project:** its version, size, configuration and backups.
 
 - `autark8s cluster component add` writes it into the app's folder in the project, from a starter, at the version its CLI carries. Forgejo's database is `kubernetes/<cluster>/apps/forgejo/db-postgres/`: the `Cluster`, its `ObjectStore` and `ScheduledBackup`, its network policies and the bucket's credential.
-- **The platform's part is opted into,** by a label in the project's file: an `ObjectStore` labelled `autark8s.org/trust-roots` takes the [trusted roots](trusted-roots.md).
+- **The platform's part is opted into,** by a label in the project's file: an `ObjectStore` labelled `autark8s.org/trust-roots: "true"` takes the [trusted roots](trusted-roots.md).
 - **`autark8s update` never changes it.** The same goes for an app's version.
 - **A newer chart that no longer suits the version of an app a project runs** is the project's to settle. The release notes say what the chart needs.
 

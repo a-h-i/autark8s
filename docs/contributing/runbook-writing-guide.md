@@ -33,6 +33,7 @@ A step that two runbooks need moves to `procedures/`, so it is written once. It 
 
 - The command, the result that means it worked, and where to look when it didn't.
 - No check that a script or playbook already makes.
+- A file in the CLI's runtime folder is named through `autark8s cluster runtime-folder`, never by a spelled path. Set a variable and chain the use to it: `folder="$(autark8s cluster runtime-folder <cluster>)" &&`. Written as `"$(…)/file"`, a failed command leaves `/file`, on disk.
 - No account of how the tool works: the code and the design docs hold that.
 - Written to the reader who runs it, whoever that is.
 
@@ -73,7 +74,7 @@ A recovery page is read in an outage, possibly at night, by someone who is one w
 - **What guards a command stands above it:** the warning, and what must be true.
 - **A command that asks is answered on the page.** Where the step makes the change, the page lists what the command should show: yes when it does, otherwise no and stop. Where the change must not be made, the answer is no.
 - **Every "don't" and "stop" says what to do instead,** even if that is to change nothing and ask for help.
-- **"Ask for help" leads to the entry page's section on it.** That section sends the reader to the repository's GitHub Discussions, and warns never to attach a snapshot or a secret.
+- **"Ask for help" is one link a page, in its stop rule,** straight to the repository's GitHub Discussions, with the warning in the same sentence: never attach a snapshot or a secret there. Later stops say it in plain words. Only a page whose questions the reader brings along, such as [a control plane has failed](../troubleshooting/control-plane-failed.md), keeps a section for it.
 - **After a command: "Expected".** What nobody knows is asked in review, never guessed on the page.
 - **Each value is explained where it is first needed,** with the file that holds it. It never comes from the API while the API is down.
 - **A term the reader may not know,** such as etcd's or Talos's, gets half a sentence on what it is.

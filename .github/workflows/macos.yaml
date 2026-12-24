@@ -61,13 +61,13 @@ jobs:
           trap cleanup EXIT
           project=$PWD/fixture-projects/small
           export SOPS_AGE_KEY_FILE=$project/age.key
-          dir=$disk/autark8s/small
           for run in 1 2; do
             path=$(go -C cli run ./autark8s cluster talosconfig small --project "$project")
+            dir=$(go -C cli run ./autark8s cluster runtime-folder small --project "$project")
             if [[ $run == 1 ]]; then
               touch "$disk/reuse"
             fi
-            [[ -f $disk/reuse && $path == "$dir/talosconfig" && -s $path ]]
+            [[ -f $disk/reuse && $dir == "$disk"/* && $path == "$dir/talosconfig" && -s $path ]]
             [[ $(stat -f %Lp "$disk") == 700 && $(stat -f %Lp "$dir") == 700 ]]
             [[ $(stat -f %Lp "$path") == 600 ]]
             [[ $(ls -A "$dir") == talosconfig ]]

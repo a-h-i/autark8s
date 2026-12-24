@@ -8,6 +8,7 @@ on:
       - "**/go.mod"
       - "**/go.sum"
       - mise.toml
+      - mise-tasks/scan-go
       - .github/workflows/scan-go.yaml
   workflow_call:
   schedule:

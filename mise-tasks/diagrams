@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Generate the README's architecture diagrams"
+#MISE depends=["diagrams-deps"]
+#MISE dir="{{ config_root }}/scripts/diagrams"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Writes them to design/assets/.
+exec go run . --root ../.. "$@"

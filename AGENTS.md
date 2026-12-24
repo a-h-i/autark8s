@@ -75,11 +75,11 @@ A script's header says what it does and how to call it. Read the header, not the
 
 An agent merges its own pull request only where something other than its own judgement holds the risk. Everything else waits for the maintainer.
 
-| Pull request                                                                                                                                                                                                                                                                    | Merged by                                                       |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| A dependency bump with no breaking changes                                                                                                                                                                                                                                      | the Renovate round                                              |
-| A change after which nothing an adopter runs or relies on behaves differently: internal pages, a refactor that keeps behaviour, new or stricter tests, a cosmetic or verified change to an adopter page. Never a fix or a feature, and never one that removes or loosens a test | the session or the board that made it                           |
-| Anything else: a fix, a feature, an adopter page, a release                                                                                                                                                                                                                     | the maintainer, or an agent once the maintainer has approved it |
+| Pull request                                                                                                                                                                                                                  | Merged by                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| A dependency bump with no breaking changes                                                                                                                                                                                    | the Renovate round                                              |
+| A change after which nothing an adopter runs or relies on behaves differently: internal pages, a refactor that keeps behaviour, new or stricter tests. Never a fix or a feature, and never one that removes or loosens a test | the session or the board that made it                           |
+| Anything else: a fix, a feature, an adopter page, a release                                                                                                                                                                   | the maintainer, or an agent once the maintainer has approved it |
 
 [docs/contributing/merging.md](docs/contributing/merging.md) has what holds before any of these merges, how to merge, and how a pull request is held or reverted. Read it before merging.
 
@@ -102,7 +102,7 @@ The goal is the best engineering outcome, not agreement. A model is inclined to 
 
 - **Checks:**
   - While working, run the one that covers the change: `mise run check:<name>` for a check of this repo's files (several: `mise run 'check:{format,web-docs}'`; all but one: `MISE_TASK_SKIP=check:<name> mise run check`), `mise run check-platform -- --only <name>` for a check the CLI ships, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `mise run test <file>` for one file of script tests.
-  - The pre-push hook runs the checks and tests on the tip of each pushed branch, one hook at a time on a machine, and replays those a change does not affect. Don't run the full set by hand before each commit.
+  - The pre-push hook runs the checks and tests on the tip of each pushed branch, and replays those a change does not affect. Don't run the full set by hand before each commit.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
   - [docs/contributing/workstation-setup.md](docs/contributing/workstation-setup.md) says where to read what each hook does, and how a shared machine turns the pre-push hook off.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.

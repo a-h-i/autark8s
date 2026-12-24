@@ -5,6 +5,7 @@
 #MISE   "scripts/check-test-modes",
 #MISE   "scripts/list-skips",
 #MISE   "scripts/run-tests",
+#MISE   "scripts/test-slice",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-run-tests"]
 #MISE output="summary"
@@ -21,10 +22,11 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   unset MISE_TASK_SKIP MISE_TASK_CACHE
+  export AUTARK8S_TEST_SLICE=
   cd -P "$BATS_TEST_TMPDIR" || return
   export MISE_TRUSTED_CONFIG_PATHS=$PWD MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   mkdir -p scripts mise-tasks/tests/a mise-tasks/unit
-  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" scripts/
+  cp "$repo/scripts/run-tests" "$repo/scripts/check-test-modes" "$repo/scripts/test-slice" scripts/
   : >mise.toml
   local name
   for name in first second; do
@@ -39,6 +41,13 @@ setup() {
   run scripts/run-tests
   [ "$status" -eq 0 ]
   [[ $output == *"first ran"* && $output == *"second ran"* && $output == *"unit ran"* ]]
+}
+
+@test "the run is put into the tests' slice before any test starts" {
+  printf '#!/bin/sh\nps -o args= -p "$1"\n' >scripts/test-slice
+  run scripts/run-tests
+  [ "$status" -eq 0 ]
+  [[ ${lines[0]} == *scripts/run-tests* && $output == *"first ran"* ]]
 }
 
 @test "a test file that isn't executable fails the run before anything runs" {

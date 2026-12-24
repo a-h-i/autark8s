@@ -41,5 +41,8 @@ awk -v codename="$codename" "NR == 1 {
   match(\$0, /[0-9]+\)/); last = substr(\$0, RSTART, RLENGTH - 1)
   \$0 = substr(\$0, 1, RSTART - 1) (${version:-last}) \") \" codename substr(\$0, index(\$0, \";\"))
 } 1" "packaging/$unit/debian/changelog" >"$out/source/debian/changelog"
+# The entry's day at midnight UTC, as rpmbuild takes it: a file made that day is later, and so gets this time.
+stamp=$(dpkg-parsechangelog -l "$out/source/debian/changelog" -S Timestamp)
+export SOURCE_DATE_EPOCH=$((stamp - stamp % 86400))
 (cd "$out/source" && dpkg-buildpackage --build=binary --no-sign)
 [[ -n $version ]] || lintian --fail-on error,warning "$out"/*.changes

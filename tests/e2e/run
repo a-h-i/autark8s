@@ -8,7 +8,7 @@
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
-#        tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium]
+#        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
 #        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
 #        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
 #        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
@@ -57,18 +57,17 @@
 #     settled   a sync after the move changes nothing
 #     replace   no plan replaces talos_cluster, a tainted one included
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
-#             plane by name, and replaces it with one that sorts first too, by the commands of
+#             plane by name, and makes it again with one sync, by the commands of
 #             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
-#     loss       after the loss the API answers, etcd lists three members, the two that are left answer and the lost one does not, and the node is not Ready
-#     kubeconfig with the first control plane lost, the page's step 1 gives a kubeconfig that reaches the cluster
-#     bootstrap  with the member dead, sync's dry run neither creates nor replaces talos_cluster; it prints what the plan does
-#     member     the dead member leaves etcd, and the replacement joins as the third voting member
-#     plan       the replacement's plan does nothing that step 4.2 of the page answers no to
-#     nodes      the nodes are the two control planes that were left, the new one and the worker, all Ready
+#     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
+#     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
+#                the API answers and the node is not Ready
+#     plan       the sync's plan is the six changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
+#     joined     within 5 minutes etcd lists the three, all voting, the lost one under another ID; an object made before the loss is there
+#     nodes      the nodes are the three control planes and the worker, all Ready
 #     pods       every pod is ready, and stays so for a minute with no container restarting
 #     flux       every Flux layer is Ready
 #     settled    a sync after the replacement changes nothing
-#     gone       the host has no VM or volume of the lost control plane
 #     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
@@ -130,7 +129,7 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
-       tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium]
+       tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]"
@@ -145,7 +144,7 @@ case $E2E_STAGE in
     E2E_HOSTS=(small-host small-host-2 small-host-3 small-host-4) E2E_HOST_MEMORY_MIB=${caller_memory:-43008} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   lost3)
-    breaks='loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium' range=documentation
+    breaks='loss|quorum|plan|nodes|pods|flux|settled|cilium' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
   restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
@@ -253,7 +252,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore || $E2E_STAGE == lost || $E2E_STAGE == rebuild ]]; then
+if e2e_has_cluster; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
   e2e_cluster_stage

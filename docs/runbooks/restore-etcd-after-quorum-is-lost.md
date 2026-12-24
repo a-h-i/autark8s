@@ -23,7 +23,6 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
    ```
 
    - **You should see** no error.
-   - On macOS, then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
 
 2. **Find out why etcd doesn't run:**
 
@@ -39,12 +38,18 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
 3. **Find the snapshot:**
 
    ```sh
-   snapshot="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
-   test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot, don't wipe"
+   snapshot=
+   if folder="$(autark8s cluster runtime-folder <cluster>)"; then
+     snapshot="$folder/etcd.snapshot"
+     test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot, don't wipe"
+   else
+     echo "STOP: no runtime folder, don't wipe"
+   fi
    ```
 
    - **You should see** the file listed.
-   - **On `STOP`,** copy one kept elsewhere to that path with `cp`, and check again. If there is none, don't wipe: the disk may hold the only copy.
+   - **On `STOP: no runtime folder`,** don't wipe and copy nothing: fix the error printed above it, then run the block again.
+   - **On `STOP: no snapshot`,** copy one kept elsewhere to `"$snapshot"` with `cp`, and check again. If there is none, don't wipe: the disk may hold the only copy.
 
 ## 2. Wipe etcd's data
 

@@ -2,7 +2,7 @@
 
 What the Talos, libvirt and sops providers and OpenTofu's S3 backend and state encryption do, as far as this repo depends on them. Gathered on 2026-10-25 unless a section says otherwise.
 
-- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`, which detect drift. `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
+- **siderolabs/talos** v0.12.0 (2026-09-21) adds `talos_machine` and `talos_cluster`. `talos_machine` detects drift on a node only with `client_configuration` kept in the state: with the write-only `client_configuration_wo`, its Read doesn't reach the node (V (code): https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_machine_resource.go#L501-L514). `talos_machine_configuration_apply` has a no-op Read, so it never sees drift. V: https://github.com/siderolabs/terraform-provider-talos/releases
 - **Ephemeral resources:** ephemeral values can only flow into write-only arguments. They can't feed `libvirt_cloudinit_disk.user_data`, so the machine config ends up in state. V: https://developer.hashicorp.com/terraform/language/block/ephemeral
 - **Talos secrets field names:** the talosctl secrets bundle and the provider name things differently (`crt`/`cert`, `k8saggregator`/`k8s_aggregator`, `bootstraptoken`/`bootstrap_token`, `secretboxencryptionsecret`/`secretbox_encryption_secret`). V: https://github.com/siderolabs/talos/blob/main/pkg/machinery/config/generate/secrets/secrets.go
 - **dmacvicar/libvirt** v0.9.9 (2026-08-30). V: https://github.com/dmacvicar/terraform-provider-libvirt
@@ -107,4 +107,9 @@ Checked on 2026-12-19 with OpenTofu 1.13.11.
   - With the state encrypted by `TF_ENCRYPTION` (`pbkdf2`, `aes_gcm`), `tofu state pull` prints it decrypted and the backup beside a local state stays encrypted.
   - An orphaned `data` source, in the state with no block left, is dropped by the next plan with no change listed.
   - Not tried: a remote state backend, which needs `tofu init` and the backend's credentials.
+- **`tofu init` needs each provider the state names,** a data source's too. Checked on 2026-12-24 with OpenTofu 1.13.12. L: scratch roots with `hashicorp/local` and `hashicorp/null`
+  - With the provider out of `versions.tf` and the lock, and a resource or only a data source of it in the state, `tofu init` locks its newest version. So it does when a `.tf` file still uses the provider and `versions.tf` doesn't state it.
+  - `tofu plan` with a resource in the state that no file declares, and its provider's configuration gone, run with no network: `hashicorp/azurerm` 5.15.0 fails for want of `features`; `hashicorp/aws` 6.74.0 fails unless the environment holds credentials; a resource of an aliased configuration fails with "Provider configuration not present" for both, credentials or not. A data source in the same place plans with no changes, aliased or not.
+  - With nothing of it in the state or the configuration, `tofu init` takes its entry out of the lock.
+  - `tofu state rm` takes a data source's address, `data.<type>.<name>`, beside resources'.
 - **Deleting a file's resources while the state holds them destroys what they made.** Checked with a `terraform_data` resource. L: a scratch root

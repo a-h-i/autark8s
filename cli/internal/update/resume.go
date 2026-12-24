@@ -20,8 +20,8 @@ import (
 
 // stop saves the state of an update that stopped at version v, with the files its steps changed uncommitted, and
 // prints what the operator must do.
-func (o Options) stop(st *state, v string, changed []string, stopped []Unsettled) error {
-	st.Pending.Stopped, st.Pending.Changed, st.Pending.Named = true, changed, files(stopped)
+func (o Options) stop(st *state, v string, stopped []Unsettled) error {
+	st.Pending.Stopped, st.Pending.Named = true, files(stopped)
 	if err := st.save(o.Root); err != nil {
 		return err
 	}

@@ -40,9 +40,12 @@ fi
 cd -- "$root" || die "can't enter $root"
 mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACMR)
 ((${#staged[@]} > 0)) || exit 0
-affected=$(mise run --affected --affected-uncommitted --affected-json 'format-*') || die "mise can't list the formatters to run"
-mapfile -t tasks < <(jq -r '.tasks[].name' <<<"$affected")
-((${#tasks[@]} > 0)) || exit 0
+affected=$(mise run --affected --affected-uncommitted --affected-head HEAD --affected-json 'format-*') || die "mise can't list the formatters to run"
+# -e: an empty answer is an error too, where a list with no task is not.
+names=$(jq -er '.tasks | if type == "array" and all(.[]; .name | type == "string" and . != "")
+  then map(.name) | join("\n") else error("not a list of named tasks") end' <<<"$affected") || die "can't read mise's list of formatters to run"
+[[ -n $names ]] || exit 0
+mapfile -t tasks <<<"$names"
 
 # `mise run a ::: b` runs both; a bare second name would be the first task's argument.
 run=("${tasks[0]}")

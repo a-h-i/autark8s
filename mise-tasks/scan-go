@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Scan the Go modules for known vulnerabilities (govulncheck)"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Each Go module against the Go vulnerability database, which this downloads: fails when its code calls a vulnerable function.
+set -e
+failed=0
+for mod in $(git ls-files '*go.mod'); do
+  echo "== $(dirname "$mod")"
+  go -C "$(dirname "$mod")" run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... || failed=1
+done
+exit "$failed"

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Run the end-to-end test against the dev platform's services"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Needs the dev platform installed and your session in its group (docs/contributing/dev-platform-tests.md).
+exec tests/e2e/run services "$@"

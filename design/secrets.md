@@ -10,15 +10,34 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
 
 ## 1. The rules
 
-| Rule                                                                                                      | Enforced by                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted        | The `sops-encrypted` check                                                                                                                                                  |
-| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies  | The `sops-placement` check                                                                                                                                                  |
-| No secret is in any other file                                                                            | The `gitleaks` check, which skips `*.sops.yaml` encrypted files but scans `.sops.yaml`; it also catches post-quantum age private keys (`AGE-SECRET-KEY-PQ-`)                |
-| A decrypted value lives only in memory, under `autark8s/<cluster>/` in the runtime folder, with mode 0700 | `cli/internal/runtimedir`, which every command that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk, and makes the RAM disk on macOS |
-| A script never replaces a secret that exists                                                              | Each script that creates one                                                                                                                                                |
+| Rule                                                                                                     | Enforced by                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every `*.sops.yaml` file is encrypted, and so is every value in it that SOPS should have encrypted       | The `sops-encrypted` check                                                                                                                                                  |
+| No encrypted file sits in the platform's own folders under `kubernetes/`, where no cluster's key applies | The `sops-placement` check                                                                                                                                                  |
+| No secret is in any other file                                                                           | The `gitleaks` check, which skips `*.sops.yaml` encrypted files but scans `.sops.yaml`; it also catches post-quantum age private keys (`AGE-SECRET-KEY-PQ-`)                |
+| A decrypted value lives only in memory, under `autark8s/` in the runtime folder, with mode 0700          | `cli/internal/runtimedir`, which every command that decrypts to a file goes through. It refuses a folder that isn't on tmpfs or a RAM disk, and makes the RAM disk on macOS |
+| A script never replaces a secret that exists                                                             | Each script that creates one                                                                                                                                                |
 
 [Setting up a workstation](../docs/runbooks/set-up-a-workstation.md) says how a machine gets a folder in memory.
+
+A project's cluster has a folder of its own, so two projects with a cluster of the same name never share a file:
+
+```text
+<runtime folder>/autark8s/<project-name>/<path-hash>/<cluster>/
+<runtime folder>/autark8s/<project-name>/<path-hash>/project.txt
+```
+
+- **`<path-hash>` tells projects apart:** the first 16 hexadecimal digits of the SHA-256 of the project folder's path, links resolved. So two checkouts of one repository have two folders, and a link pointed at another project does not carry the first one's.
+- **`<project-name>` is there to be read,** and tells nothing apart: the last part of the path, kept to ASCII letters, digits, `.`, `_` and `-`, and to 64 bytes. A project has no name of its own.
+- **`project.txt` holds the whole path,** since the name gives only its last part.
+- **`cluster kubeconfig --oidc` has the same levels** under `~/.config/autark8s/`. Its file holds no secret, and does not expire.
+- **What this accepts:** a project that is moved gets a new folder. One made again at the same path gets the old one. On macOS, one path typed in two cases may give two. Two paths with the same name and the same 16 digits would share a folder: that does not happen by accident, and `project.txt` is replaced without being compared.
+- **Rejected:** the path escaped into one name (the OpenTofu module's shell command loses a `\`, and a deep path passes 255 bytes); the path as nested folders (a `:`, a comma, a space or a `;` breaks `kubectl`, Helm or that command); the hash alone, which nobody can read.
+
+`autark8s cluster runtime-folder <cluster>` prints a cluster's folder, and makes it when it is missing, so no page and no script spells the path.
+
+- **Why a command:** it needs no age key, and it doesn't depend on what `TALOSCONFIG` is in that shell. A path taken from `TALOSCONFIG` puts a snapshot on disk when that is a person's own `~/.talos/config`.
+- **It has no `--oidc`:** that folder is on disk, and must not be offered for a snapshot.
 
 ## 2. Who can decrypt what
 
@@ -27,11 +46,11 @@ The keys and the encrypted files the repo ships with are examples that nobody ca
   - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins, so the cluster can be rebuilt.
 - **`.sops.yaml`** holds both lists and the rules that apply them by path:
   - **A cluster's Kubernetes secrets** (`kubernetes/<cluster>/{controllers,configs}/`, `kubernetes/<cluster>/apps/`) are encrypted to the admins and that cluster's key. Only `data` and `stringData` are encrypted: Flux can't apply a manifest whose `apiVersion`, `kind` or `metadata` it can't read, and the checks read them too.
-  - **`talos/`, `tofu/`, `ansible/` and `accounts/`** are encrypted to the admins only, and whole.
+  - **`talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/`** are encrypted to the admins only, and whole.
   - **Anywhere else, encrypting fails:** there is no catch-all rule. The first rule that matches a path wins.
 - **A new admin** is added as [the procedure](../docs/procedures/add-an-admin.md) says.
 - **A removed admin** goes from `autark8s.yaml` first, then from the secrets.
-  - `autark8s admin remove <name>` always brings the secrets in line, whoever it names, so running it again finishes an interrupted removal. For a name `autark8s.yaml` doesn't have it then exits 1 and says nobody was removed: it can't tell a finished rerun from a mistyped name, and a typo must not read as a removal. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
+  - `autark8s admin remove <name>` refuses to remove the only admin with an age key. Otherwise it brings the secrets in line, whoever it names, so running it again finishes an interrupted removal; it skips that only where no admin holds an age key. For a name `autark8s.yaml` doesn't have it then exits 1 and says nobody was removed: it can't tell a finished rerun from a mistyped name, and a typo must not read as a removal. Re-encrypting first would keep the admin's SSH key in the project whenever one secret can't be decrypted.
   - What is left to do is read from each file's own recipients, never from a record of rotations owed, which the files make unnecessary. `sops rotate --rm-age` drops the key and renews the data key in one write.
   - A secret whose key was dropped with `sops updatekeys` alone keeps its data key, and no command can tell: `sops rotate -i <file>` renews it.
   - A secret whose path no rule matches fails `autark8s secret sync` and its `--check`: nobody controls who can read it.

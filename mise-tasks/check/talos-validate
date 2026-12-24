@@ -10,6 +10,7 @@
 #MISE   "tofu/**",
 #MISE   "fixture-projects/**",
 #MISE   "scripts/lib/**",
+#MISE   "scripts/test-slice",
 #MISE   "!@gitignore",
 #MISE   "!**/__pycache__/**",
 #MISE ]

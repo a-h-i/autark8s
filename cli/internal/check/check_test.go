@@ -127,3 +127,32 @@ func TestAChecksFolderIsNotReadAsAPattern(t *testing.T) {
 		t.Error("a check of another folder is registered")
 	}
 }
+
+func TestACheckThatCannotStartSaysWhy(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "ours.sh"), []byte("check_ours() { :; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	results, err := Run(t.Context(), tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{folder}, Only: []string{"ours"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Passed || !strings.Contains(results[0].Output, `"bash": executable file not found`) {
+		t.Errorf("results %+v, want a failure that names bash", results)
+	}
+}
+
+func TestAFailedChecksOutputIsOnlyWhatItPrinted(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "ours.sh"), []byte("check_ours() { echo broken; return 3; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Run(t.Context(), tool.Plain(t.TempDir()), release.GitHub{}, Options{Folders: []string{folder}, Only: []string{"ours"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Passed || results[0].Output != "broken" {
+		t.Errorf("results %+v, want a failure with the output %q", results, "broken")
+	}
+}

@@ -246,6 +246,50 @@ func TestAnUpdateRefusedAfterAKilledRunNamesTheReleaseItWasTaking(t *testing.T) 
 	}
 }
 
+func TestAnUpdateKilledBetweenStepsIsAbortedOrContinued(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"abort", "continue"} {
+		t.Run(action, func(t *testing.T) {
+			root := newProject(t, pinned, "a")
+			commitFiles(t, root, map[string]string{"notes.txt": "old\n"})
+			start := git(t, root, "rev-parse", "HEAD")
+			rename := update.RenameText{Path: "notes.txt", Pairs: [][2]string{{"old", "new"}}}
+			add := update.AddFile{Path: "added.txt", Content: "added\n"}
+			o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{rename, add, stepDies{}}}}}
+			func() {
+				defer func() { _ = recover() }()
+				_, _ = runUpdate(t, root, o)
+			}()
+			if got := read(t, root, "notes.txt") + read(t, root, "added.txt"); got != "new\nadded\n" {
+				t.Fatalf("the steps before the kill wrote %q", got)
+			}
+
+			o.Snapshots = update.Snapshots{"v0.0.3": {Steps: []update.Step{rename, add}}}
+			if action == "abort" {
+				aborted(t, root, start, o)
+				return
+			}
+			continued(t, root, start, o, "added.txt", "notes.txt")
+		})
+	}
+}
+
+func TestContinueAfterAKillWaitsForTheFixOfAConflictFromBeforeIt(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, pinned, "a")
+	commitFiles(t, root, map[string]string{"values.yaml": strings.Replace(valuesBase, "1.36", "1.35", 1)})
+	o := update.Options{Releases: releases(pinned, "v0.0.3"), Snapshots: update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml"), stepDies{}}}}}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = runUpdate(t, root, o)
+	}()
+
+	o.Snapshots = update.Snapshots{"v0.0.3": {Steps: []update.Step{valuesMerge("values.yaml")}}}
+	if res, err := runWith(t, root, o, update.Continue); err == nil || !strings.Contains(err.Error(), "values.yaml: still has conflict markers") {
+		t.Errorf("error %v, want a refusal\n%s", err, res.out)
+	}
+}
+
 func TestAStepThatFailsAfterAMergeConflictNamesItAndContinueWaitsForItsFix(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, pinned, "a")

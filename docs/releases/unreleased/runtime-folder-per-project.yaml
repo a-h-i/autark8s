@@ -1,0 +1,14 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, two projects with a cluster of the same name shared its `kubeconfig`, `talosconfig` and `build/`, and the `kubeconfig-oidc` of `cluster kubeconfig --oidc`, so a shell set up for one could reach the other's cluster. Each project folder now has its own, at `autark8s/<project-name>/<path-hash>/<cluster>/` in the runtime folder, and under `~/.config` for `--oidc`; `project.txt` in the folder above the cluster's says which project it is. To take the release:
+
+  - Before you upgrade, run a `cluster sync` that failed to its end. If it still fails, after the upgrade move this project's `build/<vm>/` from the old folder to `build/` in the folder `autark8s cluster runtime-folder <cluster>` prints, and sync again.
+  - In every open shell, run the `eval` of `cluster kubeconfig` and the `export` of `cluster talosconfig` again. Until then the shell goes on using the old file, which may be another project's.
+  - Where your shell profile names a `kubeconfig-oidc`, run `cluster kubeconfig <cluster> --oidc` again and put the new path there. The old file does not expire.
+  - A script of yours that spells the old folder takes it from `autark8s cluster runtime-folder <cluster>` instead.
+  - An `etcd.snapshot` or `etcd-before-move.snapshot` in the old folder is not found there any more. The old folder was shared, so move it to the new one only if you know which project took it. Otherwise take a new one while the cluster is healthy.
+  - Remove the old files `kubeconfig`, `talosconfig`, `build/`, the snapshots and `kubeconfig-oidc` from `autark8s/<cluster>/`, but not the folder itself: for a project whose folder is named like a cluster, such as `demo`, `autark8s/demo/` also holds the new files. The old runtime folder is in `$XDG_RUNTIME_DIR` on Linux. On macOS it is in `$XDG_RUNTIME_DIR` when you set that to a RAM disk, else in `/Volumes/autark8s-runtime`. `kubeconfig-oidc` is under `$XDG_CONFIG_HOME` when you set it, else under `~/.config`.
+custom:
+  Title: |-
+    Two projects with a cluster of the same name no longer share its files.

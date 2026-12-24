@@ -4,6 +4,10 @@
 #MISE   "scripts/traced",
 #MISE   "mise-tasks/ansible-deps",
 #MISE   "mise-tasks/check-fixture",
+#MISE   "mise-tasks/check-platform",
+#MISE   "mise-tasks/diagrams",
+#MISE   "mise-tasks/diagrams-deps",
+#MISE   "mise-tasks/format-ansible",
 #MISE   "mise-tasks/lint/**",
 #MISE   "mise.lock",
 #MISE   "mise.toml",
@@ -26,9 +30,9 @@ setup() {
   export MISE_TRUSTED_CONFIG_PATHS="$PWD" MISE_TASK_CACHE_DIR="$PWD/cache" MISE_NO_HOOKS=1
   cp "$repo/mise.toml" "$repo/mise.lock" .
   mkdir -p mise/bin mise-tasks scripts/diagrams ansible/ansible_collections/autark8s/host
-  cp "$repo/mise-tasks/ansible-deps" mise-tasks/
+  cp "$repo/mise-tasks/ansible-deps" "$repo/mise-tasks/diagrams-deps" "$repo/mise-tasks/diagrams" "$repo/mise-tasks/format-ansible" mise-tasks/
   # `check` names them, so mise needs their files.
-  cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/lint" mise-tasks/
+  cp -R "$repo/mise-tasks/check-fixture" "$repo/mise-tasks/check-platform" "$repo/mise-tasks/lint" mise-tasks/
   cp "$repo/scripts/run-tests" scripts/
   # `pre-push` takes every file task under tests/, and mise fails on a pattern that matches none.
   # `pre-push` names both folders' tasks.
@@ -86,7 +90,11 @@ STUB
   needs_both mise-tasks/check/both check.ran '#MISE tags=["check"]'
   chmod +x mise-tasks/check/both
   needs_both mise-tasks/tests/a/none tests.ran
+  # What puts mise into the tests' slice runs before any check or test.
+  printf '#!/bin/sh\n[ ! -e check.ran ] && [ ! -e tests.ran ] && ps -o comm= -p "$1" >slice.ran\n' >scripts/test-slice
+  chmod +x scripts/test-slice
   mise run pre-push
+  [[ $(cat slice.ran) == *mise ]]
   [ -f go.ran ]
   [ -f check.ran ]
   [ -f tests.ran ]

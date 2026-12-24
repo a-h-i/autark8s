@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Build the host collection's tarball into dist/"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# dist/autark8s-host-<version>.tar.gz
+exec ansible-galaxy collection build ansible/ansible_collections/autark8s/host --output-path dist --force "$@"

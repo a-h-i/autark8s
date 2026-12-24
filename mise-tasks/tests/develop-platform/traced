@@ -21,7 +21,7 @@ setup() {
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
-  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/scripts/traced" "$repo/scripts/test-capabilities" "$repo/scripts/pre-push" "$repo/scripts/test-slice" "$co/scripts/"
   cp "$repo/scripts/check-test-modes" "$repo/scripts/check-stored" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   cd "$co" || return
@@ -29,8 +29,8 @@ setup() {
   export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   # As the nightly run; a test of an ordinary run unsets it.
   export TRACED=1
-  # The hook's lock, its runs and mise's worktrees are the test's own.
-  export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR AUTARK8S_PRE_PUSH_RUNS=$BATS_TEST_TMPDIR/runs MISE_STATE_DIR=$BATS_TEST_TMPDIR/state
+  # The hook's runs and mise's worktrees are the test's own, in no slice.
+  export AUTARK8S_TEST_SLICE='' AUTARK8S_PRE_PUSH_RUNS=$BATS_TEST_TMPDIR/runs MISE_STATE_DIR=$BATS_TEST_TMPDIR/state
   cat >mise.toml <<'EOF'
 [settings]
 experimental = true
@@ -133,6 +133,16 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 @test "a task's go reads no go env file, traced or not" {
   task '"data/one"' 'cat data/one; [ "$GOENV" = off ]'
   GOENV=$BATS_TEST_TMPDIR/goenv one
+  [ "$status" -eq 0 ]
+}
+
+@test "a task gets none of the caller's Go settings" {
+  task '"data/one"' 'cat data/one; ! env | grep "=set-by-the-caller$"'
+  local name
+  for name in GOFLAGS GOTOOLCHAIN GOOS GOARCH CGO_ENABLED GOEXPERIMENT GOWORK GODEBUG GOFIPS140 GOAMD64 GOARM64; do
+    export "$name=set-by-the-caller"
+  done
+  one
   [ "$status" -eq 0 ]
 }
 

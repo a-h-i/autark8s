@@ -245,6 +245,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster kubeconfig](#autark8s-cluster-kubeconfig)	 - Make a kubeconfig and print the line to export
 * [autark8s cluster patch](#autark8s-cluster-patch)	 - Add the cluster's own Talos config patches
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
+* [autark8s cluster runtime-folder](#autark8s-cluster-runtime-folder)	 - Print the folder in memory that holds a cluster's files
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
@@ -442,9 +443,9 @@ Make a kubeconfig and print the line to export
 
 **Synopsis**
 
-Fetches an admin kubeconfig through the hosts' API proxy and writes it to `autark8s/<cluster>/kubeconfig` in the runtime folder, which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
+Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
 
-With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
+With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc` under `${XDG_CONFIG_HOME:-~/.config}`, so each project's folder has its own. It holds no secret and needs no age key.
 
 ```text
 autark8s cluster kubeconfig <cluster> [flags]
@@ -594,6 +595,43 @@ autark8s cluster prove public-reply <cluster> <hostname> [flags]
 
 * [autark8s cluster prove](#autark8s-cluster-prove)	 - Prove, by reading a cluster and changing nothing, that it works as the topology says
 
+## autark8s cluster runtime-folder
+
+Print the folder in memory that holds a cluster's files
+
+**Synopsis**
+
+Prints the path of the cluster's runtime folder, where the commands write its decrypted files, and makes the folder, which only you can read, when it is missing. It needs no age key.
+
+The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
+
+```text
+autark8s cluster runtime-folder <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  folder="$(autark8s cluster runtime-folder ci)" &&
+    ls -l "$folder"
+```
+
+**Options**
+
+```text
+  -h, --help   help for runtime-folder
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
 ## autark8s cluster sync
 
 Bring a cluster in line with its topology
@@ -604,7 +642,7 @@ Renders the files that follow from the topology: the cluster's `cluster-vars.yam
 
 The DNS is what `dns` in `autark8s.yaml` and in the cluster's topology file state: the cluster's infra zone `<cluster>.<dns.infra.zone>` with its delegation and the record of `api_hostname`, the app zones in its `dns.app_zones`, and the grants of its `dns.writers`. Each provider's driver, `autark8s-dns-<driver>`, makes them with the credentials of `dns.providers.<name>.credentials`, decrypted into memory. It writes a TXT marker beside each record it makes, and changes or deletes only the records its markers say are the cluster's. It never deletes a zone, and it refuses an OpenTofu plan that deletes a DNS resource it didn't make; apply that by hand with `autark8s cluster tofu <cluster> -- apply`. Where a driver lacks a capability, the dry run says what it does in its place. The DNS is made before the files are written and the plan applied.
 
-A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. Then each resource `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted; nothing `dns.tf` made is changed or deleted at its provider. That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. Another file of the root that uses what `dns.tf` declares stops it.
+A `dns.tf` in the cluster's OpenTofu root, when `dns.infra.provider` is stated in `autark8s.yaml`, is taken over: a record that exists unmarked with the values the cluster wants is marked as the cluster's. Sync writes and deletes no external-dns ownership record: it notes, in each zone, the ones that name the cluster's v0.1 external-dns, which are handed to the bridge's external-dns by hand. Then each resource and data source `dns.tf` declares leaves the OpenTofu state with `tofu state rm`, a resource printed with its provider ID for `tofu import`. The `aws` and `azurerm` providers, as v0.1 wrote them, leave `versions.tf` and its lock when nothing else uses them, and `dns.tf` is deleted. Nothing `dns.tf` made is changed or deleted at its provider. That run writes the files and ends: it makes no OpenTofu plan, and the next sync plans as any sync. Another file of the root that uses what `dns.tf` declares stops it, and so does a resource in the state that would lose its provider with `dns.tf`.
 
 In a terminal it asks before it changes anything; elsewhere it changes nothing without `--apply`. It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.
 
@@ -651,7 +689,7 @@ Make a talosconfig and print its path
 
 **Synopsis**
 
-Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes a talosconfig to `autark8s/<cluster>/talosconfig` in the runtime folder, which only you can read. Prints its path.
+Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path.
 
 It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.
 

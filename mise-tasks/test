@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Run the script tests, or the files named"
+#MISE depends=["ansible-deps", "diagrams-deps"]
+#USAGE arg "[file]" var=#true help="A test file to run instead of them all"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/tests/.
+# The dependencies are installed here, so that a run beside `check` installs each once.
+exec scripts/run-tests "$@"

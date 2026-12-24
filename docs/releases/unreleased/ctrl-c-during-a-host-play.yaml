@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Before, Ctrl-C ended `autark8s host install`, `configure`, `update` and `reboot` at once, while Ansible was still stopping, and left their `autark8s-inventory.*` folder in the temporary directory.
+custom:
+  Title: |-
+    Ctrl-C during a host command waits for Ansible to stop, and leaves no temporary folder.

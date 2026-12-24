@@ -19,12 +19,8 @@
 # `off`, per checkout, per user (--global) or per machine (--system). The hook
 # then says so in one line and checks nothing; CI checks the pull request.
 #
-# One hook runs at a time on a machine, whoever's it is: the hook holds an
-# flock on /tmp/autark8s-pre-push-hook.lock (in AUTARK8S_PRE_PUSH_LOCK_DIR,
-# for tests) and waits for it, saying so every minute. It is not
-# /tmp/autark8s-pre-push.lock, which a push may hold around `git push` itself.
-# The lock goes with the hook's process, also when it is killed: the tasks it
-# starts don't hold it. Without flock (macOS) the hook runs without the lock.
+# The run is in the slice of scripts/test-slice, so that it gives way to other
+# work, and its tasks end with the hook, also when it is killed.
 #
 # Each run makes a folder of its own in /var/tmp/autark8s-pre-push-<uid>
 # (AUTARK8S_PRE_PUSH_RUNS, for tests) for its temporary files, outside the home
@@ -46,28 +42,6 @@ root=$(git rev-parse --show-toplevel) || {
 }
 # shellcheck source=lib/lib.sh
 source "$root/scripts/lib/lib.sh"
-
-# take_lock: holds the machine's hook lock in lock_fd, waiting while another hook holds it; without it, lock_fd is /dev/null.
-take_lock() {
-  local lock=${AUTARK8S_PRE_PUSH_LOCK_DIR:-/tmp}/autark8s-pre-push-hook.lock waited=0
-  if ! command -v flock >/dev/null; then
-    echo "pre-push: flock is not installed: running without waiting for other pre-push hooks" >&2
-    exec {lock_fd}</dev/null
-    return
-  fi
-  # Readable by every user; opened without O_CREAT, which fs.protected_regular refuses on another user's file.
-  [[ -e $lock ]] || (umask 022 && : >>"$lock") 2>/dev/null
-  if ! exec {lock_fd}<"$lock"; then
-    echo "pre-push: can't open $lock: running without waiting for other pre-push hooks" >&2
-    exec {lock_fd}</dev/null
-    return
-  fi
-  until flock -n "$lock_fd"; do
-    ((waited % 60)) || echo "pre-push: waiting for another pre-push hook on this machine to finish ($lock)" >&2
-    sleep 1
-    waited=$((waited + 1))
-  done
-}
 
 if [[ ${1:-} == --install ]]; then
   hook=$(cd -- "$root" && git rev-parse --path-format=absolute --git-path hooks/pre-push) || die "not a git checkout: $root"
@@ -117,7 +91,9 @@ remove_dead_runs() {
   local folder held
   command -v flock >/dev/null || return 0
   for folder in "$runs"/run.*; do
-    [[ -f $folder/lock && ! -L $folder ]] || continue
+    [[ -f $folder/lock && ! -L $folder/lock && ! -L $folder ]] || continue
+    # Only a note the hook could have written is opened.
+    [[ (-f $folder/worktree || ! -e $folder/worktree) && ! -L $folder/worktree ]] || continue
     { exec {held}<"$folder/lock"; } 2>/dev/null || continue
     ! flock -n "$held" || remove_run "$folder"
     exec {held}<&-
@@ -135,7 +111,7 @@ while read -r _ commit _ _; do
   tips+=("$commit")
 done
 ((${#tips[@]} > 0)) || exit 0
-take_lock
+"$root/scripts/test-slice" "$$"
 
 runs=${AUTARK8S_PRE_PUSH_RUNS:-/var/tmp/autark8s-pre-push-$UID}
 mkdir -m 700 -- "$runs" 2>/dev/null || [[ -e $runs || -L $runs ]] || die "can't make the folder $runs"
@@ -159,7 +135,7 @@ echo "pre-push: leaving the tests of package publishing to CI" >&2
 
 # Runs in the worktree. A commit from before a script has nothing for it to check.
 # shellcheck disable=SC2016
-setup='pwd -P >"$AUTARK8S_PRE_PUSH_RUN/worktree.new" && mv "$AUTARK8S_PRE_PUSH_RUN/worktree.new" "$AUTARK8S_PRE_PUSH_RUN/worktree"
+setup='pwd -P >"$AUTARK8S_PRE_PUSH_RUN/worktree.new" && mv "$AUTARK8S_PRE_PUSH_RUN/worktree.new" "$AUTARK8S_PRE_PUSH_RUN/worktree" || exit 1
 for check in scripts/check-test-modes scripts/check-task-tags; do [ ! -x "$check" ] || "$check" || exit 1; done'
 
 mkdir -- "$TMPDIR" || die "can't make $TMPDIR"
@@ -167,7 +143,7 @@ status=0
 for commit in "${tips[@]}"; do
   echo "pre-push: checking commit ${commit:0:12}" >&2
   in_mise=1
-  mise -C "$root" run --at "$commit" --at-setup "$setup" pre-push </dev/null {lock_fd}<&- || status=1
+  mise -C "$root" run --at "$commit" --at-setup "$setup" pre-push </dev/null || status=1
   in_mise=""
   # A mise that was killed left it.
   if [[ -e $run/worktree ]] && read -r tree <"$run/worktree"; then remove_worktree "$tree"; fi

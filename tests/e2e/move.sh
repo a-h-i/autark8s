@@ -140,8 +140,9 @@ $M_NEW false" ]] || e2e_fail joined "etcd must have two members, $M_OLD and $M_N
 }
 
 e2e_move_snapshot() {
-  e2e_runbook "talosctl -n $M_OLD_IP etcd snapshot \"\$XDG_RUNTIME_DIR/autark8s/$M_CLUSTER/$M_SNAPSHOT\""
-  e2e_adopter bash -c "test -s \"\$XDG_RUNTIME_DIR/autark8s/$M_CLUSTER/$M_SNAPSHOT\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" &&
+  talosctl -n $M_OLD_IP etcd snapshot \"\$folder/$M_SNAPSHOT\""
+  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $M_CLUSTER)\" && test -s \"\$folder/$M_SNAPSHOT\"" || e2e_fail snapshot "the snapshot is empty or missing"
 }
 
 e2e_move_domain_state() {

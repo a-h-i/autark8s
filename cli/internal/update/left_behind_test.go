@@ -36,38 +36,39 @@ const ownOutput = "\noutput \"own\" {\n  value = \"The DNS records the cluster n
 
 func TestTheUpdateBringsTheStartersWords(t *testing.T) {
 	t.Parallel()
-	fresh := newProject(t, "v0.2.1", "a")
-	want := read(t, fresh, "autark8s.yaml")
-	older := strings.NewReplacer(
-		"A section is optional, and keeps its built-in default when missing, except that a project with a cluster states dns.infra.zone and repo.url, and dns.acme_email for a Let's Encrypt issuer.", "Every section is optional: what is missing keeps its built-in default.",
-		"has its own `dns.resolvers`.", "has its own `dns`.",
-		"https://observability.<dns.infra.zone>.", "https://observability.<DNS_DOMAIN>.",
-	)
+	const ownLink = "\nOurs: https://autark8s.org/docs/v0.1/runbooks/\n"
+	left := func(file string) string { return read(t, leftBehindData, file) }
 	root := projectWith(t, map[string]func(string) string{
 		"autark8s.yaml": func(s string) string {
-			lines := slices.DeleteFunc(strings.SplitAfter(older.Replace(s), "\n"), func(l string) bool {
-				return slices.ContainsFunc([]string{"infra.zone:", "infra.provider:", "acme_email:", "providers.<name>:", "zones.<zone>:"}, func(key string) bool { return strings.HasPrefix(l, "# dns."+key) }) || strings.HasPrefix(l, "# trust.roots:")
-			})
-			return strings.Join(lines, "")
+			return left("before.autark8s.yaml") + s[strings.Index(s, "\ndns:")+1:]
 		},
-		rootA + "outputs.tf": func(s string) string {
-			return strings.Replace(s, "records the cluster needs.", "records the cluster needs: create them at your DNS provider.", 1) + ownOutput
-		},
-		"AGENTS.md": func(s string) string {
-			return strings.ReplaceAll(s, "/docs/v0.2/", "/docs/v0.1/") + "\nOurs: https://autark8s.org/docs/v0.1/runbooks/\n"
-		},
+		rootA + "outputs.tf": func(string) string { return left("before.outputs.tf") + ownOutput },
+		"AGENTS.md":          func(string) string { return left("before.agents.txt") + ownLink },
 	})
 	updateToV021(t, root, "v0.2.0")
 
-	comments := func(s string) string { head, _, _ := strings.Cut(s, "\ndns:"); return head }
-	if got := read(t, root, "autark8s.yaml"); comments(got) != comments(want) {
-		t.Errorf("autark8s.yaml starts:\n%s\nwant:\n%s", comments(got), comments(want))
+	header, _, _ := strings.Cut(read(t, root, "autark8s.yaml"), "dns:\n")
+	for file, texts := range map[string][2]string{
+		"autark8s.yaml":      {header, left("after.autark8s.yaml")},
+		rootA + "outputs.tf": {read(t, root, rootA+"outputs.tf"), left("after.outputs.tf") + ownOutput},
+		"AGENTS.md":          {read(t, root, "AGENTS.md"), left("after.agents.txt") + ownLink},
+	} {
+		if got, want := texts[0], texts[1]; got != want {
+			t.Errorf("%s:\n%s\nwant:\n%s", file, got, want)
+		}
 	}
-	if got, want := read(t, root, rootA+"outputs.tf"), read(t, fresh, rootA+"outputs.tf")+ownOutput; got != want {
-		t.Errorf("outputs.tf:\n%s\nwant:\n%s", got, want)
-	}
-	if got, want := read(t, root, "AGENTS.md"), read(t, fresh, "AGENTS.md")+"\nOurs: https://autark8s.org/docs/v0.1/runbooks/\n"; got != want {
-		t.Errorf("AGENTS.md:\n%s\nwant:\n%s", got, want)
+}
+
+func TestANewProjectHasTheWordsTheUpdateToV021Brings(t *testing.T) {
+	t.Parallel()
+	fresh := newProject(t, "v0.2.1", "a")
+	header, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "dns:\n")
+	for file, got := range map[string]string{
+		"after.autark8s.yaml": header, "after.outputs.tf": read(t, fresh, rootA+"outputs.tf"), "after.agents.txt": read(t, fresh, "AGENTS.md"),
+	} {
+		if want := read(t, leftBehindData, file); got != want {
+			t.Errorf("%s, in a new project:\n%s\nwant:\n%s", file, got, want)
+		}
 	}
 }
 
@@ -268,6 +269,7 @@ func TestAProviderARootMayUseIsKept(t *testing.T) {
 		"another version": {"versions.tf": func(s string) string {
 			return strings.NewReplacer("6.74.0", "6.80.0", "5.15.0", "5.16.0").Replace(s)
 		}},
+		"only the lock has it":       {"versions.tf": func(s string) string { return strings.Replace(s, shipped, "", 1) }},
 		"another file names it":      {"own.tf": func(string) string { return own }},
 		"a .tofu file names it":      {"own.tofu": func(string) string { return own }},
 		"a .tf.json file names it":   {"own.tf.json": func(string) string { return ownJSON }},

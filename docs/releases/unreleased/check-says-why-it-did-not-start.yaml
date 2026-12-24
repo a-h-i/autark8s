@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, when `bash` could not be started, `autark8s check` printed `FAIL` for each check and no reason.
+custom:
+  Title: |-
+    `autark8s check` says why a check could not start.

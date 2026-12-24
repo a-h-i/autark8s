@@ -62,7 +62,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
-	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind)},
+	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},
 	"v0.0.4":              {Steps: []Step{alertmanagerPatchFix, mimirRulesFix}},
@@ -87,6 +87,12 @@ var commandRenames = []Step{
 var secretsRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{{
 	"- **Secrets:** never generate, write, decrypt, print or read the value of a secret: not from a `*.sops.yaml`, not from a cluster (`kubectl get secret -o yaml`), not from disk (`~/.ssh/`).",
 	"- **Secrets:** never print a secret or read it into the conversation; to use one, pipe the command's output into the command that needs it. This holds for a `*.sops.yaml`, a cluster (`kubectl get secret -o yaml`) and disk (`~/.ssh/`). Never generate or write a secret's value yourself.",
+}}}
+
+// runtimeFolderRule takes the cluster's folder out of the rule on decrypted values in the AGENTS.md init wrote before.
+var runtimeFolderRule = RenameText{Path: "AGENTS.md", Pairs: [][2]string{{
+	"in memory, under `$XDG_RUNTIME_DIR/autark8s/<cluster>/`.",
+	"in memory, under `autark8s/` in the runtime folder.",
 }}}
 
 // clusterCommands moves the files a project holds from the scripts autark8s-talosconfig, -kubeconfig, -tofu and
