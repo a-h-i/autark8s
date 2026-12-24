@@ -257,7 +257,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that
 - **A fix lands on `main` first,** and, unless the branch is fast-forwarded, is copied to the branch with `git cherry-pick -x` ([section 8](#8-backporting-a-fix)). A `main` pull request is squash-merged, so it is cherry-picked as its one `main` commit.
 - **If `main` has rewritten the code,** the fix is made on the branch, in a pull request that names the `main` pull request or issue.
 - **A patch carries** fixes, security fixes, and on the newest minor line also dependency updates and new features that are not breaking. Nothing breaking, nothing an adopter must do beyond a step in the notes.
-- **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it.
+- **The label `backport/vX.Y`** on a `main` pull request marks it as a candidate for that line, and has the backport workflow cherry-pick it. The newest line gets no label while its patches are [fast-forwards](#a-patch-by-fast-forward).
 - **The newest minor line gets everything a patch may carry.**
 - **While on `v0.x`, the previous minor line** gets security fixes and fixes for data loss until the minor after it ships or 90 days after the newest minor's first release, whichever comes first. Older `v0.x` lines get none.
 - **From `v1.0`, an older line** gets security fixes and fixes for data loss until 90 days after the next minor shipped. After that it gets none.
@@ -270,10 +270,12 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that
 
 ### A patch by fast-forward
 
-For the newest minor line, the maintainer can release `main` as the patch instead of cherry-picking: the patch is tagged on `main`, and `release/vX.Y` is fast-forwarded to the tag.
+The newest minor line's patches are released from `main` until a breaking change lands there: the patch is tagged on `main`, and `release/vX.Y` is fast-forwarded to the tag.
 
 - **Everything on `main` since the line's last release ships,** so all of it must be something a patch may carry.
-- **The branch has no commit that `main` lacks.** After a cherry-pick onto the branch, the line's patches stay cherry-picks.
+- **A breaking change on `main` ends it.** From then until the next minor ships, the line's patches are cherry-picks. Hold a breaking pull request until the line can do without `main`.
+- **Nothing is merged into the branch,** and no pull request gets the line's `backport/vX.Y` label: a commit of the branch's own stops the fast-forward.
+- **A branch with commits of its own can be reset to the tag once,** by an admin, when `main` has the change of each of them and no release is tagged on them. Otherwise the line's patches stay cherry-picks.
 - **The gate reads `main`'s runs,** and the notes are already on `main`, so `notes-to-main` has nothing to do.
 
 [Cutting a release](cut-a-release.md#a-patch-by-fast-forward) has the steps.
@@ -298,7 +300,7 @@ The three runs started by hand give the gate a run of each VM workflow on the br
 
 ## 8. Backporting a fix
 
-1. **Label the `main` pull request** `backport/vX.Y` when its fix belongs in the line's next patch, before or after it is merged.
+1. **Label the `main` pull request** `backport/vX.Y` when its fix belongs in the line's next patch, before or after it is merged. Not for the newest line while its patches are [fast-forwards](#a-patch-by-fast-forward): the next patch has the fix already.
 2. **Once it is merged, the backport workflow opens the pull request into `release/vX.Y`.** `.github/workflows/backport.yaml` cherry-picks the `main` commit with `git cherry-pick -x`, onto a branch `backport/<number>-to-release/vX.Y` from `release/vX.Y`, and opens the pull request under the same title. It comments on the `main` pull request with a link to it.
    - **It uses the release GitHub App's token,** with `contents: write` and `pull-requests: write`, so the pull request's CI runs as on a pull request into `main`.
    - **A label added after the merge** backports to that label's line only.

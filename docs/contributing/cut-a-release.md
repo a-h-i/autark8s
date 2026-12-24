@@ -102,7 +102,7 @@ It makes `release-notes/vX.Y.Z` as the job would. If the job pushed that branch 
 
 For the newest minor line, when `main` holds nothing [a patch can't carry](release-flow.md#a-patch-by-fast-forward):
 
-1. **Check that the branch can be fast-forwarded.** This prints nothing when `main` has all of the branch's commits:
+1. **Check that the branch can be fast-forwarded.** This prints nothing when `main` has all of the branch's commits. If it prints any, see [A branch with commits of its own](#a-branch-with-commits-of-its-own) first:
 
    ```sh
    git fetch origin
@@ -115,3 +115,28 @@ For the newest minor line, when `main` holds nothing [a patch can't carry](relea
    ```sh
    git push origin 'vX.Y.Z^{commit}:refs/heads/release/vX.Y'
    ```
+
+### A branch with commits of its own
+
+The branch can be reset to the tag when `main` has everything on it and no release needs its commits:
+
+1. **Find each commit's change on `main`.** A backport's message names its `main` commit, `(cherry picked from commit …)`. A commit with no such line needs its change found on `main` by reading it:
+
+   ```sh
+   git log origin/main..origin/release/vX.Y
+   ```
+
+2. **Check that no tag is on them.** This prints nothing:
+
+   ```sh
+   git tag --merged origin/release/vX.Y --no-merged origin/main
+   ```
+
+3. **Close the open pull requests into the branch.**
+4. **Prepare, tag and publish the patch on `main`,** then reset the branch to the tag in place of the push of step 3 above. `<old-commit>` is the branch's head you checked: the push is refused if the branch has moved since.
+
+   ```sh
+   git push --force-with-lease=release/vX.Y:<old-commit> origin 'vX.Y.Z^{commit}:refs/heads/release/vX.Y'
+   ```
+
+If a commit's change is not on `main`, or a release is tagged on one, cut the patch [by cherry-pick](#a-patch-by-cherry-pick).

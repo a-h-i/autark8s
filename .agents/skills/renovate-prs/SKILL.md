@@ -93,6 +93,8 @@ Label the pull request `DO NOT MERGE`, and file one issue in the problem shape `
 
 ## 7. Backport
 
+The newest line needs no backport while its patches are released from `main` (`release-flow.md`, "A patch by fast-forward"): its label would stop that. Skip it here and in step 8.
+
 A dependency update goes to a release line only when all hold:
 
 - **It is a fix the line may carry:** security fixes and fixes for data loss for an older line within its window; for the newest line, any update that is not breaking, new features included (`SECURITY.md`, "Supported versions"; `release-flow.md`, "Release branches"). Never anything breaking.
