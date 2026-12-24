@@ -24,8 +24,8 @@ func (BuildDirDescription) Apply(env Env) ([]string, error) {
 	var changed []string
 	for _, dir := range clusters {
 		rewrite := RenameText{Path: dir + "/main.tf", Pairs: [][2]string{{
-			"  description = \"Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/" + path.Base(dir) + "/build).\"\n",
-			"  description = \"Folder in memory for config ISOs: build/ in the cluster's runtime folder.\"\n",
+			"\n  description = \"Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/" + path.Base(dir) + "/build).\"\n",
+			"\n  description = \"Folder in memory for config ISOs: build/ in the cluster's runtime folder.\"\n",
 		}}}
 		files, err := rewrite.Apply(env)
 		changed = append(changed, files...)

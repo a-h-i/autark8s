@@ -30,7 +30,7 @@ func TestAProjectUpdatedToV021HasANewProjectsAgentsFile(t *testing.T) {
 
 func TestBuildDirDescriptionRewritesOnlyTheStartersOldLine(t *testing.T) {
 	t.Parallel()
-	root := newProject(t, "v0.2.0", "old", "edited", "current")
+	root := newProject(t, "v0.2.0", "old", "edited", "commented", "indented", "current")
 	mainTF := func(cluster string) string { return "tofu/clusters/" + cluster + "/main.tf" }
 	starters := func(cluster string) string {
 		return replaceOnce(t, read(t, root, mainTF(cluster)),
@@ -38,12 +38,16 @@ func TestBuildDirDescriptionRewritesOnlyTheStartersOldLine(t *testing.T) {
 			"Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/"+cluster+"/build).")
 	}
 	want := map[string]string{
-		"old":     read(t, root, mainTF("old")),
-		"edited":  replaceOnce(t, starters("edited"), "/build).", "/build). Ours."),
-		"current": read(t, root, mainTF("current")),
+		"old":       read(t, root, mainTF("old")),
+		"edited":    replaceOnce(t, starters("edited"), "/build).", "/build). Ours."),
+		"commented": replaceOnce(t, starters("commented"), "  description = \"Folder", "#   description = \"Folder"),
+		"indented":  replaceOnce(t, starters("indented"), "  description = \"Folder", "    description = \"Folder"),
+		"current":   read(t, root, mainTF("current")),
 	}
 	write(t, root, mainTF("old"), starters("old"))
-	write(t, root, mainTF("edited"), want["edited"])
+	for _, cluster := range []string{"edited", "commented", "indented"} {
+		write(t, root, mainTF(cluster), want[cluster])
+	}
 
 	changed, err := update.BuildDirDescription{}.Apply(update.Env{Root: root})
 	if err != nil {
