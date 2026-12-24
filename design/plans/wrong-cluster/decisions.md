@@ -42,6 +42,14 @@
 - **Why:** the change to where admin credentials are written is then small, and no page changes with it.
 - **Rejected:** one pull request for both. The new levels before the pages: their snapshot step would write into a folder that is not there.
 
+## The update
+
+### Update rewrites the description of `build_dir`
+
+- **Decided (lead, 2026-12-24):** a v0.2.1 step rewrites the line as the starter wrote it, in each cluster's `main.tf`, and leaves an edited one. It replaces the call that `update` leaves it as it is.
+- **Why:** the update journey (#1169) landed after the plan was approved, and fails when an updated project differs from a new one ([section 3](../../../docs/contributing/update-journey.md#3-when-it-fails)).
+- **Rejected:** the old text back in the starter. Every new project would spell the folder.
+
 ## The proof
 
 ### Unit tests show it, and no live run

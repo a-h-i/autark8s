@@ -80,7 +80,7 @@ The maintainer approved the plan with them.
 2. The links in the project's path are resolved.
 3. `project.txt` stays, under `<path-hash>/`.
 4. The CLI leaves the old files alone, and the release note says what to do.
-5. `autark8s update` leaves the description in a project's `main.tf` as it is.
+5. `autark8s update` rewrites the description of `build_dir` in a project's `main.tf`, unless its line was edited ([why](decisions.md#update-rewrites-the-description-of-build_dir)).
 
 ## Accepted
 
@@ -91,4 +91,3 @@ The maintainer approved the plan with them.
 - On macOS, a project reached as `~/Repos/x` and as `~/repos/x` may get two folders. A snapshot taken in one shell is then not found in the other, and the restore page says `STOP`.
 - The RAM disk on macOS has 64 MiB. Projects that overwrote each other's snapshot now each keep one, so it fills sooner, and a command that finds it full fails.
 - `~/.config/autark8s/` keeps a folder for each checkout that ran `--oidc`. It holds no secret.
-- A project that exists keeps the old folder in the description of `build_dir`.

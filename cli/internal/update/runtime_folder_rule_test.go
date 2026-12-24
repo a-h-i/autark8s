@@ -5,6 +5,7 @@
 package update_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/internal/update"
@@ -24,5 +25,37 @@ func TestAProjectUpdatedToV021HasANewProjectsAgentsFile(t *testing.T) {
 
 	if got := read(t, root, "AGENTS.md"); got != want {
 		t.Errorf("AGENTS.md:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestBuildDirDescriptionRewritesOnlyTheStartersOldLine(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, "v0.2.0", "old", "edited", "current")
+	mainTF := func(cluster string) string { return "tofu/clusters/" + cluster + "/main.tf" }
+	starters := func(cluster string) string {
+		return replaceOnce(t, read(t, root, mainTF(cluster)),
+			"Folder in memory for config ISOs: build/ in the cluster's runtime folder.",
+			"Folder on tmpfs for config ISOs ($XDG_RUNTIME_DIR/autark8s/"+cluster+"/build).")
+	}
+	want := map[string]string{
+		"old":     read(t, root, mainTF("old")),
+		"edited":  replaceOnce(t, starters("edited"), "/build).", "/build). Ours."),
+		"current": read(t, root, mainTF("current")),
+	}
+	write(t, root, mainTF("old"), starters("old"))
+	write(t, root, mainTF("edited"), want["edited"])
+
+	changed, err := update.BuildDirDescription{}.Apply(update.Env{Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(changed, []string{mainTF("old")}) {
+		t.Errorf("changed %v, want only %s", changed, mainTF("old"))
+	}
+	for cluster, content := range want {
+		if got := read(t, root, mainTF(cluster)); got != content {
+			t.Errorf("%s:\n%s\nwant:\n%s", mainTF(cluster), got, content)
+		}
 	}
 }
