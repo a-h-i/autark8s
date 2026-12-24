@@ -143,6 +143,10 @@ var configExts = []string{".tf", ".tofu", ".tfvars"}
 // ConfigFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
 func ConfigFile(name string) (hcl, json bool) {
 	stem, json := strings.CutSuffix(name, ".json")
+	// OpenTofu skips hidden files, except the variables it loads by itself.
+	if strings.HasPrefix(name, ".") && !strings.HasSuffix(stem, ".auto.tfvars") {
+		return false, false
+	}
 	known := slices.Contains(configExts, filepath.Ext(stem))
 	return known && !json, known && json
 }

@@ -83,6 +83,10 @@ func TestReadDNSFileStopsOnAnotherFilesUse(t *testing.T) {
 			"apadua-dns.tf", "outputs.tf", testdataFile(t, "apadua-outputs.tf"),
 			"tofu/clusters/ci/outputs.tf:23 names azurerm_dns_a_record.api",
 		},
+		"a variable set in a hidden auto.tfvars": {
+			"route53-dns.tf", ".own.auto.tfvars", "dns_zone_id = \"Z1\"\n",
+			"tofu/clusters/ci/.own.auto.tfvars:1 names var.dns_zone_id",
+		},
 		"a variable set in a tfvars": {
 			"route53-dns.tf", "terraform.tfvars", "dns_zone_id = \"Z1\"\n",
 			"tofu/clusters/ci/terraform.tfvars:1 names var.dns_zone_id",
@@ -200,6 +204,19 @@ func TestReadDNSFileRefusesFilesItDoesntRead(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestReadDNSFileReadsNoFileOpenTofuIgnores(t *testing.T) {
+	const use = "resource \"x\" \"y\" {\n  name = azurerm_dns_a_record.api.fqdn\n}\n"
+	root := dnsRoot(t, map[string]string{
+		"dns.tf": testdataFile(t, "apadua-dns.tf"), ".hidden.tf": use, ".broken.tf": "module {\n", ".hidden.tf.json": "{}\n", "main.tf~": use, "#main.tf#": use,
+	})
+	if err := os.Symlink("ada@host.1234", filepath.Join(root, "tofu", "clusters", "ci", ".#main.tf")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := ReadDNSFile(root, "ci"); err != nil || !ok {
+		t.Errorf("%v, %t", err, ok)
 	}
 }
 

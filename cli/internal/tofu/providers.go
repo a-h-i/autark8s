@@ -251,7 +251,7 @@ func otherConfig(dir string, dnsLeaves bool) (string, bool, error) {
 	var text strings.Builder
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == "dns.tf" && dnsLeaves {
+		if entry.IsDir() || name == "dns.tf" && dnsLeaves {
 			continue
 		}
 		asHCL, asJSON := ConfigFile(name)
