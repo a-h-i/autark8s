@@ -186,7 +186,7 @@ autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.
 
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
-- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and give the store the label `autark8s.org/trust-roots: "true"`, which sets its `endpointCA` to the trusted roots' bundle ([Trusted roots](trusted-roots.md#your-own-apps)). An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
+- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and give the store the label `autark8s.org/trust-roots: "true"`, which sets its `endpointCA` to the trusted roots' bundle ([Trusted roots](trusted-roots.md#your-own-apps)). The label only patches an `ObjectStore` in the cluster's `apps` or `controllers` layer; a store in a separate Flux Kustomization must set `endpointCA` itself. An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
 - **`retentionPolicy`** is how far back a restore can reach.
 - **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
 
