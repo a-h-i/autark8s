@@ -236,6 +236,54 @@ func TestNoDriverMountsAnotherProvidersSocketFolder(t *testing.T) {
 	}
 }
 
+func TestADriverBesideExternalDNSGetsNoServiceAccountToken(t *testing.T) {
+	root := dnsProject(t, "main")
+	syncDNS(t, root, twoProviders[:1])
+	type release struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Values struct {
+				InitContainers []podContainer `yaml:"initContainers"`
+				ExtraVolumes   []struct {
+					Name     string         `yaml:"name"`
+					EmptyDir map[string]any `yaml:"emptyDir"`
+				} `yaml:"extraVolumes"`
+			} `yaml:"values"`
+		} `yaml:"spec"`
+	}
+	var values *release
+	for _, d := range documents[release](t, build(t, root, "kubernetes/t/controllers")) {
+		if d.Kind == "HelmRelease" && d.Metadata.Name == "external-dns-main" {
+			values = &d
+		}
+	}
+	if values == nil {
+		t.Fatal("no HelmRelease external-dns-main")
+	}
+	drivers := values.Spec.Values.InitContainers
+	if len(drivers) != 1 {
+		t.Fatalf("external-dns has %d drivers, not 1", len(drivers))
+	}
+	var over string
+	for _, m := range drivers[0].VolumeMounts {
+		if m.MountPath == "/var/run/secrets/kubernetes.io/serviceaccount" {
+			over = m.Name
+		}
+	}
+	if over == "" {
+		t.Fatalf("%s mounts nothing where Kubernetes puts the ServiceAccount token, so it gets the token: %v", drivers[0].Name, drivers[0].VolumeMounts)
+	}
+	for _, v := range values.Spec.Values.ExtraVolumes {
+		if v.Name == over && v.EmptyDir != nil {
+			return
+		}
+	}
+	t.Errorf("the volume %s over the token's folder is not an empty folder of the pod", over)
+}
+
 func TestAProviderTheClusterNoLongerWritesToLosesItsExternalDNS(t *testing.T) {
 	root := dnsProject(t, "main", "aws")
 	syncDNS(t, root, twoProviders)

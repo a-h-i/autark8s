@@ -123,6 +123,23 @@ func driverSocketMount(provider string) mount {
 	return mount{Name: socketVolumeName(provider), MountPath: socketDir(provider)}
 }
 
+// tokenDir is where Kubernetes mounts the pod's ServiceAccount token in each container that mounts nothing there.
+const tokenDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+const noTokenVolumeName = "adi-no-token"
+
+// noTokenVolume is the empty folder a driver mounts over tokenDir.
+func noTokenVolume() socketVolume {
+	v := socketVolume{Name: noTokenVolumeName}
+	v.EmptyDir.Medium = "Memory"
+	v.EmptyDir.SizeLimit = "1Mi"
+	return v
+}
+
+func noTokenMount() mount {
+	return mount{Name: noTokenVolumeName, MountPath: tokenDir, ReadOnly: true}
+}
+
 func writerVolumeName(provider string) string { return "writer-" + provider }
 
 // writerSecret is the Secret the provider's writer file holds.
@@ -139,7 +156,7 @@ func writerVolumeMount(provider string) mount {
 }
 
 // driverSidecar is the provider's driver, a native sidecar serving its socket in a folder that no other driver mounts.
-func driverSidecar(p DNSProvider) any {
+func driverSidecar(p DNSProvider, more ...mount) any {
 	type capabilities struct {
 		Drop []string `yaml:"drop"`
 	}
@@ -185,7 +202,7 @@ func driverSidecar(p DNSProvider) any {
 		Resources: struct {
 			Requests requests `yaml:"requests"`
 		}{requests{"5m", "64Mi"}},
-		VolumeMounts: []mount{driverSocketMount(p.Name)},
+		VolumeMounts: append([]mount{driverSocketMount(p.Name)}, more...),
 	}
 }
 
@@ -230,12 +247,13 @@ type jsonPatch struct {
 // instancePatches make one external-dns serve one provider, through the bridge beside it and the provider's driver.
 func instancePatches(p DNSProvider, all []DNSProvider) []jsonPatch {
 	patches := []jsonPatch{
-		{"add", "/spec/values/initContainers", []any{driverSidecar(p)}},
+		{"add", "/spec/values/initContainers", []any{driverSidecar(p, noTokenMount())}},
 		{"add", "/spec/values/provider/webhook/args/-", "--provider=" + p.Name},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", writerVolumeMount(p.Name)},
 		{"add", "/spec/values/provider/webhook/extraVolumeMounts/-", driverSocketMount(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", writerVolume(p.Name)},
 		{"add", "/spec/values/extraVolumes/-", driverSocketVolume(p.Name)},
+		{"add", "/spec/values/extraVolumes/-", noTokenVolume()},
 		{"replace", "/spec/values/domainFilters", p.Names},
 		{"replace", "/spec/values/txtOwnerId", Owner("${CLUSTER_NAME}", p.Name)},
 		{"add", "/spec/values/txtPrefix", OwnerPrefix},
