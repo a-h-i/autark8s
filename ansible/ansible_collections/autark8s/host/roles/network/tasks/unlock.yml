@@ -30,10 +30,10 @@
       default_grub: "{{ network_unlock_texts.results[0].content | default('') | b64decode }}"
       cmdline: "{{ (network_unlock_texts.results[1].content | b64decode) if network_unlock_files.results[1].stat.exists else none }}"
 
-- name: Say that a command line of another form stays
+- name: Say what stays as it is
   ansible.builtin.debug:
-    msg: "{{ network_unlock.skipped }}. If it names a network card, a change of hardware can end the remote unlock."
-  when: network_unlock.skipped is truthy
+    msg: "{{ network_unlock.notes | join(' ') }}"
+  when: network_unlock.notes | length > 0
 
 - name: Have the host's own generator read each new command line
   ansible.builtin.command:
@@ -48,7 +48,7 @@
     that: network_unlock_refusals | length == 0
     fail_msg: >-
       {{ network_unlock_refusals | unique | join('; ') }}. The kernels' command lines were not changed.
-      {{ 'Set the ip= argument with grubby --update-kernel=ALL, then run this again.' if network_unlock.problems else '' }}
+      {{ '' if network_unlock.problems else 'The refused arguments: ' ~ network_unlock.args }}
     quiet: true
   vars:
     network_unlock_refusals: >-
@@ -57,11 +57,13 @@
 
 - name: Say what a run would write
   ansible.builtin.debug:
-    msg: "A run gives every kernel's command line {{ network_unlock.args }}."
+    msg: >-
+      A run gives every kernel's command line {{ network_unlock.args }}{{
+      network_unlock.remove | map('regex_replace', '^', ', and takes out ') | join('') }}.
   when: ansible_check_mode and network_unlock.change
 
 # grubby writes a missing file from a boot entry.
-- name: Remove a command line for new kernels that names no root
+- name: Remove a command line for new kernels that holds nothing but the network
   ansible.builtin.file:
     path: "{{ network_kernel_cmdline }}"
     state: absent
@@ -69,6 +71,8 @@
 
 - name: Have the initramfs find the uplink by its MAC
   ansible.builtin.command:
-    argv: [grubby, --update-kernel=ALL, "--args={{ network_unlock.args }}"]
+    argv: "{{ ['grubby', '--update-kernel=ALL', '--args=' ~ network_unlock.args] + removals }}"
   when: network_unlock.change
   changed_when: true
+  vars:
+    removals: "{{ ['--remove-args=' ~ (network_unlock.remove | join(' '))] if network_unlock.remove else [] }}"

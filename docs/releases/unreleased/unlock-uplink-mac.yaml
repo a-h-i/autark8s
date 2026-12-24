@@ -3,7 +3,9 @@ kind: host
 body: |-
   Before, the kernel's command line of an encrypted host named the uplink's network card. A drive or card that was added, taken out or died could change that name at the next boot. The host then had no network before its unlock, or gave its address to another card, and could not be unlocked over SSH. The command line now names the card by its permanent MAC, whatever its name.
 
-  A host gets this with the next `autark8s host configure <host>`, which needs no reboot. Run it on every encrypted host before the next change of hardware, and before its next reboot if a drive has died. A new install has it from the start, and a host without the remote unlock is not changed.
+  A host gets this with the next `autark8s host configure <host>`, which needs no reboot. Run it on every encrypted host before the next change of hardware, and before its next reboot if a drive has died. A new install has it from the start.
+
+  Some hosts stay as they are: one whose boot unlocks no encrypted drive, and one whose command line gets its address in another form, such as `ip=dhcp` or an IPv6 address. For the second, `host configure` prints a message, and a change of hardware can still end the remote unlock if that line names a card. `host configure` stops when the line has another address than the host, or when two kernels have different ones, and prints the command that sets it.
 
   A new network card has another MAC, so replacing the uplink's card ends the remote unlock until the host is changed at a console or from a rescue system. The [troubleshooting page](https://github.com/a-h-i/autark8s/blob/main/docs/troubleshooting/host-boot-and-unlock.md#after-a-replaced-card) has the steps.
 custom:

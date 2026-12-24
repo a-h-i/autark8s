@@ -362,44 +362,78 @@ def network_checkpoint(busctl_output):
 _STATIC_IP = re.compile(r"ip=([0-9.]+):([^:]*):([0-9.]+):([^:]*):([^:]*):([^:]*):(none|off)(:.*)?")
 
 
-def _network_args(line):
-    return [arg for arg in line.split() if arg.startswith(("ip=", "BOOTIF="))]
+def _is_network(arg):
+    return arg.split("=")[0].lower() in ("ip", "bootif", "rd.bootif")
+
+
+def _default_args(text):
+    """The value of GRUB_CMDLINE_LINUX in each line that sets one; an empty one is left out, as grubby leaves it empty."""
+    values = [v.strip() for v in re.findall(r"^GRUB_CMDLINE_LINUX=(.*)$", text, re.MULTILINE)]
+    bare = [v[1:-1] if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'" else v for v in values]
+    return [v for v in bare if v.strip()]
 
 
 def network_unlock_line(read, mac, address):
-    """The arguments by which the initramfs finds the uplink by its MAC, and whether a place lacks them.
-
-    read holds grubby's `entries`, the text of /etc/default/grub (`default_grub`) and of /etc/kernel/cmdline (`cmdline`, or none).
-    """
-    result = {"args": None, "change": False, "rebuild_cmdline": False, "lines": [], "skipped": None, "problems": []}
+    """The arguments by which the initramfs finds the uplink by its MAC, and whether a place that holds arguments lacks them."""
+    result = {
+        "args": None,
+        "remove": [],
+        "change": False,
+        "rebuild_cmdline": False,
+        "lines": [],
+        "notes": [],
+        "problems": [],
+    }
     entries = re.findall(r'^args="(.*)"$', read["entries"], re.MULTILINE)
-    # grubby leaves an empty GRUB_CMDLINE_LINUX as it is.
-    defaults = re.findall(r"""^GRUB_CMDLINE_LINUX=["']?(.*?\S.*?)["']?$""", read["default_grub"], re.MULTILINE)
-    cmdline = read["cmdline"]
-    places = entries + defaults + ([cmdline] if cmdline is not None else [])
-    if not any(arg.startswith("ip=") for line in entries for arg in line.split()):
+    entry_args = [arg for line in entries for arg in line.split()]
+    unlocks = any(arg.startswith(("rd.luks.uuid=", "rd.luks.name=")) for arg in entry_args)
+    if not unlocks or not any(arg.startswith("ip=") for arg in entry_args):
         return result
-    old = sorted({arg for line in places for arg in line.split() if arg.startswith("ip=")})
+    cmdline = read["cmdline"]
+    places = entries + _default_args(read["default_grub"]) + ([cmdline] if cmdline is not None else [])
+    network = [[arg for arg in line.split() if _is_network(arg)] for line in places]
+    old = sorted({arg for args in network for arg in args if arg.startswith("ip=")})
     static = [_STATIC_IP.fullmatch(arg) for arg in old]
     if not all(static):
-        result["skipped"] = f"the kernels' command lines hold {' '.join(old)}, which this role doesn't change"
-        return result
-    new = sorted({f"ip={':'.join(m.groups()[:5])}::{m[7]}{m[8] or ''}" for m in static})
-    if len(new) > 1:
-        result["problems"].append(f"the kernels' command lines hold different networks: {' '.join(old)}")
-        return result
-    if static[0][1] != address:
-        result["problems"].append(
-            f"the kernel's command line gives the initramfs {static[0][1]}, and the host has {address}"
+        result["notes"].append(
+            f"The kernels' command lines hold {' '.join(old)}, which this role doesn't change. "
+            "If that names a network card, a change of hardware can end the remote unlock."
         )
         return result
-    wanted = [new[0], f"BOOTIF=01-{mac.lower().replace(':', '-')}"]
+
+    bootif = f"BOOTIF=01-{mac.lower().replace(':', '-')}"
+    # The host's own address, and no card.
+    new = sorted({f"ip={address}:{':'.join(m.groups()[1:5])}::{m[7]}{m[8] or ''}" for m in static})
+    commands = " or ".join(f"grubby --update-kernel=ALL --args='{arg} {bootif}'" for arg in new)
+    others = sorted({m[1] for m in static} - {address})
+    if len(new) > 1:
+        result["problems"].append(
+            f"the kernels' command lines hold different networks: run the right one of {commands} on the host, "
+            "then run this again"
+        )
+    elif others:
+        result["problems"].append(
+            f"the kernels' command lines give the initramfs {', '.join(others)}, and the host has {address}: "
+            f"if the gateway and the netmask are right, run {commands} on the host, then run this again"
+        )
+    if result["problems"]:
+        return result
+
+    wanted = [new[0], bootif]
     result["args"] = " ".join(wanted)
-    # grubby would add the arguments to a file without a root, and a later kernel would take its line from there.
-    result["rebuild_cmdline"] = cmdline is not None and not re.search(r"(^|\s)root=", cmdline)
-    result["change"] = result["rebuild_cmdline"] or any(sorted(_network_args(p)) != sorted(wanted) for p in places)
+    # grubby replaces an argument of the same name only, and either of these overrides the MAC.
+    result["remove"] = sorted({arg.split("=")[0] for args in network for arg in args} - {"ip", "BOOTIF"})
+    if cmdline is not None and not re.search(r"(^|\s)root=", cmdline):
+        own = [arg for arg in cmdline.split() if not _is_network(arg) and not arg.startswith("rd.neednet")]
+        result["rebuild_cmdline"] = not own
+        if own:
+            result["notes"].append(
+                "/etc/kernel/cmdline names no root=, so a kernel installed later may not boot. It has options of its own "
+                f"({' '.join(own)}), so this role leaves it: add the root= and the args that grubby --info=DEFAULT prints."
+            )
+    result["change"] = result["rebuild_cmdline"] or any(sorted(args) != sorted(wanted) for args in network)
     result["lines"] = sorted(
-        {" ".join([a for a in line.split() if a not in _network_args(line)] + wanted) for line in entries}
+        {" ".join([arg for arg in line.split() if not _is_network(arg)] + wanted) for line in entries}
     )
     return result
 

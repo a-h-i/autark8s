@@ -64,9 +64,9 @@ STUB
 EOF
 }
 
-# host <arguments of the boot entry> <GRUB_CMDLINE_LINUX> <arguments for new kernels>: what the host's files hold.
+# host <network arguments of the boot entry> <GRUB_CMDLINE_LINUX> <arguments for new kernels> [the entry's other arguments, by default an encrypted root's]
 host() {
-  printf 'index=0\nargs="ro %s"\nroot="/dev/mapper/system-root"\n' "$1" >"$ENTRIES"
+  printf 'index=0\nargs="%s %s"\nroot="/dev/mapper/system-root"\n' "${4-rd.luks.uuid=0a1b}" "$1" >"$ENTRIES"
   printf 'GRUB_CMDLINE_LINUX="%s"\n' "$2" >grub
   printf '%s\n' "$3" >cmdline
 }
@@ -85,7 +85,7 @@ called() { diff <(printf '%s' "$1") "$CALLS"; }
   host "$old" "$old" "root=/dev/a $old"
   unlock
   [ "$status" -eq 0 ]
-  called "generator --stdout -- ro $new
+  called "generator --stdout -- rd.luks.uuid=0a1b $new
 grubby --update-kernel=ALL --args=$new, with a command line for new kernels: yes
 "
 }
@@ -97,13 +97,17 @@ grubby --update-kernel=ALL --args=$new, with a command line for new kernels: yes
   [ "$(grep -c "^grubby --update-kernel=ALL --args=$new," "$CALLS")" = 1 ]
 }
 
-@test "a host that has the line everywhere, and one without remote unlock, are left alone" {
+@test "a host that has the line everywhere, one without remote unlock and an unencrypted one are left alone" {
   host "$new" "$new" "root=/dev/a $new"
   unlock
   [ "$status" -eq 0 ]
   host quiet quiet ""
   unlock
   [ "$status" -eq 0 ]
+  host "$old" "$old" "" "ro quiet"
+  unlock
+  [ "$status" -eq 0 ]
+  [ -e cmdline ]
   called ""
 }
 
@@ -114,13 +118,31 @@ grubby --update-kernel=ALL --args=$new, with a command line for new kernels: yes
   [ "$(tail -n 1 "$CALLS")" = "grubby --update-kernel=ALL --args=$new, with a command line for new kernels: no" ]
 }
 
+@test "a command line for new kernels with options of its own and no root stays, and the run says what to do" {
+  host "$new" "$new" "quiet $new"
+  unlock
+  [ "$status" -eq 0 ]
+  [[ $output == *"has options of its own (quiet), so this role leaves it: add the root= "* ]]
+  called ""
+  [ "$(<cmdline)" = "quiet $new" ]
+}
+
+@test "arguments that override the MAC are taken out in the same call" {
+  host "$new rd.bootif=0 bootif=01-00-00-5e-00-53-d2" "$new" "root=/dev/a $new"
+  unlock
+  [ "$status" -eq 0 ]
+  called "generator --stdout -- rd.luks.uuid=0a1b $new
+grubby --update-kernel=ALL --args=$new --remove-args=bootif rd.bootif, with a command line for new kernels: yes
+"
+}
+
 @test "a line the host's generator reads otherwise is refused, and nothing is written" {
   host "$old" "$old" ""
   sed -i.bak 's/^mac-address=.*//' "$PROFILE"
   unlock
   [ "$status" -ne 0 ]
-  [[ $output == *"gives 198.51.100.70 to no mac"*"were not changed."* ]]
-  called "generator --stdout -- ro $new
+  [[ $output == *"gives 198.51.100.70 to no mac"*"were not changed. The refused arguments: $new"* ]]
+  called "generator --stdout -- rd.luks.uuid=0a1b $new
 "
   [ -e cmdline ]
 }
@@ -130,7 +152,7 @@ grubby --update-kernel=ALL --args=$new, with a command line for new kernels: yes
   unlock --check
   [ "$status" -eq 0 ]
   [[ $output == *"A run gives every kernel's command line $new."* ]]
-  called "generator --stdout -- ro $new
+  called "generator --stdout -- rd.luks.uuid=0a1b $new
 "
   [ -e cmdline ]
 }

@@ -668,16 +668,25 @@ def test_checkpoint_without_a_path_fails(output):
 
 OLD = f"ip={HOST}::198.51.100.1:255.255.255.0::enp0s4:none"
 NEW = f"ip={HOST}::198.51.100.1:255.255.255.0:::none BOOTIF=01-aa-bb-cc-dd-ee-01"
-UNTOUCHED = {"args": None, "change": False, "rebuild_cmdline": False, "lines": [], "skipped": None, "problems": []}
+LUKS = "rd.luks.uuid=0a1b"
+UNTOUCHED = {
+    "args": None,
+    "remove": [],
+    "change": False,
+    "rebuild_cmdline": False,
+    "lines": [],
+    "notes": [],
+    "problems": [],
+}
 
 
-def boot(*entries, default=None, cmdline=None):
+def boot(*entries, default=None, cmdline=None, luks=LUKS, quote='"'):
     """What the role reads: grubby's list of the entries, /etc/default/grub and /etc/kernel/cmdline."""
     info = "".join(
-        f'index={n}\nkernel="/boot/vmlinuz-{n}"\nargs="{args}"\nroot="/dev/mapper/system-root"\n'
+        f'index={n}\nkernel="/boot/vmlinuz-{n}"\nargs="{luks} {args}"\nroot="/dev/mapper/system-root"\n'
         for n, args in enumerate(entries)
     )
-    grub = "" if default is None else f'GRUB_TIMEOUT=1\nGRUB_CMDLINE_LINUX="{default}"\n'
+    grub = "" if default is None else f"GRUB_TIMEOUT=1\nGRUB_CMDLINE_LINUX={quote}{default}{quote}\n"
     return {"entries": info, "default_grub": grub, "cmdline": cmdline}
 
 
@@ -695,7 +704,7 @@ def test_unlock_takes_the_cards_name_out_and_adds_its_mac():
         **UNTOUCHED,
         "args": NEW,
         "change": True,
-        "lines": [f"ro rd.neednet=1 psi=1 {NEW}"],
+        "lines": [f"{LUKS} ro rd.neednet=1 psi=1 {NEW}"],
     }
 
 
@@ -722,10 +731,41 @@ def test_unlock_changes_the_line_when_one_place_differs(read):
     assert (got["args"], got["change"], got["rebuild_cmdline"], got["problems"]) == (NEW, True, False, [])
 
 
-@pytest.mark.parametrize("cmdline", ["", "\n", NEW], ids=["empty", "a newline", "no root"])
-def test_unlock_has_a_kernel_cmdline_without_a_root_rebuilt(cmdline):
+@pytest.mark.parametrize(
+    "cmdline", ["", "\n", NEW, f"rd.neednet=1 {OLD}"], ids=["empty", "a newline", "the new line", "the old line"]
+)
+def test_unlock_has_a_kernel_cmdline_that_holds_only_the_network_rebuilt(cmdline):
     got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=cmdline))
-    assert (got["change"], got["rebuild_cmdline"]) == (True, True)
+    assert (got["change"], got["rebuild_cmdline"], got["notes"]) == (True, True, [])
+
+
+def test_unlock_keeps_a_kernel_cmdline_with_options_of_its_own_and_says_that_it_names_no_root():
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"quiet {NEW}\n"))
+    assert (got["change"], got["rebuild_cmdline"]) == (False, False)
+    assert len(got["notes"]) == 1
+    assert got["notes"][0].startswith("/etc/kernel/cmdline names no root=, so a kernel installed later may not boot")
+
+
+@pytest.mark.parametrize("quote", ['"', "'", ""], ids=["double quotes", "single quotes", "no quotes"])
+@pytest.mark.parametrize("default", ["", " "], ids=["empty", "a space"])
+def test_unlock_does_not_count_an_empty_default_which_grubby_leaves(quote, default):
+    assert unlock(boot(f"ro {NEW}", default=default, quote=quote))["change"] is False
+
+
+def test_unlock_reads_a_default_in_single_quotes():
+    assert unlock(boot(f"ro {NEW}", default=NEW, quote="'"))["change"] is False
+    assert unlock(boot(f"ro {NEW}", default=OLD, quote="'"))["change"] is True
+
+
+@pytest.mark.parametrize(
+    ("more", "key"),
+    [("bootif=01-aa-bb-cc-dd-ee-02", "bootif"), ("rd.bootif=0", "rd.bootif")],
+    ids=["a lowercase bootif", "BOOTIF switched off"],
+)
+def test_unlock_takes_out_what_overrides_the_mac(more, key):
+    got = unlock(boot(f"ro {NEW} {more}", f"ro {NEW}", default=NEW))
+    assert (got["args"], got["remove"], got["change"]) == (NEW, [key], True)
+    assert got["lines"] == [f"{LUKS} ro {NEW}"]
 
 
 def test_unlock_needs_neither_file():
@@ -741,23 +781,34 @@ def test_unlock_leaves_a_host_without_remote_unlock_alone():
     assert unlock(boot("ro quiet", default="quiet", cmdline="")) == UNTOUCHED
 
 
+def test_unlock_leaves_an_unencrypted_host_with_a_static_address_alone():
+    assert unlock(boot(f"ro {OLD}", default=OLD, cmdline="", luks="")) == UNTOUCHED
+
+
 @pytest.mark.parametrize("line", ["ip=dhcp", "ip=eno1:dhcp", "ip=[2001:db8::2]::[2001:db8::1]:64::eno1:none"])
 def test_unlock_leaves_a_line_of_another_form_alone_and_says_so(line):
     got = unlock(everywhere(line))
-    assert {**got, "skipped": None} == UNTOUCHED
-    assert line in got["skipped"]
+    assert {**got, "notes": []} == UNTOUCHED
+    assert len(got["notes"]) == 1
+    assert line in got["notes"][0]
 
 
-def test_unlock_refuses_an_address_that_is_not_the_hosts():
+def test_unlock_refuses_an_address_that_is_not_the_hosts_and_gives_the_command():
     got = unlock(everywhere(OLD.replace(HOST, "198.51.100.99")))
     assert (got["args"], got["change"]) == (None, False)
-    assert got["problems"] == [f"the kernel's command line gives the initramfs 198.51.100.99, and the host has {HOST}"]
+    assert got["problems"] == [
+        f"the kernels' command lines give the initramfs 198.51.100.99, and the host has {HOST}: if the gateway and the "
+        f"netmask are right, run grubby --update-kernel=ALL --args='{NEW}' on the host, then run this again"
+    ]
 
 
-def test_unlock_refuses_boot_entries_that_disagree():
+def test_unlock_refuses_boot_entries_that_disagree_and_gives_a_command_for_each():
     got = unlock(boot(f"ro {OLD}", f"ro {OLD.replace('100.1:', '100.2:')}"))
     assert (got["args"], got["change"]) == (None, False)
-    assert got["problems"][0].startswith("the kernels' command lines hold different networks: ip=")
+    assert len(got["problems"]) == 1
+    assert got["problems"][0].startswith("the kernels' command lines hold different networks: ")
+    for line in (NEW, NEW.replace("100.1:", "100.2:")):
+        assert f"grubby --update-kernel=ALL --args='{line}'" in got["problems"][0]
 
 
 # network_unlock_problems

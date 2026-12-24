@@ -325,11 +325,11 @@ flowchart TB
     n17["Look for the files new kernels take their arguments from"]:::step
     n18["Read those files"]:::step
     n19["Work out the arguments"]:::step
-    n20[/"Say that a command line of another form stays"/]:::inform
+    n20[/"Say what stays as it is"/]:::inform
     n21["Have the host's own generator read each new command line"]:::step
     n22{{"Refuse a command line that would not bring the uplink up in the initramfs"}}:::refuse
     n23[/"Say what a run would write"/]:::inform
-    n24["Remove a command line for new kernels that names no root"]:::step
+    n24["Remove a command line for new kernels that holds nothing but the network"]:::step
     n25["Have the initramfs find the uplink by its MAC"]:::step
   end
   n26["Forward IPv4 between the uplink and the way-out bridges, and send no ICMP redirects"]:::step

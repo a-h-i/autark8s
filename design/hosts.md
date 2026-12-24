@@ -144,15 +144,20 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
 
 - **NetworkManager in the initramfs makes one profile of it,** bound to the card with that permanent MAC. A drive or card that comes, goes or dies changes the card's name, and the line still fits.
 - **Nothing for it goes into the initramfs,** so dracut's `hostonly` setting doesn't matter.
-- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have a static `ip=`. A host without one isn't touched, and a line of another form is left as it is, with a message.
+- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have an `rd.luks.uuid=` or `rd.luks.name=`, and a static `ip=`. A host whose initramfs unlocks nothing isn't touched. An `ip=` of another form (DHCP, IPv6) is left as it is, with a message.
 
 ### How a run changes it
 
 1. **The checks.** One physical card has the host file's MAC, uses it, and has the default route and the host's address. The line on the host has the same address. The host's own `nm-initrd-generator` reads each new command line, and must turn it into one profile with that MAC and that address. If one of these fails, the run stops with nothing changed.
-2. **One `grubby --update-kernel=ALL`,** when a place differs: a boot entry, `/etc/default/grub`, or `/etc/kernel/cmdline`, from which the next kernel takes its line.
+2. **One `grubby --update-kernel=ALL`,** when a place differs: a boot entry, `/etc/default/grub`, or `/etc/kernel/cmdline`, from which the next kernel takes its line. The same call takes out a lowercase `bootif=` and an `rd.bootif=`, which both override the MAC.
 
-- **A run that stops at any point leaves a host that unlocks at the next boot.** Each boot entry holds the whole old line or the whole new one, and the old one works as long as the card keeps its name.
-- **`grubby` writes `/etc/kernel/cmdline` in place,** so a stop at that moment can leave it empty, and the next kernel would get no line at all. The role takes a file without a `root=` away first, and `grubby` then writes it from a boot entry.
+- **A run that stops leaves a host that unlocks at the next boot,** as far as it was tried, in VMs: runs stopped after each step, and `grubby` killed 60 times. Each boot entry then held the whole old line or the whole new one, and the old one works as long as the card keeps its name.
+- **`grubby` writes `/etc/kernel/cmdline` in place,** so a stop at that moment can leave it empty, and the next kernel would get no line at all. When the file holds nothing but the network's arguments, the role removes it, and `grubby` then writes it from a boot entry. A file with options of its own and no `root=` stays, with a message that says what to add.
+- **The initramfs isn't rebuilt for the line.** One that was built before the change reads it too: the host VM test boots the one of an earlier commit's install with the new line.
+- **Open:**
+  - **A power loss** while `grubby` writes was not tried.
+  - **The check runs the installed `nm-initrd-generator`,** and the boot runs the copy in the initramfs. They differ when NetworkManager was updated and no kernel came with it. If the two ever read the line differently, the check says nothing about that boot.
+  - **Not run:** real hardware, a mirrored system drive, and a host installed by Hetzner's `installimage`.
 - **There is no way back that works by itself.** Every entry gets the same line, GRUB changes entry only when a kernel doesn't load, and the rescue entry has no SSH server. That is why the host's own generator is asked first. The ways back by hand are in [host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md#the-way-back).
 
 ### What it costs
