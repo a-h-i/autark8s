@@ -15,6 +15,12 @@ The rendered rules have script tests; nothing offline proves them on a running h
 ## 2. Choices
 
 - **Each host's own firewall, not the provider's.** Hetzner's Robot firewall is stateless, allows ten rules per direction, and has no mature way to manage it from a repo. The host's nftables rules are a template in this repo, tested, and the same on any provider.
+- **The uplink is found by an interface group, set by its permanent MAC.** Turned down:
+  - **The MAC in the rules** (`ether daddr`): a VLAN someone adds to the card by hand has it too, and would reach the API ports. A packet that leaves can't be matched by the card's MAC.
+  - **The gateway as next hop** (`rt ip nexthop`): it cuts the nodes off from servers in the host's own subnet, and does nothing for the API ports.
+  - **The card's name, looked up when the rules load:** a card that comes later stays shut out until a reload.
+  - **A fixed name for the card:** it renames the card on every host in use, and the rules would need both names until the reboot.
+  - **A script that empties the group when two cards have the MAC:** that practically doesn't occur, and a script that fails closes the API ports at the next boot.
 - **The host filters no ports for workloads.** A Service is reachable from outside only when it asks for a public address, and that address answers only on the Service's ports. Opening and closing host ports per app would add a second list to keep in step, and no boundary.
 - **The APIs are open to the internet, with no address allow-list.** Admins come and go, and work from changing addresses, so certificates and sign-in are the control, not where a request comes from.
 - **Talos's firewall stays beside Cilium,** for the nodes' own ports. It works from the moment a node boots, before the bootstrap installs Cilium, and on a node whose Cilium agent never starts.
@@ -26,9 +32,19 @@ The rendered rules have script tests; nothing offline proves them on a running h
 ## 3. The host
 
 - **Where the rules are set:** the template `ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
-- **Earlier names:** a host set up under another project name holds that name's table, `/etc/nftables.d/<name>.nft` and `<name>-firewall.service`. List the name in `nftables_earlier_names`: the role's ruleset deletes that table in the same `nft -f` that loads its own, and the role removes the file and the unit.
-- **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address from the uplink, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
-- **Forwarded out:** the nodes' way-out networks, to public destinations only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
+- **Earlier names:** a host set up under another project name holds that name's table, `/etc/nftables.d/<name>.nft` and `<name>-firewall.service`. List the name in `nftables_earlier_names`: the role's ruleset deletes that table in the same `nft -f` that loads its own, and the role removes the file and the unit last, once its own unit is enabled and its rules are loaded. A host that boots with both units loads the role's own rules second.
+- **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address, by the uplink only, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
+- **Forwarded out:** the nodes' way-out networks, to public destinations only, by the uplink only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
+  - **Masquerade is what stops a running flow from moving:** when a route change gives an answered flow another way out, the kernel drops it, where `snat` or no NAT would let it go on by the vSwitch.
+  - **By the uplink only, since a public address can be on a vSwitch.** A host that has an address of a vSwitch's public subnet on its bridge, as Hetzner's guide sets one up ([hetzner.md](../research/hetzner.md)), would otherwise pass a node's packets for that subnet straight onto the vSwitch. The way out and the vSwitch are separate on purpose ([cni.md](cni.md#2-choices)).
+- **The uplink is an interface group,** not a name: the kernel names a card by its slot, so an added or a dead drive can rename it. A udev rule, `/etc/udev/rules.d/90-autark8s-uplink.rules`, puts the physical card with the uplink's permanent MAC in the group, at boot and whenever a card appears. The group's number is in the role's `vars/main.yml`.
+  - **Every other interface is refused,** one nobody thought of included. An interface starts in group 0, also a VLAN made on the uplink's card, which has the card's MAC.
+  - **The kernel looks the group up as packets come,** so the rules need no reload when the card is renamed or comes after them.
+  - **The group decides about new connections.** In a running one, a node's packets can't take another interface, by masquerade. Replies, related ICMP errors, a connection to the API that is open, and a node's running flow when only the group changes, go on by connection state.
+  - **With no card in the group,** 6443, 50000 and the nodes' way out are closed to new connections, and SSH stays open. `autark8s host configure` checks the group before it changes any rule, and stops unless the uplink is in it, alone. It refuses an uplink that isn't a physical card or doesn't use its permanent MAC before it writes udev's rule.
+  - **When the host file names another card,** that card joins the group first and the old one leaves it right after, in the same run. If the new one can't join, the old one stays. A run cut off between the two leaves both in, until the next run or a reboot takes the old one out.
+  - **A run ends with the file's rules loaded.** It compares what the file loads, in a network namespace of its own, with what is loaded, and loads the file when they differ: after a run that stopped half-way, or a change by hand.
+  - **Two cards with the uplink's permanent MAC** are refused by `host configure`. One plugged in later joins the group until it is taken out.
 - **`br_netfilter` never loads on a host.** Frames bridged between nodes, on one host or across a vSwitch, therefore skip the host's firewall. That is what lets the host drop everything it forwards by default without cutting a cluster's nodes off from each other.
 
 ## 4. Talos

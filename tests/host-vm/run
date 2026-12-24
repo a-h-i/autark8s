@@ -40,7 +40,8 @@
 #             With --base, the VM is one that <git-ref> installed, and the tree at <git-ref> deletes that partition beside the
 #             copy: it has to change the copy, and the script prints what that did to it.
 # The first two then check the host with tests/host-vm/verify, reboot it, open its root
-# again, and check it once more; fresh also checks that udev's database says what
+# again, and check it once more. They then start it with one more drive and a second card, which change the name of
+# the uplink's card, and check it a last time; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
 # admins' keys and the SOPS files, and whose autark8s.yaml names the stand-ins' certificate as a trusted root
@@ -164,6 +165,19 @@ verify_host() {
     || vm_die "the host is not as tests/host-vm/fixture describes it"
   [[ $scenario != fresh ]] || vm_ssh "bash -c $(printf '%q' "$(<"$here/check-probed")") check-probed" </dev/null >&2 \
     || vm_die "udev's database does not say what the disks hold"
+}
+
+# verify_api: the host answers on 6443 from outside. Its proxy closes a connection that names no API (35);
+# its firewall leaves one unanswered (28).
+verify_api() {
+  local status=0
+  curl -sk --max-time 10 "https://127.0.0.1:$VM_API_PORT/" >/dev/null || status=$?
+  [[ $status == 35 ]] || vm_die "$1: 6443 does not answer from outside (curl exits $status)"
+}
+
+# uplink_name: the name of the uplink's card.
+uplink_name() {
+  vm_ssh "ip -4 route show default" </dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p'
 }
 
 # second_run <what> <tree> <log>: runs the tree's playbook again, and stops if that changes anything.
@@ -455,7 +469,19 @@ else
   exit 0
 fi
 verify_host "what the playbook left on the host"
+verify_api "after the playbook"
 vm_reboot "$HOST_VM_STATE/tree-head"
 verify_host "the host after a reboot"
+verify_api "after a reboot"
+
+name=$(uplink_name)
+say "starting the host with one more drive and a second card"
+# The install writes the card's name on the command line, and this start changes it.
+vm_ssh "grubby --update-kernel=ALL --args='ip=10.0.2.15::10.0.2.2:255.255.255.0:::none BOOTIF=01-${HOST_VM_MAC//:/-}'" </dev/null \
+  || vm_die "can't have the initramfs find the uplink by its MAC"
+vm_new_hardware "$HOST_VM_STATE/tree-head"
+[[ $(uplink_name) != "$name" ]] || vm_die "the uplink is still $name with one more drive and a second card, so this start shows nothing"
+verify_host "the host with one more drive and a second card"
+verify_api "with one more drive and a second card"
 passed=true
 say "passed"

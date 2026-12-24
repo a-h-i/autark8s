@@ -1,8 +1,8 @@
 # A host's uplink after a hardware change: plan
 
-**Goal:** a drive or card that comes, goes or dies never cuts a host off from its remote unlock, its clusters' API or its VMs' way out.
+**Goal:** a drive or card that comes, goes or dies never cuts a host off from its remote unlock.
 
-**Tracked by:** [#1144](https://github.com/a-h-i/autark8s/issues/1144) (the unlock) and [#1145](https://github.com/a-h-i/autark8s/issues/1145) (the firewall).
+**Tracked by:** [#1144](https://github.com/a-h-i/autark8s/issues/1144).
 
 | File                       | Holds                                                                                    |
 | -------------------------- | ---------------------------------------------------------------------------------------- |

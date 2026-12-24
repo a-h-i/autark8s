@@ -7,7 +7,7 @@
 #
 # Checks what the host playbook must leave on the host VM test's machine, as
 # tests/host-vm/fixture describes it: the volume groups and what they sit on,
-# the libvirt pools, the bridges, the firewall, the services, SSH's settings,
+# the libvirt pools, the bridges, the firewall and a node's way out through it, the services, SSH's settings,
 # SELinux, the host's package and the collectors' policy packages, the trusted roots, and the API proxy,
 # against stand-ins that use the certificate; the fixture names that certificate as the project's root.
 # Prints one line for each expectation that fails, and exits 1 if any did.
@@ -87,9 +87,14 @@ is "the device of the default route" "$uplink" bash -c "ip -4 route show default
 
 ok "the firewall's table is loaded, with its input chain dropping by default" \
   bash -c "nft list table inet autark8s | grep -q 'hook input priority filter; policy drop;'"
+ok "the loaded rules are the file's" \
+  bash -c "loaded=\$(nft list table inet autark8s) && file=\$(unshare --net sh -c 'nft -f /etc/nftables.d/autark8s.nft && nft list ruleset') && [ \"\$loaded\" = \"\$file\" ]"
 is "the firewall's unit" "enabled active" \
   bash -c "echo \$(systemctl is-enabled autark8s-firewall) \$(systemctl is-active autark8s-firewall)"
 is "nftables.service, whose reload flushes every table" "disabled" systemctl is-enabled nftables
+group=$(nft list table inet autark8s | sed -n 's/.*iifgroup \([0-9]*\) .*/\1/p')
+is "the interfaces in the firewall's uplink group" "$uplink" \
+  bash -c "ip -j link show group ${group:-none} | python3 -c 'import json, sys; print(*(link[\"ifname\"] for link in json.load(sys.stdin)))'"
 ok "firewalld is gone" bash -c "! rpm -q firewalld"
 
 for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket virtproxyd-ro.socket \
@@ -102,6 +107,42 @@ is "sysstat's collection, which the distribution's preset enables" "enabled" sys
 is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"
 is "password logins over SSH" "passwordauthentication no" bash -c "sshd -T | grep '^passwordauthentication '"
 is "root's authorised keys" "$key" cat /root/.ssh/authorized_keys
+
+# way_out: the address a packet from a machine on the way-out bridge has when it leaves by the uplink, or nothing.
+way_out() {
+  local added=false
+  ip link show br-out-61 >/dev/null 2>&1 || {
+    ip link add br-out-61 type bridge && ip addr add 10.33.61.1/24 dev br-out-61 && ip link set br-out-61 up
+    added=true
+  }
+  ip netns add node
+  ip link add node0 type veth peer name eth0 netns node
+  ip link set node0 master br-out-61 up
+  ip -n node addr add 10.33.61.50/24 dev eth0
+  ip -n node link set eth0 up
+  ip -n node route add default via 10.33.61.1
+  python3 -c '
+import socket, subprocess, sys, time
+wire = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(3))
+wire.bind((sys.argv[1], 0))
+wire.settimeout(1)
+send = "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b\"way out\", (\"203.0.113.9\", 9))"
+end = time.time() + 15
+while time.time() < end:
+    subprocess.run(["ip", "netns", "exec", "node", "python3", "-c", send], check=True)
+    try:
+        packet = wire.recv(2048)
+        while not packet.endswith(b"way out"):
+            packet = wire.recv(2048)
+    except TimeoutError:
+        continue
+    print(socket.inet_ntoa(packet[12:16]))
+    break
+' "$uplink"
+  ip netns del node
+  ! $added || ip link del br-out-61
+}
+is "a node's way out, by the uplink with the host's address" "10.0.2.15" way_out
 
 # The API proxy, against stand-ins on this host: each is an HTTPS server on 6443 and 50000 that
 # answers any request with its name. They stand for vm-a-cp-1, vm-b-cp-1 and vm-b-cp-2 at their
