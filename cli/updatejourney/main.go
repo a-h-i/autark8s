@@ -66,7 +66,7 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 		m.close(keep || err != nil)
 	}()
 
-	if err := m.guardThisProcess(); err != nil {
+	if err := m.adopt(); err != nil {
 		return err
 	}
 	listed, err := release.GitHub{}.List()
@@ -233,7 +233,7 @@ func makeProjects(m *machine, repo, folder string, r route) (old, latest, next p
 	return old, latest, next, errors.Join(errs...)
 }
 
-// ownEnv is the environment the journey was started in, before guardThisProcess changes it.
+// ownEnv is the environment the journey was started in, before adopt changes it.
 var ownEnv = os.Environ()
 
 // buildCLI builds this source's CLI into dir, stamped as the release tag.

@@ -118,13 +118,12 @@ func (m *machine) close(keep bool) {
 	}
 }
 
-// guardThisProcess sends the requests of the updates that run in this process the way the commands' go. It comes before any request.
-func (m *machine) guardThisProcess() error {
+// adopt gives this process, which runs the last update, the environment the commands have. It comes before any request.
+func (m *machine) adopt() error {
 	for _, v := range m.env {
-		if name, value, _ := strings.Cut(v, "="); strings.HasSuffix(strings.ToUpper(name), "_PROXY") {
-			if err := os.Setenv(name, value); err != nil {
-				return err
-			}
+		name, value, _ := strings.Cut(v, "=")
+		if err := os.Setenv(name, value); err != nil {
+			return err
 		}
 	}
 	return nil
