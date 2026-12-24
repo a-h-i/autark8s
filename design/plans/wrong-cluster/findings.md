@@ -116,5 +116,3 @@ The pages, stages and project texts ask `cluster runtime-folder`. Iteration 2 ch
 | `design/secrets.md`                                                                                                                   | The rule on decrypted values                                   |
 | `.agents/review-boards/guarantees.md`                                                                                                 | Names the test of the runtime folder. A new promise gets a row |
 | Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                           |
-
-**On open branches:** #1054 and #1081 add pages and stages that spell the folder, `tests/e2e/lost.sh` and `rebuild.sh` among them. Whoever merges second changes them to `cluster runtime-folder`.

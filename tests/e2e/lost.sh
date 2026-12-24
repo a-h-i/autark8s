@@ -89,8 +89,9 @@ kubectl -n flux-system get kustomizations'
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
   e2e_lost_claim
   e2e_lost_make before
-  e2e_runbook "talosctl -n $L_CP_IP etcd snapshot \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\""
-  e2e_adopter bash -c "test -s \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
+  e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" &&
+  talosctl -n $L_CP_IP etcd snapshot \"\$folder/etcd.snapshot\""
+  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail snapshot "the snapshot is empty or missing"
   e2e_lost_make after
   e2e_lost_churn
 }
@@ -126,11 +127,16 @@ config="$('"$mint"')" &&
   export TALOSCONFIG="$config"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
   if e2e_broken lost:nosnapshot; then
-    e2e_adopter bash -c "rm -f \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\""
+    e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && rm -f \"\$folder/etcd.snapshot\""
   fi
-  e2e_runbook 'snapshot="$XDG_RUNTIME_DIR/autark8s/'"$L_CLUSTER"'/etcd.snapshot"
-test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"'
-  e2e_adopter bash -c "test -f \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\" && test -r \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\" && test -s \"\$XDG_RUNTIME_DIR/autark8s/$L_CLUSTER/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before sync"
+  e2e_runbook 'snapshot=
+if folder="$(autark8s cluster runtime-folder '"$L_CLUSTER"')"; then
+  snapshot="$folder/etcd.snapshot"
+  test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"
+else
+  echo "STOP: no runtime folder"
+fi'
+  e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && test -f \"\$folder/etcd.snapshot\" && test -r \"\$folder/etcd.snapshot\" && test -s \"\$folder/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before sync"
 }
 
 # Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
