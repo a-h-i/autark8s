@@ -1272,6 +1272,22 @@ func TestAPatchOfAnOlderLineIsTheTargetWhenNamed(t *testing.T) {
 	}
 }
 
+func TestReleasesAreTakenInVersionOrderHoweverGitHubListsThem(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, pinned, "a")
+	start := git(t, root, "rev-parse", "HEAD")
+
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.0", "v0.0.4", "v0.1.0", "v0.0.3", pinned), Apply: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+
+	want := "chore(deps): update autark8s to v0.2.0\nchore(deps): update autark8s to v0.1.0\nchore(deps): update autark8s to v0.0.4\nchore(deps): update autark8s to v0.0.3"
+	if got := subjects(t, root, start); got != want {
+		t.Errorf("commits, newest first:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestTheUpdateToV020RewritesTheSecretsRuleOfAV010ProjectsAgentsFile(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, pinned, "a")

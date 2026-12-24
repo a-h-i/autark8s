@@ -195,9 +195,10 @@ func TestAContainerTheAdopterAddedKeepsItsVersion(t *testing.T) {
 	yq := older(t, "v0.2.0")[yqPatch]
 	const workload = "\n    distributor:\n      initContainers:\n        - name: render-configs\n          image: mikefarah/yq:0.0.1"
 	fresh := newStarters(t, "v0.2.1")
+	const other = "---\napiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: own\n  namespace: lgtm\nspec:\n  values:\n    alertmanager:\n      initContainers:\n        - name: render-configs\n          image: mikefarah/yq:0.0.1\n"
 	added := func(patch string) string {
 		patch = replaceOnce(t, patch, "      initContainers:\n", "      initContainers:\n"+container)
-		return replaceOnce(t, patch, "\n    alertmanager:\n", workload+"\n    alertmanager:\n")
+		return replaceOnce(t, patch, "\n    alertmanager:\n", workload+"\n    alertmanager:\n") + other
 	}
 	root := versionsProject(t, map[string]string{
 		yqPatch: added(yq),
@@ -293,6 +294,48 @@ func TestAbortKeepsAnEditToAFileTheRaiseFailedToWrite(t *testing.T) {
 		t.Errorf("error %v, want a refusal that names %s", err, yqPatch)
 	}
 	assertFiles(t, root, map[string]string{yqPatch: edited})
+}
+
+func TestARaisedFileKeepsItsMode(t *testing.T) {
+	t.Parallel()
+	root := versionsProject(t, map[string]string{requirementsFile: older(t, "v0.2.0")[requirementsFile]})
+	path := filepath.Join(root, requirementsFile)
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "commit", "-qam", "an executable file")
+
+	raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	assertFiles(t, root, map[string]string{requirementsFile: newStarters(t, "v0.2.1")[requirementsFile]})
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("mode %v, error %v, want 0755", info.Mode(), err)
+	}
+}
+
+func TestASymbolicLinkIsKeptAndNamed(t *testing.T) {
+	t.Parallel()
+	patch := older(t, "v0.2.0")[yqPatch]
+	root := versionsProject(t, map[string]string{"shared/alertmanager-patch.yaml": patch})
+	link := filepath.Join(root, yqPatch)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../../../shared/alertmanager-patch.yaml", link); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "a link")
+
+	res := raiseTo(t, root, "v0.2.0", "v0.2.1")
+
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v, error %v", info, err)
+	}
+	assertFiles(t, root, map[string]string{"shared/alertmanager-patch.yaml": patch})
+	if got, want := leftLines(res.out), "left the versions in "+yqPatch+" as it is: it is not a regular file"; len(got) != 1 || got[0] != want {
+		t.Errorf("left %q, want %q", got, want)
+	}
 }
 
 func TestAFileGitDoesNotTrackIsNotRaised(t *testing.T) {
