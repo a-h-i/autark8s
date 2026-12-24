@@ -47,7 +47,7 @@ Not seen on a running host; move it up to "Causes seen" when it is.
   - **The loaded rules differ from the file,** in the `diff` above: a run stopped half-way, or someone changed them by hand. Run `autark8s host configure <host>`: it loads the file.
   - **The group is empty, and the card uses its permanent MAC:** `cat /sys/class/net/<uplink>/address /sys/class/net/<uplink>/addr_assign_type` prints `<mac>` and `0`. Run `autark8s host configure <host>`: it puts the card in the group.
   - **The card uses another address** (the second line isn't `0`): udev's rule, `/etc/udev/rules.d/90-autark8s-uplink.rules`, leaves it out, and `host configure` refuses the host. Take the address off, for example `cloned-mac-address` in the card's NetworkManager profile, and reboot.
-  - **The card was replaced:** its permanent MAC, from `ethtool -P <uplink>`, isn't the host file's. Put the new one in `hardware.uplink.mac`, then run `autark8s host configure <host>`.
+  - **The card was replaced:** its permanent MAC, from `ethtool -P <uplink>`, isn't the host file's. Put the new one in `hardware.uplink.mac`, then run `autark8s host configure <host>`. An encrypted host needs [more than that](host-boot-and-unlock.md#after-a-replaced-card).
 - **Another interface is in the group too:** it lets in and out what the uplink does. `autark8s host configure <host>` takes it out. When it comes back, something puts it there: a second card with the uplink's permanent MAC (`ethtool -P <interface>`), which has to be taken out, or another udev rule or program that sets the group (`grep -r netdev_group /etc/udev/rules.d /usr/lib/udev/rules.d`).
 
 ## The way back

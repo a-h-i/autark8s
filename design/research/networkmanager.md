@@ -49,6 +49,19 @@ The D-Bus interface `org.freedesktop.NetworkManager` on `/org/freedesktop/Networ
   - `0x20` `TRACK_INTERNAL_GLOBAL_DNS`: on rollback, also revert global DNS set over D-Bus. Since 1.48.
 - **Checkpoints live in memory:** a restart of NetworkManager or a reboot loses them. I (memory).
 
+## In the initramfs
+
+What `nm-initrd-generator` makes of the kernel's command line. Checked 2026-12-24 on AlmaLinux 10.3 VMs: kernel 6.12.0-264.29.1, dracut 107, systemd 257, NetworkManager 1.58.0.
+
+- **An `ip=` without an interface is bound to `BOOTIF`:** the wired connection that has no interface name and no other MAC gets `mac-address`. The last `BOOTIF` counts, and `rd.bootif=0` ignores it. V: `src/nm-initrd-generator/nmi-cmdline-reader.c`, 1.58.0, lines 1671 and 1722 to 1768; V (as built).
+- **`mac-address` is compared with the card's permanent MAC:** "this connection will only apply to the Ethernet device whose permanent MAC address matches". V: `nm-settings-nmcli(5)`, 1.58.1. No card with two MACs was tried.
+- **A static address goes to one card only:** "We don't want to have multiple devices up with the same static address." V: the same source file, line 712. With `ip=…:::none` alone and two connected cards, the wrong card had the address in one start of four. V (as built).
+- **dracut documents `BOOTIF=`** as the card "to use routing and netroot information from", and `rd.bootif=0` as "Disable BOOTIF parsing, which is provided by PXE". V: `dracut.cmdline(7)`, 107.
+- **`/usr/libexec/nm-initrd-generator --stdout -- <arguments>` prints the profiles a line gives,** on a running system, and writes nothing. V (as built).
+- **A MAC in the place of the interface (`ip=…::<mac with dashes>:none`) works for NetworkManager,** but `systemd-network-generator` takes only a valid interface name there. It fails with `Failed to parse kernel command line: Invalid argument`, and the system is `degraded`. V: systemd v257, `src/network/generator/network-generator.c`, line 220; V (as built).
+- **systemd turns `ifname=<name>:<mac>` into a `.link` file with `MACAddress=`,** the current MAC and not the permanent one. A VLAN has its card's MAC, so at each boot udev logs `vlan4000: Failed to rename network interface 3 from 'vlan4000' to 'uplink0': File exists`. V: the same source file, line 1405; V (as built).
+- **dracut copies `/etc/systemd/network/*.link` only with `hostonly`,** or when `install_items` names the file. V: `modules.d/35network-manager/module-setup.sh`, 107; V (as built).
+
 ## Interface groups
 
 A number the kernel keeps on each interface, which nftables matches as `iifgroup` and `oifgroup`. Checked 2026-12-24 on an AlmaLinux 10.3 VM: kernel 6.12, systemd 257, NetworkManager 1.58.0.

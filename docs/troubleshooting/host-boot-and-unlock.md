@@ -31,7 +31,7 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 
 - `Message=` names the volume that is asked for. The root's volume shows with the drive's model; its id is the `rd.luks.uuid=` value on the command line.
 - `/dev/mapper` lists `luks-<id>` once a volume is open.
-- The command line holds `rd.neednet=1 ip=<address>::<gateway>:<netmask>::<interface>:none` and `rd.luks.uuid=<the root's LUKS id>`.
+- The command line holds `rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the uplink's MAC, with dashes>` and `rd.luks.uuid=<the root's LUKS id>`.
 - On a mirrored system, it also holds `rd.md.uuid=<the root's array>`, and `cat /proc/mdstat` shows that array, `[UU]`, or `[U_]` with a drive gone.
 
 ## Causes seen
@@ -43,6 +43,50 @@ ssh root@<ip> 'grep -h "^Message=" /run/systemd/ask-password/ask.*; ls /dev/mapp
 - **`autark8s host unlock` says the host asked again, or is still asking:** the passphrase in `ansible/inventory/host_vars/<host>.sops.yaml` doesn't open the volume named in the message. Every real `autark8s host install` replaces the passphrase, so a host installed from another checkout, or whose install's file was never committed, may want the one before it. The error prints how to read it from an earlier commit of the file, run from the project's root: `git log --oneline -- <file>`, then `git show <commit>:./<file> | sops decrypt …`.
 - **SSH refuses the host key:** after an install by hand, or a restored `known_hosts`, the address still has the old key. `ssh-keygen -F <ip>` lists what your `known_hosts` holds for it.
 - **The host doesn't boot at all after a run that wrote the system drive's partition table:** GRUB's first stage sits in the same sector as the table. From a rescue system, with the root unlocked and mounted, `grub2-install --target=i386-pc /dev/disk/by-id/<system drive>` writes it again. To compare before a reboot: `dd if=/dev/disk/by-id/<system drive> bs=440 count=1 status=none | sha256sum` before and after the run. On a mirrored system, do it for every drive of the mirror: the storage role adds a partition per volume group to each.
+
+- **The initramfs never answers, and the host's hardware changed since its last boot:** no card has the host's address in the initramfs.
+  - **The uplink's card was replaced:** the command line names the old card's MAC. Go to [After a replaced card](#after-a-replaced-card).
+  - **A drive or another card was added, taken out or died:** the command line has `ip=<address>::<gateway>:<netmask>::<interface>:none`, with the name the uplink's card had before. It is the line of a host that an earlier release set up. At the GRUB menu, or from a rescue system, replace it with the two arguments [above](#in-the-initramfs), the same way as in step 1 of [After a replaced card](#after-a-replaced-card). Once the host is up, `autark8s host configure <host> --apply` sets them for good.
+
+## After a replaced card
+
+The kernel's command line, the host's network profile and the host file name the uplink's card by its permanent MAC, and a new card has another one. These steps need the GRUB menu at a console, or a rescue system. With neither, put the old card back.
+
+1. **Boot without the MAC.** One connected card then gets the host's address, so leave only the uplink connected.
+   - At a console: press `e` on the entry in the GRUB menu, add `rd.bootif=0` to the end of the line that starts with `linux`, and press Ctrl+X. It counts for this boot only.
+   - From a rescue system: mount the partition with `/boot`, which isn't encrypted, and add `rd.bootif=0` to the end of the `options` line in each file in `loader/entries/`. Then reboot.
+2. **Hold the boot,** once the initramfs answers, and read the new MAC. It is the one of the card that is `UP`:
+
+   ```sh
+   ssh root@<ip> 'd=/run/systemd/system/initrd-cleanup.service.d; mkdir -p $d; : >/run/hold
+   printf "[Service]\nExecStartPre=/bin/sh -c \"while [ -e /run/hold ]; do sleep 1; done\"\n" >$d/hold.conf
+   systemctl daemon-reload; ip -br link'
+   ```
+
+3. **Unlock it:** `autark8s host unlock <host>`. The root opens, and the host stays in the initramfs.
+4. **Put the new MAC in the network profile,** then let the boot go on. Without this, the system starts with no network.
+
+   ```sh
+   ssh root@<ip> 'f=/sysroot/etc/NetworkManager/system-connections/uplink.nmconnection
+   mount -o remount,rw /sysroot
+   sed "s/^mac-address=.*/mac-address=<new mac>/" $f >/run/uplink && cat /run/uplink >$f
+   grep mac-address $f
+   mount -o remount,ro /sysroot
+   rm /run/hold'
+   ```
+
+5. **Take `rd.bootif=0` out again,** if you wrote it to the files. `host configure` refuses the host while it is there.
+
+   ```sh
+   ssh root@<ip> 'grubby --update-kernel=ALL --remove-args=rd.bootif'
+   ```
+
+6. **Put the new MAC in the host file,** in `hardware.uplink.mac`, then run `autark8s host configure <host> --apply`. It changes every kernel's command line, and the firewall.
+7. **Before the next reboot,** check that every line has `BOOTIF=01-<the new MAC, with dashes>` and none has `rd.bootif`:
+
+   ```sh
+   ssh root@<ip> 'grubby --info=ALL | grep ^args; cat /etc/kernel/cmdline'
+   ```
 
 ## The way back
 

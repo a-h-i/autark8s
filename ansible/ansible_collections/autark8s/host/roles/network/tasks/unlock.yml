@@ -46,7 +46,9 @@
 - name: Refuse a command line that would not bring the uplink up in the initramfs
   ansible.builtin.assert:
     that: network_unlock_refusals | length == 0
-    fail_msg: "{{ network_unlock_refusals | unique | join('; ') }}. The kernels' command lines were not changed."
+    fail_msg: >-
+      {{ network_unlock_refusals | unique | join('; ') }}. The kernels' command lines were not changed.
+      {{ 'Set the ip= argument with grubby --update-kernel=ALL, then run this again.' if network_unlock.problems else '' }}
     quiet: true
   vars:
     network_unlock_refusals: >-

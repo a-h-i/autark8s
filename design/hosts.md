@@ -34,9 +34,8 @@ Code finds a device only by something that stays with it, never by its place in 
 | A network card                          | Its permanent MAC, on a physical card only: a VLAN or a bridge on top of the card can have the same MAC |
 
 - **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.
-- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID. The firewall takes the uplink's interface group instead ([firewalls.md](networking/firewalls.md#3-the-host)).
+- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID. Nothing needs one today: the firewall takes the uplink's interface group ([firewalls.md](networking/firewalls.md#3-the-host)), and the remote unlock its MAC ([§7](#7-the-network-before-the-unlock)).
 - **When nothing matches, or more than one device does,** the code stops.
-- **Missing:** remote unlock ([#1144](https://github.com/a-h-i/autark8s/issues/1144)) saves the kernel's name of the uplink's card.
 
 ## 3. What runs on a host
 
@@ -134,3 +133,38 @@ Both follow the same idea, and have pages of their own.
 - **Disk:** a VM's disk is a raw volume in one of the host's volume groups, encrypted and mirrored or not as the host file says ([topolvm.md](storage/topolvm.md#3-from-a-drive-to-a-claim)). The root holds only the operating system and the `images` pool.
 - **Network:** the host bridges and forwards, and filters only its own ports and what crosses between clusters ([firewalls.md](networking/firewalls.md)).
 - **An encrypted host needs unlocking after every boot,** over SSH, before its VMs start ([host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md)). That is the price of drives that can leave the datacentre unreadable.
+
+## 7. The network before the unlock
+
+An encrypted host is unlocked over SSH, so its initramfs needs the network before the root is open. A mistake here leaves a locked server that nobody can reach. The kernel's command line gives the address, and names the card by its permanent MAC:
+
+```text
+rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with dashes>
+```
+
+- **NetworkManager in the initramfs makes one profile of it,** bound to the card with that permanent MAC. A drive or card that comes, goes or dies changes the card's name, and the line still fits.
+- **Nothing for it goes into the initramfs,** so dracut's `hostonly` setting doesn't matter.
+- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have a static `ip=`. A host without one isn't touched, and a line of another form is left as it is, with a message.
+
+### How a run changes it
+
+1. **The checks.** One physical card has the host file's MAC, uses it, and has the default route and the host's address. The line on the host has the same address. The host's own `nm-initrd-generator` reads each new command line, and must turn it into one profile with that MAC and that address. If one of these fails, the run stops with nothing changed.
+2. **One `grubby --update-kernel=ALL`,** when a place differs: a boot entry, `/etc/default/grub`, or `/etc/kernel/cmdline`, from which the next kernel takes its line.
+
+- **A run that stops at any point leaves a host that unlocks at the next boot.** Each boot entry holds the whole old line or the whole new one, and the old one works as long as the card keeps its name.
+- **`grubby` writes `/etc/kernel/cmdline` in place,** so a stop at that moment can leave it empty, and the next kernel would get no line at all. The role takes a file without a `root=` away first, and `grubby` then writes it from a boot entry.
+- **There is no way back that works by itself.** Every entry gets the same line, GRUB changes entry only when a kernel doesn't load, and the rescue entry has no SSH server. That is why the host's own generator is asked first. The ways back by hand are in [host-boot-and-unlock.md](../docs/troubleshooting/host-boot-and-unlock.md#the-way-back).
+
+### What it costs
+
+- **A replaced card ends the remote unlock,** as its MAC is new. That is accepted: the alternative is an initramfs that gives the host's address to whichever card is there.
+- **`BOOTIF` for a static address rests on NetworkManager's behaviour** ([research](research/networkmanager.md#in-the-initramfs)). dracut's manual describes it for a network boot. A later release could change it: the host VM test starts a host whose card has another name than at its install.
+
+### Turned down
+
+| Option                                          | Why not                                                                                                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ifname=uplink0:<mac>` with `ip=…:uplink0:none` | It renames the card on every host in use. systemd matches the current MAC, so at each boot udev also tries to rename the VLAN on the card, and fails                                                                |
+| A `.link` file with `PermanentMACAddress=`      | The command line and every initramfs must agree, so a stop between the two leaves a host that can't be unlocked. It renames the card too. It is the one to use if a tool ever comes that can only take a saved name |
+| `ip=…:<mac>:none`                               | The host unlocks, but `systemd-network-generator` refuses the line and fails at every boot, which leaves the host `degraded`                                                                                        |
+| `ip=…:::none` alone                             | One card gets the address, and with two connected cards it can be the wrong one                                                                                                                                     |
