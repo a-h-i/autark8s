@@ -6,6 +6,6 @@
 
 | File                                                                   | Holds                                                 |
 | ---------------------------------------------------------------------- | ----------------------------------------------------- |
-| [design.md](design.md)                                                 | The design and the iterations                         |
+| [design.md](design.md)                                                 | The goals                                             |
 | [decisions.md](decisions.md)                                           | The decisions in force, and the alternatives rejected |
 | [iterations/3-journey-scenarios.md](iterations/3-journey-scenarios.md) | What the journey promises                             |
