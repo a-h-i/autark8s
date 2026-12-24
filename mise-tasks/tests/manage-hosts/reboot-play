@@ -68,7 +68,7 @@ hosts:
 EOF
   run ansible-playbook -i "$BATS_TEST_TMPDIR/inventory.yml" autark8s.host.reboot \
     -e reboot_ssh_port=2222 -e '{"reboot_ssh_args": ["-o", "ProxyJump=bastion"]}' \
-    -e "{\"reboot_command\": \"$stubs/systemctl reboot\"}" "$@"
+    -e "$(jq -nc --arg command "$(printf '%q reboot' "$stubs/systemctl")" '{reboot_command: $command}')" "$@"
 }
 
 @test "a host whose system is not encrypted reboots and answers, and is never unlocked" {
@@ -99,6 +99,9 @@ EOF
   }
   [[ "$output" == *'"unlock": false'* ]]
   reboot true --check
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
   [[ "$output" == *'"unlock": true'* ]]
-  [ ! -e "$STUB_LOG" ] || ! grep -q 'reboot\|^autark8s\|keyscan' "$STUB_LOG"
+  [ ! -s "$STUB_LOG" ]
 }
