@@ -4,15 +4,17 @@ Status: draft
 
 ## To decide (Ahmed)
 
-**1. Does the push come last?** The page would go: files and checks, commit, `cluster sync`, the Node object, push. The reporter on [#184](https://github.com/a-h-i/autark8s/issues/184) merged first and applied after.
+**Does the push come last?** The page would go: files and checks, commit, drain, the lists of scenario 2, `cluster sync`, the Node object deleted, push. The reporter on [#184](https://github.com/a-h-i/autark8s/issues/184) merged first and applied after.
 
-- **Recommended: last.** Once Flux has the change, TopoLVM leaves the node. From then on nothing on the node deletes a volume there. If the node had the cluster's last data disk, TopoLVM's controller goes too, and `kubectl delete node` should then hang on the finalizer TopoLVM put on the node.
+- **Recommended: last.** TopoLVM cleans up when the Node object is deleted, and a push first can take away what it needs for that:
+  - the leaving worker's StorageClass, by which it finds the claims to delete;
+  - with the cluster's last data disk, its controller, which alone releases the Node object. The deletion could then hang.
 - **Cost:** the VM is gone before the change is on `main`, and a project that merges by pull request applies from the branch. The reporter's order is the one that ran on a real cluster. Ours gets its first run here.
+- **Neither order protects data.** The disk goes with the sync, so scenario 2 comes before it in both.
 
-**2. May the live run have data disks?** It would be the first run of TopoLVM on the dev platform.
+## Decided (lead, 2026-12-24)
 
-- **Recommended: yes.** A lost volume is what this page must prevent, and scenario 2 has no live proof without it.
-- **Cost:** a third server, a second drive on it, and the set-up for both in the stage. Without data disks the run shows only the drain, the VM and the Node object.
+**The live run has data disks,** the first run of TopoLVM on the dev platform. Reason: a lost volume is what this page must prevent, and without data disks scenarios 2 and 5 have no live proof. Cost: a third server, a second drive on it, and the set-up for both in the stage.
 
 ## Outcome
 
@@ -37,12 +39,18 @@ A **stop** means: answer no, change nothing more, and ask for help.
 
 **2. Only the volumes the reader gave up are lost.**
 
-- **Given** a volume on each worker
-- **When** the reader lists the volumes on the leaving worker
-- **Then** the page doesn't go on while one is listed. The reader moves its data or deletes its claim: which one is theirs to decide. At the end the other worker's volume is still mounted, with its file, though its lvmd was replaced and the leaving worker's StorageClass is gone.
-- **Why a list of its own:** `cluster sync` names the disk it deletes, not the claims on it. And deleting a Node object makes TopoLVM delete the claims on that node, without asking.
-- **Test: live,** in the same run: the list stops the run, the claim is deleted, and the run goes on.
-- **Test: script,** on the recorded list: a volume on the leaving worker, only on the other one, none at all, and a command that fails, which is a stop.
+- **Given** a volume on each worker, and the leaving one drained
+- **When** the reader lists what is left on the leaving worker, before the sync:
+  - volumes tied to the node;
+  - claims, in every namespace, whose selected node it is and whose class is TopoLVM's, bound or not;
+  - TopoLVM's own records of volumes on the node (LogicalVolumes)
+- **Then** the page doesn't go on while one is listed, or while a list is incomplete. For each, the reader moves the data or agrees to lose it and deletes the claim, and the volume where its class keeps it: which one is theirs to decide. Then they list again. At the end the other worker's volume is still mounted, with its file, though its lvmd was replaced and the leaving worker's StorageClass is gone.
+- **Why lists of its own:** `cluster sync` names the disk it deletes, not the claims on it. And deleting a Node object makes TopoLVM delete those claims and records without asking, also ones with no volume.
+- **The page doesn't point to sync's warning about TopoLVM volumes.** Sync gives it only while the project's files still list TopoLVM. After `--files-only` took that out, the next sync says nothing.
+- **Test: live,** in the same run: the lists stop the run, the claim is deleted, and the run goes on.
+- **Test: script,** on the recorded lists:
+  - stops: a volume on the leaving worker, a pending claim that selected it, a LogicalVolume with no volume, a list that fails or is cut short;
+  - goes on: all empty, volumes only on the other worker, and a cluster without TopoLVM, which has no LogicalVolumes to list.
 
 **3. The reader answers yes only to the leaving worker's own resources.**
 
@@ -56,21 +64,23 @@ A **stop** means: answer no, change nothing more, and ask for help.
 - **Given** the project's patch that makes that class the default
 - **When** the reader has edited the topology, written the files with `--files-only` and run the checks
 - **Then** the `kustomize` check fails and names the class, and the page says to give the cluster another default first.
-- **Test: review** of the order: files and checks, then the sync. The check exists. Tried by hand on a copy of `fixture-projects/forgejo`: `no matches for Id StorageClass.v1.storage.k8s.io/nvme-encrypted`.
+- **Test: review** of the order: files and checks, then the drain. The check exists. Tried by hand on a copy of `fixture-projects/forgejo`: `no matches for Id StorageClass.v1.storage.k8s.io/nvme-encrypted`.
 
 **5. The Node object goes after its VM and before the push.** Nothing else deletes it.
 
-- **Given** the sync has deleted the VM
+- **Given** the sync has deleted the VM, and the Node object still has TopoLVM's finalizer
 - **When** the reader deletes the Node object
-- **Then** the command ends, and only then is the change pushed.
-- **Test: review** of the order. That the command ends is part of the live run of 1.
+- **Then** the deletion ends, and only then is the change pushed. If it stalls, that is a stop: the change isn't pushed.
+- **Test: live,** in the same run: the finalizer is there before the deletion, or the run fails, and the Node object is gone after it.
+- **Test: review** of the order, and of the stop.
 
-**6. Until the sync, the reader can turn back.**
+**6. The reader knows what a step back restores, and what it doesn't.**
 
-- **Given** a drain that doesn't finish, or a doubt
+- **Given** a drain that doesn't finish, or a doubt, before the sync
 - **When** the reader stops
-- **Then** the page says how: `kubectl uncordon`, and the topology edit reverted. It also says which step is the first that can't be undone.
-- **Test: review.** `cordon` and `uncordon` do what Kubernetes documents.
+- **Then** the page says how to go back: `kubectl uncordon` lets pods run there again, and reverting the topology edit and the generated files restores the project. Neither brings back data: count a deleted claim's data as lost, and what the drain discarded.
+- **Before the first loss** the page says so where it happens. A claim is deleted only once the reader has agreed to lose its data. One line at the drain says that it discards `emptyDir` data and that data on a `hostPath` is in none of the lists: look and decide.
+- **Test: review.**
 
 **7. A reader with another case is sent away at the top.** A control plane goes to [move-a-control-plane.md](../../../../docs/runbooks/move-a-control-plane.md). A host that doesn't answer is a stop. The host stays in `hosts`.
 
@@ -87,13 +97,14 @@ One new stage, one run, no live break: the failing cases of 2 and 3 are script t
 
 ## What was checked, and how
 
-- **TopoLVM and the Node object:** read in the source of the pinned chart, 17.4.0 (TopoLVM 0.43.0), not run. `topolvm-node` adds the finalizer `topolvm.io/node` (`internal/runners/metrics_exporter.go`). On deletion the controller deletes the node's claims and then takes the finalizer off (`internal/controller/node_controller.go`). The chart leaves this on, and so do we. That the command hangs without the controller is inferred from this.
+- **TopoLVM and the Node object:** read in the source of the pinned chart, 17.4.0 (TopoLVM 0.43.0), not run. `topolvm-node` adds the finalizer `topolvm.io/node` (`internal/runners/metrics_exporter.go`). On deletion the controller deletes the claims that selected the node and have a TopoLVM class, then the node's LogicalVolumes, and then takes the finalizer off (`internal/controller/node_controller.go`). The chart leaves this on, and so do we. A second reader found the same. That the deletion hangs without the controller is inferred, not seen.
+- **Sync's warning:** `cluster sync` lists TopoLVM's volumes only when the files still list TopoLVM and the topology has no data disk (`cli/internal/entail/entail.go`, `RemovesTopoLVM`).
 - **The class and the lvmd:** rendered on the same copy of the fixture. The class is gone, and the staying worker's lvmd goes from the second in the list to the first. The chart names its DaemonSets by that order.
 - **The dev platform:** the small project has no data disk, and no stage uses TopoLVM (searched `tests/e2e`, `fixture-projects/small` and `dev-platform`). A server can have several drives of type `nvme`, `ssd` or `hdd` (`dev-platform/server.schema.json`). That TopoLVM runs there is likely, and not tried.
 
 ## What no run here shows
 
-- **The cluster's last data disk leaving,** when TopoLVM goes with it. `cluster sync` names that, which `TestSyncRemovesTopoLVMWithTheLastDataDisk` holds. The page's order is meant to be safe for it.
+- **The cluster's last data disk leaving,** when TopoLVM goes with it. The page's order is meant to be safe for it: the run has two data disks and can't show it.
 - **Exclusive CPUs.** They are given out in order of VM name on each host. Removing a worker can so change another VM of the cluster on that host, and the plan then updates its domain, which shuts it down. Read in `tofu/modules/topology/main.tf`, not planned. Scenario 3 makes it a stop.
 - **Real apps:** a disruption budget that blocks the drain, a replica that needs its own node, a database that moves.
-- **A volume with no node affinity,** such as a hand-made `hostPath` one: the list by node can't show it.
+- **Data the lists can't show:** a `hostPath`, also through a hand-made volume with no node affinity.
