@@ -104,7 +104,7 @@ The release workflow first checks that the tag's commit was tested, with [script
 
 `macos` is advisory, since GitHub can have no macOS runner to give: the gate prints a warning when its newest run isn't green. Read that run before you go on: a failure of the checks or tests is a fault on an adopter's Mac, and a run that got no runner can be rerun.
 
-"Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. What replaces a failed newest run is a newer one that passes:
+"Newest" means the last run started, and only that one run is judged. A failed run on the tag's commit is not rescued by a green run on the commit before it. A failed or cancelled push run on the tag's commit itself is rerun: no other run replaces it there. What replaces any other failed newest run is a newer one that passes:
 
 - a later push that starts the workflow;
 - a rerun of the failed run that turns it green;
