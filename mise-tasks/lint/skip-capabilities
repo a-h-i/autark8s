@@ -5,21 +5,25 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Fails on a test task that skips when a tool is missing (`command -v <tool> ... || skip`, or `type -P`) while
-# scripts/test-capabilities does not name the tool: its output is in every task's cache key, so without the line a
-# pass with that skip is replayed on a machine that has the tool. A tool named through a variable is not seen.
-# Usage: mise run lint:skip-capabilities
+# Fails on a test task that skips when a tool is missing while scripts/test-capabilities does not name the tool:
+# its output is in every task's cache key, so without the line a pass with that skip is replayed on a machine that
+# has the tool. It reads a line that holds both the lookup (`command -v <tool>`, `type -P <tool>`) and `|| skip`.
+# Comment lines are not read. Not seen: a tool named through a variable, a lookup and its skip on two lines or in
+# an `if`, and a skip for anything but a tool. Usage: mise run lint:skip-capabilities
 set -uo pipefail
-[[ -d mise-tasks/tests ]] || exit 0
+[[ -d mise-tasks/tests ]] || {
+  echo "mise-tasks/tests: not there, so nothing was checked" >&2; exit 1
+}
 named=$(scripts/test-capabilities | sed -nE 's/^([A-Za-z0-9_.-]+): (yes|no)$/\1/p')
 failed=0
 while IFS= read -r line; do
   [[ -n $line ]] || continue
-  tools=$(sed -nE 's/.*(command -v|type -P)[[:space:]]+([A-Za-z0-9_. -]+).*\|\|[[:space:]]*skip.*/\2/p' <<<"$line")
+  lookups=$(sed -E 's/[0-9]*>&?[^[:space:]]*//g' <<<"${line#*:*:}" | grep -oE '(command -v|type -P)([[:space:]]+[A-Za-z0-9_.-]+)+')
+  tools=$(sed -E 's/command -v|type -P//g' <<<"$lookups")
   for tool in $tools; do
     grep -qxF -- "$tool" <<<"$named" && continue
     echo "${line%%:*}:$(cut -d: -f2 <<<"$line"): skips without $tool, which scripts/test-capabilities does not name: add it to its list of tools" >&2
     failed=1
   done
-done < <(grep -rnE '(command -v|type -P)[[:space:]].*\|\|[[:space:]]*skip' mise-tasks/tests --exclude-dir=.bats)
+done < <(grep -rnE '(command -v|type -P)[[:space:]].*\|\|[[:space:]]*skip' mise-tasks/tests --exclude-dir=.bats | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
 exit "$failed"

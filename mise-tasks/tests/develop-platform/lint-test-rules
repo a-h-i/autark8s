@@ -18,7 +18,7 @@
 setup() {
   lint=$(cd "$BATS_TEST_DIRNAME/../../lint" && pwd -P)
   cd "$BATS_TEST_TMPDIR"
-  mkdir -p mise-tasks/tests/a tests/scripts scripts cli/internal/check/home/check.d
+  mkdir -p mise-tasks/tests/a tests/scripts scripts cli/internal/check/home/check.d cli/internal/check/home/lib
   printf '#!/bin/sh\necho "jq: yes"\necho "nft: no"\necho "executables: abc"\n' >scripts/test-capabilities
   chmod +x scripts/test-capabilities
   s=skip
@@ -40,16 +40,36 @@ setup() {
   [[ $output == *"tests/scripts/two.bats:1: skip gives no reason"* ]]
 }
 
-@test "skip-reasons: a word that only holds the letters is not one" {
-  printf 'skipped=1\nrun list-skips\n# we skip\n' >mise-tasks/tests/a/one
+@test "skip-reasons: an empty reason is none" {
+  echo "command -v jq >/dev/null || $s \"\"" >mise-tasks/tests/a/one
+  run "$lint/skip-reasons"
+  [ "$status" -ne 0 ]
+}
+
+@test "skip-reasons: a word that only holds the letters is not one, and a comment is not read" {
+  printf 'skipped=1\nrun list-skips\n# we skip\n  # where the tool is missing, then %s\n' "$s" >mise-tasks/tests/a/one
   run "$lint/skip-reasons"
   [ "$status" -eq 0 ]
 }
 
 @test "embedded-check-tools: grep and find pass, and so does a comment" {
-  printf '# rg would be faster\ngrep -rn x . | sort\nfind . -name x\nargs=1\n' >cli/internal/check/home/check.d/one.sh
+  printf '# rg would be faster\ngrep -rn x . | sort\nfind . -name x\nargs=1\nexec 3<"$fd"\n' >cli/internal/check/home/check.d/one.sh
   run "$lint/embedded-check-tools"
   [ "$status" -eq 0 ]
+}
+
+@test "embedded-check-tools: the library the checks source is read too" {
+  echo 'rg -n x .' >cli/internal/check/home/lib/lib.sh
+  run "$lint/embedded-check-tools"
+  [ "$status" -ne 0 ]
+  [[ $output == *"lib/lib.sh:1: rg or fd in an embedded check"* ]]
+}
+
+@test "embedded-check-tools: a folder that is gone fails" {
+  rmdir cli/internal/check/home/lib
+  run "$lint/embedded-check-tools"
+  [ "$status" -ne 0 ]
+  [[ $output == *"home/lib: not there"* ]]
 }
 
 @test "embedded-check-tools: rg and fd fail with their file and line" {
@@ -75,6 +95,17 @@ setup() {
   [ "$status" -ne 0 ]
   [[ $output == *"mise-tasks/tests/a/one:1: skips without tofu"* ]]
   [[ $output != *"without jq"* ]]
+}
+
+@test "skip-capabilities: a redirect is not a tool, a comment is not read, and every lookup on the line counts" {
+  echo "command -v jq 2>/dev/null >&2 || $s \"jq is not installed\"" >mise-tasks/tests/a/one
+  echo "# command -v tofu >/dev/null || $s \"an example\"" >>mise-tasks/tests/a/one
+  run "$lint/skip-capabilities"
+  [ "$status" -eq 0 ]
+  echo "command -v tofu >/dev/null && command -v jq >/dev/null || $s \"needs both\"" >mise-tasks/tests/a/one
+  run "$lint/skip-capabilities"
+  [ "$status" -ne 0 ]
+  [[ $output == *"skips without tofu"* ]]
 }
 
 @test "skip-capabilities: a line of the capabilities that is no tool names none" {
