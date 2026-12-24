@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Generate web-docs/flows.json for the website landing page"
+#MISE dir="{{ config_root }}/cli"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# From web-docs/flows/ and examples/reference/.
+exec go run ./genflows --root .. --out ../web-docs/flows.json "$@"

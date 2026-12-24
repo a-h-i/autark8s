@@ -9,7 +9,23 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 
 # A file's path and why nothing has to reach it, as `<path>: <reason>`.
-exceptions=()
+exceptions=(
+  "mise-tasks/adi-proto: run by hand"
+  "mise-tasks/cli-docs: run by hand"
+  "mise-tasks/collection-build: run by hand"
+  "mise-tasks/diagrams: run by hand"
+  "mise-tasks/e2e: run by hand"
+  "mise-tasks/format-ansible: run by \`format\` and the pre-commit hook"
+  "mise-tasks/format-playbook-docs: run by \`format\` and the pre-commit hook"
+  "mise-tasks/host-vm: run by hand"
+  "mise-tasks/install-vm: run by hand"
+  "mise-tasks/landing-flows: run by hand"
+  "mise-tasks/scan-cluster-images: run by hand"
+  "mise-tasks/scan-go: run by the scan-go workflow and by hand"
+  "mise-tasks/scan-images: run by hand"
+  "mise-tasks/test: run by hand and by CI, by name"
+  "mise-tasks/update-journey/_default: run by hand"
+)
 
 tasks=$(mise tasks ls --hidden --json)
 # The journey's tasks are started by name.
@@ -27,11 +43,15 @@ reached=$(jq -r --arg journey "$journey" '
 status=0
 while IFS= read -r file; do
   ! grep -qxF -- "$PWD/$file" <<<"$reached" || continue
+  if [[ ! -x $file ]]; then
+    echo "$file: not executable, so it is no task to mise: chmod +x it" >&2
+    status=1
+    continue
+  fi
   for exception in ${exceptions[@]+"${exceptions[@]}"}; do
     [[ $exception != "$file: "* ]] || continue 2
   done
   echo "$file: nothing runs it: give it #MISE tags=[\"check\"], or name it in the exceptions of scripts/check-task-tags" >&2
-  [[ -x $file ]] || echo "$file: not executable, so it is no task to mise: chmod +x it" >&2
   status=1
 done < <(find mise-tasks -name .bats -prune -o -type f -print | LC_ALL=C sort)
 exit "$status"
