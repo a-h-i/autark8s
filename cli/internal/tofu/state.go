@@ -12,63 +12,82 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
-// Held is a resource the state holds: its address, and each instance with its provider ID.
+// Held is a resource or data source the state holds: its address, and each instance with its provider ID.
 type Held struct {
 	Address   string
 	Instances []Instance
 }
 
-// Instance is one instance of a resource in the state, with the ID tofu import takes to bring it back.
+// Instance is one instance in the state, with the ID tofu import takes to bring it back; a data source's has none.
 type Instance struct {
 	Address, ID string
 }
 
-// Held returns, of addresses, those the state holds, in their order, read with tofu state pull, which needs no
-// provider. The state holds secrets: only the addresses and IDs leave this function, and no error repeats it.
-func (r Root) Held(ctx context.Context, addresses []string) ([]Held, error) {
+// InState is what the state holds that matters to taking a cluster off its dns.tf.
+type InState struct {
+	// Held are dns.tf's resources and data sources the state holds.
+	Held []Held
+	// Unmoved are dns.tf's moves whose from the state still holds: OpenTofu plans nothing that leaves out half of a move.
+	Unmoved []Move
+	// others are what the state holds beside Held.
+	others []stateResource
+}
+
+// InState reads the state with tofu state pull, which needs no provider. The state holds secrets: only addresses, IDs
+// and providers leave this function, and no error repeats it.
+func (f DNSFile) InState(ctx context.Context, r Root) (InState, error) {
 	raw, err := r.env.Output(ctx, nil, "tofu", r.args("state", "pull")...)
 	if err != nil {
-		return nil, fmt.Errorf("reading the state: %w", err)
+		return InState{}, fmt.Errorf("reading the state: %w", err)
 	}
-	return held(raw, addresses)
-}
-
-// Held returns which of f's resources the state holds, with their IDs, and each move of f whose from the state still
-// holds: OpenTofu plans nothing that leaves out half of a move.
-func (f DNSFile) Held(ctx context.Context, r Root) (held []Held, unmoved []Move, err error) {
-	addresses := slices.Clone(f.Resources)
-	for _, m := range f.Moved {
-		addresses = append(addresses, m.From)
-	}
-	all, err := r.Held(ctx, addresses)
+	all, err := parseState(raw)
 	if err != nil {
-		return nil, nil, err
+		return InState{}, err
 	}
-	for _, h := range all {
-		if slices.Contains(f.Resources, h.Address) {
-			held = append(held, h)
+	addresses := slices.Concat(f.Resources, f.Data)
+	in := InState{Held: held(all, addresses)}
+	for _, res := range all {
+		if !slices.Contains(addresses, res.address) {
+			in.others = append(in.others, res)
 		}
 	}
 	for _, m := range f.Moved {
-		if slices.ContainsFunc(all, func(h Held) bool { return h.Address == m.From }) {
-			unmoved = append(unmoved, m)
+		if slices.ContainsFunc(all, func(res stateResource) bool { return res.address == m.From }) {
+			in.Unmoved = append(in.Unmoved, m)
 		}
 	}
-	return held, unmoved, nil
+	return in, nil
 }
 
-// held picks the addresses' resources out of a pulled state.
-func held(raw []byte, addresses []string) ([]Held, error) {
+// user is the address of something beside dns.tf's that the state holds of a hashicorp provider, or "".
+func (in InState) user(provider string) string {
+	for _, res := range in.others {
+		if strings.Contains(res.provider, "/hashicorp/"+provider+`"]`) {
+			return res.address
+		}
+	}
+	return ""
+}
+
+// stateResource is a resource or data source of a state, with its provider configuration's address.
+type stateResource struct {
+	address, provider string
+	instances         []Instance
+}
+
+// parseState lists what a pulled state holds; an empty one holds nothing.
+func parseState(raw []byte) ([]stateResource, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
 	var state struct {
 		Version   int `json:"version"`
 		Resources []struct {
-			Module, Mode, Type, Name string
-			Instances                []struct {
+			Module, Mode, Type, Name, Provider string
+			Instances                          []struct {
 				IndexKey   any             `json:"index_key"`
 				Attributes json.RawMessage `json:"attributes"`
 			} `json:"instances"`
@@ -77,35 +96,45 @@ func held(raw []byte, addresses []string) ([]Held, error) {
 	if json.Unmarshal(raw, &state) != nil || state.Version == 0 {
 		return nil, errors.New("reading the state: tofu state pull did not print a state")
 	}
-	byAddress := map[string]*Held{}
+	var all []stateResource
 	for _, res := range state.Resources {
-		if res.Mode != "managed" {
-			continue
+		address, managed := res.Type+"."+res.Name, res.Mode == "managed"
+		if !managed {
+			address = res.Mode + "." + address
 		}
-		address := res.Type + "." + res.Name
 		if res.Module != "" {
 			address = res.Module + "." + address
 		}
-		if !slices.Contains(addresses, address) {
-			continue
-		}
-		h := byAddress[address]
-		if h == nil {
-			h = &Held{Address: address}
-			byAddress[address] = h
-		}
+		parsed := stateResource{address: address, provider: res.Provider}
 		for _, i := range res.Instances {
-			h.Instances = append(h.Instances, Instance{address + indexSuffix(i.IndexKey), instanceID(i.Attributes)})
+			instance := Instance{Address: address + indexSuffix(i.IndexKey)}
+			if managed {
+				instance.ID = instanceID(i.Attributes)
+			}
+			parsed.instances = append(parsed.instances, instance)
 		}
+		all = append(all, parsed)
 	}
+	return all, nil
+}
+
+// held picks the addresses out of what the state holds, in the addresses' order.
+func held(all []stateResource, addresses []string) []Held {
 	var out []Held
 	for _, address := range addresses {
-		if h := byAddress[address]; h != nil {
-			out = append(out, *h)
-			delete(byAddress, address)
+		h := Held{Address: address}
+		found := false
+		for _, res := range all {
+			if res.address == address {
+				found = true
+				h.Instances = append(h.Instances, res.instances...)
+			}
+		}
+		if found {
+			out = append(out, h)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // instanceID is an instance's id attribute, as its JSON writes it when it is not a string, or "" when it has none.
@@ -137,7 +166,7 @@ func indexSuffix(key any) string {
 // ErrLocked is a command's error when another holds the state's lock.
 var ErrLocked = errors.New("the state is locked")
 
-// StateRemove removes the resources at addresses, with all their instances, from the state; nothing is deleted at a
+// StateRemove removes the resources and data sources at addresses, with all their instances, from the state; nothing is deleted at a
 // provider.
 func (r Root) StateRemove(ctx context.Context, addresses []string) error {
 	if len(addresses) == 0 {

@@ -25,12 +25,16 @@ import (
 type DNSFile struct {
 	// Rel is its path, relative to the project's root.
 	Rel string
-	// Resources are its resource blocks' addresses, in the order it declares them: those the takeover removes.
+	// Resources are its resource blocks' addresses, in the order it declares them.
 	Resources []string
+	// Data are its data blocks' addresses, in the order it declares them.
+	Data []string
 	// Moved are its moved blocks, each to one of Resources.
 	Moved []Move
 	// path is its path on disk.
 	path string
+	// projectRoot and cluster say whose root it is in.
+	projectRoot, cluster string
 }
 
 // Move is a moved block of dns.tf.
@@ -64,6 +68,7 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	dir := topology.TofuDir("", cluster)
 	f.Rel = filepath.ToSlash(filepath.Join(dir, "dns.tf"))
 	f.path = filepath.Join(projectRoot, dir, "dns.tf")
+	f.projectRoot, f.cluster = projectRoot, cluster
 	src, err := os.ReadFile(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, false, nil
@@ -181,7 +186,9 @@ func (f *DNSFile) parse(src []byte) (declared, error) {
 			if len(block.Labels) != 2 {
 				return d, fmt.Errorf("%s: a data block has %d labels, want type and name", at, len(block.Labels))
 			}
-			d.data[block.Labels[0]+"."+block.Labels[1]] = true
+			address := block.Labels[0] + "." + block.Labels[1]
+			d.data[address] = true
+			f.Data = append(f.Data, "data."+address)
 		case "variable":
 			if len(block.Labels) != 1 {
 				return d, fmt.Errorf("%s: a variable block has %d labels, want its name", at, len(block.Labels))

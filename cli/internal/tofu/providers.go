@@ -24,7 +24,12 @@ import (
 type UnusedProviders struct {
 	// Files are the files that state them, in the order Remove writes them.
 	Files []ProviderFile
+	// Kept are the providers no file uses that stay because the state holds something of theirs: an init would lock their newest version.
+	Kept []KeptProvider
 }
+
+// KeptProvider is a provider that stays, and the address of what the state holds of it.
+type KeptProvider struct{ Name, Address string }
 
 // ProviderFile is a file of the root that states unused providers.
 type ProviderFile struct {
@@ -60,28 +65,56 @@ const providerLock = ".terraform.lock.hcl"
 // beside such a provider's lock entry, or a versions.tf or lock that is a link or another root's too. A lock entry goes with its
 // provider, an adopter's edits in it included.
 func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
+	return findUnused(projectRoot, cluster, nil)
+}
+
+// UnusedProviders finds them as FindUnusedProviders does, in the root f is about to leave. A provider in the lock that no file states
+// goes too: an init locks what f implies when versions.tf no longer states it. One the state holds something of beside f's stays.
+func (f DNSFile) UnusedProviders(in InState) (UnusedProviders, error) {
+	return findUnused(f.projectRoot, f.cluster, &in)
+}
+
+// findUnused finds the unused providers; leaving is what the state holds when the root's dns.tf is about to go, and nil otherwise.
+func findUnused(projectRoot, cluster string, leaving *InState) (UnusedProviders, error) {
 	rel := filepath.ToSlash(topology.TofuDir("", cluster))
 	dir := filepath.Join(projectRoot, filepath.FromSlash(rel))
 	if shared, err := sharesFiles(projectRoot, rel); err != nil || shared {
 		return UnusedProviders{}, err
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "versions.tf"))
-	if err != nil {
+	if os.IsNotExist(err) {
+		return UnusedProviders{}, nil
+	} else if err != nil {
 		return UnusedProviders{}, err
 	}
-	others, ok, err := otherConfig(dir)
+	others, ok, err := otherConfig(dir, leaving != nil)
 	if err != nil || !ok {
 		return UnusedProviders{}, err
 	}
-	left, unused := string(raw), []string(nil)
+	var u UnusedProviders
+	left, stated, unused := string(raw), []string(nil), []string(nil)
 	for _, name := range []string{"aws", "azurerm"} {
 		without, ok := withoutProvider(left, name)
-		if ok && !regexp.MustCompile(`\b`+name+`(\b|_)`).MatchString(without+others) {
-			left, unused = without, append(unused, name)
+		if !ok && leaving == nil {
+			continue
+		} else if !ok {
+			without = left
+		}
+		if regexp.MustCompile(`\b` + name + `(\b|_)`).MatchString(without + others) {
+			continue
+		}
+		if leaving != nil {
+			if address := leaving.user(name); address != "" {
+				u.Kept = append(u.Kept, KeptProvider{name, address})
+				continue
+			}
+		}
+		if unused = append(unused, name); ok {
+			left, stated = without, append(stated, name)
 		}
 	}
 	if len(unused) == 0 {
-		return UnusedProviders{}, nil
+		return u, nil
 	}
 	lock, err := os.ReadFile(filepath.Join(dir, providerLock))
 	if err != nil && !os.IsNotExist(err) {
@@ -89,13 +122,14 @@ func FindUnusedProviders(projectRoot, cluster string) (UnusedProviders, error) {
 	}
 	unlocked, locked, ok := withoutLocks(string(lock), unused)
 	if !ok {
-		return UnusedProviders{}, nil
+		return UnusedProviders{Kept: u.Kept}, nil
 	}
-	var u UnusedProviders
 	if len(locked) > 0 {
 		u.Files = append(u.Files, ProviderFile{rel + "/" + providerLock, locked, filepath.Join(dir, providerLock), unlocked})
 	}
-	u.Files = append(u.Files, ProviderFile{rel + "/versions.tf", unused, filepath.Join(dir, "versions.tf"), left})
+	if len(stated) > 0 {
+		u.Files = append(u.Files, ProviderFile{rel + "/versions.tf", stated, filepath.Join(dir, "versions.tf"), left})
+	}
 	return u, nil
 }
 
@@ -126,8 +160,9 @@ func sharesFiles(projectRoot, rel string) (bool, error) {
 	return false, nil
 }
 
-// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone.
-func otherConfig(dir string) (string, bool, error) {
+// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone: one with a
+// dns.tf is, unless that is leaving.
+func otherConfig(dir string, dnsLeaves bool) (string, bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false, err
@@ -135,6 +170,9 @@ func otherConfig(dir string) (string, bool, error) {
 	var text strings.Builder
 	for _, entry := range entries {
 		name := entry.Name()
+		if name == "dns.tf" && dnsLeaves {
+			continue
+		}
 		asHCL, asJSON := ConfigFile(name)
 		if asJSON || name == "dns.tf" || name == "dns.tofu" {
 			return "", false, nil
