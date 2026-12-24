@@ -150,12 +150,12 @@ new_ok && echo ok
 The checks run here again, in front of the command. In a new shell `new_ok` doesn't exist, and the command doesn't run.
 
 ```sh
-new_ok && sgdisk --replicate="$NEW" "$GOOD" && sgdisk --randomize-guids "$NEW"
+new_ok && TABLE=$(mktemp) && sgdisk --backup="$TABLE" "$GOOD" && sgdisk --load-backup="$TABLE" --randomize-guids "$NEW"
 ```
 
-- **`--replicate=` names the target:** the drive that is overwritten, `$NEW`. **The last argument is the source:** the drive that is read, `$GOOD`. Swapped, the command destroys the good drive's partition table, and the host's only copy of its data with it.
-- `--randomize-guids` gives the new drive its own disk and partition GUIDs: two drives with the same GUIDs confuse the kernel and GRUB.
-- Both print `The operation has completed successfully.` Each may print before it `Warning: The kernel is still using the old partition table.`, three lines: the check below shows the kernel has the new one.
+- **`--backup=` reads the last argument,** `$GOOD`, into a file. **`--load-backup=` overwrites the last argument,** `$NEW`, from that file. With the two drives swapped, the second command destroys the good drive's partition table, and the host's only copy of its data with it.
+- `--randomize-guids` gives the new drive its own disk and partition GUIDs, in the same write as the table, so the two drives never have the same ones. Two that do confuse the kernel and GRUB, and the storage plan refuses to change either.
+- Both print `The operation has completed successfully.` The second may print before it `Creating new GPT entries in memory.` and `Warning: The kernel is still using the old partition table.`, the warning over three lines: the check below shows the kernel has the new one.
 - If `$NEW` is bigger than `$GOOD`, also run `sgdisk --move-second-header "$NEW"`, so the backup table sits at its end.
 
 Check that the new drive has the same partitions at the same sizes and a different disk GUID:
@@ -166,6 +166,11 @@ sgdisk -p "$GOOD"; sgdisk -p "$NEW"
 ```
 
 - Both list the same partition numbers, start sectors and names: 1 the BIOS boot partition (on a UEFI host, the EFI partition), 2 `/boot`, 3 the root, then one per volume group on the system array. Only `Disk identifier (GUID)` differs.
+- **After an interruption,** such as a lost connection, name the drives again (steps 2 and 4), run the two lines above, and go by what they show for `$NEW`:
+  - **No partitions:** the copy didn't run. Run it.
+  - **The same partitions and another disk GUID:** the copy is complete. Go on below.
+  - **The same partitions and the same disk GUID,** as `sgdisk --replicate` leaves them: `new_safe && sgdisk --randomize-guids "$NEW"`, then the check again.
+  - **An error, or other partitions:** `new_safe && wipefs -a "$NEW"`, then the copy again.
 
 Clear what the new drive's partitions held before. On a used drive whose old partitions sat at the same places, the copied table brings their contents back, and the kernel may have assembled old members into arrays. Run it once the copy above has printed its two successes:
 
@@ -272,7 +277,7 @@ autark8s host prove mirror <host>
 
 - It prints `PASS`: every array whole, the root, `/boot`, `/boot/efi` (when mounted) and the volume groups on them, the boot loader on both drives with the same core image, `mdadm.conf` naming every array, and `mdmonitor` active.
 - Before step 9 ends it prints `FAIL: array <name> is busy with recover: wait for it to end`.
-- `FAIL: the BIOS boot partition of <new id> holds no GRUB core image` means step 8 didn't run. Step 5's `sgdisk --replicate` copied the good drive's 440 bytes of boot code with the partition table, so the drive's first bytes name GRUB; only `grub2-install` writes the core image. Run step 8.
+- `FAIL: the BIOS boot partition of <new id> holds no GRUB core image` means step 8 didn't run. Step 5 copied the good drive's 440 bytes of boot code with the partition table, so the drive's first bytes name GRUB; only `grub2-install` writes the core image. Run step 8.
 - `FAIL: the core image of <id> differs from the one on <other id>` means the two drives' core images were not written by the same GRUB on this system. It doesn't say which drive is wrong.
   - Run step 8: a used drive keeps its old core image when the emptying in step 5 and step 8 were both skipped.
   - If it still fails, the `grub2` packages were updated since the good drive's core image was written. Run step 8's command for the good drive too, with `$GOOD` in place of `$NEW`. This case is untested.

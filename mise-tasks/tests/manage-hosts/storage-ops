@@ -70,7 +70,7 @@ EOF
 }
 
 # The disk tools the ops call, which answer, and the ones they must never call, which only record and fail.
-tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize cryptsetup udevadm)
+tools=(blockdev blkdiscard wipefs mdadm sgdisk partx lsblk readlink sfdisk pvs vgchange vgremove pvremove pvresize pvmove lvs cryptsetup udevadm)
 tripwires=(dd parted dmsetup)
 
 # host_has <partition of the drive as lsblk's JSON>...: what lsblk lists, those partitions and the clone.
@@ -91,8 +91,13 @@ table_has() {
   printf '{"partitiontable": {"label": "gpt", "sectorsize": 512, "partitions": [%s]}}\n' "${rows[*]}" >"$stub/sfdisk.json"
 }
 
-# holds <device> <type> <uuid>: the signature wipefs finds on it; nothing on any other device.
-holds() { echo "{\"signatures\": [{\"type\": \"$2\", \"uuid\": \"$3\"}]}" >"$stub/holds.${1##*/}"; }
+# holds <device> <type> <uuid>: the signature wipefs finds on it, twice for LUKS2, which has two headers; nothing on
+# any other device.
+holds() {
+  local sign="{\"type\": \"$2\", \"uuid\": \"$3\"}"
+  [[ $2 != crypto_LUKS ]] || sign+=", $sign"
+  echo "{\"signatures\": [$sign]}" >"$stub/holds.${1##*/}"
+}
 
 write_stubs() {
   local t
@@ -183,6 +188,12 @@ case "$*" in
   "--noheadings --units b --nosuffix -o pe_start,pv_size /dev/"*) printf '%b' "${STUB_PV_SIZE-  1048576 1069547520\n}" ;;
   *) echo "stub pvs: unexpected arguments: $*" >&2; exit 2 ;;
 esac
+EOF
+  # lvs: the logical volumes of vms, with an unfinished move while STUB_MOVE is set.
+  cat >>"$stub/bin/lvs" <<'EOF'
+[[ $* == "--all --noheadings --options lv_name,lv_attr vms" ]] || { echo "stub lvs: unexpected arguments: $*" >&2; exit 2; }
+echo "  a         -wI-a-----"
+[[ -z ${STUB_MOVE:-} ]] || echo "  [pvmove0] p-C-aom---"
 EOF
   cat >>"$stub/bin/cryptsetup" <<'EOF'
 case "$1" in
@@ -476,6 +487,18 @@ erase_luks() {
   export STUB_PV_AT='  259 5\n  259 9\n'
   op ops/resize_pv "$action"
   refuses "on 259:5, 259:9 (exit code 0), not on /dev/nvme0n1p5 alone"
+}
+
+@test "an interrupted pvmove is finished on its own physical volume only, and not when LVM has finished it" {
+  holds /dev/nvme0n1p5 LVM2_member "$pv"
+  local action="{\"action\": \"resume_pvmove\", \"target\": \"vms\", \"vg\": \"vms\",
+    \"at\": {$at5, \"holds\": {\"type\": \"LVM2_member\", \"uuid\": \"$pv\"}}}"
+  STUB_MOVE=yes op ops/resume_pvmove "$action"
+  passes
+  [ "$(calls '^pvmove /dev/nvme0n1p5$')" -eq 1 ]
+  op ops/resume_pvmove "$action"
+  passes
+  [ "$(calls '^pvmove')" -eq 0 ]
 }
 
 # shrink_partition: shrinks partition 5, on which the physical volume sits, to 1 GiB.

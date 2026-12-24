@@ -36,6 +36,8 @@ Code finds a device only by something that stays with it, never by its place in 
 - **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.
 - **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID.
 - **When nothing matches, or more than one device does,** the code stops.
+- **A link in `/dev/disk/by-partuuid` or `by-uuid` isn't enough to write by.** With a cloned drive attached, two partitions have one GUID, and the link leads to whichever udev saw last. The storage role finds a partition by its number on its drive, checks its GUID and start, and finds an array, a LUKS volume or a physical volume by its UUID on the partition just found. Every step that writes does this with the same task file, `resolve.yml`, right before it writes.
+- **Two devices with one ID stop a storage run only when it would change one of them.** The plan is then refused before any change, and names both. Otherwise the run goes on with a note: a clone that is attached for a while doesn't keep a host from being configured, and nothing is written to it.
 - **Missing:** remote unlock ([#1144](https://github.com/a-h-i/autark8s/issues/1144)) and the firewall ([#1145](https://github.com/a-h-i/autark8s/issues/1145)) save the kernel's name of the uplink's card.
 
 ## 3. What runs on a host

@@ -260,6 +260,8 @@ class Render:
                 signs.append(dict(type=b["fstype"], uuid=b["uuid"]))
             if name in self.member_fs:
                 signs.append(dict(type=self.member_fs[name][0], uuid=self.member_fs[name][1]))
+            # wipefs lists a LUKS2 volume twice, once for each of its headers.
+            signs += [s for s in signs if s["type"] == "crypto_LUKS"]
             self.out["wipefs:" + os.path.basename(name)] = dict(rc=0, stdout=json.dumps({"signatures": signs}))
 
     def tree(self, name):
@@ -4482,7 +4484,7 @@ def test_a_device_nothing_lasting_names_is_refused_not_named_by_its_kernel_name(
     data = next(d for d in tree["blockdevices"] if d["name"] == DEV_B)
     data["children"][0]["children"] = [dict(inside, name=f"{DATA_MAPPER}p1")]
     obs["commands"]["lsblk"]["stdout"] = json.dumps(tree)
-    signs = {"signatures": [{"type": "crypto_LUKS", "uuid": HDD_LUKS}]}
+    signs = {"signatures": [{"type": "crypto_LUKS", "uuid": HDD_LUKS}] * 2}
     obs["commands"][f"wipefs:luks-{DATA_LUKS}p1"] = {"rc": 0, "stdout": json.dumps(signs)}
     dump = obs["commands"]["luks-dump:nvme1n1"]["stdout"].replace(DATA_LUKS, HDD_LUKS)
     obs["commands"][f"luks-dump:luks-{DATA_LUKS}p1"] = {"rc": 0, "stdout": dump}
@@ -4604,7 +4606,7 @@ OTHER = "11111111-1111-4111-8111-111111111111"
         (holding({"drive": B}, "crypto_LUKS", OTHER), None, None, f"{B} ({DEV_B}) doesn't hold crypto_LUKS {OTHER}"),
         ({"mapper": "luks-x", "on": DATA_AT["on"]}, None, None, "/dev/mapper/luks-x isn't the LUKS volume open on"),
         (dict(VMS_AT, on=DATA_AT["on"]), None, None, f"{VMS_MAPPER} isn't the LUKS volume open on {DEV_B}"),
-        ({"mapper": None, "on": {"drive": B}}, f"wipefs:{DEV_B}", (0, '{"signatures": []}'), "holds 0 LUKS headers"),
+        ({"mapper": None, "on": {"drive": B}}, f"wipefs:{DEV_B}", (0, '{"signatures": []}'), "holds 0 LUKS volumes"),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (0, ""), "on no device (exit code 0)"),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (5, ""), "on no device (exit code 5)"),
         (VMS_PV, "pvs:" + VMS_PV["holds"]["uuid"], (0, "  8  33\n"), f"on 8:33 (exit code 0), not on {VMS_MAPPER}"),

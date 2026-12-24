@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Before, when a cloned drive was attached to a host, `autark8s host configure` could wipe the clone instead of the drive it meant to change, while removing or making a volume group: both have the same partition IDs. Now the storage plan refuses to change either one and names both. With nothing to change on them, the run goes on and its `notes` name both: take the clone out before the host's next boot. When you replace a mirrored drive, the new drive now gets IDs of its own in the same command that copies the partition table.
+custom:
+  Title: |-
+    A storage run no longer wipes a cloned drive instead of the drive it means.

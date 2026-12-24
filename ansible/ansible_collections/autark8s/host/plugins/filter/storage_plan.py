@@ -2818,11 +2818,11 @@ class Resolver:
         base = self.device(ref["on"])
         mapper = ref["mapper"]
         if not mapper:
-            found = [u for t, u in self._signs(base) or [] if t == "crypto_LUKS"]
+            found = sorted({u for t, u in self._signs(base) or [] if t == "crypto_LUKS"})
             if self.probes:
                 return None
             if len(found) != 1:
-                raise Unresolved(f"{base} holds {len(found)} LUKS headers, not one")
+                raise Unresolved(f"{base} holds {len(found)} LUKS volumes, not one")
             mapper = "luks-" + found[0]
         dev = "/dev/mapper/" + mapper
         if dev not in self.children[base] or self.nodes[dev].get("type") != "crypt" or self.parents[dev] != {base}:
@@ -2847,7 +2847,7 @@ class Resolver:
     def _holds(self, dev, ref):
         kind, uuid = ref["holds"]["type"], ref["holds"]["uuid"]
         signs = self._signs(dev)
-        if signs is not None and [plain_uuid(u) for t, u in signs if t == kind] != [plain_uuid(uuid)]:
+        if signs is not None and {plain_uuid(u) for t, u in signs if t == kind} != {plain_uuid(uuid)}:
             now = ", ".join(f"{t} {u}" for t, u in signs if u) or "nothing with a UUID"
             raise Unresolved(f"{ref_name(ref)} ({dev}) doesn't hold {kind} {uuid} any more, but {now}")
         if kind == "LVM2_member" and not ref["holds"].get("unlisted"):
