@@ -42,11 +42,7 @@ reads_the_warning() {
 
 check_task_sources() {
   [[ -f $REPO_ROOT/mise.toml ]] || return 0
-  # A task and why its sources may match nothing, as `<name>: <reason>`.
-  local exceptions=(
-    "format-ansible: its sources are read from its own folder"
-  )
-  local tasks listed names=() name out empty exception status=0
+  local tasks listed names=() name out empty status=0
   tasks=$(cd "$REPO_ROOT" && mise tasks ls --hidden --no-global --json) \
     && listed=$(jq -er '.[] | select(.sources | length > 0) | .name' <<<"$tasks") || {
       echo "can't list the tasks that have sources"
@@ -60,15 +56,6 @@ check_task_sources() {
     return 1
   }
   empty=$(without_sources <<<"$out")
-  for exception in "${exceptions[@]}"; do
-    name=${exception%%: *}
-    printf '%s\n' "${names[@]}" | grep -qxF -- "$name" || continue
-    if ! grep -qxF -- "$name" <<<"$empty"; then
-      echo "$name: its sources match files now; remove it from the exceptions of mise-tasks/check/task-sources"
-      status=1
-    fi
-    empty=$(grep -vxF -- "$name" <<<"$empty")
-  done
   while IFS= read -r name; do
     [[ -n $name ]] || continue
     echo "$name: its sources match no file, so mise skips it and reports a pass"
