@@ -243,3 +243,38 @@ func TestCtrlCDuringAnApplyReachesTofuOnceAndWaitsForIt(t *testing.T) {
 		t.Errorf("exit %d, tofu saw %q", code, seen)
 	}
 }
+
+func TestCtrlCDuringAPlayWaitsForAnsibleAndLeavesNoInventory(t *testing.T) {
+	record, temp := t.TempDir(), t.TempDir()
+	stubs := map[string]string{"ansible-playbook": `trap 'echo interrupt >>` + record + `/seen' INT
+touch ` + record + `/playing
+i=0; while [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done
+echo ended >>` + record + `/seen; exit 99`}
+	cmd, _ := command(t, project(t), stubs, "host", "configure", "a", "--apply")
+	cmd.Env = append(cmd.Env, "TMPDIR="+temp)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(record, "playing")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			t.Fatal("the play never started")
+		}
+	}
+	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Wait()
+
+	seen, _ := os.ReadFile(filepath.Join(record, "seen"))
+	if code := cmd.ProcessState.ExitCode(); code != 130 || string(seen) != "interrupt\nended\n" {
+		t.Errorf("exit %d, ansible-playbook saw %q before autark8s ended", code, seen)
+	}
+	if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+		t.Errorf("left %v, %v", left, err)
+	}
+}
