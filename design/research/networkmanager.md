@@ -48,3 +48,17 @@ The D-Bus interface `org.freedesktop.NetworkManager` on `/org/freedesktop/Networ
   - `0x10` `NO_PRESERVE_EXTERNAL_PORTS`: by default a rollback keeps ports added to bridges from outside NetworkManager, such as libvirt's taps; this flag detaches them. Since 1.38.
   - `0x20` `TRACK_INTERNAL_GLOBAL_DNS`: on rollback, also revert global DNS set over D-Bus. Since 1.48.
 - **Checkpoints live in memory:** a restart of NetworkManager or a reboot loses them. I (memory).
+
+## Interface groups
+
+A number the kernel keeps on each interface, which nftables matches as `iifgroup` and `oifgroup`. Checked 2026-12-24 on an AlmaLinux 10.3 VM: kernel 6.12, systemd 257, NetworkManager 1.58.0.
+
+- **An interface starts in group 0.** V: `net/core/dev.c`, v6.12, line 11177. A VLAN and a macvlan made on a card in group 200 were in group 0, and a rename kept the card's group. V (as built).
+- **udev can set it:** `ATTR{netdev_group}="<number>"`. V (as built).
+- **A systemd `.link` file can't:** it has no `Group=`, in 257 or on the main branch. A `.network` file has one, for networkd. V: `systemd.link(5)`, `systemd.network(5)`.
+- **NetworkManager has no setting for it.** V: `nm-settings-nmcli(5)`, 1.58.1, searched for "group".
+- **`addr_assign_type` in `/sys/class/net/<name>/` says where an address is from:** 0 for a card's permanent one, 2 for a VLAN's, which it takes from its card, 3 for one set by hand. V (as built).
+- **`iifkind` and `oifkind` can't pick a physical card:** it has no kind, and the kernel then ends the rule. V: `net/netfilter/nft_meta.c`, v6.12, lines 185 to 193; V (as built).
+- **A program that udev runs has `PATH=/usr/local/bin:/usr/bin`,** so `ip`, in `/usr/sbin`, isn't found. V (as built).
+- **At boot the group is set again:** `systemd-udev-trigger` replays the events after the switch to the root, for a card the initramfs already brought up. It was set about 7 seconds before `virtqemud` started. V (as built).
+- **The host metrics have it:** node_exporter's `netclass` collector exports `node_network_net_dev_group`. I (memory).

@@ -9,12 +9,14 @@
 #                              drives, bios and bios-mirror have BIOS and virtio drives; a mirror has two system drives
 #   vm_drive_id <serial>       the name a drive with that serial has under /dev/disk/by-id on the VM
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
-#   vm_launch [qemu args...]   starts QEMU in the background on VM_PORT
+#   vm_launch [qemu args...]   starts QEMU in the background, its SSH on VM_PORT and its 6443 on VM_API_PORT
 #   vm_boot_image <image dir>  a copy-on-write copy of a built image, launched
 #   vm_unlock <tree>           opens the encrypted root over SSH with that tree's `autark8s host unlock`
 #   vm_wait_ssh <seconds>      waits for the installed system's SSH server
 #   vm_reboot <tree>           reboots the installed system with that tree's `autark8s host reboot`, which opens its root again,
 #                              and waits until its boot has ended well
+#   vm_new_hardware <tree>     shuts the installed system down and starts it with one more drive and a second card, both
+#                              before the uplink's, opens its root and waits until its boot has ended well
 #   vm_ssh <command...>        runs a command on the VM as root
 #   vm_stop                    stops the VM, if one runs
 #   vm_repo_files <root> [path...]  the files of a repo under those paths, NUL-separated: git's list in a
@@ -117,6 +119,7 @@ vm_prepare() {
     vm_add_drive "data$n" "$HOST_VM_STATE/data$n.qcow2" "${HOST_VM_DATA_SERIALS[n]}"
   done
   VM_PORT=$(vm_free_port)
+  VM_API_PORT=$(vm_free_port)
 }
 
 # No drive has a bootindex: UEFI firmware keeps the boot order the install leaves in its variables.
@@ -128,7 +131,7 @@ vm_launch() {
   qemu-system-x86_64 -name "host-vm-$HOST_VM_NAME" -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
     -display none -nodefaults -no-user-config "${firmware[@]}" \
     "${vm_drives[@]}" \
-    -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22" \
+    -netdev "user,id=uplink,hostfwd=tcp:127.0.0.1:$VM_PORT-:22,hostfwd=tcp:127.0.0.1:$VM_API_PORT-:6443" \
     -device "virtio-net-pci,netdev=uplink,mac=$HOST_VM_MAC" \
     -chardev "file,id=console,path=$HOST_VM_STATE/console.log,append=on" -serial chardev:console \
     -daemonize -pidfile "$HOST_VM_STATE/qemu.pid" "$@" \
@@ -189,8 +192,20 @@ vm_wait_ssh() {
   done
 }
 
+# vm_booted: waits for the installed system, and fails when its boot did not end well.
+vm_booted() {
+  local state
+  vm_wait_ssh 300
+  # SSH answers before the boot has opened the other volumes.
+  state=$(vm_ssh systemctl is-system-running --wait 2>/dev/null || true)
+  if [[ $state != running ]]; then
+    vm_ssh systemctl --failed --no-legend >&2 || true
+    vm_die "after its boot the host's state is '$state', not 'running'"
+  fi
+}
+
 vm_reboot() {
-  local tree=$1 state options
+  local tree=$1 options
   vm_say "rebooting the host with autark8s host reboot"
   mapfile -t options < <(vm_ssh_options)
   tree_connection
@@ -201,13 +216,25 @@ vm_reboot() {
       tail -n 40 "$HOST_VM_STATE/reboot.log" >&2
       vm_fail "autark8s host reboot failed ($HOST_VM_STATE/reboot.log)"
     }
-  vm_wait_ssh 300
-  # SSH answers before the boot has opened the other volumes.
-  state=$(vm_ssh systemctl is-system-running --wait 2>/dev/null || true)
-  if [[ $state != running ]]; then
-    vm_ssh systemctl --failed --no-legend >&2 || true
-    vm_die "after the reboot the host's state is '$state', not 'running'"
-  fi
+  vm_booted
+}
+
+vm_new_hardware() {
+  local tree=$1 pid n
+  pid=$(<"$HOST_VM_STATE/qemu.pid")
+  # The SSH connection may end before the command answers.
+  vm_ssh systemctl poweroff >/dev/null 2>&1 || true
+  for ((n = 0; n < 120; n++)); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 1
+  done
+  ! kill -0 "$pid" 2>/dev/null || vm_fail "the VM did not power off within 120 seconds"
+  qemu-img create -q -f qcow2 "$HOST_VM_STATE/added.qcow2" 1G
+  vm_add_drive added "$HOST_VM_STATE/added.qcow2" VMADDED0001
+  vm_drives+=(-netdev "user,id=second,net=10.0.3.0/24" -device "virtio-net-pci,netdev=second,mac=52:54:00:00:53:99")
+  vm_launch
+  vm_unlock "$tree"
+  vm_booted
 }
 
 vm_stop() {

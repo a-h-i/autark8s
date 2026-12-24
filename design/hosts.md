@@ -34,9 +34,9 @@ Code finds a device only by something that stays with it, never by its place in 
 | A network card                          | Its permanent MAC, on a physical card only: a VLAN or a bridge on top of the card can have the same MAC |
 
 - **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.
-- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID.
+- **Where a tool needs a saved name,** the device gets a fixed one, tied to its ID. The firewall takes the uplink's interface group instead ([firewalls.md](networking/firewalls.md#3-the-host)).
 - **When nothing matches, or more than one device does,** the code stops.
-- **Missing:** remote unlock ([#1144](https://github.com/a-h-i/autark8s/issues/1144)) and the firewall ([#1145](https://github.com/a-h-i/autark8s/issues/1145)) save the kernel's name of the uplink's card.
+- **Missing:** remote unlock ([#1144](https://github.com/a-h-i/autark8s/issues/1144)) saves the kernel's name of the uplink's card.
 
 ## 3. What runs on a host
 
