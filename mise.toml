@@ -25,12 +25,12 @@ go = "1.27.5"
 # rg and fd search files; adopters don't have them (docs/contributing/test-writing-guide.md).
 ripgrep = "16.0.0"
 fd = "10.5.2"
-# jsonschema lints the JSON Schemas (the schema-lint task).
+# jsonschema lints the JSON Schemas (the lint:schemas task).
 jsonschema = "17.3.3"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
 hadolint = "2.16.1"
 trivy = "0.77.0"
-# actionlint and zizmor lint the GitHub workflows (the lint-workflows task).
+# actionlint and zizmor lint the GitHub workflows (the lint:workflows task).
 actionlint = "1.7.12"
 zizmor = "1.33.1"
 # kind runs the cluster of the ADI bridge's live test (adi/bridge/live/run).
@@ -82,39 +82,12 @@ macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
 [tasks.check]
 description = "Run the checks in parallel"
-depends = [
-  "check-platform",
-  "check-fixture",
-  "schema-lint",
-  "lint-go",
-  "lint-shell",
-  "lint-workflows",
-  "lint:skip-reasons",
-  "lint:embedded-check-tools",
-  "lint:skip-capabilities",
-]
+depends = ["check-platform", "check-fixture", "lint:*"]
 
 [tasks.check-platform]
 description = "Run autark8s check on this repo"
 depends = ["ansible-deps", "diagrams-deps"]
 run = "go run -C cli ./autark8s check --root .. --checks ../scripts/check.d"
-
-[tasks.check-fixture]
-description = "Run autark8s check on the fixture projects"
-sources = ["cli/**", "kubernetes/**", "fixture-projects/**", "tofu/modules/**", "docs/troubleshooting/**", "scripts/check-fixture"]
-run = ["scripts/check-fixture", "scripts/check-fixture --fixture small"]
-
-# `mise run schema-lint`: lints the JSON Schemas, only when one changed since its last run.
-[tasks.schema-lint]
-description = "Lint the JSON Schemas (jsonschema lint)"
-sources = ["cli/internal/check/home/share/schemas/*.json", "web-docs/*.schema.json", "dev-platform/*.schema.json"]
-run = "jsonschema lint {{ task_source_files() | join(sep=' ') }}"
-
-# `mise run lint-go`: go vet on each Go module, only when its files changed since its last run.
-[tasks.lint-go]
-description = "Vet the Go modules (go vet)"
-sources = ["cli/**", "dev-platform/**", "adi/**", "scripts/diagrams/**", "scripts/playbook-docs/**"]
-run = ["cd cli && go vet ./...", "cd dev-platform && GOOS=linux go vet ./...", "cd adi && go vet ./...", "cd adi/bridge && go vet ./...", "cd adi/drivers/azure && go vet ./...", "cd adi/drivers/google && go vet ./...", "cd adi/drivers/rfc2136 && go vet ./...", "cd adi/drivers/route53 && go vet ./...", "cd scripts/diagrams && go vet ./...", "cd scripts/playbook-docs && go vet ./..."]
 
 # `mise run scan-go`: each Go module against the Go vulnerability database, which it downloads. Fails when
 # a module's code calls a vulnerable function.
@@ -235,18 +208,6 @@ run = "prettier --write --log-level warn {{ task_source_files() | join(sep=' ') 
 description = "Format shell scripts and Bats tests with shfmt"
 sources = ["mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
 run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shfmt -w"
-
-# `mise run lint-shell`: shellcheck on the same shell files, only when one changed since its last run.
-[tasks.lint-shell]
-description = "Lint shell scripts and Bats tests with shellcheck"
-sources = [".shellcheckrc", "mise-tasks/**", "**/*.sh", "**/*.bash", "scripts/*", "tests/host-vm/*", "dev-platform/tests/*/run", "adi/drivers/rfc2136/live-bind", "adi/bridge/live/run", "images/*/run", "packaging/build-deb", "packaging/build-rpm", "packaging/build-unit", "packaging/check-unit", "packaging/publish-rpm", "packaging/publish-deb", "packaging/releases", "packaging/require-checks", "packaging/sign-rpm-repo", "packaging/sign-deb-repo", "packaging/test-install", "packaging/verify-rpm-repo", "packaging/verify-deb-repo", "packaging/*/test", "packaging/selinux/check-rules", "packaging/selinux/delta", "!@gitignore"]
-run = "{ shfmt -f {{ task_source_files() | join(sep=' ') }}; find mise-tasks -type f; } | sort -u | xargs shellcheck"
-
-# `mise run lint-workflows`: actionlint and zizmor on the GitHub workflows, only when one changed since its last run.
-[tasks.lint-workflows]
-description = "Lint the GitHub workflows (actionlint, zizmor)"
-sources = [".github/workflows/**", ".github/actions/**", ".github/zizmor.yml", ".github/actionlint.yaml"]
-run = ["actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml", "zizmor --offline --quiet --config .github/zizmor.yml .github/"]
 
 [tasks.format-python]
 description = "Format Python with ruff"

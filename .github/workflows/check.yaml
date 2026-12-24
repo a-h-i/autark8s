@@ -4,8 +4,9 @@ name: check
 # before on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead.
 # Each night on main, when started by hand (gh workflow run check.yaml --ref <branch>) and when
-# the release workflow calls it with `uncached`, it runs every script test and no other check,
-# with no stored result. At night and by hand it also checks each task's list of files, with strace.
+# the release workflow calls it with `uncached`, it runs every script test with no stored result,
+# and no other check. At night and by hand it runs the lints too, and checks each task's list of
+# files, with strace.
 on:
   push:
     branches: [main, "release/**"]
@@ -69,6 +70,13 @@ jobs:
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ !inputs.uncached && '1' || '' }}
         run: mise run test
+      - name: Lints, with no stored result
+        if: ${{ !cancelled() && env.UNCACHED == 'true' && !inputs.uncached }}
+        env:
+          MISE_TASK_CACHE: "off"
+          TRACED: "1"
+        run: |
+          mise run -j 4 --continue-on-error check-fixture ::: 'lint:*'
       - name: Skipped tests
         if: always()
         run: scripts/list-skips

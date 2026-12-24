@@ -1,0 +1,23 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="Lint the GitHub workflows (actionlint, zizmor)"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   ".github/**",
+#MISE   ".gitignore",
+#MISE   "-",
+#MISE ]
+#MISE outputs=[".cache/lint/workflows"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# actionlint and zizmor on the GitHub workflows.
+set -euo pipefail
+actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml
+zizmor --offline --quiet --config .github/zizmor.yml .github/
+mkdir -p .cache/lint
+echo passed >.cache/lint/workflows

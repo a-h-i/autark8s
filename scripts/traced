@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The interpreter of a cached file task: `traced <command...> <task file>`, in the task's shebang.
+"""The interpreter of a cached file task: `traced [--source-files] <command...> <task file>`, in the task's shebang.
+With --source-files, TRACED_SOURCE_FILES names a file that lists what mise keys the task on.
 
 Runs the command, and leaves what mise needs to replay its pass. With TRACED=1, as the nightly run sets, it runs the
 command under strace and fails the task when it used a file of the repository that its `sources` don't hold:
@@ -244,11 +245,14 @@ def not_ignored(root, paths):
 
 # Python writes it beside what it runs, and mise keys on every file a source matches, ignored ones too.
 BYTECODE = "!**/__pycache__/**"
+# mise keys on no ignored file; the check holds none either, and git ignores Python's bytecode.
+NOT_IGNORED = "!@gitignore"
+EXCLUSIONS = (NOT_IGNORED, BYTECODE)
 
 
 def lacks_bytecode_line(root, sources):
     """Whether a glob of the sources takes a folder where Python would leave bytecode in the key."""
-    if BYTECODE in sources:
+    if not set(EXCLUSIONS).isdisjoint(sources):
         return False
     globs = [source for source in sources if "*" in source]
     return any(path.endswith(".py") for one in globs for path in glob.glob(one, root_dir=root, recursive=True))
@@ -269,7 +273,7 @@ def pattern(source):
         sys.exit(f"traced: can't judge the source {source!r}: use plain paths, `*`, `**` and `?`")
     parts = re.split(r"(\*\*/|\*\*|\*|\?)", source)
     wild = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
-    return re.compile("".join(wild.get(part) or re.escape(part) for part in parts))
+    return re.compile("".join(wild.get(part) or re.escape(part) for part in parts), re.DOTALL)
 
 
 def covered(patterns, path):
@@ -340,10 +344,12 @@ def write_sources(root, task_file, sources, problems):
     folders = ["*" if path == "." else f"{path}/**" for kind, path in problems if kind == "listed"]
     patterns = [pattern(folder) for folder in folders]
     files = [path for kind, path in problems if kind != "listed" and not covered(patterns, path)]
-    wanted = list(dict.fromkeys([*(source for source in sources if source != BYTECODE), *folders, *files]))
+    wanted = list(dict.fromkeys([*(source for source in sources if source not in EXCLUSIONS), *folders, *files]))
     # Last: mise applies an exclusion to what comes before it.
-    if BYTECODE in sources or lacks_bytecode_line(root, wanted):
-        wanted.append(BYTECODE)
+    excluded = [source for source in sources if source in EXCLUSIONS]
+    if not excluded and lacks_bytecode_line(root, wanted):
+        excluded = [BYTECODE]
+    wanted += excluded
     with open(task_file, encoding="utf-8") as handle:
         text = handle.read()
     lines = "".join(f"#MISE   {json.dumps(source)},\n" for source in wanted)
@@ -476,13 +482,22 @@ def notice(text):
     print(f"traced: {text}", flush=True)
 
 
-def run_checked(root, task, task_file, info, command, work):
+def list_source_files(root, task, path):
+    """Writes the files mise keys the task on, one a line: what a task lints without listing a folder itself."""
+    with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
+        handle.writelines(f"{file}\n" for file in sorted(keyed_files(root, task)))
+    return path
+
+
+def run_checked(root, task, task_file, info, command, work, source_files):
     """Runs the command, traced where strace is, and returns the task's exit status."""
     sources = info["sources"]
     depends = [dep if isinstance(dep, str) else dep.get("task", "") for dep in info["depends"]]
     require_outputs(root, task, [dep for dep in depends if dep not in skipped_tasks()])
     with tempfile.TemporaryDirectory(prefix="traced-", dir=work) as masks:
         env = task_environment(root, depends, masks)
+        if source_files:
+            env["TRACED_SOURCE_FILES"] = list_source_files(root, task, os.path.join(masks, "source-files"))
         tracing = os.environ.get("TRACED") or os.environ.get("TRACED_WRITE")
         # For what can't be traced, such as a test that runs in a container.
         if not (info.get("cache") or {}).get("enabled"):
@@ -509,7 +524,7 @@ def run_checked(root, task, task_file, info, command, work):
         except Unreadable as error:
             print(f"traced: can't read the trace, so {task} is not proven: {str(error).strip()}", file=sys.stderr)
             return status or 1
-    listed = [source for source in sources if source != BYTECODE]
+    listed = [source for source in sources if source not in EXCLUSIONS]
     problems = unlisted(root, trace, listed, keyed_files(root, task), shared_patterns(root, info))
     problem = header_problem(root, task, sources)
     if problem:
@@ -541,6 +556,8 @@ def main(command):
     root = os.environ.get("MISE_PROJECT_ROOT")
     task = os.environ.get("MISE_TASK_NAME")
     task_file = os.environ.get("MISE_TASK_FILE")
+    source_files = command[:1] == ["--source-files"]
+    command = command[1:] if source_files else command
     if not (command and root and task and task_file):
         sys.exit("traced: run the file as its mise task, such as `mise run tests:manage-clusters:helm-values-refs`")
     root = os.path.realpath(root)
@@ -552,7 +569,7 @@ def main(command):
             notes = notes_file(root, task, info)
             command = [*command, "--report-formatter", "tap", "--output", work]
         try:
-            status = run_checked(root, task, task_file, info, command, work)
+            status = run_checked(root, task, task_file, info, command, work, source_files)
         finally:
             if status:
                 remove_outputs(root, info)

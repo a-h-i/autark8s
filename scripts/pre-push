@@ -92,7 +92,11 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
-leaf_tasks=(check-platform check-fixture schema-lint lint-go lint-shell lint-workflows test test-go test-python)
+leaf_tasks=(check-platform check-fixture)
+for file in "$root"/mise-tasks/lint/*; do
+  [[ ! -f $file ]] || leaf_tasks+=("lint:${file##*/}")
+done
+leaf_tasks+=(test test-go test-python)
 
 # join_tasks <task>...: writes the tasks separated by `:::` to joined.
 join_tasks() {
