@@ -75,7 +75,7 @@ Each set ran in network namespaces: the uplink, a second card and an interface t
 - **udev can set it:** `ATTR{netdev_group}="200"`, or a script that writes `/sys/class/net/<card>/netdev_group`.
 - **`/sys` has no permanent MAC,** but `addr_assign_type` is 0 while the address is the permanent one. It was 0 on the uplink with NetworkManager running, and 3 on a card whose address was set by hand.
 
-**On the configured VM,** SELinux enforcing, the script run by udev (`ACTION=="add|remove"`, physical cards only). The rules were loaded live, then the VM started again with other hardware:
+**On the configured VM,** SELinux enforcing, with the script that was turned down, run by udev (`ACTION=="add|remove"`, physical cards only). The rules were loaded live, then the VM started again with other hardware:
 
 | Case                                                  | Card in the group       | 6443 and the way out  |
 | ----------------------------------------------------- | ----------------------- | --------------------- |
@@ -89,7 +89,9 @@ Each set ran in network namespaces: the uplink, a second card and an interface t
 | The uplink's driver unbound and bound 3 seconds later | none, then `enp0s4`     | open again, no reload |
 
 - **At boot** the initramfs had already brought the card up; `systemd-udev-trigger` replays the event after the switch to the root. The group was set at 6 to 7 seconds and `virtqemud` started at 13 to 14. All states were `running`.
-- **The udev rule alone,** with `ATTR{address}` and `ATTR{netdev_group}`: right after one more NVMe drive, but the card with the same MAC joined the group too.
+- **The approved rule, one line and no script,** through udev's `add` and `change` events for every interface: the uplink joined the group. A VLAN on it (`addr_assign_type` 2), a bridge given its MAC and a second card given its MAC by hand (both 3) did not, though all have the same address. The kernel refused that address to a macvlan.
+- **A second physical card with the same permanent MAC** joined the group too, in a run of the rule without `addr_assign_type`, which such a card also passes.
+- **Nothing else on a host uses groups:** every interface was in group 0, `/etc/iproute2/group` names only `default`, and nothing in `/etc`, `/usr/lib/udev`, `/usr/lib/systemd` or `/usr/lib/NetworkManager` names one.
 - **The script first used `ip`, and udev ran it with no result:** it found no card, and closed the ports at the next boot. udev gives it `PATH=/usr/local/bin:/usr/bin`, and `ip` is in `/usr/sbin`. From a shell it worked, so only a test through udev shows this.
 - **The name looked up when the firewall loads** was not run at a boot. In the namespaces, a set filled at load is right until the card changes, and then needs a reload.
 
