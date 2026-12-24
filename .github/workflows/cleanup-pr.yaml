@@ -1,0 +1,33 @@
+name: cleanup-pr
+# What a closed pull request leaves behind: its test runs that wait or run, and its caches. Closing includes merging.
+# Nothing reads either any more: main tests what is merged by itself, and no other ref can restore a pull request's caches.
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    # A fork's pull request gets a read-only token, which can neither cancel a run nor delete a cache.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # A plain cancel leaves ci's gate waiting for a runner. The runs that start on closing, such as backport, are not touched.
+      - name: Cancel the closed pull request's test runs
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for workflow in ci.yaml macos.yaml; do
+            gh run list --workflow "$workflow" --event pull_request --commit "$HEAD_SHA" --json databaseId,status \
+              --jq '.[] | select(.status != "completed") | .databaseId'
+          done | while read -r run; do
+            gh run cancel --force "$run" || echo "run $run ended by itself"
+          done
+      - name: Delete the closed pull request's caches
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: gh cache delete --all --ref "refs/pull/$PR/merge" --succeed-on-no-caches
