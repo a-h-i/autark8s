@@ -30,7 +30,7 @@ Code finds a device only by something that stays with it, never by its place in 
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | A drive                                 | Its name in `/dev/disk/by-id`                                                                           |
 | A partition                             | Its GUID, or its number on a drive found by its ID                                                      |
-| An array, a LUKS volume, a volume group | Its UUID, or the name the platform gave it                                                              |
+| An array, a LUKS volume, a volume group | Its UUID, or the name the platform gave it on a drive found by its ID                                   |
 | A network card                          | Its permanent MAC, on a physical card only: a VLAN or a bridge on top of the card can have the same MAC |
 
 - **The kernel's name** (`nvme0n1`, `enp0s2`) is looked up just before it is used, and never saved.

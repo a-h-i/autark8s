@@ -724,6 +724,37 @@ class Observation:
         ]
         return found[0] if len(found) == 1 else None
 
+    # Where a declared volume group is: the planner and storage_prepare choose by these.
+    def slice_on(self, v, did, encrypted):
+        """Returns the table entry of the one partition named v on a drive when it has the type a slice gets, or None."""
+        table = self.drives.get(did, {}).get("table") or {}
+        found = [p for p in table.get("parts", []) if p["name"] == v]
+        if table.get("label") != "gpt" or len(found) != 1:
+            return None
+        return found[0] if found[0]["type"] == (TYPE_LUKS if encrypted else TYPE_LVM) else None
+
+    def array_on(self, a, dids):
+        """Returns the UUID of the one array named a with a superblock on any of these drives, or None."""
+        sbs = [self.member_sb.get(self.drives.get(did, {}).get("dev")) for did in dids]
+        uuids = {sb["uuid"] for sb in sbs if sb and sb["suffix"] == a}
+        return uuids.pop() if len(uuids) == 1 else None
+
+    def mirror_on(self, v, dids):
+        """Returns the partitions named v on these drives, the only one's device by drive, and the one array named v on them."""
+        parts = {}
+        for did in dids:
+            for p in (self.drives.get(did, {}).get("table") or {}).get("parts", []):
+                if p["name"] == v:
+                    parts.setdefault(did, []).append(p)
+        devs = {did: self.partition(did, ps[0]["n"]) for did, ps in parts.items() if len(ps) == 1}
+        found = [e for e in self.arrays if e["suffix"] == v and set(e["devices"]) & set(devs.values())]
+        return parts, devs, found[0] if len(found) == 1 else None
+
+    def running(self, uuid):
+        """Returns the one running array of that UUID, or None."""
+        found = [n for n, m in self.md.items() if m["uuid"] == uuid]
+        return found[0] if len(found) == 1 else None
+
     def ref(self, dev, holds=False):
         """Returns what a device is by what stays with it, for storage_resolve, or None when nothing does.
 
@@ -1472,11 +1503,9 @@ class Planner:
     def _declared_array(self, a):
         """Returns the UUID every member of a declared array carries a superblock of, by that name, or None."""
         o = self.o
-        sbs = [o.member_sb.get(o.drives[m]["dev"]) for m in self.arrays[a].get("drives", [])]
-        uuids = {sb["uuid"] for sb in sbs if sb and sb["suffix"] == a}
-        if len(uuids) == 1 and all(sb and sb["suffix"] == a for sb in sbs):
-            return uuids.pop()
-        return None
+        drives = self.arrays[a].get("drives", [])
+        sbs = [o.member_sb.get(o.drives[m]["dev"]) for m in drives]
+        return o.array_on(a, drives) if all(sb and sb["suffix"] == a for sb in sbs) else None
 
     def _member_of_declared(self, did, a):
         o = self.o
@@ -1639,14 +1668,8 @@ class Planner:
     def _slice_base(self, v, st):
         o = self.o
         did = st["on"]
-        if did in self.wipe or not o.drives[did]["table"] or o.drives[did]["table"]["label"] != "gpt":
-            return None
-        want = TYPE_LUKS if st["enc"] else TYPE_LVM
-        for p in o.drives[did]["table"]["parts"]:
-            if p["name"] == v and p["type"] == want:
-                st["part"] = p
-                return self.part_dev.get((did, p["n"]))
-        return None
+        st["part"] = None if did in self.wipe else o.slice_on(v, did, st["enc"])
+        return self.part_dev.get((did, st["part"]["n"])) if st["part"] else None
 
     def _array_base(self, a, st):
         o = self.o
@@ -1674,7 +1697,7 @@ class Planner:
             return None
         self.keep_arrays.add(u)
         self.keep |= set(members)
-        md = [n for n, m in o.md.items() if m["uuid"] == u]
+        md = o.running(u)
         if not md:
             self._unknown(
                 st,
@@ -1684,15 +1707,15 @@ class Planner:
                 "(mdadm --assemble --scan)",
             )
             return None
-        info = o.md[md[0]]
+        info = o.md[md]
         if info["degraded"] or set(info["members"]) != set(members):
-            st["base"] = md[0]
+            st["base"] = md
             self._hold(
                 st,
-                f"the array {a} ({md[0]}) is degraded, recovering or misses a member (has {', '.join(sorted(info['members'])) or 'none'}): nothing on it "
+                f"the array {a} ({md}) is degraded, recovering or misses a member (has {', '.join(sorted(info['members'])) or 'none'}): nothing on it "
                 "changes this run; replace the drive by hand or let the recovery finish, then run again",
             )
-        return md[0]
+        return md
 
     def _mirror_base(self, v, st):
         """Returns the array of a volume group on the system array: a partition named <vg> on each system drive, all of
@@ -1700,14 +1723,8 @@ class Planner:
         is held. Partitions named <vg> that are less than that are deleted and made again only when nothing is on any
         of them; one that holds a superblock, a LUKS header or a signature may be the only copy left, and is refused."""
         o = self.o
-        parts = {}
-        for did in self.sys_present:
-            for p in self.sys_tables[did]["parts"]:
-                if p["name"] == v:
-                    parts.setdefault(did, []).append(p)
-        devs = {did: self.part_dev.get((did, ps[0]["n"])) for did, ps in parts.items() if len(ps) == 1}
-        found = [e for e in o.arrays if e["suffix"] == v and set(e["devices"]) & set(devs.values())]
-        running = [n for n, m in o.md.items() if len(found) == 1 and m["uuid"] == found[0]["uuid"]]
+        parts, devs, found = o.mirror_on(v, self.sys_present)
+        running = o.running(found["uuid"]) if found else None
         if self.sys_hold:
             accepted = bool(running)
         else:
@@ -1715,8 +1732,8 @@ class Planner:
                 set(parts) == set(self.sys_present)
                 and all(len(ps) == 1 and ps[0]["type"] == TYPE_RAID for ps in parts.values())
                 and all(devs.values())
-                and len(found) == 1
-                and set(found[0]["devices"]) == set(devs.values())
+                and bool(found)
+                and set(found["devices"]) == set(devs.values())
             )
         if not accepted:
             held, named, holding = [], [], False
@@ -1741,24 +1758,23 @@ class Planner:
                     "nothing is on them; they are deleted and made again"
                 )
             return None
-        u = found[0]["uuid"]
-        self.keep_arrays.add(u)
+        self.keep_arrays.add(found["uuid"])
         if self.sys_hold:
             # The system array isn't whole: keep the mirror of v that runs; a change is refused at the end.
-            self.keep |= set(found[0]["devices"]) & set(devs.values())
-            st["base"] = running[0]
+            self.keep |= set(found["devices"]) & set(devs.values())
+            st["base"] = running
             self._hold(st, None)
-            luks = o.luks.get(running[0]) if o.devs[running[0]].get("fstype") == "crypto_LUKS" else None
+            luks = o.luks.get(running) if o.devs[running].get("fstype") == "crypto_LUKS" else None
             if st["enc"] and not (luks and luks["label"] == v):
                 self.held_asks.append(f"{v} encrypted")
             elif not st["enc"] and luks:
                 self.held_asks.append(f"{v} unencrypted")
-            return running[0]
+            return running
         self.keep |= set(devs.values())
         if not running:
             self._not_assembled(st)
             return None
-        return running[0]
+        return running
 
     def _carries(self, dev):
         """Says what is on a partition: an md superblock, a LUKS header, a signature, or "" for nothing."""
@@ -2620,38 +2636,33 @@ def storage_prepare(observed, declared):
     found = []
     system_on = (storage.get("system") or {}).get("on")
     for v, spec in sorted((storage.get("volume_groups") or {}).items()):
+        if not spec.get("encrypted"):
+            continue
         on = spec.get("on")
-        bases = []
+        dids = (arrays.get(on) or {}).get("drives") or []
         if on in arrays and on == system_on:
-            uuids = {e["uuid"] for e in o.arrays if e["suffix"] == v}
-            bases = [n for n, m in o.md.items() if m["uuid"] in uuids]
+            array = o.mirror_on(v, dids)[2]
+            base = o.running(array["uuid"]) if array else None
         elif on in arrays:
-            uuids = {e["uuid"] for e in o.arrays if e["suffix"] == on}
-            bases = [n for n, m in o.md.items() if m["uuid"] in uuids]
-        elif on in o.drives and o.drives[on]["dev"]:
-            info = o.drives[on]
-            if spec.get("size_gib") or on == (storage.get("system") or {}).get("on"):
-                for p in (info["table"] or {}).get("parts", []):
-                    if p["name"] == v:
-                        bases += [x for x in [o.partition(on, p["n"])] if x]
-            else:
-                bases = [info["dev"]]
-        for b in bases:
-            lk = o.luks.get(b)
-            at = o.ref(b, holds=True)
-            if not lk or not at:
-                continue
-            if spec.get("encrypted") and lk["label"] == v:
-                found.append(
-                    {
-                        "vg": v,
-                        "device": b,
-                        "at": at,
-                        "uuid": lk["uuid"],
-                        "label": lk["label"],
-                        "open": any(o.devs[c]["type"] == "crypt" for c in o.children.get(b, [])),
-                    }
-                )
+            base = o.running(o.array_on(on, dids))
+        elif spec.get("size_gib") or on == system_on:
+            part = o.slice_on(v, on, encrypted=True)
+            base = o.partition(on, part["n"]) if part else None
+        else:
+            base = o.drives.get(on, {}).get("dev")
+        lk = o.luks.get(base)
+        at = o.ref(base, holds=True)
+        if lk and at and lk["label"] == v:
+            found.append(
+                {
+                    "vg": v,
+                    "device": base,
+                    "at": at,
+                    "uuid": lk["uuid"],
+                    "label": lk["label"],
+                    "open": any(o.devs[c]["type"] == "crypt" for c in o.children.get(base, [])),
+                }
+            )
     return found
 
 
