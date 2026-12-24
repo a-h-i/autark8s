@@ -1,4 +1,5 @@
 # The tools this project runs, pinned. Install them with `mise install`; after a change here, run `mise lock`.
+# The tools the autark8s CLI runs are in .mise/autark8s.toml, which `autark8s update` writes.
 include = [
   ".mise/autark8s.toml",
 ]
@@ -9,7 +10,7 @@ autark8s = "github:a-h-i/autark8s"
 autark8s-dns-route53 = "github:a-h-i/autark8s"
 
 [tools.autark8s]
-version = "v0.2.0"
+version = "v0.2.1"
 matching_regex = "^autark8s-[0-9]"
 
 
@@ -19,6 +20,7 @@ version_prefix = "adi/drivers/route53/v"
 matching_regex = "^autark8s-dns-route53-"
 
 [tools]
+# Your own tools. A tool pinned here wins over the release's pin in .mise/autark8s.toml.
 
 [settings]
 # Tasks run in parallel print each task's output whole, in order, every line
