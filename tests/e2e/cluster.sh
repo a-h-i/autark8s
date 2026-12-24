@@ -277,7 +277,8 @@ e2e_recover_etcd() {
   local stage=$1 cluster=$2 cp_ip=$3 cp=$4 worker_ip=$5
   rm -f "$KUBECONFIG"
   if ! e2e_broken "$stage:recover"; then
-    e2e_runbook "talosctl -n $cp_ip bootstrap --recover-from=\"\$XDG_RUNTIME_DIR/autark8s/$cluster/etcd.snapshot\""
+    e2e_runbook "folder=\"\$(autark8s cluster runtime-folder $cluster)\" &&
+  talosctl -n $cp_ip bootstrap --recover-from=\"\$folder/etcd.snapshot\""
   fi
   e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_state "$cp_ip" || true))"
   e2e_runbook "talosctl -n $cp_ip service etcd"

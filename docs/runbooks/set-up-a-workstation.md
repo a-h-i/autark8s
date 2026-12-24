@@ -104,13 +104,13 @@ mise run ansible-deps
 
 ## 5. A folder in memory (admin)
 
-The CLI keeps decrypted files in memory: under `$XDG_RUNTIME_DIR/autark8s/<cluster>/` on Linux, and on a RAM disk at `/Volumes/autark8s-runtime` that `autark8s` makes automatically on macOS. It refuses to write them to disk.
+The CLI keeps decrypted files in memory, in a folder for each cluster that `autark8s cluster runtime-folder <cluster>` prints: on a tmpfs on Linux, and on a RAM disk at `/Volumes/autark8s-runtime` that `autark8s` makes automatically on macOS. It refuses to write them to disk.
 
 <!-- tabs -->
 
 **Linux**
 
-Nothing to do. `/run/user/<uid>` is a tmpfs of your own, which systemd removes when your last session ends. Nothing reaches the disk as long as swap is in memory or encrypted: Fedora's default zram swap is in memory.
+Nothing to do. `/run/user/<uid>` is a tmpfs of your own, which systemd removes when your last session ends, or only at a reboot when lingering is on for your user (`loginctl enable-linger`). Nothing reaches the disk as long as swap is in memory or encrypted: Fedora's default zram swap is in memory.
 
 **macOS**
 

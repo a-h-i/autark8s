@@ -51,7 +51,7 @@ func talosconfigCommand() *cobra.Command {
 		Use:   "talosconfig <cluster>",
 		Short: "Make a talosconfig and print its path",
 		Long: "Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, " +
-			"and writes a talosconfig to `autark8s/<cluster>/talosconfig` in the runtime folder, which only you can read. Prints its path.\n\n" +
+			"and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path.\n\n" +
 			"It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.",
 		Example: "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
 		Args:    cobra.MaximumNArgs(1),
@@ -89,6 +89,35 @@ func talosconfigCommand() *cobra.Command {
 	return cmd
 }
 
+func runtimeFolderCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "runtime-folder <cluster>",
+		Short: "Print the folder in memory that holds a cluster's files",
+		Long: "Prints the path of the cluster's runtime folder, where the commands write its decrypted files, and makes the folder, which only you can read, when it is missing. " +
+			"It needs no age key.\n\n" +
+			"The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.",
+		Example: "  folder=\"$(autark8s cluster runtime-folder ci)\" &&\n    ls -l \"$folder\"",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			defer interact.Interruptible(cmd)()
+			cluster, err := clusterName(cmd, args)
+			if err != nil {
+				return err
+			}
+			env, err := open(cmd, cluster)
+			if err != nil {
+				return err
+			}
+			dir, err := runtimedir.Cluster(cmd.Context(), env, cluster)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), dir)
+			return nil
+		},
+	}
+}
+
 // proxyWait is how long cluster kubeconfig waits for the API.
 var proxyWait = access.APIProxy
 
@@ -97,7 +126,7 @@ func kubeconfigCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "kubeconfig <cluster>",
 		Short: "Make a kubeconfig and print the line to export",
-		Long: "Fetches an admin kubeconfig through the hosts' API proxy and writes it to `autark8s/<cluster>/kubeconfig` in the runtime folder, which only you can read. " +
+		Long: "Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. " +
 			"Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.\n\n" +
 			"With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to " +
 			"`${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.",

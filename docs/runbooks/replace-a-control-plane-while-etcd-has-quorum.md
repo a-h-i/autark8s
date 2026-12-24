@@ -19,8 +19,9 @@ First get the credentials of both APIs.
 export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
 config="$(autark8s cluster talosconfig <cluster>)" &&
   export TALOSCONFIG="$config" &&
-  talosctl -n <ip> kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
-  export KUBECONFIG="${config%/*}/kubeconfig"
+  folder="$(autark8s cluster runtime-folder <cluster>)" &&
+  talosctl -n <ip> kubeconfig --force --merge=false "$folder/kubeconfig" &&
+  export KUBECONFIG="$folder/kubeconfig"
 ```
 
 - Expected: no error.
