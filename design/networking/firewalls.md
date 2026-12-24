@@ -15,6 +15,12 @@ The rendered rules have script tests; nothing offline proves them on a running h
 ## 2. Choices
 
 - **Each host's own firewall, not the provider's.** Hetzner's Robot firewall is stateless, allows ten rules per direction, and has no mature way to manage it from a repo. The host's nftables rules are a template in this repo, tested, and the same on any provider.
+- **The uplink is found by an interface group, set by its permanent MAC.** Turned down:
+  - **The MAC in the rules** (`ether daddr`): a VLAN someone adds to the card by hand has it too, and would reach the API ports. A packet that leaves can't be matched by the card's MAC.
+  - **The gateway as next hop** (`rt ip nexthop`): it cuts the nodes off from servers in the host's own subnet, and does nothing for the API ports.
+  - **The card's name, looked up when the rules load:** a card that comes later stays shut out until a reload.
+  - **A fixed name for the card:** it renames the card on every host in use, and the rules would need both names until the reboot.
+  - **A script that empties the group when two cards have the MAC:** that practically doesn't occur, and a script that fails closes the API ports at the next boot.
 - **The host filters no ports for workloads.** A Service is reachable from outside only when it asks for a public address, and that address answers only on the Service's ports. Opening and closing host ports per app would add a second list to keep in step, and no boundary.
 - **The APIs are open to the internet, with no address allow-list.** Admins come and go, and work from changing addresses, so certificates and sign-in are the control, not where a request comes from.
 - **Talos's firewall stays beside Cilium,** for the nodes' own ports. It works from the moment a node boots, before the bootstrap installs Cilium, and on a node whose Cilium agent never starts.

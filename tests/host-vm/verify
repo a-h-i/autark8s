@@ -90,7 +90,7 @@ ok "the firewall's table is loaded, with its input chain dropping by default" \
 is "the firewall's unit" "enabled active" \
   bash -c "echo \$(systemctl is-enabled autark8s-firewall) \$(systemctl is-active autark8s-firewall)"
 is "nftables.service, whose reload flushes every table" "disabled" systemctl is-enabled nftables
-group=$(nft list table inet autark8s | sed -n 's/.* iifgroup \([0-9]*\) .*/\1/p')
+group=$(nft list table inet autark8s | sed -n 's/.*iifgroup \([0-9]*\) .*/\1/p')
 is "the interfaces in the firewall's uplink group" "$uplink" \
   bash -c "ip -j link show group ${group:-none} | python3 -c 'import json, sys; print(*(link[\"ifname\"] for link in json.load(sys.stdin)))'"
 ok "firewalld is gone" bash -c "! rpm -q firewalld"
