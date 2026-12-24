@@ -25,7 +25,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 
 **16. Control planes that only stopped are started.**
 
-- **Given** two of three control planes shut off with their disks whole, a survivor whose etcd says "no leader", and an operator who knows that nobody has begun a recovery,
+- **Given** two of three control planes shut off with their disks whole, a survivor whose etcd says "no leader", and an operator who knows that nobody has begun a recovery and has looked at the stopped VMs as the troubleshooting page shows,
 - **when** they start the two VMs,
 - **then** the original quorum is back with nothing wiped: the same three members, each answering and naming the same leader, and an object made just before the loss.
 - **Break:** one of the two is not started.
@@ -171,6 +171,7 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 | last  | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
 - **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
+- **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. Until it exists, 4a-ii's page relies on its stop rule: the reader starts the VMs, and stops if the members and the leader are not what the step expects.
 - **4b hands off only step 1 of `start-etcd-from-a-snapshot`,** and does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
 - **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
 - **4a-ii also brings the entry page's route,** and puts the first half of 12 into the shared procedure.
