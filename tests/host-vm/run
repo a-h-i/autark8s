@@ -5,7 +5,7 @@
 
 # Usage: tests/host-vm/run fresh [--base <git-ref>] [--keep]
 #        tests/host-vm/run upgrade --base <git-ref> [--no-change] [--keep]
-#        tests/host-vm/run resize [--base <git-ref>] [--keep]
+#        tests/host-vm/run resize [--only data|plain] [--base <git-ref>] [--keep]
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes; tests/host-vm/base-image for <git-ref>'s), as the host file
@@ -26,8 +26,10 @@
 #   resize    gives each data drive a volume group of its own, `data` encrypted and `plain` not, makes each one bigger,
 #             then smaller, and fails if a second run of any step changes anything, or if a layer has the wrong
 #             size or a logical volume lost its content. It ends with a reboot and the same checks.
+#             --only resizes one of the two groups, so that two runs can share the work.
 #             With --base, the VM is one that <git-ref> installed and set up, and the tree at <git-ref> tries
-#             each resize first: where it stops, the working tree's run has to finish the resize.
+#             each resize first. It has to refuse the NVMe partition because lsblk lists what sits on it first,
+#             and to leave the sizes that this refusal leaves; the working tree's run then finishes the resize.
 # The first two then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
@@ -48,11 +50,11 @@ source "$here/vm.sh"
 source "$here/tree.sh"
 source "$here/repo.sh"
 
-usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep] | resize [--base <git-ref>] [--keep]"
+usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep] | resize [--only data|plain] [--base <git-ref>] [--keep]"
 scenario=${1:-}
 [[ $scenario == fresh || $scenario == upgrade || $scenario == resize ]] || vm_die "$usage"
 shift
-base='' no_change=false keep=false
+base='' only='data plain' no_change=false keep=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --keep)
@@ -61,6 +63,10 @@ while [[ $# -gt 0 ]]; do
     --base)
       [[ $# -ge 2 ]] || vm_die "$usage"
       base=$2; shift 2
+      ;;
+    --only)
+      [[ $scenario == resize && ${2:-} =~ ^(data|plain)$ ]] || vm_die "$usage"
+      only=$2; shift 2
       ;;
     --no-change)
       [[ $scenario == upgrade ]] || vm_die "$usage"
@@ -171,46 +177,82 @@ declare_groups() {
   done
 }
 
-# group_layers <group>: the GiB of its partition, whether LUKS is on it, and the MiB its volume group is smaller than the partition.
-group_layers() {
-  vm_ssh "pv=\$(pvs --noheadings -o pv_name -S vg_name=$1 | xargs)
-    part=\$(lsblk -snrpbo TYPE,SIZE \"\$pv\" | awk '\$1 == \"part\" { print \$2 }')
-    crypt=\$(lsblk -snro TYPE \"\$pv\" | grep -cx crypt)
-    vg=\$(vgs --noheadings --units b --nosuffix -o vg_size $1 | xargs)
-    echo \"\$((part >> 30)) \$crypt \$(((part - vg) >> 20))\""
+# read_layers <group>: its layers in bytes, as `<partition> <LUKS header> <LUKS mapping> <LVM header> <LVM extent> <extents>`;
+# without LUKS the header is 0 and the mapping is the partition. Fails unless the group has one physical volume, right on its layers.
+read_layers() {
+  local n=0
+  [[ $1 == data ]] || n=1
+  vm_ssh "set -euo pipefail
+    part=\$(readlink -e /dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[n]}")-part1)
+    volumes=\$(pvs --noheadings --units b --nosuffix -o pv_name,pe_start,vg_extent_size,pv_pe_count -S vg_name=$1)
+    [[ \$(wc -l <<<\"\$volumes\") == 1 ]]
+    read -r pv start extent count <<<\"\$volumes\"
+    size=\$(blockdev --getsize64 \$part) header=0
+    if [[ $1 == data ]]; then
+      status=\$(cryptsetup status \$pv)
+      [[ \$(awk '\$1 == \"device:\" { print \$2 }' <<<\"\$status\") == \"\$part\" ]]
+      header=\$((\$(awk '\$1 == \"offset:\" { print \$2 }' <<<\"\$status\") * 512))
+      ((header > 0))
+    else
+      [[ \$(readlink -e \$pv) == \"\$part\" ]]
+    fi
+    echo \$size \$header \$(blockdev --getsize64 \$pv) \$start \$extent \$count"
+}
+
+# layers_are <read_layers' numbers> <partition's GiB> <GiB the layers on it fill>: every layer has exactly that size.
+# LVM hands out whole extents, so less than one extent at the end of the physical volume is the only slack.
+layers_are() {
+  local part header mapping start extent count end=$(($3 << 30)) rest
+  read -r part header mapping start extent count <<<"$1"
+  rest=$((end - header - start - extent * count))
+  ((part == $2 << 30 && header + mapping == (header ? end : part) && count > 0 && rest >= 0 && rest < extent))
+}
+
+# check_layers <group> <partition's GiB> <GiB the layers on it fill>: stops unless layers_are.
+check_layers() {
+  local got
+  got=$(read_layers "$1") || vm_die "can't read the layers of the volume group $1"
+  say "$1, in bytes: partition, LUKS header, LUKS mapping, LVM header, LVM extent, extents: $got"
+  layers_are "$got" "$2" "$3" || vm_die "the volume group $1 isn't a partition of $2 GiB whose layers fill $3 GiB"
 }
 
 # check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and its volume holds what was written.
 check_groups() {
-  local group size crypt got lost sum
-  for group in data:"$1":1 plain:"$2":0; do
-    IFS=: read -r group size crypt <<<"$group"
-    got=$(group_layers "$group") || vm_die "can't read the layers of the volume group $group"
-    say "$group: a partition of ${got%% *} GiB, LUKS and the MiB above it not in the group: ${got#* }"
-    lost=${got##* }
-    [[ ${got% *} == "$size $crypt" && $lost -ge 0 && $lost -le 32 ]] \
-      || vm_die "the volume group $group has '$got', not a partition of $size GiB, filled"
+  local group sum
+  check_layers data "$1" "$1"
+  check_layers plain "$2" "$2"
+  for group in data plain; do
     sum=$(vm_ssh "sha256sum < /dev/$group/kept") || vm_die "can't read the volume of $group"
     [[ $sum == "${kept[$group]}" ]] || vm_die "the volume of $group lost its content"
   done
 }
 
-# resize <what> <data's GiB> <plain's GiB>: with --base its tree tries first, then the working tree's run resizes, and a second changes nothing.
-resize() {
-  local what=$1 name=${1// /-}
-  shift
-  declare_groups "$@"
-  if [[ -n $base ]]; then
-    if tree_play "$HOST_VM_STATE/tree-base" host "$HOST_VM_STATE/$name-base.log" --apply; then
-      say "$what: the tree at $base did it"
-    else
-      say "$what: the tree at $base stopped: $(grep -m 1 '\[ERROR\]' "$HOST_VM_STATE/$name-base.log")"
-    fi
-    say "$what: after it, $(group_layers "${what##* }") (GiB of the partition, LUKS, MiB not in the group)"
+# base_stops <group> <log>: the tree at <git-ref> refuses the group's partition because lsblk lists what sits on it first.
+base_stops() {
+  local above=luks
+  [[ $1 == data ]] || above=plain
+  if tree_play "$HOST_VM_STATE/tree-base" host "$2" --apply; then
+    vm_die "the tree at $base resized $1: --base takes a commit that refuses an NVMe partition"
   fi
-  run_play "$what" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name.log"
-  check_groups "$@"
-  second_run "$what, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name-again.log"
+  grep -m 1 -oE "lsblk lists /dev/mapper/$above-[^ ]+ \(253:[0-9]+\) first, not /dev/nvme[0-9]+n1p1 \(259:[0-9]+\)" "$2" >&2 \
+    || vm_die "the tree at $base stopped for another reason ($2)"
+}
+
+# resize <group> <from GiB> <to GiB> <the other group's GiB>: the working tree's run resizes, and a second changes nothing.
+# With --base its tree tries first: it leaves a group to grow as it was, and one to shrink with only its partition too big.
+resize() {
+  local group=$1 from=$2 to=$3 other=$4 name=$1-$2-to-$3 sizes
+  sizes=("$to" "$other")
+  [[ $group == data ]] || sizes=("$other" "$to")
+  declare_groups "${sizes[@]}"
+  if [[ -n $base ]]; then
+    say "$group from $from to $to GiB, by the tree at $base, which has to stop"
+    base_stops "$group" "$HOST_VM_STATE/$name-base.log"
+    check_layers "$group" "$from" "$((from < to ? from : to))"
+  fi
+  run_play "$group from $from to $to GiB" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name.log"
+  check_groups "${sizes[@]}"
+  second_run "$group from $from to $to GiB, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name-again.log"
 }
 
 if [[ -n $base ]]; then
@@ -286,10 +328,10 @@ else
       || vm_die "can't write a volume in $group"
   done
   check_groups 1 1
-  resize "grow data" 2 1
-  resize "shrink data" 1 1
-  resize "grow plain" 1 2
-  resize "shrink plain" 1 1
+  for group in $only; do
+    resize "$group" 1 2 1
+    resize "$group" 2 1 1
+  done
   vm_reboot "$HOST_VM_STATE/tree-head"
   check_groups 1 1
   passed=true
