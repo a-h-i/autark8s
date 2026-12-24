@@ -504,6 +504,23 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+@test "TRACED_WRITE names each missing file of a task that takes its files from its list" {
+  mkdir wide
+  for i in 1 2 3 4 5 6; do echo "$i" >"wide/$i"; done
+  header >mise-tasks/tests/a/one <<'EOF'
+#!/usr/bin/env -S scripts/traced --source-files bash
+@MISE sources=["scripts/traced", "data/one"]
+@MISE outputs=[]
+@MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+cat data/one wide/1 wide/2 wide/3 wide/4 wide/5 wide/6
+EOF
+  chmod +x mise-tasks/tests/a/one
+  TRACED_WRITE=1 one
+  [[ $(tr '\n' ' ' <mise-tasks/tests/a/one) == *'"data/one", #MISE   "wide/1", #MISE   "wide/2", #MISE   "wide/3", #MISE   "wide/4", #MISE   "wide/5", #MISE   "wide/6", #MISE ]'* ]]
+  one
+  [ "$status" -eq 0 ]
+}
+
 @test "a name with a newline, looked for and absent, is on a recursive source" {
   mkdir data/sub
   task '"data/**"' '[ -e "data/sub/$(printf "a\nb")" ] || true'
