@@ -1,7 +1,7 @@
 # Replacing a lost control plane
 
 - **The goal:** a cluster with three control planes that lost one control plane's VM has three again, with no restore.
-- **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, and the other two control planes run and the API answers, and their host can take the replacement. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
+- **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, the other two control planes run and the API answers, and that host can run the replacement. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
 
 Etcd with three members keeps its quorum on two, and the cluster's state is on the two that run: nothing is restored. **Don't follow [the restore page](restore-etcd-from-a-snapshot.md):** it wipes a control plane's etcd data and restores a snapshot, and here it would wipe a member that holds good data and go back to the snapshot's state. With two of the three lost, etcd has no quorum: that is not this page.
 
