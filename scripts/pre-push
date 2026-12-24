@@ -5,15 +5,11 @@
 
 # The git pre-push hook. Usage: scripts/pre-push [--install]
 #
-# Runs the affected tasks of `mise run pre-push` once on the tip of each pushed
-# ref, not on every commit the push adds, in a copy of that commit's files, so
-# nothing else in the checkout counts: not an uncommitted change, not an
-# untracked file. What changed is measured against the remote commit git gives,
-# or the merge base with origin/main (then main) for a new ref, using
-# `mise run --affected` in the checkout. When no safe base exists, when a shared
-# file (mise.toml, mise.lock, scripts/pre-push, scripts/lib/) changed, or when
-# checkout mise.toml or mise-tasks/ differs from the pushed commit, every task
-# runs. Each skipped task is named.
+# Runs `mise run pre-push` once on the tip of each pushed ref, not on every
+# commit the push adds. mise runs it in a temporary worktree of that commit
+# (`mise run --at`), so nothing else in the checkout counts: not an uncommitted
+# change, not an untracked file. A task that passed before on the same inputs
+# is replayed from mise's cache, so only what a change affects runs.
 #
 # Git gives one line per pushed ref on stdin: <local ref> <local commit>
 # <remote ref> <remote commit>. Refs with the same tip are checked once. A
@@ -30,18 +26,16 @@
 # The lock goes with the hook's process, also when it is killed: the tasks it
 # starts don't hold it. Without flock (macOS) the hook runs without the lock.
 #
-# Each tree's tools come first on PATH through its mise.toml, and its checks run on the tree and on
-# its reference project.
+# Each run makes a folder of its own in /var/tmp/autark8s-pre-push-<uid>
+# (AUTARK8S_PRE_PUSH_RUNS, for tests) for its temporary files, outside the home
+# folder: a test's own mise would read the user's settings there. The folder
+# goes when the run ends. A killed run leaves it, and mise's worktree. The run's
+# processes hold a lock in the folder, so the next hook knows when all of them
+# are gone, and then removes both. What it can't be sure of stays, and it says
+# so. Without flock (macOS) nothing a killed run left is removed.
 #
-# The copy gets the dependencies its own files pin: the tasks that read them
-# restore them from mise's cache or install them there.
-# ANSIBLE_COLLECTIONS_PATH names other Ansible collections, and the copy then
-# gets none. The kubeconform schemas are the checkout's, and OpenTofu's
-# providers are cached in the main checkout's .cache/tofu-providers, which
-# every worktree shares.
-#
-# What the checks and tests leave in TMPDIR goes with the copy, also when a
-# failing task makes mise stop the others.
+# The kubeconform schemas and OpenTofu's providers are cached in the main
+# checkout's .cache, which every worktree shares.
 #
 # --install writes the hook that runs this script, unless it is there already.
 # A different existing hook is moved to pre-push.old.
@@ -90,189 +84,92 @@ if [[ $(git config --get autark8s.prePush) == off ]]; then
   exit 0
 fi
 
-# set_leaf_tasks <commit>: sets leaf_tasks to the tasks `pre-push` runs, lints and unit tests by the names the commit has.
-set_leaf_tasks() {
-  local file
-  leaf_tasks=(check-platform check-fixture)
-  while IFS= read -r file; do
-    [[ -z $file ]] || leaf_tasks+=("check:${file##*/}")
-  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/check/)
-  while IFS= read -r file; do
-    [[ -z $file ]] || leaf_tasks+=("lint:${file##*/}")
-  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/lint/)
-  leaf_tasks+=(test)
-  while IFS= read -r file; do
-    [[ -z $file ]] || leaf_tasks+=("unit:${file##*/}")
-  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/unit/)
-}
-
-# join_tasks <task>...: writes the tasks separated by `:::` to joined.
-join_tasks() {
-  local task
-  joined=()
-  for task in "$@"; do
-    ((${#joined[@]} == 0)) || joined+=(:::)
-    joined+=("$task")
-  done
-}
-
-# run_all <reason>: selects every task and says why.
-run_all() {
-  echo "pre-push: running all checks ($1)" >&2
-  selected_tasks=("${leaf_tasks[@]}")
-}
-
-# select_tasks <commit> <remote>...: sets selected_tasks for commit from the union of its refs' bases.
-select_tasks() {
-  local commit=$1 remote ref base file files affected matched_out task
-  shift
-  local bases=() labels=() joined=()
-  declare -A seen_base=() wanted=()
-
-  set_leaf_tasks "$commit"
-
-  # mise reads the checkout's tasks to say what changed.
-  if ! git -C "$root" diff --quiet "$commit" -- mise.toml mise-tasks 2>/dev/null \
-    || [[ -n $(git -C "$root" status --porcelain -- mise.toml mise-tasks 2>/dev/null) ]]; then
-    run_all "mise.toml or mise-tasks/ in checkout differs from ${commit:0:12}"
-    return 0
+# remove_worktree <path>: has git remove it, if git lists it for this repository, in mise's folder for `--at`.
+remove_worktree() {
+  local tree=$1 at
+  [[ -e $tree ]] || return 0
+  at=$(cd -- "${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}/run-at" 2>/dev/null && pwd -P)
+  if [[ -z $at || ${tree%/*/*} != "$at" ]] \
+    || ! git -C "$root" worktree list --porcelain | grep -xF -- "worktree $tree" >/dev/null \
+    || ! git -C "$root" worktree remove --force "$tree"; then
+    echo "pre-push: left in place: $tree: a killed run named it, and git did not remove it as a worktree mise made for this repository" >&2
+    return 1
   fi
-
-  for remote in "$@"; do
-    if [[ $remote =~ ^0+$ ]]; then
-      base=""
-      for ref in origin/main main; do
-        if git -C "$root" rev-parse --verify --quiet "$ref" >/dev/null \
-          && base=$(git -C "$root" merge-base "$ref" "$commit" 2>/dev/null); then
-          break
-        fi
-      done
-      if [[ -z $base ]]; then
-        run_all "no base branch (origin/main or main) for new ref"
-        return 0
-      fi
-    elif ! git -C "$root" merge-base --is-ancestor "$remote" "$commit" 2>/dev/null; then
-      run_all "remote commit ${remote:0:12} is not an ancestor of ${commit:0:12}"
-      return 0
-    else
-      base=$remote
-    fi
-    if [[ -z ${seen_base[$base]:-} ]]; then
-      seen_base[$base]=1
-      bases+=("$base")
-      labels+=("${base:0:12}")
-    fi
-  done
-
-  join_tasks "${leaf_tasks[@]}"
-  for base in "${bases[@]}"; do
-    if ! files=$(git -C "$root" diff --no-renames --name-only "$base" "$commit" 2>/dev/null); then
-      run_all "can't compare ${base:0:12} with ${commit:0:12}"
-      return 0
-    fi
-    while IFS= read -r file; do
-      [[ -n $file ]] || continue
-      case $file in
-        mise.toml | mise.lock | scripts/pre-push | scripts/lib/*)
-          run_all "$file changed since ${base:0:12}"
-          return 0
-          ;;
-      esac
-    done <<<"$files"
-    if ! affected=$(mise -C "$root" run --affected --affected-committed --affected-base "$base" --affected-head "$commit" --affected-json "${joined[@]}" </dev/null); then
-      run_all "mise --affected failed for ${base:0:12}..${commit:0:12}"
-      return 0
-    fi
-    if ! matched_out=$(jq -r '.tasks[].name' <<<"$affected" 2>/dev/null); then
-      run_all "can't parse mise --affected output"
-      return 0
-    fi
-    mapfile -t matched <<<"$matched_out"
-    for task in "${matched[@]}"; do
-      [[ -n $task ]] || continue
-      wanted[$task]=1
-    done
-  done
-
-  selected_tasks=()
-  for task in "${leaf_tasks[@]}"; do
-    if [[ -n ${wanted[$task]:-} ]]; then
-      selected_tasks+=("$task")
-    else
-      echo "pre-push: skipping $task (no source changed since ${labels[*]})" >&2
-    fi
-  done
-
+  rmdir -- "${tree%/*}/.no-hooks" "${tree%/*}" 2>/dev/null || true
 }
 
-# Git may export these for the checkout; tools in the copy would then read the checkout.
+# remove_run <folder>: removes a run that ended: the worktree a killed mise left, and the run's folder.
+remove_run() {
+  local folder=$1 tree="" _
+  if [[ -e $folder/worktree ]]; then
+    read -r tree <"$folder/worktree" || tree=""
+    [[ -z $tree ]] || remove_worktree "$tree" || return 0
+  fi
+  # Stopped tests may still be writing their results: try again until none is left.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    rm -rf -- "$folder" 2>/dev/null && break
+    sleep 1
+  done
+}
+
+# remove_dead_runs: removes each run whose lock is free; one with no lock to ask stays.
+remove_dead_runs() {
+  local folder held
+  command -v flock >/dev/null || return 0
+  for folder in "$runs"/run.*; do
+    [[ -f $folder/lock && ! -L $folder ]] || continue
+    { exec {held}<"$folder/lock"; } 2>/dev/null || continue
+    ! flock -n "$held" || remove_run "$folder"
+    exec {held}<&-
+  done
+}
+
+# Git sets these for the checkout; the tasks' own git would then read it.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+
 tips=()
-declare -A seen_tip=() tip_remotes=()
-while read -r _ commit _ remote; do
-  [[ $commit =~ ^0+$ ]] && continue
-  if [[ -z ${seen_tip[$commit]:-} ]]; then
-    seen_tip[$commit]=1
-    tips+=("$commit")
-    tip_remotes[$commit]=$remote
-  else
-    tip_remotes[$commit]+=" $remote"
-  fi
+declare -A seen=()
+while read -r _ commit _ _; do
+  [[ ! $commit =~ ^0+$ && -z ${seen[$commit]:-} ]] || continue
+  seen[$commit]=1
+  tips+=("$commit")
 done
 ((${#tips[@]} > 0)) || exit 0
 take_lock
-tmp=$(mktemp -d) || die "mktemp failed"
-# Stopped tests may still be writing their results when mise returns: try again until none is left.
-trap 'for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$tmp" 2>/dev/null && break; sleep 1; done' EXIT
-mkdir -- "$tmp/tmp" || die "mkdir failed"
+
+runs=${AUTARK8S_PRE_PUSH_RUNS:-/var/tmp/autark8s-pre-push-$UID}
+mkdir -m 700 -- "$runs" 2>/dev/null || [[ -e $runs || -L $runs ]] || die "can't make the folder $runs"
+[[ -d $runs && -O $runs && ! -L $runs ]] || die "$runs is not a folder of yours"
+run=$(mktemp -d -- "$runs/run.XXXXXX") || die "can't make a folder in $runs"
+in_mise=""
+trap '[[ -n $in_mise ]] || remove_run "$run"' EXIT
+if command -v flock >/dev/null; then
+  # Locked before it has its name, so that no other hook finds it free.
+  exec {run_lock}>"$run/lock.new" && flock -n "$run_lock" && mv -- "$run/lock.new" "$run/lock" || die "can't lock $run"
+fi
+remove_dead_runs
+
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir) || die "not a git checkout: $root"
-[[ $common == */.git ]] && main=${common%/.git} || main=$root
-providers=${TF_PLUGIN_CACHE_DIR:-$main/.cache/tofu-providers}
-mkdir -p -- "$providers" || die "can't create $providers"
-# With collections of the caller's, the copy needs none.
-skip=${MISE_TASK_SKIP:-}
-[[ -z ${ANSIBLE_COLLECTIONS_PATH:-} ]] || skip+=${skip:+,}ansible-deps
-skip+=${skip:+,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
+[[ $common == */.git ]] && cache=${common%/.git}/.cache || cache=$root/.cache
+export KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$cache/kubeconform} TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$cache/tofu-providers}
+mkdir -p -- "$TF_PLUGIN_CACHE_DIR" || die "can't create $TF_PLUGIN_CACHE_DIR"
+export AUTARK8S_PRE_PUSH_RUN=$run TMPDIR=$run/tmp
+export MISE_TASK_SKIP=${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
 echo "pre-push: leaving the tests of package publishing to CI" >&2
 
+# Runs in the worktree. A commit from before a script has nothing for it to check.
+# shellcheck disable=SC2016
+setup='pwd -P >"$AUTARK8S_PRE_PUSH_RUN/worktree.new" && mv "$AUTARK8S_PRE_PUSH_RUN/worktree.new" "$AUTARK8S_PRE_PUSH_RUN/worktree"
+for check in scripts/check-test-modes scripts/check-task-tags; do [ ! -x "$check" ] || "$check" || exit 1; done'
+
+mkdir -- "$TMPDIR" || die "can't make $TMPDIR"
 status=0
 for commit in "${tips[@]}"; do
-  read -r -a remotes <<<"${tip_remotes[$commit]}"
-  select_tasks "$commit" "${remotes[@]}"
-  if ((${#selected_tasks[@]} == 0)); then
-    echo "pre-push: nothing to check for commit ${commit:0:12}" >&2
-    continue
-  fi
-  if ((${#selected_tasks[@]} == ${#leaf_tasks[@]})); then
-    joined=(pre-push)
-  else
-    joined=()
-    for task in "${selected_tasks[@]}"; do
-      ((${#joined[@]} == 0)) || joined+=(:::)
-      # The test tasks themselves, not `test`, whose own run of mise would have a second limit on jobs.
-      if [[ $task == test ]]; then
-        joined+=('tests:**')
-      else
-        joined+=("$task")
-      fi
-    done
-  fi
-  tree=$tmp/$commit
-  mkdir -- "$tree" || die "mkdir failed"
-  git -C "$root" archive --format=tar "$commit" | tar -xf - -C "$tree" || die "can't read commit $commit"
-  # A checkout of its own, so that the checks and the formatters skip what git ignores, such as what `setup` installs.
-  git -C "$tree" init -q || die "can't make the copy a checkout"
-  if [[ -x $tree/scripts/check-test-modes ]] && ! "$tree/scripts/check-test-modes"; then
-    status=1
-    continue
-  fi
-  if [[ -x $tree/scripts/check-task-tags ]] && ! MISE_TRUSTED_CONFIG_PATHS=$tree "$tree/scripts/check-task-tags"; then
-    status=1
-    continue
-  fi
   echo "pre-push: checking commit ${commit:0:12}" >&2
-  KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree MISE_TASK_SKIP=$skip \
-    TF_PLUGIN_CACHE_DIR=$providers TMPDIR=$tmp/tmp \
-    mise -C "$tree" run "${joined[@]}" </dev/null {lock_fd}<&- || status=1
+  in_mise=1
+  mise -C "$root" run --at "$commit" --at-setup "$setup" pre-push </dev/null {lock_fd}<&- || status=1
+  in_mise=""
+  # A mise that was killed left it.
+  if [[ -e $run/worktree ]] && read -r tree <"$run/worktree"; then remove_worktree "$tree"; fi
 done
 exit "$status"

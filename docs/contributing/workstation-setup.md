@@ -15,7 +15,7 @@ What a machine needs to work on this repo, beyond what an adopter's needs. Do st
 | `mise run check`       | Every task tagged `check`: `autark8s check` on the platform and on the fixture projects, the checks of this repo and the linters |
 | `mise run test`        | The script tests and the unit tests                                                                                              |
 | `mise run unit:<area>` | One area's unit tests, held to its minimum coverage (`mise tasks` lists the areas)                                               |
-| `mise run pre-push`    | The first two in parallel. The pre-push hook and CI run the ones a change affects                                                |
+| `mise run pre-push`    | The first two in parallel. The pre-push hook and CI run the same, and replay what passed before on the same inputs               |
 | `mise run format`      | The formatters. The pre-commit hook and the `format` check refuse what it would change                                           |
 
 `mise tasks` lists the rest, each with what it does. [testing.md](testing.md#2-where-they-run) says where each runs.

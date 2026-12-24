@@ -17,7 +17,7 @@ setup() {
   command -v mise >/dev/null || skip "mise is not installed"
   command -v strace >/dev/null || skip "strace is not installed"
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+  unset CI MISE_TASK_SKIP MISE_TASK_CACHE TRACED TRACED_WRITE GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX MISE_RUN_AT_REV MISE_RUN_AT_SOURCE
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
   mkdir -p "$co/scripts/lib" "$co/mise-tasks/tests/a" "$co/data"
@@ -29,7 +29,8 @@ setup() {
   export MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   # As the nightly run; a test of an ordinary run unsets it.
   export TRACED=1
-  export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR
+  # The hook's lock, its runs and mise's worktrees are the test's own.
+  export AUTARK8S_PRE_PUSH_LOCK_DIR=$BATS_TEST_TMPDIR AUTARK8S_PRE_PUSH_RUNS=$BATS_TEST_TMPDIR/runs MISE_STATE_DIR=$BATS_TEST_TMPDIR/state
   cat >mise.toml <<'EOF'
 [settings]
 experimental = true
@@ -460,7 +461,7 @@ push() {
     | scripts/pre-push
 }
 
-@test "the hook's copy, traced, whose index is empty, catches a short list and stores no pass" {
+@test "the hook's worktree, traced, catches a short list and stores no pass" {
   echo two >data/two
   task '"data/one"' 'cat data/one data/two'
   run push
