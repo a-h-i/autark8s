@@ -86,7 +86,11 @@ STUB
   needs_both mise-tasks/check/both check.ran '#MISE tags=["check"]'
   chmod +x mise-tasks/check/both
   needs_both mise-tasks/tests/a/none tests.ran
+  # What puts mise into the tests' slice runs before any check or test.
+  printf '#!/bin/sh\n[ ! -e check.ran ] && [ ! -e tests.ran ] && ps -o comm= -p "$1" >slice.ran\n' >scripts/test-slice
+  chmod +x scripts/test-slice
   mise run pre-push
+  [[ $(cat slice.ran) == *mise ]]
   [ -f go.ran ]
   [ -f check.ran ]
   [ -f tests.ran ]

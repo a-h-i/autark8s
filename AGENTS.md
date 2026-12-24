@@ -102,7 +102,7 @@ The goal is the best engineering outcome, not agreement. A model is inclined to 
 
 - **Checks:**
   - While working, run the one that covers the change: `mise run check:<name>` for a check of this repo's files (several: `mise run 'check:{format,web-docs}'`; all but one: `MISE_TASK_SKIP=check:<name> mise run check`), `mise run check-platform -- --only <name>` for a check the CLI ships, `scripts/check-fixture --only <name>` for a project's, on the fixture, or `mise run test <file>` for one file of script tests.
-  - The pre-push hook runs the checks and tests on the tip of each pushed branch, one hook at a time on a machine, and replays those a change does not affect. Don't run the full set by hand before each commit.
+  - The pre-push hook runs the checks and tests on the tip of each pushed branch, and replays those a change does not affect. Don't run the full set by hand before each commit.
   - Don't skip a hook with `--no-verify`. If it fails, fix the cause.
   - [docs/contributing/workstation-setup.md](docs/contributing/workstation-setup.md) says where to read what each hook does, and how a shared machine turns the pre-push hook off.
   - A test or a check covers the platform's own machinery, on fixtures. None asserts what one cluster or app was configured to do.

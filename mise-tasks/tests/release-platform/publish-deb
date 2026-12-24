@@ -397,7 +397,8 @@ AWS
   publish
   mkfifo next
   exec 4<>next
-  "$runtime" run --rm -i --network host "$image" bash -c "$machine" bash "http://127.0.0.1:$port" <&4 >machine.log 2>&1 3>&- &
+  read -ra slice < <("$repo/scripts/test-slice" --container "$runtime")
+  "$runtime" run --rm "${slice[@]}" -i --network host "$image" bash -c "$machine" bash "http://127.0.0.1:$port" <&4 >machine.log 2>&1 3>&- &
   client=$!
   ready() { # COUNT
     for _ in {1..600}; do
