@@ -15,8 +15,8 @@ The packages `rpm.autark8s.org` and `deb.autark8s.org` serve, and how they are b
 | `build-unit`, `build-rpm`, `build-deb`                      | Build and lint units' packages for a release, in `images/<distribution>-build-tools`                                                                                                                           |
 | `check-unit`, `test-install`                                | Build a unit and what it needs, and run its test: its own `test`, or for a unit with none, an install and a removal                                                                                            |
 | `require-checks`                                            | Refuses to publish while a unit has no check that the publishing workflow of its format waited for                                                                                                             |
-| `publish`, `sign-repo`, `verify-repo`                       | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
-| `publish-deb`, `sign-suite`, `verify-suite`                 | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
+| `publish-rpm`, `sign-rpm-repo`, `verify-rpm-repo`           | Publish, signed, each built package the repository doesn't have yet, once rpm and dnf accept it as a host does; and the signing key and each distribution's `autark8s.repo`, for adding the repository by hand |
+| `publish-deb`, `sign-deb-repo`, `verify-deb-repo`           | The same for debs: publish each built package its suite doesn't list, and the suite's signed index, once apt accepts them in the release's base image; and the public key                                      |
 | `rpmlint.toml`                                              | rpmlint's settings for every unit                                                                                                                                                                              |
 | `package-signing-key.asc.age`, `maintainers.age.recipients` | The signing key's primary, encrypted with age, and the maintainers it is encrypted to                                                                                                                          |
 
@@ -50,7 +50,7 @@ packaging/build-unit --local ubuntu resolute autark8s-dev
 sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubunturesolute/deb/autark8s-dev_*.deb
 ```
 
-Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish` never reads that folder.
+Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish-rpm` and `publish-deb` never read that folder.
 
 In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
 

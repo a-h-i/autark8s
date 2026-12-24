@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Add packages to a suite of an apt repository and sign its index, in a build-tools image. packaging/publish-deb runs it.
-# Usage: packaging/sign-suite TREE SUITE KEY [DEB...]
+# Usage: packaging/sign-deb-repo TREE SUITE KEY [DEB...]
 #
 # TREE is the repository, with dists/SUITE as it is published, or without it for a new suite. What the suite lists
 # is read from the index its InRelease names, once KEY, the public key, verifies that: never from which files a
@@ -15,7 +15,7 @@
 # gpg home under /tmp for the run.
 set -euo pipefail
 [[ $# -ge 3 ]] || {
-  echo "usage: packaging/sign-suite TREE SUITE KEY [DEB...]" >&2
+  echo "usage: packaging/sign-deb-repo TREE SUITE KEY [DEB...]" >&2
   exit 2
 }
 tree=$(realpath "$1")
@@ -27,7 +27,7 @@ arch=amd64
 index=main/binary-$arch
 dists=$tree/dists/$suite
 die() {
-  echo "sign-suite: $suite: $*" >&2
+  echo "sign-deb-repo: $suite: $*" >&2
   exit 1
 }
 

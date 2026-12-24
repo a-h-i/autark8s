@@ -1,6 +1,6 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for packaging/verify-repo"
-#MISE outputs=[".cache/test-notes/release-platform-verify-repo"]
+#MISE description="Tests for packaging/verify-rpm-repo"
+#MISE outputs=[".cache/test-notes/release-platform-verify-rpm-repo"]
 #MISE output="summary"
 # Not cached: the tests run the checkout in a container, whose reads strace can't see.
 # shellcheck shell=bats
@@ -8,14 +8,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for packaging/verify-repo, run in the AlmaLinux build-tools image on a tree that packaging/sign-repo
+# Tests for packaging/verify-rpm-repo, run in the AlmaLinux build-tools image on a tree that packaging/sign-rpm-repo
 # signed with a key made for the run.
 
 setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   command -v podman >/dev/null || command -v docker >/dev/null || return 0
   # The image mounts the checkout only, so the fixture lives under it.
-  fixture=$(mktemp -d "$repo/.cache/test-fixtures/verify-repo-test.XXXXXX" 2>/dev/null || { mkdir -p "$repo/.cache/test-fixtures" && mktemp -d "$repo/.cache/test-fixtures/verify-repo-test.XXXXXX"; })
+  fixture=$(mktemp -d "$repo/.cache/test-fixtures/verify-rpm-repo-test.XXXXXX" 2>/dev/null || { mkdir -p "$repo/.cache/test-fixtures" && mktemp -d "$repo/.cache/test-fixtures/verify-rpm-repo-test.XXXXXX"; })
   echo "$fixture" >"$BATS_FILE_TMPDIR/fixture"
   # shellcheck disable=SC2016
   "$repo/images/alma-build-tools/run" bash -c '
@@ -24,7 +24,7 @@ setup_file() {
     # gpg now and then writes a key that rpm refuses and gpg accepts: make it again until rpm takes it.
     for attempt in 1 2 3 4 5 6 7 8; do
       export GNUPGHOME=$(mktemp -d)
-      gpg --batch --quiet --passphrase "" --quick-generate-key "verify-repo test" ed25519 cert never
+      gpg --batch --quiet --passphrase "" --quick-generate-key "verify-rpm-repo test" ed25519 cert never
       primary=$(gpg --list-keys --with-colons | awk -F: "\$1 == \"fpr\" { print \$10; exit }")
       gpg --batch --quiet --passphrase "" --quick-add-key "$primary" ed25519 sign never
       gpg --armor --export >"$GNUPGHOME/key.pub"
@@ -35,20 +35,20 @@ setup_file() {
     gpg --armor --export >"$fixture/key.pub"
     export RPM_SIGNING_KEY=$(gpg --armor --export-secret-subkeys)
     cat >"$fixture/pkg.spec" <<SPEC
-Name: verify-repo-test
+Name: verify-rpm-repo-test
 Version: 1
 Release: 1
-Summary: a package for the verify-repo test
+Summary: a package for the verify-rpm-repo test
 License: MPL-2.0
 BuildArch: noarch
 %description
-A package for the verify-repo test.
+A package for the verify-rpm-repo test.
 %files
 SPEC
     rpmbuild -bb --define "_topdir $fixture/rpmbuild" "$fixture/pkg.spec" >/dev/null
     mkdir -p "$fixture/tree"
     cp "$fixture"/rpmbuild/RPMS/noarch/*.rpm "$fixture/tree/"
-    packaging/sign-repo "$fixture/tree" "$fixture"/tree/*.rpm
+    packaging/sign-rpm-repo "$fixture/tree" "$fixture"/tree/*.rpm
   ' bash "/src/${fixture#"$repo"/}" >"$BATS_FILE_TMPDIR/fixture.log" 2>&1 || {
     cat "$BATS_FILE_TMPDIR/fixture.log" >&2
     return 1
@@ -69,7 +69,7 @@ setup() {
 }
 
 verify() { # TREE KEY, as paths under the checkout
-  run "$repo/images/alma-build-tools/run" packaging/verify-repo "${1#"$repo"/}" "${2#"$repo"/}"
+  run "$repo/images/alma-build-tools/run" packaging/verify-rpm-repo "${1#"$repo"/}" "${2#"$repo"/}"
   echo "$output"
 }
 
@@ -84,19 +84,19 @@ verify() { # TREE KEY, as paths under the checkout
   printf 'x' >>"$tree"/*.rpm
   verify "$tree" "$fixture/key.pub"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"verify-repo: /src/${tree#"$repo"/}: rpm refuses a package's signature"* ]]
+  [[ "$output" == *"verify-rpm-repo: /src/${tree#"$repo"/}: rpm refuses a package's signature"* ]]
 }
 
 @test "a repomd.xml.asc that doesn't match repomd.xml is refused, naming the tree" {
   printf 'x' >>"$tree/repodata/repomd.xml"
   verify "$tree" "$fixture/key.pub"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"verify-repo: /src/${tree#"$repo"/}: dnf refuses the metadata"* ]]
+  [[ "$output" == *"verify-rpm-repo: /src/${tree#"$repo"/}: dnf refuses the metadata"* ]]
 }
 
 @test "a key that is not a key is refused" {
   echo "not a key" >"$fixture/bad-$BATS_TEST_NUMBER.pub"
   verify "$tree" "$fixture/bad-$BATS_TEST_NUMBER.pub"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"verify-repo: /src/${tree#"$repo"/}: rpm refuses the key"* ]]
+  [[ "$output" == *"verify-rpm-repo: /src/${tree#"$repo"/}: rpm refuses the key"* ]]
 }

@@ -275,6 +275,8 @@ mkdir -p -- "$providers" || die "can't create $providers"
 # With collections of the caller's, the copy needs none.
 skip=${MISE_TASK_SKIP:-}
 [[ -z ${ANSIBLE_COLLECTIONS_PATH:-} ]] || skip+=${skip:+,}ansible-deps
+skip+=${skip:+,}tests:release-platform:publish-deb,tests:release-platform:publish-rpm,tests:release-platform:verify-rpm-repo
+echo "pre-push: leaving the tests of package publishing to CI" >&2
 
 status=0
 for commit in "${tips[@]}"; do

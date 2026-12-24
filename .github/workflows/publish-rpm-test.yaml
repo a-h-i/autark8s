@@ -1,0 +1,37 @@
+name: publish-rpm-test
+# The tests of packaging/publish-rpm and packaging/verify-rpm-repo, which run them in a container.
+# A change to a path below runs it: on a pull request through ci.yaml, and on a push by itself.
+# check.yaml also runs it every night and at each release.
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - packaging/*
+      - "!packaging/*.md"
+      - images/alma-build-tools/**
+      - mise-tasks/tests/release-platform/publish-rpm
+      - mise-tasks/tests/release-platform/verify-rpm-repo
+      - .github/workflows/publish-rpm-test.yaml
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.12
+          cache: false
+          install_args: --locked
+      - name: Every test file is a task
+        run: scripts/check-test-modes
+      - name: Tests
+        run: |
+          mise run -j 2 --continue-on-error tests:release-platform:publish-rpm ::: tests:release-platform:verify-rpm-repo
+      - name: Skipped tests
+        if: always()
+        run: scripts/list-skips
