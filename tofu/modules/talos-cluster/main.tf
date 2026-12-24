@@ -2,9 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Applies each node's config (drift-aware), handles Talos upgrades, and
-# bootstraps etcd and Kubernetes. The Talos client certificate and the drain
-# kubeconfig are write-only, so neither reaches state.
+# Applies each node's config when it changes (the node is not read), handles
+# Talos upgrades, and bootstraps etcd and Kubernetes. The Talos client
+# certificate and the drain kubeconfig are write-only, so neither reaches state.
 
 # Orders the nodes after their VMs.
 resource "terraform_data" "vms" {
