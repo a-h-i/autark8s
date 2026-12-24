@@ -1,0 +1,50 @@
+---
+# Puts the uplink's card, and nothing else, in the interface group the firewall's rules name. Fails before the
+# rules are written when the group holds anything else, since an empty group closes the API ports and the nodes' way out.
+- name: Write udev's rule for the uplink's card
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/90-autark8s-uplink.rules
+    # addr_assign_type 0: the card's address is its permanent one.
+    content: |
+      # Puts the uplink's card in the interface group the firewall's rules name. Managed by Ansible.
+      ACTION!="remove", SUBSYSTEM=="net", DEVPATH!="/devices/virtual/*", ATTR{addr_assign_type}=="0", \
+        ATTR{address}=="{{ network_uplink_mac }}", ATTR{netdev_group}="{{ nftables_uplink_group }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: nftables_uplink_rule
+
+- name: Read which interfaces are in the group
+  ansible.builtin.command: ip -j link show group {{ nftables_uplink_group }}
+  register: nftables_uplink_before
+  changed_when: false
+  check_mode: false
+
+- name: Have udev apply the rule to the uplink's card
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - udevadm control --reload
+    - udevadm trigger --action=change --settle /sys/class/net/{{ network_uplink }}
+  vars:
+    nftables_uplink_grouped: "{{ nftables_uplink_before.stdout | from_json | map(attribute='ifname') | list }}"
+  when: nftables_uplink_rule is changed or nftables_uplink_grouped != [network_uplink]
+  changed_when: true
+
+- name: Read the group again
+  ansible.builtin.command: ip -j link show group {{ nftables_uplink_group }}
+  register: nftables_uplink_after
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to load rules that would close the API ports and the nodes' way out
+  ansible.builtin.assert:
+    that: nftables_uplink_grouped == [network_uplink]
+    fail_msg: >-
+      The interface group {{ nftables_uplink_group }} must hold the uplink {{ network_uplink }} alone, and holds
+      {{ nftables_uplink_grouped | join(', ') or 'nothing' }}. The firewall was not changed.
+      /etc/udev/rules.d/90-autark8s-uplink.rules puts the physical card with the permanent MAC {{ network_uplink_mac }}
+      in the group, while the card uses that address.
+    quiet: true
+  vars:
+    nftables_uplink_grouped: "{{ nftables_uplink_after.stdout | from_json | map(attribute='ifname') | list }}"
+  when: not ansible_check_mode

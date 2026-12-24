@@ -1,7 +1,6 @@
 #!/usr/sbin/nft -f
 # The host firewall. Replaces only the table inet autark8s, and deletes the tables of earlier names, atomically.
 # Managed by Ansible.
-{% set uplink = network_uplink %}
 table inet autark8s
 delete table inet autark8s
 {% for name in nftables_earlier_names | default([]) %}
@@ -18,7 +17,7 @@ table inet autark8s {
     meta l4proto { icmp, ipv6-icmp } accept
     tcp dport 22 accept
 {% if clusters | selectattr('controlplanes') | list %}
-    iifname "{{ uplink }}" ip daddr {{ ansible_host }} tcp dport { 6443, 50000 } accept
+    iifgroup {{ nftables_uplink_group }} ip daddr {{ ansible_host }} tcp dport { 6443, 50000 } accept
 {% endif %}
   }
 
@@ -26,11 +25,11 @@ table inet autark8s {
     type filter hook forward priority filter; policy drop;
     ct state established,related accept
     ct state invalid drop
-    iifname "br-out-*" ip saddr 10.33.0.0/16 oifname "{{ uplink }}" ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+    iifname "br-out-*" ip saddr 10.33.0.0/16 oifgroup {{ nftables_uplink_group }} ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
   }
 
   chain postrouting {
     type nat hook postrouting priority srcnat;
-    ip saddr 10.33.0.0/16 oifname "{{ uplink }}" masquerade
+    ip saddr 10.33.0.0/16 oifgroup {{ nftables_uplink_group }} masquerade
   }
 }

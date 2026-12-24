@@ -10,6 +10,9 @@
     group: root
     mode: "0700"
 
+- name: Put the uplink's card in its interface group
+  ansible.builtin.include_tasks: uplink.yml
+
 - name: Write the firewall's table
   ansible.builtin.template:
     src: autark8s.nft.j2

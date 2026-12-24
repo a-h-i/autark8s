@@ -27,8 +27,14 @@ The rendered rules have script tests; nothing offline proves them on a running h
 
 - **Where the rules are set:** the template `ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2`, which the role renders into one nftables table and loads atomically.
 - **Earlier names:** a host set up under another project name holds that name's table, `/etc/nftables.d/<name>.nft` and `<name>-firewall.service`. List the name in `nftables_earlier_names`: the role's ruleset deletes that table in the same `nft -f` that loads its own, and the role removes the file and the unit.
-- **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address from the uplink, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
-- **Forwarded out:** the nodes' way-out networks, to public destinations only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
+- **In:** SSH and ICMP. On a host that runs a control plane, also the Kubernetes and Talos API ports, 6443 and 50000, on the host's address, by the uplink only, for the API proxy ([api-proxy.md](api-proxy.md)). The host has no address in any node network.
+- **Forwarded out:** the nodes' way-out networks, to public destinations only, by the uplink only, behind NAT. Private ranges are refused, so a node can't reach another cluster through the host.
+  - **By the uplink only, since a public address can be on a vSwitch.** A host that has an address of a vSwitch's public subnet on its bridge, as Hetzner's guide sets one up ([hetzner.md](../research/hetzner.md)), would otherwise pass a node's packets for that subnet straight onto the vSwitch. The way out and the vSwitch are separate on purpose ([cni.md](cni.md#2-choices)).
+- **The uplink is an interface group,** not a name: the kernel names a card by its slot, so an added or a dead drive can rename it. A udev rule, `/etc/udev/rules.d/90-autark8s-uplink.rules`, puts the physical card with the uplink's permanent MAC in the group, at boot and whenever a card appears. The group's number is in the role's `vars/main.yml`.
+  - **Every other interface is refused,** one nobody thought of included. An interface starts in group 0, also a VLAN made on the uplink's card, which has the card's MAC.
+  - **The kernel compares the group per packet,** so the rules need no reload when the card is renamed or comes after them.
+  - **With no card in the group,** 6443, 50000 and the nodes' way out are closed, and SSH stays open. `autark8s host configure` checks the group before it writes the rules, and stops unless the uplink is in it, alone.
+  - **Two cards with the uplink's permanent MAC** are refused by `host configure`. One plugged in later joins the group until it is taken out.
 - **`br_netfilter` never loads on a host.** Frames bridged between nodes, on one host or across a vSwitch, therefore skip the host's firewall. That is what lets the host drop everything it forwards by default without cutting a cluster's nodes off from each other.
 
 ## 4. Talos

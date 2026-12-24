@@ -1,0 +1,3 @@
+---
+# The interface group of the uplink's card, which the firewall's rules name.
+nftables_uplink_group: 200

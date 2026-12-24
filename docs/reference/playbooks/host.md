@@ -422,22 +422,34 @@ flowchart TB
     n5["Remove the firewall units and the tables' files of earlier names"]:::step
   end
   n6["Create the firewall's folder"]:::step
-  n7["Write the firewall's table"]:::step
-  n8["Install the firewall's unit"]:::step
-  n9["Keep nftables.service off, since its reload flushes every table"]:::step
-  n10[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
-  n11(["End the role in a dry run before the firewall's unit is installed"]):::stop
-  n12["Run the firewall"]:::step
+  subgraph p7 ["Put the uplink's card in its interface group"]
+    n8["Write udev's rule for the uplink's card"]:::step
+    n9["Read which interfaces are in the group"]:::step
+    n10["Have udev apply the rule to the uplink's card"]:::step
+    n11["Read the group again"]:::step
+    n12{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
+  end
+  n13["Write the firewall's table"]:::step
+  n14["Install the firewall's unit"]:::step
+  n15["Keep nftables.service off, since its reload flushes every table"]:::step
+  n16[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
+  n17(["End the role in a dry run before the firewall's unit is installed"]):::stop
+  n18["Run the firewall"]:::step
   n2 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
-  n6 --> n7
-  n7 --> n8
+  n6 --> n8
   n8 --> n9
   n9 --> n10
   n10 --> n11
-  n11 --> n12
+  n11 -->|"not a dry run"| n12
+  n12 --> n13
+  n13 --> n14
+  n14 --> n15
+  n15 --> n16
+  n16 --> n17
+  n17 --> n18
 ```
 
 ## api_proxy

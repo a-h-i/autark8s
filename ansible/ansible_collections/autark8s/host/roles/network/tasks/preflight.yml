@@ -22,3 +22,4 @@
 - name: Name the uplink for the firewall
   ansible.builtin.set_fact:
     network_uplink: "{{ network_preflight.uplink }}"
+    network_uplink_mac: "{{ network_observed.devices[network_preflight.uplink].perm_mac }}"

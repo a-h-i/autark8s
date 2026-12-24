@@ -5,6 +5,8 @@
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/tasks/earlier.yml",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/nftables/vars/main.yml",
+#MISE   "tests/scripts/firewall_traffic.bash",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-hosts-nftables"]
@@ -23,6 +25,8 @@ setup() {
   # What a tool looks for in the working folder is not looked for in the repository.
   cd "$BATS_TEST_TMPDIR" || return
   out=$BATS_TEST_TMPDIR/autark8s.nft
+  role=$repo/ansible/ansible_collections/autark8s/host/roles/nftables
+  group=$(yq .nftables_uplink_group "$role/vars/main.yml")
   ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
   export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
@@ -31,7 +35,7 @@ setup() {
 {
   "ansible_facts": { "default_ipv4": { "interface": "eth9" } },
   "network_uplink": "eth0",
-  "ansible_host": "192.0.2.1",
+  "ansible_host": "198.51.100.1",
   "clusters": [
     { "name": "c1", "bridge": "br-x", "controlplanes": [{ "name": "c1-cp-1", "out_ip": "10.33.1.10" }] },
     { "name": "c2", "bridge": "br-x", "controlplanes": [] },
@@ -44,8 +48,8 @@ EOF
 # render: renders the template with vars.json into $out.
 render() {
   run ansible localhost -i localhost, -c local -m ansible.builtin.template \
-    -a "src=$repo/ansible/ansible_collections/autark8s/host/roles/nftables/templates/autark8s.nft.j2 dest=$out" \
-    -e "@$BATS_TEST_TMPDIR/vars.json"
+    -a "src=$role/templates/autark8s.nft.j2 dest=$out" \
+    -e "@$role/vars/main.yml" -e "@$BATS_TEST_TMPDIR/vars.json"
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
@@ -74,7 +78,7 @@ admits_ssh() {
 @test "one forward rule, from the way-out bridges, to no private destination, out of the uplink, whatever the clusters" {
   render
   fwd=$(chain forward)
-  [[ $fwd == *'iifname "br-out-*" ip saddr 10.33.0.0/16 oifname "eth0" ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept'* ]]
+  [[ $fwd == *'iifname "br-out-*" ip saddr 10.33.0.0/16 oifgroup '"$group"' ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept'* ]]
   [ "$(grep -c 'iifname "' <<<"$fwd")" = 1 ]
   yq -i -p json -o json '.clusters = []' "$BATS_TEST_TMPDIR/vars.json"
   render
@@ -84,14 +88,14 @@ admits_ssh() {
 @test "the way-out networks are masqueraded out of the uplink only, by one rule" {
   render
   post=$(chain postrouting)
-  [[ $post == *'ip saddr 10.33.0.0/16 oifname "eth0" masquerade'* ]]
+  [[ $post == *'ip saddr 10.33.0.0/16 oifgroup '"$group"' masquerade'* ]]
   [ "$(grep -c masquerade <<<"$post")" = 1 ]
 }
 
 @test "the API and Talos ports are accepted on the host's address from the uplink, once, on a host with control planes" {
   render
   input=$(chain input)
-  [[ $input == *'iifname "eth0" ip daddr 192.0.2.1 tcp dport { 6443, 50000 } accept'* ]]
+  [[ $input == *'iifgroup '"$group"' ip daddr 198.51.100.1 tcp dport { 6443, 50000 } accept'* ]]
   [ "$(grep -c 6443 <<<"$input")" = 1 ]
   if grep -q dnat "$out"; then
     echo "nothing is forwarded to a control plane"
@@ -108,10 +112,10 @@ admits_ssh() {
   fi
 }
 
-@test "the uplink is the network role's, not the default route's fact" {
+@test "no rule names a card, so none goes stale when a card's name changes" {
   render
-  if grep -q eth9 "$out"; then
-    echo "the template used ansible_facts.default_ipv4"
+  if grep -E 'eth0|eth9' "$out"; then
+    echo "the rules name a card"
     return 1
   fi
 }
@@ -131,6 +135,56 @@ admits_ssh() {
   [ "$status" -eq 0 ] || {
     echo "$output"; return 1
   }
+}
+
+# traffic <ruleset> grouped|renamed|ungrouped: what each connection through that firewall comes to.
+traffic() {
+  unshare --user --map-root-user --net --pid --fork --mount-proc \
+    bash "$repo/tests/scripts/firewall_traffic.bash" "$1" "$group" "$2" 2>"$BATS_TEST_TMPDIR/traffic.err" || {
+      cat "$BATS_TEST_TMPDIR/traffic.err"; return 1
+    }
+}
+
+# expect <wanted> <got>: the two lists are the same.
+expect() { diff <(cat <<<"$1") <(cat <<<"$2"); }
+
+allowed="internet to the host, 22: open
+internet to the host, 6443: open
+internet to the host, 50000: open
+second card to the host, 6443: closed
+unknown interface to the host, 6443: closed
+VLAN added by hand to the host, 6443: closed
+vSwitch to the host, 6443: closed
+node to the host, 6443: closed
+node to the internet: open, seen as 198.51.100.1
+node to a server in the host's subnet: open
+node out of a second card: closed
+node out of an unknown interface: closed
+node out of a VLAN added by hand: closed
+node to a public subnet on the vSwitch: closed
+host to a node, 6443: open"
+
+@test "the API ports and the nodes' way out are open on the uplink alone, and stay so when its name changes" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to send packets in"
+  render
+  got=$(traffic "$out" grouped)
+  expect "$allowed" "$got"
+  got=$(traffic "$out" renamed)
+  expect "$allowed" "$got"
+}
+
+@test "with no card in the uplink's group, only SSH and the host's way to its nodes are open" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to send packets in"
+  render
+  got=$(traffic "$out" ungrouped)
+  expect "$(sed -E '/, 22:|^host to a node/!s/: open.*/: closed/' <<<"$allowed")" "$got"
+}
+
+@test "every connection the rules refuse gets through a firewall that accepts everything" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to send packets in"
+  echo 'table inet open { chain out { type nat hook postrouting priority srcnat; ip saddr 10.33.0.0/16 masquerade; }; }' >"$out"
+  got=$(traffic "$out" grouped)
+  expect "${allowed//: closed/: open}" "$got"
 }
 
 @test "an earlier name's table is deleted in the same file that loads the role's own, whether or not it exists" {

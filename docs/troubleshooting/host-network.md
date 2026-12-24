@@ -15,6 +15,7 @@ sysctl net.ipv4.ip_forward net.ipv4.conf.br-vlan4000.send_redirects
 test -d /sys/module/br_netfilter && echo loaded || echo absent
 busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Checkpoints
 systemctl is-active autark8s-firewall; nft list table inet autark8s
+group=$(nft list table inet autark8s | sed -n 's/.*oifgroup \([0-9]*\) masquerade.*/\1/p'); ip -br link show group "$group"
 systemctl show virtqemud.service -p After --value | tr ' ' '\n' | grep network-online
 virsh net-list --all
 ```
@@ -25,7 +26,7 @@ virsh net-list --all
 - **The VLAN port:** `vlan4000@<uplink>`, `vlan id 4000`, `mtu 1400`, `master br-vlan4000`.
 - **Forwarding:** `ip_forward` is 1, the bridge's `send_redirects` is 0, and `br_netfilter` is absent, so bridged frames never cross the firewall's hooks.
 - **Checkpoints:** `ao 0`. The role changes the network inside a NetworkManager checkpoint and destroys it when a new SSH session has confirmed the result.
-- **The firewall:** `active`; the table has one forward rule for `br-out-*` and one masquerade rule for `10.33.0.0/16`, whatever the clusters, and no rule for port 53 or 67.
+- **The firewall:** `active`; the table has one forward rule for `br-out-*` and one masquerade rule for `10.33.0.0/16`, whatever the clusters, and no rule for port 53 or 67. Those rules, and the one for the API ports, name an interface group, and the last command lists the uplink alone in it.
 - **libvirt:** `virtqemud` is ordered after `network-online.target`, and `systemctl is-enabled virtnetworkd.socket` says `enabled`. Each cluster with VMs on the host has one libvirt network, `<cluster>-out` (`virsh net-list --all`: active, autostart yes), on `br-out-<id>` holding `10.33.<id>.1/24` (`ip -br addr show br-out-<id>`); libvirt adds no nft table and starts no dnsmasq for it. A node bridge has no libvirt network: VMs attach to it directly.
 
 NetworkManager's own settings for this are in `NetworkManager --print-config`, under `[device-autark8s]`: `keep-configuration=no` and `allowed-connections=except:origin:nm-initrd-generator`.
@@ -36,6 +37,12 @@ NetworkManager's own settings for this are in `NetworkManager --print-config`, u
 - **`ip -d link show vlan4000` shows a lower device other than the uplink:** stop. `nmcli connection delete autark8s-vlan4000` (this changes the host), tell an admin, and leave the role off that host until it is understood. The VLAN's parent is a profile UUID, so this shouldn't happen.
 - **The role refuses on a host it never ran on:** it expects no node bridge and no VLAN there. One left by hand is removed by hand first.
 - **Everything on the host is right and traffic still doesn't pass:** [cross-vswitch-connectivity.md](cross-vswitch-connectivity.md).
+
+## Likely causes
+
+Not seen on a running host; move it up to "Causes seen" when it is.
+
+- **6443, 50000 and the nodes' way out are closed, and SSH works:** the uplink isn't in the firewall's interface group. udev's rule, `/etc/udev/rules.d/90-autark8s-uplink.rules`, wants a physical card that uses its permanent MAC, the uplink's. `cat /sys/class/net/<uplink>/address /sys/class/net/<uplink>/addr_assign_type` prints that MAC and `0`. Run `autark8s host configure <host>`: it puts the card in the group, or stops and says what is wrong.
 
 ## The way back
 
