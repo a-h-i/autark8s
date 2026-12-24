@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-**Only for** a control plane that is the cluster's only one on its host, going to a host that has none of the cluster's. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
 
 ```mermaid
 flowchart TB
