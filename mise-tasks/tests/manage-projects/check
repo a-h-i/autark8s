@@ -2914,6 +2914,72 @@ tool_pins_tree() {
   [[ "$output" == *"mise.toml: "*"(at line 1, column 5)"* ]]
 }
 
+# sources_tree: a tree whose tasks list sources: `found` matches a file, and each name given matches none.
+sources_tree() {
+  export MISE_TRUSTED_CONFIG_PATHS=$fx MISE_OFFLINE=true
+  unset MISE_CEILING_PATHS MISE_TASK_SKIP
+  echo a >"$fx/file"
+  printf '[settings]\nexperimental = true\n[tasks.found]\nsources = ["file"]\nrun = "true"\n' >"$fx/mise.toml"
+  local name
+  for name in "$@"; do
+    printf '[tasks.%s]\nsources = ["no-such-file"]\nrun = "true"\n' "$name" >>"$fx/mise.toml"
+  done
+}
+
+@test "task-sources names each task whose sources match no file, cached or not, and behind a dependency" {
+  sources_tree
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  sources_tree plain
+  printf '[tasks.cached]\nsources = ["no-such-file"]\noutputs = ["out"]\ncache = { enabled = true }\ndepends = ["found"]\nrun = "true"\n' >>"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plain: its sources match no file"* ]]
+  [[ "$output" == *"cached: its sources match no file"* ]]
+  [[ "$output" != *"found: its"* ]]
+}
+
+@test "task-sources leaves out a task from outside the repository" {
+  sources_tree
+  export MISE_GLOBAL_CONFIG_FILE=$BATS_TEST_TMPDIR/global.toml
+  printf '[tasks.outside]\nsources = ["no-such-file"]\nrun = "true"\n' >"$MISE_GLOBAL_CONFIG_FILE"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+# stand_in <tool> <script>: a tool of that name, first on PATH, that runs the script with `real` set to the real one.
+stand_in() {
+  mkdir -p "$BATS_TEST_TMPDIR/stand-ins"
+  printf '#!/usr/bin/env bash\nreal=%q\n%s\n' "$(type -P "$1")" "$2" >"$BATS_TEST_TMPDIR/stand-ins/$1"
+  chmod +x "$BATS_TEST_TMPDIR/stand-ins/$1"
+  PATH=$BATS_TEST_TMPDIR/stand-ins:$PATH
+}
+
+@test "task-sources fails when the tasks can't be listed, or none has sources" {
+  sources_tree
+  stand_in jq 'exit 2'
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+  rm "$BATS_TEST_TMPDIR/stand-ins/jq"
+  printf '[tasks.plain]\nrun = "true"\n' >"$fx/mise.toml"
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"can't list the tasks that have sources"* ]]
+}
+
+@test "task-sources fails when mise words its warning otherwise" {
+  sources_tree
+  stand_in mise '"$real" "$@" 2> >(sed "s/no matching files/nothing that matches/" >&2)'
+  run autark8s_check --root "$fx" --only task-sources
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mise no longer warns of a task without sources"* ]]
+}
+
 @test "hadolint takes no rule to ignore from the environment" {
   mkdir -p "$fx/images/app"
   printf 'FROM ubuntu:latest\n' >"$fx/images/app/Dockerfile"

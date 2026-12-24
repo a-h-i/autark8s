@@ -1,0 +1,2 @@
+# mise stops looking for config here, so that `!@gitignore` is judged by the rules of the checkout it works in.
+ceiling_paths = ["{{ config_root | dirname }}", "{{ config_root }}/.claude/worktrees"]
