@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Before, when a cloned drive was attached to a host, `autark8s host configure` could wipe a partition of the clone instead of the one it meant to delete, or an array's member on it: both drives have the same partition IDs. Now the storage plan refuses to change either one and names both. One write can still come before that refusal: when the keyfile of an encrypted volume that stays is missing, the run makes a new one and adds it to the volume. With nothing to change on them, the run goes on and its `notes` name both: take the clone out before the host's next boot. A full copy of the system drive is refused even when nothing would change. A run that removes or resizes storage is also refused while an attached drive outside `hardware.drives` can't be read, as it may be a copy: the refusal names the drive and the command that failed. When you replace a mirrored drive, the new drive now gets IDs of its own in the same command that copies the partition table.
+custom:
+  Title: |-
+    A storage run no longer wipes a cloned drive instead of the drive it means.

@@ -37,11 +37,14 @@ KEYS = {
     "luks-dump:<dev>": "cryptsetup luksDump /dev/<dev>",
     "crypt-status:<mapper>": "cryptsetup status <mapper>",
     "dumpxml:<vm>": "virsh dumpxml <vm>",
+    "table:<disk>": "sfdisk --json /dev/<disk>",
     "wipefs:<dev>": "wipefs --json --output TYPE,UUID <the device's lsblk path>",
     "vm-disk:<vm>:<target>": "lsblk --nodeps --noheadings --paths --output NAME <the block disk's source path>",
 }
 TABLE_SIGNS = {"gpt", "dos", "PMBR"}
 KEPT_SIGNS = {"crypto_LUKS", "LVM2_member", "linux_raid_member"}
+# The signatures whose UUID one device alone carries; every member of an array carries the array's.
+ONE_DEVICE = {"crypto_LUKS": "LUKS", "LVM2_member": "physical volume"}
 EFI_MEMBER_SIGNS = ["linux_raid_member", "vfat"]
 OPEN_ON = {
     "cryp": ("a LUKS mapping", "crypto_LUKS"),
@@ -67,6 +70,7 @@ SAME_SIZE_SECTORS = 2048
 PARTUUID_NS = uuidlib.UUID("1b671a64-40d5-491e-99b0-da01ff1f3341")
 REINSTALL = "Changing it is a reinstall."
 REPLACE = "docs/procedures/replace-a-mirrored-drive.md"
+COPY = "one is a copy, so detach the one that isn't needed, or see docs/troubleshooting/host-storage.md"
 REMOVE_ORDER = [
     "add_to_devices_file",
     "retire_pool",
@@ -78,6 +82,8 @@ REMOVE_ORDER = [
     "wipe_drive",
 ]
 RESIZE_ORDER = ["resume_pvmove", "pvmove", "resize_pv", "resize_luks", "resize_partition"]
+# The actions after which what a device held can't be had back, or has moved.
+LOSES = [a for a in REMOVE_ORDER if a not in ("add_to_devices_file", "retire_pool")] + RESIZE_ORDER
 CREATE_ORDER = ["create_partition", "create_array", "format_luks", "open_luks", "create_vg"]
 
 
@@ -100,6 +106,22 @@ def wipefs_signatures(text):
         return [(r["type"], r.get("uuid")) for r in json.loads(text)["signatures"]]
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def partition_ref(drive, number, partuuid, start):
+    """Returns the reference of a partition: its number on a drive, and the GUID and start its table gives it."""
+    return {"drive": drive, "number": number, "partuuid": partuuid, "start": start}
+
+
+def ref_name(ref):
+    """Returns a reference in words, by what stays with the device."""
+    if "array" in ref:
+        return "the array " + ref["array"]
+    if "on" in ref:
+        return "/dev/mapper/" + ref["mapper"] if ref["mapper"] else "the LUKS volume on " + ref_name(ref["on"])
+    if "number" in ref:
+        return f"partition {ref['number']} of {ref['drive']}"
+    return ref["drive"]
 
 
 class Observation:
@@ -126,6 +148,7 @@ class Observation:
             return
         self._block()
         self._contents()
+        self._entries()
         self._mounts()
         self._lvm()
         self._md()
@@ -242,6 +265,39 @@ class Observation:
                 keep = fs[0]
                 d["fstype"] = keep
                 d["uuid"] = [u for t, u in signs if t == keep][0]
+
+    def _entries(self):
+        """Sets every partition entry of every drive's table, and how to name one that the kernel has no device for."""
+        self.entries, self.unseen, self.tables = [], {}, {}
+        for name, d in sorted(self.devs.items()):
+            if d["type"] != "disk":
+                continue
+            if name in self.drive_of:
+                table = self.drives[self.drive_of[name]]["table"]
+            else:
+                table = self._table_off_the_host_file(name)
+            self.tables[name] = table
+            kernel = {self.devs[c]["partn"]: c for c in self.children[name] if self.devs[c]["type"] == "part"}
+            for p in (table or {}).get("parts", []):
+                dev = kernel.get(p["n"])
+                if not dev:
+                    dev = f"partition {p['n']} of {name}"
+                    self.unseen[dev] = name
+                self.entries.append({"dev": dev, "guid": p["uuid"]})
+
+    def _table_off_the_host_file(self, disk):
+        """Returns the table of a drive that isn't in hardware.drives, or None when none can be read."""
+        key = "table:" + os.path.basename(disk)
+        if key not in self.cmds:
+            self.errors.append(f"the observation has no {key}")
+            return None
+        c = self.cmds[key]
+        if c.get("rc", 0) != 0:
+            return None
+        try:
+            return self._table(json.loads(c.get("stdout") or "")["partitiontable"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
 
     def _signatures(self):
         """Refuses a device on a hardware drive whose wipefs reading fails, is unclear or disagrees with sfdisk or the kernel.
@@ -660,6 +716,114 @@ class Observation:
     def disks_under(self, name):
         return [a for a in [name] + self.ancestors(name) if self.devs.get(a, {}).get("type") == "disk"]
 
+    def partition(self, did, number):
+        """Returns the kernel's partition of that number on a hardware drive, or None."""
+        dev = self.drives.get(did, {}).get("dev")
+        found = [
+            c for c in self.children.get(dev, []) if self.devs[c]["type"] == "part" and self.devs[c]["partn"] == number
+        ]
+        return found[0] if len(found) == 1 else None
+
+    def ref(self, dev, holds=False):
+        """Returns what a device is by what stays with it, for storage_resolve, or None when nothing does.
+
+        holds adds the md superblock, LUKS header or physical volume on it, by its UUID."""
+        d = self.devs.get(dev) or {}
+        parents = self.parents.get(dev, [])
+        r = None
+        if dev in self.drive_of:
+            r = {"drive": self.drive_of[dev]}
+        elif d.get("type") == "part" and len(parents) == 1 and parents[0] in self.drive_of:
+            did = self.drive_of[parents[0]]
+            entry = [p for p in (self.drives[did]["table"] or {}).get("parts", []) if p["n"] == d["partn"]]
+            if len(entry) == 1:
+                r = partition_ref(did, entry[0]["n"], entry[0]["uuid"], entry[0]["start"])
+        elif dev in self.md:
+            members = [self.ref(m, holds=True) for m in self.md[dev]["members"]]
+            if members and all(members):
+                r = {"array": self.md[dev]["uuid"], "members": members}
+        elif d.get("type") == "crypt" and len(parents) == 1:
+            on = self.ref(parents[0], holds=True)
+            if on:
+                r = {"mapper": os.path.basename(dev), "on": on}
+        if r and holds and d.get("fstype") in KEPT_SIGNS:
+            r["holds"] = {"type": d["fstype"], "uuid": d["uuid"]}
+        return r
+
+    def described(self, dev):
+        """Returns a device's kernel name and where it is, for a person to find it."""
+        disks = [self.unseen[dev]] if dev in self.unseen else self.disks_under(dev)
+        where = [self.drive_of.get(x) or f"{x}, which isn't in hardware.drives" for x in disks]
+        return f"{dev} (on {' and '.join(where)})"
+
+    def carriers(self, uuid):
+        """Returns the devices with an md superblock of that array, by wipefs."""
+        return sorted(
+            n
+            for n, signs in self.signs.items()
+            if any(t == "linux_raid_member" and plain_uuid(u) == plain_uuid(uuid) for t, u in signs or [])
+        )
+
+    def members(self, uuid):
+        """Returns the devices mdadm lists as an array's, running or not."""
+        own = {x for m in self.md.values() if plain_uuid(m["uuid"]) == plain_uuid(uuid) for x in m["members"]}
+        return sorted(own | {x for e in self.arrays if plain_uuid(e["uuid"]) == plain_uuid(uuid) for x in e["devices"]})
+
+    def twins(self):
+        """Returns the devices that share an identity, as {(device, ...): [identity, ...]}."""
+        # An array's members can show what is on the array, so they and the array count as one holder.
+        array_of = {n: m["uuid"] for n, m in self.md.items()}
+        for n, signs in self.signs.items():
+            array_of.update({n: u for t, u in signs or [] if t == "linux_raid_member"})
+        same = {}
+        for e in self.entries:
+            if e["guid"]:
+                same.setdefault(f"partition GUID {e['guid']}", {}).setdefault(e["dev"], set()).add(e["dev"])
+        for n, signs in self.signs.items():
+            holder = "array " + plain_uuid(array_of[n]) if n in array_of else n
+            for t, u in signs or []:
+                if t in ONE_DEVICE and u:
+                    same.setdefault(f"{ONE_DEVICE[t]} UUID {u}", {}).setdefault(holder, set()).add(n)
+        out = {}
+        for what, holders in sorted(same.items()):
+            if len(holders) > 1:
+                out.setdefault(tuple(sorted(set().union(*holders.values()))), []).append(what)
+        for uuid in sorted({e["uuid"] for e in self.arrays} | {m["uuid"] for m in self.md.values()}):
+            own = self.members(uuid)
+            others = set(self.carriers(uuid)) - set(own)
+            if own and others:
+                out.setdefault(tuple(sorted(others | set(own))), []).append(f"array UUID {uuid}")
+        return out
+
+    def unread(self):
+        """Returns what can't be read of the devices off the host file's drives and what to run, as {device: (what, command)}.
+
+        A drive with no medium has size 0; one that is blank reads as having no signatures."""
+        out = {}
+        for name, d in sorted(self.devs.items()):
+            if not reads_signatures(d["type"]) or self.signed(name) or not _int(d.get("size")):
+                continue
+            signs = self.signs.get(name)
+            table = self.tables.get(name)
+            parts = [c for c in self.children[name] if self.devs[c]["type"] == "part"]
+            shows_table = parts or {t for t, _ in signs or []} & TABLE_SIGNS
+            failed = [] if signs is not None else [f"`wipefs {name}`"]
+            if d["type"] == "disk" and not table and shows_table:
+                failed.append(f"`sfdisk --json {name}`")
+            if failed:
+                what = f"{self.described(name)} can't be read with {' and '.join(failed)}"
+                out[name] = (what, "run the command by hand to see why it fails")
+                continue
+            numbers = {p["n"] for p in table["parts"]} if table else set()
+            stale = sorted(c for c in parts if self.devs[c]["partn"] not in numbers)
+            if table and stale:
+                what = f"{self.described(name)} can't be read clearly: the kernel has {' and '.join(stale)}"
+                out[name] = (
+                    f"{what}, which its partition table doesn't have",
+                    f"run `blockdev --rereadpt {name}`, then run again",
+                )
+        return out
+
     def signed(self, name):
         """Returns whether a device is a drive, partition, array or LUKS mapping wholly on the host file's drives."""
         hw = {i["dev"] for i in self.drives.values() if i["dev"]}
@@ -714,6 +878,7 @@ class Planner:
                 step()
         if not self.errors:
             self.guard(self.actions)
+        self._copies()
         if self.errors:
             return {"errors": self.errors, "actions": [], "notes": self.notes}
         return {
@@ -723,6 +888,79 @@ class Planner:
             "protected": sorted(self.protected),
             "root_vg_uuid": self.root_vg_uuid,
         }
+
+    def _copies(self):
+        """Names the devices that share an identity: a refusal when an action touches one, or anything else is refused."""
+        o = self.o
+        if not hasattr(o, "entries") or not hasattr(o, "md"):
+            return
+        gone = {d for a in self.actions if a["action"] in REMOVE_ORDER for d in a["devs"]}
+        for a in self.actions:
+            if a["action"] == "create_partition":
+                has = sorted({e["dev"] for e in o.entries if e["guid"] == a["partuuid"]} - gone)
+                what = f"partition GUID {a['partuuid']}"
+            elif a["action"] == "create_array":
+                has = sorted({*o.members(a["uuid"]), *o.carriers(a["uuid"])} - gone)
+                what = f"array UUID {a['uuid']}"
+            else:
+                continue
+            if has:
+                self.errors.append(
+                    f"{a['action']} {a['target']} would give the {what}, which {' and '.join(o.described(n) for n in has)} already "
+                    f"has: {COPY}"
+                )
+        touched = {}
+        for a in self.actions:
+            for d in a["devs"]:
+                for n in [d] + o.ancestors(d) + o.descendants(d):
+                    touched.setdefault(n, f"{a['action']} {a['target']}")
+        refused = bool(self.errors)
+        for devs, same in sorted(o.twins().items()):
+            who = f"{' and '.join(o.described(n) for n in devs)} have the same {' and '.join(same)}"
+            by = sorted({touched[n] for n in devs if n in touched})
+            if by:
+                self.errors.append(f"{who}, and the plan would change one ({', '.join(by)}): {COPY}")
+            elif refused:
+                self.errors.append(f"{who}: {COPY}")
+            else:
+                self.notes.append(f"{who}. Nothing on them changes this run, but the next boot may open either: {COPY}")
+        loses = [f"{a['action']} {a['target']}" for a in self.actions if a["action"] in LOSES]
+        for name, (what, command) in o.unread().items():
+            if loses:
+                self.errors.append(
+                    f"{what}, so it may hold a copy of what the plan would change ({', '.join(loses)}): detach it, or {command}"
+                )
+            elif not refused:
+                self.notes.append(
+                    f"{what}. This run removes and resizes nothing; one that does is refused until {name} can be read"
+                )
+
+    def _at(self, dev, holds=True):
+        """Returns a device's reference for an action, refusing one that nothing lasting names."""
+        ref = self.o.ref(dev, holds)
+        if not ref:
+            self.errors.append(
+                f"{dev} would be changed, and it isn't a drive in hardware.drives, a partition of one, or an array or a LUKS "
+                "volume on those: remove what is on it by hand"
+            )
+        return ref
+
+    def _unlisted(self, dev):
+        """Returns the reference of a physical volume that LVM's devices file doesn't list, so LVM can't be asked for it."""
+        ref = self._at(dev)
+        return ref and dict(ref, holds=dict(ref["holds"], unlisted=True))
+
+    def _ref_dev(self, ref):
+        """Returns the kernel name the observation has for a reference, or None for a device that doesn't exist yet."""
+        o = self.o
+        if "array" in ref:
+            return next((n for n, m in o.md.items() if m["uuid"] == ref["array"]), None)
+        if "on" in ref:
+            name = "/dev/mapper/" + (ref["mapper"] or "")
+            return name if name in o.devs else None
+        if "number" in ref:
+            return o.partition(ref["drive"], ref["number"])
+        return o.drives.get(ref["drive"], {}).get("dev")
 
     def guard(self, actions):
         """Refuses any action that touches the protected set or re-creates a system drive's table."""
@@ -735,9 +973,13 @@ class Planner:
         by_partuuid = {(d.get("partuuid") or "").lower(): n for n, d in o.devs.items() if d.get("partuuid")}
 
         def strings(v):
+            """Yields each string of an action, and for each reference its GUID, its UUIDs and the device it names."""
             if isinstance(v, str):
                 yield v
             elif isinstance(v, dict):
+                if {"drive", "array", "on"} & set(v):
+                    yield self._ref_dev(v) or ""
+                    v = {k: x for k, x in v.items() if k != "drive"}
                 for x in v.values():
                     yield from strings(x)
             elif isinstance(v, list):
@@ -747,8 +989,6 @@ class Planner:
         for a in actions:
             what = f"{a.get('action')} {a.get('target')}"
             rest = {k: v for k, v in a.items() if k not in ("drive", "drive_dev")}
-            if a.get("mapper"):
-                rest["_mapper"] = "/dev/mapper/" + a["mapper"]
             for x in sorted(set(strings(rest))):
                 m = re.match(r"/dev/disk/by-partuuid/(.+)$", x)
                 dev = by_partuuid.get(m.group(1).lower()) if m else o.drives.get(x, {}).get("dev") or o.canon(x)
@@ -1162,10 +1402,7 @@ class Planner:
         self.part_dev = {}
         for did, info in o.drives.items():
             for p in (info["table"] or {}).get("parts", []):
-                found = [
-                    n for n in o.children.get(info["dev"], []) if (o.devs[n].get("partuuid") or "").lower() == p["uuid"]
-                ]
-                self.part_dev[(did, p["n"])] = found[0] if found else None
+                self.part_dev[(did, p["n"])] = o.partition(did, p["n"])
         names = {}
         for did, info in sorted(o.drives.items()):
             for p in (info["table"] or {}).get("parts", []):
@@ -1332,7 +1569,7 @@ class Planner:
             self.keep_vgs.add(pv["vg_uuid"])
             st["pv"] = pv
             if top not in o.pvs_listed:
-                self._act("add_to_devices_file", top, device=top, devs=[top])
+                self._act("add_to_devices_file", top, at=self._unlisted(top), devs=[top])
             return st
         if pv and pv.get("vg_name") == v:
             beyond = ", ".join(x for x in o.vg_pvs.get(pv["vg_uuid"], []) if x != top)
@@ -1583,13 +1820,20 @@ class Planner:
             removed_vgs.append(uuid)
             for p in pvs:
                 if p not in o.pvs_listed:
-                    self._act("add_to_devices_file", p, device=p, devs=[p])
+                    self._act("add_to_devices_file", p, at=self._unlisted(p), devs=[p])
             self._act("retire_pool", vg["vg_name"], vg=vg["vg_name"], undefine=vg["vg_name"] not in self.vgs, devs=[])
-            self._act("remove_vg", vg["vg_name"], vg=vg["vg_name"], vg_uuid=uuid, pvs=pvs, devs=list(pvs))
+            self._act(
+                "remove_vg",
+                vg["vg_name"],
+                vg=vg["vg_name"],
+                vg_uuid=uuid,
+                pvs=[self._at(p) for p in pvs],
+                devs=list(pvs),
+            )
         self._in_use(removed_vgs, "removed")
         for n, d in sorted(o.devs.items()):
             if d["type"] == "crypt" and self._on_hw(n) and n not in self.keep and n not in self.protected:
-                self._act("close_luks", os.path.basename(n), mapper=os.path.basename(n), devs=[n])
+                self._act("close_luks", os.path.basename(n), at=self._at(n, holds=False), devs=[n])
                 destroyed |= {n} | set(o.descendants(n))
                 gone |= {n} | set(o.descendants(n))
         for n, d in sorted(o.devs.items()):
@@ -1603,14 +1847,12 @@ class Planner:
                 self._act(
                     "erase_luks",
                     n,
-                    device=n,
+                    at=self._at(n),
                     uuid=lk.get("uuid"),
-                    label=lk.get("label"),
                     keyfile=lk.get("label")
                     if re.fullmatch(r"[A-Za-z0-9+_.-]+", lk.get("label") or "")
                     and lk.get("label") not in self._encrypted_names()
                     else None,
-                    dev_type=o.devs[n]["type"],
                     devs=[n],
                 )
                 destroyed |= {n} | set(o.descendants(n))
@@ -1631,10 +1873,8 @@ class Planner:
                 "stop_array",
                 md[0] if md else e["name"],
                 uuid=e["uuid"],
-                md=md[0] if md else None,
-                md_path="/dev/disk/by-id/md-uuid-" + e["uuid"],
-                members=e["devices"],
-                member_paths=[self._stable(m) for m in e["devices"]],
+                at=self._at(md[0], holds=False) if md else None,
+                members=[self._at(m) for m in e["devices"]],
                 devs=(md[:1] + e["devices"]),
             )
             for x in md[:1] + e["devices"]:
@@ -1652,7 +1892,7 @@ class Planner:
                     f"{did}:{p['n']}",
                     drive=did,
                     number=p["n"],
-                    partuuid=p["uuid"],
+                    at=partition_ref(did, p["n"], p["uuid"], p["start"]),
                     devs=[pd] if pd else [],
                 )
                 if pd:
@@ -1665,12 +1905,12 @@ class Planner:
                 "wipe_drive",
                 did,
                 drive=did,
-                device="/dev/disk/by-id/" + did,
+                at={"drive": did},
                 holds=held,
-                partition_paths=[
-                    "/dev/disk/by-partuuid/" + p["uuid"]
-                    for p in (o.drives[did]["table"] or {}).get("parts", [])
-                    if self.part_dev.get((did, p["n"]))
+                # Last first: a logical partition of an MBR drive goes before the extended one that holds its entry.
+                partitions=[
+                    partition_ref(did, p["n"], p["uuid"], p["start"])
+                    for p in sorted((o.drives[did]["table"] or {}).get("parts", []), key=lambda p: -p["n"])
                 ],
                 devs=[dev] + [x for x in parts if x],
             )
@@ -1685,14 +1925,6 @@ class Planner:
         for dev in self.sys_devs:
             if dev in destroyed:
                 self.errors.append(f"a removal would reach the system drive {dev}; nothing was planned")
-
-    def _stable(self, dev):
-        """Returns a by-id path for a whole hardware drive, a by-partuuid path for a partition, else the kernel name."""
-        o = self.o
-        if dev in o.drive_of:
-            return "/dev/disk/by-id/" + o.drive_of[dev]
-        pu = o.devs.get(dev, {}).get("partuuid")
-        return "/dev/disk/by-partuuid/" + pu.lower() if pu else dev
 
     def _never_destroyed(self, gone, headers):
         """Refuses a removal that reaches a kept or protected device, or a device other than an LV that a VM names."""
@@ -1733,10 +1965,10 @@ class Planner:
                 dev = self.o.by_tag(fields[1]) if "=" in fields[1] else self.o.canon(fields[1])
                 drop = shlex.quote("/^" + re.sub(r"([\\.\[\]*^$/])", r"\\\1", fields[0]) + "[[:space:]]/d")
                 for a in erased:
-                    if dev == a["device"] or src.lower() == (a["uuid"] or "").lower():
+                    if dev == a["target"] or src.lower() == (a["uuid"] or "").lower():
                         self.errors.append(
                             f'/etc/crypttab line "{line.strip()}" outside the storage role\'s block opens '
-                            f"{a['device']}, which the run would erase. If nothing needs that volume, delete the line "
+                            f"{a['target']}, which the run would erase. If nothing needs that volume, delete the line "
                             f"on the host and run again: sed -i {drop} /etc/crypttab"
                         )
 
@@ -1864,10 +2096,11 @@ class Planner:
             used.append((start, end))
             n = min(set(range(1, len(numbers) + 2)) - numbers)
             numbers.add(n)
-            s["partuuids"] = []
+            s["partuuids"], s["parts"] = [], []
             for d in dids:
                 pu = str(uuidlib.uuid5(PARTUUID_NS, f"{d}:{s['vg']}:{start}:{end}"))
                 s["partuuids"].append(pu)
+                s["parts"].append(partition_ref(d, n, pu, start))
                 self._act(
                     "create_partition",
                     s["vg"],
@@ -1880,6 +2113,7 @@ class Planner:
                     typecode="fd00",
                     name=s["vg"],
                     partuuid=pu,
+                    at=s["parts"][-1],
                     new_table=False,
                     devs=[],
                 )
@@ -1910,7 +2144,7 @@ class Planner:
             if not st["create"] or self.errors:
                 continue
             v = st["vg"]
-            base = self._base_path(st)
+            base = self._base_ref(st)
             if "base" in st["create"] and st["kind"] == "array":
                 a = st["on"]
                 self._act(
@@ -1918,7 +2152,8 @@ class Planner:
                     a,
                     name=a,
                     uuid=st["md_uuid"],
-                    members=["/dev/disk/by-id/" + m for m in self.arrays[a]["drives"]],
+                    at=base,
+                    members=[{"drive": m} for m in self.arrays[a]["drives"]],
                     devs=[o.drives[m]["dev"] for m in self.arrays[a]["drives"]],
                 )
             if "base" in st["create"] and st["kind"] == "mirror":
@@ -1927,7 +2162,8 @@ class Planner:
                     v,
                     name=v,
                     uuid=st["md_uuid"],
-                    members=["/dev/disk/by-partuuid/" + u for u in st["partuuids"]],
+                    at=base,
+                    members=st["parts"],
                     devs=[],
                 )
             existing = [st["base"]] if st["base"] and "base" not in st["create"] else []
@@ -1942,14 +2178,13 @@ class Planner:
             if self.errors:
                 continue
             if "luks" in st["create"]:
-                self._act("format_luks", v, vg=v, device=base, replaces=st["replaces"], devs=list(existing))
-                self._act("open_luks", v, vg=v, device=base, devs=list(existing))
+                self._act("format_luks", v, vg=v, at=base, replaces=st["replaces"], devs=list(existing))
+                self._act("open_luks", v, vg=v, at=base, devs=list(existing))
             self._act(
                 "create_vg",
                 v,
                 vg=v,
-                base=base,
-                device=mapper or (None if st["enc"] else base),
+                at=self._at(mapper, holds=False) if mapper else ({"mapper": None, "on": base} if st["enc"] else base),
                 encrypted=st["enc"],
                 replaces=[] if "luks" in st["create"] else st["replaces"],
                 devs=[mapper] if mapper else list(existing),
@@ -1976,19 +2211,23 @@ class Planner:
                 f"change them ({', '.join(what)}): make it whole first with {REPLACE}, then run again"
             )
 
-    def _base_path(self, st):
+    def _base_ref(self, st):
+        """Returns the reference of what a volume group is made on: a drive, an array or a partition, there or planned."""
         if st["kind"] == "whole":
-            return "/dev/disk/by-id/" + st["on"]
-        if st["kind"] in ("array", "mirror"):
-            if st["base"] and "base" not in st["create"]:
-                return st["base"]
-            if st["kind"] == "mirror":
-                h = uuidlib.uuid5(PARTUUID_NS, f"md:{st['vg']}:{','.join(st['partuuids'])}").hex
-            else:
-                h = uuidlib.uuid5(PARTUUID_NS, f"md:{st['on']}:{','.join(self.arrays[st['on']]['drives'])}").hex
-            st["md_uuid"] = ":".join(h[i : i + 8] for i in range(0, 32, 8))
-            return "/dev/disk/by-id/md-uuid-" + st["md_uuid"]
-        return "/dev/disk/by-partuuid/" + st["partuuid"]
+            return {"drive": st["on"]}
+        if st["base"] and "base" not in st["create"]:
+            return self._at(st["base"], holds=False)
+        if st["kind"] == "slice":
+            return st["at"]
+        if st["kind"] == "mirror":
+            of, members = f"{st['vg']}:{','.join(st['partuuids'])}", st["parts"]
+        else:
+            drives = self.arrays[st["on"]]["drives"]
+            of, members = f"{st['on']}:{','.join(drives)}", [{"drive": m} for m in drives]
+        h = uuidlib.uuid5(PARTUUID_NS, "md:" + of).hex
+        st["md_uuid"] = ":".join(h[i : i + 8] for i in range(0, 32, 8))
+        superblock = {"type": "linux_raid_member", "uuid": st["md_uuid"]}
+        return {"array": st["md_uuid"], "members": [dict(m, holds=superblock) for m in members]}
 
     def _place(self, did):
         o = self.o
@@ -2026,7 +2265,13 @@ class Planner:
         for i in items:
             ns = next_start(i["start"])
             if i["end"] > i["cur"] and i["end"] >= ns:
-                other = next(j for j in items if j["start"] == ns)
+                other = next((j for j in items if j["start"] == ns), None)
+                if not other:
+                    self.errors.append(
+                        f"the slice {i['stack']['vg']} can't grow to {gib((i['end'] - i['start'] + 1) * sector)} on {did}: there is "
+                        f"room for {gib((last - i['start'] + 1) * sector)} up to the end of the drive"
+                    )
+                    continue
                 self.errors.append(
                     f"the slice {i['stack']['vg']} can't grow to {gib((i['end'] - i['start'] + 1) * sector)} on {did}: partition {other['n']}{f' ({other["name"]})' if other['name'] else ''} is in the way"
                 )
@@ -2050,18 +2295,20 @@ class Planner:
         def put(s, start, end):
             items.append({"n": 0, "name": s["vg"], "start": start, "cur": end, "end": end, "stack": s})
             s["partuuid"] = str(uuidlib.uuid5(PARTUUID_NS, f"{did}:{s['vg']}:{start}:{end}"))
+            s["at"] = partition_ref(did, number(), s["partuuid"], start)
             self._act(
                 "create_partition",
                 s["vg"],
                 vg=s["vg"],
                 drive=did,
                 drive_dev=dev,
-                number=number(),
+                number=s["at"]["number"],
                 start=start,
                 end=end,
                 typecode="8309" if s["enc"] else "8e00",
                 name=s["vg"],
                 partuuid=s["partuuid"],
+                at=s["at"],
                 new_table=did in self.new_table
                 and not any(a["action"] == "create_partition" and a["drive"] == did for a in self.actions),
                 devs=[],
@@ -2122,7 +2369,7 @@ class Planner:
                 continue
             v, pv, mapper = st["vg"], st["pv"], st["mapper"]
             if pv and any(l.get("vg_uuid") == pv["vg_uuid"] and l.get("lv_attr", "")[:1] == "p" for l in o.lvs):
-                resumes.append(("resume_pvmove", v, {"vg": v, "devs": []}))
+                resumes.append(("resume_pvmove", v, dict(vg=v, at=self._at(st["top"]), devs=[st["top"]])))
                 self.notes.append(f"{v}: a pvmove was interrupted; it is resumed, and the next run plans the rest")
                 continue
             if st["kind"] == "slice":
@@ -2156,8 +2403,8 @@ class Planner:
                 sector=st.get("sector"),
                 name=v,
                 typecode="8309" if st["enc"] else "8e00",
-                mapper=os.path.basename(mapper) if mapper else None,
-                pv=st["top"] if pv else None,
+                at=self._at(st["base"]),
+                luks=self._at(mapper, holds=False) if mapper else None,
                 devs=[st["base"]],
             )
             if p_t < p_cur:
@@ -2175,7 +2422,11 @@ class Planner:
                     ops += self._moves(v, st["top"], n_t)
                     if n_cur > n_t:
                         ops.append(
-                            ("resize_pv", v, dict(vg=v, pv=st["top"], direction="shrink", size=t, devs=[st["top"]]))
+                            (
+                                "resize_pv",
+                                v,
+                                dict(vg=v, at=self._at(st["top"]), direction="shrink", size=t, devs=[st["top"]]),
+                            )
                         )
                 if crypt and l_cur > l_t:
                     ops.append(
@@ -2184,7 +2435,7 @@ class Planner:
                             v,
                             dict(
                                 vg=v,
-                                mapper=os.path.basename(mapper),
+                                at=self._at(mapper),
                                 direction="shrink",
                                 size=l_t // 512,
                                 devs=[mapper],
@@ -2210,11 +2461,13 @@ class Planner:
                         (
                             "resize_luks",
                             v,
-                            dict(vg=v, mapper=os.path.basename(mapper), direction="grow", size=None, devs=[mapper]),
+                            dict(vg=v, at=self._at(mapper), direction="grow", size=None, devs=[mapper]),
                         )
                     )
             if pv and (top_av - pe_start) // ext > n_cur:
-                ops.append(("resize_pv", v, dict(vg=v, pv=st["top"], direction="grow", size=None, devs=[st["top"]])))
+                ops.append(
+                    ("resize_pv", v, dict(vg=v, at=self._at(st["top"]), direction="grow", size=None, devs=[st["top"]]))
+                )
             grows += ops
         for action, target, fields in resumes + shrinks + grows:
             self._act(action, target, **fields)
@@ -2242,7 +2495,11 @@ class Planner:
                 if free[0][0] >= hi:
                     free.pop(0)
             moves.append(
-                ("pvmove", v, dict(vg=v, pv=pv, direction="shrink", source=f"{src}-{a + n - 1}", dest=dest, devs=[pv]))
+                (
+                    "pvmove",
+                    v,
+                    dict(vg=v, at=self._at(pv), direction="shrink", source=f"{src}-{a + n - 1}", dest=dest, devs=[pv]),
+                )
             )
         return moves
 
@@ -2316,8 +2573,11 @@ def storage_probes(observed, declared):
             nodes = []
         for n in nodes:
             walk(n)
+    listed = {c.get("stdout", "").strip() for k, c in cmds.items() if k.startswith("resolve:") and c.get("rc", 0) == 0}
     for name, d in sorted(devs.items()):
         base = os.path.basename(name)
+        if d.get("type") == "disk" and name not in listed:
+            probes.append({"key": "table:" + base, "argv": ["sfdisk", "--json", name]})
         if (d.get("type") or "").startswith("raid"):
             probes.append({"key": "mdadm-detail:" + base, "argv": ["mdadm", "--detail", "--export", "/dev/" + base]})
             probes.append({"key": "md-degraded:" + base, "argv": ["cat", f"/sys/block/{base}/md/degraded"]})
@@ -2373,22 +2633,20 @@ def storage_prepare(observed, declared):
             if spec.get("size_gib") or on == (storage.get("system") or {}).get("on"):
                 for p in (info["table"] or {}).get("parts", []):
                     if p["name"] == v:
-                        bases += [
-                            c
-                            for c in o.children.get(info["dev"], [])
-                            if (o.devs[c].get("partuuid") or "").lower() == p["uuid"]
-                        ]
+                        bases += [x for x in [o.partition(on, p["n"])] if x]
             else:
                 bases = [info["dev"]]
         for b in bases:
             lk = o.luks.get(b)
-            if not lk:
+            at = o.ref(b, holds=True)
+            if not lk or not at:
                 continue
             if spec.get("encrypted") and lk["label"] == v:
                 found.append(
                     {
                         "vg": v,
                         "device": b,
+                        "at": at,
                         "uuid": lk["uuid"],
                         "label": lk["label"],
                         "open": any(o.devs[c]["type"] == "crypt" for c in o.children.get(b, [])),
@@ -2437,7 +2695,7 @@ def storage_wiring(observed, declared):
             )
         if st["enc"]:
             u = o.luks[st["base"]]["uuid"]
-            w["luks"].append({"vg": v, "device": st["base"], "uuid": u})
+            w["luks"].append({"vg": v, "at": o.ref(st["base"], holds=True), "uuid": u})
             w["crypttab"].append(f"luks-{u} UUID={u} /etc/luks/{v}.key luks,nofail,x-systemd.device-timeout=90s")
             w["units"].append(f"systemd-cryptsetup@{systemd_escape_path('luks-' + u)}.service")
         elif st["kind"] == "slice":
@@ -2458,11 +2716,11 @@ def storage_wiring(observed, declared):
     return w
 
 
-def storage_collect(results, observed=None):
-    """Returns an observation from registered command results, each item carrying its key; adds to observed if given."""
+def storage_collect(results, observed=None, item="item"):
+    """Returns an observation from a loop's command results, each item carrying its key; adds to observed if given."""
     commands = dict((observed or {}).get("commands", {}))
     for r in results:
-        commands[r["item"]["key"]] = {"rc": r.get("rc", 0), "stdout": r.get("stdout", "")}
+        commands[r[item]["key"]] = {"rc": r.get("rc", 0), "stdout": r.get("stdout", "")}
     return {"commands": commands}
 
 
@@ -2489,10 +2747,10 @@ def storage_describe(action):
         "resize_pv": lambda: f"{a['direction']} to {f'{a["size"]} bytes' if a.get('size') else 'fill'}",
         "pvmove": lambda: f"extents {a['source']} to {', '.join(a['dest'])}",
         "format_luks": lambda: (
-            f"on {a['device']}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
+            f"on {ref_name(a['at'])}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
         ),
         "create_vg": lambda: (
-            f"on {a.get('device') or 'the LUKS volume on ' + a['base']}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
+            f"on {ref_name(a['at'])}{'; replaces ' + ', '.join(a['replaces']) if a.get('replaces') else ''}"
         ),
     }.get(a["action"])
     return f"{a['action']} {a['target']}{f' ({extra()})' if extra else ''}"
@@ -2547,6 +2805,197 @@ def storage_preflight(tree, ident, protected, below=(), mounts=True):
     return problems
 
 
+class Unresolved(Exception):
+    """A reference that no device on the host answers to, or more than one."""
+
+
+class Resolver:
+    """Finds the device a reference names in a fresh reading of the host, by what stays with the device."""
+
+    def __init__(self, reading):
+        self.cmds = (reading or {}).get("commands", {})
+        self.probes = []
+        self.nodes, self.parents, self.children = {}, {}, {}
+        self.absent = False
+        for n in self._json("lsblk", "blockdevices"):
+            self._walk(n, None)
+
+    def _json(self, key, field):
+        c = self.cmds.get(key) or {}
+        try:
+            if c.get("rc", 0) == 0:
+                return json.loads(c.get("stdout") or "")[field]
+        except (ValueError, KeyError, TypeError):
+            pass
+        raise Unresolved(f"{key} gave no usable answer (exit code {c.get('rc')})")
+
+    def _walk(self, node, parent):
+        name = node["name"]
+        self.nodes[name] = node
+        self.parents.setdefault(name, set())
+        self.children.setdefault(name, set())
+        if parent:
+            self.parents[name].add(parent)
+            self.children[parent].add(name)
+        for c in node.get("children") or []:
+            self._walk(c, name)
+
+    def device(self, ref):
+        """Returns the kernel's name of the device now, or None while a probe it needs hasn't been run."""
+        if "array" in ref:
+            dev = self._array(ref)
+        elif "on" in ref:
+            dev = self._mapping(ref)
+        elif "number" in ref:
+            dev = self._partition(ref)
+        else:
+            dev = self._drive(ref["drive"])
+        if dev and ref.get("holds"):
+            self._holds(dev, ref)
+        return dev
+
+    def _drive(self, did):
+        c = self.cmds.get("resolve:" + did) or {}
+        dev = (c.get("stdout") or "").strip() if c.get("rc", 0) == 0 else ""
+        if self.nodes.get(dev, {}).get("type") != "disk":
+            raise Unresolved(f"/dev/disk/by-id/{did} names {dev or 'nothing'}, which isn't a drive lsblk lists")
+        return dev
+
+    def _partition(self, ref):
+        disk = self._drive(ref["drive"])
+        name = ref_name(ref)
+        table = self._json("sfdisk:" + ref["drive"], "partitiontable")
+        entries = [p for p in table.get("partitions", []) if trailing_number(p.get("node")) == ref["number"]]
+        if len(entries) != 1:
+            raise Unresolved(f"{name} is in the partition table {len(entries)} times, not once")
+        guid, start = (entries[0].get("uuid") or "").lower(), _int(entries[0].get("start"))
+        if guid != ref["partuuid"].lower():
+            raise Unresolved(f"{name} isn't {ref['partuuid']} any more: its GUID is {guid or 'empty'}")
+        if start != ref["start"]:
+            raise Unresolved(f"{name} starts at sector {start}, not at the planned {ref['start']}")
+        found = [
+            c
+            for c in self.children[disk]
+            if self.nodes[c].get("type") == "part" and trailing_number(c) == ref["number"]
+        ]
+        if not found:
+            self.absent = True
+            raise Unresolved(f"{name} isn't in the kernel")
+        begins = _int(self.nodes[found[0]].get("start")) * 512
+        if len(found) != 1 or begins != start * _int(table.get("sectorsize", 512)):
+            raise Unresolved(f"{name} is {', '.join(sorted(found))} in the kernel, which starts at byte {begins}")
+        return found[0]
+
+    def _array(self, ref):
+        members = {self.device(m) for m in ref["members"]}
+        on = {c for m in members if m for c in self.children[m] if self.nodes[c].get("type", "").startswith("raid")}
+        if len(on) != 1:
+            raise Unresolved(f"{ref_name(ref)} is {', '.join(sorted(on)) or 'nothing'} on its members, not one array")
+        dev = on.pop()
+        if self.parents[dev] != members:
+            raise Unresolved(
+                f"{ref_name(ref)} is {dev}, on {', '.join(sorted(self.parents[dev]))}, not on {', '.join(sorted(m or '' for m in members))}"
+            )
+        return dev
+
+    def _mapping(self, ref):
+        base = self.device(ref["on"])
+        mapper = ref["mapper"]
+        if not mapper:
+            found = sorted({u for t, u in self._signs(base) or [] if t == "crypto_LUKS"})
+            if self.probes:
+                return None
+            if len(found) != 1:
+                raise Unresolved(f"{base} holds {len(found)} LUKS volumes, not one")
+            mapper = "luks-" + found[0]
+        dev = "/dev/mapper/" + mapper
+        if dev not in self.children[base] or self.nodes[dev].get("type") != "crypt" or self.parents[dev] != {base}:
+            raise Unresolved(f"{dev} isn't the LUKS volume open on {base}")
+        return dev
+
+    def _probe(self, key, argv):
+        """Returns a command's result, or None after asking for it."""
+        if key not in self.cmds:
+            self.probes.append({"key": key, "argv": argv})
+        return self.cmds.get(key)
+
+    def _signs(self, dev):
+        c = self._probe("wipefs:" + dev, ["wipefs", "--json", "--output", "TYPE,UUID", dev])
+        if c is None:
+            return None
+        signs = wipefs_signatures(c.get("stdout")) if c.get("rc", 0) == 0 else None
+        if signs is None:
+            raise Unresolved(f"wipefs gave no usable answer for {dev} (exit code {c.get('rc')})")
+        return signs
+
+    def _holds(self, dev, ref):
+        kind, uuid = ref["holds"]["type"], ref["holds"]["uuid"]
+        signs = self._signs(dev)
+        if signs is not None and {plain_uuid(u) for t, u in signs if t == kind} != {plain_uuid(uuid)}:
+            now = ", ".join(f"{t} {u}" for t, u in signs if u) or "nothing with a UUID"
+            raise Unresolved(f"{ref_name(ref)} ({dev}) doesn't hold {kind} {uuid} any more, but {now}")
+        if kind == "LVM2_member" and not ref["holds"].get("unlisted"):
+            self._reported(dev, uuid)
+
+    def _reported(self, dev, uuid):
+        """Requires that LVM, which finds a physical volume by its UUID, finds this one on this device and no other."""
+        argv = ["pvs", "--noheadings", "-o", "pv_major,pv_minor", "--select", "pv_uuid=" + uuid]
+        c = self._probe("pvs:" + uuid, argv)
+        if c is None:
+            return
+        rows = [":".join(l.split()) for l in (c.get("stdout") or "").splitlines() if l.strip()]
+        if c.get("rc", 0) != 0 or rows != [self.nodes[dev].get("maj:min")]:
+            raise Unresolved(
+                f"LVM finds the physical volume {uuid} on {', '.join(rows) or 'no device'} (exit code {c.get('rc')}), not on {dev} alone"
+            )
+
+
+def trailing_number(name):
+    """Returns the partition number a partition's name ends with, or None."""
+    m = re.search(r"(\d+)$", name or "")
+    return int(m.group(1)) if m else None
+
+
+def plain_uuid(uuid):
+    """Returns a UUID to compare: mdadm and wipefs write an array's with other separators and case; LVM's are case-sensitive."""
+    bare = re.sub(r"[-:]", "", uuid or "")
+    return bare.lower() if re.fullmatch(r"[0-9a-fA-F]{32}", bare) else bare
+
+
+def storage_resolve_commands(ref):
+    """Returns the commands, as [{key, argv}], whose output storage_resolve finds a reference's device in."""
+
+    def drives(r):
+        inner = r.get("members") or ([r["on"]] if "on" in r else [])
+        return {r["drive"]} if "drive" in r else {d for x in inner for d in drives(x)}
+
+    out = [{"key": "lsblk", "argv": ["lsblk", "--json", "--paths", "-o", "NAME,MAJ:MIN,TYPE,START"]}]
+    for d in sorted(drives(ref)):
+        out += [c for c in storage_drive_commands([d]) if not c["key"].startswith("md-member:")]
+    return out
+
+
+def storage_resolve(reading, ref):
+    """Returns {device, problems, probes, absent} for a reference: the device's name now, or why there is none.
+
+    probes are commands to run and add to the reading first; absent says a partition is in the table and not in the kernel."""
+    out = {"device": None, "problems": [], "probes": [], "absent": False}
+    r = None
+    try:
+        r = Resolver(reading)
+        out["device"] = r.device(ref)
+    except Unresolved as e:
+        out["problems"] = [str(e)]
+    if r:
+        out["absent"] = r.absent
+        out["probes"] = r.probes
+    if out["problems"]:
+        out["probes"] = []
+    if out["probes"] or out["problems"]:
+        out["device"] = None
+    return out
+
+
 def storage_plan(observed, declared):
     """Returns {errors, actions, notes} for a host."""
     return Planner(Observation(observed, declared), declared).plan()
@@ -2566,6 +3015,8 @@ class FilterModule:
             "storage_describe": storage_describe,
             "storage_erases": storage_erases,
             "storage_preflight": storage_preflight,
+            "storage_resolve": storage_resolve,
+            "storage_resolve_commands": storage_resolve_commands,
             "storage_vm_probes": storage_vm_probes,
             "storage_dump_safe": storage_dump_safe,
             "storage_reprobe": storage_reprobe,

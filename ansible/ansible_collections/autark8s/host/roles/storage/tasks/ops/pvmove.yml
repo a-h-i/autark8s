@@ -1,7 +1,12 @@
 ---
+- name: "Find the physical volume to move extents on: {{ storage_action.vg }}"
+  ansible.builtin.include_tasks: resolve.yml
+  vars:
+    storage_ref: "{{ storage_action.at }}"
+
 - name: Move extents off the end of the physical volume of {{ storage_action.vg }}
   ansible.builtin.command:
     argv: >-
-      {{ ['pvmove', '--alloc', 'anywhere', storage_action.pv ~ ':' ~ storage_action.source]
-      + storage_action.dest | map('regex_replace', '^', storage_action.pv ~ ':') | list }}
+      {{ ['pvmove', '--alloc', 'anywhere', storage_device ~ ':' ~ storage_action.source]
+      + storage_action.dest | map('regex_replace', '^', storage_device ~ ':') | list }}
   changed_when: true

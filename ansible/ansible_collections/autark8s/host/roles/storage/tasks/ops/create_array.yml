@@ -1,27 +1,24 @@
 ---
-- name: "Check each drive before mirroring it: {{ storage_action.name }}"
-  ansible.builtin.include_tasks: preflight.yml
-  vars:
-    storage_pf_device: "{{ item }}"
+- name: "Check each member before mirroring it: {{ storage_action.name }}"
+  ansible.builtin.include_tasks: claim_member.yml
   loop: "{{ storage_action.members }}"
+  loop_control:
+    loop_var: storage_ref
+    index_var: storage_member_index
 
-- name: Mirror the drives of the array {{ storage_action.name }}
+- name: Mirror the members of the array {{ storage_action.name }}
   ansible.builtin.command:
     argv: >-
       {{ ['mdadm', '--create', '/dev/md/' ~ storage_action.name, '--run', '--name=' ~ storage_action.name,
-      '--uuid=' ~ storage_action.uuid, '--level=1', '--raid-devices=' ~ (storage_action.members | length),
-      '--metadata=1.2', '--bitmap=internal'] + storage_action.members }}
+      '--uuid=' ~ storage_action.uuid, '--level=1', '--raid-devices=' ~ (storage_members | length),
+      '--metadata=1.2', '--bitmap=internal'] + storage_members }}
   changed_when: true
 
-- name: Wait for the array's device
-  ansible.builtin.command: udevadm settle --exit-if-exists=/dev/disk/by-id/md-uuid-{{ storage_action.uuid }}
+- name: Wait for udev to finish with the new array
+  ansible.builtin.command: udevadm settle
   changed_when: false
 
-- name: Wipe whatever the array's space held
-  ansible.builtin.command: wipefs --all --force /dev/disk/by-id/md-uuid-{{ storage_action.uuid }}
-  changed_when: true
-
-- name: Scrub the new array
-  ansible.builtin.include_tasks: scrub.yml
+- name: Blank the new array {{ storage_action.name }}
+  ansible.builtin.include_tasks: blank.yml
   vars:
-    storage_scrub_device: /dev/disk/by-id/md-uuid-{{ storage_action.uuid }}
+    storage_ref: "{{ storage_action.at }}"

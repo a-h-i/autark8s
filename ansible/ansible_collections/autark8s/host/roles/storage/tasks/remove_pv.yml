@@ -1,0 +1,7 @@
+---
+- name: Find and check the physical volume to remove
+  ansible.builtin.include_tasks: claim.yml
+
+- name: Remove the physical volume on {{ storage_device }}
+  ansible.builtin.command: pvremove --force --force --yes {{ storage_device }}
+  changed_when: true
