@@ -6,6 +6,7 @@
 package update
 
 import (
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,13 +14,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hashicorp/hcl/v2/hclparse"
+	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tofu"
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
@@ -44,7 +46,7 @@ var leftBehind = []Step{
 		Comment: "# The tools the autark8s CLI runs are in .mise/autark8s.toml, which `autark8s update` writes."},
 	AddComment{Path: miseFile, After: "[tools]", Comment: "# Your own tools. A tool pinned here wins over the release's pin in .mise/autark8s.toml."},
 	RenameText{Path: "tofu/clusters/*/outputs.tf", Pairs: [][2]string{
-		{`"The DNS records the cluster needs: create them at your DNS provider."`, `"The DNS records the cluster needs."`},
+		{`description = "The DNS records the cluster needs: create them at your DNS provider."`, `description = "The DNS records the cluster needs."`},
 	}},
 	GitHubHostKeys{},
 	UnusedProviders{},
@@ -90,7 +92,9 @@ type GitHubHostKeys struct{}
 func (GitHubHostKeys) Apply(env Env) ([]string, error) {
 	file := filepath.Join(env.Root, projectFile)
 	docs, err := yamledit.Read(file)
-	if err != nil {
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 	if !wantsGitHubKeys(docs) {
@@ -121,7 +125,8 @@ func wantsGitHubKeys(docs []*yaml.Node) bool {
 }
 
 // UnusedProviders takes the aws and azurerm providers v0.1's dns.tf used, with their locks, out of a cluster root that has no dns.tf
-// any more. It leaves a block that was changed, a provider another part of the root names, and a root with a module that is not the platform's.
+// any more. It leaves a block that was changed, a provider another part of the root names, and a whole root that has a module that is
+// not the platform's, JSON configuration, a file that does not parse, or a changed lock of such a provider.
 type UnusedProviders struct{}
 
 // dnsProviders are the providers' blocks in versions.tf as v0.1 ships them.
@@ -130,42 +135,18 @@ var dnsProviders = map[string]string{
 	"azurerm": "    azurerm = {\n      source  = \"hashicorp/azurerm\"\n      version = \"5.15.0\"\n    }\n",
 }
 
+const providerLock = ".terraform.lock.hcl"
+
 // Apply removes the blocks and returns the files it changed.
 func (UnusedProviders) Apply(env Env) ([]string, error) {
-	roots, err := filepath.Glob(filepath.Join(env.Root, "tofu/clusters/*/versions.tf"))
+	files, err := fs.Glob(os.DirFS(env.Root), "tofu/clusters/*/versions.tf")
 	if err != nil {
 		return nil, err
 	}
 	var changed []string
-	for _, versions := range roots {
-		dir := filepath.Dir(versions)
-		rel := path.Join("tofu/clusters", filepath.Base(dir))
-		raw, err := os.ReadFile(versions)
-		if err != nil {
-			return changed, err
-		}
-		left, removed := string(raw), []string(nil)
-		others, ok, err := otherConfig(dir)
-		if err != nil {
-			return changed, err
-		}
-		for _, name := range []string{"aws", "azurerm"} {
-			without := strings.Replace(left, dnsProviders[name], "", 1)
-			if ok && without != left && !regexp.MustCompile(`\b`+name+`(\b|_)`).MatchString(without+others) {
-				left, removed = without, append(removed, name)
-			}
-		}
-		if len(removed) == 0 {
-			continue
-		}
-		changed = append(changed, rel+"/versions.tf")
-		if err := os.WriteFile(versions, []byte(left), 0o644); err != nil {
-			return changed, err
-		}
-		wrote, err := unlockProviders(filepath.Join(dir, ".terraform.lock.hcl"), removed)
-		if wrote {
-			changed = append(changed, rel+"/.terraform.lock.hcl")
-		}
+	for _, versions := range files {
+		wrote, err := removeUnusedProviders(env.Root, path.Dir(versions))
+		changed = append(changed, wrote...)
 		if err != nil {
 			return changed, err
 		}
@@ -173,36 +154,149 @@ func (UnusedProviders) Apply(env Env) ([]string, error) {
 	return changed, nil
 }
 
-// otherConfig returns what the root's files other than versions.tf say, and false when it has a dns.tf, a file that does not parse or a
-// module that is not the platform's.
+// removeUnusedProviders takes the providers out of the root at rel and returns the files it wrote.
+func removeUnusedProviders(project, rel string) ([]string, error) {
+	dir := filepath.Join(project, filepath.FromSlash(rel))
+	raw, err := os.ReadFile(filepath.Join(dir, "versions.tf"))
+	if err != nil {
+		return nil, err
+	}
+	others, ok, err := otherConfig(dir)
+	if err != nil || !ok {
+		return nil, err
+	}
+	left, removed := string(raw), []string(nil)
+	for _, name := range []string{"aws", "azurerm"} {
+		without, ok := withoutProvider(left, name)
+		if ok && !regexp.MustCompile(`\b`+name+`(\b|_)`).MatchString(without+others) {
+			left, removed = without, append(removed, name)
+		}
+	}
+	if len(removed) == 0 {
+		return nil, nil
+	}
+	lock, err := os.ReadFile(filepath.Join(dir, providerLock))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	unlocked, ok := withoutLocks(string(lock), removed)
+	if !ok {
+		return nil, nil
+	}
+	// The lock goes first: a run that stops after it leaves the block that makes the next run finish.
+	var wrote []string
+	for _, f := range []struct{ name, was, is string }{{providerLock, string(lock), unlocked}, {"versions.tf", string(raw), left}} {
+		if f.is == f.was {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.is), 0o644); err != nil {
+			return wrote, err
+		}
+		wrote = append(wrote, rel+"/"+f.name)
+	}
+	return wrote, nil
+}
+
+// otherConfig returns what the root's files other than versions.tf say, and false when the root is one to leave alone.
 func otherConfig(dir string) (string, bool, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", false, err
 	}
 	var text strings.Builder
-	for _, file := range files {
-		if filepath.Base(file) == "dns.tf" {
+	for _, entry := range entries {
+		name := entry.Name()
+		asHCL, asJSON := tofu.ConfigFile(name)
+		if asJSON || name == "dns.tf" || name == "dns.tofu" {
 			return "", false, nil
+		} else if !asHCL {
+			continue
 		}
-		raw, err := os.ReadFile(file)
+		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return "", false, err
 		}
-		if filepath.Base(file) != "versions.tf" {
+		if name != "versions.tf" {
 			text.Write(raw)
 		}
-		parsed, diags := hclparse.NewParser().ParseHCL(raw, file)
-		if diags.HasErrors() {
+		body, ok := parseHCL(string(raw))
+		if !ok {
 			return "", false, nil
 		}
-		for _, block := range parsed.Body.(*hclsyntax.Body).Blocks {
+		for _, block := range body.Blocks {
 			if block.Type == "module" && !ofPlatform(block) {
 				return "", false, nil
 			}
 		}
 	}
 	return text.String(), true, nil
+}
+
+func parseHCL(text string) (*hclsyntax.Body, bool) {
+	file, diags := hclsyntax.ParseConfig([]byte(text), "", hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil, false
+	}
+	body, ok := file.Body.(*hclsyntax.Body)
+	return body, ok
+}
+
+// withoutProvider returns versions.tf without the provider's entry in required_providers, and false when it has none as v0.1 ships it.
+func withoutProvider(versions, name string) (string, bool) {
+	body, ok := parseHCL(versions)
+	if !ok {
+		return versions, false
+	}
+	for _, block := range body.Blocks {
+		if block.Type != "terraform" {
+			continue
+		}
+		for _, required := range block.Body.Blocks {
+			entry, ok := required.Body.Attributes[name]
+			if required.Type != "required_providers" || !ok {
+				continue
+			}
+			start, end := linesOf(versions, entry.SrcRange)
+			return versions[:start] + versions[end:], versions[start:end] == dnsProviders[name]
+		}
+	}
+	return versions, false
+}
+
+// withoutLocks returns the lock file without the providers, and false when it does not parse or one of them shares a line with something else.
+func withoutLocks(lock string, names []string) (string, bool) {
+	body, ok := parseHCL(lock)
+	if !ok {
+		return lock, false
+	}
+	for _, block := range slices.Backward(body.Blocks) {
+		if block.Type != "provider" || len(block.Labels) != 1 || !slices.Contains(names, strings.TrimPrefix(block.Labels[0], "registry.opentofu.org/hashicorp/")) {
+			continue
+		}
+		start, end := linesOf(lock, block.Range())
+		if strings.TrimSpace(lock[start:end]) != lock[block.Range().Start.Byte:block.Range().End.Byte] {
+			return lock, false
+		}
+		// The empty line that sets it off goes too: the one below, or above the last block.
+		if below := emptyLine.FindString(lock[end:]); below != "" {
+			end += len(below)
+		} else if above := strings.TrimRight(lock[:start], "\r\n"); end == len(lock) && above != "" {
+			start = len(above) + len(emptyLine.FindString(lock[len(above):]))
+		}
+		lock = lock[:start] + lock[end:]
+	}
+	return lock, true
+}
+
+var emptyLine = regexp.MustCompile(`^\r?\n`)
+
+// linesOf is where the lines the range is on start and end in text.
+func linesOf(text string, r hcl.Range) (start, end int) {
+	start = strings.LastIndexByte(text[:r.Start.Byte], '\n') + 1
+	if at := strings.IndexByte(text[r.End.Byte:], '\n'); at >= 0 {
+		return start, r.End.Byte + at + 1
+	}
+	return start, len(text)
 }
 
 // ofPlatform says whether the module's source is the platform's modules on ghcr.io.
@@ -217,20 +311,4 @@ func ofPlatform(module *hclsyntax.Block) bool {
 	}
 	address := value.AsString()
 	return strings.HasPrefix(address, release.ModuleArtifact+"?") || strings.HasPrefix(address, release.ModuleArtifact+"//")
-}
-
-// unlockProviders takes the providers out of the lock file, and says whether it wrote it.
-func unlockProviders(file string, names []string) (bool, error) {
-	raw, err := os.ReadFile(file)
-	if os.IsNotExist(err) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	block := regexp.MustCompile(`(?ms)^provider "registry\.opentofu\.org/hashicorp/(` + strings.Join(names, "|") + `)" \{\n.*?^\}\n\n?`)
-	left := block.ReplaceAllString(string(raw), "")
-	if left == string(raw) {
-		return false, nil
-	}
-	return true, os.WriteFile(file, []byte(strings.TrimRight(left, "\n")+"\n"), 0o644)
 }
