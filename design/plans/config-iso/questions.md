@@ -1,6 +1,6 @@
 # Questions for the maintainer
 
-1. **May iteration 1 be proven by one VM on `barn`?**
+1. **May iteration 2 be proven by one VM on `barn`?**
    - **Yes (recommended):** one control plane VM, set up as in the spike, installed twice, and removed after. Not timed; no server, no bootstrap and nothing shared. It costs an adopter nothing.
    - **`tests/e2e/run cluster --keep`, then the same steps:** also shows the real `cluster sync`. The stage alone takes about 29 minutes and two servers.
 2. **Should the ISO leave after the first boot?**

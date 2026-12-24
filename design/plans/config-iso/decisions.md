@@ -8,6 +8,7 @@ Proposed with the plan. None is the maintainer's yet.
 
 - **Proposed:** when the plan uploads an ISO that it does not build, sync plans again with `-replace` on the build.
 - **Why:** it acts only when an ISO is about to be uploaded, so a wiped folder plans nothing. It also covers a file that is there and old.
+- **What it costs:** in that case an adopter waits for two plans and sees both.
 - **Rejected:**
   - **Build when the file is missing** (`fileexists` in a trigger). [Run](findings.md#a-trigger-on-the-file): it plans a change after the first install, and twice after each logout. With the upload following the build, each of those also uploads the ISO of every VM again. An old file counts as present.
   - **Build the ISO in a data source, on every plan.** It needs no trigger and is always current. But every plan then writes every node's secrets to the build folder, state holds one more copy of each config, each project gets a provider more, and the first sync after the upgrade shows one entry destroyed per VM.
