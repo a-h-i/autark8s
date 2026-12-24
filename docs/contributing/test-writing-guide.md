@@ -49,6 +49,8 @@ A test is evidence for a claim about what our code does. It is judged by two que
   | An iteration with an outcome someone can observe | Its scenarios' tests too, written by someone who will not build it      |
   | Work on a critical path                          | Both, and the maintainer reads the scenarios and the code               |
 
+- **The second author is for a requirement that could be misread:** a builder's test shares the builder's reading of what is wanted. Where the outcome fits in a line and the builder's test states it as plainly, no second set is written, and review reads that test against the scenario.
+- **A scenario says what is new.** It does not restate what the code below already does and has tests for.
 - **An integration test checks our assumption, not the other side.** It is written where the other side's behaviour is undocumented, ambiguous or changing. What it showed is then pinned in the cheap test, with its reason, so the real run need not be repeated.
 - **Try more than the usual case.** Bugs come through where only the expected input and machine were tried:
   - a second project, a second document in a file, an empty value, a list where a string is expected;
