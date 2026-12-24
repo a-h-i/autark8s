@@ -58,6 +58,6 @@ A merged fix protects nobody until a release carries it. For each of the board's
 
 ## A pull request of the board
 
-Titled `fix(<scope>): <what is now refused, checked or kept secret>`, written in full as `CONTRIBUTING.md` ("Commits and pull requests") says. Its first lines give what was wrong, the path, the severity and the supported lines it is in. Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw.
+Titled `fix(<scope>): <what is now refused, checked or kept secret>`, written in full as `CONTRIBUTING.md` ("Commits and pull requests") says. Its first lines give what was wrong, the path, the severity and the supported lines it is in. Labels: the `area/` label, `security`, `agent/security-board`, and `backport/vX.Y` for each supported line that carries the flaw and that [the release flow](../../../docs/contributing/release-flow.md#8-backporting-a-fix) backports to.
 
 At most five new issues a run, labelled `security`, with the severity in `Why it matters`. The run's comment names the highest severity among what it opened, and has what else it saw.
