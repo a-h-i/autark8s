@@ -6,6 +6,8 @@ Status: draft
 
 **The page stops when the project may differ from what was last applied** ([5](#the-scenarios)). Cost: a reader with any commit or edit since their last apply, for another cluster or an update too, or who noted no commit, is left on two control planes with no spare, and asks for help. Recommended.
 
+**A failed apply is a stop** ([4](#the-scenarios)), where the published page allows a limited retry. Cost: a reader whose apply failed on a refused connection waits for help instead of retrying. Recommended.
+
 ## Outcome
 
 A cluster of three lost one control plane's VM and system disk. Its reader checks the case, runs `cluster sync`, reads the plan, types `yes`, and has three control planes again under the same names. Nothing is removed from etcd by hand and the topology is not edited.
@@ -30,15 +32,16 @@ A **stop** means: change nothing, keep every disk, and ask for help.
 **2. The page goes on only with a quorum it has seen.** Each survivor answers `etcd status` itself, both name the same leader, it is one of the two, and each lists the three expected voters. Silence, disagreement or anything unclear is a stop. Sync itself runs without quorum and says nothing.
 
 - **Test: script,** on both survivors' recorded output.
-- **Test: live,** on the kept cluster after the clean run: with nothing paused the check goes on, and with a survivor paused it stops. This is the one live break: the judgement is new, and what a paused member makes `talosctl` do is not ours.
+- **Test: live,** on the kept cluster after the clean run: it asks two control planes, one of them the leader. With nothing paused the check goes on, and with the follower of the two paused it stops. The third voter stays up, so the stop comes from the silence alone. This is the one live break: the judgement is new, and what a paused member makes `talosctl` do is not ours.
 
 **3. The page goes on only with a whole loss.** A system disk or config ISO left, a VM there without its disk or shut off, or a host that does not answer, is a stop.
 
 - **Test: script,** on recorded `virsh` output, with the whole loss as the case that goes on.
 
-**4. The reader answers yes only to the six actions,** for the lost one on its own host: its domain, system volume and config ISO created; its `terraform_data.config_iso` replaced; its `terraform_data.system_disk` and `terraform_data.vms` updated in place. Anything else is no: an existing domain or volume, `talos_cluster`, a Talos machine, DNS, a file, another node or host. A retry may hold only what is left of the six.
+**4. The reader answers yes only to the six actions,** for the lost one on its own host: its domain, system volume and config ISO created; its `terraform_data.config_iso` replaced; its `terraform_data.system_disk` and `terraform_data.vms` updated in place. Anything else is no: an existing domain or volume, `talos_cluster`, a Talos machine, DNS, a file, another node or host, or one of the six missing. After a failed apply the reader stops and asks for help: no second sync.
 
-- **Test: script,** on the recorded replacement plans, and on copies with one line added, changed or removed.
+- **Test: script,** on the recorded plain-sync replacement plans, and on copies with one line added, changed or removed.
+- **Test: review** for the stop after a failed apply. The stage does not retry either: a failed apply fails the run.
 
 **5. The reader says yes only when they know the inputs are the applied ones.** The page asks: "Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?" Yes, or not sure, is a stop, even with exactly the six actions. No means all of this: their own record names the commit of an apply of this cluster that finished, from a clean tree, and `HEAD` is that commit with a clean tree now. A preview or a declined prompt is not an apply.
 
@@ -71,6 +74,7 @@ A **stop** means: change nothing, keep every disk, and ask for help.
 
 ## What no run here shows
 
+- A retry after a failed apply: nobody has seen a plain sync's retry plan. A recorded one would bring the retry back. How often a first apply fails is not known either.
 - Losing the last control plane by name, or etcd's leader on purpose: each was run once by hand with a plain sync, and the stage does not repeat it.
 - A disk that failed rather than was deleted.
 - A large etcd: the runs held about 20 MB, so the new member caught up in seconds.
