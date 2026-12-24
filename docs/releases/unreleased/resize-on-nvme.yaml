@@ -1,0 +1,7 @@
+component: Fixed
+kind: host
+body: |-
+  Before, `autark8s host configure` stopped when `size_gib` of a volume group on an NVMe drive had changed, with "lsblk lists ... first, not ...". Making a group bigger stopped before any change. Making it smaller stopped with the volume group, and its LUKS volume if encrypted, already smaller and the partition not. No data was lost. If a host stopped that way, run `autark8s host configure` on it again: it finishes the resize.
+custom:
+  Title: |-
+    A volume group on an NVMe drive can be made bigger and smaller.

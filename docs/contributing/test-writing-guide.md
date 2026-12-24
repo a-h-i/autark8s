@@ -148,6 +148,7 @@ These are tested on rendered scenarios and fakes, on this machine. None reaches 
 
 - **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
 - **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.
+- **A change to how the storage role resizes a volume group** is run with `tests/host-vm/run resize`, by hand: no CI job does. With `--base <commit>`, it shows what that commit does with the same resize first.
 
 ### Both sets of tools
 

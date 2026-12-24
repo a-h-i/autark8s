@@ -5,6 +5,7 @@
 
 # Usage: tests/host-vm/run fresh [--base <git-ref>] [--keep]
 #        tests/host-vm/run upgrade --base <git-ref> [--no-change] [--keep]
+#        tests/host-vm/run resize [--base <git-ref>] [--keep]
 #
 # Runs the host playbook against a throwaway VM shaped like an installed host
 # (tests/host-vm/image, which the install playbook makes; tests/host-vm/base-image for <git-ref>'s), as the host file
@@ -22,7 +23,12 @@
 #             With --no-change, a changed task fails the run. It then runs the
 #             working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
-# Both then check the host with tests/host-vm/verify, reboot it, open its root
+#   resize    gives each data drive a volume group of its own, `data` encrypted and `plain` not, makes each one bigger,
+#             then smaller, and fails if a second run of any step changes anything, or if a layer has the wrong
+#             size or a logical volume lost its content. It ends with a reboot and the same checks.
+#             With --base, the VM is one that <git-ref> installed and set up, and the tree at <git-ref> tries
+#             each resize first: where it stops, the working tree's run has to finish the resize.
+# The first two then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
 # which a fixture replaces the hosts, clusters and vSwitches of the topology, the
@@ -42,9 +48,9 @@ source "$here/vm.sh"
 source "$here/tree.sh"
 source "$here/repo.sh"
 
-usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep]"
+usage="usage: tests/host-vm/run fresh [--base <git-ref>] [--keep] | upgrade --base <git-ref> [--no-change] [--keep] | resize [--base <git-ref>] [--keep]"
 scenario=${1:-}
-[[ $scenario == fresh || $scenario == upgrade ]] || vm_die "$usage"
+[[ $scenario == fresh || $scenario == upgrade || $scenario == resize ]] || vm_die "$usage"
 shift
 base='' no_change=false keep=false
 while [[ $# -gt 0 ]]; do
@@ -63,7 +69,7 @@ while [[ $# -gt 0 ]]; do
     *) vm_die "$usage" ;;
   esac
 done
-[[ $scenario == fresh || -n $base ]] || vm_die "$usage"
+[[ $scenario != upgrade || -n $base ]] || vm_die "$usage"
 
 if [[ -n $base ]]; then
   git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null || vm_die "no commit $base in this repository"
@@ -144,6 +150,69 @@ verify_host() {
     || vm_die "udev's database does not say what the disks hold"
 }
 
+# second_run <what> <tree> <log>: runs the tree's playbook again, and stops if that changes anything.
+second_run() {
+  run_play "$1" "$2" "$3"
+  [[ $(changed_count "$3") == 0 ]] && return
+  changed_tasks "$3" >&2
+  vm_die "$1 changed the tasks above; a run on a host that is already set up must change nothing"
+}
+
+# declare_groups <data's GiB> <plain's GiB>: each tree's host file asks for these two groups, one on each data drive.
+declare_groups() {
+  local tree
+  for tree in "$HOST_VM_STATE"/tree-*; do
+    ONE=$(vm_drive_id "${HOST_VM_DATA_SERIALS[0]}") TWO=$(vm_drive_id "${HOST_VM_DATA_SERIALS[1]}") DATA=$1 PLAIN=$2 GIB=$HOST_VM_DATA_GIB \
+      mise -C "$HOST_VM_TOOLS" exec -- yq -i 'del(.storage.arrays)
+        | .storage.volume_groups.data = {"on": strenv(ONE), "encrypted": true, "size_gib": env(DATA)}
+        | .storage.volume_groups.plain = {"on": strenv(TWO), "encrypted": false, "size_gib": env(PLAIN)}
+        | (.hardware.drives[] | select(.id == strenv(ONE) or .id == strenv(TWO))).capacity_gib = env(GIB)' \
+      "$tree/topology/hosts/$HOST_VM_NAME.yaml"
+  done
+}
+
+# group_layers <group>: the GiB of its partition, whether LUKS is on it, and the MiB its volume group is smaller than the partition.
+group_layers() {
+  vm_ssh "pv=\$(pvs --noheadings -o pv_name -S vg_name=$1 | xargs)
+    part=\$(lsblk -snrpbo TYPE,SIZE \"\$pv\" | awk '\$1 == \"part\" { print \$2 }')
+    crypt=\$(lsblk -snro TYPE \"\$pv\" | grep -cx crypt)
+    vg=\$(vgs --noheadings --units b --nosuffix -o vg_size $1 | xargs)
+    echo \"\$((part >> 30)) \$crypt \$(((part - vg) >> 20))\""
+}
+
+# check_groups <data's GiB> <plain's GiB>: each group's layers fill the size asked for, and its volume holds what was written.
+check_groups() {
+  local group size crypt got lost sum
+  for group in data:"$1":1 plain:"$2":0; do
+    IFS=: read -r group size crypt <<<"$group"
+    got=$(group_layers "$group") || vm_die "can't read the layers of the volume group $group"
+    say "$group: a partition of ${got%% *} GiB, LUKS and the MiB above it not in the group: ${got#* }"
+    lost=${got##* }
+    [[ ${got% *} == "$size $crypt" && $lost -ge 0 && $lost -le 32 ]] \
+      || vm_die "the volume group $group has '$got', not a partition of $size GiB, filled"
+    sum=$(vm_ssh "sha256sum < /dev/$group/kept") || vm_die "can't read the volume of $group"
+    [[ $sum == "${kept[$group]}" ]] || vm_die "the volume of $group lost its content"
+  done
+}
+
+# resize <what> <data's GiB> <plain's GiB>: with --base its tree tries first, then the working tree's run resizes, and a second changes nothing.
+resize() {
+  local what=$1 name=${1// /-}
+  shift
+  declare_groups "$@"
+  if [[ -n $base ]]; then
+    if tree_play "$HOST_VM_STATE/tree-base" host "$HOST_VM_STATE/$name-base.log" --apply; then
+      say "$what: the tree at $base did it"
+    else
+      say "$what: the tree at $base stopped: $(grep -m 1 '\[ERROR\]' "$HOST_VM_STATE/$name-base.log")"
+    fi
+    say "$what: after it, $(group_layers "${what##* }") (GiB of the partition, LUKS, MiB not in the group)"
+  fi
+  run_play "$what" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name.log"
+  check_groups "$@"
+  second_run "$what, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/$name-again.log"
+}
+
 if [[ -n $base ]]; then
   image=$("$here/base-image" "$base")
 else
@@ -154,6 +223,8 @@ if [[ $scenario == fresh && -n $base && $image == "$("$here/image" --path)" ]]; 
   passed=true
   exit 0
 fi
+# A group of 2 GiB needs a drive with room for its GPT too.
+[[ $scenario != resize ]] || HOST_VM_DATA_GIB=3
 say "starting the VM"
 vm_boot_image "$image"
 make_tree head WORKTREE
@@ -180,7 +251,7 @@ if [[ $scenario == fresh ]]; then
     changed_tasks "$HOST_VM_STATE/second.log" >&2
     vm_die "the second run changed the tasks above; a run on a host that is already set up must change nothing"
   fi
-else
+elif [[ $scenario == upgrade ]]; then
   make_tree base "$base"
   if [[ -f $HOST_VM_STATE/tree-base/packaging/host/autark8s-host.spec || -f $HOST_VM_STATE/tree-base/packaging/autark8s-host.spec ]]; then
     repo_build base
@@ -200,6 +271,30 @@ else
     changed_tasks "$HOST_VM_STATE/again.log" >&2
     vm_die "the second run of this tree changed the tasks above; a run on a host it has set up must change nothing"
   fi
+else
+  first="head"
+  if [[ -n $base ]]; then
+    first=base
+    make_tree base "$base"
+    repo_build base
+  fi
+  declare_groups 1 1
+  run_play "setting the host up with two volume groups of 1 GiB" "$HOST_VM_STATE/tree-$first" "$HOST_VM_STATE/first.log"
+  declare -A kept
+  for group in data plain; do
+    kept[$group]=$(vm_ssh "lvcreate --yes --quiet --quiet -L 64m -n kept $group >&2 && dd if=/dev/urandom of=/dev/$group/kept bs=1M count=64 oflag=direct status=none && sha256sum < /dev/$group/kept") \
+      || vm_die "can't write a volume in $group"
+  done
+  check_groups 1 1
+  resize "grow data" 2 1
+  resize "shrink data" 1 1
+  resize "grow plain" 1 2
+  resize "shrink plain" 1 1
+  vm_reboot "$HOST_VM_STATE/tree-head"
+  check_groups 1 1
+  passed=true
+  say "passed"
+  exit 0
 fi
 verify_host "what the playbook left on the host"
 vm_reboot "$HOST_VM_STATE/tree-head"

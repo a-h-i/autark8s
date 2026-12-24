@@ -47,7 +47,7 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - A test mirror has two drives, and an unencrypted root is installed nowhere.
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
-  - a resize;
+  - a resize on a SATA drive. `tests/host-vm/run resize` shows one on NVMe, and CI doesn't run it;
   - how `partx` treats a held partition;
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
   - the LVM devices file after a reinstall;
