@@ -111,10 +111,7 @@ e2e_lost_destroy() {
   if ! e2e_broken lost:down; then
     e2e_destroy_vm "$L_HOST" "$L_CP"
   fi
-  e2e_select_host "$L_HOST"
-  local listing
-  listing=$(e2e_host_ssh virsh list --all --name) || e2e_fail down "could not list the VMs of $L_HOST"
-  ! rg -qx "$L_CP" <<<"$listing" || e2e_fail down "$L_CP's VM is still defined on $L_HOST"
+  e2e_step1_finds down "$L_CP"
   ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with the control plane gone"
   e2e_lost_credentials
 }

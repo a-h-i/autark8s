@@ -802,6 +802,80 @@ EOF
   [[ $status -ne 0 && $output == *"the host still has small-cp-1"* ]]
 }
 
+# A host for step 1 of the recovery pages: ssh runs the command in a shell of its own, and virsh prints what the host's folder holds.
+step1_hosts() {
+  cat >"$stub/ssh" <<'STUB'
+#!/usr/bin/env bash
+host=${1#root@}
+shift
+[[ $host != "${STUB_SILENT:-}" ]] || exit 255
+cd "$BATS_TEST_TMPDIR/hosts/$host" && exec bash -c "$*"
+STUB
+  cat >"$stub/virsh" <<'STUB'
+#!/usr/bin/env bash
+[[ "${PWD##*/} $1" != "${STUB_FAIL:-}" ]] || { echo "error: failed to connect to the hypervisor" >&2; exit 1; }
+case $1 in
+  list) cat vms ;;
+  pool-list) printf 'images\nvms\n\n' ;;
+  vol-list) cat "pool-$2" ;;
+esac
+STUB
+  chmod +x "$stub/ssh" "$stub/virsh"
+  mkdir -p hosts/192.0.2.4 hosts/192.0.2.5
+  e2e_host_address() { echo "192.0.2.$1"; }
+  e2e_adopter() { "$@"; }
+}
+
+# What virsh printed in a run: the VMs of a host, or a pool's volumes.
+vms() { printf '%s\n' ' Id   Name             State' '--------------------------------' "$@" ''; }
+volumes() { printf '%s\n' ' Name                    Path' '---------------------------------------------------------' "$@" ''; }
+
+@test "step 1 of the recovery pages names a control plane that runs, is shut off or left its disk, on any host" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  step1_hosts
+  local first=hosts/192.0.2.4 second=hosts/192.0.2.5
+  volumes ' talos-small.iso   /var/lib/libvirt/images/talos-small.iso' | tee "$first/pool-images" >"$second/pool-images"
+  vms ' 1    small-worker-1   running' >"$second/vms"
+  volumes ' small-worker-1-system   /dev/vms/small-worker-1-system' >"$second/pool-vms"
+  volumes ' small-cp-1-system   /dev/vms/small-cp-1-system' >"$first/pool-vms"
+
+  vms ' 1    small-cp-1   running' >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host VM running" "small-host volume small-cp-1-system"
+  run e2e_step1_finds down small-cp-1
+  [[ $status -eq 1 && $output == *"must name of small-cp-1: nothing; it names: small-host VM running"* ]]
+  vms ' -    small-cp-1   shut off' >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host VM shut off" "small-host volume small-cp-1-system"
+  vms >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host volume small-cp-1-system"
+  volumes >"$first/pool-vms"
+  e2e_step1_finds down small-cp-1
+  run e2e_step1_finds down small-cp-1 "small-host volume small-cp-1-system"
+  [[ $status -eq 1 && $output == *"it names: nothing"* ]]
+  volumes ' small-cp-1-system       /dev/vms/small-cp-1-system' ' small-worker-1-system   /dev/vms/small-worker-1-system' >"$second/pool-vms"
+  e2e_step1_finds down small-cp-1 "small-host-2 volume small-cp-1-system"
+}
+
+@test "step 1 of the recovery pages stops at a host that is silent and at any listing that fails" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  step1_hosts
+  local host listing
+  for host in 192.0.2.4 192.0.2.5; do
+    vms >"hosts/$host/vms"
+    volumes | tee "hosts/$host/pool-images" >"hosts/$host/pool-vms"
+  done
+  e2e_step1_finds down small-cp-1
+  for host in 192.0.2.4 192.0.2.5; do
+    STUB_SILENT=$host run e2e_step1_finds down small-cp-1
+    [[ $status -eq 1 && $output == *"step 1 failed on a host that answers"* ]]
+    for listing in list pool-list vol-list; do
+      STUB_FAIL="$host $listing" run e2e_step1_finds down small-cp-1
+      [[ $status -eq 1 && $output == *"step 1 failed on a host that answers"* ]]
+    done
+  done
+}
+
 @test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
   source "$repo/tests/e2e/move.sh"
   header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
