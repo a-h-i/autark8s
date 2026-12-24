@@ -1,7 +1,33 @@
+#!/usr/bin/env -S scripts/traced bash
+#MISE description="The README's diagrams are what the generator draws"
+#MISE tags=["check"]
+#MISE depends=["diagrams-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "scripts/diagrams/**",
+#MISE   "scripts/go.work",
+#MISE   "go.work",
+#MISE   "web-docs/**",
+#MISE   "examples/reference/**",
+#MISE   "design/assets/**",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/diagrams"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+# The key holds none of these, and each changes what is built.
+unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 
 # The README's diagrams in design/assets/ are what scripts/diagrams generates from
 # the example topology and web-docs/components.yaml: each committed SVG equals the generator's output.
@@ -32,3 +58,5 @@ check_diagrams() {
   done
   return "$bad"
 }
+
+run_check diagrams "$@"

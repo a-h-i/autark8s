@@ -7,8 +7,8 @@ name: check
 # for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
 # update journey runs here too, replayed the same way.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
-# every test, lint and the update journey with no stored result, and checks each cached task's list of files, with
-# strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
+# every test, check, lint and the update journey with no stored result, and checks each cached task's list of files,
+# with strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
 # alone, with no stored result.
 on:
   push:
@@ -60,6 +60,8 @@ jobs:
         run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
       - name: Every test file is a task
         run: scripts/check-test-modes
+      - name: Every task file is run by something
+        run: scripts/check-task-tags
       - uses: ./.github/actions/cache-dependencies
         if: env.UNCACHED != 'true'
       - name: Static checks and tests
@@ -78,13 +80,12 @@ jobs:
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ !inputs.uncached && '1' || '' }}
         run: mise run test
-      - name: Lints, with no stored result
+      - name: Static checks, with no stored result
         if: ${{ !cancelled() && env.UNCACHED == 'true' && !inputs.uncached }}
         env:
           MISE_TASK_CACHE: "off"
           TRACED: "1"
-        run: |
-          mise run --continue-on-error check-fixture ::: 'lint:*'
+        run: mise run --continue-on-error check
       # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.
       - name: The adopter's update journey
         if: ${{ !cancelled() }}

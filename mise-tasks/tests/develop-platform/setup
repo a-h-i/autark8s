@@ -71,9 +71,17 @@ STUB
   printf '#!/bin/sh\nsleep 0.2\nmkdir node_modules\n' >mise/bin/npm
   cat >mise/bin/go <<'STUB'
 #!/bin/sh
-test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch "${0##*/}.ran"
+touch "${0##*/}.ran"
 STUB
-  # A test task that needs both, beside the checks.
+  # A check and a test task that each need both.
+  mkdir -p mise-tasks/check
+  cat >mise-tasks/check/both <<'TASK'
+#!/bin/sh
+#MISE tags=["check"]
+#MISE depends=["ansible-deps", "diagrams-deps"]
+test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node_modules && touch check.ran
+TASK
+  chmod +x mise-tasks/check/both
   cat >mise-tasks/tests/a/none <<'TASK'
 #!/bin/sh
 #MISE depends=["ansible-deps", "diagrams-deps"]
@@ -81,5 +89,6 @@ test -d ansible/collections/ansible_collections && test -d scripts/diagrams/node
 TASK
   mise run pre-push
   [ -f go.ran ]
+  [ -f check.ran ]
   [ -f tests.ran ]
 }

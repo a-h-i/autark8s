@@ -13,10 +13,7 @@
 # `mise run --affected` in the checkout. When no safe base exists, when a shared
 # file (mise.toml, mise.lock, scripts/pre-push, scripts/lib/) changed, or when
 # checkout mise.toml or mise-tasks/ differs from the pushed commit, every task
-# runs. Within check-platform, slow isolated checks
-# (tofu-test, ansible-lint, talos-validate) and unaffected formatters are also
-# skipped when none of their inputs changed. Each skipped task, check and
-# scoped formatter set is named.
+# runs. Each skipped task is named.
 #
 # Git gives one line per pushed ref on stdin: <local ref> <local commit>
 # <remote ref> <remote commit>. Refs with the same tip are checked once. A
@@ -98,6 +95,9 @@ set_leaf_tasks() {
   local file
   leaf_tasks=(check-platform check-fixture)
   while IFS= read -r file; do
+    [[ -z $file ]] || leaf_tasks+=("check:${file##*/}")
+  done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/check/)
+  while IFS= read -r file; do
     [[ -z $file ]] || leaf_tasks+=("lint:${file##*/}")
   done < <(git -C "$root" ls-tree --name-only "$1" mise-tasks/lint/)
   leaf_tasks+=(test)
@@ -120,21 +120,15 @@ join_tasks() {
 run_all() {
   echo "pre-push: running all checks ($1)" >&2
   selected_tasks=("${leaf_tasks[@]}")
-  platform_skips=()
-  format_tasks_env=""
 }
 
-# select_tasks <commit> <remote>...: sets selected_tasks, platform_skips and format_tasks_env
-# for commit from the union of its refs' bases.
+# select_tasks <commit> <remote>...: sets selected_tasks for commit from the union of its refs' bases.
 select_tasks() {
-  local commit=$1 remote ref base file files affected matched_out task fmt
+  local commit=$1 remote ref base file files affected matched_out task
   shift
   local bases=() labels=() joined=()
-  local need_tofu_test=0 need_ansible_lint=0 need_talos_validate=0 all_formats=0
-  declare -A seen_base=() wanted=() wanted_formats=()
+  declare -A seen_base=() wanted=()
 
-  platform_skips=()
-  format_tasks_env=""
   set_leaf_tasks "$commit"
 
   # mise reads the checkout's tasks to say what changed.
@@ -184,20 +178,6 @@ select_tasks() {
           return 0
           ;;
       esac
-      case $file in
-        tofu/* | fixture-projects/forgejo/*)
-          need_tofu_test=1
-          need_talos_validate=1
-          ;;
-        tests/talos/* | scripts/check.d/talos-validate.sh) need_talos_validate=1 ;;
-        scripts/check.d/tofu-test.sh) need_tofu_test=1 ;;
-        ansible/* | scripts/check.d/ansible-lint.sh) need_ansible_lint=1 ;;
-      esac
-      case $file in
-        .prettierrc.yaml | .prettierignore | .editorconfig | ruff.toml | scripts/check.d/format.sh)
-          all_formats=1
-          ;;
-      esac
     done <<<"$files"
     if ! affected=$(mise -C "$root" run --affected --affected-committed --affected-base "$base" --affected-head "$commit" --affected-json "${joined[@]}" </dev/null); then
       run_all "mise --affected failed for ${base:0:12}..${commit:0:12}"
@@ -212,18 +192,6 @@ select_tasks() {
       [[ -n $task ]] || continue
       wanted[$task]=1
     done
-    if ((all_formats == 0)); then
-      if affected=$(mise -C "$root" run --affected --affected-committed --affected-base "$base" --affected-head "$commit" --affected-json 'format-*' </dev/null) \
-        && matched_out=$(jq -r '.tasks[].name' <<<"$affected" 2>/dev/null); then
-        mapfile -t matched <<<"$matched_out"
-        for fmt in "${matched[@]}"; do
-          [[ $fmt == format-* ]] || continue
-          wanted_formats[$fmt]=1
-        done
-      else
-        all_formats=1
-      fi
-    fi
   done
 
   selected_tasks=()
@@ -235,31 +203,6 @@ select_tasks() {
     fi
   done
 
-  local check_platform=check-platform
-  if [[ -n ${wanted[$check_platform]:-} ]]; then
-    if ((need_tofu_test == 0)); then
-      platform_skips+=(tofu-test)
-      echo "pre-push: skipping check-platform/tofu-test (no source changed since ${labels[*]})" >&2
-    fi
-    if ((need_ansible_lint == 0)); then
-      platform_skips+=(ansible-lint)
-      echo "pre-push: skipping check-platform/ansible-lint (no source changed since ${labels[*]})" >&2
-    fi
-    if ((need_talos_validate == 0)); then
-      platform_skips+=(talos-validate)
-      echo "pre-push: skipping check-platform/talos-validate (no source changed since ${labels[*]})" >&2
-    fi
-    if ((all_formats == 0)); then
-      if ((${#wanted_formats[@]} == 0)); then
-        platform_skips+=(format)
-        echo "pre-push: skipping check-platform/format (no formatter input changed since ${labels[*]})" >&2
-      else
-        mapfile -t matched < <(printf '%s\n' "${!wanted_formats[@]}" | sort)
-        format_tasks_env="${matched[*]}"
-        echo "pre-push: check-platform/format running: $format_tasks_env" >&2
-      fi
-    fi
-  fi
 }
 
 # Git may export these for the checkout; tools in the copy would then read the checkout.
@@ -300,7 +243,7 @@ for commit in "${tips[@]}"; do
     echo "pre-push: nothing to check for commit ${commit:0:12}" >&2
     continue
   fi
-  if ((${#selected_tasks[@]} == ${#leaf_tasks[@]} && ${#platform_skips[@]} == 0)); then
+  if ((${#selected_tasks[@]} == ${#leaf_tasks[@]})); then
     joined=(pre-push)
   else
     joined=()
@@ -311,11 +254,6 @@ for commit in "${tips[@]}"; do
         joined+=('tests:**')
       else
         joined+=("$task")
-      fi
-      if [[ $task == check-platform && ${#platform_skips[@]} -gt 0 ]]; then
-        for skip_check in "${platform_skips[@]}"; do
-          joined+=(--skip "$skip_check")
-        done
       fi
     done
   fi
@@ -328,9 +266,12 @@ for commit in "${tips[@]}"; do
     status=1
     continue
   fi
+  if [[ -x $tree/scripts/check-task-tags ]] && ! MISE_TRUSTED_CONFIG_PATHS=$tree "$tree/scripts/check-task-tags"; then
+    status=1
+    continue
+  fi
   echo "pre-push: checking commit ${commit:0:12}" >&2
-  AUTARK8S_FORMAT_TASKS=$format_tasks_env \
-    KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree MISE_TASK_SKIP=$skip \
+  KUBECONFORM_CACHE=${KUBECONFORM_CACHE:-$root/.cache/kubeconform} MISE_TRUSTED_CONFIG_PATHS=$tree MISE_TASK_SKIP=$skip \
     TF_PLUGIN_CACHE_DIR=$providers TMPDIR=$tmp/tmp \
     mise -C "$tree" run "${joined[@]}" </dev/null {lock_fd}<&- || status=1
 done

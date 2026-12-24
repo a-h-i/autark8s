@@ -1,5 +1,6 @@
 name: macos
-# The checks of the platform and the fixture and the script tests on macOS, with its own tools and Homebrew's bash.
+# The checks of the platform, the repository and the fixture and the script tests on macOS, with its own tools and
+# Homebrew's bash. It runs on every pull request: a task is replayed while nothing it reads has changed.
 # Advisory: a red run blocks neither a merge nor a release, whose gate prints a warning.
 # Started by hand with `tests`, it runs that test file alone:
 #   gh workflow run macos.yaml --ref <branch> -f tests=mise-tasks/tests/develop-platform/lib
@@ -7,22 +8,7 @@ name: macos
 on:
   push:
     branches: [main, "release/**"]
-    paths: &paths
-      - .github/actions/cache-dependencies/**
-      - .github/actions/save-dependencies/**
-      - mise-tasks/**
-      - ansible/requirements.yml
-      - cli/**
-      - fixture-projects/small/**
-      - scripts/**
-      - scripts/lib/**
-      - tests/**
-      - mise.toml
-      - mise.lock
-      - .mise/**
-      - .github/workflows/macos.yaml
   pull_request:
-    paths: *paths
   workflow_dispatch:
     inputs:
       tests:
@@ -91,9 +77,11 @@ jobs:
       # The lints read files and run nothing: Linux's result holds here.
       - name: Every test file is a task
         run: scripts/check-test-modes
+      - name: Every task file is run by something
+        run: scripts/check-task-tags
       - name: The checks and the script tests
         if: ${{ !inputs.tests }}
-        run: "mise run --continue-on-error check-platform ::: check-fixture ::: 'tests:**'"
+        run: "mise run --continue-on-error check-platform ::: check-fixture ::: 'check:*' ::: 'tests:**'"
       - name: One file of script tests
         if: ${{ inputs.tests }}
         env:

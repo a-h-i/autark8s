@@ -1,7 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="The starter's dashboards equal the canonical tree"
+#MISE tags=["check"]
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # Checks that generated init dashboards match the canonical dashboard tree.
 check_dashboard_assets() {
@@ -13,3 +19,5 @@ check_dashboard_assets() {
     return 1
   fi
 }
+
+run_check dashboard-assets "$@"

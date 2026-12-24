@@ -225,7 +225,10 @@ EXPECTED
 
 @test "the text names the branch compared with" {
   both m 800 800
+  lcov base/m.lcov m/changed 5 10
+  lcov head/m.lcov m/changed 9 10
   comment release/1.2
+  has '| | Package | Coverage | Against `release/1.2` | Lines covered |'
   has '| State | Area | Coverage | Against `release/1.2` | Minimum |'
   has '| Package | Coverage | Against `release/1.2` | Lines covered |'
   [[ $output == *'Compared with `release/1.2` at `2222222222`'* && $output != *main* ]]
@@ -245,6 +248,16 @@ EXPECTED
   comment
   has 'Not compared: `m`, `noisy`.'
   [[ $output != *"figures changed"* ]]
+}
+
+@test "changes past the listed ones are counted, with no promise of where to find them" {
+  local package
+  for ((package = 10; package < 61; package++)); do
+    lcov base/m.lcov "m/p$package" 5 10
+    lcov head/m.lcov "m/p$package" 9 10
+  done
+  comment
+  has '1 more changed, not listed here.'
 }
 
 # stub_gh <history>...: main's commits, newest first, as gh gives them.

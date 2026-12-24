@@ -59,7 +59,7 @@ A page writes `@AUTARK8S_TAG@` where a release's tag goes, never a fixed one. Th
 
 ## 5. Code blocks
 
-Every fenced code block in `docs/` and `design/` (including folders excluded from the website) must name a language (`AGENTS.md`, "Code blocks"), enforced by `mise run check-platform -- --only docs-fences`.
+Every fenced code block in `docs/` and `design/` (including folders excluded from the website) must name a language (`AGENTS.md`, "Code blocks"), enforced by `mise run check:docs-fences`.
 
 ## 6. Order
 

@@ -1,7 +1,27 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="The release notes are well formed"
+#MISE tags=["check"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   ".changie.yaml",
+#MISE   "docs/releases/**",
+#MISE   "adi/**",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/release-notes"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
 # shellcheck shell=bash
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # The platform's notes, under .changie.yaml, and each ADI part's, under docs/releases/adi/changie.yaml:
 # docs/releases/unreleased/ and docs/releases/adi/<part>/unreleased/ hold only note files, `*.yaml`. Each note file
@@ -90,3 +110,6 @@ check_notes_under() {
   done < <(check_files | grep -E "^$folder/(unreleased|v[0-9]+\.[0-9]+\.[0-9]+)/[^/]+\.yaml\$" || true)
   return "$bad"
 }
+
+# yq looks for its expression as a file, so the check runs in a folder of its own.
+run_check --away release-notes "$@"

@@ -1,0 +1,60 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for scripts/check-task-tags"
+#MISE sources=["scripts/traced", "scripts/check-task-tags"]
+#MISE outputs=[".cache/test-notes/develop-platform-check-task-tags"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for scripts/check-task-tags, on a checkout of the test's own that mise reads for real.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  co=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/checkout
+  mkdir -p "$co/scripts"
+  cp "$repo/scripts/check-task-tags" "$co/scripts/"
+  # mise keeps its own folders where they are; the checkout sits under the HOME the test gives it.
+  export MISE_DATA_DIR=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
+  export HOME=$BATS_TEST_TMPDIR MISE_TRUSTED_CONFIG_PATHS=$co MISE_CEILING_PATHS=$BATS_TEST_TMPDIR
+  printf '[settings]\nexperimental = true\n\n[tasks.check]\ndepends = [{ tag = "check" }]\n' >"$co/mise.toml"
+  task check/a '#MISE tags=["check"]' '#MISE depends=["build:tool"]'
+  task build/tool
+  task tests/area/one '#MISE depends=["helper"]'
+  task helper
+  task unit/two
+  task update-journey/run
+}
+
+# task <name> <header line>...: an executable file task.
+task() {
+  local name=$1
+  shift
+  mkdir -p "$(dirname "$co/mise-tasks/$name")"
+  printf '%s\n' '#!/bin/sh' "$@" true >"$co/mise-tasks/$name"
+  chmod +x "$co/mise-tasks/$name"
+}
+
+@test "passes when each file is tagged check, run by CI, or a dependency of one that is" {
+  run "$co/scripts/check-task-tags"
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "fails for each task file that nothing runs, and names no other" {
+  task check/forgotten
+  task elsewhere/forgotten
+  run "$co/scripts/check-task-tags"
+  [ "$status" -eq 1 ]
+  [ "$output" = 'mise-tasks/check/forgotten: nothing runs it: give it #MISE tags=["check"], or name it in the exceptions of scripts/check-task-tags
+mise-tasks/elsewhere/forgotten: nothing runs it: give it #MISE tags=["check"], or name it in the exceptions of scripts/check-task-tags' ]
+}
+
+@test "fails for a tagged file that is not executable, which is no task to mise" {
+  chmod -x "$co/mise-tasks/check/a"
+  run "$co/scripts/check-task-tags"
+  [ "$status" -eq 1 ]
+  [[ $output == *"mise-tasks/check/a: not executable, so it is no task to mise: chmod +x it"* ]]
+}
