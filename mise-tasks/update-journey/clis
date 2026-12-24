@@ -23,8 +23,12 @@ rm -rf "$folder/clis"
 }
 oldest=$(<tests/update-journey/oldest-supported)
 latest=$(while read -r tag; do [[ ! -f docs/releases/$tag.md ]] || echo "$tag"; done <"$folder/releases" | tail -1)
-unset GOOS GOARCH
-platform=$(go env GOOS)-$(go env GOARCH)
+machine=$(uname -m)
+case $machine in
+  x86_64) machine=amd64 ;;
+  aarch64) machine=arm64 ;;
+esac
+platform=$(uname -s | tr '[:upper:]' '[:lower:]')-$machine
 for tag in "$oldest" "$latest"; do
   mkdir -p "$folder/clis/$tag"
   curl -fsSL --retry 3 "https://github.com/a-h-i/autark8s/releases/download/$tag/autark8s-${tag#v}-$platform.tar.gz" \
