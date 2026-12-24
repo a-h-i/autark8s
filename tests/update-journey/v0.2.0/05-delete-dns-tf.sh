@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The same runbook, steps 1 to 4 of section 3: what the takeover does to the files. The rest of it needs the provider.
+# The same runbook, steps 1 to 4 of section 3: what v0.2.0's takeover does to the files. The rest of it needs the provider.
 # shellcheck source=tests/update-journey/inputs.sh
 . "$(cd "$(dirname "$0")/.." && pwd)/inputs.sh"
 

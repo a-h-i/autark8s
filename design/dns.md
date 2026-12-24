@@ -50,13 +50,16 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 A `dns.tf` in the cluster's OpenTofu root, once `autark8s.yaml` states `dns.infra.provider`, is taken over in one run (`cli/autark8s/cmd/cluster/takeover.go`):
 
 1. A record it made that exists unmarked with the wanted values is marked (section 3).
-2. Each resource it declares leaves the OpenTofu state with `tofu state rm`, printed with its provider ID for `tofu import`, and `dns.tf` is deleted.
-3. The run writes the files and ends, with no OpenTofu plan; the next sync plans as any sync does.
+2. Each resource and data source it declares leaves the OpenTofu state with `tofu state rm`, a resource printed with its provider ID for `tofu import`.
+3. The `aws` and `azurerm` providers, as v0.1 wrote them, leave the root's `versions.tf` and lock when nothing else uses them, and `dns.tf` is deleted.
+4. The run writes the files and ends, with no OpenTofu plan; the next sync plans as any sync does.
 
 Another file of the root that uses what `dns.tf` declares stops the run, as does a `moved` block whose `from` the state still holds: apply the move first, with `autark8s cluster tofu <cluster> -- apply`. The steps are in [Move a cluster off dns.tf](../docs/runbooks/move-a-cluster-off-dns-tf.md).
 
 - **Choice: sync does the takeover, one cluster at a time, and `autark8s update` has no part in it.** Update only moves files, and a project keeps its `dns.tf` until it states DNS. Rejected: update writing `removed` blocks for sync to apply: two files that must never part, and a `removed` block makes OpenTofu configure the provider and reach for its credentials ([research](research/opentofu-providers.md#forgetting-resources)).
-- **Choice: adopt first, then `tofu state rm`, then delete `dns.tf`.** A record that differs or a zone a driver can't see stops the run with the state untouched. A run cut between the last two leaves a `dns.tf` with nothing in the state, which a plan tries to make and the provider refuses; the other order would plan a destroy. A run stopped at any point is finished by running it again.
+- **Choice: adopt first, then `tofu state rm`, then take out the providers, then delete `dns.tf`.** A record that differs or a zone a driver can't see stops the run with the state untouched. A run cut after the `state rm` leaves a `dns.tf` with nothing in the state, which a plan tries to make and the provider refuses; the other order would plan a destroy. `dns.tf` goes last because it is what tells sync there is something to do, so a run stopped at any point is finished by running it again.
+- **Choice: one rule says which provider is unused, for sync and for `autark8s update`** (`cli/internal/tofu/providers.go`). Update takes them out of a root whose `dns.tf` is gone already.
+- **Choice: a provider the state still holds something of stays,** and `dns.tf`'s data sources leave the state with its resources. `tofu init` takes providers from the state too, and locks the newest version of one that `versions.tf` doesn't state ([research](research/opentofu-providers.md#forgetting-resources)). Only sync can tell: update reads no state.
 - **Choice: the takeover run ends after it writes the files,** with no OpenTofu plan. The next sync plans as any sync does. Rejected: a second plan after the `state rm`, compared with the dry run: it was where review kept finding faults, for the price of one more command once per cluster.
 - **Choice: a zone taken over gets no `_autark8s-zone` marker,** because autark8s didn't make it, and sync notes that on each run.
 - **Choice: nothing moves a cluster's names from a parent zone into its own zone.** The goal is who manages DNS, not where names live, and another writer owns the parent while sync would copy. A cluster whose names sat in the parent loses them until the bridge's external-dns makes them in the new zone.
