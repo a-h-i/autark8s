@@ -231,7 +231,7 @@ lock = "{{ config_root }}/scripts/diagrams/node_modules"
 run = "npm ci --ignore-scripts --no-audit --no-fund"
 
 # What CI runs, and what the git pre-push hook runs on the tip of each pushed ref
-# (scripts/pre-push). The two run in parallel: the script tests work on
+# (scripts/pre-push), by this name. The two run in parallel: the script tests work on
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests and the unit tests in parallel"
