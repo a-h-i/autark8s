@@ -76,7 +76,7 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
-- **A publish of debs that stops shows as failed.** Rerun that `deb-publish` run's failed jobs (`gh run rerun <run id> --failed`) to repair it; the next push to `main` does too. A package it left in the pool, which no index lists, is overwritten when the rebuilt one differs.
+- **A publish of debs that stops shows as failed.** Rerun that `deb-publish` run's failed jobs (`gh run rerun <run id> --failed`) to repair it; the next push to `main` does too. A package it left in the pool, which no index lists, is overwritten when the rebuilt one differs, except in a suite with no `InRelease`, where the run ends.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
 - **The key,** `autark8s.asc`, is the file the hosts get for the RPMs, `RPM-GPG-KEY-autark8s` in the host collection's `autark8s_repo` role.
 - **A release with no package has an empty suite,** which `apt update` accepts.

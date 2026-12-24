@@ -229,6 +229,18 @@ AWS
   [[ $(sums bucket) == "$before" ]]
 }
 
+@test "a suite whose InRelease is gone has no package overwritten" {
+  built v1
+  publish
+  rm "$suite/InRelease"
+  before=$(sums bucket)
+  built other
+  publish
+  [ "$status" -eq 1 ]
+  [[ $output == *"publish-test_1_all.deb differs from the one built, and with no InRelease"*"delete it"* ]]
+  [[ $(sums bucket) == "$before" ]]
+}
+
 @test "a new suite's first publish that stops before InRelease is completed by the next run" {
   built v1
   bucket
