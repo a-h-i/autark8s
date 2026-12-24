@@ -4,9 +4,9 @@ Status: draft
 
 ## To decide (Ahmed)
 
-1. **Stop on pending changes.** A config, Talos or platform change that waits stops the recovery ([5](#a-change-that-waits)). Recommended.
-2. **The stage types `yes`** through a guarded pseudo-terminal ([6](#the-prompt)). This amends "a stage cannot answer a prompt" in [decisions.md](../decisions.md#a-command-that-asks-is-answered-on-the-page). Recommended.
-3. **9 breaks run live,** the rest are script tests: about 100 minutes for a clean run and 6 to 8 machine hours for the breaks ([Proof](#proof-and-cost)). Recommended.
+1. **Stop unless the inputs are known to be the applied ones** ([5](#the-inputs)). Cost: a reader with no record of their last apply is left on two control planes with no spare, and asks for help. Recommended.
+2. **The stage types `yes`** through a guarded pseudo-terminal ([6](#the-prompt)), which amends "a stage cannot answer a prompt" in [decisions.md](../decisions.md#a-command-that-asks-is-answered-on-the-page). Cost: a reader of the prompt and plan to keep, which must abort when their text changes. Recommended.
+3. **9 breaks run live,** the rest are script tests: about 100 minutes for a clean run, and apart from it 6 to 8 hours 15 minutes for the breaks. Recommended.
 
 ## Outcome
 
@@ -52,13 +52,13 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 - **Given** one of: the VM is gone and its system disk is left; the VM is there and its system disk is gone; the VM is shut off with its disk; the config ISO is left; the host does not answer,
 - **when** the operator runs the page's check,
 - **then** it names what is left or what it couldn't read, and the page stops them. A host that gives no answer is not a host without the VM.
-- **In the stage:** the first three and the config ISO are made on the run's own cluster; what can't be undone becomes the start of one of the four replacements. The silent host is a script test on recorded output.
+- **In the stage:** the first three and the config ISO are made on the run's own cluster; what can't be undone becomes the start of one of the four replacements. The silent host is a script test on recorded output. So is a pair on the config ISO alone: left, the check stops; gone with the rest, it goes on.
 
 **4. The plan is the six actions, or the reader answers no.**
 
 - **Given** a passed check,
 - **when** the operator reads sync's plan,
-- **then** they answer yes only when the planned actions are exactly these, for the lost one `<dead>` on its own host:
+- **then** they answer yes only when 5 holds and the planned actions are exactly these, for the lost one `<dead>` on its own host:
   - `terraform_data.vms` updated in place;
   - `<dead>`'s `libvirt_domain.this` created;
   - `<dead>`'s `libvirt_volume.system_controlplane[0]` created;
@@ -69,18 +69,19 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 - The last word of an address is what counts: `module.cluster.module.talos_cluster.terraform_data.vms` is not an action on `talos_cluster`. What OpenTofu lists as "has been deleted" or "has changed" above the plan is what it found, not an action.
 - **In the stage:** the plan of the replacement is accepted, and real plans are refused, none applied: `talos_cluster` tainted, a survivor's VM tainted, a survivor's vCPUs changed. One line changed or removed, another host and a DNS line are script tests.
 
-## A change that waits
+## The inputs
 
-**5. It stops the recovery, and is still there afterwards.**
+**5. The reader says yes only when they know the inputs are the applied ones.** The new VM's config is built from what is checked out (`tofu/modules/talos-vm/iso.tf`). Its rebuild is one of the six actions, so a plan of six does not show that the inputs are current.
 
-- **Given** a machine config change that was never applied, committed or not, and a control plane lost,
-- **when** the operator reads the plan,
-- **then** they answer no. The page says to apply nothing and to check out no older commit, that the cluster keeps working on two control planes with none to spare, and to ask for help.
-- **And** the project is as it was, and the survivors run the config they ran.
-- **The same for** a Talos version change (a real plan, not applied) and a platform change (a script test).
-- **Why stop:** the new VM's config is built from what is checked out (`tofu/modules/talos-vm/iso.tf`), and a plan that looks clean does not show which state was applied last.
-- **Not taken:** check out what was last applied, replace, and bring the change back. The reader can't prove which commit that was, or that it was applied whole, and can lose local work on the way. It would leave fewer readers on two control planes.
-- **To be shown:** that each such change puts a line in the plan. One that does not breaks this scenario, and stops the iteration.
+- **Given** a lost control plane, and the page's check,
+- **when** the operator is asked before the sync for the commit their last successful `cluster sync` ran at,
+- **then** they go on only if it is in their own record, `git rev-parse HEAD` prints it, and `git status --short` prints nothing.
+- **Stops,** even when the plan is exactly the six actions: a config or version change is waiting; `HEAD` is another commit; a file is changed or new; there is no record, or the reader is not sure of it. The page says to apply nothing, to check out nothing, that the cluster keeps working on two control planes with none to spare, and to ask for help. The project and the survivors stay as they were.
+- **The same plan, paired:** with known inputs it permits yes; with waiting or uncertain ones it does not.
+- **What the stage knows:** it commits the project and applies it itself, so it holds the commit of the last successful apply, and can change the project after it.
+- **In the stage:** a commit that changes no setting is made after the recorded apply: the plan is the six actions, and the check still stops. A machine config change and a Talos version change are made too, their real plans read and not applied. A platform change and a missing record are script tests.
+- **Not taken:** trust the plan alone. Nothing shows that every waiting change puts a line in it. Check out the last applied commit, replace, and bring the change back: it needs the same record, and can lose local work.
+- **A finding for [#1158](https://github.com/a-h-i/autark8s/issues/1158):** autark8s records nothing about the last successful apply, so the only evidence is the operator's own note. A sync that recorded the commit would let the page check it.
 
 ## The prompt
 
@@ -129,12 +130,12 @@ One stage, `lost3`, rewritten, on three hosts and 34 GiB. The faults are made wi
 - **1:** the object is deleted before it is read again; the new control plane is paused before the members are asked; the worker's size is changed before the second sync.
 - **2:** the second survivor is not paused.
 - **3:** the whole VM and disks are removed where a part should be left: one for the disk left, one for the VM left, one for the VM shut off.
-- **5:** the change is left out.
+- **5:** the commit after the recorded apply is left out. The plan must still be the six actions and the answer yes, so that a refusal for another reason fails the break.
 - **6:** `yes` is typed where `no` is meant.
 
-**Script tests, each seen failing:** the leader and member judgements of 2; the silent host of 3; the changed and missing plan lines, the host and the DNS of 4 and 7; the platform change of 5; 10; and the two judgements no live break of 1 reaches, a write gap and a restarted pod.
+**Script tests,** to be written, and each to be seen failing when it is built; none exists yet: the leader and member judgements of 2; the silent host and the config ISO of 3; the changed and missing plan lines, the host and the DNS of 4 and 7; the platform change and the missing record of 5; 10; and the two judgements no live break of 1 reaches, a write gap and a restarted pod. They check what a judgement decides on the text it is given, not what a live command prints.
 
-**Time, estimated:** a clean run about 100 minutes (three hosts and a cluster took 36, each replacement about 10, the refusals about 20). Each break runs up to its judgement, 40 to 55 minutes: 6 to 8 hours, one at a time on a 62 GiB machine.
+**Time, estimated:** a clean run about 100 minutes (three hosts and a cluster took 36, each replacement about 10, the refusals about 20). Apart from it, each break runs up to its judgement, 40 to 55 minutes: 6 to 8 hours 15 minutes for the nine, one at a time on a 62 GiB machine.
 
 ## What a test can't show
 
