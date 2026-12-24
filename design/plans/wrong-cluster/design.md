@@ -93,12 +93,13 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
 
 - **Outcome:** two trial projects that both followed the quickstart each keep their own `demo`.
 - **Holds:** the two levels and `project.txt`, in the runtime folder and under `~/.config`; the help of `kubeconfig --oidc`; `design/secrets.md`; a row in `.agents/review-boards/guarantees.md` that names the test of two projects; the `Fixed` note with the upgrade steps. No page changes. Closes #1065.
-- **Shown by unit tests of the function that makes a cluster's folder.** `Cluster` keeps calling `base`, which has its own tests, and hands the result to a second function that takes the runtime folder as a plain argument, with the project's root and the cluster's name. The tests pass it a temporary folder, with no `findmnt` answer and no mock ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+- **Shown by unit tests of `Cluster`, whole, with `base` swapped.** `base` keeps its own tests. `Cluster` calls it through a package variable, `var base = findBase`, which a test sets to a function that returns a temporary folder, and puts back in a cleanup, as the tests do for `goos` and `volumes`. There is no `findmnt` answer and no project ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
   1. **Two projects:** two roots with the same last part and one cluster name give two folders. A fix that uses the name without the hash fails it.
   2. **The name,** for a last part with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 64 bytes, and for a link that is pointed at another project.
   3. **`project.txt`** gives the path back.
   4. **The modes:** every level exists with 0755 first, and is 0700 afterwards; `project.txt` is 0600.
-- **The `--oidc` place** hands its own parent to the same function, and gets no test of its own.
+- **What the swap costs:** tests that set a shared variable can't run in parallel ([#1130](https://github.com/a-h-i/autark8s/issues/1130)).
+- **The `--oidc` place** has no `base` to swap and gets no test of its own: it uses the same rule for the two levels, and review reads it.
 - **A sync after the upgrade changes nothing:** `build_dir` is in no value a plan compares. No module test holds that today; it was [run once](findings.md#other-facts-the-design-rests-on) on the module with a mocked provider.
 - **Watch:** two tests look for a left-over private folder with a pattern on the old path (`cluster_bootstrap_test.go:85`, `cluster_sync_test.go:123`): unchanged, they pass whatever is left.
 

@@ -53,9 +53,9 @@
 ### Unit tests show it, and no live run
 
 - **Decided (maintainer, 2026-12-24):** "This is a kind of change that only needs tight unit tests, no need for mocks fixtures or live runs." It covers both iterations, which say `Proven live: no` with this reason.
-- **A pure function (maintainer, 2026-12-24):** the maintainer asked for a unit test of a pure function. In iteration 2 it is the function that makes a cluster's folder under a runtime folder it is given, tested apart from the code that finds that folder. Iteration 1 computes nothing new and has no test.
+- **The call to `base` is swapped in the test (maintainer, 2026-12-24):** `Cluster` goes on calling `base` and doing the computation, and the test's own function answers the call. Iteration 1 computes nothing new and has no test.
 - **Why:** the fault is which folder a path names, and one place names it. More would be busy work taken for diligence.
-- **Rejected:** a test on the built command with a stub `talosctl` and two fixture projects; the `restore` and `lost3` stages; a live run with one or two clusters.
+- **Rejected:** a test on the built command with a stub `talosctl` and two fixture projects; the `restore` and `lost3` stages; a live run with one or two clusters; a second function that takes the runtime folder as an argument, for the test to call.
 
 ## The release
 
