@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/a-h-i/autark8s/cli/internal/gitrepo"
 	"github.com/a-h-i/autark8s/cli/internal/update"
 )
@@ -118,6 +120,44 @@ func TestAProjectOnGitHubGetsItsHostKeysUnlessItHasSome(t *testing.T) {
 				t.Errorf("autark8s.yaml:\n%s", got)
 			}
 		})
+	}
+}
+
+func TestTheHostKeysAreAddedAndTheRestOfTheFileStays(t *testing.T) {
+	t.Parallel()
+	const before, after = "# Ours.\n\nrepo:\n    url: " + testRepo + "   # the deploy key's\n", "\n\ntrust:\n    roots: [ a.pem ]\n\nadmins:\n- ada\n"
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", strings.TrimSuffix(before, "\n")+after)
+	if _, err := (update.GitHubHostKeys{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	keys := "    known_hosts:"
+	for _, line := range slices.Sorted(slices.Values(gitrepo.GitHubLines())) {
+		keys += "\n      - " + line
+	}
+	if got, want := read(t, root, "autark8s.yaml"), before+keys+after; got != want {
+		t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestARepoInFlowStyleGetsTheHostKeysToo(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "autark8s.yaml", "repo: {url: "+testRepo+"}\n")
+	if _, err := (update.GitHubHostKeys{}).Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Repo struct {
+			URL        string   `yaml:"url"`
+			KnownHosts []string `yaml:"known_hosts"`
+		}
+	}
+	if err := yaml.Unmarshal([]byte(read(t, root, "autark8s.yaml")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := slices.Sorted(slices.Values(gitrepo.GitHubLines())); got.Repo.URL != testRepo || !slices.Equal(got.Repo.KnownHosts, want) {
+		t.Errorf("repo is %+v, want the keys %v", got.Repo, want)
 	}
 }
 
