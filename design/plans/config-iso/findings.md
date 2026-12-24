@@ -2,7 +2,7 @@
 
 What was run for this plan on 2026-12-24, on `barn`. The spike's findings are [on #1171](https://github.com/a-h-i/autark8s/issues/1171#issuecomment-8015156682).
 
-**Setup:** the `talos-vm` module at 4f9c4ab6 in a scratch root, OpenTofu 1.13.12, the real libvirt provider 0.9.9 and system libvirt, three directory pools and one VM of 256 MiB. The VM had an empty volume as its Talos ISO, so **no Talos ran:** the runs show what OpenTofu, the provider and libvirt do. The shutdown timeouts were cut from 300 to 5 seconds. The configs were the texts `v1`, `v2` and so on, read back from the uploaded ISO. "Fixed" is the module with the second rule of the design.
+**Setup:** the `talos-vm` module at 4f9c4ab6 in a scratch root, OpenTofu 1.13.12, the real libvirt provider 0.9.9 and system libvirt, three directory pools and one VM of 256 MiB. The VM had an empty volume as its Talos ISO, so **no Talos ran:** the runs show what OpenTofu, the provider and libvirt do. The shutdown timeouts were cut from 300 to 5 seconds. The configs were the texts `v1`, `v2` and so on, read back from the uploaded ISO. "Fixed" is the module with the first part of the design only.
 
 ## The upgrade
 
@@ -31,9 +31,30 @@ With the ISO's volume deleted on the host:
 
 - **`-replace` with an address that does not exist** gives no error and no warning, and plans as if it were not there (scratch root).
 
-## The second iteration alone
+## An old file in the folder
 
-A scratch root with the module's lifecycle rules, the second rule of the design, and `terraform_data` in place of the volumes. The disk was replaced with config v6, and the upload made to fail after the build. The upload was then taken out of the state, as the provider keeps none after a failed create. The next apply, with v7 wanted, planned the upload without the build, uploaded **v6** and reported success.
+A second round with the same setup, on two copies of the module. Both have the upload follow the build. One removes the file once the volume is created, with a provisioner on the volume. The other names the folder after the config's hash.
+
+| Case                                                                         | File removed                 | Folder named by the hash             |
+| ---------------------------------------------------------------------------- | ---------------------------- | ------------------------------------ |
+| Upgrade from today's module: plain, with a new config, with the folder wiped | `No changes` each time       | `No changes` each time               |
+| New system disk, config v2                                                   | v2, then `No changes`        | v2, then `No changes`                |
+| Volume gone, folder and config as they were                                  | fails, no file               | uploads v2                           |
+| Upload failed after a build with v6, next sync with v7                       | uploads **v6**, says success | fails, no file                       |
+| Upload failed after a build with v6, next sync with v6                       | uploads v6                   | uploads v6                           |
+| Volume gone, folder wiped                                                    | not run                      | fails, then `-replace` made it right |
+
+The upload was made to fail by stopping the ISO's pool. **The error,** as an adopter sees it:
+
+```text
+Error: Failed to Open URL
+
+  with module.vm.libvirt_volume.config_iso,
+
+Could not open URL for upload: failed to stat file: stat
+<build_dir>/p1171-vm/<hash>/config.iso:
+no such file or directory
+```
 
 ## A trigger on the file
 
@@ -52,9 +73,9 @@ With `replace_triggered_by = [terraform_data.system_disk]` on the domain, and th
 
 Tried with `mock_provider "libvirt"` and three `run` blocks that apply:
 
-- **What it asserts:** `libvirt_volume.config_iso.create.content.url`. `create` is under `ignore_changes`, so it keeps the first run's build folder until the volume is made again, and then has the new one. No output is needed for the test.
+- **What it asserts:** `libvirt_volume.config_iso.create.content.url`. `create` is under `ignore_changes`, so it keeps the hash of the first run's config until the volume is made again, and then has the current one. The last run also asserts that the file is there. No output is needed for the test.
 - **A new system disk** is made by changing the VM's role, which moves the disk to the other resource.
-- **Results:** today's module fails the new disk only; the fixed one passes all three; a volume that is always made again fails the changed config.
+- **Results,** with a stub `xorriso`: the design passes all three. Today's module fails the last two, and the module with the hash only fails the new disk. In the first round, a volume that is always made again failed the changed config.
 - **It writes to `build_dir`,** also with the build overridden: the provisioner runs, and without `xorriso` on `PATH` the first apply fails. CI's `check` job does not install it (`.github/workflows/check.yaml`), so the tests in `mise-tasks/tests/manage-clusters/build-iso` skip there.
 - **A relative `build_dir`,** such as `.terraform/build`, works, and git ignores it.
 

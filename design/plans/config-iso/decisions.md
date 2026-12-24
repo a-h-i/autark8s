@@ -4,17 +4,23 @@ Proposed with the plan. None is the maintainer's yet.
 
 ## A missing ISO file
 
-### Sync plans again with the build, and nothing watches the file
+### The folder's name holds the config's hash
 
-- **Proposed:** when the plan uploads an ISO that it does not build, sync plans again with `-replace` on the build.
-- **Why:** it acts only when an ISO is about to be uploaded, so a wiped folder plans nothing. It also covers a file that is there and old.
-- **What it costs:** in that case an adopter waits for two plans and sees both.
+- **Proposed:** the build and the upload both use a folder named after the config.
+- **Why:** an old ISO can't be uploaded, by the shape of the path and not by a check. It is one line in the module, the first sync after the upgrade plans nothing, and a sync that stopped can still use its own file.
+- **Rejected:**
+  - **Remove the file once the volume is created.** [Run](findings.md#an-old-file-in-the-folder): it closes the case of a volume that vanished, but not that of an upload that failed. The file then stays, and the next sync uploads it whatever the config is by then. It also fails a retry that the hash lets pass.
+
+### Sync names the way out and does not repair it
+
+- **Proposed:** one line after the failed apply, with the maintainer to decide ([question 1](questions.md)).
+- **Why:** once no old ISO can be uploaded, what is left is a sync that fails with a clear cause, after a stop within seconds or a volume that vanished, and only when the folder or the config changed since. One command ends it.
+- **Rejected for now: sync plans again with `-replace` on the build.** It was this plan's first design, and it does make every stopped sync repair itself. It costs a second plan in the command every adopter runs, two plans on the screen, and a stub `tofu` that answers two plans. Reopen when an adopter meets the failure more than once.
 - **Rejected:**
   - **Build when the file is missing** (`fileexists` in a trigger). [Run](findings.md#a-trigger-on-the-file): it plans a change after the first install, and twice after each logout. With the upload following the build, each of those also uploads the ISO of every VM again. An old file counts as present.
   - **Build the ISO in a data source, on every plan.** It needs no trigger and is always current. But every plan then writes every node's secrets to the build folder, state holds one more copy of each config, each project gets a provider more, and the first sync after the upgrade shows one entry destroyed per VM.
   - **Build and upload in one provisioner.** One event makes both, which is the cleanest shape. But OpenTofu then no longer manages the volume, deleting it needs a provisioner too, and the workstation needs a libvirt client.
   - **A hook before the upload.** Terraform has actions for this. OpenTofu 1.13 has none.
-  - **Only a better error message.** The sync could still not simply be run again, and an old file gives no error.
 
 ## An old ISO
 
@@ -30,7 +36,7 @@ Proposed with the plan. None is the maintainer's yet.
 
 ### The ISO stays after the first boot
 
-- **Proposed:** no, with the maintainer to decide ([question 2](questions.md)).
+- **Proposed:** no, with the maintainer to decide ([question 3](questions.md)).
 - **What it would give:** a node whose STATE is wiped finds no config and does not come up, where today it comes up on an old one. The README's gap closes that root and `qemu` on the host can read the secrets in the ISO.
 - **What it costs:**
   - One restart of every VM at the upgrade: an empty drive or `startupPolicy` is a change to the domain, and the provider restarts a VM for any.
