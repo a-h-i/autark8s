@@ -1,9 +1,17 @@
 ---
+- name: Refuse an earlier name that isn't one, or is this role's own
+  ansible.builtin.assert:
+    that:
+      - nftables_earlier_names is sequence and nftables_earlier_names is not string
+      - nftables_earlier_names | reject('match', '^[a-z0-9][a-z0-9_-]*$') | list | length == 0
+      - "'autark8s' not in nftables_earlier_names"
+    fail_msg: >-
+      nftables_earlier_names must be a list of earlier names, each lowercase letters, digits, - and _,
+      and must not hold autark8s, this role's own table, file and unit.
+    quiet: true
+
 - name: Put the uplink's card in its interface group
   ansible.builtin.include_tasks: uplink.yml
-
-- name: Remove what earlier names left
-  ansible.builtin.include_tasks: earlier.yml
 
 - name: Create the firewall's folder
   ansible.builtin.file:
@@ -33,6 +41,9 @@
       Description=The host firewall (table inet autark8s)
       Wants=network-pre.target
       Before=network-pre.target
+      {% for name in nftables_earlier_names %}
+      After={{ name }}-firewall.service
+      {% endfor %}
 
       [Service]
       Type=oneshot
@@ -71,3 +82,6 @@
 
 - name: Have the loaded rules be the file's
   ansible.builtin.include_tasks: load.yml
+
+- name: Remove what earlier names left
+  ansible.builtin.include_tasks: earlier.yml

@@ -37,6 +37,9 @@ setup() {
   "ansible_facts": { "default_ipv4": { "interface": "eth9" } },
   "network_uplink": "eth0",
   "ansible_host": "198.51.100.1",
+  "network_observed": {
+    "devices": { "new0": { "physical": true, "mac": "02:00:00:00:00:01", "perm_mac": "02:00:00:00:00:01" } }
+  },
   "clusters": [
     { "name": "c1", "bridge": "br-x", "controlplanes": [{ "name": "c1-cp-1", "out_ip": "10.33.1.10" }] },
     { "name": "c2", "bridge": "br-x", "controlplanes": [] },
@@ -228,6 +231,8 @@ tasks() {
   ansible-playbook -i localhost, -c local "$DIR/role.yml" -e "file=$1" -e "@$DIR/vars.json" -e network_uplink=new0 \
     -e network_uplink_mac=02:00:00:00:00:01 -e "nftables_rules_file=$OUT" -e "nftables_uplink_rule_file=$RULE" "${@:2}" 2>"$DIR/stderr"
 }
+# uplink <JSON>: what the network role read of new0, where it isn't a physical card that uses its permanent MAC.
+uplink() { yq -i -p json -o json ".network_observed.devices.new0 *= $1" "$DIR/vars.json"; }
 changed() { sed -n 's/^localhost .* changed=\([0-9]*\) .*/changed: \1/p'; }
 members() { ip -j link show group "$GROUP" | yq -p json '[.[].ifname] | join(" ")'; }
 ip link add new0 address 02:00:00:00:00:01 type dummy
@@ -253,6 +258,21 @@ SETUP
   done
 }
 
+@test "an error of nft while the loaded rules are read stops the run, and is not read as no table" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to load rules in"
+  yq -i -p json -o json '.nftables_earlier_names = ["oldname"]' "$BATS_TEST_TMPDIR/vars.json"
+  render
+  for failing in "list tables inet" "list table inet oldname"; do
+    role 'nft -f "$OUT"; nft add table inet oldname
+      nft=$(command -v nft); mkdir "$DIR/failing"
+      printf "#!/bin/sh\n[ \"\$*\" != \"'"$failing"'\" ] || { echo Operation not permitted >&2; exit 1; }\nexec $nft \"\$@\"\n" >"$DIR/failing/nft"
+      chmod +x "$DIR/failing/nft"
+      status=0; PATH=$DIR/failing:$PATH tasks load || status=$?; rm -r "$DIR/failing"; echo "exit $status"'
+    [[ $output == *"Operation not permitted"* ]]
+    [[ $output == *"exit 2" ]]
+  done
+}
+
 @test "a dry run says that the loaded rules differ from the file, and leaves them" {
   unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to load rules in"
   render
@@ -274,6 +294,17 @@ SETUP
   [[ $output == *"members: old0"* ]]
   [[ $output == *"must hold the uplink new0 alone, and holds old0"* ]]
   [[ $output == *"What to do:"* ]]
+}
+
+@test "an uplink that udev's rule can't match is refused before the rule is written, also when it is in the group" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to change groups in"
+  role 'ip link set dev new0 group "$GROUP"; uplink "{\"mac\": \"02:00:00:00:00:09\"}"; tasks uplink || true
+    uplink "{\"mac\": \"02:00:00:00:00:01\", \"physical\": false}"; tasks uplink --check || true
+    echo "rule: $(cat "$RULE" 2>&1)"'
+  [[ $output == *"new0 uses the address 02:00:00:00:00:09 and not its permanent MAC 02:00:00:00:00:01"* ]]
+  [[ $output == *"new0 is not a physical card"* ]]
+  [[ $output == *"What to do:"* ]]
+  [[ $output == *"rule: cat: "*"No such file"* ]]
 }
 
 @test "the group is checked before anything of an earlier name is removed" {
@@ -326,10 +357,11 @@ PLAY
 }
 
 @test "the role's own name, or one that isn't a name, is refused before any change" {
+  unshare -rn true 2>/dev/null || skip "no unprivileged user and network namespaces to run the role in"
   for names in '["autark8s"]' '["ok", "../etc"]' '"oldname"'; do
-    earlier "$names"
-    [ "$status" -ne 0 ]
-    [[ $output == *"must not hold autark8s"* ]]
-    [[ $output != *"Find the firewall units"* ]]
+    yq -i -p json -o json ".nftables_earlier_names = $names" "$BATS_TEST_TMPDIR/vars.json"
+    role 'tasks main || echo refused; echo "rule: $(cat "$RULE" 2>&1)"'
+    [[ $output == *"must not hold autark8s"*refused* ]]
+    [[ $output == *"rule: cat: "*"No such file"* ]]
   done
 }

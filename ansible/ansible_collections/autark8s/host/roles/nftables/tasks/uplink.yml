@@ -1,5 +1,18 @@
 ---
 # Puts the uplink's card, and nothing else, in the interface group the firewall's rules name, or fails.
+- name: Refuse an uplink that udev's rule can't match
+  ansible.builtin.assert:
+    that: nftables_uplink_card.physical and nftables_uplink_card.mac == nftables_uplink_card.perm_mac
+    fail_msg: >-
+      The uplink {{ network_uplink }} {{ ('uses the address ' ~ nftables_uplink_card.mac ~ ' and not its permanent MAC '
+      ~ nftables_uplink_card.perm_mac) if nftables_uplink_card.physical else 'is not a physical card' }}, so the firewall
+      can't find it at a boot. The firewall was not changed. What to do:
+      {{ 'take the other address off the card, for example cloned-mac-address in its NetworkManager profile, and reboot'
+      if nftables_uplink_card.physical else "put the host's address and default route on a physical card" }}, then run this again.
+    quiet: true
+  vars:
+    nftables_uplink_card: "{{ network_observed.devices[network_uplink] }}"
+
 - name: Write udev's rule for the uplink's card
   ansible.builtin.copy:
     dest: "{{ nftables_uplink_rule_file }}"
@@ -55,11 +68,8 @@
     fail_msg: >-
       The interface group {{ nftables_uplink_group }} must hold the uplink {{ network_uplink }} alone, and holds
       {{ nftables_uplink_grouped | join(', ') or 'nothing' }}. The firewall's rules were not changed.
-      {{ nftables_uplink_rule_file }} lets in only a physical card that uses its permanent MAC, here {{ network_uplink_mac }}.
-      What to do: `cat /sys/class/net/{{ network_uplink }}/address /sys/class/net/{{ network_uplink }}/addr_assign_type`
-      on the host must print that MAC and 0. If it doesn't, take the other address off the card, for example
-      cloned-mac-address in its NetworkManager profile, and reboot; or, when the uplink is a bond or another virtual interface,
-      put the host's address on a physical card. Then run this again.
+      What to do: `cat /sys/class/net/{{ network_uplink }}/addr_assign_type` on the host must print 0. Another number means
+      that the card's address was set by hand, also when it was set back: reboot the host, then run this again.
     quiet: true
   vars:
     nftables_uplink_grouped: "{{ nftables_uplink_after.stdout | from_json | map(attribute='ifname') | list }}"

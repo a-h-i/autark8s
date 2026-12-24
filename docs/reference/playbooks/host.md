@@ -415,41 +415,45 @@ From `roles/nftables/tasks/main.yml`.
 
 ```mermaid
 flowchart TB
-  subgraph p1 ["Put the uplink's card in its interface group"]
-    n2["Write udev's rule for the uplink's card"]:::step
-    n3["Read which interfaces are in the group"]:::step
-    n4["Have udev apply the rule to the uplink's card"]:::step
-    n5["Read the group with the uplink in it"]:::step
-    n6["Take every other interface out of the group, once the uplink is in it"]:::step
-    n7["Read the group again"]:::step
-    n8{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
+  n1{{"Refuse an earlier name that isn't one, or is this role's own"}}:::refuse
+  subgraph p2 ["Put the uplink's card in its interface group"]
+    n3{{"Refuse an uplink that udev's rule can't match"}}:::refuse
+    n4["Write udev's rule for the uplink's card"]:::step
+    n5["Read which interfaces are in the group"]:::step
+    n6["Have udev apply the rule to the uplink's card"]:::step
+    n7["Read the group with the uplink in it"]:::step
+    n8["Take every other interface out of the group, once the uplink is in it"]:::step
+    n9["Read the group again"]:::step
+    n10{{"Refuse to load rules that would close the API ports and the nodes' way out"}}:::refuse
   end
-  subgraph p9 ["Remove what earlier names left"]
-    n10{{"Refuse an earlier name that isn't one, or is this role's own"}}:::refuse
-    n11["Find the firewall units of earlier names"]:::step
-    n12["Stop and disable the firewall units of earlier names"]:::step
-    n13["Remove the firewall units and the tables' files of earlier names"]:::step
+  n11["Create the firewall's folder"]:::step
+  n12["Write the firewall's table"]:::step
+  n13["Install the firewall's unit"]:::step
+  n14["Keep nftables.service off, since its reload flushes every table"]:::step
+  n15[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
+  n16(["End the role in a dry run before the firewall's unit is installed"]):::stop
+  n17["Run the firewall"]:::step
+  subgraph p18 ["Have the loaded rules be the file's"]
+    n19["Read which tables are loaded"]:::step
+    n20["Read the loaded rules, and the tables of earlier names"]:::step
+    n21["Read the rules the file loads, in a network namespace of their own"]:::step
+    n22[/"Say what a dry run would load"/]:::inform
+    n23["Load the file's rules"]:::step
   end
-  n14["Create the firewall's folder"]:::step
-  n15["Write the firewall's table"]:::step
-  n16["Install the firewall's unit"]:::step
-  n17["Keep nftables.service off, since its reload flushes every table"]:::step
-  n18[/"Say what a dry run can't show before the firewall's unit is installed"/]:::inform
-  n19(["End the role in a dry run before the firewall's unit is installed"]):::stop
-  n20["Run the firewall"]:::step
-  subgraph p21 ["Have the loaded rules be the file's"]
-    n22["Read the loaded rules, and the tables of earlier names"]:::step
-    n23["Read the rules the file loads, in a network namespace of their own"]:::step
-    n24[/"Say what a dry run would load"/]:::inform
-    n25["Load the file's rules"]:::step
+  subgraph p24 ["Remove what earlier names left"]
+    n25["Find the firewall units of earlier names"]:::step
+    n26["Stop and disable the firewall units of earlier names"]:::step
+    n27["Remove the firewall units and the tables' files of earlier names"]:::step
+    n28["Have systemd forget the removed units"]:::step
   end
-  n2 --> n3
+  n1 --> n3
   n3 --> n4
   n4 --> n5
   n5 --> n6
   n6 --> n7
-  n7 -->|"not a dry run"| n8
-  n8 --> n10
+  n7 --> n8
+  n8 --> n9
+  n9 -->|"not a dry run"| n10
   n10 --> n11
   n11 --> n12
   n12 --> n13
@@ -457,13 +461,15 @@ flowchart TB
   n14 --> n15
   n15 --> n16
   n16 --> n17
-  n17 --> n18
-  n18 --> n19
+  n17 --> n19
   n19 --> n20
-  n20 --> n22
+  n20 --> n21
+  n21 --> n22
   n22 --> n23
-  n23 --> n24
-  n24 --> n25
+  n23 --> n25
+  n25 --> n26
+  n26 --> n27
+  n27 --> n28
 ```
 
 ## api_proxy

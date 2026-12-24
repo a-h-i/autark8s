@@ -144,14 +144,14 @@ for _ in range(2):
     flow.send(b"before")
     flow.recv(99)
 open(sys.argv[1] + "/answered", "w").write("yes")
-sys.stdin.readline()
+if sys.stdin.readline() != "moved\n":
+    sys.exit("firewall_traffic: the route to the vSwitch was not added")
 for _ in range(4):
     flow.send(b"after")
     time.sleep(0.2)
 ' "$work" < <(
     await "the node's flow is not answered over the uplink" test -s "$work/answered"
-    ip route add 192.0.2.7/32 via 203.0.114.2
-    echo moved
+    ip route add 192.0.2.7/32 via 203.0.114.2 && echo moved
   )
   [[ $(grep -c before "$work/internet") == 2 ]] || {
     echo "firewall_traffic: the flow did not start on the uplink" >&2; exit 1

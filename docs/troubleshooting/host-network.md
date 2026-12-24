@@ -15,7 +15,7 @@ sysctl net.ipv4.ip_forward net.ipv4.conf.br-vlan4000.send_redirects
 test -d /sys/module/br_netfilter && echo loaded || echo absent
 busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Checkpoints
 systemctl is-active autark8s-firewall; nft list table inet autark8s
-diff <(nft list table inet autark8s) <(unshare --net sh -c 'nft -f /etc/nftables.d/autark8s.nft && nft list ruleset') && echo "the file's rules are loaded"
+loaded=$(nft list table inet autark8s) && file=$(unshare --net sh -c 'nft -f /etc/nftables.d/autark8s.nft && nft list ruleset') && diff <(echo "$loaded") <(echo "$file") && echo "the file's rules are loaded"
 group=$(sed -n 's/.*netdev_group}="\([0-9]*\)".*/\1/p' /etc/udev/rules.d/90-autark8s-uplink.rules); ip -br link show group "$group"
 systemctl show virtqemud.service -p After --value | tr ' ' '\n' | grep network-online
 virsh net-list --all
@@ -48,7 +48,7 @@ Not seen on a running host; move it up to "Causes seen" when it is.
   - **The group is empty, and the card uses its permanent MAC:** `cat /sys/class/net/<uplink>/address /sys/class/net/<uplink>/addr_assign_type` prints `<mac>` and `0`. Run `autark8s host configure <host>`: it puts the card in the group.
   - **The card uses another address** (the second line isn't `0`): udev's rule, `/etc/udev/rules.d/90-autark8s-uplink.rules`, leaves it out, and `host configure` refuses the host. Take the address off, for example `cloned-mac-address` in the card's NetworkManager profile, and reboot.
   - **The card was replaced:** its permanent MAC, from `ethtool -P <uplink>`, isn't the host file's. Put the new one in `hardware.uplink.mac`, then run `autark8s host configure <host>`.
-- **Another interface is in the group too:** it lets in and out what the uplink does. `autark8s host configure <host>` takes it out. One that comes back at a boot is a second card with the uplink's permanent MAC, which `host configure` refuses: take the card out.
+- **Another interface is in the group too:** it lets in and out what the uplink does. `autark8s host configure <host>` takes it out. When it comes back, something puts it there: a second card with the uplink's permanent MAC (`ethtool -P <interface>`), which has to be taken out, or another udev rule or program that sets the group (`grep -r netdev_group /etc/udev/rules.d /usr/lib/udev/rules.d`).
 
 ## The way back
 

@@ -88,7 +88,7 @@ is "the device of the default route" "$uplink" bash -c "ip -4 route show default
 ok "the firewall's table is loaded, with its input chain dropping by default" \
   bash -c "nft list table inet autark8s | grep -q 'hook input priority filter; policy drop;'"
 ok "the loaded rules are the file's" \
-  bash -c "cmp <(nft list table inet autark8s) <(unshare --net sh -c 'nft -f /etc/nftables.d/autark8s.nft && nft list ruleset')"
+  bash -c "loaded=\$(nft list table inet autark8s) && file=\$(unshare --net sh -c 'nft -f /etc/nftables.d/autark8s.nft && nft list ruleset') && [ \"\$loaded\" = \"\$file\" ]"
 is "the firewall's unit" "enabled active" \
   bash -c "echo \$(systemctl is-enabled autark8s-firewall) \$(systemctl is-active autark8s-firewall)"
 is "nftables.service, whose reload flushes every table" "disabled" systemctl is-enabled nftables
