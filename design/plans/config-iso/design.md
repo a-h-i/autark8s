@@ -65,6 +65,7 @@ The first row is the blocker of [the second review](https://github.com/a-h-i/aut
   - macOS has no `sha256sum`, and its `stat` takes other options.
   - The ISO goes in through standard input only. Neither the config nor a path to it is an argument on the host.
   - Pages that list what a sync plans, or tell an adopter when to answer no, have to name the new entry: the control plane runbooks in `docs/runbooks/`, `docs/contributing/dev-platform-tests.md` and the stages in `tests/e2e/`.
+  - [The scenarios for replacing a lost control plane](../control-plane-move/iterations/replace-by-sync.md) count six actions that a reader may accept. Without `terraform_data.system_disk` there are five, and the first sync after the upgrade also writes the ISO of every other node. Whichever of the two is built second brings them in line.
 
 ## What each run covers
 
