@@ -153,11 +153,11 @@ With the old control plane reset and still in the topology, it prints the same `
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | `loss`     | With one stopped, etcd names a leader and lists it. With two, the one that is left says `no leader`.                                                          | Leaves the second one running. |
 | `snapshot` | The one that is left gives a snapshot without a leader, into a folder that has none, with a hash, a revision and a key count. Its raft index does not change. | Takes no snapshot.             |
-| `start`    | The same three members, by name and ID, answer and name one leader, an object made just before the loss is there, and every node is Ready.                    | Starts one of the two.         |
+| `start`    | The same three members, by name and ID, answer and name one leader without an error, an object made just before the loss is there, and every node is Ready.   | Starts one of the two.         |
 | `begun`    | With the one that is left wiped, step 1 says not to start the others.                                                                                         | Skips the wipe.                |
-| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and neither ran.                                                                    | Skips the recovery.            |
+| `alone`    | With it recovered and leading alone, step 1 says not to start the others, and both are still off.                                                             | Skips the recovery.            |
 
-It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. It doesn't show an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
+It also judges, without a break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names. The snapshot's command is run with two stopped VMs, a case the entry page sends to the page on a stopped VM. It doesn't show what an operator answers in step 1, an old VM coming back after a recovery, a host that doesn't answer, or an out-of-memory kill.
 
 ### The `restore` stage
 

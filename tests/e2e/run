@@ -74,9 +74,9 @@
 #             and starts them again by the commands of docs/troubleshooting/control-plane-vm-stopped.md, and judges:
 #     loss       with one stopped etcd names a leader and lists it; with two, the one that is left says there is no leader
 #     snapshot   the one that is left gives a snapshot without a leader, with a hash, a revision and a key count, and its etcd does not change
-#     start      the same three members are back, each answering and naming one leader, with an object made just before the loss
+#     start      the same three members are back, each answering and naming one leader without an error, with an object made just before the loss
 #     begun      with both off again and the one that is left wiped, step 1 of the page says not to start them
-#     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and neither ran
+#     alone      with that one recovered and leading alone, step 1 of the page says not to start them, and both are still off
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:

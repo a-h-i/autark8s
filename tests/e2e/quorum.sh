@@ -24,13 +24,18 @@ e2e_quorum_leaders() {
   awk 'NR > 1 { for (i = NF; i > 4; i--) if ($i == "true" || $i == "false") { print $(i - 4); break } }'
 }
 
-# Every control plane answers by itself, and all name the same leader.
+# e2e_quorum_whole <address>...: the `etcd status` on stdin has one row for each address and no other, all with one leader and nothing under ERRORS.
+e2e_quorum_whole() {
+  local status
+  status=$(cat)
+  [[ $(awk 'NR > 1 && NF { print $1 }' <<<"$status" | sort) == "$(printf '%s\n' "$@" | sort)" ]] || return 1
+  [[ $(e2e_quorum_leaders <<<"$status" | sort -u) =~ ^[0-9a-f]{16}$ && ! ${BASH_REMATCH[0]} =~ ^0+$ ]] || return 1
+  awk 'NR > 1 && NF { for (i = NF; i > 4; i--) if ($i == "true" || $i == "false") break; if (i != NF - 2) exit 1 }' <<<"$status"
+}
+
+# Every control plane answers the page's command, and all name the same leader, without an error.
 e2e_quorum_one_leader() {
-  local ip leaders=''
-  for ip in "${Q_IPS[@]}"; do
-    leaders+=$(e2e_adopter timeout 20 talosctl -n "$ip" etcd status 2>/dev/null | e2e_quorum_leaders)$'\n'
-  done
-  awk 'NF { n++; seen[$1] = 1 } /^0+$/ { bad = 1 } END { exit !(n == 3 && length(seen) == 1 && !bad) }' <<<"$leaders"
+  e2e_adopter timeout 20 talosctl -n "$(IFS=, && echo "${Q_IPS[*]}")" etcd status 2>/dev/null | e2e_quorum_whole "${Q_IPS[@]}"
 }
 
 # e2e_quorum_verdict <vm> <service> <status> <members>: what step 1 of the page tells the reader, from the three outputs of a control plane that runs.
@@ -54,16 +59,19 @@ e2e_quorum_verdict() {
   fi
 }
 
-# e2e_quorum_step1 <step> <vm> <verdict>: step 1 of the page, on the control plane that is left, leads the reader to this verdict.
+# e2e_quorum_step1 <step> <address> <verdict> <vm>...: step 1 of the page, on this control plane that runs, leads the reader to the verdict for each VM.
 e2e_quorum_step1() {
-  local service status members got
-  service=$(e2e_runbook "talosctl -n $Q_KEEP_IP service etcd" 2>&1 || true)
-  status=$(e2e_runbook "timeout 20 talosctl -n $Q_KEEP_IP etcd status" 2>&1 || true)
-  members=$(e2e_runbook "timeout 20 talosctl -n $Q_KEEP_IP etcd members" 2>&1 || true)
+  local step=$1 ip=$2 want=$3 service status members got vm
+  shift 3
+  service=$(e2e_runbook "talosctl -n $ip service etcd" 2>&1 || true)
+  status=$(e2e_runbook "timeout 20 talosctl -n $ip etcd status" 2>&1 || true)
+  members=$(e2e_runbook "timeout 20 talosctl -n $ip etcd members" 2>&1 || true)
   printf '%s\n' "$service" "$status" "$members"
-  got=$(e2e_quorum_verdict "$2" "$(tail -n +2 <<<"$service")" "$(tail -n +2 <<<"$status")" "$(tail -n +2 <<<"$members")")
-  e2e_say "finding: step 1 for $2: $got"
-  [[ $got == "$3" ]] || e2e_fail "$1" "step 1 of the page must say '$3' for $2, and says '$got'"
+  for vm in "$@"; do
+    got=$(e2e_quorum_verdict "$vm" "$(tail -n +2 <<<"$service")" "$(tail -n +2 <<<"$status")" "$(tail -n +2 <<<"$members")")
+    e2e_say "finding: step 1 on $ip for $vm: $got"
+    [[ $got == "$want" ]] || e2e_fail "$step" "step 1 of the page on $ip must say '$want' for $vm, and says '$got'"
+  done
 }
 
 e2e_quorum_state_is() {
@@ -93,10 +101,11 @@ e2e_quorum_off() {
 e2e_quorum_loss() {
   e2e_quorum_off 0 shutdown
   e2e_wait 60 eval '[[ $(e2e_adopter timeout 20 talosctl -n "$Q_KEEP_IP" etcd status | e2e_quorum_leaders) =~ [1-9a-f] ]]' || e2e_fail loss "with one stopped, etcd must still name a leader"
-  e2e_quorum_step1 loss "${Q_STOPPED[0]}" "go on: listed"
+  e2e_quorum_step1 loss "$Q_KEEP_IP" "go on: listed" "${Q_STOPPED[0]}"
+  e2e_quorum_step1 loss "${Q_IPS[2]}" "go on: listed" "${Q_STOPPED[0]}"
   e2e_broken quorum:loss || e2e_quorum_off 1 destroy
   e2e_wait 120 e2e_quorum_no_leader || e2e_fail loss "with two stopped, $Q_KEEP must say that there is no leader"
-  e2e_quorum_step1 loss "${Q_STOPPED[0]}" "ask: no leader"
+  e2e_quorum_step1 loss "$Q_KEEP_IP" "ask: no leader" "${Q_STOPPED[@]}"
 }
 
 # The entry page's snapshot of the control plane that is left, into a folder that has none.
@@ -136,18 +145,17 @@ e2e_quorum_look() {
 }
 
 e2e_quorum_start() {
-  local i
+  local i out
   for i in 0 1; do
     if [[ $i == 1 ]] && e2e_broken quorum:start; then continue; fi
     e2e_select_host "${Q_STOPPED_HOSTS[i]}"
     e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh start ${Q_STOPPED[i]}"
   done
-  e2e_wait 420 e2e_quorum_one_leader || e2e_fail start "the three control planes do not all answer and name one leader within 7 minutes"
-  e2e_runbook "talosctl -n $(
-    IFS=,
-    echo "${Q_IPS[*]}"
-  ) etcd status
-talosctl -n $Q_KEEP_IP etcd members"
+  e2e_wait 420 e2e_quorum_one_leader || e2e_fail start "the three control planes do not all answer and name one leader without an error within 7 minutes"
+  out=$(e2e_runbook "talosctl -n $(IFS=, && echo "${Q_IPS[*]}") etcd status")
+  echo "$out"
+  tail -n +2 <<<"$out" | e2e_quorum_whole "${Q_IPS[@]}" || e2e_fail start "the page's status must show the three control planes with one leader and no error"
+  e2e_runbook "talosctl -n $Q_KEEP_IP etcd members"
   e2e_quorum_members "$Q_KEEP_IP" | diff "$E2E_WORK/members.before" - || e2e_fail start "the members are not the three of before the loss, by name and ID"
   e2e_wait 300 kubectl --request-timeout=20s -n default get configmap "$Q_OBJECT" || e2e_fail start "the object made just before the loss is not there"
   e2e_wait 300 e2e_nodes_ready || e2e_fail start "a node is not Ready within 5 minutes"
@@ -162,10 +170,10 @@ e2e_quorum_begun() {
     e2e_runbook "talosctl -n $Q_KEEP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
     e2e_wait 300 e2e_quorum_state_is Preparing || e2e_fail begun "etcd must be Preparing after its data is wiped"
   fi
-  e2e_quorum_step1 begun "${Q_STOPPED[0]}" "stop: Preparing"
+  e2e_quorum_step1 begun "$Q_KEEP_IP" "stop: Preparing" "${Q_STOPPED[@]}"
 }
 
-# The one that is left is recovered from its snapshot and leads alone: the page stops the reader, and no old VM ran meanwhile.
+# The one that is left is recovered from its snapshot and leads alone: the page stops the reader, and both old VMs are still off.
 e2e_quorum_alone() {
   local i
   if ! e2e_broken quorum:alone; then
@@ -173,8 +181,8 @@ e2e_quorum_alone() {
   talosctl -n '"$Q_KEEP_IP"' bootstrap --recover-from="$folder/'"$Q_SNAPSHOT"'"'
     e2e_wait 300 eval '[[ $(e2e_quorum_members "$Q_KEEP_IP") == "$Q_KEEP "*" false" ]]' || e2e_fail alone "$Q_KEEP must be the only member after the recovery"
   fi
+  e2e_quorum_step1 alone "$Q_KEEP_IP" "stop: not listed" "${Q_STOPPED[@]}"
   for i in 0 1; do
-    e2e_quorum_step1 alone "${Q_STOPPED[i]}" "stop: not listed"
     e2e_select_host "${Q_STOPPED_HOSTS[i]}"
     [[ $(e2e_host_ssh virsh domstate "${Q_STOPPED[i]}") == "shut off"* ]] || e2e_fail alone "${Q_STOPPED[i]} runs, and nothing may have started it"
   done
@@ -188,6 +196,6 @@ e2e_quorum_stage() {
   for step in before loss snapshot look start begun alone; do
     e2e_step "quorum-$step" "$E2E_WORK/quorum-$step.log" "e2e_quorum_$step"
   done
-  rg -h 'finding:' "$E2E_WORK"/quorum-*.log >&2 || true
+  rg --no-filename 'finding:' "$E2E_WORK"/quorum-*.log >&2 || true
   e2e_say "quorum: every step passed"
 }

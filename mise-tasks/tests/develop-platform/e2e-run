@@ -686,6 +686,35 @@ STUB
   [ "$(e2e_quorum_raft <<<"$(tail -n 1 <<<"$leads")")" = "a784cee9de3b196f 11215" ]
 }
 
+# The outputs are recorded from three control planes on the dev platform: before a loss, and with two old ones started after a recovery of the third.
+@test "etcd is whole only when every control plane answers with one leader and no error" {
+  source "$repo/tests/e2e/quorum.sh"
+  local head='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
+  local one='10.32.1.10   5d0d12a43b2d2c28   43 MB     24 MB (55.32%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
+  local two='10.32.1.12   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
+  local three='10.32.1.13   c1f6167d20310d9d   44 MB     24 MB (54.02%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
+  local other='10.32.1.12   02b3fb57b6a97b10   44 MB     44 MB (100.00%)   02b3fb57b6a97b10   1168         2           1168                 false     3.7.4      3.7.0     '
+  local zeros='10.32.1.12   a784cee9de3b196f   43 MB     21 MB (48.53%)   0000000000000000   11540        3           11540                false     3.7.4      3.7.0     etcdserver: no leader'
+  whole() { printf '%s\n' "$head" "$@" | e2e_quorum_whole 10.32.1.10 10.32.1.12 10.32.1.13; }
+  whole "$two" "$one" "$three"
+  run whole "$one" "$two"
+  [ "$status" -eq 1 ]
+  run whole "$one" "$two" "$two"
+  [ "$status" -eq 1 ]
+  run whole "$one" "$other" "$three"
+  [ "$status" -eq 1 ]
+  run whole "$one" "$zeros" "$three"
+  [ "$status" -eq 1 ]
+  run whole "$one" "$two" "${three}etcdserver: corrupt cluster"
+  [ "$status" -eq 1 ]
+  run whole
+  [ "$status" -eq 1 ]
+  run e2e_quorum_whole 10.32.1.12 <<<"$head"$'\n'"${zeros%etcdserver*}"
+  [ "$status" -eq 1 ]
+  run e2e_quorum_whole 10.32.1.10 </dev/null
+  [ "$status" -eq 1 ]
+}
+
 @test "restore accepts its ten breaks and refuses the cluster and host breaks" {
   require_cluster_tools
   for step in down bootstrap recover nodes pods flux object marker secret sync; do
