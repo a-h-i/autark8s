@@ -78,8 +78,8 @@ linux-arm64-musl = { asset_pattern = "lokitool-linux-arm64.zip" }
 macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }
 macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
-# A task that runs something is a file in mise-tasks/. Here: tasks that name other tasks, check-platform, and tasks whose
-# command takes the files of their `sources`.
+# A task that runs something is a file in mise-tasks/. Here: tasks that name other tasks, and formatters whose command
+# takes the files of their `sources`. `check` and `pre-push` first put mise into the tests' slice.
 
 # `mise run check`: the static checks, every task tagged `check`, in parallel.
 
@@ -91,20 +91,6 @@ run = ["scripts/test-slice $PPID", { task = "check-tasks" }]
 [tasks.check-tasks]
 hide = true
 depends = [{ tag = "check" }]
-
-[tasks.check-platform]
-description = "Run autark8s check on this repo"
-tags = ["check"]
-run = "go run -C cli ./autark8s check --root .."
-
-# `mise run test [file...]`: every script test, or the files named. A test is a file task in mise-tasks/tests/,
-# replayed while nothing it reads has changed.
-[tasks.test]
-description = "Run the script tests, or the files named"
-# Installed here, so that a run beside `check` installs each once: the mise that run-tests starts finds them.
-depends = ["ansible-deps", "diagrams-deps"]
-usage = 'arg "[file]" var=#true help="A test file to run instead of them all"'
-run = "scripts/run-tests ${usage_file:-}"
 
 # `mise run format`: every formatter below, each on its `sources`.
 # `mise run --affected --affected-uncommitted --affected-untracked 'format-*'`: only the kinds with an uncommitted change.

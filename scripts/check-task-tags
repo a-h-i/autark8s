@@ -23,6 +23,7 @@ exceptions=(
   "mise-tasks/scan-cluster-images: run by hand"
   "mise-tasks/scan-go: run by the scan-go workflow and by hand"
   "mise-tasks/scan-images: run by hand"
+  "mise-tasks/test: run by hand and by CI, by name"
   "mise-tasks/update-journey/_default: run by hand"
 )
 
@@ -42,11 +43,15 @@ reached=$(jq -r --arg journey "$journey" '
 status=0
 while IFS= read -r file; do
   ! grep -qxF -- "$PWD/$file" <<<"$reached" || continue
+  if [[ ! -x $file ]]; then
+    echo "$file: not executable, so it is no task to mise: chmod +x it" >&2
+    status=1
+    continue
+  fi
   for exception in ${exceptions[@]+"${exceptions[@]}"}; do
     [[ $exception != "$file: "* ]] || continue 2
   done
   echo "$file: nothing runs it: give it #MISE tags=[\"check\"], or name it in the exceptions of scripts/check-task-tags" >&2
-  [[ -x $file ]] || echo "$file: not executable, so it is no task to mise: chmod +x it" >&2
   status=1
 done < <(find mise-tasks -name .bats -prune -o -type f -print | LC_ALL=C sort)
 exit "$status"
