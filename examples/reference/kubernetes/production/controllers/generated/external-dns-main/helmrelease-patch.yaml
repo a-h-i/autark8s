@@ -32,6 +32,9 @@
       volumeMounts:
         - name: adi-socket-main
           mountPath: /run/adi/main
+        - name: adi-no-token
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
 - op: add
   path: /spec/values/provider/webhook/args/-
   value: --provider=main
@@ -56,6 +59,13 @@
   path: /spec/values/extraVolumes/-
   value:
     name: adi-socket-main
+    emptyDir:
+      medium: Memory
+      sizeLimit: 1Mi
+- op: add
+  path: /spec/values/extraVolumes/-
+  value:
+    name: adi-no-token
     emptyDir:
       medium: Memory
       sizeLimit: 1Mi
