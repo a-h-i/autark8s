@@ -93,10 +93,12 @@ Iterations 1 and 2 deliver #1065. Both fit one v0.2 patch, and 2 is never releas
 
 - **Outcome:** two trial projects that both followed the quickstart each keep their own `demo`.
 - **Holds:** the two levels and `project.txt`, in the runtime folder and under `~/.config`; the help of `kubeconfig --oidc`; `design/secrets.md`; a row in `.agents/review-boards/guarantees.md` that names the test of two projects; the `Fixed` note with the upgrade steps. No page changes. Closes #1065.
-- **Shown by a table test of one pure function,** which takes the parent folder, the project's path with its links already resolved, and the cluster's name, and returns the folder's path. No file system, no stub, no project ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
-  1. **Two projects:** two paths with the same last part and one cluster name give two folders. A fix that uses the name without the hash fails it.
-  2. **The name,** for a last part with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 64 bytes.
-- **The modes** stay in the test of `Cluster` that already checks them, which takes the new path and the new levels. No new test reads a file system: the resolving of links, `project.txt` and the `--oidc` parent are read in review.
+- **Shown by unit tests of the function that makes a cluster's folder.** `Cluster` keeps calling `base`, which has its own tests, and hands the result to a second function that takes the runtime folder as a plain argument, with the project's root and the cluster's name. The tests pass it a temporary folder, with no `findmnt` answer and no mock ([decided](decisions.md#unit-tests-show-it-and-no-live-run)). `Proven live: no`, with that reason.
+  1. **Two projects:** two roots with the same last part and one cluster name give two folders. A fix that uses the name without the hash fails it.
+  2. **The name,** for a last part with a `-`, a space, a `:`, a `;`, a comma, letters outside ASCII and more than 64 bytes, and for a link that is pointed at another project.
+  3. **`project.txt`** gives the path back.
+  4. **The modes:** every level exists with 0755 first, and is 0700 afterwards; `project.txt` is 0600.
+- **The `--oidc` place** hands its own parent to the same function, and gets no test of its own.
 - **A sync after the upgrade changes nothing:** `build_dir` is in no value a plan compares. No module test holds that today; it was [run once](findings.md#other-facts-the-design-rests-on) on the module with a mocked provider.
 - **Watch:** two tests look for a left-over private folder with a pattern on the old path (`cluster_bootstrap_test.go:85`, `cluster_sync_test.go:123`): unchanged, they pass whatever is left.
 
