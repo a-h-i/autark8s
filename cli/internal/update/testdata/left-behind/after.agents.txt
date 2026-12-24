@@ -1,0 +1,5 @@
+Instructions for coding agents working in this autark8s project. The platform's documentation, for the release this project pins, is on [the website](https://autark8s.org/docs/v0.2/).
+| Do a task that has a runbook: a new app, a new cluster, one more host, a new observability tenant | [the runbooks](https://autark8s.org/docs/v0.2/runbooks/), step by step |
+| Do one step several runbooks share: install a host, upgrade Talos, add an admin                   | [the procedures](https://autark8s.org/docs/v0.2/procedures/)           |
+| Find out what is wrong                                                                            | [troubleshooting](https://autark8s.org/docs/v0.2/troubleshooting/)     |
+| Learn what a file or field of this project means                                                  | [the project's files](https://autark8s.org/docs/v0.2/project/topology/)                  |
