@@ -3,12 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Fails on a file under mise-tasks/tests/ that isn't executable: it is no task to mise, so its tests would not
+# Fails on a file under mise-tasks/tests/ or mise-tasks/unit/ that isn't executable: it is no task to mise, so its tests would not
 # run and nothing would say so. Whatever starts the test tasks runs this first. Usage: scripts/check-test-modes
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
-[[ -d mise-tasks/tests ]] || exit 0
-plain=$(find mise-tasks/tests -name .bats -prune -o -type f ! -perm -u+x -print)
+folders=()
+for folder in mise-tasks/tests mise-tasks/unit; do
+  [[ ! -d $folder ]] || folders+=("$folder")
+done
+((${#folders[@]} > 0)) || exit 0
+plain=$(find "${folders[@]}" -name .bats -prune -o -type f ! -perm -u+x -print)
 [[ -n $plain ]] || exit 0
 while IFS= read -r file; do
   echo "$file: not executable, so mise runs none of its tests: chmod +x it" >&2

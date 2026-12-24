@@ -18,7 +18,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
 - **A property is tested on each thing by itself,** not on two things expected to be equal. Two things can agree and both be wrong: `sgdisk --replicate` copies the boot code, so a drive that never had `grub2-install` run on it looks like its twin. `autark8s host prove mirror` reads each drive's own core image.
 - **When a test finds a fault, fix the code.** Don't teach the test to accept it, as a VM test would by accepting a task that changes on the second run. An expectation that matches faulty output keeps the fault.
 - **Review each fix round's diff for new behaviour.** A fix can break the rule it restores: accepting a disagreement between two mdadm listings, meant for a mirrored system, changed what a host with one system drive plans.
-- **Coverage finds untested paths. It is not a target.** A line is covered by a test of what it does, not by a call made to reach it. `mise run test-go` and `mise run test-python` print the reports.
+- **Coverage finds untested paths. It is not a target.** A line is covered by a test of what it does, not by a call made to reach it. Each `unit:<area>` task writes its report to `.cache/coverage/<area>.lcov`, and fails below the area's minimum in [scripts/coverage-minimums](../../scripts/coverage-minimums).
 
 ## 2. Which test to write
 
@@ -174,7 +174,7 @@ The `macos` job is the only proof on BSD tools: no local command stands in for a
 
 ## 5. Go tests
 
-The CLI, the dev platform and ADI are tested with `go test`, run with their coverage report by `mise run test-go`.
+The CLI, the dev platform and ADI are tested with `go test`, a task for each area: `mise run unit:<area>`, with line coverage.
 
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
 - **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build.
@@ -184,7 +184,7 @@ The CLI, the dev platform and ADI are tested with `go test`, run with their cove
 
 ## 6. Python unit tests
 
-The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run test-python`.
+The host collection's filter plugins decide what the roles do, so each has unit tests in `ansible/ansible_collections/autark8s/host/tests/unit/plugins/filter/`, run by `mise run unit:host-plugins`.
 
 - **A test gives the function the values it needs,** built in the test from small helpers, not a rendered fixture. Values given directly reach the paths a fixture never does: each refusal, each branch of a plan.
 - **The script tests keep only what the units can't show:** the role's tasks around a filter, the order of calls to faked tools, the playbook's wiring.
