@@ -21,6 +21,11 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **A command that makes a thing makes all of it.** Every file a new host or cluster needs is written in one run, not in several commands that each write a part.
 - **Commands and hand edits work side by side.** A command reads what a person wrote and writes only what a person could have written. The schema is the contract between them.
 - **Your own files stay yours.** What a command derives goes in a file of its own, not into a file you edit, so running it again never touches your changes.
+- **A derived file is in a folder named `generated/`.** A choice, so that a folder's name says who writes it: under `kubernetes/`, a command writes everything in a `generated/` folder and nothing beside one, and you write the rest.
+  - **Where:** `generated/` sits in the folder whose kustomization lists it, as one entry: `kubernetes/settings/generated/`, `kubernetes/<cluster>/generated/`, `kubernetes/<cluster>/<layer>/generated/`.
+  - **Header:** each file starts with a line naming the command that writes it and the files it comes from.
+  - **A new derived file follows this.** A file whose reader fixes its place, as sops does for `.sops.yaml`, stays where that reader looks.
+  - **Still beside your files:** `repo-vars.yaml` and `observability-vars.yaml` in `kubernetes/settings/`, a cluster's `cluster-vars.yaml` and `lb-pools.yaml`, the `adi-bridge-tsig.sops.yaml` files, and the trusted roots' lines in `components:` of your kustomizations. Each moves with the next change to its part, as a step of `autark8s update`.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
 - **Whoever has the file bumps the version.** A project with Forgejo:
 
