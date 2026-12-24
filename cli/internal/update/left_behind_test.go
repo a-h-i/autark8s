@@ -13,39 +13,8 @@ import (
 )
 
 const (
-	awsProvider = `    aws = {
-      source  = "hashicorp/aws"
-      version = "6.74.0"
-    }
-`
-	azureProvider = `    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "5.15.0"
-    }
-`
-	awsLock = `provider "registry.opentofu.org/hashicorp/aws" {
-  version     = "6.74.0"
-  constraints = "6.74.0"
-  hashes = [
-    "h1:aaaa=",
-  ]
-}
-`
-	azureLock = `provider "registry.opentofu.org/hashicorp/azurerm" {
-  version     = "5.15.0"
-  constraints = "5.15.0"
-  hashes = [
-    "h1:bbbb=",
-  ]
-}
-`
-	talosLock = `# This file is maintained automatically by "tofu init".
-
-provider "registry.opentofu.org/siderolabs/talos" {
-  version = "0.12.0"
-}
-`
-	rootA = "tofu/clusters/a/"
+	rootA          = "tofu/clusters/a/"
+	leftBehindData = "testdata/left-behind"
 )
 
 // projectWith is a project on v0.2.0 with the files changed by edit.
@@ -147,25 +116,27 @@ func TestAProjectOnGitHubGetsItsHostKeysUnlessItHasSome(t *testing.T) {
 	}
 }
 
-// leftProviders puts the providers v0.1's dns.tf used in a versions.tf and in a lock.
-func leftProviders(versions string) string {
-	return strings.Replace(versions, "  required_providers {\n", "  required_providers {\n"+awsProvider+azureProvider, 1)
+// leftProviders are the root's versions.tf and lock with the providers v0.1's dns.tf used.
+func leftProviders(t *testing.T, root string) map[string]string {
+	t.Helper()
+	const block = "  required_providers {\n"
+	return map[string]string{
+		rootA + "versions.tf":         strings.Replace(read(t, root, rootA+"versions.tf"), block, block+read(t, leftBehindData, "providers.txt"), 1),
+		rootA + ".terraform.lock.hcl": read(t, leftBehindData, "before.lock.hcl"),
+	}
 }
 
 func TestProvidersLeftByDNSTFGoWithTheirLocks(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.0", "a")
 	want := read(t, root, rootA+"versions.tf")
-	commitFiles(t, root, map[string]string{
-		rootA + "versions.tf":         leftProviders(want),
-		rootA + ".terraform.lock.hcl": awsLock + "\n" + azureLock + "\n" + talosLock,
-	})
+	commitFiles(t, root, leftProviders(t, root))
 	updateToV021(t, root, "v0.2.0")
 	if got := read(t, root, rootA+"versions.tf"); got != want {
 		t.Errorf("versions.tf:\n%s\nwant:\n%s", got, want)
 	}
-	if got := read(t, root, rootA+".terraform.lock.hcl"); got != talosLock {
-		t.Errorf("the lock:\n%s\nwant:\n%s", got, talosLock)
+	if got := read(t, root, rootA+".terraform.lock.hcl"); got != read(t, leftBehindData, "after.lock.hcl") {
+		t.Errorf("the lock:\n%s", got)
 	}
 }
 
@@ -188,10 +159,7 @@ func TestAProviderARootMayUseIsKept(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root := newProject(t, "v0.2.0", "a")
-			files := map[string]string{
-				rootA + "versions.tf":         leftProviders(read(t, root, rootA+"versions.tf")),
-				rootA + ".terraform.lock.hcl": awsLock + "\n" + azureLock + "\n" + talosLock,
-			}
+			files := leftProviders(t, root)
 			for f, edit := range change {
 				files[rootA+f] = edit(files[rootA+f])
 			}
