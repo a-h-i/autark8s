@@ -58,7 +58,7 @@
 #     replace   no plan replaces talos_cluster, a tainted one included
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
 #             plane by name, and replaces it with one that sorts first too, by the commands of
-#             docs/runbooks/replace-a-lost-control-plane.md, with no restore, and judges:
+#             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
 #     loss       after the loss the API answers, etcd lists three members, the two that are left answer and the lost one does not, and the node is not Ready
 #     kubeconfig with the first control plane lost, the page's step 1 gives a kubeconfig that reaches the cluster
 #     bootstrap  with the member dead, sync's dry run neither creates nor replaces talos_cluster; it prints what the plan does
@@ -71,7 +71,7 @@
 #     gone       the host has no VM or volume of the lost control plane
 #     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
-#             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
+#             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd is Preparing and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member

@@ -68,7 +68,7 @@ Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-pl
 - **`kubectl` through the API name answered `Unauthorized` on 12 of 30 calls** after a control plane had been suspended for 45 seconds by a `--break`: its clock was six minutes behind the host's and rejected a client certificate issued a minute before. It cleared when Talos set the clock.
 - **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so it must be replaced`, which the stage's check used to miss (the plan says `is tainted, so it must be replaced`).
 
-The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-lost-control-plane.md):
+The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md):
 
 - **No product change was needed.** With the member's VM and volumes destroyed the API kept answering and etcd listed three members, two answering.
 - **A sync while the member is lost** plans 4 to add, 2 to change and 1 to destroy: the lost VM's domain, config volume and system volume again and its config ISO replaced. It plans no change to `talos_cluster` or to any Talos machine, and no bootstrap. The runbook says not to apply it, expecting only an unconfigured VM; a later run by hand replaced a lost member that way once, with no stage yet ([tracking.md](tracking.md), iteration 3b).

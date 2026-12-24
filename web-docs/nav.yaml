@@ -46,6 +46,10 @@ sections:
       - docs/runbooks/add-an-app.md
       - docs/runbooks/add-an-observability-tenant.md
       - docs/runbooks/update-a-project.md
+      - page: docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md
+        was: [runbooks/replace-a-lost-control-plane]
+      - page: docs/runbooks/restore-etcd-after-quorum-is-lost.md
+        was: [runbooks/restore-etcd-from-a-snapshot]
       - glob: docs/runbooks/*.md
   - label: Procedures
     route: procedures
