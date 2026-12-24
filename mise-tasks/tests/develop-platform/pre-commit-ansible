@@ -78,3 +78,13 @@ stage_play() {
     return 1
   }
 }
+
+@test "picks its formatters by the checkout, whatever commit a CI's variables name" {
+  export GITHUB_ACTIONS=true GITHUB_SHA=0123456789012345678901234567890123456789 GITHUB_BASE_REF=no-such-branch
+  stage_play '---' '- name: Play' '  hosts: all' '  tasks:' '  -   name: Say' '      ansible.builtin.debug:' '          msg: a'
+  run scripts/pre-commit
+  [[ $status -eq 1 && $output == *"git add $file"* ]] || {
+    echo "$status $output"
+    return 1
+  }
+}
