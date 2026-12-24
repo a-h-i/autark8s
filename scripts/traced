@@ -13,12 +13,13 @@ command under strace and fails the task when it used a file of the repository th
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
 A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
-held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion that
-takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A trace that can't be read
-fails the task, and so does a git that can't say what is ignored. A trace without its command's end is a strace that
-died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`: where
-six or more of the missing paths lie under one top folder, it lists `<folder>/**` in place of every path under it,
-except with --source-files. A task that declares no cache is never traced: mise runs it every time.
+held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion
+that takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A
+trace that can't be read fails the task, and so does a git that can't say what is ignored. A trace without its
+command's end is a strace that died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing
+to the task's `sources`: where six or more of the missing paths lie under one top folder, it lists `<folder>/**` in
+place of every path under it, except with --source-files. A task that declares no cache is never traced: mise runs
+it every time.
 
 A bats command runs its tests one at a time: mise alone decides how many tasks run at once. A task that depends on
 build:cli finds that CLI on PATH; any other finds no autark8s there. A dependency that left no output fails the task,

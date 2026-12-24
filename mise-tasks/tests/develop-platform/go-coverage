@@ -88,17 +88,22 @@ expected() {
   [[ $output == *"scripts/coverage-minimums gives unknown no whole percent"* ]]
 }
 
+# refuses <argument>...: check-coverage fails on the minimum it reads.
+refuses() {
+  run scripts/check-coverage "$@"
+  [ "$status" -eq 1 ]
+  [[ $output == *"gives m no whole percent from 0 to 100"* ]]
+}
+
 @test "a minimum that is not a whole percent from 0 to 100 without a leading zero fails, in the summary too" {
   mkdir -p .cache/coverage
   expected >"$lcov"
   local value
   for value in 090 07 101 66.5; do
     printf 'm %s\n' "$value" >scripts/coverage-minimums
-    for args in "m $lcov" --summary "--key m"; do
-      run scripts/check-coverage $args
-      [ "$status" -eq 1 ]
-      [[ $output == *"gives m no whole percent from 0 to 100"* ]]
-    done
+    refuses m "$lcov"
+    refuses --summary
+    refuses --key m
   done
 }
 
