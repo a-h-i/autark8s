@@ -4,6 +4,7 @@
 package main
 
 import (
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -194,6 +195,11 @@ func TestASeedPicksTheSameEditsAndThoseMeetARelease(t *testing.T) {
 	}
 }
 
+// ownDigests are the digests of a release of the test's.
+func ownDigests(tag string) digests {
+	return digests{Platform: digestOf("platform", tag), Modules: digestOf("modules", tag)}
+}
+
 // repository is a project of the release with the files, in git.
 func repository(t *testing.T, tag string, files map[string]string) side {
 	t.Helper()
@@ -204,7 +210,50 @@ func repository(t *testing.T, tag string, files map[string]string) side {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	return side{Root: root, Release: tag, Open: func(root, file string) ([]byte, error) { return os.ReadFile(filepath.Join(root, file)) }}
+	return side{Root: root, Release: tag, Digests: ownDigests(tag), Open: func(root, file string) ([]byte, error) { return os.ReadFile(filepath.Join(root, file)) }}
+}
+
+func moduleSource(tag string) string {
+	return "module \"a\" {\n  source = \"" + release.ModuleArtifact + "//cluster?digest=" + ownDigests(tag).Modules + "\"\n}\n"
+}
+
+func platformPin(tag string) string {
+	return "spec:\n  url: " + release.PlatformArtifact + "\n  ref:\n    digest: " + ownDigests(tag).Platform + "\n"
+}
+
+func TestAPinOnAnotherDigestIsNamedThoughBothSidesHaveIt(t *testing.T) {
+	t.Parallel()
+	for file, content := range map[string]string{"main.tf": moduleSource("v0.9.0"), "c.yaml": platformPin("v0.9.0")} {
+		got, err := compare(repository(t, "v1.1.0", map[string]string{file: content}), repository(t, "v1.0.0", map[string]string{file: content}))
+		if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], file) || !strings.Contains(got[0], "digest") {
+			t.Errorf("%s: differences %q, %v", file, got, err)
+		}
+	}
+}
+
+func TestAFileForAnotherRecipientIsNamed(t *testing.T) {
+	t.Parallel()
+	admin, cluster := "age1"+strings.Repeat("a", 58), "age1"+strings.Repeat("c", 58)
+	files := func(recipient string) map[string]string {
+		return map[string]string{
+			".sops.yaml":  "keys:\n  - &admin " + admin + "\n  - &cluster " + cluster + "\n",
+			"s.sops.yaml": "a: one\nsops:\n  age:\n    - recipient: " + recipient + "\n",
+		}
+	}
+	got, err := compare(repository(t, "v1.1.0", files(admin)), repository(t, "v1.0.0", files(cluster)))
+	if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], "s.sops.yaml") || !strings.Contains(got[0], "admin") {
+		t.Errorf("differences %q, %v", got, err)
+	}
+}
+
+func TestASecretsValueIsNeverShown(t *testing.T) {
+	t.Parallel()
+	const head = "apiVersion: v1\nkind: Secret\nmetadata:\n  name: "
+	got, err := compare(repository(t, "v1.1.0", map[string]string{"s.sops.yaml": head + "one\nstringData:\n  k: hidden\n"}),
+		repository(t, "v1.0.0", map[string]string{"s.sops.yaml": head + "two\nstringData:\n  l: hidden\n"}))
+	if err != nil || len(got) != 4 || strings.Contains(strings.Join(got, "\n"), "hidden") {
+		t.Errorf("differences %q, %v", got, err)
+	}
 }
 
 func TestOrderKeysAndTheReleaseAreNoDifference(t *testing.T) {
@@ -212,11 +261,13 @@ func TestOrderKeysAndTheReleaseAreNoDifference(t *testing.T) {
 	recipient := func(c string) string { return "age1" + strings.Repeat(c, 58) }
 	updated := repository(t, "v1.1.0", map[string]string{
 		"kustomization.yaml": "resources:\n  # The b.\n  - b\n  - a\n", "rules.yaml": "rules:\n  - alert: B\n  - alert: A\n",
-		"x.yaml": "tag: v1.1.0\nkey: " + recipient("a") + "\n", "s.sops.yaml": "stringData:\n  a: one\n",
+		"x.yaml": "tag: v1.1.0\nkey: " + recipient("a") + "\n", "s.sops.yaml": "stringData:\n  a: one\nsops:\n  age:\n    - recipient: " + recipient("a") + "\n",
+		".sops.yaml": "keys:\n  - &cluster " + recipient("a") + "\n", "main.tf": moduleSource("v1.1.0"), "c.yaml": platformPin("v1.1.0"),
 	})
 	fresh := repository(t, "v1.0.0", map[string]string{
 		"kustomization.yaml": "resources:\n  - a\n  # The b.\n  - b\n", "rules.yaml": "rules:\n  - alert: A\n  - alert: B\n",
-		"x.yaml": "key: " + recipient("b") + "\ntag: v1.0.0\n", "s.sops.yaml": "stringData:\n  a: two\n",
+		"x.yaml": "key: " + recipient("b") + "\ntag: v1.0.0\n", "s.sops.yaml": "stringData:\n  a: two\nsops:\n  age:\n    - recipient: " + recipient("b") + "\n",
+		".sops.yaml": "keys:\n  - &cluster " + recipient("b") + "\n", "main.tf": moduleSource("v1.0.0"), "c.yaml": platformPin("v1.0.0"),
 	})
 	if got, err := compare(updated, fresh); err != nil || len(got) > 0 {
 		t.Errorf("differences %v, %v", got, err)
@@ -233,6 +284,12 @@ func TestEveryOtherDifferenceNamesItsFile(t *testing.T) {
 		"a line's order":        {"x.tf:a\nb\n", "x.tf:b\na\n"},
 		"a setting":             {"x.toml:a = 1\n", "x.toml:a = 2\n"},
 		"another tool's pin":    {"x.lock:v = \"1.1.0\"\n", "x.lock:v = \"1.0.0\"\n"},
+		"a type":                {"x.yaml:a: true\n", "x.yaml:a: \"true\"\n"},
+		"a number's type":       {"x.toml:a = 1\n", "x.toml:a = \"1\"\n"},
+		"a key with a dot":      {"x.yaml:a.b: 1\n", "x.yaml:a:\n  b: 1\n"},
+		"a comment, no space":   {"x.yaml:a: 1 #ours\n", "x.yaml:a: 1\n"},
+		"a Secret's namespace":  {"x.sops.yaml:apiVersion: v1\nkind: Secret\nmetadata:\n  namespace: a\n", "x.sops.yaml:apiVersion: v1\nkind: Secret\nmetadata:\n  namespace: b\n"},
+		"a Secret's type":       {"x.sops.yaml:apiVersion: v1\nkind: Secret\ntype: Opaque\n", "x.sops.yaml:apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\n"},
 		"a secret's key":        {"x.sops.yaml:a: s\n", "x.sops.yaml:b: s\n"},
 		"a file that is gone":   {"y.txt:\n", "x.txt:\n"},
 		"a file no one can run": {"x.sh:echo\n", "x.sh:#!echo\n"},

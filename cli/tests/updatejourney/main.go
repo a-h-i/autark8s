@@ -106,18 +106,21 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	}
 
 	// The report on the latest release blocks nothing: that version is frozen.
-	differences, err := arrive(m, folder, old.root, r.Latest, latest, edits, between(steps, r.Oldest, r.Latest),
+	differences, conflicts, err := arrive(m, folder, old.root, r, r.Latest, latest, edits, between(steps, r.Oldest, r.Latest),
 		func() ([]string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) })
 	if err != nil {
 		return err
 	}
 	report(r.Latest, differences)
-	differences, err = arrive(m, folder, old.root, r.Next, next, edits, between(steps, r.Latest, r.Next),
+	differences, more, err := arrive(m, folder, old.root, r, r.Next, next, edits, between(steps, r.Latest, r.Next),
 		func() ([]string, error) { return updateToNext(m, old.root, next.cli, r) })
 	if err != nil {
 		return err
 	}
 	report("this source", differences)
+	if len(conflicts)+len(more) == 0 {
+		return errors.New("no update met a conflict, so none was resolved: make an edit beside a line that a release changes (edits.go)")
+	}
 	if err := m.checkHosts(); err != nil {
 		return err
 	}
@@ -127,38 +130,46 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	return nil
 }
 
-// arrive updates the project at root to tag, runs the manual steps, and returns its differences from the new project.
-func arrive(m *machine, folder, root, tag string, fresh project, edits []edit, scripts []string, goThere func() ([]string, error)) ([]string, error) {
+// arrive updates the project at root to tag, runs the manual steps, and returns its differences from the new project and the files that
+// had a conflict.
+func arrive(m *machine, folder, root string, r route, tag string, fresh project, edits []edit, scripts []string, goThere func() ([]string, error)) (differences, conflicts []string, err error) {
 	started := time.Now()
-	conflicts, err := goThere()
+	conflicts, err = goThere()
 	if err != nil {
-		return nil, fmt.Errorf("the update to %s failed: %w", tag, err)
+		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
 	fmt.Printf("updated to %s in %s; conflicts resolved: %s\n", tag, since(started), orNone(conflicts))
 	for _, script := range scripts {
 		if out, err := m.inProject(root, fresh.cli, script); err != nil {
-			return nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
+			return nil, nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
 		}
 		fmt.Printf("ran %s\n", rel(folder, script))
 	}
 	if err := m.commit(root, "The manual steps to "+tag); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, e := range edits {
 		if !e.kept(root) {
-			return nil, fmt.Errorf("the update to %s lost an edit of the adopter's: %s", tag, e)
+			return nil, nil, fmt.Errorf("the update to %s lost an edit of the adopter's: %s", tag, e)
 		}
 	}
 	sops, err := m.run(fresh.root, fresh.cli, "bash", "-c", "mise which sops 2>/dev/null")
 	if err != nil {
-		return nil, failure(sops, err)
+		return nil, nil, failure(sops, err)
 	}
 	open := func(root, file string) ([]byte, error) {
 		cmd := exec.Command(strings.TrimSpace(sops), "decrypt", file)
 		cmd.Dir, cmd.Env = root, m.env
 		return cmd.Output()
 	}
-	return compare(side{Root: root, Release: tag, Open: open}, side{Root: fresh.root, Release: fresh.release, Open: open})
+	updated, made := side{Root: root, Release: tag, Open: open}, side{Root: fresh.root, Release: fresh.release, Open: open}
+	for _, s := range []*side{&updated, &made} {
+		if s.Digests, err = (unreleased{r}).digestsOf(s.Release); err != nil {
+			return nil, nil, err
+		}
+	}
+	differences, err = compare(updated, made)
+	return differences, conflicts, err
 }
 
 func since(t time.Time) time.Duration { return time.Since(t).Round(time.Second) }

@@ -9,6 +9,6 @@
 
 [[ -e scripts/look.sh ]] || exit 0
 sed -e 's/autark8s-check --only cluster-vars --only storage-classes/autark8s check --only cluster-files/' \
-  -e 's/autark8s-tofu "$1" plan/autark8s cluster sync "$1"/' scripts/look.sh >scripts/look.sh.new
+  -e 's/autark8s-tofu "$1" plan/autark8s cluster tofu "$1" -- plan/' scripts/look.sh >scripts/look.sh.new
 cat scripts/look.sh.new >scripts/look.sh
 rm scripts/look.sh.new

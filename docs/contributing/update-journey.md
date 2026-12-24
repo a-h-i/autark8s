@@ -15,7 +15,7 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 - **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
 - **It keeps its tools and providers** in `autark8s-update-journey` in your cache folder: about 5 GB, most of them mise's. A run takes about two minutes once they are there.
-- **It contacts no DNS provider, bucket or cluster.** Every command goes through a proxy that passes only the hosts in `cli/tests/updatejourney/machine.go`, and another host fails the run by name.
+- **It is kept from DNS providers, buckets and clusters in two ways.** The scripts run only commands that stay on the files. As a second guard, the commands get a proxy that passes only the hosts in `cli/tests/updatejourney/machine.go`, and a request for another host fails the run by name. A program that ignores the proxy settings would get past it. The tasks `releases` and `clis` do not use it: they ask GitHub alone.
 
 ## 2. When a pass is replayed
 
@@ -41,6 +41,7 @@ Each line of the report starts with the file. The projects stay on disk, in the 
 | `only new`, for a starter file you changed              | Add a step under the version in progress ([Release flow](release-flow.md#6-a-snapshot-for-autark8s-update))                      |
 | `only new`, for something a note asks the adopter to do | Add the note's step as a script ([section 4](#4-a-releases-manual-steps))                                                        |
 | `only updated`, with the last release's version         | `update` left a pin behind: it is a bug in `update`                                                                              |
+| No update met a conflict                                | The edit beside a release's change no longer meets one: give `edits.go` another place                                            |
 | An edit was lost                                        | The step overwrote what an adopter wrote: narrow it                                                                              |
 | Something asked for a host the journey does not reach   | A download from a new place: add its host. A provider: the script or command must stay on the files, such as with `--files-only` |
 
@@ -64,7 +65,7 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - **No list of what `update` may leave behind.** Only what is random in every project is left out of the comparison: keys, certificates, secrets, and the time and digest of a tool's lock. A list of exceptions would hide the next gap.
 - **The project has no Forgejo,** since a starter app's version in a project's files is the adopter's.
 - **A released CLI makes the older project,** not files kept in this repository, which someone would have to trust and renew. Its archive is downloaded over HTTPS, and no checksum is checked.
-- **Your checkout is used twice.** `cluster add` verifies its CLI's release on GitHub, so the new project comes from your source stamped as the latest release. `update` runs as the version in progress, on releases the program answers for. Each project's own version counts as the same in the comparison, so a pin on any other version shows.
+- **Your checkout is used twice.** `cluster add` verifies its CLI's release on GitHub, so the new project comes from your source stamped as the latest release. `update` runs as the version in progress, on releases the program answers for, with digests no release has. A pin that `update` leaves on the latest release's digest is named. Each project's own version counts as the same in the comparison, so a pin on any other version shows.
 
 ## 7. What it can't show
 

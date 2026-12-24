@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -62,7 +63,12 @@ func updateToRelease(m *machine, root, cli, tag string) ([]string, error) {
 		func() (string, error) { return m.inProject(root, cli, "autark8s", "update", "--continue") })
 }
 
-// unreleased answers for the versions in progress as if they were released, with the digests of the latest release.
+// digestOf is a digest no release has, for the artifact of a version in progress.
+func digestOf(artifact, tag string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(artifact+"@"+tag)))
+}
+
+// unreleased answers for the versions in progress as if they were released, each with digests of its own.
 type unreleased struct{ route }
 
 func (u unreleased) List() ([]release.Release, error) {
@@ -77,9 +83,18 @@ func (u unreleased) List() ([]release.Release, error) {
 
 func (u unreleased) Digest(artifact, tag string, insecure bool) (string, error) {
 	if slices.Contains(u.Unreleased, tag) {
-		tag = u.Latest
+		return digestOf(artifact, tag), nil
 	}
 	return release.Registry{}.Digest(artifact, tag, insecure)
+}
+
+// digestsOf are the version's digests.
+func (u unreleased) digestsOf(tag string) (d digests, err error) {
+	if d.Platform, err = u.Digest(release.PlatformArtifact, tag, false); err != nil {
+		return d, err
+	}
+	d.Modules, err = u.Digest(release.ModuleArtifact, tag, false)
+	return d, err
 }
 
 func (u unreleased) Artifact(artifact, version string) (string, error) {

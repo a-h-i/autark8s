@@ -94,6 +94,7 @@ lock_providers() {
 }
 
 # state_dns: states the project's DNS provider and each cluster's writer, and pins the provider's driver.
+# The project has one provider for its infra zone, so the cluster that v0.1 had at Azure moves to Route 53.
 state_dns() {
   local cluster
   yq -i '.dns.infra.provider = "main" | .dns.providers.main = {"driver": "route53",

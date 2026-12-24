@@ -9,12 +9,18 @@
 
 settings=kubernetes/settings
 [[ -e $settings/dns-vars.yaml ]] || exit 0
+
+# leave FOLDER ENTRY COMPONENT: takes the entries and the components that match out of the kustomization, with the credentials files they name.
+leave() {
+  local folder=$1 file
+  while IFS= read -r file; do rm "$folder/$file"; done < <(entry=$2 yq '.resources[] | select(test(strenv(entry))) | select(test("\.sops\.yaml$"))' "$folder/kustomization.yaml")
+  entry=$2 component=$3 yq -i 'del(.resources[] | select(test(strenv(entry)))) | del(.components[] | select(test(strenv(component))))
+    | del(.components | select(length == 0))' "$folder/kustomization.yaml"
+}
+
 for cluster in "${dns_clusters[@]}"; do
-  yq -i 'del(.resources[] | select(test("controllers/external-dns$|external-dns-(aws|azure)\.sops")))
-    | del(.components[] | select(test("external-dns/provider"))) | del(.components | select(length == 0))' "kubernetes/$cluster/controllers/kustomization.yaml"
-  yq -i 'del(.resources[] | select(test("letsencrypt-dns01$|cert-manager-(route53|azure-dns)\.sops")))
-    | del(.components[] | select(test("letsencrypt-dns01/provider"))) | del(.components | select(length == 0))' "kubernetes/$cluster/configs/kustomization.yaml"
-  rm -f kubernetes/"$cluster"/controllers/external-dns-*.sops.yaml kubernetes/"$cluster"/configs/cert-manager-*.sops.yaml
+  leave "kubernetes/$cluster/controllers" 'controllers/external-dns$|external-dns-(aws|azure)\.sops' external-dns/provider
+  leave "kubernetes/$cluster/configs" 'letsencrypt-dns01$|cert-manager-(route53|azure-dns)\.sops' letsencrypt-dns01/provider
   give_writer "$cluster"
 done
 rm "$settings/dns-vars.yaml" "$settings/azure-dns-vars.yaml"

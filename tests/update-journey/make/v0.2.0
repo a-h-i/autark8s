@@ -59,7 +59,7 @@ for cluster in "${clusters[@]}"; do
 done | tee "$said"
 asked_secrets "$said" autark8s secret new --k8s-secret
 sync_files
-own_script 'autark8s check --only cluster-files' 'autark8s cluster sync "$1"'
+own_script 'autark8s check --only cluster-files' 'autark8s cluster tofu "$1" -- plan'
 lock_providers
 git add -A
 git commit -qm "The project"
