@@ -4639,6 +4639,52 @@ def test_a_reference_the_host_doesnt_answer_to_names_no_device(ref, key, answer,
     assert len(result["problems"]) == 1 and problem in result["problems"][0]
 
 
+def edited(seen, key, change):
+    """Changes the JSON one command answered in a reading."""
+    found = json.loads(seen["commands"][key]["stdout"])
+    change(found)
+    seen["commands"][key] = {"rc": 0, "stdout": json.dumps(found)}
+    return seen
+
+
+def lsblk_rows(nodes):
+    for n in nodes:
+        yield n
+        yield from lsblk_rows(n.get("children") or [])
+
+
+def test_a_partition_number_the_table_has_twice_names_no_device():
+    def twice(table):
+        parts = table["partitiontable"]["partitions"]
+        parts += [p for p in parts if p["node"].endswith("4")]
+
+    seen = edited(reading(built(), VMS_AT["on"]), f"sfdisk:{A}", twice)
+    assert storage_resolve(seen, VMS_AT["on"])["problems"] == [
+        f"partition 4 of {A} is in the partition table 2 times, not once"
+    ]
+
+
+def test_a_partition_that_starts_elsewhere_in_the_kernel_names_no_device():
+    def moved(tree):
+        [row] = [n for n in lsblk_rows(tree["blockdevices"]) if n["name"] == A4]
+        row["start"] = 4096
+
+    result = storage_resolve(edited(reading(built(), VMS_AT["on"]), "lsblk", moved), VMS_AT["on"])
+    assert (result["device"], result["absent"]) == (None, False)
+    assert result["problems"] == [f"partition 4 of {A} is {A4} in the kernel, which starts at byte {4096 * 512}"]
+
+
+def test_a_mapping_that_also_sits_on_another_device_names_no_device():
+    def shared(tree):
+        [row] = [n for n in lsblk_rows(tree["blockdevices"]) if n["name"] == VMS_MAPPER]
+        [other] = [n for n in tree["blockdevices"] if n["name"] == DEV_B]
+        other.setdefault("children", []).append(row)
+
+    result = storage_resolve(edited(reading(built(), VMS_AT), "lsblk", shared), VMS_AT)
+    assert result["device"] is None
+    assert result["problems"] == [f"{VMS_MAPPER} isn't the LUKS volume open on {A4}"]
+
+
 def test_an_array_on_other_members_than_planned_is_not_found():
     one = dict(HDD_AT, members=HDD_AT["members"][:1])
     [problem] = storage_resolve(reading(hdd_built(), one), one)["problems"]

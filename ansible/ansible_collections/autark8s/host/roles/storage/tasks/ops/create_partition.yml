@@ -2,7 +2,7 @@
 - name: "Check the drive holds nothing before its new GPT: {{ storage_action.drive }}"
   ansible.builtin.include_tasks: claim.yml
   vars:
-    storage_ref: {drive: "{{ storage_action.drive }}"}
+    storage_ref: { drive: "{{ storage_action.drive }}" }
   when: storage_action.new_table
 
 - name: "Give the drive an empty GPT: {{ storage_action.drive }}"
