@@ -82,6 +82,11 @@ macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }
 
 [tasks.check]
 description = "Run the checks in parallel"
+run = ["scripts/test-slice $PPID", { task = "check-tasks" }]
+
+# `check` starts these once mise itself is in the tests' slice (scripts/test-slice).
+[tasks.check-tasks]
+hide = true
 depends = [{ tag = "check" }]
 
 [tasks.check-platform]
@@ -235,7 +240,7 @@ run = "npm ci --ignore-scripts --no-audit --no-fund"
 # fixtures, never on the real tree.
 [tasks.pre-push]
 description = "Run the static checks, the script tests and the unit tests in parallel"
-depends = ["check", "tests:**", "unit:*"]
+run = ["scripts/test-slice $PPID", { tasks = ["check-tasks", "tests:**", "unit:*"] }]
 
 # Entering the repo in a shell with `mise activate` installs the git pre-commit
 # and pre-push hooks, unless they are there already. A different existing hook

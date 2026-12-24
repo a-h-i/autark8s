@@ -62,7 +62,8 @@ authn_compiles() {
   yq '.certs.k8sserviceaccount.key' "$b" | base64 --decode >"$dir/sa.key"
   # Files go in with `cp`, not a bind mount: CI's Docker daemon runs in another
   # container and can't see this one's files.
-  cid=$("$runtime" create --network none "$apiserver_image" kube-apiserver \
+  read -ra flags < <("$root/scripts/test-slice" --container "$runtime")
+  cid=$("$runtime" create "${flags[@]}" --network none "$apiserver_image" kube-apiserver \
     --advertise-address=127.0.0.1 --authorization-mode=RBAC --authentication-config=/authn.yaml \
     --etcd-servers=http://127.0.0.1:1 --service-account-issuer=https://validate.invalid \
     --service-account-key-file=/sa.key --service-account-signing-key-file=/sa.key)

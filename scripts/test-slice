@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Moves a process, and all it starts from then on, into the systemd user slice every test run of a user shares.
+# Usage: scripts/test-slice <pid>
+#        scripts/test-slice --container <podman|docker>
+#
+# The slice gives way to everything else: a low CPU weight, and a soft limit on memory, a share of the machine's, past
+# which its processes are slowed and their memory is reclaimed. Tests use what is idle. A limit set by hand
+# (`systemctl --user set-property autark8s_tests.slice CPUWeight=... MemoryHigh=...`) stays. No root is needed.
+#
+# The process gets a scope of its own in the slice. When it ends, or is killed, what it started and left running is
+# stopped. A process in the slice already stays where it is.
+#
+# Without a systemd user manager (macOS, a container, ssh without a session) and on CI it does nothing.
+# AUTARK8S_TEST_SLICE names another slice, for tests; empty, it does nothing.
+#
+# --container prints the flags that keep a container a script starts in the run's scope: podman's, inside the slice.
+# Docker's containers belong to its daemon, which the system's systemd runs: only root can give them limits.
+set -uo pipefail
+slice=${AUTARK8S_TEST_SLICE-autark8s_tests.slice}
+
+# in_slice <pid>: true when the process is in the slice.
+in_slice() { [[ -n $slice ]] && grep -qsF "/$slice/" "/proc/$1/cgroup"; }
+
+if [[ ${1:-} == --container ]]; then
+  # A line in each case, since a caller's `read` fails without one.
+  if [[ ${2##*/} == podman ]] && in_slice "$$"; then echo --cgroups=disabled; else echo; fi
+  exit 0
+fi
+
+pid=${1:?usage: scripts/test-slice <pid>}
+[[ -n $slice && -z ${CI:-} ]] && command -v busctl >/dev/null || exit 0
+! in_slice "$pid" || exit 0
+
+limits=$(systemctl --user show "$slice" -P CPUWeight -P MemoryHigh 2>/dev/null) || exit 0
+if [[ $limits == $'[not set]\ninfinity' ]]; then
+  # Without the last, systemd-oomd ends a run that the memory limit slows, on distributions that turn it on.
+  systemctl --user set-property --runtime "$slice" CPUWeight=20 MemoryHigh=50% ManagedOOMMemoryPressure=auto 2>/dev/null || exit 0
+fi
+
+unit=autark8s-tests-$pid-$RANDOM.scope
+busctl --user --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+  StartTransientUnit 'ssa(sv)a(sa(sv))' "$unit" fail 4 \
+  PIDs au 1 "$pid" Slice s "$slice" TimeoutStopUSec t 5000000 CollectMode s inactive-or-failed 0 2>/dev/null || exit 0
+for _ in {1..200}; do
+  ! in_slice "$pid" || break
+  sleep 0.01
+done
+
+# Outside the scope: it stops what is left once the process is gone from it.
+# shellcheck disable=SC2016
+setsid bash -c 'while grep -qsF "/$2" "/proc/$1/cgroup"; do sleep 1; done; systemctl --user stop "$2"' \
+  _ "$pid" "$unit" </dev/null >/dev/null 2>&1 &

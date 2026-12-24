@@ -4,6 +4,7 @@
 #MISE   "scripts/traced",
 #MISE   "scripts/lib/lib.sh",
 #MISE   "scripts/pre-push",
+#MISE   "scripts/test-slice",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
 #MISE output="summary"
@@ -14,7 +15,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/pre-push. Each test runs a copy of the script in a small git checkout, with a real mise whose
-# state, the hook's lock and its folder for runs are the test's own.
+# state and the hook's folder for runs are the test's own. The hook is in no slice unless a test says so.
 
 setup() {
   command -v mise >/dev/null || skip "mise is not installed"
@@ -27,11 +28,10 @@ setup() {
   tmp=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
   co=$tmp/checkout
   runs=$tmp/runs
-  lock=$tmp/autark8s-pre-push-hook.lock
-  export AUTARK8S_PRE_PUSH_LOCK_DIR=$tmp AUTARK8S_PRE_PUSH_RUNS=$runs SEEN=$tmp/seen
+  export AUTARK8S_TEST_SLICE='' AUTARK8S_PRE_PUSH_RUNS=$runs SEEN=$tmp/seen
   export MISE_STATE_DIR=$tmp/state MISE_TRUSTED_CONFIG_PATHS=$co MISE_OFFLINE=true MISE_AUTO_INSTALL=false MISE_NO_HOOKS=1
   mkdir -p "$co/scripts/lib"
-  cp "$repo/scripts/pre-push" "$co/scripts/"
+  cp "$repo/scripts/pre-push" "$repo/scripts/test-slice" "$co/scripts/"
   cp "$repo/scripts/lib/lib.sh" "$co/scripts/lib/"
   printf '[tasks.pre-push]\nrun = "scripts/task"\n' >"$co/mise.toml"
   # With BLOCK, a FIFO, the task waits until the test writes to it.
@@ -44,6 +44,7 @@ setup() {
   echo "providers $TF_PLUGIN_CACHE_DIR"
   echo "skips $MISE_TASK_SKIP"
   echo "temporary files in $TMPDIR"
+  echo "caller's setting: $(git config --get test.key)"
   echo "git reads $(git rev-parse --show-toplevel), prefix ${GIT_PREFIX:-none}"
 } >>"$SEEN"
 : >"$TMPDIR/left-by-a-task"
@@ -66,6 +67,10 @@ teardown() {
   for pid in $(jobs -p); do
     kill "$pid" 2>/dev/null || true
   done
+  if [ -n "${AUTARK8S_TEST_SLICE:-}" ]; then
+    systemctl --user stop "$AUTARK8S_TEST_SLICE"
+    systemctl --user revert "$AUTARK8S_TEST_SLICE" >/dev/null 2>&1 || true
+  fi
   if [ -p "$BATS_TEST_TMPDIR/block" ]; then
     exec {w}<>"$BATS_TEST_TMPDIR/block"
     exec {w}>&-
@@ -186,12 +191,14 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ ! -e "$SEEN" ]
 }
 
-@test "the variables git sets for a hook don't reach the tasks" {
-  GIT_DIR=$co/.git GIT_WORK_TREE=$co GIT_INDEX_FILE=$co/.git/index GIT_PREFIX=docs/ run push "$head" "$zero"
+@test "the variables git sets for a hook don't reach the tasks, and the caller's own git settings do" {
+  GIT_DIR=$co/.git GIT_WORK_TREE=$co GIT_INDEX_FILE=$co/.git/index GIT_PREFIX=docs/ \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=test.key GIT_CONFIG_VALUE_0=kept run push "$head" "$zero"
   [ "$status" -eq 0 ]
   tree=$(sed -n 's/^tree //p' "$SEEN")
   [ "$tree" != "$co" ]
   grep -qxF "git reads $tree, prefix none" "$SEEN"
+  grep -qxF "caller's setting: kept" "$SEEN"
 }
 
 @test "a push from a worktree caches OpenTofu's providers in the main checkout" {
@@ -248,37 +255,17 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   nothing_left
 }
 
-@test "a second hook on the machine waits for the first, says so, then runs" {
-  needs_flock
+@test "two hooks at once each check their own commit, and neither waits" {
   mkfifo "$tmp/block"
   start_hook first BLOCK="$tmp/block"
   first_pid=$last_pid
   wait_for grep -qs '^git reads ' "$SEEN"
-  start_hook second
-  second_pid=$last_pid
-  wait_for grep -q 'waiting for another pre-push hook' "$tmp/second.out"
-  [ "$(grep -c '^tree ' "$SEEN")" -eq 1 ]
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  running "$first_pid"
   echo go >"$tmp/block"
   wait "$first_pid"
-  wait "$second_pid"
-  [ "$(grep -c '^tree ' "$SEEN")" -eq 2 ]
-  [ "$(grep -c 'waiting for another pre-push hook' "$tmp/second.out")" -eq 1 ]
-}
-
-@test "a hook started by a push that holds autark8s-pre-push.lock around git push runs" {
-  needs_flock
-  # As `flock -o /tmp/autark8s-pre-push.lock git push` does: the lock is held, its descriptor closed for git.
-  exec {wrapper}<>"$BATS_TEST_TMPDIR/autark8s-pre-push.lock"
-  flock -n "$wrapper"
-  start_hook hook {wrapper}<&-
-  hook_pid=$last_pid
-  wait_for bash -c '! kill -0 "$1" 2>/dev/null' _ "$hook_pid" || {
-    kill "$hook_pid"
-    echo "the hook waited for the push's own lock"
-    return 1
-  }
-  wait "$hook_pid"
-  grep -qs '^tree ' "$SEEN"
+  nothing_left
 }
 
 @test "a killed hook's run is left alone while its mise runs, and the next hook after removes it" {
@@ -290,10 +277,6 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   mise_pid=$(mise_of "$first_pid")
   first=$(echo "$runs"/run.*)
   read -r tree <"$first/worktree"
-  exec {probe}<"$lock"
-  run flock -n "$probe"
-  [ "$status" -ne 0 ]
-  exec {probe}<&-
   kill -KILL "$first_pid"
   wait "$first_pid" || true
 
@@ -349,12 +332,60 @@ needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
   [ -e "$MISE_STATE_DIR/run-at/abc/checkout/a.txt" ]
 }
 
+@test "a record or a lock that is not a regular file is left alone, and not opened" {
+  needs_flock
+  for file in lock worktree; do
+    dead_run ''
+    rm "$dead/$file"
+    mkfifo "$dead/$file"
+    fifo=$dead
+    dead_run ''
+    mv "$dead/$file" "$tmp/elsewhere-$file"
+    ln -s "$tmp/elsewhere-$file" "$dead/$file"
+    start_hook "$file"
+    hook_pid=$last_pid
+    wait_for bash -c '! kill -0 "$1" 2>/dev/null' _ "$hook_pid"
+    wait "$hook_pid"
+    [ -p "$fifo/$file" ]
+    [ -L "$dead/$file" ]
+    rm -r "$fifo" "$dead"
+  done
+}
+
+@test "a run that can't note its worktree stops, before any task" {
+  mkdir "$tmp/bin"
+  printf '#!/bin/sh\ncase "$*" in *worktree.new*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$tmp/bin/mv"
+  chmod +x "$tmp/bin/mv"
+  PATH=$tmp/bin:$PATH run push "$head" "$zero"
+  [ "$status" -eq 1 ]
+  [ ! -e "$SEEN" ]
+  nothing_left
+}
+
 @test "a run whose folder has no lock to ask is left alone" {
   dead_run ''
   rm "$dead/lock"
   run push "$head" "$zero"
   [ "$status" -eq 0 ]
   [ -d "$dead" ]
+}
+
+@test "a killed hook's mise and tasks end with it, and the next hook removes what they left" {
+  busctl --user status >/dev/null 2>&1 || skip "no user systemd"
+  export AUTARK8S_TEST_SLICE=autark8s_hook_$$.slice
+  mkfifo "$tmp/block"
+  start_hook first BLOCK="$tmp/block"
+  first_pid=$last_pid
+  wait_for grep -qs '^git reads ' "$SEEN"
+  mise_pid=$(mise_of "$first_pid")
+  task_pid=$(pgrep -P "$mise_pid" | head -n 1)
+  kill -KILL "$first_pid"
+  wait "$first_pid" || true
+  wait_for bash -c '! kill -0 "$1" 2>/dev/null && ! kill -0 "$2" 2>/dev/null' _ "$mise_pid" "$task_pid"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  nothing_left
+  wait_for bash -c '[ -z "$(systemctl --user list-units --no-legend "autark8s-tests-$1-*")" ]' _ "$first_pid"
 }
 
 @test "a hook whose mise is killed fails and leaves nothing" {

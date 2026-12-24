@@ -12,6 +12,7 @@ for tool in curl docker flock flux gpg haproxy jq kubectl mise nft nmcli openssl
   if command -v "$tool" >/dev/null; then echo "$tool: yes"; else echo "$tool: no"; fi
 done
 if unshare -rn true 2>/dev/null; then echo "namespaces: yes"; else echo "namespaces: no"; fi
+if busctl --user status >/dev/null 2>&1; then echo "user systemd: yes"; else echo "user systemd: no"; fi
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
 
 # A mode is in no key of mise's, so a script that loses its execute bit would replay a pass. The test files are
