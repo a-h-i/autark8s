@@ -108,14 +108,17 @@ case "$1" in
 esac
 EOF
   # lsblk: its own row and its tree for any device, both with the same MAJ:MIN; a device in STUB_GONE isn't there.
+  # STUB_ROW and STUB_TREE, when set, are the blockdevices it answers instead.
   cat >>"$stub/bin/lsblk" <<'EOF'
 dev=${@: -1}
 for g in $STUB_GONE; do
   [[ $g == "$dev" ]] && { echo "lsblk: $dev: not a block device" >&2; exit 32; }
 done
 case "$*" in
-  "--json --nodeps --paths --output NAME,MAJ:MIN "*) printf '{"blockdevices": [{"name": "%s", "maj:min": "8:21"}]}\n' "$dev" ;;
+  "--json --nodeps --paths --output NAME,MAJ:MIN "*) [[ -z ${STUB_ROW:-} ]] || { printf '{"blockdevices": [%s]}\n' "$STUB_ROW"; exit; }
+    printf '{"blockdevices": [{"name": "%s", "maj:min": "8:21"}]}\n' "$dev" ;;
   "--json --list --paths --output NAME,MAJ:MIN,TYPE,MOUNTPOINTS "*)
+    [[ -z ${STUB_TREE:-} ]] || { printf '{"blockdevices": [%s]}\n' "$STUB_TREE"; exit; }
     printf '{"blockdevices": [{"name": "%s", "maj:min": "8:21", "type": "part", "mountpoints": [null]}]}\n' "$dev" ;;
   *) echo "stub lsblk: unexpected arguments: $*" >&2; exit 2 ;;
 esac
@@ -265,4 +268,51 @@ delete_partition() {
     echo "$output"; return 1
   }
   [ "$(calls '^partx --update ')" -eq 0 ]
+}
+
+# grow_nvme_partition <a row of lsblk's tree as JSON>...: grows partition 2 of an NVMe drive, on which lsblk answers those rows.
+grow_nvme_partition() {
+  local IFS=,
+  export STUB_PARTUUID=${m1##*/} STUB_ROW='{"name": "/dev/nvme0n1p2", "maj:min": "259:2"}' STUB_TREE="$*"
+  unset IFS
+  op ops/resize_partition "{\"action\": \"resize_partition\", \"target\": \"vms\", \"vg\": \"vms\", \"direction\": \"grow\",
+    \"drive\": \"$drive\", \"number\": 2, \"partuuid\": \"${m1##*/}\", \"start\": 2048, \"end\": 6293503, \"sector\": 512,
+    \"name\": \"vms\", \"typecode\": \"8309\", \"mapper\": \"luks-x\", \"pv\": \"/dev/mapper/luks-x\"}"
+}
+
+# The rows as lsblk sorts them, by device number: LUKS and LVM volumes (253) come before an NVMe partition (259).
+nvme_luks='{"name": "/dev/mapper/luks-x", "maj:min": "253:0", "type": "crypt", "mountpoints": [null]}'
+nvme_lv='{"name": "/dev/mapper/vms-a", "maj:min": "253:1", "type": "lvm", "mountpoints": [null]}'
+nvme_part='{"name": "/dev/nvme0n1p2", "maj:min": "259:2", "type": "part", "mountpoints": [null]}'
+
+@test "growing an NVMe partition rewrites it, though lsblk lists what sits on it first" {
+  grow_nvme_partition "$nvme_luks" "$nvme_lv" "$nvme_part"
+  passes
+  local rewritten told
+  rewritten=$(line "^sgdisk --delete=2 --new=2:2048:6293503 .* /dev/disk/by-id/$drive\$")
+  told=$(line "^partx --update --nr 2 /dev/disk/by-id/$drive\$")
+  [ "$rewritten" -gt 0 ] && [ "$told" -gt "$rewritten" ] || {
+    cat "$stub/calls"; return 1
+  }
+}
+
+# refuses_nvme <message> <row>...: growing the partition stops with that message, and nothing is written.
+refuses_nvme() {
+  local message=$1
+  shift
+  grow_nvme_partition "$@"
+  fails
+  [[ $output == *"$message"* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(calls '^sgdisk --delete|^partx ')" -eq 0 ]
+}
+
+@test "an NVMe partition with something unexpected open on it is not resized" {
+  refuses_nvme "/dev/md7 (raid1) is open on it" '{"name": "/dev/md7", "maj:min": "9:7", "type": "raid1", "mountpoints": [null]}' "$nvme_part"
+}
+
+@test "an NVMe partition that lsblk doesn't list, or lists twice, is not resized" {
+  refuses_nvme "lsblk lists /dev/nvme0n1p2 (259:2) 0 times, not once" "$nvme_luks" "$nvme_lv"
+  refuses_nvme "lsblk lists /dev/nvme0n1p2 (259:2) 2 times, not once" "$nvme_luks" "$nvme_part" "$nvme_part"
 }

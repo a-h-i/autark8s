@@ -84,10 +84,50 @@ e2e_container_restarts() {
   kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
 }
 
-# The VM and its volumes are gone from its host; the host and its other VMs stay.
+# e2e_step1_names <control plane>: runs the two commands of step 1 of both recovery pages on every host of the run, and prints on fd 3 what they
+# name of the control plane, sorted: "<host> VM <state>" and "<host> volume <name>". A command that fails fails it, as it stops the reader.
+e2e_step1_names() {
+  local host vms volumes found=''
+  for host in "${E2E_HOSTS[@]}"; do
+    e2e_select_host "$host"
+    vms=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS virsh list --all") || return 1
+    volumes=$(e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'pools=\$(virsh pool-list --all --name) || exit 1; for p in \$pools; do echo \"== \$p\"; virsh vol-list \"\$p\" || exit 1; done'") || return 1
+    printf '%s\n' "$vms" "$volumes"
+    found+=$(awk -v host="$host" -v cp="$1" '$2 == cp { $1 = $2 = ""; sub(/^ +/, ""); print host " VM " $0 }' <<<"$vms")$'\n'
+    found+=$(awk -v host="$host" -v cp="$1" 'index($1, cp "-") == 1 { print host " volume " $1 }' <<<"$volumes")$'\n'
+  done
+  sed '/^$/d' <<<"$found" | sort >&3
+}
+
+# e2e_step1_finds <step> <control plane> [<line>...]: step 1 of both recovery pages names exactly these of the control plane.
+e2e_step1_finds() {
+  local step=$1 cp=$2 found
+  shift 2
+  { found=$(e2e_step1_names "$cp" 3>&1 >&4); } 4>&1 || e2e_fail "$step" "a command of the pages' step 1 failed on a host that answers"
+  [[ $found == "$(printf '%s\n' "$@" | sort)" ]] || e2e_fail "$step" "the pages' step 1 must name of $cp: ${*:-nothing}; it names: ${found:-nothing}"
+  e2e_say "finding: the pages' step 1 names of $cp: $(tr '\n' ',' <<<"${found:-nothing}" | sed 's/,$//; s/,/, /g')"
+}
+
+# e2e_left_on_host <vm>: what the selected host still has of the VM: its domain, a volume of any pool, a logical volume. A listing that fails fails it.
+e2e_left_on_host() {
+  local listing
+  listing=$(e2e_host_ssh 'set -e; virsh list --all --name; pools=$(virsh pool-list --all --name); for pool in $pools; do virsh vol-list "$pool"; done; lvs --noheadings -o lv_name') || return 1
+  rg "$1" <<<"$listing" || true
+}
+
+# e2e_destroy_vm <host> <vm>: the VM and its volumes are gone from its host; the host and its other VMs stay. On the way, step 1 of both
+# recovery pages must name what is left: the running VM, the VM shut off, and the disk without its VM.
 e2e_destroy_vm() {
+  local disk="$1 volume $2-system" iso="$1 volume $2-config.iso"
+  e2e_step1_finds down "$2" "$1 VM running" "$disk" "$iso"
   e2e_select_host "$1"
-  e2e_host_ssh "virsh destroy $2 && virsh undefine $2 --nvram && virsh vol-delete $2-system --pool vms && virsh vol-delete $2-config.iso --pool images" >/dev/null
+  e2e_host_ssh virsh destroy "$2" >/dev/null
+  e2e_step1_finds down "$2" "$1 VM shut off" "$disk" "$iso"
+  e2e_select_host "$1"
+  e2e_host_ssh "virsh undefine $2 --nvram && virsh vol-delete $2-config.iso --pool images" >/dev/null
+  e2e_step1_finds down "$2" "$disk"
+  e2e_select_host "$1"
+  e2e_host_ssh virsh vol-delete "$2-system" --pool vms >/dev/null
 }
 
 e2e_judge_flux() {

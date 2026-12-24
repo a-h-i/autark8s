@@ -95,7 +95,7 @@ for pool in \$(virsh pool-list --all --name); do
 done
 true"
   local left
-  left=$(e2e_host_ssh "virsh list --all --name; for pool in \$(virsh pool-list --all --name); do virsh vol-list \$pool | awk 'NR > 2 { print \$1 }'; done; lvs --noheadings -o lv_name" | rg "$L_DEAD" || true)
+  left=$(e2e_left_on_host "$L_DEAD") || e2e_fail loss "could not list the VMs and volumes of $L_DEAD_HOST"
   [[ -z $left ]] || e2e_fail loss "$L_DEAD_HOST still has: $left"
 }
 

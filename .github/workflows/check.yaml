@@ -3,7 +3,9 @@ name: check
 # merge. Other branches' pushes are checked by the pre-push hook. A test that passed before
 # on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
-# line coverage and minimum. The adopter's update journey runs here too, replayed the same way.
+# line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
+# for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
+# update journey runs here too, replayed the same way.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
 # every test, lint and the update journey with no stored result, and checks each cached task's list of files, with
 # strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
@@ -101,6 +103,19 @@ jobs:
             echo
             scripts/check-coverage --summary
           } >>"$GITHUB_STEP_SUMMARY"
+      - name: Store the coverage files
+        if: ${{ !cancelled() && !inputs.uncached }}
+        # A store that GitHub refuses costs a comparison, not the check.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.event_name == 'pull_request' && 'coverage' || 'coverage-base' }}
+          path: |
+            .cache/coverage/*.lcov
+            .cache/coverage/*.below
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 90
       - name: Skipped tests
         if: always()
         run: scripts/list-skips

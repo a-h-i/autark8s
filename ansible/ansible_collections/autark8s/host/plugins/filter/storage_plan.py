@@ -2524,20 +2524,25 @@ def storage_dump_safe(observed):
 def storage_preflight(tree, ident, protected, below=(), mounts=True):
     """Returns why a device can't be destroyed, from lsblk's tree (--list) and own row (--nodeps) for its path."""
     rows = json.loads(tree).get("blockdevices") or []
-    me = (json.loads(ident).get("blockdevices") or [{}])[0]
-    first = rows[0] if rows else {}
-    if not me.get("maj:min") or first.get("maj:min") != me.get("maj:min"):
-        return [
-            f"lsblk lists {first.get('name')} ({first.get('maj:min')}) first, not {me.get('name')} ({me.get('maj:min')})"
-        ]
+    own = json.loads(ident).get("blockdevices") or []
+    if len(own) != 1:
+        return [f"lsblk gives {len(own)} rows for the device itself, not one"]
+    number = own[0].get("maj:min")
+    if not number:
+        return ["lsblk gives no device number for the device itself"]
+    found = [r for r in rows if r.get("maj:min") == number]
+    if len(found) != 1:
+        listed = ", ".join(f"{r.get('name')} ({r.get('maj:min')})" for r in rows) or "nothing"
+        return [f"lsblk lists {own[0].get('name')} ({number}) {len(found)} times, not once, among {listed}"]
+    me = found[0]
     problems = []
-    for i, r in enumerate(rows):
+    for r in rows:
         if r["name"] in protected:
             problems.append(f"{r['name']} is protected")
         on = [m for m in r.get("mountpoints") or [] if m]
         if mounts and on:
             problems.append(f"{r['name']} is mounted at {', '.join(on)}")
-        if i and r.get("type") not in below:
+        if r is not me and r.get("type") not in below:
             problems.append(f"{r['name']} ({r.get('type')}) is open on it")
     return problems
 
