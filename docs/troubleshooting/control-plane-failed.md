@@ -1,6 +1,6 @@
 # A control plane has failed
 
-For a cluster whose API doesn't answer, or with a control plane that is down. Three questions at most lead to your page. Pods on other nodes keep running meanwhile, so you have time to answer them.
+For a cluster whose API doesn't answer, or with a control plane that is down. Three questions at most lead to your page.
 
 **Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: logging out deletes a snapshot in the runtime folder.
 
@@ -50,8 +50,9 @@ Ask each control plane that may still run. If none does, go to question 2. `<ip>
 talosctl -n <ip> etcd status
 ```
 
-- **An ID under `LEADER`, from any of them:** yes, unless it is all zeros, which is no leader. The cluster's state is safe. If every control plane in that file shows it, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
-- **`etcdserver: no leader`,** still there after a minute: no. Go to question 2.
+- **An ID under `LEADER`, the same from each that names one:** yes. All zeros is no leader. If every control plane in that file shows this ID, etcd is healthy: see [a cluster's API doesn't answer](api-unreachable.md). Otherwise go to question 2.
+- **Different IDs,** still there after a minute: two clusters may run at once. Stop writing to the cluster, start and replace nothing, and go to [an old VM came back](control-plane-vm-stopped.md#an-old-vm-came-back).
+- **`etcdserver: no leader` from each that answers,** still there after a minute: no. Go to question 2.
 - **A timeout or another error** is no answer, not a no. Check [the API's proxies](api-unreachable.md) first, since `talosctl` goes through them. If they are healthy, go to question 2.
 
 ## 2. Is its VM still there?
@@ -65,7 +66,7 @@ ssh root@<host> virsh domstate <vm>
 With several, the first line here that fits any of them is yours:
 
 1. **The host doesn't answer:** [the host doesn't answer](#the-host-doesnt-answer).
-2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Starting it can bring everything back. Another state that isn't `running`: [ask for help](#ask-for-help).
+2. **`shut off`:** [a control plane's VM is stopped](control-plane-vm-stopped.md). Another state that isn't `running`: [ask for help](#ask-for-help).
 3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. [Ask for help](#ask-for-help).
 4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
 
@@ -76,7 +77,7 @@ With several, the first line here that fits any of them is yours:
 
 ## 3. Do you have a snapshot?
 
-It is a file with etcd's whole state. Nothing takes one for you, so it exists only if someone did.
+A file with etcd's whole state. It exists only if someone took one.
 
 ```sh
 folder="$(autark8s cluster runtime-folder <cluster>)" &&
@@ -104,8 +105,6 @@ If it is gone for good, [ask for help](#ask-for-help).
 
 ### Several are lost
 
-No runbook covers it yet.
-
 **For each one that runs and says `no leader`:** it may hold the newest state. Save that first, and don't restart, reset or wipe it, nor bootstrap another beside it:
 
 ```sh
@@ -116,9 +115,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
 - **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: logging out deletes it.
 - **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
 
-**None runs:** keep every snapshot you have.
-
-Either way, keep every VM and disk that is left, and [ask for help](#ask-for-help).
+Whether one runs or not, keep every snapshot, VM and disk that is left, and [ask for help](#ask-for-help).
 
 ### The secrets can't be read
 
