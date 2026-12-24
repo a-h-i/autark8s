@@ -56,6 +56,18 @@ Could not open URL for upload: failed to stat file: stat
 no such file or directory
 ```
 
+## A VM whose first start failed
+
+A third round on the real provider, with two VMs from the module with the first two parts of the design:
+
+- **The start failed:** config v1 and a bridge that does not exist gave `Failed to Start Domain` for both. The state then had the system disk, the build and the ISO volume of each, and no domain. The host had no VM.
+- **The next sync,** with v2 and the right bridge, planned the two domains only. Both VMs ran with an ISO that held **v1**.
+- **With `-replace` on both builds, in one plan,** and the domains again missing from the host and the state: both ISOs held the current config, both VMs ran, and the next plan was empty.
+- **Two VMs without their ISO volume and with the folder wiped:** `-replace` for the first repaired it, and the apply ended with the second's `Failed to Open URL`. The same for the second then passed.
+- **`-replace` for a VM that is no longer in the configuration** is ignored: the plan destroys the VM as it would without it.
+
+The build was in the state and the folder wiped in the second round too: one plan with `-replace` built and uploaded ([above](#an-old-file-in-the-folder)).
+
 ## A trigger on the file
 
 A scratch root with `terraform_data` only: a build that follows `fileexists` of its own file, and an upload that follows the build.

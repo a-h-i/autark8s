@@ -1,6 +1,6 @@
 # A VM's config ISO is always the one its install needs: plan
 
-**Goal:** a VM that a sync gives a new system disk installs the current config, and no sync uploads an ISO of an older config.
+**Goal:** a VM that a sync gives a new system disk installs the current config, and a sync that stopped before it had made a VM can be run again.
 
 **Tracked by:** [#1171](https://github.com/a-h-i/autark8s/issues/1171), which holds the problem and the spike.
 

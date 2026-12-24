@@ -11,12 +11,14 @@ Proposed with the plan. None is the maintainer's yet.
 - **Rejected:**
   - **Remove the file once the volume is created.** [Run](findings.md#an-old-file-in-the-folder): it closes the case of a volume that vanished, but not that of an upload that failed. The file then stays, and the next sync uploads it whatever the config is by then. It also fails a retry that the hash lets pass.
 
-### Sync names the way out and does not repair it
+### Sync reads the state and builds the ISO again in its one plan
 
-- **Proposed:** one line after the failed apply, with the maintainer to decide ([question 1](questions.md)).
-- **Why:** once no old ISO can be uploaded, what is left is a sync that fails with a clear cause, after a stop within seconds or a volume that vanished, and only when the folder or the config changed since. One command ends it.
-- **Rejected for now: sync plans again with `-replace` on the build.** It was this plan's first design, and it does make every stopped sync repair itself. It costs a second plan in the command every adopter runs, two plans on the screen, and a stub `tofu` that answers two plans. Reopen when an adopter meets the failure more than once.
+- **Proposed:** a VM with its build in the state, and without its ISO volume or its domain, gets a `-replace` on the build. The maintainer decides ([question 1](questions.md)).
+- **Why:** the state says before the plan which VMs a sync did not finish. It is the only option here that also covers a VM whose ISO was uploaded and whose start failed, which gives no error.
+- **What it costs:** one read of the state per sync, from the project's bucket.
 - **Rejected:**
+  - **Plan twice:** read the first plan, then plan again with `-replace`. An adopter sees two plans and waits for both. It would also find a volume deleted on the host, which the state does not show; with the folder named by the hash, that case fails and uploads nothing old.
+  - **Print the command after the apply fails.** It covers only what fails. With several VMs it has to be one command for all: the first of two separate ones ended with the other VM's error ([run](findings.md#a-vm-whose-first-start-failed)).
   - **Build when the file is missing** (`fileexists` in a trigger). [Run](findings.md#a-trigger-on-the-file): it plans a change after the first install, and twice after each logout. With the upload following the build, each of those also uploads the ISO of every VM again. An old file counts as present.
   - **Build the ISO in a data source, on every plan.** It needs no trigger and is always current. But every plan then writes every node's secrets to the build folder, state holds one more copy of each config, each project gets a provider more, and the first sync after the upgrade shows one entry destroyed per VM.
   - **Build and upload in one provisioner.** One event makes both, which is the cleanest shape. But OpenTofu then no longer manages the volume, deleting it needs a provisioner too, and the workstation needs a libvirt client.
