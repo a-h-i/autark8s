@@ -22,8 +22,17 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **Commands and hand edits work side by side.** A command reads what a person wrote and writes only what a person could have written. The schema is the contract between them.
 - **Your own files stay yours.** What a command derives goes in a file of its own, not into a file you edit, so running it again never touches your changes.
 - **A release reaches your files as a merge, one release at a time.** `autark8s update` changes only what each release needs. A file you may have edited is merged three ways, never written again whole, so your edits stay and a conflict stops for you to settle. Releases are taken in turn, because each one's snapshot is written against the files of the release before it. The target release's CLI does the work, so every snapshot up to the target is there.
-- **Who bumps a version.** autark8s bumps what it ships in its artifact, with the release. A version in your own files is yours, a starter app's too, except the platform's core parts there: the Ansible collections and Mimir's `yq` image.
-- **Those two move up with the release.** They are read from the starters the target's CLI carries and raised in the target's commit, after every merge, so no merge meets a raised value. Only the value is rewritten, and only when it is older: a range, another source or image stay yours. So a bump reaches existing projects with no step written for it, and a version you hold back on purpose is raised again at each update.
+- **Whoever has the file bumps the version.** A project with Forgejo:
+
+  | What                                                 | Where                                        | Who bumps it                       |
+  | ---------------------------------------------------- | -------------------------------------------- | ---------------------------------- |
+  | The CloudNativePG operator                           | autark8s's artifact                          | autark8s, with each release        |
+  | Forgejo's chart                                      | autark8s's artifact                          | autark8s, with each release        |
+  | Forgejo's version                                    | your `apps/forgejo/image-patch.yaml`         | you, or your Flux image automation |
+  | The database's PostgreSQL version, size and settings | your `apps/forgejo/db-postgres/cluster.yaml` | you                                |
+
+  Two core parts of the platform are in your files too: the Ansible collections and LGTM's `yq` image. `update` raises those when they are older than a new project's, and never lowers them.
+
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
 

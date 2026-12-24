@@ -50,7 +50,7 @@ It lists the operator in the cluster's `controllers` and its monitoring in `conf
 
 ## 2. Declare an app's database
 
-In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. The Forgejo app autark8s ships declares a complete one, in [`kubernetes/apps/forgejo/db-postgres/`](../../kubernetes/apps/forgejo/db-postgres/), and the reference project sets its bucket in [`production/apps/forgejo/`](../../examples/reference/kubernetes/production/apps/forgejo/).
+In the app's folder, `kubernetes/<cluster>/apps/<app>/`, beside the app. For the Forgejo app autark8s ships, `autark8s cluster component add <cluster> app:forgejo` writes a complete one into `kubernetes/<cluster>/apps/forgejo/db-postgres/`, yours to size and upgrade: the reference project's is [`production/apps/forgejo/db-postgres/`](../../examples/reference/kubernetes/production/apps/forgejo/db-postgres/).
 
 ```yaml
 apiVersion: postgresql.cnpg.io/v1
@@ -186,7 +186,7 @@ autark8s secret new --k8s-secret my-app/db-postgres-backup kubernetes/<cluster>/
 Fill in the three values with the `sops edit` command it prints, and list the new files in the app's `kustomization.yaml`.
 
 - **The store's host** is in two places, `endpointURL` and the egress policy: change both together.
-- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and set the store's `endpointCA` to the Secret `autark8s-trust-roots`, key `bundle.pem` ([Trusted roots](trusted-roots.md#your-own-apps)). An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
+- **A store whose certificate your own CA signed:** name the CA in `trust.roots`, and give the store the label `autark8s.org/trust-roots: "true"`, which sets its `endpointCA` to the trusted roots' bundle ([Trusted roots](trusted-roots.md#your-own-apps)). An already-running database needs a rolling restart so the plugin mounts the Secret ([How it works](trusted-roots.md#how-it-works)).
 - **`retentionPolicy`** is how far back a restore can reach.
 - **Restoring** creates a new `Cluster` from the backups: [CloudNativePG's recovery guide](https://cloudnative-pg.io/documentation/current/recovery/).
 
