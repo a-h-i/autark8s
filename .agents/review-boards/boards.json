@@ -8,7 +8,7 @@
     "scopes": {
       "merged": {
         "since": "2026-12-23T07:25:19Z",
-        "limit": 10,
+        "limit": 20,
         "skip_authors": ["app/autark8s-renovate"],
         "skip_paths": ["*.md", "docs/*", "design/*", "web-docs/*", ".agents/*"]
       },
@@ -170,7 +170,7 @@
     "scopes": {
       "merged": {
         "since": "2026-12-23T07:25:19Z",
-        "limit": 10,
+        "limit": 20,
         "skip_authors": ["app/autark8s-renovate"],
         "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*"]
       },
@@ -235,7 +235,7 @@
     "scopes": {
       "merged": {
         "since": "2026-12-23T07:25:19Z",
-        "limit": 10,
+        "limit": 20,
         "skip_authors": [],
         "skip_paths": ["docs/releases/*", "design/plans/*", "design/research/*", "web-docs/*"]
       },
