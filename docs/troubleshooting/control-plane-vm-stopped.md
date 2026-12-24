@@ -70,11 +70,11 @@ talosctl -n <ip> etcd members
 
 ## An old VM came back
 
-After a recovery, control planes that were off during it can form a second cluster, with a leader of its own.
+Control planes that were off during a recovery still hold the old cluster's data. When enough of them start, they bring the old cluster back beside the recovered one, each cluster with its own leader.
 
 - **Stop writing to the cluster.**
-- **Never turn off the VM that the recovery was run on.** It can be as old as the others, and the only one with the recovered state.
-- **Turn off another only if whoever ran the recovery, or their record, confirms** that this VM, on this host, was not recovered and has not joined the recovered cluster since. If you can't establish that, turn none off and ask for help.
+- **Never turn off a VM that a recovery was run on.** It can be as old as the others, and the only one with the recovered state.
+- **Before you turn off another, ask everyone who can run a recovery:** more than one may have run one. Turn it off only if they, or their record, confirm that this VM, on this host, was not recovered and has not joined the recovered cluster since. If you can't establish that, turn none off and ask for help.
 
 `virsh destroy` turns the VM off and keeps its disk. A reboot of the host starts it again.
 
