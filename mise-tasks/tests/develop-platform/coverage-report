@@ -63,7 +63,7 @@ has() {
 ## Line coverage
 
 > [!WARNING]
-> Coverage dropped in `m` (-10.0).
+> Coverage dropped in `m` (-10.0). Every area is still at or above its minimum.
 
 | State | Area | Coverage | Against main | Minimum |
 | --- | --- | ---: | ---: | ---: |
@@ -102,7 +102,7 @@ EXPECTED
   both noisy 900 900
   comment
   has '> [!TIP]'
-  has '> Every area is at or above its minimum, and none dropped.'
+  has '> Every area is at or above its minimum, with no drop to flag.'
   has '| 🟢 up | `m` | 80.0% | +10.0 | 50% |'
   has '| 🟢 | `m` | 80.0% | +10.0 | 800 of 1000 |'
 }
@@ -118,7 +118,7 @@ EXPECTED
   lcov head/m.lcov m 794 1000
   lcov head/noisy.lcov noisy 884 1000
   comment
-  has '> Coverage dropped in `m` (-0.6), `noisy` (-1.6).'
+  has '> Coverage dropped in `m` (-0.6), `noisy` (-1.6). Every area is still at or above its minimum.'
 }
 
 @test "an area below its minimum is a caution, read from the copy its failed task leaves" {
