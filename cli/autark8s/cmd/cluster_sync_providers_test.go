@@ -109,19 +109,34 @@ func TestSyncKeepsAProviderTheRootStillUses(t *testing.T) {
 		}
 		p.takenOver(t, awsOnly, awsLock)
 	})
-	t.Run("the state holds a resource of it that no file declares", func(t *testing.T) {
+	for name, old := range map[string]string{
+		"the state holds a resource of it that no file declares":        `"provider":"provider[\"registry.opentofu.org/hashicorp/aws\"].dns","instances":[{"attributes":{"id":"Z1_old"}}]`,
+		"the state holds one whose provider configuration has for_each": `"instances":[{"index_key":"a","provider":"provider[\"registry.opentofu.org/hashicorp/aws\"].by[\"a\"]","attributes":{"id":"Z1_old"}}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newProviderProject(t)
+			p.answer(t, "state.json", strings.Replace(takeoverState, `"resources":[`,
+				`"resources":[{"mode":"managed","type":"aws_route53_record","name":"old",`+old+`},`, 1))
+			out, err := p.sync(t, noTerminal())
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			contains(t, out, "  keeps the provider aws: the state still holds aws_route53_record.old\n")
+			if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			p.takenOver(t, awsOnly, awsLock)
+		})
+	}
+	t.Run("its block was changed", func(t *testing.T) {
 		p := newProviderProject(t)
-		p.answer(t, "state.json", strings.Replace(takeoverState, `"resources":[`,
-			`"resources":[{"mode":"managed","type":"aws_route53_record","name":"old","provider":"provider[\"registry.opentofu.org/hashicorp/aws\"].dns","instances":[{"attributes":{"id":"Z1_old"}}]},`, 1))
-		out, err := p.sync(t, noTerminal())
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		contains(t, out, "  keeps the provider aws: the state still holds aws_route53_record.old\n")
+		own := strings.NewReplacer("6.74.0", "6.80.0")
+		p.write(t, ciVersions, own.Replace(p.read(t, ciVersions)))
+		p.write(t, ciLock, own.Replace(before))
 		if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		p.takenOver(t, awsOnly, awsLock)
+		p.takenOver(t, own.Replace(awsOnly), own.Replace(awsLock))
 	})
 	t.Run("the root has a module of the adopter's", func(t *testing.T) {
 		p := newProviderProject(t)
@@ -165,27 +180,22 @@ func TestSyncFinishesATakeoverCutWhileItTakesOutTheProviders(t *testing.T) {
 }
 
 func TestSyncKeepsDNSTFWhenItCantTakeOutAProvider(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes in a read-only folder")
+	}
 	p := newProviderProject(t)
-	versions := filepath.Join(p.root, ciVersions)
-	if err := os.Chmod(versions, 0o444); err != nil {
+	dir := filepath.Join(p.root, ciRoot)
+	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	out, err := p.sync(t, noTerminal(), "--apply")
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	_, err := p.sync(t, noTerminal(), "--apply")
 	if err == nil || !strings.Contains(err.Error(), "the state no longer holds "+ciRoot+"dns.tf's resources: run sync again") {
 		t.Fatalf("got %v", err)
 	}
-	contains(t, out, "took aws and azurerm out of "+ciLock+": commit it\n")
 	if p.read(t, ciRoot+"dns.tf") != takeoverDNSTF {
 		t.Fatal("dns.tf changed")
 	}
-	if err := os.Chmod(versions, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p.answer(t, "state.json", `{"version":4,"resources":[]}`)
-	if out, err := p.sync(t, noTerminal(), "--apply"); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	p.takenOver(t, newProjectVersions, leftBehind(t, "after.lock.hcl"))
 }
 
 func TestSyncLeavesTheProvidersOfAClusterItDoesNotTakeOver(t *testing.T) {

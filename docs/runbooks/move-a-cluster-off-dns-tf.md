@@ -53,6 +53,7 @@ No real project has run these steps yet; the live tests at Azure and Route 53 ru
    - a record that exists unmarked holds other values than the cluster wants (it names both): fix the record;
    - another file of the root (`*.tf`, `*.tofu`, `*.tfvars`) uses what `dns.tf` declares, its provider configuration included, or an override file redeclares it (it names the file and line): remove the use; for a provider configuration, move its `provider` block, with what it reads from `dns.tf`, to another file;
    - the root holds `dns.tofu`, a `*.tf.json`, `*.tofu.json` or `*.tfvars.json`, which sync doesn't read (it names the file): merge `dns.tofu` into `dns.tf`, and write a JSON file as HCL;
+   - a file of the root doesn't parse (it names the file and line): fix it;
    - a `moved` block in `dns.tf` moves to something `dns.tf` doesn't declare as a `resource`: move the block to another file, or remove it;
    - the state still holds a `moved` block's `from`: apply the move first, with `dns.tf` as it is, `autark8s cluster tofu ci -- apply`.
 
@@ -100,7 +101,7 @@ Neither sync nor the bridge's external-dns changes or deletes these; they stay a
 
 ## What stays
 
-- **A provider in `versions.tf` and its lock** that sync can't tell is unused: another file of the root names it, or you changed its block. Both providers stay where the root holds a module of your own or a file that doesn't parse, or where its `versions.tf` or lock is a link or is shared with another cluster. Once nothing uses a provider, delete its block from `versions.tf` by hand; the next `cluster sync` takes it out of the lock.
+- **A provider in `versions.tf` and its lock** that sync can't tell is unused: another file of the root names it, or you changed its block. Both providers stay where the root holds a module of your own, or where its `versions.tf` or lock is a link or is shared with another cluster. Once nothing uses a provider, delete its block from `versions.tf` by hand; the next `cluster sync` takes it out of the lock.
 - **The zones are not marked as autark8s's:** each run says "exists and autark8s didn't make it" for them. Sync never deletes a zone.
 - **`kubernetes/settings/dns-vars.yaml`,** for `AWS_REGION`, while a cluster lists v0.1's Route 53 entries.
 - **v0.1's ownership records**, `a-<name>` and the like, until you delete them ([step 6](#3-take-each-cluster-over)). So do `dns.sops.yaml` and `azure-dns-vars.yaml`: delete them once nothing else uses them.

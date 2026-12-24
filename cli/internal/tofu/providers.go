@@ -1,6 +1,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 package tofu
 
 import (
@@ -16,6 +17,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -45,7 +47,11 @@ type ProviderFile struct {
 // makes the next run finish.
 func (u UnusedProviders) Remove() ([]ProviderFile, error) {
 	for i, f := range u.Files {
-		if err := os.WriteFile(f.path, []byte(f.without), 0o644); err != nil {
+		info, err := os.Stat(f.path)
+		if err != nil {
+			return u.Files[:i], err
+		}
+		if err := atomicfile.Write(f.path, []byte(f.without), info.Mode().Perm()); err != nil {
 			return u.Files[:i], err
 		}
 	}

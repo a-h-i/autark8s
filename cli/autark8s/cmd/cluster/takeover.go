@@ -14,9 +14,8 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tofu"
 )
 
-// takeover takes a cluster off the dns.tf its root keeps once the project states dns.infra.provider: what dns.tf made
-// leaves the OpenTofu state and stays at its provider, the providers only dns.tf used leave the root, and dns.tf is deleted. Nothing dns.tf made changes at its
-// provider. The zero takeover takes nothing.
+// takeover takes a cluster off the dns.tf its root keeps once the project states dns.infra.provider. What dns.tf made stays
+// at its provider, unchanged. The zero takeover takes nothing.
 type takeover struct {
 	cluster string
 	file    tofu.DNSFile

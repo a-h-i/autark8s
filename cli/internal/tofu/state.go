@@ -65,17 +65,19 @@ func (f DNSFile) InState(ctx context.Context, r Root) (InState, error) {
 // user is the address of something beside dns.tf's that the state holds of a hashicorp provider, or "".
 func (in InState) user(provider string) string {
 	for _, res := range in.others {
-		if strings.Contains(res.provider, "/hashicorp/"+provider+`"]`) {
+		if slices.ContainsFunc(res.providers, func(p string) bool { return strings.Contains(p, "/hashicorp/"+provider+`"]`) }) {
 			return res.address
 		}
 	}
 	return ""
 }
 
-// stateResource is a resource or data source of a state, with its provider configuration's address.
+// stateResource is a resource or data source of a state, with the addresses of its provider configurations: the state names
+// one per instance when the configuration has for_each.
 type stateResource struct {
-	address, provider string
-	instances         []Instance
+	address   string
+	providers []string
+	instances []Instance
 }
 
 // parseState lists what a pulled state holds; an empty one holds nothing.
@@ -89,6 +91,7 @@ func parseState(raw []byte) ([]stateResource, error) {
 			Module, Mode, Type, Name, Provider string
 			Instances                          []struct {
 				IndexKey   any             `json:"index_key"`
+				Provider   string          `json:"provider"`
 				Attributes json.RawMessage `json:"attributes"`
 			} `json:"instances"`
 		} `json:"resources"`
@@ -105,13 +108,14 @@ func parseState(raw []byte) ([]stateResource, error) {
 		if res.Module != "" {
 			address = res.Module + "." + address
 		}
-		parsed := stateResource{address: address, provider: res.Provider}
+		parsed := stateResource{address: address, providers: []string{res.Provider}}
 		for _, i := range res.Instances {
 			instance := Instance{Address: address + indexSuffix(i.IndexKey)}
 			if managed {
 				instance.ID = instanceID(i.Attributes)
 			}
 			parsed.instances = append(parsed.instances, instance)
+			parsed.providers = append(parsed.providers, i.Provider)
 		}
 		all = append(all, parsed)
 	}
