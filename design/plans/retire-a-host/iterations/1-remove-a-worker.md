@@ -1,15 +1,13 @@
 # Iteration 1: removing a worker
 
-Status: draft
+Status: approved 2026-12-24
 
-## To decide (Ahmed)
+## Decided (Ahmed, 2026-12-24)
 
-**Does the push come last?** The page would go: files and checks, commit, drain, the lists of scenario 2, `cluster sync`, the Node object deleted, push. The reporter on [#184](https://github.com/a-h-i/autark8s/issues/184) merged first and applied after.
+**The push comes last.** The page goes: files and checks, commit, drain, the lists of scenario 2, `cluster sync`, the Node object deleted, push.
 
-- **Recommended: last.** TopoLVM cleans up when the Node object is deleted, and a push first can take away what it needs for that:
-  - the leaving worker's StorageClass, by which it finds the claims to delete;
-  - with the cluster's last data disk, its controller, which alone releases the Node object. The deletion could then hang.
-- **Cost:** the VM is gone before the change is on `main`, and a project that merges by pull request applies from the branch. The reporter's order is the one that ran on a real cluster. Ours gets its first run here.
+- **Reason:** TopoLVM cleans up when the Node object is deleted, and a push first can take away what it needs for that: the leaving worker's StorageClass, by which it finds the claims to delete, and with the cluster's last data disk its controller, which alone releases the Node object. The deletion could then hang.
+- **Cost:** the VM is gone before the change is on `main`, and a project that merges by pull request applies from the branch. The reporter on [#184](https://github.com/a-h-i/autark8s/issues/184) merged first, on a real cluster. This order gets its first run here.
 - **Neither order protects data.** The disk goes with the sync, so scenario 2 comes before it in both.
 
 ## Decided (lead, 2026-12-24)
