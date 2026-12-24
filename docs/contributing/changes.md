@@ -21,6 +21,18 @@ Each rule is here with its reason, so that a case the rule did not foresee can s
 - **Leave alone what an open pull request touches.** Someone is working there, and the later change pays for the conflict.
 - **A change that needs a decision is an issue first:** a redesign, a name an adopter's files carry, a page and the code that disagree where either could be the intent. Building it first spends review on something that may be turned down.
 
+## What we build
+
+**We aim for reproducible builds: building a commit or a tag again gives the same bytes.** This holds for everything we publish: archives, packages and images. Anyone can then check that an artifact came from the source it names, a build that is run again changes nothing, and a difference between two builds always has a cause worth finding.
+
+- **Take the time from the source,** never from the clock: the commit's, or a package's last changelog entry. Tools that know `SOURCE_DATE_EPOCH` read it from there.
+- **Leave the machine out:** its name, user, folders and locale, and the order in which it lists files. `go build -trimpath` drops the folders; an archive's files are sorted and get a fixed owner.
+- **Pin what goes in,** by version and checksum or by digest. What can't be pinned, such as a distribution's packages in a build image, is named where the build is described.
+- **Sign last.** A signature may hold a time, so builds are compared before it.
+- **Show it by building twice and comparing,** where that is cheap. [`scripts/build-release`](../../scripts/build-release) with its test, and [`packaging/check-unit`](../../packaging/check-unit), are the examples to follow.
+
+Not every build is there yet. A new one starts this way, and an existing one is brought closer when a change touches it. One that can't be reproduced says why.
+
 ## What it says about itself
 
 - **A breaking change says so:** when an adopter must act to take the release, or their project, hosts or clusters behave differently after it, and what they must do. An adopter meets the change at an upgrade, with nobody to ask.
