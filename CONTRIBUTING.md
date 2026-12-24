@@ -99,6 +99,7 @@ Every issue carries an `area/` label for the part of the repository it touches. 
 | [docs/contributing/live-proofs.md](docs/contributing/live-proofs.md)                             | Proving a change live, and sharing the test rig                    |
 | [docs/contributing/dev-platform-tests.md](docs/contributing/dev-platform-tests.md)               | Using the dev platform for a test or a proof                       |
 | [docs/contributing/test-writing-guide.md](docs/contributing/test-writing-guide.md)               | Writing a test or a check                                          |
+| [docs/contributing/update-journey.md](docs/contributing/update-journey.md)                       | Proving that `update` gives a project what a new one has           |
 | [docs/contributing/documentation-guide.md](docs/contributing/documentation-guide.md)             | Where a documentation page goes, and which pages the website shows |
 | [docs/contributing/runbook-writing-guide.md](docs/contributing/runbook-writing-guide.md)         | Writing a runbook, a procedure or a troubleshooting page           |
 | [docs/contributing/dashboard-writing-guide.md](docs/contributing/dashboard-writing-guide.md)     | Writing a dashboard                                                |

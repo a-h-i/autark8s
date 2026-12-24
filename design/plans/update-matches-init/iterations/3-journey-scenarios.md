@@ -67,7 +67,7 @@ Scenario: The older project can't be made
 ## Choices made with the scenarios
 
 1. **A project on github.com gets GitHub's host keys in `repo.known_hosts`,** as a new one does.
-2. **The journey is a CI job of its own that `gate` requires,** and a command to run by hand. It is not in the pre-push hook: it takes over two minutes and 5.5 GB of tools.
+2. **The journey is a step of CI's `check`,** which `gate` requires, and a command to run by hand (maintainer, 2026-12-24). It is not in the pre-push hook: it takes over two minutes and 5.5 GB of tools.
 3. **A starter app's version in a project's own files counts as the adopter's,** so an older one is not a difference.
 
 ## Not covered

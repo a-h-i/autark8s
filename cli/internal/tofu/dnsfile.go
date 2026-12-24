@@ -86,10 +86,12 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 		switch {
 		case entry.IsDir() || name == "dns.tf":
 			continue
-		case name == "dns.tofu" || filepath.Ext(name) == ".json" && slices.Contains(scanned, filepath.Ext(strings.TrimSuffix(name, ".json"))):
+		}
+		hcl, json := ConfigFile(name)
+		if name == "dns.tofu" || json {
 			unread = append(unread, rel)
 			continue
-		case !slices.Contains(scanned, filepath.Ext(name)):
+		} else if !hcl {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(projectRoot, dir, name))
@@ -121,8 +123,15 @@ func ReadDNSFile(projectRoot, cluster string) (f DNSFile, ok bool, err error) {
 	return f, true, nil
 }
 
-// scanned are the extensions of the root's files ReadDNSFile reads for uses of what dns.tf declares.
-var scanned = []string{".tf", ".tofu", ".tfvars"}
+// configExts are the extensions of the files OpenTofu takes a root's configuration and variables from; each may have .json after it.
+var configExts = []string{".tf", ".tofu", ".tfvars"}
+
+// ConfigFile says whether OpenTofu takes a root's configuration or variables from a file of that name, and in which language.
+func ConfigFile(name string) (hcl, json bool) {
+	stem, json := strings.CutSuffix(name, ".json")
+	known := slices.Contains(configExts, filepath.Ext(stem))
+	return known && !json, known && json
+}
 
 // declared is the set of names dns.tf declares: resources and data sources by address, locals and variables by name,
 // and the provider configurations by name, with their alias after a dot.
