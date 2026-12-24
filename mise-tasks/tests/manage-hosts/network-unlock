@@ -141,7 +141,7 @@ grubby --update-kernel=ALL --args=$new --remove-args=bootif rd.bootif, with a co
   sed -i.bak 's/^mac-address=.*//' "$PROFILE"
   unlock
   [ "$status" -ne 0 ]
-  [[ $output == *"gives 198.51.100.70 to no mac"*"were not changed. The refused arguments: $new"* ]]
+  [[ $output == *"gives 198.51.100.70 to no mac"*"were not changed. The refused arguments: $new."*"still unlocks as long as its hardware stays the same"* ]]
   called "generator --stdout -- rd.luks.uuid=0a1b $new
 "
   [ -e cmdline ]

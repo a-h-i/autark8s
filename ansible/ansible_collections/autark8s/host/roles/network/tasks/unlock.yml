@@ -48,9 +48,12 @@
     that: network_unlock_refusals | length == 0
     fail_msg: >-
       {{ network_unlock_refusals | unique | join('; ') }}. The kernels' command lines were not changed.
-      {{ '' if network_unlock.problems else 'The refused arguments: ' ~ network_unlock.args }}
+      {{ '' if network_unlock.problems else network_unlock_generator_help }}
     quiet: true
   vars:
+    network_unlock_generator_help: >-
+      The refused arguments: {{ network_unlock.args }}. The host still unlocks as long as its hardware stays the same.
+      Update NetworkManager on it and run this again. If it is refused again, report it to autark8s with this message.
     network_unlock_refusals: >-
       {{ network_unlock.problems + (network_unlock_generated.results | map(attribute='stdout')
       | map('autark8s.host.network_unlock_problems', network_uplink_mac, ansible_host) | flatten) }}

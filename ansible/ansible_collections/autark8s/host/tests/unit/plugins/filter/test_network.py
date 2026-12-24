@@ -732,15 +732,20 @@ def test_unlock_changes_the_line_when_one_place_differs(read):
 
 
 @pytest.mark.parametrize(
-    "cmdline", ["", "\n", NEW, f"rd.neednet=1 {OLD}"], ids=["empty", "a newline", "the new line", "the old line"]
+    "cmdline",
+    ["", "\n", NEW, f"rd.neednet=1 {OLD}", f"rd.neednet rd.bootif=0 bootif=01-aa-bb-cc-dd-ee-02 {NEW}"],
+    ids=["empty", "a newline", "the new line", "the old line", "each argument it may hold"],
 )
 def test_unlock_has_a_kernel_cmdline_that_holds_only_the_network_rebuilt(cmdline):
     got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=cmdline))
     assert (got["change"], got["rebuild_cmdline"], got["notes"]) == (True, True, [])
 
 
-def test_unlock_keeps_a_kernel_cmdline_with_options_of_its_own_and_says_that_it_names_no_root():
-    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"quiet {NEW}\n"))
+@pytest.mark.parametrize(
+    "own", ["quiet", "rd.neednet.extra=1", "rd.neednet=2", "ip", "BOOTIF", "root=", "quiet root=", "xroot=/dev/a"]
+)
+def test_unlock_keeps_a_kernel_cmdline_with_options_of_its_own_and_says_that_it_names_no_root(own):
+    got = unlock(boot(f"ro {NEW}", default=NEW, cmdline=f"{own} {NEW}\n"))
     assert (got["change"], got["rebuild_cmdline"]) == (False, False)
     assert len(got["notes"]) == 1
     assert got["notes"][0].startswith("/etc/kernel/cmdline names no root=, so a kernel installed later may not boot")
@@ -775,6 +780,11 @@ def test_unlock_needs_neither_file():
 def test_unlock_keeps_a_hostname_and_a_setting_after_the_method():
     got = unlock(boot(f"ip={HOST}::198.51.100.1:255.255.255.0:host-1:eno1:none:9000"))
     assert got["args"].split()[0] == f"ip={HOST}::198.51.100.1:255.255.255.0:host-1::none:9000"
+
+
+@pytest.mark.parametrize("name", ["rd.luks.uuid", "rd.luks.name", "luks.uuid", "luks.name"])
+def test_unlock_changes_a_host_by_each_argument_that_opens_a_volume(name):
+    assert unlock(boot(f"ro {OLD}", luks=f"{name}=0a1b"))["change"] is True
 
 
 def test_unlock_leaves_a_host_without_remote_unlock_alone():

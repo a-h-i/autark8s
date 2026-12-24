@@ -362,8 +362,13 @@ def network_checkpoint(busctl_output):
 _STATIC_IP = re.compile(r"ip=([0-9.]+):([^:]*):([0-9.]+):([^:]*):([^:]*):([^:]*):(none|off)(:.*)?")
 
 
+_OPENS_A_VOLUME = re.compile(r"(rd\.)?luks\.(uuid|name)=\S+")
+_NETWORK = re.compile(r"ip=.*|(?i:bootif)=.*|rd\.bootif=.*")
+_NEEDNET = re.compile(r"rd\.neednet(=[01])?")
+
+
 def _is_network(arg):
-    return arg.split("=")[0].lower() in ("ip", "bootif", "rd.bootif")
+    return _NETWORK.fullmatch(arg) is not None
 
 
 def _default_args(text):
@@ -386,7 +391,7 @@ def network_unlock_line(read, mac, address):
     }
     entries = re.findall(r'^args="(.*)"$', read["entries"], re.MULTILINE)
     entry_args = [arg for line in entries for arg in line.split()]
-    unlocks = any(arg.startswith(("rd.luks.uuid=", "rd.luks.name=")) for arg in entry_args)
+    unlocks = any(_OPENS_A_VOLUME.fullmatch(arg) for arg in entry_args)
     if not unlocks or not any(arg.startswith("ip=") for arg in entry_args):
         return result
     cmdline = read["cmdline"]
@@ -423,8 +428,8 @@ def network_unlock_line(read, mac, address):
     result["args"] = " ".join(wanted)
     # grubby replaces an argument of the same name only, and either of these overrides the MAC.
     result["remove"] = sorted({arg.split("=")[0] for args in network for arg in args} - {"ip", "BOOTIF"})
-    if cmdline is not None and not re.search(r"(^|\s)root=", cmdline):
-        own = [arg for arg in cmdline.split() if not _is_network(arg) and not arg.startswith("rd.neednet")]
+    if cmdline is not None and not re.search(r"(^|\s)root=\S", cmdline):
+        own = [arg for arg in cmdline.split() if not _is_network(arg) and not _NEEDNET.fullmatch(arg)]
         result["rebuild_cmdline"] = not own
         if own:
             result["notes"].append(

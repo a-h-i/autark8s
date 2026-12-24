@@ -295,6 +295,10 @@ if [[ $scenario == fresh ]]; then
   say "the host loses the unlock settings its install wrote, and its initramfs is rebuilt without them"
   vm_ssh 'rm -f /etc/dracut.conf.d/90-autark8s-unlock.conf /etc/NetworkManager/conf.d/90-autark8s.conf && dracut --force --regenerate-all' >&2 \
     || vm_die "can't take the unlock settings away"
+  say "every kernel's command line, and the two files a new one comes from, get arguments that override the uplink's MAC"
+  vm_ssh "grubby --update-kernel=ALL --args='rd.bootif=0 bootif=01-52-54-00-00-53-99' \
+    && grep -q '^GRUB_CMDLINE_LINUX=.*rd.bootif=0' /etc/default/grub && grep -q rd.bootif=0 /etc/kernel/cmdline" >&2 \
+    || vm_die "can't add the overriding arguments"
   repo_point_host
   say "a dry run before the first run"
   if ! tree_play "$HOST_VM_STATE/tree-head" host "$HOST_VM_STATE/dry.log"; then
