@@ -7,7 +7,7 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 `mise run update-journey` does what an adopter does, on files only:
 
 1. The released CLI of the oldest supported version makes a project. [tests/update-journey/oldest-supported](../../tests/update-journey/oldest-supported) names that version.
-2. An adopter's files and edits are added. The kinds are in `cli/updatejourney/edits.go`, and a seed picks which, where and with what words. One alert always goes where a release adds its own, so a merge conflicts.
+2. An adopter's files and edits are added. The kinds are in `cli/tests/updatejourney/edits.go`, and a seed picks which, where and with what words. One alert always goes where a release adds its own, so a merge conflicts.
 3. The project is updated to the latest release, its conflicts resolved, and the manual steps of each version it passed are run.
 4. It is compared with a new project of that release that has the same edits. This report blocks nothing: a released version is frozen.
 5. Steps 3 and 4 are repeated with your checkout as the version in progress. A difference fails the run, and so does an edit that is lost at either arrival.
@@ -15,7 +15,7 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 - **It runs in CI** as a step of the job `check`. `mise run check`, `mise run test` and the pre-push hook leave it out, since the first run on a machine downloads gigabytes. Each night on `main`, and before a release is published, it runs with no stored result.
 - **A pass is replayed** while nothing it reads has changed, in seconds and without a new seed ([section 2](#2-when-a-pass-is-replayed)).
 - **It keeps its tools and providers** in `autark8s-update-journey` in your cache folder: about 5 GB, most of them mise's. A run takes about two minutes once they are there.
-- **It contacts no DNS provider, bucket or cluster.** Every command goes through a proxy that passes only the hosts in `cli/updatejourney/machine.go`, and another host fails the run by name.
+- **It contacts no DNS provider, bucket or cluster.** Every command goes through a proxy that passes only the hosts in `cli/tests/updatejourney/machine.go`, and another host fails the run by name.
 
 ## 2. When a pass is replayed
 

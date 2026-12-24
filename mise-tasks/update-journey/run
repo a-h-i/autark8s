@@ -22,4 +22,4 @@
 # would leave it without a key.
 set -euo pipefail
 unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
-go run -C cli ./updatejourney --root ..
+go run -C cli ./tests/updatejourney --root ..

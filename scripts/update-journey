@@ -12,4 +12,4 @@ mise run update-journey:clis
 if (($# == 0)); then
   exec mise run update-journey:run
 fi
-exec go run -C cli ./updatejourney --root .. "$@"
+exec go run -C cli ./tests/updatejourney --root .. "$@"
