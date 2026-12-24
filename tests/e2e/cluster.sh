@@ -108,6 +108,13 @@ e2e_step1_finds() {
   e2e_say "finding: the pages' step 1 names of $cp: $(tr '\n' ',' <<<"${found:-nothing}" | sed 's/,$//; s/,/, /g')"
 }
 
+# e2e_left_on_host <vm>: what the selected host still has of the VM: its domain, a volume of any pool, a logical volume. A listing that fails fails it.
+e2e_left_on_host() {
+  local listing
+  listing=$(e2e_host_ssh 'set -e; virsh list --all --name; pools=$(virsh pool-list --all --name); for pool in $pools; do virsh vol-list "$pool"; done; lvs --noheadings -o lv_name') || return 1
+  rg "$1" <<<"$listing" || true
+}
+
 # e2e_destroy_vm <host> <vm>: the VM and its volumes are gone from its host; the host and its other VMs stay. On the way, step 1 of both
 # recovery pages must name what is left: the running VM, the VM shut off, and the disk without its VM.
 e2e_destroy_vm() {
