@@ -1,6 +1,6 @@
 # OpenBao
 
-An optional secret store, for secrets that should be generated in the cluster, entered by a person, or copied from an operator, and never be in git. A cluster gets it with `autark8s cluster component add <cluster> infra:openbao`. Apps reach it through external-secrets, each namespace in its own path. The SOPS files of [secrets.md](secrets.md) still hold what must exist before OpenBao does.
+An optional secret store, for secrets that should be generated in the cluster, entered by a person, or copied from an operator, and never be in git. A cluster gets it with `autark8s cluster component add <cluster> infra:openbao`, which requires `infra:external-secrets` and at least one node with `data_disks` in `topology/clusters/<cluster>.yaml`. Apps reach it through external-secrets, each namespace in its own path. The SOPS files of [secrets.md](secrets.md) still hold what must exist before OpenBao does.
 
 ## 1. The rules
 
