@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  An editor's lock file such as `.#main.tf` in a cluster's folder under `tofu/clusters/` stopped `autark8s cluster sync <cluster>` while the folder still had a `dns.tf`. Sync now passes over the hidden files OpenTofu ignores. It still reads a hidden `.auto.tfvars` file, which OpenTofu loads.
+custom:
+  Title: |-
+    An editor's lock file no longer stops `autark8s cluster sync` from taking a cluster off its `dns.tf`.

@@ -299,6 +299,26 @@ func TestALockWithWindowsLineEndingsLosesTheProvidersToo(t *testing.T) {
 	}
 }
 
+func TestFilesOpenTofuIgnoresKeepNoProvider(t *testing.T) {
+	t.Parallel()
+	const own = "resource \"aws_s3_bucket\" \"own\" {}\nresource \"azurerm_resource_group\" \"own\" {}\n"
+	root := t.TempDir()
+	rootWithProviders(t, root)
+	for name, content := range map[string]string{
+		".hidden.tf": own, ".broken.tf": "module {\n", ".hidden.tf.json": "{}", ".terraform.tfvars": own, "own.tf~": own, "#own.tf#": own,
+		"folder.tf/own.txt": own, "folder.tf.json/own.txt": own,
+	} {
+		write(t, root, rootA+name, content)
+	}
+	if err := os.Symlink("ada@host.1234", filepath.Join(root, rootA, ".#main.tf")); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := update.UnusedProviders{}.Apply(update.Env{Root: root})
+	if want := []string{rootA + ".terraform.lock.hcl", rootA + "versions.tf"}; err != nil || !slices.Equal(changed, want) {
+		t.Errorf("changed %v, %v, want %v", changed, err, want)
+	}
+}
+
 func TestAProviderARootMayUseIsKept(t *testing.T) {
 	t.Parallel()
 	shipped := read(t, leftBehindData, "providers.txt")
@@ -314,6 +334,7 @@ func TestAProviderARootMayUseIsKept(t *testing.T) {
 		"a .tofu file names it":      {"own.tofu": func(string) string { return own }},
 		"a .tf.json file names it":   {"own.tf.json": func(string) string { return ownJSON }},
 		"a .tofu.json file names it": {"own.tofu.json": func(string) string { return ownJSON }},
+		"a hidden tfvars names it":   {".own.auto.tfvars": func(string) string { return "own = [\"aws_x\", \"azurerm_x\"]\n" }},
 		"dns.tofu is there":          {"dns.tofu": func(string) string { return "locals {}\n" }},
 		"it is only in a text of theirs": {"versions.tf": func(s string) string {
 			return strings.Replace(s, shipped, "", 1) + "\nlocals {\n  text = <<EOT\n" + shipped + "EOT\n}\n"
