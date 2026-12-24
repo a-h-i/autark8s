@@ -484,8 +484,11 @@ def notice(text):
 
 def list_source_files(root, task, path):
     """Writes the files mise keys the task on, one a line: what a task lints without listing a folder itself."""
+    files = sorted(keyed_files(root, task))
+    if any("\n" in file for file in files):
+        raise Unreadable(f"a file name of {task} holds a newline, which its list can't")
     with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
-        handle.writelines(f"{file}\n" for file in sorted(keyed_files(root, task)))
+        handle.writelines(f"{file}\n" for file in files)
     return path
 
 

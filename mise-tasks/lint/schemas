@@ -26,7 +26,7 @@
 # jsonschema lint on the JSON Schemas of the list.
 set -euo pipefail
 schemas=()
-while read -r file; do
+while IFS= read -r file; do
   [[ $file != *.json ]] || schemas+=("$file")
 done <"$TRACED_SOURCE_FILES"
 jsonschema lint "${schemas[@]}"

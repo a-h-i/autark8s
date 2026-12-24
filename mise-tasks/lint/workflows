@@ -17,6 +17,8 @@
 
 # actionlint and zizmor on the GitHub workflows.
 set -euo pipefail
+# The key doesn't hold it, and it can silence a finding.
+unset SHELLCHECK_OPTS
 actionlint -config-file .github/actionlint.yaml .github/workflows/*.yaml
 zizmor --offline --quiet --config .github/zizmor.yml .github/
 mkdir -p .cache/lint

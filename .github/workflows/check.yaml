@@ -3,10 +3,10 @@ name: check
 # merge. Other branches' pushes are checked by the pre-push hook. A script test that passed
 # before on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead.
-# Each night on main, when started by hand (gh workflow run check.yaml --ref <branch>) and when
-# the release workflow calls it with `uncached`, it runs every script test with no stored result,
-# and no other check. At night and by hand it runs the lints too, and checks each task's list of
-# files, with strace.
+# Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
+# every script test and lint with no stored result, and checks each task's list of files, with
+# strace. When the release workflow calls it with `uncached`, it runs the script tests alone, with
+# no stored result.
 on:
   push:
     branches: [main, "release/**"]

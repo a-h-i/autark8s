@@ -470,6 +470,21 @@ EOF
   [[ $output == *"data/one data/two "* ]]
 }
 
+@test "--source-files refuses a file name with a newline, which its list would split" {
+  touch "data/$(printf 'a\nb')"
+  header >mise-tasks/tests/a/one <<'EOF'
+#!/usr/bin/env -S scripts/traced --source-files bash
+@MISE sources=["scripts/traced", "data/**"]
+@MISE outputs=[]
+@MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+true
+EOF
+  chmod +x mise-tasks/tests/a/one
+  one
+  [ "$status" -ne 0 ]
+  [[ $output == *"holds a newline"* ]]
+}
+
 @test "TRACED_WRITE keeps an exclusion after what it adds" {
   echo two >data/two
   task '"data/one", "!@gitignore"' 'cat data/one data/two'

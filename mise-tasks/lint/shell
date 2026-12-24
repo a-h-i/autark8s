@@ -46,13 +46,17 @@
 
 # shfmt -f keeps the shell files of the list. Every file in mise-tasks/ is shell, and shfmt -f doesn't know a traced shebang.
 set -euo pipefail
+# The key doesn't hold it, and it can silence a finding.
+unset SHELLCHECK_OPTS
 mapfile -t listed <"$TRACED_SOURCE_FILES"
 shell=$(shfmt -f "${listed[@]}")
-{
+sorted=$({
   echo "$shell"
   for file in "${listed[@]}"; do
     [[ $file != mise-tasks/* ]] || echo "$file"
   done
-} | sort -u | xargs shellcheck
+} | sort -u)
+mapfile -t files <<<"$sorted"
+shellcheck "${files[@]}"
 mkdir -p .cache/lint
 echo passed >.cache/lint/shell
