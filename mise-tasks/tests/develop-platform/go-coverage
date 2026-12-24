@@ -15,12 +15,17 @@
 
 # Tests for scripts/go-coverage and scripts/check-coverage, on a throwaway Go module and minimums of their own.
 
+# minimums <minimum of m>: writes the minimums the scripts under test read.
+minimums() {
+  printf '# areas\nm %s\nother 50\n' "$1" >scripts/coverage-minimums
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   cd "$BATS_TEST_TMPDIR"
   mkdir scripts
   cp "$repo/scripts/go-coverage" "$repo/scripts/check-coverage" scripts/
-  printf '# areas\nm 66\nother 50\n' >scripts/coverage-minimums
+  minimums 66
   lcov=.cache/coverage/m.lcov
 }
 
@@ -50,7 +55,7 @@ expected() {
 
 @test "an area below its minimum fails, naming the area, its figure and the minimum" {
   module
-  sed -i 's/^m 66/m 67/' scripts/coverage-minimums
+  minimums 67
   run scripts/go-coverage m m
   [ "$status" -eq 1 ]
   [[ $output == *"check-coverage: m covers 66.6% of its lines (2 of 3), below its minimum of 67%"* ]]
@@ -116,7 +121,7 @@ refuses() {
 | --- | ---: | ---: |
 | `m` | 66.6% | 66% |
 | `other` | no result | 50% |' ]
-  sed -i 's/^m 66/m 67/' scripts/coverage-minimums
+  minimums 67
   run scripts/check-coverage --summary
   [[ $output == *'| `m` | **66.6%, below** | 67% |'* ]]
 }
