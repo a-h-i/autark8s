@@ -9,7 +9,7 @@
 # The snapshot holds the cluster's Secrets: it stays in the adopter's runtime folder, which goes with the run unless --keep.
 
 e2e_restore_names() {
-  R_CLUSTER=small R_CP=small-cp-1 R_CP_IP=10.32.1.10
+  R_CLUSTER=small R_CP=small-cp-1 R_CP_IP=10.32.1.10 R_WORKER=small-worker-1 R_WORKER_IP=10.32.1.11
   R_BEFORE=e2e-restore-before R_AFTER=e2e-restore-after R_SECRET=e2e-restore-secret R_SECRET_VALUE=e2e-restore-value
 }
 
@@ -35,9 +35,11 @@ e2e_restore_make() {
 }
 
 e2e_restore_snapshot() {
-  e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
-export TALOSCONFIG="$(autark8s cluster talosconfig small)"
-talosctl -n '"$R_CP_IP"' etcd members
+  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+eval "$(autark8s cluster kubeconfig small)"
+config="$(autark8s cluster talosconfig small)" &&
+  export TALOSCONFIG="$config"'
+  e2e_runbook 'talosctl -n '"$R_CP_IP"' etcd members
 kubectl -n flux-system get kustomizations'
   [[ $(e2e_adopter talosctl -n "$R_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$R_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $R_CP"
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
@@ -47,7 +49,25 @@ kubectl -n flux-system get kustomizations'
   e2e_restore_make after
 }
 
+# The page's step 2 before the wipe: the shell is set up from the project, and the snapshot is looked at. A failed mint or a missing snapshot stops the stage before the reset.
+e2e_restore_credentials() {
+  local mint="autark8s cluster talosconfig $R_CLUSTER"
+  ! e2e_broken restore:mint || mint=false
+  rm -f "$TALOSCONFIG"
+  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+config="$('"$mint"')" &&
+  export TALOSCONFIG="$config"'
+  [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
+  if e2e_broken restore:nosnapshot; then
+    e2e_adopter bash -c "rm -f \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\""
+  fi
+  e2e_runbook 'snapshot="$XDG_RUNTIME_DIR/autark8s/'"$R_CLUSTER"'/etcd.snapshot"
+test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$snapshot" || echo "STOP: no snapshot"'
+  e2e_adopter bash -c "test -f \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\" && test -r \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\" && test -s \"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\"" || e2e_fail down "the snapshot is missing or unreadable: the stage stops before the reset"
+}
+
 e2e_restore_wipe() {
+  e2e_restore_credentials
   if ! e2e_broken restore:down; then
     e2e_runbook "talosctl -n $R_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
   fi
@@ -78,17 +98,7 @@ e2e_restore_sync_down() {
 }
 
 e2e_restore_recover() {
-  if ! e2e_broken restore:recover; then
-    e2e_runbook "talosctl -n $R_CP_IP bootstrap --recover-from=\"\$XDG_RUNTIME_DIR/autark8s/$R_CLUSTER/etcd.snapshot\""
-  fi
-  e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail api "the API does not answer within 5 minutes of the recovery"
-  e2e_runbook "talosctl -n $R_CP_IP etcd members
-kubectl get nodes"
-  [[ $(e2e_adopter talosctl -n "$R_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$R_CP false" ]] || e2e_fail recover "etcd must have one member, $R_CP, after the recovery"
-  if ! e2e_broken restore:pods; then
-    e2e_runbook "kubectl -n kube-system rollout restart daemonset/cilium
-kubectl -n kube-system rollout status daemonset/cilium --timeout=10m"
-  fi
+  e2e_recover_etcd restore "$R_CLUSTER" "$R_CP_IP" "$R_CP" "$R_WORKER_IP"
 }
 
 e2e_judge_restore_nodes() {
@@ -100,24 +110,18 @@ e2e_judge_restore_nodes() {
   e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "both nodes must be Ready after the recovery"
 }
 
-# Every pod runs, or has completed.
-e2e_restore_pods_ready() {
-  kubectl --request-timeout=30s get pods -A -o json | jq -e '
-    all(.items[]; .status.phase == "Succeeded" or (.status.phase == "Running" and all(.status.containerStatuses[]?; .ready)))'
-}
-
-# The restarts of every container, to tell a pod that stays up from one that is ready between two crashes.
-e2e_restore_restarts() {
-  kubectl --request-timeout=30s get pods -A -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add'
-}
-
 e2e_judge_restore_pods() {
   local restarts
-  e2e_wait 600 e2e_restore_pods_ready || e2e_fail pods "a pod is not Running or Completed 10 minutes after the recovery"
-  restarts=$(e2e_restore_restarts)
+  e2e_list_failed_pods
+  e2e_wait 600 e2e_workloads_ready || e2e_fail pods "a workload is not at its wanted count, or a pod is not ready, 10 minutes after the recovery"
+  restarts=$(e2e_container_restarts)
   sleep 60
-  [[ $(e2e_restore_restarts) == "$restarts" ]] && e2e_restore_pods_ready || e2e_fail pods "a pod restarted or stopped being ready in the minute after the pods were ready"
+  [[ $(e2e_container_restarts) == "$restarts" ]] && e2e_workloads_ready || e2e_fail pods "a pod restarted or stopped being ready in the minute after the pods were ready"
   e2e_runbook "kubectl get pods -A"
+}
+
+e2e_judge_restore_scheduling() {
+  e2e_new_pod_starts "$R_WORKER" || e2e_fail scheduling "a new pod did not start on $R_WORKER after the recovery"
 }
 
 e2e_judge_restore_flux() {
@@ -163,7 +167,7 @@ e2e_restore_stage() {
   e2e_step restore-sync-down "$E2E_WORK/restore-sync-down.log" e2e_restore_sync_down
   cat "$E2E_WORK/restore-sync-down.log" >&2
   e2e_step restore-recover "$E2E_WORK/restore-recover.log" e2e_restore_recover
-  for step in nodes pods flux state secret sync; do
+  for step in nodes pods scheduling flux state secret sync; do
     e2e_step "restore-$step" "$E2E_WORK/restore-$step.log" "e2e_judge_restore_$step"
   done
   e2e_say "restore: every step passed"

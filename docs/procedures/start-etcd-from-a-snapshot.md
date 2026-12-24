@@ -1,0 +1,107 @@
+# Starting etcd from a snapshot
+
+Makes a control plane whose etcd waits start from a snapshot, and brings the cluster's pods back.
+
+- **Needs:**
+  - a control plane that answers on its address, with `talosctl -n <ip> service etcd` saying `Preparing`: a new VM, or one whose etcd data was wiped;
+  - the snapshot file, `$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot` here;
+  - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
+- **Leaves:** one etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
+
+`<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. Run every command from the project's root, in a shell set up as the caller's page says: `KUBECONFIG` and `TALOSCONFIG` point at nothing until `cluster talosconfig` has worked, and `XDG_RUNTIME_DIR` on macOS.
+
+For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
+
+1. **Recover:**
+
+   ```sh
+   talosctl -n <ip> bootstrap --recover-from="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
+   ```
+
+   - Expected: it prints the snapshot's hash, revision and key count.
+
+   ```sh
+   talosctl -n <ip> service etcd
+   ```
+
+   - Expected: `STATE` is `Running`; repeat the command for a minute or two.
+   - **Stop if the bootstrap prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here. Whatever you see, keep the snapshot and the node as they are, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a snapshot or a secret there.
+   - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
+
+2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
+
+   ```sh
+   export KUBECONFIG=/dev/null
+   eval "$(autark8s cluster kubeconfig <cluster>)"
+   ```
+
+   - **Stop if `cluster kubeconfig` prints an error:** without a kubeconfig of the new cluster, `kubectl` would stay on whatever it pointed at before. `KUBECONFIG=/dev/null` leaves it pointing at nothing until the command succeeds.
+
+   ```sh
+   kubectl get --raw /readyz
+   ```
+
+   - Expected: `ok`. Repeat it until it does, for up to five minutes; `cluster kubeconfig` waits for the credentials, not for the API.
+
+3. **Check the cluster.**
+
+   ```sh
+   talosctl -n <ip> etcd members
+   kubectl get nodes
+   ```
+
+   - Expected: one member; every node `Ready`. **If etcd lists more or fewer members, or a node is not `Ready` after a few minutes, stop** and ask for help as above.
+
+4. **Restart each worker's kubelet.** A node can be `Ready` and still start no new pod: after a snapshot older than the cluster's last writes the kubelet goes on from a state the restored etcd has not reached. New pods have stayed `Pending` for six minutes, and a Cilium pod stuck `Terminating`.
+
+   ```sh
+   talosctl -n <worker-ip> service kubelet restart
+   ```
+
+   - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
+
+5. **Restart Cilium.** After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts ([#1027](https://github.com/a-h-i/autark8s/issues/1027)). Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
+
+   ```sh
+   kubectl -n kube-system rollout restart daemonset/cilium
+   kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+   ```
+
+   - Expected: the rollout finishes within a few minutes: a new Cilium pod starts on each node.
+   - The pods that crashed come back by themselves, after a restart delay of up to five minutes.
+
+6. **Check that a new pod starts on each worker.** Nodes `Ready` and old pods running prove nothing here. Run it for one worker at a time, with `<worker>` its node name and any image your cluster can pull:
+
+   ```sh
+   probe=$(kubectl -n default create -o name -f - <<'YAML'
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     generateName: restart-check-
+   spec:
+     nodeSelector: {kubernetes.io/hostname: <worker>}
+     automountServiceAccountToken: false
+     restartPolicy: Never
+     containers:
+       - name: probe
+         image: curlimages/curl:8.12.1
+         command: [sleep, "300"]
+         securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}, runAsNonRoot: true, runAsUser: 100}
+   YAML
+   ) && kubectl -n default wait --for=condition=Ready "$probe" --timeout=120s &&
+     kubectl -n default delete "$probe"
+   ```
+
+   - Expected: the pod becomes `Ready` within two minutes, and is deleted. It has a name of its own, so no other pod is touched.
+   - **If a command fails, the pod stays for you to look at, and nothing deletes it.** Stop before the next worker. `Pending` alone does not show that the kubelet is at fault: read `kubectl -n default describe "$probe"` for scheduling and image events first, and repeat step 4 only when they point at the node. Delete the pod when you are done.
+
+7. **Inspect the cluster.**
+
+   ```sh
+   kubectl get nodes
+   kubectl get deployments,statefulsets,daemonsets -A
+   kubectl get pods -A
+   kubectl -n flux-system get kustomizations
+   ```
+
+   - What you find is yours to judge.

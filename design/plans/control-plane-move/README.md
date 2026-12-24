@@ -24,13 +24,13 @@ The sections below are what the runs before 2026-12-23 showed. They move to `fin
 
 Each case is proven by one run.
 
-| Case                                                                                                  | Run     |
-| ----------------------------------------------------------------------------------------------------- | ------- |
-| One control plane lost, with a snapshot (VM made again from the project)                              | planned |
-| One control plane lost, without a snapshot                                                            | planned |
-| Three control planes, a rolling move                                                                  | run     |
-| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run     |
-| Three control planes, quorum lost (two lost, then all three)                                          | by hand |
+| Case                                                                                                  | Run                       |
+| ----------------------------------------------------------------------------------------------------- | ------------------------- |
+| One control plane lost, with a snapshot (VM made again from the project)                              | run: `tests/e2e/run lost` |
+| One control plane lost, without a snapshot                                                            | planned                   |
+| Three control planes, a rolling move                                                                  | run                       |
+| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run                       |
+| Three control planes, quorum lost (two lost, then all three)                                          | by hand                   |
 
 ## Limits
 
@@ -75,3 +75,18 @@ The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../doc
 - **Replacing is the move's steps from a member that is already gone**, without the reset: the member leaves etcd by `remove-member`, then one commit takes the old control plane out and the new one in on the same host. The page says so and does not repeat the move's steps.
 - **#1027 did not appear:** after the replacement the worker's Cilium listed the API's Service address with a backend at each of the three control planes.
 - **Quorum lost** had no run then; it was run by hand since, with no stage: see [tracking.md](tracking.md).
+
+## What the lost-control-plane run showed
+
+Run: `tests/e2e/run lost`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage). It needed no product change.
+
+- **Sync makes the VM again and does not bootstrap etcd.** With the VM and its volumes gone, sync's refresh drops them from the state and its plan creates the domain, the system volume and the config ISO. `talos_cluster` is in the state, so no plan creates or replaces it, and after the apply etcd is `Preparing`. The state needed no help: the sync after the recovery changes nothing.
+- **The Cilium fault of [#1027](https://github.com/a-h-i/autark8s/issues/1027) appears** after the recovery onto a new VM: Flux's controllers, cert-manager and others crash with `no route to host` until Cilium restarts, and some stay in their restart delay for a few minutes.
+- **A volume claim made before the snapshot is bound again with its file.** The data is on the worker's disk and the claim's objects are in the snapshot.
+- **A smaller control plane can stall the cluster.** On the second server a control plane of 5120 MiB in place of one of 6144 MiB came back in one run of two with its scheduler evicted by the kubelet, and the cluster did not recover. The cause is not isolated. The stage therefore recovers on the same host.
+- **The other host was run once by hand.** The plan then moves the API name's record to the new host, and destroys the cluster's network and Talos ISO on the old host. `host configure <new-host>` comes first. The recovery went as on the same host.
+
+## Not known
+
+- Whether `autark8s host configure <old-host> --apply` after a control plane came back on another host removes the old host's proxy; the other host was run by hand without it.
+- Whether a lost host, one that no longer answers, lets sync plan: its refresh and its destroy of what ran on it need the host.
