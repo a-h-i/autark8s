@@ -111,7 +111,7 @@ Nothing changes in this step.
    autark8s cluster sync <cluster>
    ```
 
-   - **If it fails with `connection refused` to `<new ip>:50000`,** the VM is still booting. Wait a minute and run it again. It shows only what is left of these lines, and none of `module.host`.
+   - **If it fails with `connection refused` to `<new ip>:50000`,** the VM is still booting. Wait a minute and run it again. Answer yes only when every change it shows is on the list above.
 
 5. **Wait until it has joined,** ten minutes at most. Repeat:
 
@@ -203,7 +203,7 @@ Nothing changes in this step.
 2. **Delete the VM.** The command shows what it deletes, the DNS changes and the plan, then asks. Answer yes only when no other control plane is named there, and the lines are these. The warning about etcd is expected: step 3 took the member out.
 
    ```text
-   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, <old-host>'s Talos ISO
+   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, and <old-host>'s Talos ISO if no VM of the cluster is left there
    <old> is a control plane: its etcd member is lost and is not removed for you; this can break quorum
    dns: would change <api name> A ...                     <old-host address> is gone
    ...talos_cluster.talos_cluster.this                    updated in-place, never created or replaced
