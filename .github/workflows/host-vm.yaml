@@ -265,6 +265,21 @@ jobs:
       # A pattern that matches nothing downloads nothing, and tests/host-vm/run then builds the image.
       - name: The image this run's image job built
         if: steps.cache.outputs.cache-hit != 'true'
+        id: image
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: host-vm-image-${{ env.IMAGE }}
+          path: .cache/host-vm/image/${{ env.IMAGE }}
+          merge-multiple: true
+      # A download can stall for most of the job's time.
+      - name: Remove what a failed download left
+        if: steps.cache.outputs.cache-hit != 'true' && steps.image.outcome != 'success'
+        run: rm -rf -- ".cache/host-vm/image/${IMAGE:?}"
+      - name: The image this run's image job built, second try
+        if: steps.cache.outputs.cache-hit != 'true' && steps.image.outcome != 'success'
+        timeout-minutes: 10
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: host-vm-image-${{ env.IMAGE }}
