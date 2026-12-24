@@ -21,7 +21,7 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 
 ## Start or stop
 
-16, 18, 1 and 2 are proven by a new stage, `quorum`, on three control planes, of which it loses two, one of them the first by name. 7 and 17 are proven by `lost` and `rebuild` on three control planes.
+16, 18, 1 and 2 are proven by a new stage, `quorum`, on three control planes, of which it loses two, one of them the first by name. 7 and 17 are proven by `lost` and `rebuild` with their one control plane.
 
 **16. Control planes that only stopped are started.**
 
@@ -173,6 +173,7 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 - **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
 - **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. Until it exists, 4a-ii's page relies on its stop rule: the reader starts the VMs, and stops if the members and the leader are not what the step expects.
 - **4b hands off only step 1 of `start-etcd-from-a-snapshot`,** and does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
+- **7 and 17 are proven with one control plane:** the check reads one host at a time and never asks the cluster, so two more show nothing new. A reader who stops after the first host stays unshown.
 - **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
 - **4a-ii also brings the entry page's route,** and puts the first half of 12 into the shared procedure.
 - **Old VMs that return after a recovery are a test of their own** in 18, never part of the run that shows a clean recovery (3, 4, 6).
