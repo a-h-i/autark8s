@@ -16,6 +16,15 @@ One voter is the **leader**. Every change goes through it, and it needs the quor
 
 ## Why two of three is the line
 
+```mermaid
+flowchart LR
+  subgraph q ["Quorum: two of three, so etcd works on"]
+    a["Voter 1"] --- b["Voter 2"]
+  end
+  c["Voter 3, lost"]
+  b -.- c
+```
+
 | Voters | Quorum | Can lose |
 | ------ | ------ | -------- |
 | 1      | 1      | none     |
@@ -23,7 +32,6 @@ One voter is the **leader**. Every change goes through it, and it needs the quor
 | 3      | 2      | 1        |
 | 4      | 3      | 1        |
 
-- **Three voters, one lost:** two are left, which is the quorum. The cluster works on.
 - **Three voters, two lost:** one is left, and etcd stops. That one still has data, but may lack the last changes.
 - **Two are worse than one.** Losing either stops etcd, and there are two to lose. Run one control plane or three.
 - **A lost voter still counts** until it is removed from etcd.
