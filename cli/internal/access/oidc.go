@@ -13,11 +13,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
 
 // OIDCKubeconfig writes a kubeconfig that signs in through the OpenID Connect provider of talos/oidc.yaml, with kubelogin, to
-// autark8s/<cluster>/kubeconfig-oidc under configHome, and returns its path. It holds no secret.
+// autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc under configHome, and returns its path. It holds no secret.
 func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
 	caFile := CAFile(cluster)
 	ca, err := os.ReadFile(filepath.Join(root, caFile))
@@ -67,9 +68,10 @@ func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(configHome, "autark8s", cluster, "kubeconfig-oidc")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir, err := runtimedir.ProjectFolder(filepath.Join(configHome, "autark8s"), root, cluster)
+	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(dir, "kubeconfig-oidc")
 	return path, replace(path, out)
 }

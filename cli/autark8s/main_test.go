@@ -70,6 +70,16 @@ func run(t *testing.T, root string, stubs map[string]string, args ...string) (in
 	return cmd.ProcessState.ExitCode(), stderr.String()
 }
 
+// clusterFolder is the one folder of cluster c in the runtime folder.
+func clusterFolder(t *testing.T, runtimeDir string) string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(runtimeDir, "autark8s", "*", "*", "c"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("folders of c: %v, %v", found, err)
+	}
+	return found[0]
+}
+
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -192,7 +202,7 @@ func signalled(t *testing.T, s os.Signal) {
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c"))
+	left, err := os.ReadDir(clusterFolder(t, runtimeDir))
 	if code := cmd.ProcessState.ExitCode(); code != 130 || err != nil || len(left) != 0 {
 		t.Errorf("exit %d, left %v, %v", code, left, err)
 	}
@@ -228,7 +238,7 @@ esac`
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	if left, err := os.ReadDir(filepath.Join(runtimeDir, "autark8s", "c")); err != nil || len(left) != 1 || left[0].Name() != "build" {
+	if left, err := os.ReadDir(clusterFolder(t, runtimeDir)); err != nil || len(left) != 1 || left[0].Name() != "build" {
 		t.Errorf("left %v, %v", left, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "kubernetes", "c", "cluster-vars.yaml")); err != nil {
