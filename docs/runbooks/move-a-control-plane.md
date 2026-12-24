@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
 
 ```mermaid
 flowchart TB
@@ -20,7 +20,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both from step 2.4 on.
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
 ## 1. Check that you can start
 
@@ -161,10 +161,11 @@ Nothing changes in this step.
 2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. On macOS, first run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`.
 
    ```sh
-   talosctl -n <old ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd-before-move.snapshot"
+   snapshot="${XDG_RUNTIME_DIR:?missing runtime directory}/autark8s/<cluster>/etcd-before-move.snapshot" &&
+     talosctl -n <old ip> etcd snapshot "$snapshot"
    ```
 
-   - **You should see** that the snapshot was saved.
+   - **You should see** that the snapshot was saved, and no error.
 
 3. **Reset the old control plane. This can't be undone:** it leaves etcd, its disk is wiped and its VM shuts down. Go on only if you saw every result of 3.1 and 3.2. The command returns at once, and 3.4 shows its result.
 
@@ -266,7 +267,7 @@ Nothing changes in this step.
 3. **Delete the snapshot:**
 
    ```sh
-   rm "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd-before-move.snapshot"
+   rm -- "${snapshot:?missing snapshot path}"
    ```
 
 **The move is done.** Keep the old host running: it is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer.
