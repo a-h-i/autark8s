@@ -4,7 +4,7 @@ Status: draft
 
 ## To decide (Ahmed)
 
-1. **Stop unless the inputs are known to be the applied ones** ([5](#the-inputs)). Cost: a reader with no record of their last apply is left on two control planes with no spare, and asks for help. Recommended.
+1. **Stop unless the inputs are known to be the applied ones** ([5](#the-inputs)). Cost: left on two control planes with no spare, and asking for help, is every reader whose project has any commit or edit since their last apply, for another cluster or an update too, and every reader who noted no commit. Recommended.
 2. **The stage types `yes`** through a guarded pseudo-terminal ([6](#the-prompt)), which amends "a stage cannot answer a prompt" in [decisions.md](../decisions.md#a-command-that-asks-is-answered-on-the-page). Cost: a reader of the prompt and plan to keep, which must abort when their text changes. Recommended.
 3. **9 breaks run live,** the rest are script tests: about 100 minutes for a clean run, and apart from it 6 to 8 hours 15 minutes for the breaks. Recommended.
 
@@ -74,12 +74,16 @@ A cluster of three lost one control plane's VM and system disk. Its reader check
 **5. The reader says yes only when they know the inputs are the applied ones.** The new VM's config is built from what is checked out (`tofu/modules/talos-vm/iso.tf`). Its rebuild is one of the six actions, so a plan of six does not show that the inputs are current.
 
 - **Given** a lost control plane, and the page's check,
-- **when** the operator is asked before the sync for the commit their last successful `cluster sync` ran at,
-- **then** they go on only if it is in their own record, `git rev-parse HEAD` prints it, and `git status --short` prints nothing.
-- **Stops,** even when the plan is exactly the six actions: a config or version change is waiting; `HEAD` is another commit; a file is changed or new; there is no record, or the reader is not sure of it. The page says to apply nothing, to check out nothing, that the cluster keeps working on two control planes with none to spare, and to ask for help. The project and the survivors stay as they were.
+- **when** the operator is asked, before the sync: "Has anything in the project been merged or edited since your last successful sync of this cluster, or was anything uncommitted when you ran it?"
+- **then** they go on only when the answer is no. **Yes, or not sure, is a stop,** even when the plan is exactly the six actions.
+- **What no means,** all of it:
+  - their own record names the commit of a `cluster sync` of this cluster that applied its changes and finished. A preview, a declined prompt or a failed apply does not count;
+  - that apply ran from a clean tree at that commit. A clean tree today does not show that it was clean then;
+  - `git rev-parse HEAD` prints that commit, and `git status --short` prints nothing.
+- **The same stop** for a waiting config, Talos or platform change, another `HEAD`, a changed or new file, no record, and a record that does not show each point above. The page says to apply nothing, to check out nothing, that the cluster keeps working on two control planes with none to spare, and to ask for help. The project and the survivors stay as they were.
 - **The same plan, paired:** with known inputs it permits yes; with waiting or uncertain ones it does not.
 - **What the stage knows:** it commits the project and applies it itself, so it holds the commit of the last successful apply, and can change the project after it.
-- **In the stage:** a commit that changes no setting is made after the recorded apply: the plan is the six actions, and the check still stops. A machine config change and a Talos version change are made too, their real plans read and not applied. A platform change and a missing record are script tests.
+- **In the stage:** a commit that changes no setting is made after the recorded apply: the plan is the six actions, and the check still stops. A machine config change and a Talos version change are made too, their real plans read and not applied. A platform change, a missing record, and a record of a preview, a declined prompt or an apply from a changed tree are script tests.
 - **Not taken:** trust the plan alone. Nothing shows that every waiting change puts a line in it. Check out the last applied commit, replace, and bring the change back: it needs the same record, and can lose local work.
 - **A finding for [#1158](https://github.com/a-h-i/autark8s/issues/1158):** autark8s records nothing about the last successful apply, so the only evidence is the operator's own note. A sync that recorded the commit would let the page check it.
 
@@ -133,7 +137,7 @@ One stage, `lost3`, rewritten, on three hosts and 34 GiB. The faults are made wi
 - **5:** the commit after the recorded apply is left out. The plan must still be the six actions and the answer yes, so that a refusal for another reason fails the break.
 - **6:** `yes` is typed where `no` is meant.
 
-**Script tests,** to be written, and each to be seen failing when it is built; none exists yet: the leader and member judgements of 2; the silent host and the config ISO of 3; the changed and missing plan lines, the host and the DNS of 4 and 7; the platform change and the missing record of 5; 10; and the two judgements no live break of 1 reaches, a write gap and a restarted pod. They check what a judgement decides on the text it is given, not what a live command prints.
+**Script tests,** to be written, and each to be seen failing when it is built; none exists yet: the leader and member judgements of 2; the silent host and the config ISO of 3; the changed and missing plan lines, the host and the DNS of 4 and 7; the platform change and the records that do not count of 5; 10; and the two judgements no live break of 1 reaches, a write gap and a restarted pod. They check what a judgement decides on the text it is given, not what a live command prints.
 
 **Time, estimated:** a clean run about 100 minutes (three hosts and a cluster took 36, each replacement about 10, the refusals about 20). Apart from it, each break runs up to its judgement, 40 to 55 minutes: 6 to 8 hours 15 minutes for the nine, one at a time on a 62 GiB machine.
 
