@@ -77,7 +77,9 @@ e2e_lost3_kubeconfig() {
   if e2e_broken lost3:kubeconfig; then
     ip=$L_DEAD_IP
   fi
-  rm -f -- "${TALOSCONFIG%/*}/kubeconfig"
+  local folder
+  folder=$(e2e_adopter autark8s cluster runtime-folder small) || e2e_fail kubeconfig "no runtime folder to take the old kubeconfig from"
+  rm -f -- "$folder/kubeconfig"
   e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
 config="$(autark8s cluster talosconfig small)" &&
   export TALOSCONFIG="$config" &&
