@@ -1,0 +1,62 @@
+#!/usr/bin/env -S scripts/traced --source-files bash
+#MISE description="ansible-test's sanity tests on the host collection"
+#MISE tags=["check"]
+#MISE depends=["ansible-sanity-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "mise.lock",
+#MISE   "scripts/lib/check-task.sh",
+#MISE   "scripts/lib/ansible-sanity.sh",
+#MISE   "cli/internal/check/home/lib/lib.sh",
+#MISE   "ansible/**",
+#MISE   ".gitignore",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/check/ansible-sanity"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+# shellcheck source=scripts/lib/ansible-sanity.sh
+source "$check_repo/scripts/lib/ansible-sanity.sh"
+
+# `ansible-test sanity` passes on a copy of the host collection, a git checkout of its own as ansible-test needs.
+check_ansible_sanity() {
+  (
+    host=ansible/ansible_collections/autark8s/host venv=$check_repo/.cache/ansible-sanity-venv status=0
+    files=$(check_files)
+    grep -q "^$host/" <<<"$files" || exit 0
+    if [[ ! -d $venv ]]; then
+      echo "ansible-test's environments are not built: run \`mise run ansible-sanity-deps\`"
+      exit 1
+    fi
+    work=$(mktemp -d) || exit 1
+    trap 'rm -rf -- "${work:?}"' EXIT
+    trap 'exit 1' INT TERM HUP
+    collection=$work/ansible_collections/autark8s/host
+    while IFS= read -r file; do
+      [[ $file == "$host/"* && -e $REPO_ROOT/$file ]] || continue
+      mkdir -p "$work/$(dirname -- "${file#ansible/}")" && cp -P "$REPO_ROOT/$file" "$work/${file#ansible/}" || status=1
+    done <<<"$files"
+    mkdir -p "$work/home/.ansible/test" && ln -s "$venv" "$work/home/.ansible/test/venv" || status=1
+    # -f: ansible-test skips what git ignores, and a .gitignore of the collection may name a file the repository tracks.
+    git -C "$collection" init -q && git -C "$collection" add -f -- . || status=1
+    ((status == 0)) || exit 1
+    out=$(cd "$collection" && HOME=$work/home TMPDIR=$work ansible-test sanity "${sanity_options[@]}" 2>&1) || status=1
+    # ansible-test passes when it skips a test it can't run, and installs what an environment lacks.
+    if grep -qE '^(WARNING: Skipping sanity test "|Installing requirements )' <<<"$out"; then
+      echo "a sanity test was skipped, or its environment was not built (\`mise run ansible-sanity-deps\`)"
+      status=1
+    fi
+    ((status == 0)) || printf '%s\n%s:\n' "$out" "the paths above are in $host"
+    exit "$status"
+  )
+}
+
+run_check ansible-sanity "$@"

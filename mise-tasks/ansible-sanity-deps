@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#MISE description="Build the Python environments of ansible-test's sanity tests"
+#MISE sources=["mise.lock", "mise-tasks/ansible-sanity-deps", "scripts/lib/ansible-sanity.sh"]
+#MISE outputs=[".cache/ansible-sanity-venv"]
+#MISE cache={enabled=true}
+#MISE lock="{{ config_root }}/.cache/ansible-sanity-venv"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Downloads what ansible_test/_data/requirements/sanity.*.txt pins (PyPI) and pip (ci-files.testing.ansible.com).
+set -euo pipefail
+# shellcheck source=scripts/lib/ansible-sanity.sh
+source scripts/lib/ansible-sanity.sh
+venv=.cache/ansible-sanity-venv
+work=$(mktemp -d)
+# A failed build leaves none, so that no check runs on an earlier one.
+trap 'status=$?; rm -rf -- "${work:?}" "${venv:?}.new"; ((status == 0)) || rm -rf -- "${venv:?}"' EXIT
+# The environments are built for the tests, whatever the collection holds: an empty one is enough.
+collection=$work/ansible_collections/autark8s/host
+mkdir -p "$collection" "$work/home" .cache
+printf 'namespace: autark8s\nname: host\nversion: 0.0.0\n' >"$collection/galaxy.yml"
+git -C "$collection" init -q
+if ! (cd "$collection" && HOME=$work/home ansible-test sanity --prime-venvs "${sanity_options[@]}") >"$work/log" 2>&1; then
+  cat "$work/log"
+  exit 1
+fi
+rm -rf -- "${venv:?}.new"
+cp -R "$work/home/.ansible/test/venv" "$venv.new"
+rm -rf -- "${venv:?}"
+mv "$venv.new" "$venv"
