@@ -37,7 +37,8 @@
 #             the copy as it was. With the copy gone, the group is removed and made again, each with a second run
 #             that changes nothing.
 #             With --base, the VM is one that <git-ref> installed, and after the refusals the tree at <git-ref> removes the group
-#             beside the copy: it has to change the copy, and the script prints what that did to it.
+#             beside the copy, and the script prints what that did to the copy. For plain it has to change it. For data it may
+#             not: erasing the LUKS volume first can lead the link back to the drive.
 # The first two then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
@@ -403,7 +404,7 @@ elif [[ $scenario == clone ]]; then
     say "the run of $base ended $ended"
     say "the copy before: ${before//$'\n'/ }"
     say "the copy after:  ${after//$'\n'/ }"
-    [[ $after != "$before" ]] || vm_die "the tree at $base left the copy alone: --base takes a commit that removes a group by its GUID's link"
+    [[ $only == data || $after != "$before" ]] || vm_die "the tree at $base left the copy alone: --base takes a commit that removes a group by its GUID's link"
   fi
   vm_ssh "blkdiscard --force --zeroout $spare && blockdev --rereadpt $spare && udevadm settle && udevadm trigger --settle --subsystem-match=block" >&2 \
     || vm_die "can't empty the spare drive"
