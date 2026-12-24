@@ -1,79 +1,48 @@
 name: deb-publish
 # Publishes to deb.autark8s.org each deb version of packaging/ it doesn't have yet, and each suite's signed index
-# (packaging/publish-deb). A suite with no package is published empty.
-# It calls the check, <unit>-pkg-check.yaml, of each unit with a deb whose paths changed since the last run on the
-# branch that succeeded, as rpm-publish.yaml does. PKG_CHECK_TRIGGER_PATHS names the files of the repository
-# itself, whose change publishes with no check to call.
-# Only a push to main publishes, after every check it called has passed, and nothing while a unit with a deb has no check
-# here (packaging/require-checks); a release branch runs the checks alone.
+# (packaging/publish-deb), after the check of every unit with a deb has passed in this run (packaging/require-checks).
+# A suite with no package is published empty.
+# It starts when a merge can have something to publish: a deb's changelog, which holds its version, the list of
+# releases, or the public key.
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
+    paths:
+      - packaging/*/debian/changelog
+      - packaging/distributions.yaml
+      - ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**
 permissions:
   contents: read
-# One run of a branch at a time; it compares with the last one that succeeded.
+# One run at a time: two would write the same index.
 concurrency:
   group: deb-publish-${{ github.ref }}
   cancel-in-progress: false
   queue: max
-env:
-  PKG_CHECK_TRIGGER_PATHS: |
-    packaging/*
-    images/debian-build-tools/**
-    images/ubuntu-build-tools/**
-    images/alma-build-tools/run
-    .github/workflows/deb-publish.yaml
 jobs:
-  changes:
+  autark8s-dev:
+    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
+  releases:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: read
     outputs:
-      repository: ${{ steps.match.outputs.deb-publish }}
-      autark8s-dev: ${{ steps.match.outputs.autark8s-dev-pkg-check }}
-      releases: ${{ steps.releases.outputs.releases }}
+      releases: ${{ steps.list.outputs.releases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: The checks whose paths changed since the last run that succeeded
-        id: match
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          base=$(gh run list --workflow deb-publish.yaml --branch "$GITHUB_REF_NAME" --event push --status success \
-            --limit 1 --json headSha --jq '.[0].headSha // ""')
-          echo "compared with: ${base:-nothing, so every check runs}" | tee -a "$GITHUB_STEP_SUMMARY"
-          scripts/changed-workflows --all-on .github/workflows/deb-publish.yaml --all-on .github/workflows/ci.yaml \
-            --all-on scripts/changed-workflows \
-            --all-on 'ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/**' \
-            "$base" deb-publish autark8s-dev-pkg-check > matched
-          cat matched >> "$GITHUB_OUTPUT"
-          sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The releases to publish for
-        id: releases
+      - id: list
         run: |
           releases=$(packaging/releases --json --format deb)
           echo "releases=$releases" >> "$GITHUB_OUTPUT"
-  autark8s-dev:
-    needs: changes
-    if: needs.changes.outputs.autark8s-dev == 'true'
-    uses: ./.github/workflows/autark8s-dev-pkg-check.yaml
   publish:
-    needs: [changes, autark8s-dev]
-    # The repository or a unit changed, and no check failed or was cancelled.
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(toJSON(needs.changes.outputs), '"true"') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [releases, autark8s-dev]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.releases) }}
+        include: ${{ fromJSON(needs.releases.outputs.releases) }}
     # A run of an older revision holds this group alone, not the workflow's.
     concurrency:
       group: deb-publish-${{ matrix.dist }}-${{ matrix.release }}

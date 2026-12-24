@@ -13,8 +13,7 @@
 # PKG_CHECK_TRIGGER_PATHS, one a line. They match as GitHub matches `on.push.paths`: `*` stops at a `/`, `**`
 # doesn't, and a file counts when the last pattern that matches it has no `!`. A pattern with another
 # special character, or a workflow with no paths, ends the script with status 1.
-# --all-on PATTERN prints true for every WORKFLOW when a changed file matches it. So does a BASE that is
-# empty or no ancestor of HEAD.
+# --all-on PATTERN prints true for every WORKFLOW when a changed file matches it.
 # Needs git, with BASE in the checkout, and yq.
 set -euo pipefail
 usage="usage: scripts/changed-workflows [--all-on PATTERN]... BASE WORKFLOW..."
@@ -73,16 +72,12 @@ matches() {
 
 all=false
 changed=()
-if [[ -z $base ]] || ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null; then
-  all=true
-else
-  # A renamed file counts at both its paths.
-  files=$(git diff --no-renames --name-only "$base" HEAD) || die "can't compare $base with HEAD"
-  [[ -z $files ]] || mapfile -t changed <<<"$files"
-  for pattern in "${all_on[@]}"; do
-    ! matches "$pattern" || all=true
-  done
-fi
+# A renamed file counts at both its paths.
+files=$(git diff --no-renames --name-only "$base" HEAD) || die "can't compare $base with HEAD"
+[[ -z $files ]] || mapfile -t changed <<<"$files"
+for pattern in "${all_on[@]}"; do
+  ! matches "$pattern" || all=true
+done
 
 for workflow in "$@"; do
   file=.github/workflows/$workflow.yaml

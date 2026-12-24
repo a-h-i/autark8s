@@ -216,7 +216,7 @@ publish() {
   [[ $output == "w=true" ]]
 }
 
-@test "--all-on, a missing base and a base that is no ancestor run every workflow" {
+@test "--all-on runs every workflow, and a base it can't compare with is refused" {
   workflow 'a/**'
   change shared
   runs --all-on 'other/**' --all-on shared HEAD^
@@ -224,9 +224,8 @@ publish() {
   runs --all-on 'other/**' HEAD^
   [[ $output == "w=false" ]]
   run "$repo/scripts/changed-workflows" "" w
-  [[ $output == "w=true" ]]
-  runs "$(git commit-tree -m stray 'HEAD^{tree}')"
-  [[ $output == "w=true" ]]
+  [ "$status" -eq 1 ]
+  [[ $output == *"can't compare  with HEAD"* ]]
 }
 
 @test "a pattern it can't match and a workflow with no paths are refused" {

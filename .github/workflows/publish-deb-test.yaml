@@ -1,10 +1,10 @@
 name: publish-deb-test
 # The tests of packaging/publish-deb, which run it in a container against a local folder.
-# A change to a path below runs it: on a pull request through ci.yaml, and on a push by itself.
+# A change to a path below runs it: on a pull request through ci.yaml, and on a push to main by itself.
 # check.yaml also runs it every night and at each release.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
     paths:
       - packaging/*
       - "!packaging/*.md"
