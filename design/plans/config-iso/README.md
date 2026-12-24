@@ -1,12 +1,12 @@
-# A VM's config ISO is always the one its install needs: plan
+# A VM's config ISO always holds the current config: plan
 
-**Goal:** a VM that a sync gives a new system disk installs the current config, and a sync that stopped before it had made a VM can be run again.
+**Goal:** a VM installs the config the project states now, whatever makes it install: a new system disk, a `talosctl reset`, or a sync that finishes what an earlier one began.
 
-**Tracked by:** [#1171](https://github.com/a-h-i/autark8s/issues/1171), which holds the problem and the spike.
+**Tracked by:** [#1171](https://github.com/a-h-i/autark8s/issues/1171), which holds the problem and the first spike.
 
-| File                         | Holds                                                 |
-| ---------------------------- | ----------------------------------------------------- |
-| [design.md](design.md)       | The design, the upgrade and the iterations            |
-| [decisions.md](decisions.md) | The alternatives turned down, and why                 |
-| [questions.md](questions.md) | What the maintainer has to decide                     |
-| [findings.md](findings.md)   | What was run for this plan, beyond the spike on #1171 |
+| File                         | Holds                                         |
+| ---------------------------- | --------------------------------------------- |
+| [design.md](design.md)       | The design, the upgrade and the one iteration |
+| [decisions.md](decisions.md) | The decisions, and what was rejected          |
+| [questions.md](questions.md) | What the maintainer still has to decide       |
+| [findings.md](findings.md)   | What was run, and what was not                |

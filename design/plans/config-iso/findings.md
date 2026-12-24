@@ -1,96 +1,90 @@
 # Findings
 
-What was run for this plan on 2026-12-24, on `barn`. The spike's findings are [on #1171](https://github.com/a-h-i/autark8s/issues/1171#issuecomment-8015156682).
+What was run for this plan on 2026-12-24. The first spike is [on #1171](https://github.com/a-h-i/autark8s/issues/1171#issuecomment-8015156682). All runs used OpenTofu 1.13.12 and the real libvirt provider 0.9.9.
 
-**Setup:** the `talos-vm` module at 4f9c4ab6 in a scratch root, OpenTofu 1.13.12, the real libvirt provider 0.9.9 and system libvirt, three directory pools and one VM of 256 MiB. The VM had an empty volume as its Talos ISO, so **no Talos ran:** the runs show what OpenTofu, the provider and libvirt do. The shutdown timeouts were cut from 300 to 5 seconds. The configs were the texts `v1`, `v2` and so on, read back from the uploaded ISO. "Fixed" is the module with the first part of the design only.
+| Setup       | Host                                                                             | VM                                                       |
+| ----------- | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| **`barn`**  | the workstation, `qemu:///system`                                                | one control plane VM, Talos v1.14.7                      |
+| **`gobag`** | the test rig, over ssh as root; Fedora, SELinux enforcing, a directory pool      | the same                                                 |
+| **Module**  | `barn`, with a trial copy of the module as [design.md](design.md) has it, no ssh | 256 MiB and an empty Talos ISO, so **no Talos ran** here |
+
+The Talos VMs were never bootstrapped: they installed, took configs and were reset, and ran no cluster.
+
+## Ways to give a running VM a new ISO
+
+On `barn`. Each time the config was changed, the ISO written, and STATE wiped with `talosctl reset`. None restarted the VM (same domain ID, same QEMU process), and the next plan was empty each time.
+
+| Way                                                             | The node came back on                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| The provider replaces the volume                                | the **old** config: QEMU keeps the deleted file open, also over a reboot |
+| `virsh change-media --update`, or `update-device`, same volume  | not reset: both report success, and QEMU did not open the file again     |
+| Replace the volume, then eject and insert                       | the current config                                                       |
+| `virsh vol-upload` into the same volume                         | the current config                                                       |
+| The same with a config 100 KB larger than the VM was started on | the current config                                                       |
+
+- **The provider has no other way** (by reading): a volume's update always fails, and a domain's update shuts the VM down.
+- **QEMU does not see the volume grow.** It does not matter for a config: the ISO ends in about 300 KB of padding, and the script can't take a config over 128 KiB (`argument list too long`).
+
+## Three ways to send it to a remote host
+
+On `gobag`: `virsh` on the workstation, the pipe to `virsh` on the host, and scp. With each, the running VM read the new config after a reset, with no restart and an empty next plan. The file kept its inode, owner, mode and SELinux label.
+
+- **`virsh` ignores `knownhosts` in the URI,** where the provider honours it.
+- **scp has no way in on a `qemu:///system` host:** `Permission denied` on the pool's folder as a user. `virsh vol-upload` works there.
+
+## A transfer that breaks off
+
+On `gobag`, on volumes that no VM used:
+
+| Case                                                                      | What the volume holds             | Exit code |
+| ------------------------------------------------------------------------- | --------------------------------- | --------- |
+| Pipe, ssh killed                                                          | the new start and the old end     | not 0     |
+| Pipe, input ends early                                                    | the same                          | **0**     |
+| Pipe to a temporary file, hash compared, then written: killed, or cut off | the old ISO, whole                | not 0     |
+| scp killed                                                                | the new start and the old end     | not 0     |
+| `virsh` on the workstation, killed early or late                          | the old ISO, or all of the config | not 0     |
+
+**A broken ISO under a running VM:** after a reset the node did not come up, and Talos kept reading the ISO. The next sync's write was picked up in the same boot.
+
+## The checksum after the write
+
+On `barn`, on a volume of 512 KiB that no VM used, with an ISO's size of random bytes: `vol-upload` from standard input, then `virsh vol-download --length <size>` to `/dev/stdout` into `sha256sum`. A whole input passed. One cut off after 100 KB failed the check, though `vol-upload` had reported success.
+
+## The volume is made empty
+
+- With `capacity = 524288`, format `iso` and no `create`, the next plan is empty before and after the volume is filled.
+- **A VM made from nothing** that way came up on its config (`gobag`). The volume was made first, then written, then the VM was made.
 
 ## The upgrade
 
-A VM made by today's module, then planned with the fixed one: `No changes`. The same with the build folder wiped, and with a new build folder and a changed config.
+A VM made by today's module, then the new one:
 
-## The system disk is made again
+- **The same config** (module setup): 1 to add, 0 to change, 2 to destroy, the VM not restarted, and the next plan empty.
+- **With Talos, a new config and a reset** (`gobag`): the same plan, and the node came back on the new config.
+- **Today's module had stopped,** at the VM's first start or before the upload with the build folder wiped: one sync with a new config made the VM with the right ISO.
 
-| Case                                                  | Module | The ISO after the apply        | The VM                                                                                 |
-| ----------------------------------------------------- | ------ | ------------------------------ | -------------------------------------------------------------------------------------- |
-| Another `storage_pool`, config v1 to v2               | today  | v1, and then `No changes`      | restarted                                                                              |
-| Another `storage_pool`, config v2 to v3, folder wiped | fixed  | v3, and then `No changes`      | restarted after the upload                                                             |
-| Disk deleted on the host, VM running                  | fixed  | the config of that sync        | not restarted. A later config change planned nothing, so the ISO is then one behind it |
-| Disk deleted on the host, VM off                      | fixed  | current, and then `No changes` | started after the upload                                                               |
+## A sync that stopped
 
-The old ISO volume was deleted while the running VM had it attached, with no error.
+Module setup. The config was changed each time before the retry, and the plan after it was empty:
 
-## The volume is gone
+| What stopped it                                                                  | The retry                                                                          |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| The VM's first start failed, on a bridge that does not exist; ISO v1 was written | 2 to add, 1 to destroy: v2 is written, then the VM is made                         |
+| The write failed; then the build folder was wiped                                | 1 to add, 1 to destroy: the step is `tainted` and runs again with the newer config |
 
-With the ISO's volume deleted on the host:
+## Other cases
 
-- **The folder is wiped:** `Failed to Open URL ... no such file or directory`, on each retry.
-- **The folder still holds the file of an earlier build,** v6, and the config is v7: the apply succeeded and uploaded **v6**. #1171 does not name this case.
-- **The plan's JSON** has `create` for `libvirt_volume.config_iso` and `no-op` for `terraform_data.config_iso`.
-- **With `-replace` on the build:** 2 to add, 1 to destroy, the VM not touched. The ISO held v7, and the next plan was empty.
-- **A volume that is on the host and not in the state:** each apply fails with `storage volume 'p1171-vm-config.iso' exists`.
+Module setup, unless it says otherwise:
 
-- **`-replace` with an address that does not exist** gives no error and no warning, and plans as if it were not there (scratch root).
+- **A new `storage_pool` and a new config in one sync:** the disk is replaced, the ISO written and the VM restarted, and the ISO holds the new config. That the node installs it was not seen, since no Talos ran.
+- **A VM that is off:** the ISO is written and the sync starts the VM, as today.
+- **The volume deleted with `virsh vol-delete`:** made and filled again. The running VM still held the deleted file, and came back on the old config after a reset; eject and insert fixed it without a restart (both on `gobag`).
+- **The volume's file deleted with `rm`:** the plan fails with `Failed to Get Volume XML` until `virsh pool-refresh` (`gobag`).
+- **A volume on the host and not in the state:** `Volume Creation Failed`, on each sync.
 
-## An old file in the folder
+## Not run
 
-A second round with the same setup, on two copies of the module. Both have the upload follow the build. One removes the file once the volume is created, with a provisioner on the volume. The other names the folder after the config's hash.
-
-| Case                                                                         | File removed                 | Folder named by the hash             |
-| ---------------------------------------------------------------------------- | ---------------------------- | ------------------------------------ |
-| Upgrade from today's module: plain, with a new config, with the folder wiped | `No changes` each time       | `No changes` each time               |
-| New system disk, config v2                                                   | v2, then `No changes`        | v2, then `No changes`                |
-| Volume gone, folder and config as they were                                  | fails, no file               | uploads v2                           |
-| Upload failed after a build with v6, next sync with v7                       | uploads **v6**, says success | fails, no file                       |
-| Upload failed after a build with v6, next sync with v6                       | uploads v6                   | uploads v6                           |
-| Volume gone, folder wiped                                                    | not run                      | fails, then `-replace` made it right |
-
-The upload was made to fail by stopping the ISO's pool. **The error,** as an adopter sees it:
-
-```text
-Error: Failed to Open URL
-
-  with module.vm.libvirt_volume.config_iso,
-
-Could not open URL for upload: failed to stat file: stat
-<build_dir>/p1171-vm/<hash>/config.iso:
-no such file or directory
-```
-
-## A VM whose first start failed
-
-A third round on the real provider, with two VMs from the module with the first two parts of the design:
-
-- **The start failed:** config v1 and a bridge that does not exist gave `Failed to Start Domain` for both. The state then had the system disk, the build and the ISO volume of each, and no domain. The host had no VM.
-- **The next sync,** with v2 and the right bridge, planned the two domains only. Both VMs ran with an ISO that held **v1**.
-- **With `-replace` on both builds, in one plan,** and the domains again missing from the host and the state: both ISOs held the current config, both VMs ran, and the next plan was empty.
-- **Two VMs without their ISO volume and with the folder wiped:** `-replace` for the first repaired it, and the apply ended with the second's `Failed to Open URL`. The same for the second then passed.
-- **`-replace` for a VM that is no longer in the configuration** is ignored: the plan destroys the VM as it would without it.
-
-The build was in the state and the folder wiped in the second round too: one plan with `-replace` built and uploaded ([above](#an-old-file-in-the-folder)).
-
-## A trigger on the file
-
-A scratch root with `terraform_data` only: a build that follows `fileexists` of its own file, and an upload that follows the build.
-
-- After the first apply, the next plan had changes: 2 to add, 1 to change, 2 to destroy. The one after was empty.
-- After the folder was wiped, the next two plans each had the same changes again.
-
-So a "rebuild when the file is missing" does break "a wiped folder must cause no diff". The change is seen twice per logout, not on every sync.
-
-## A domain that follows its disk
-
-With `replace_triggered_by = [terraform_data.system_disk]` on the domain, and the disk deleted under the running VM: `Timeout Waiting for Domain Shutdown`, and the VM kept running. This guest never answers a shutdown, and the timeout was 5 seconds.
-
-## The module test
-
-Tried with `mock_provider "libvirt"` and three `run` blocks that apply:
-
-- **What it asserts:** `libvirt_volume.config_iso.create.content.url`. `create` is under `ignore_changes`, so it keeps the hash of the first run's config until the volume is made again, and then has the current one. The last run also asserts that the file is there. No output is needed for the test.
-- **A new system disk** is made by changing the VM's role, which moves the disk to the other resource.
-- **Results,** with a stub `xorriso`: the design passes all three. Today's module fails the last two, and the module with the hash only fails the new disk. In the first round, a volume that is always made again failed the changed config.
-- **It writes to `build_dir`,** also with the build overridden: the provisioner runs, and without `xorriso` on `PATH` the first apply fails. CI's `check` job does not install it (`.github/workflows/check.yaml`), so the tests in `mise-tasks/tests/manage-clusters/build-iso` skip there.
-- **A relative `build_dir`,** such as `.terraform/build`, works, and git ignores it.
-
-## OpenTofu has no actions
-
-The 1.13.12 binary does not contain the word `action_trigger`, the block that Terraform has for it.
+- A new system disk with Talos.
+- The checksum after the write with a running VM, and over ssh.
+- An AlmaLinux host, or any host set up by our playbook.
+- macOS as the workstation.
