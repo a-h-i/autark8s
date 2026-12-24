@@ -13,6 +13,7 @@ permissions:
 jobs:
   releases:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       releases: ${{ steps.list.outputs.releases }}
     steps:
@@ -28,6 +29,7 @@ jobs:
   check:
     needs: releases
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:

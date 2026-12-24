@@ -10,6 +10,8 @@
     reboot_ssh_port: 22
     # Extra ssh options for the unlock, such as a jump host.
     reboot_ssh_args: []
+    # The command that reboots the host.
+    reboot_command: systemctl reboot
     reboot_unlocks: "{{ ((storage | default({})).system | default({})).encrypted | default(false) is true }}"
   tasks:
     - name: List the VMs that run
@@ -32,7 +34,7 @@
       when: not ansible_check_mode
       block:
         - name: Reboot the host
-          ansible.builtin.shell: sleep 2 && systemctl reboot
+          ansible.builtin.shell: sleep 2 && {{ reboot_command }}
           async: 30
           poll: 0
           changed_when: true

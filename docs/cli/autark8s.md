@@ -445,7 +445,7 @@ Make a kubeconfig and print the line to export
 
 Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.
 
-With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `${XDG_CONFIG_HOME:-~/.config}/autark8s/<cluster>/kubeconfig-oidc`. It holds no secret and needs no age key.
+With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to `autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc` under `${XDG_CONFIG_HOME:-~/.config}`, so each project's folder has its own. It holds no secret and needs no age key.
 
 ```text
 autark8s cluster kubeconfig <cluster> [flags]

@@ -74,20 +74,23 @@ Maintainers file with `gh issue create --body-file`, and the forms do not bind t
 
 Every issue carries an `area/` label for the part of the repository it touches. A pull request may carry one too.
 
-| Label               | Covers                                        |
-| ------------------- | --------------------------------------------- |
-| `area/dev-platform` | `dev-platform/`                               |
-| `area/adi`          | `adi/`: the ADI schema, SDK and DNS drivers   |
-| `area/cli`          | `cli/`                                        |
-| `area/host`         | The Ansible host collection and host installs |
-| `area/cluster`      | `tofu/modules/` and `kubernetes/`             |
-| `area/docs`         | `docs/`, `design/` and the website            |
-| `area/ci`           | Workflows, checks, hooks and the release flow |
+| Label               | Covers                                                                  |
+| ------------------- | ----------------------------------------------------------------------- |
+| `area/dev-platform` | `dev-platform/`                                                         |
+| `area/adi`          | `adi/`: the ADI schema, SDK and DNS drivers                             |
+| `area/cli`          | `cli/`                                                                  |
+| `area/host`         | The Ansible host collection and host installs                           |
+| `area/cluster`      | `tofu/modules/` and `kubernetes/`                                       |
+| `area/docs`         | `docs/`, `design/` and the website                                      |
+| `area/ci`           | Workflows, checks, hooks and the release flow                           |
+| `area/networking`   | Cilium, the Gateway, the API proxy, vSwitches and a cluster's addresses |
+| `area/talos`        | Talos: machine config, versions and the Talos API                       |
+| `area/storage`      | TopoLVM, Ceph, StorageClasses and a cluster's volumes                   |
 
 - **One area per issue,** or two when the work spans two parts.
 - **A kind label sits beside it:** `bug`, `enhancement` or `security`.
 - **The title names no part.** The label does that.
-- **The list is closed.** A new area is added here when the repository gains a new top-level part.
+- **The list is closed.** A new area is added here in the change that creates its label: for a new top-level part of the repository, or for a topic that cuts across parts, as networking, Talos and storage do.
 
 ## Guides
 

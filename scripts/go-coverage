@@ -14,8 +14,6 @@ set -euo pipefail
 }
 area=$1 dir=$2
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# The key holds none of these, and each changes what is tested.
-unset GOOS GOARCH CGO_ENABLED GOEXPERIMENT GOWORK
 # For the go runs that tests start too: go's `git status`, to stamp a binary, reads the whole checkout.
 export GOFLAGS=-buildvcs=false
 unset ADI_AZURE_LIVE ADI_AZURE_SWEEP ADI_GOOGLE_LIVE ADI_RFC2136_LIVE ADI_ROUTE53_LIVE AUTARK8S_DNS_LIVE_AZURE AUTARK8S_DNS_LIVE_ROUTE53

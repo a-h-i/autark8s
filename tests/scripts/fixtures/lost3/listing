@@ -1,0 +1,9 @@
+ Id   Name   State
+--------------------
+
+ Name              Path
+------------------------------------------------------------
+ talos-small.iso   /var/lib/libvirt/images/talos-small.iso
+
+ Name   Path
+--------------

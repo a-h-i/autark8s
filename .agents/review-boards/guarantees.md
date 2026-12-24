@@ -5,6 +5,7 @@ What autark8s promises its adopters about security, and the test that proves eac
 | Guarantee                                                                | Proved by                                                                                                |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | On Linux, the runtime folder is the owner's alone and on tmpfs           | `TestOnLinuxTheFolderIsTheOwnersAloneAndOnTmpfs` (`cli/internal/runtimedir`)                             |
+| Two projects with a cluster of the same name never share its folder      | `TestTwoProjectsNeverShareAClustersFolder` (`cli/internal/runtimedir`)                                   |
 | On macOS, a failed erase still ejects the disk it allocated              | `TestOnMacOSAFailedEraseEjectsTheDisk` (`cli/internal/runtimedir`)                                       |
 | A DNS driver gets its credentials on stdin, never as arguments           | `TestSyncPassesTheCredentialsOnStdinOnly` (`cli/internal/dns`)                                           |
 | Syncing an infrastructure zone twice changes nothing the second time     | `TestSyncMakesTheInfraZoneItsRecordsAndItsDelegationThenChangesNothing` (`cli/internal/dns`)             |

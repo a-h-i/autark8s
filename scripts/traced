@@ -418,13 +418,20 @@ def require_outputs(root, task, depends):
                 sys.exit(f"traced: {dependency} left no {os.path.relpath(path, root)}, so {task} is not run")
 
 
+# Each changes what go builds, vets or tests, and no key holds it.
+GO_SETTINGS = {
+    "GOFLAGS", "GOTOOLCHAIN", "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOWORK", "GODEBUG", "GOFIPS140",
+    "GOAMD64", "GOARM64",
+}  # fmt: skip
+
 SKIPPED = re.compile(r"ok \d+ (.*?) # skip(.*)$")
 NOTICES = []
 
 
 def task_environment(root, depends, masks):
-    """The command's environment: no project, git checkout or `go env -w` setting of the caller's, and only the checkout's own CLI."""
-    env = {k: v for k, v in os.environ.items() if k != "AUTARK8S_PROJECT" and not k.startswith("GIT_")}
+    """The command's environment: no project, git checkout or Go setting of the caller's, and only the checkout's own CLI."""
+    cleared = GO_SETTINGS | {"AUTARK8S_PROJECT"}
+    env = {k: v for k, v in os.environ.items() if k not in cleared and not k.startswith("GIT_")}
     # Go reads its `go env -w` file unless told not to, and no key holds that file.
     env["GOENV"] = "off"
     with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:

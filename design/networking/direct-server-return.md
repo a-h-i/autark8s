@@ -6,15 +6,37 @@ An option for a cluster whose Gateway proxies run on more than one node. Every p
 
 A public address is announced by one node at a time ([cni.md](cni.md#4-public-addresses)). What happens to a connection that arrives there depends on the Service's `externalTrafficPolicy` and on Cilium's load-balancer mode:
 
-|                                      | Which proxies serve               | The client's address                     | The request's path                     | The reply's path                                        |
-| ------------------------------------ | --------------------------------- | ---------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
-| `Local`                              | Only those on the announcing node | Kept                                     | Announcing node                        | Announcing node                                         |
-| `Cluster`, Cilium's default mode     | All of them                       | Lost: the proxy sees the announcing node | Announcing node, then the proxy's node | The proxy's node, then back through the announcing node |
-| `Cluster`, with direct server return | All of them                       | Kept                                     | Announcing node, then the proxy's node | The proxy's node, straight to the client                |
+| Mode                                 | Which proxies serve               | The client's address                     |
+| ------------------------------------ | --------------------------------- | ---------------------------------------- |
+| `Local`                              | Only those on the announcing node | Kept                                     |
+| `Cluster`, Cilium's default mode     | All of them                       | Lost: the proxy sees the announcing node |
+| `Cluster`, with direct server return | All of them                       | Kept                                     |
 
-- **Under `Local`,** nothing is forwarded, but proxies on other nodes are idle spares, and the address moves to a node that has a proxy.
-- **Under `Cluster` by default,** the announcing node forwards the connection to a proxy on any node and rewrites its source to its own address, so that the reply comes back to it. Every reply takes two hops, and logs, rate limits and allow-lists by address see one node's address for every client.
-- **With direct server return,** the announcing node forwards the packet unchanged, wrapped with the Service's address. The proxy's node unwraps it and replies to the client itself, from the Service's address. Compared with the default mode, the reply takes one hop fewer and the client's address survives; the request's path is the same.
+```mermaid
+flowchart LR
+  subgraph local ["Local"]
+    direction LR
+    c1["Client"] -->|"request"| a1["Announcing node<br>with proxy"]
+    a1 -->|"reply"| c1
+  end
+  subgraph snat ["Cluster, default"]
+    direction LR
+    c2["Client"] -->|"request"| a2["Announcing node"]
+    a2 -->|"rewrites source"| p2["Proxy node"]
+    p2 -->|"reply"| a2
+    a2 -->|"reply"| c2
+  end
+  subgraph dsr ["Cluster, direct server return"]
+    direction LR
+    c3["Client"] -->|"request"| a3["Announcing node"]
+    a3 -->|"Geneve UDP 6081"| p3["Proxy node"]
+    p3 -->|"reply"| c3
+  end
+```
+
+- **`Local`:** proxies on other nodes stay idle, and the address follows a node with a proxy.
+- **`Cluster`, default:** the announcing node rewrites the source to its own address, so logs, rate limits and allow-lists see one node for every client.
+- **`Cluster`, DSR:** the announcing node wraps the packet with the Service's address; the proxy's node unwraps it and replies from that address.
 
 ## 2. The rules
 
