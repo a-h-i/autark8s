@@ -68,8 +68,6 @@ func updateToV021(t *testing.T, root, from string) {
 	}
 }
 
-func unedited(s string) string { return s }
-
 func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 	t.Parallel()
 	links := 0
