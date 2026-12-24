@@ -201,5 +201,6 @@ resource "libvirt_domain" "this" {
     }]
   }
 
-  depends_on = [libvirt_volume.system, libvirt_volume.system_controlplane]
+  # The VM never starts before its config ISO is written.
+  depends_on = [libvirt_volume.system, libvirt_volume.system_controlplane, terraform_data.config_iso]
 }

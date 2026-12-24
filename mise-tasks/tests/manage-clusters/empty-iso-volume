@@ -1,0 +1,54 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Whether an empty config ISO volume may be written, by the VM's state and the volume's owner"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tofu/modules/talos-vm/host-write-iso.sh",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-clusters-empty-iso-volume"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for may_write_empty of tofu/modules/talos-vm/host-write-iso.sh. A write that should have been refused hides an old
+# ISO for good, so whatever is not known is refused.
+
+setup() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  # shellcheck source=tofu/modules/talos-vm/host-write-iso.sh
+  source "$repo/tofu/modules/talos-vm/host-write-iso.sh"
+}
+
+# answers <write|refuse> <state> <owner>...: what may_write_empty says for the state with each owner.
+answers() {
+  local want=$1 state=$2 owner got
+  for owner in "${@:3}"; do
+    if may_write_empty "$state" "$owner"; then got='write'; else got='refuse'; fi
+    [ "$got" = "$want" ] || {
+      echo "state '$state', owner '$owner': $got"; return 1
+    }
+  done
+}
+
+@test "a VM that is not there or shut off may be written, whoever owns the volume" {
+  answers write absent root qemu ''
+  answers write 'shut off' root qemu ''
+}
+
+@test "a running VM may be written only when QEMU owns the volume" {
+  answers write running qemu libvirt-qemu
+  answers refuse running root someone ''
+}
+
+@test "a VM in any other state is refused, whoever owns the volume" {
+  local state
+  for state in paused 'in shutdown' crashed pmsuspended idle 'no state' Running; do
+    answers refuse "$state" root qemu ''
+  done
+}
+
+@test "a state that can't be read is refused" {
+  answers refuse '' root qemu ''
+}

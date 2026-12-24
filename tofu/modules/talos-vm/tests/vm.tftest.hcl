@@ -18,6 +18,7 @@ mock_provider "libvirt" {
 variables {
   talos_iso      = { pool = "p1", name = "talos-t.iso" }
   machine_config = "version: v1alpha1\n"
+  libvirt_uri    = "qemu:///system"
   build_dir      = "/nonexistent/build"
   bridge         = "br-t"
   network        = "t-out"
@@ -74,6 +75,11 @@ run "worker" {
   assert {
     condition     = libvirt_volume.config_iso.target.format.type == "iso"
     error_message = "The config ISO volume must declare format iso."
+  }
+  # A volume the provider fills is replaced when its content changes, and a running VM keeps the old file.
+  assert {
+    condition     = libvirt_volume.config_iso.create == null && libvirt_volume.config_iso.capacity == 512 * 1024
+    error_message = "The config ISO volume must be made empty, with 512 KiB."
   }
 
   # 5. The NIC.

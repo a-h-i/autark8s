@@ -22,7 +22,7 @@ setup() {
 }
 
 @test "build-iso.sh writes an ISO labelled metal-iso holding config.yaml" {
-  TALOS_CONFIG=$'version: v1alpha1\nmachine:\n  type: worker\n' run "$script" "$out"
+  TALOS_CONFIG=$'version: v1alpha1\nmachine:\n  type: worker\n' run "$script" "$out" 524288
   [ "$status" -eq 0 ]
   run xorriso -indev "$out/config.iso" -pvd_info
   [[ "$output" == *"Volume Id    : metal-iso"* ]]
@@ -31,13 +31,30 @@ setup() {
 }
 
 @test "build-iso.sh leaves only the ISO behind" {
-  TALOS_CONFIG='version: v1alpha1' run "$script" "$out"
+  TALOS_CONFIG='version: v1alpha1' run "$script" "$out" 524288
   [ "$status" -eq 0 ]
   [ "$(ls -A "$out")" = "config.iso" ]
 }
 
 @test "build-iso.sh refuses an empty config" {
-  TALOS_CONFIG='' run "$script" "$out"
+  TALOS_CONFIG='' run "$script" "$out" 524288
   [ "$status" -ne 0 ]
   [ ! -e "$out/config.iso" ]
+}
+
+@test "build-iso.sh builds in a folder with a space and shell characters in its path" {
+  local odd="$BATS_TEST_TMPDIR/a b\$(touch owned)'\";&/t-w-1"
+  cd "$BATS_TEST_TMPDIR"
+  TALOS_CONFIG='version: v1alpha1' run "$script" "$odd" 524288
+  [ "$status" -eq 0 ]
+  [ "$(ls -A "$odd")" = "config.iso" ]
+  [ ! -e owned ]
+}
+
+@test "build-iso.sh refuses an ISO larger than its volume, and leaves nothing behind" {
+  # Linux passes no variable over 128 KiB, so the limit is lowered and not the config raised.
+  TALOS_CONFIG='version: v1alpha1' run "$script" "$out" 300000
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"bytes, and its volume holds 300000: make the machine config smaller"* ]]
+  [ -z "$(ls -A "$out")" ]
 }
