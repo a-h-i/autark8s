@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  A project updated from v0.1 to v0.2.0 kept some of v0.1's files' words, which a new project does not have. `autark8s update` now moves the links in `AGENTS.md` to v0.2's documentation, brings the comments of `autark8s.yaml` and `mise.toml` and the description in each cluster's `outputs.tf`, and writes GitHub's host keys to `repo.known_hosts` when your repository is on github.com over SSH and has none. In a cluster's folder without a `dns.tf`, it takes the `aws` and `azurerm` providers as v0.1 wrote them out of `versions.tf` and its lock, when nothing else in the folder names them. It leaves the folder as it is when it holds a module of your own, JSON configuration, a file that doesn't parse, or a `versions.tf` or lock that is a link or is shared with another cluster. A provider's lock entry goes with it, with any change you made in the entry, since nothing uses it any more. Any other line you changed stays yours.
+custom:
+  Title: |-
+    `autark8s update` brings a v0.1 project what the update to v0.2.0 left behind.

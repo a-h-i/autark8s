@@ -126,7 +126,7 @@ func TestARequestWithADescriptorIsSentThoughTheDaemonClosesOnceItHasReadIt(t *te
 			_ = conn.Close()
 		}
 	}()
-	for range 5000 {
+	for i := range 5000 {
 		conn, err := net.Dial("unix", path)
 		if err != nil {
 			t.Fatal(err)
@@ -134,6 +134,10 @@ func TestARequestWithADescriptorIsSentThoughTheDaemonClosesOnceItHasReadIt(t *te
 		n, err := (&passingConn{UnixConn: conn.(*net.UnixConn), file: os.Stdin}).Write([]byte("a request"))
 		if err != nil || n != len("a request") {
 			t.Fatalf("sent %d bytes: %v", n, err)
+		}
+		// Every so often, waits for the daemon's close, so that dials don't outrun the listener's queue.
+		if i%1000 == 999 {
+			_, _ = conn.Read(make([]byte, 1))
 		}
 		_ = conn.Close()
 	}

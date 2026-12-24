@@ -64,6 +64,13 @@ STUB
       "bumps": {"kind": "authored", "author": "app/bot", "without": ["DO NOT MERGE"]},
       "lines": {"kind": "branches", "pattern": "release/*"}
     }
+  },
+  "other-board": {
+    "title": "Other board",
+    "dashboard": 8,
+    "label": "agent/other-board",
+    "open_pull_requests": 3,
+    "scopes": {"rotate": {"parts": "test-board", "first": "second"}}
   }
 }
 BOARDS
@@ -194,6 +201,17 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   board work test-board rotate
   [ "$(field part)" = '{"name": "second", "paths": ["b"]}' ]
   board record test-board rotate --run https://example.test/2 --part second
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
+}
+
+@test "rotate on another board's parts starts at its own first part, and keeps its own place" {
+  board work other-board rotate
+  [ "$(field part)" = '{"name": "second", "paths": ["b"]}' ]
+  board record other-board rotate --run https://example.test/1 --part second
+  [ "$status" -eq 0 ]
+  board work other-board rotate
+  [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
   board work test-board rotate
   [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
 }

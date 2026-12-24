@@ -24,13 +24,13 @@ The sections below are what the runs before 2026-12-23 showed. They move to `fin
 
 Each case is proven by one run.
 
-| Case                                                                                                  | Run     |
-| ----------------------------------------------------------------------------------------------------- | ------- |
-| One control plane lost, with a snapshot (VM made again from the project)                              | planned |
-| One control plane lost, without a snapshot                                                            | planned |
-| Three control planes, a rolling move                                                                  | run     |
-| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run     |
-| Three control planes, quorum lost (two lost, then all three)                                          | by hand |
+| Case                                                                                                  | Run                          |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------- |
+| One control plane lost, with a snapshot (VM made again from the project)                              | run: `tests/e2e/run lost`    |
+| One control plane lost, without a snapshot                                                            | run: `tests/e2e/run rebuild` |
+| Three control planes, a rolling move                                                                  | run                          |
+| Three control planes, a lost member replaced ([#1028](https://github.com/a-h-i/autark8s/issues/1028)) | run                          |
+| Three control planes, quorum lost (two lost, then all three)                                          | by hand                      |
 
 ## Limits
 
@@ -68,10 +68,32 @@ Run: `tests/e2e/run move3`, [the stage's page](../../../docs/contributing/dev-pl
 - **`kubectl` through the API name answered `Unauthorized` on 12 of 30 calls** after a control plane had been suspended for 45 seconds by a `--break`: its clock was six minutes behind the host's and rejected a client certificate issued a minute before. It cleared when Talos set the clock.
 - **The break `replace`** of the `move` stage taints `talos_cluster`: the plan then says `is tainted, so it must be replaced`, which the stage's check used to miss (the plan says `is tainted, so it must be replaced`).
 
-The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-lost-control-plane.md):
+The lost member is run by `tests/e2e/run lost3`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost3-stage), and answered by [the replace runbook](../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md):
 
 - **No product change was needed.** With the member's VM and volumes destroyed the API kept answering and etcd listed three members, two answering.
 - **A sync while the member is lost** plans 4 to add, 2 to change and 1 to destroy: the lost VM's domain, config volume and system volume again and its config ISO replaced. It plans no change to `talos_cluster` or to any Talos machine, and no bootstrap. The runbook says not to apply it, expecting only an unconfigured VM; a later run by hand replaced a lost member that way once, with no stage yet ([tracking.md](tracking.md), iteration 3b).
 - **Replacing is the move's steps from a member that is already gone**, without the reset: the member leaves etcd by `remove-member`, then one commit takes the old control plane out and the new one in on the same host. The page says so and does not repeat the move's steps.
 - **#1027 did not appear:** after the replacement the worker's Cilium listed the API's Service address with a backend at each of the three control planes.
 - **Quorum lost** had no run then; it was run by hand since, with no stage: see [tracking.md](tracking.md).
+
+## What the lost-control-plane run showed
+
+Run: `tests/e2e/run lost`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-lost-stage). It needed no product change.
+
+- **Sync makes the VM again and does not bootstrap etcd.** With the VM and its volumes gone, sync's refresh drops them from the state and its plan creates the domain, the system volume and the config ISO. `talos_cluster` is in the state, so no plan creates or replaces it, and after the apply etcd is `Preparing`. The state needed no help: the sync after the recovery changes nothing.
+- **The Cilium fault of [#1027](https://github.com/a-h-i/autark8s/issues/1027) appears** after the recovery onto a new VM: Flux's controllers, cert-manager and others crash with `no route to host` until Cilium restarts, and some stay in their restart delay for a few minutes.
+- **A volume claim made before the snapshot is bound again with its file.** The data is on the worker's disk and the claim's objects are in the snapshot.
+- **A smaller control plane can stall the cluster.** On the second server a control plane of 5120 MiB in place of one of 6144 MiB came back in one run of two with its scheduler evicted by the kubelet, and the cluster did not recover. The cause is not isolated. The stage therefore recovers on the same host.
+- **The other host was run once by hand.** The plan then moves the API name's record to the new host, and destroys the cluster's network and Talos ISO on the old host. `host configure <new-host>` comes first. The recovery went as on the same host.
+
+The case without a snapshot is run by `tests/e2e/run rebuild`, [the stage's page](../../../docs/contributing/dev-platform-tests.md#the-rebuild-stage).
+
+- **Sync makes the VM again and leaves `talos_cluster` alone**, as with a snapshot. `talosctl bootstrap` then starts an empty etcd, and `cluster bootstrap` installs Cilium, the policies and Flux again.
+- **The worker does not join the new control plane by itself.** Its kubelet does not make its Node object again, so for two minutes and more the cluster lists the control plane only, and `cluster bootstrap` waits five minutes for two nodes and then fails (seen by hand). Restarting the worker's kubelet registers it, with no reset: its disk, config and certificates are those of the old cluster, whose CAs the Talos secrets bundle keeps.
+- **What was lost, read from the cluster:** the volume claim and its volume, a Secret made in the cluster, and a certificate cert-manager issued with its Secret. The claim's file is still on the worker's disk.
+- **#1027 did not appear:** after the rebuild every pod was ready and stayed so for a minute, with no Cilium restart.
+
+## Not known
+
+- Whether `autark8s host configure <old-host> --apply` after a control plane came back on another host removes the old host's proxy; the other host was run by hand without it.
+- Whether a lost host, one that no longer answers, lets sync plan: its refresh and its destroy of what ran on it need the host.

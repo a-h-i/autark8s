@@ -20,7 +20,10 @@ which is its name unless the file gives one, decides what it gets:
   board's `seen` label. `skip` lists the ones before the last taken that the
   board does not read: a skipped author's, or one whose files it all leaves out.
   `changed_files` above the number of `files` means the list is cut short.
-- rotate: the next part after the one the last run read.
+- rotate: the next part after the one the last run read. A scope's `parts` is
+  its list, or the name of the board whose list it shares. Its first run starts
+  at the part its `first` names. A part's `except` lists what in its paths a
+  run does not read.
 - open: the board's own open pull requests, and its open issues, the one changed
   longest ago first, then the open issues of the scope's `also` label. What the
   dashboard says is waiting is left out of the issues.
@@ -138,7 +141,8 @@ def unread(board, scope):
 def next_part(scope, last_run):
     names = [part["name"] for part in scope["parts"]]
     last = last_run.get("part")
-    return scope["parts"][(names.index(last) + 1) % len(names) if last in names else 0]
+    first = names.index(scope["first"]) if "first" in scope else 0
+    return scope["parts"][(names.index(last) + 1) % len(names) if last in names else first]
 
 
 def read_state(board):
@@ -260,11 +264,14 @@ def main():
     board = boards[args.board]
     if args.scope not in board["scopes"]:
         sys.exit(f"board: {args.board} has no scope {args.scope!r}: {', '.join(board['scopes'])}")
+    scope = board["scopes"][args.scope]
+    if isinstance(scope.get("parts"), str):
+        scope["parts"] = boards[scope["parts"]]["scopes"][args.scope]["parts"]
     if args.command == "record" and not args.run:
         sys.exit("board: record needs --run, the link to the run's comment on the dashboard")
     if not all(re.match(r"\d+=", pair) for pair in args.waiting):
         sys.exit("board: --waiting takes <number>=<on what>, the number without a #")
-    {"work": work, "record": record}[args.command](board, args.scope, board["scopes"][args.scope], args)
+    {"work": work, "record": record}[args.command](board, args.scope, scope, args)
 
 
 if __name__ == "__main__":

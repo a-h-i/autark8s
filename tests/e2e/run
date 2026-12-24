@@ -9,7 +9,9 @@
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium]
-#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]
+#        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+#        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
+#        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -56,7 +58,7 @@
 #     replace   no plan replaces talos_cluster, a tainted one included
 #   lost3     runs cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), destroys the VM and volumes of the first control
 #             plane by name, and replaces it with one that sorts first too, by the commands of
-#             docs/runbooks/replace-a-lost-control-plane.md, with no restore, and judges:
+#             docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md, with no restore, and judges:
 #     loss       after the loss the API answers, etcd lists three members, the two that are left answer and the lost one does not, and the node is not Ready
 #     kubeconfig with the first control plane lost, the page's step 1 gives a kubeconfig that reaches the cluster
 #     bootstrap  with the member dead, sync's dry run neither creates nor replaces talos_cluster; it prints what the plan does
@@ -69,7 +71,7 @@
 #     gone       the host has no VM or volume of the lost control plane
 #     cilium     the worker's Cilium agent has a backend for the API's Service address at each control plane, and at no other
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
-#             commands of docs/runbooks/restore-etcd-from-a-snapshot.md, and judges:
+#             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
 #     down       after the wipe etcd is Preparing and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
@@ -81,6 +83,32 @@
 #     secret     a Secret made before the snapshot decrypts to the value the run gave it
 #     sync       a sync after the restore changes nothing
 #             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#   lost      runs cluster, then destroys the VM and the volumes of the small cluster's only control plane, makes it again on the same host
+#             from the project and recovers it from an etcd snapshot, by the commands of docs/runbooks/recover-every-control-plane-with-a-snapshot.md, and judges:
+#     down       after the destruction the VM is gone from its host and the API does not answer
+#     bootstrap  sync's dry run makes the VM and its volumes again and neither creates nor replaces talos_cluster; after its apply etcd waits
+#     recover    the API answers after the recovery, and etcd has one member
+#     nodes      both nodes are Ready
+#     pods       every pod is Running or Completed after Cilium is restarted, and stays so for a minute
+#     flux       Flux reconciles apps again and every layer is Ready
+#     object     a ConfigMap made before the snapshot is back
+#     marker     a ConfigMap made after the snapshot is gone
+#     secret     a Secret made before the snapshot decrypts to the value the run gave it
+#     claim      a volume claim on the worker is bound and its file is there
+#     sync       a sync after the recovery changes nothing
+#             The snapshot holds the cluster's Secrets: it stays in the run's runtime folder and goes with it, unless --keep.
+#   rebuild   runs cluster, then destroys the VM and the volumes of the small cluster's only control plane and, with no snapshot, makes the
+#             cluster usable again from the project, by the commands of docs/runbooks/recover-every-control-plane-without-a-snapshot.md, and judges:
+#     down       after the destruction the VM is gone from its host and the API does not answer
+#     bootstrap  sync's dry run makes the VM again and neither creates nor replaces talos_cluster; after its apply etcd waits
+#     etcd       the API answers after `talosctl bootstrap`, and etcd has one member
+#     worker     the worker registers with the new control plane after its kubelet restarts
+#     nodes      both nodes are Ready
+#     flux       every layer is Ready from the project
+#     pods       every pod is Running or Completed, and stays so for a minute
+#     lost       what the cluster held only in etcd is gone: the volume claim and its volume, a Secret, a certificate and its Secret
+#     data       the claim's file is still on the worker's disk
+#     sync       a sync after the rebuild changes nothing
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
 # Only a published release can prove the release identity.
@@ -103,7 +131,9 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium]
-       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync]"
+       tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
+       tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
+       tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
@@ -118,7 +148,9 @@ case $E2E_STAGE in
     breaks='loss|kubeconfig|bootstrap|member|plan|nodes|pods|flux|settled|gone|cilium' range=documentation
     E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
     ;;
-  restore) breaks='down|bootstrap|recover|nodes|pods|flux|object|marker|secret|sync' range=documentation ;;
+  restore) breaks='down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync' range=documentation ;;
+  lost) breaks='down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync' range=documentation ;;
+  rebuild) breaks='down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync' range=documentation ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -221,7 +253,7 @@ if [[ $E2E_STAGE != services ]]; then
   e2e_host_stage
   e2e_say "host: every step passed"
 fi
-if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore ]]; then
+if [[ $E2E_STAGE == cluster || $E2E_STAGE == move* || $E2E_STAGE == lost3 || $E2E_STAGE == restore || $E2E_STAGE == lost || $E2E_STAGE == rebuild ]]; then
   # shellcheck source=tests/e2e/cluster.sh
   source "$here/cluster.sh"
   e2e_cluster_stage
@@ -251,4 +283,14 @@ if [[ $E2E_STAGE == restore ]]; then
   # shellcheck source=tests/e2e/restore.sh
   source "$here/restore.sh"
   e2e_restore_stage
+fi
+if [[ $E2E_STAGE == lost ]]; then
+  # shellcheck source=tests/e2e/lost.sh
+  source "$here/lost.sh"
+  e2e_lost_stage
+fi
+if [[ $E2E_STAGE == rebuild ]]; then
+  # shellcheck source=tests/e2e/rebuild.sh
+  source "$here/rebuild.sh"
+  e2e_rebuild_stage
 fi

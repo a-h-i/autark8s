@@ -79,7 +79,7 @@ A cluster that cannot run a second control plane at all takes a snapshot, remove
    ```
 
    - It holds the cluster's Secrets, so it stays under `$XDG_RUNTIME_DIR`.
-   - A restore from it has not been run, so [restoring etcd](restore-etcd-from-a-snapshot.md) doesn't use it: that page was run on a cluster with one control plane and its own snapshot.
+   - A restore from it has not been run, so [restoring etcd](restore-etcd-after-quorum-is-lost.md) doesn't use it: that page was run on a cluster with one control plane and its own snapshot.
 
 ## 3. The old control plane leaves
 

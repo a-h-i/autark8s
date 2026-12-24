@@ -1,0 +1,126 @@
+# Recovering every control plane without a snapshot
+
+- **The goal:** a cluster with one control plane, whose VM and volumes are gone and which has no snapshot, has a control plane again: the API answers, every node is `Ready` and Flux applies the project's layers.
+- **Triggered by:** the only control plane's VM is gone, its host answers and no snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Don't:** bootstrap before you have looked for a snapshot kept elsewhere. After `bootstrap` the old state does not come back, and with a snapshot the case is the page for a control plane with one.
+- **You lose:** everything that existed only in etcd: each volume's binding (the data stays on the worker's disk), the Secrets made in the cluster, and the certificates cert-manager issued with their Secrets. What the project holds comes back through Flux.
+- **Time:** about 15 minutes on a small cluster.
+
+This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology. It was run with them destroyed on a host that kept running, and the control plane made again on the same host. If the cluster's Talos secrets bundle, `talos/<cluster>/secrets.sops.yaml`, and every age key that decrypts it are gone, the cluster cannot be recovered ([secrets.md](../../design/secrets.md#6-what-cant-be-recovered)).
+
+If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
+
+`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<worker>` a worker and `<worker-ip>` its address. Run every command from the project's root, in one shell.
+
+## 1. Before
+
+- No snapshot of the cluster exists anywhere: a private copy, or one taken before a reboot, an upgrade or a move.
+- Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
+- **If a command fails, a host does not answer, or you see one,** change nothing: a control plane's disk that still exists may hold the cluster's state, and this page would throw it away.
+
+```sh
+ssh root@<host> virsh list --all
+```
+
+```sh
+ssh root@<host> 'for p in $(virsh pool-list --all --name); do echo "== $p"; virsh vol-list "$p" || exit 1; done'
+```
+
+Set the shell up. Both variables point at nothing until each command has worked, so a failure cannot leave `talosctl` on another cluster's config:
+
+```sh
+export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+config="$(autark8s cluster talosconfig <cluster>)" &&
+  export TALOSCONFIG="$config"
+```
+
+- Expected: no error.
+
+## 2. Make the VM again
+
+The sync shows a plan and asks. Expected in the plan, besides lines saying an object `has been deleted`, which only report what is missing, these six, all under `<cp>`'s VM or `talos_cluster`:
+
+- will be created: `libvirt_domain.this`, `libvirt_volume.config_iso`, `libvirt_volume.system_controlplane[0]`
+- will be replaced: `terraform_data.config_iso`
+- will be updated in place: `terraform_data.system_disk`, `terraform_data.vms`
+
+The summary reads `Plan: 4 to add, 2 to change, 1 to destroy`. **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
+
+```sh
+autark8s cluster sync <cluster>
+```
+
+Expected: `STATE` is `Preparing`. Repeat for a minute or two while the node starts.
+
+```sh
+talosctl -n <ip> service etcd
+```
+
+## 3. Bootstrap etcd
+
+**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and etcd is `Preparing`. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
+
+```sh
+talosctl -n <ip> bootstrap
+```
+
+Then fetch the kubeconfig. If `cluster kubeconfig` prints an error, `kubectl` still points at nothing:
+
+```sh
+export KUBECONFIG=/dev/null
+eval "$(autark8s cluster kubeconfig <cluster>)"
+```
+
+```sh
+kubectl get --raw /readyz
+talosctl -n <ip> etcd members
+```
+
+- Expected: `ok`, and one etcd member. Repeat for up to five minutes.
+
+## 4. Bring the worker back
+
+Expected within three minutes: `<cp>` is listed, not yet `Ready`: Cilium comes in step 5. The worker's Node object was in the old etcd, so the worker may be missing:
+
+```sh
+kubectl get nodes
+```
+
+If `<worker>` is not listed two minutes after `<cp>` is, restart its kubelet. Do this for each worker; a worker's disk, config and certificates need no reset:
+
+```sh
+talosctl -n <worker-ip> service kubelet restart
+```
+
+Expected within five minutes: `<cp>` and `<worker>` are both listed:
+
+```sh
+kubectl get nodes
+```
+
+## 5. Bring Flux back
+
+The command shows what it would do and asks. Expected, in this order: it installs Cilium, applies the security policies, installs the Flux Operator, and applies the Secrets `flux-system` and `sops-age` and the FluxInstance, which syncs the project's ref from its repository. It may also print the SSH host keys Flux gets: that is information. It waits for every node, so step 4 comes first. **Answer `yes` only to these steps;** any other step: `no` and stop.
+
+```sh
+autark8s cluster bootstrap <cluster>
+```
+
+Inspect the cluster. Expected within thirty minutes: `<cp>` and `<worker>` are `Ready` and every Kustomization is `True`. What else you find is yours to judge:
+
+```sh
+kubectl get nodes
+kubectl -n flux-system get kustomizations
+kubectl get deployments,statefulsets,daemonsets -A
+kubectl get pods -A
+```
+
+## 6. Check the state
+
+```sh
+autark8s cluster sync <cluster>
+```
+
+- Expected: `<cluster> matches its topology: nothing changed`. If it asks, answer `no`.
+
+The cluster is recovered. What it lost, listed under "You lose", is yours to deal with.

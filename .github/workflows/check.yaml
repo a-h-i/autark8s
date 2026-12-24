@@ -4,11 +4,12 @@ name: check
 # on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead. The job summary holds each unit test area's
 # line coverage and minimum, and the LCOV files are stored as an artifact: `coverage` on a pull request,
-# for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with.
+# for ci.yaml's comment, and `coverage-base` otherwise, to compare later pull requests with. The adopter's
+# update journey runs here too, replayed the same way.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
-# every test and lint with no stored result, and checks each cached task's list of files, with
-# strace. When the release workflow calls it with `uncached`, it runs the tests alone, with no
-# stored result.
+# every test, lint and the update journey with no stored result, and checks each cached task's list of files, with
+# strace. When the release workflow calls it with `uncached`, it runs the tests and the journey
+# alone, with no stored result.
 on:
   push:
     branches: [main, "release/**"]
@@ -53,6 +54,10 @@ jobs:
       # For the traced run at night, and for the tests of scripts/traced itself.
       - name: strace
         run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      # gpg-agent forbids others its memory: without this, strace shows an address in place of each path it opens.
+      - name: strace may read a process that protects its memory
+        if: env.UNCACHED == 'true' && !inputs.uncached
+        run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
       - name: Every test file is a task
         run: scripts/check-test-modes
       - uses: ./.github/actions/cache-dependencies
@@ -80,6 +85,16 @@ jobs:
           TRACED: "1"
         run: |
           mise run --continue-on-error check-fixture ::: 'lint:*'
+      # A step of its own: no other task gets the token, which its downloads need for GitHub's rate limit.
+      - name: The adopter's update journey
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MISE_TASK_CACHE: ${{ env.UNCACHED == 'true' && 'off' || 'read-write' }}
+          TRACED: ${{ env.UNCACHED == 'true' && !inputs.uncached && '1' || '' }}
+        run: |
+          set -o pipefail
+          scripts/update-journey 2>&1 | tee -a "$RUNNER_TEMP/run.log"
       - name: Coverage in the job summary
         if: ${{ !cancelled() }}
         run: |

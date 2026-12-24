@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: make/v0.1.0 <folder> <platform-digest>
+#
+# Makes a v0.1 project in <folder>, with that version's autark8s on PATH. The digest is of the release's Kubernetes artifact.
+# shellcheck source=tests/update-journey/inputs.sh disable=SC2034
+. "$(cd "$(dirname "$0")/.." && pwd)/inputs.sh"
+project=$1 digest=$2
+
+components_obs=(
+  infra:topolvm infra:envoy-gateway infra:cert-manager:route53 infra:external-dns:route53
+  infra:alloy:write-local infra:alloy:traces infra:cloudnative-pg infra:external-secrets infra:openbao
+  infra:image-automation infra:actions-runner-controller app:lgtm app:radar app:zot app:buildkit app:arc-runners
+  # Not app:forgejo: a starter app whose version is the adopter's.
+)
+# It excludes infra:alloy:write-local, so it is on a cluster of its own.
+components_edge=(infra:topolvm infra:envoy-gateway infra:cert-manager:azure-dns infra:external-dns:azure-dns infra:alloy:write-remote)
+components_ci=(infra:cert-manager:selfsigned infra:alloy:write-remote)
+
+autark8s init "$project"
+cd "$project"
+# The tools are separate words.
+# shellcheck disable=SC2086
+mise install --quiet $JOURNEY_TOOLS autark8s autark8s-tools
+mise lock --quiet
+eval "$(mise env -s bash)"
+PATH=$JOURNEY_CLI:$PATH
+
+autark8s admin add:age ada "$JOURNEY_AGE_RECIPIENT"
+autark8s admin add:ssh ada "$JOURNEY_SSH_KEY"
+autark8s add host h1 --address 198.51.100.10 --region fsn1.hetzner --cpus 64 --memory-mib 262144
+describe_host topology/hosts/h1.yaml
+autark8s-host-luks-init
+autark8s-secret-skeleton ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+fill ansible/inventory/group_vars/hosts.sops.yaml alloy_ingest_password
+autark8s state set --bucket "$bucket" --region "$bucket_region" --endpoint "$bucket_endpoint"
+zone=$zone yq -i '.data.DNS_DOMAIN = strenv(zone)' kubernetes/settings/dns-vars.yaml
+email=$acme_email yq -i '.data.ACME_EMAIL = strenv(email)' kubernetes/settings/dns-vars.yaml
+repository=$repository yq -i '.data.REPO_URL = "https://github.com/" + strenv(repository) + ".git"
+  | .data.REPO_SYNC_URL = "ssh://git@github.com/" + strenv(repository)' kubernetes/settings/repo-vars.yaml
+use_idp
+
+for cluster in "${clusters[@]}"; do
+  autark8s add cluster:topology "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone"
+  autark8s add cluster:talos "$cluster"
+  [[ $cluster == ci ]] || add_workers "$cluster"
+  autark8s-cluster-key-init "$cluster"
+  autark8s-talos-secrets-init "$cluster"
+  autark8s-deploy-key-init "$cluster"
+  dns=() keys=()
+  case $cluster in
+    obs) dns=(--dns route53 --dns-zone-id Z0123456789ABCDEFGHIJ) keys=(access_key_id secret_access_key) ;;
+    edge) dns=(--dns azure-dns --dns-zone "$zone" --dns-resource-group dns) keys=(tenant_id subscription_id client_id client_secret) ;;
+  esac
+  root=tofu/clusters/$cluster
+  autark8s add cluster:tofu "$cluster" "${dns[@]}"
+  if ((${#keys[@]} > 0)); then
+    autark8s-secret-skeleton "$root/dns.sops.yaml" "${keys[@]}"
+    fill "$root/dns.sops.yaml" "${keys[@]}"
+  fi
+  autark8s-tofu-state-init "$cluster"
+  autark8s-secret-skeleton "$root/backend.sops.yaml" access_key_id secret_access_key
+  fill "$root/backend.sops.yaml" access_key_id secret_access_key
+  autark8s add cluster:kubernetes "$cluster" --digest "$digest"
+done
+resolvers=$resolvers yq -i '.dns = env(resolvers)' topology/clusters/ci.yaml
+autark8s add vswitch ingress --cluster obs --cluster edge
+address_vswitch topology/vswitches/ingress.yaml
+for cluster in "${clusters[@]}"; do
+  autark8s-render-cluster-vars "$cluster"
+  autark8s-render-storage "$cluster"
+done
+
+said=$(mktemp)
+trap 'rm -f "$said"' EXIT
+for cluster in "${clusters[@]}"; do
+  declare -n components=components_$cluster
+  for component in "${components[@]}"; do autark8s add component "$cluster" "$component"; done
+done | tee "$said"
+asked_secrets "$said" autark8s-secret-skeleton --secret
+own_script 'autark8s-check --only cluster-vars --only storage-classes' 'autark8s-tofu "$1" plan'
+git remote add origin "git@github.com:$repository.git"
+lock_providers
+git add -A
+git commit -qm "The project"
