@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-24
 
 # The config ISO follows every config change
 
