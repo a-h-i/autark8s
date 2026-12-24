@@ -104,14 +104,18 @@ setup() {
 # building: stubs that write and describe each unit's RPM; with CLOCK set, a build differs from the one before.
 building() {
   mkdir -p bin
+  printf 'Name: two\n%%changelog\n* Sat Dec 19 2026 t <t@example.org> - 1.0-1\n- x\n' >packaging/two/two.spec
   cat >images/alma-build-tools/run <<'RUN'
 #!/usr/bin/env bash
 shift 2
 case $1 in
   packaging/build-rpm)
     echo "$2" >>built
+    rm -rf "$3"
     mkdir -p "$3/RPMS/noarch"
-    printf 'host\n%s\n' "${CLOCK:+$(($(wc -l <built)))}" >"$3/RPMS/noarch/$2.rpm"
+    for name in "$2" ${EXTRA-}; do
+      printf 'host\n%s\n' "${CLOCK:+$(($(wc -l <built)))}" >"$3/RPMS/noarch/$name-1.0-1.el10.noarch.rpm"
+    done
     ;;
   packaging/compare-builds) "$@" ;;
 esac
@@ -136,11 +140,22 @@ RPM
   [[ $(ls packaging/two/build/alma10) == rpm ]]
 }
 
+@test "a unit's check fails when it builds other packages than its version names" {
+  building
+  EXTRA=two-debug run packaging/check-unit two alma 10
+  [ "$status" -eq 1 ]
+  [[ $output == *"two builds other packages than "*"'two-1.0-1.el10.noarch.rpm two-debug-1.0-1.el10.noarch.rpm' and 'two-1.0-1'"* ]]
+  sed -i.bak 's/1\.0-1/1.0-2/' packaging/two/two.spec
+  run packaging/check-unit two alma 10
+  [ "$status" -eq 1 ]
+  [[ $output == *"'two-1.0-1.el10.noarch.rpm' and 'two-1.0-2'"* ]]
+}
+
 @test "a unit's check fails when its two builds differ, and names the fields that do" {
   building
   CLOCK=1 run packaging/check-unit two alma 10
   [ "$status" -eq 1 ]
-  [[ $output == *"RPMS/noarch/two.rpm differs between two builds in: Buildtime Onlyfirst"* ]]
+  [[ $output == *"RPMS/noarch/two-1.0-1.el10.noarch.rpm differs between two builds in: Buildtime Onlyfirst"* ]]
   [[ $output != *Buildhost* ]]
 }
 

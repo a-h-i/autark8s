@@ -25,7 +25,7 @@ for unit in $(units); do
   case $state in
     'true success' | 'false skipped') ;;
     *)
-      echo "${GITHUB_ACTIONS:+::error::}$unit: no passed check in $format-publish.yaml's publish job (its paths changed: ${state% *}, its check: ${state#* }); see packaging/README.md, Add a unit" >&2
+      echo "${GITHUB_ACTIONS:+::error::}$unit: no passed check in $format-publish.yaml's publish job (it is to be published: ${state% *}, its check: ${state#* }); see packaging/README.md, Add a unit" >&2
       failed=1
       ;;
   esac

@@ -13,7 +13,11 @@
 #                            UNIT, for each of a distribution one of the units is built for
 #   require_release DIST RELEASE [UNIT...]  ends the script unless releases has that line
 #   package_versions FOLDER FORMAT  the packages a unit's folder makes, by its changelog: <name>-<version>-<release> for an
-#                            RPM, without the release's distribution, and <name>_<version> for a deb
+#                            RPM, without the release's distribution, and <name>_<version> for a deb. It refuses an
+#                            epoch, which no file name holds
+#   has_package PACKAGE FORMAT  whether the file names on stdin have the package, one of package_versions, for this architecture
+#   rpm_primary REPOMD       the path of the package list a repomd.xml names
+#   rpm_index TREE           the file names the index of an RPM repository's tree lists, one a line. Needs zstd
 #   repo_folder DIST         the folder of a distribution in the RPM repository: its ID in /etc/os-release
 #   repo_file DIST URL       the <folder>/autark8s.repo a machine adds the RPM repository at URL with
 #   public_key               the packages' public key: the file the host collection gives the hosts
@@ -40,21 +44,53 @@ package_format() {
 }
 
 package_versions() {
+  local packages
+  packages=$("${2}_versions" "$1") || return 1
+  [[ $packages != *:* ]] || {
+    echo "$1: a version with an epoch is not supported: ${packages//$'\n'/ }" >&2
+    return 1
+  }
+  [[ -z $packages ]] || echo "$packages"
+}
+
+deb_versions() {
+  [[ -f $1/debian/changelog && -f $1/debian/control ]] || return 0
+  awk 'NR == FNR { if (FNR == 1) { version = $2; gsub(/^\(|\)$/, "", version) } next }
+    $1 == "Package:" { print $2 "_" version }' "$1/debian/changelog" "$1/debian/control"
+}
+
+rpm_versions() {
   local spec
-  if [[ $2 == deb ]]; then
-    [[ -f $1/debian/changelog && -f $1/debian/control ]] || return 0
-    awk 'NR == FNR { if (FNR == 1) { version = $2; gsub(/^\(([0-9]+:)?|\)$/, "", version) } next }
-      $1 == "Package:" { print $2 "_" version }' "$1/debian/changelog" "$1/debian/control"
-    return
-  fi
   for spec in "$1"/*.spec; do
     [[ -f $spec ]] || continue
     awk '$1 == "Name:" { names[++n] = name = $2 }
       $1 == "%package" { names[++n] = $2 == "-n" ? $3 : name "-" $2 }
       $1 == "%changelog" { entries = 1 }
-      entries && version == "" && $1 == "*" { version = $NF; sub(/^[0-9]+:/, "", version) }
+      entries && version == "" && $1 == "*" { version = $NF }
       END { for (i = 1; i <= n; i++) print names[i] "-" version }' "$spec"
   done
+}
+
+has_package() {
+  awk -v package="$1" -v format="$2" '
+    index($0, package) == 1 {
+      rest = substr($0, length(package) + 1)
+      if (rest ~ (format == "deb" ? "^_(amd64|all)[.]deb$" : "^[.][a-z][^-]*[.](x86_64|noarch)[.]rpm$")) found = 1
+    }
+    END { exit !found }'
+}
+
+rpm_primary() {
+  sed -nE 's/.*<location href="(repodata\/[^"]*-primary\.xml\.(zst|gz))".*/\1/p' "$1"
+}
+
+rpm_index() {
+  local primary unpack=(gzip)
+  primary=$(rpm_primary "$1/repodata/repomd.xml")
+  [[ $primary != *.zst ]] || unpack=(zstd --quiet)
+  [[ -n $primary ]] && "${unpack[@]}" --decompress --stdout <"$1/$primary" >"$1/repodata/primary.xml" || return 1
+  sed -nE 's/.*<location [^>]*href="([^"]*\/)?([^"/]+)".*/\2/p' "$1/repodata/primary.xml"
+  rm "$1/repodata/primary.xml"
 }
 
 repo_folder() {

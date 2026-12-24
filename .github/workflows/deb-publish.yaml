@@ -4,15 +4,15 @@ name: deb-publish
 # `changes` asks the public index which units have a version it lacks (packaging/unpublished), and those alone are
 # checked, by <unit>-pkg-check.yaml, built and published. A version whose publish failed or was cancelled is found again by
 # the next push. A push with nothing to publish ends after `changes`.
-# Only a push to main publishes, after every check it called has passed, and nothing while a unit with a deb has no check here
-# (packaging/require-checks); a release branch runs the checks alone.
+# It publishes after every check it called has passed, and nothing while a unit with a deb has no check here
+# (packaging/require-checks). It runs on main alone: no package is published from another branch.
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
 permissions:
   contents: read
-# One run of a branch at a time, so each sees what the one before it published.
+# One run at a time, so each sees what the one before it published.
 concurrency:
   group: deb-publish-${{ github.ref }}
   cancel-in-progress: false
@@ -47,7 +47,7 @@ jobs:
     needs: [changes, autark8s-dev]
     # Something is to be published, and no check of it failed or was cancelled.
     if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.publish == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      ${{ !cancelled() && needs.changes.outputs.publish == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:

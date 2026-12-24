@@ -21,7 +21,7 @@ The maintainer merges, or approves and lets an agent merge. An agent merges its 
 
 Every merge by an agent meets all of these. Only the review falls away once the maintainer has approved the pull request:
 
-- **`gate` is green at the head it merges.** A check that passed on an earlier commit says nothing about this one. The ruleset on `main` requires it.
+- **`gate` is green at the head it merges.** A check that passed on an earlier commit says nothing about this one. The ruleset on `main` requires it. A pull request into another branch that is no release branch reports `gate-other-base` instead: once its base is `main`, push to it, or close and reopen it, to have `gate` run with the packages' checks.
 - **A change an agent wrote has had its review, as [`flow:review`](https://github.com/a-h-i/claude-plugins/blob/main/plugins/flow/skills/review/SKILL.md) says,** and the last round left only NOTEs. That skill holds who reviews, how a round runs, how each finding is answered and when the rounds end. Nothing here or in a board's skill says it again. An author's own review shares the author's misunderstanding.
 - **No review thread is open,** and no maintainer review asks for changes. An open thread is a finding nobody has answered.
 - **It carries no `DO NOT MERGE`.**

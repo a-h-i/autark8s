@@ -14,9 +14,10 @@
 #
 # A package counts as published only when the index was read and lists it, at the version its changelog names. So
 # an index that is missing, unreachable or unreadable gives every unit built for that release. A public key or an
-# autark8s.repo that differs from the published one gives every unit of the releases it is for. A deb suite with no index is
-# listed with no unit when none is built for it: it is published empty.
-# REPO_URL reads another copy of the repository, by default https://<format>.autark8s.org. Needs curl, and zstd for rpm.
+# autark8s.repo that differs from the published one gives every unit of the releases it is for, and so does an RPM index
+# whose signature is of another one, left by a publish that stopped between the two. A deb suite with no index is listed
+# with no unit when none is built for it: it is published empty.
+# REPO_URL reads another copy of the repository, by default https://<format>.autark8s.org. Needs curl, and for rpm gpg, gpgv and zstd.
 set -euo pipefail
 source packaging/lib.sh
 format=${1-}
@@ -35,17 +36,20 @@ fetch() { # PATH FILE
 # index_rpm DIST RELEASE, index_deb DIST RELEASE: the file names the release's index lists, one a line. Each reads the
 # index through the file a publish uploads last, so it lists what a machine sees.
 index_rpm() {
-  local prefix primary
+  local prefix data=$work/tree/repodata primary
   prefix=$(repo_folder "$1")/$2/x86_64
-  fetch "$prefix/repodata/repomd.xml" "$work/repomd.xml" || return 1
-  primary=$(sed -nE 's/.*<location href="(repodata\/[^"]*-primary\.xml\.(zst|gz))".*/\1/p' "$work/repomd.xml")
+  rm -rf "$data"
+  mkdir -p "$data"
+  fetch "$prefix/repodata/repomd.xml" "$data/repomd.xml" || return 1
+  primary=$(rpm_primary "$data/repomd.xml")
   [[ -n $primary ]] || return 1
-  fetch "$prefix/$primary" "$work/primary" || return 1
-  case $primary in
-    *.zst) zstd --quiet --decompress --stdout <"$work/primary" >"$work/primary.xml" || return 1 ;;
-    *.gz) gzip --decompress --stdout <"$work/primary" >"$work/primary.xml" || return 1 ;;
-  esac
-  sed -nE 's/.*<location [^>]*href="([^"]*\/)?([^"/]+)".*/\2/p' "$work/primary.xml"
+  fetch "$prefix/$primary" "$work/tree/$primary" || return 1
+  rpm_index "$work/tree"
+}
+# signed_rpm DIST RELEASE: whether the signature beside the index that index_rpm read is of that index.
+signed_rpm() {
+  fetch "$(repo_folder "$1")/$2/x86_64/repodata/repomd.xml.asc" "$work/repomd.xml.asc" \
+    && gpgv --quiet --keyring "$work/key.gpg" "$work/repomd.xml.asc" "$work/tree/repodata/repomd.xml" 2>/dev/null
 }
 index_deb() {
   local prefix=$1/dists/$2 sum
@@ -56,16 +60,6 @@ index_deb() {
   sed -nE 's/^Filename: (.*\/)?//p' "$work/Packages"
 }
 
-# lists PACKAGE FILE: whether the file names in FILE have the package, one of package_versions.
-lists() {
-  awk -v package="$1" -v format="$format" '
-    index($0, package) == 1 {
-      rest = substr($0, length(package) + 1)
-      if (rest ~ (format == "deb" ? "^_[a-z0-9]+[.]deb$" : "^[.][a-z][^-]*[.]rpm$")) found = 1
-    }
-    END { exit !found }' "$2"
-}
-
 # same PATH FILE: whether the published file at PATH is FILE.
 same() {
   fetch "$1" "$work/published" && cmp -s "$work/published" "$2"
@@ -73,6 +67,7 @@ same() {
 
 key_name=RPM-GPG-KEY-autark8s
 [[ $format == rpm ]] || key_name=autark8s.asc
+[[ $format == deb ]] || gpg --homedir "$work" --batch --quiet --dearmor --output "$work/key.gpg" "$public_key"
 all=''
 same "$key_name" "$public_key" || all="$key_name is not the published one"
 
@@ -91,6 +86,9 @@ while read -r dist release; do
     unread=1
     why="its index can't be read, or is not there"
     echo "${GITHUB_ACTIONS:+::warning::}$dist $release: $why; everything built for it counts as not published" >&2
+  elif [[ $format == rpm ]] && ! signed_rpm "$dist" "$release"; then
+    why="the signature of its index is of another one"
+    echo "${GITHUB_ACTIONS:+::warning::}$dist $release: $why, so dnf refuses it; everything built for it is built, and the index signed again" >&2
   fi
   units=()
   for unit in $(units); do
@@ -99,7 +97,7 @@ while read -r dist release; do
     packages=$(package_versions "packaging/$unit" "$format")
     [[ -n $packages ]] || lacks=${lacks:-"no package is named in packaging/$unit"}
     for package in $packages; do
-      lists "$package" "$work/index" || lacks=${lacks:-"$package is not published"}
+      has_package "$package" "$format" <"$work/index" || lacks=${lacks:-"$package is not published"}
     done
     [[ -n $lacks ]] || continue
     echo "$dist $release: $unit: $lacks" >&2

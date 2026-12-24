@@ -26,9 +26,9 @@ setup() {
   cp "$repo"/packaging/{lib.sh,kept-versions} packaging/
   printf 'alma: [10]\ndebian: [trixie]\n' >packaging/distributions.yaml
   echo 'distributions: [alma]' >packaging/plain/unit.yaml
-  printf 'distributions: [alma, debian]\ncontents: [src, go.sum]\n' >packaging/both/unit.yaml
+  printf 'distributions: [alma, debian]\ncontents: [src, go.sum, LICENSE]\n' >packaging/both/unit.yaml
   printf 'Package: both\n' >packaging/both/debian/control
-  touch packaging/plain/policy src/main.go go.sum
+  touch packaging/plain/policy src/main.go go.sum LICENSE
   rpm plain 1.0-1
   rpm both 2.0-1
   deb 2.0-1
@@ -73,6 +73,13 @@ names() {
   names '**both** changes and stays at both-2.0-1 and both_2.0-1: `go.sum` and 1 more'
 }
 
+@test "a page or a license the unit lists as contents is named" {
+  for file in src/README.md LICENSE; do
+    change "$file"
+    names "**both** changes and stays at both-2.0-1 and both_2.0-1: \`$file\`"
+  done
+}
+
 @test "a change that raises the version is not named" {
   rpm plain 1.0-2
   change packaging/plain/policy
@@ -94,7 +101,7 @@ names() {
 
 @test "a change to a unit's tests, its pages, its unit.yaml or anything else is not named" {
   change packaging/plain/test packaging/plain/README.md packaging/plain/rules.checks packaging/plain/unit.yaml src/main_test.go \
-    src/testdata/a src/tests/live/run src/README.md packaging/lib.md docs/a.md
+    src/testdata/a src/tests/live/run packaging/lib.md docs/a.md
   names
 }
 

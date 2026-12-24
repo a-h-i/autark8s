@@ -9,5 +9,5 @@ Filters = [
 ]
 
 [Scoring]
-# packaging/unpublished reads a package's version from the changelog, so one that differs from the package's fails the build.
+# A changelog that does not name the package's version fails the build.
 incoherent-version-in-changelog = 10000

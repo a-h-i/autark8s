@@ -1,2 +1,4 @@
 # The distributions of packaging/distributions.yaml its packages are built for.
 distributions: [alma, fedora]
+# What its package is built from beside this folder.
+contents: [LICENSE]

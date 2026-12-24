@@ -60,25 +60,26 @@ sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubuntur
 
 Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish-rpm` and `publish-deb` never read that folder.
 
-In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
+In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release, on a pull request into `main` and before a publish. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
 
 ## Release a package
 
 1. Change the `Version` or the `Release` in the unit's spec, with its `%changelog` entry, and for a deb, add the version to `debian/changelog`.
 2. Merge it to `main`. `rpm-publish.yaml` and `deb-publish.yaml` check, build and publish each unit with a version their repository doesn't have.
 
-- **The version is read from the newest changelog entry,** the spec's `%changelog` or `debian/changelog`. The build fails when a spec's `Version` or `Release` differs from it. Write the version out there, without a macro.
+- **The version is read from the newest changelog entry,** the spec's `%changelog` or `debian/changelog`. The build fails when a spec's `Version` or `Release` differs from it. Write the version out there, without a macro or an epoch.
 - **Every push to `main` asks the public index what is missing** (`unpublished`), so a version whose publish failed, was cancelled or timed out is found again by the next push, whatever that changes. A push with nothing to publish ends after one short job, and builds nothing.
-  - An index that can't be read counts as empty: everything built for that release is built and checked, with a warning. A version that is there is still never replaced.
+  - An index that can't be read counts as empty: everything built for that release is built and checked, with a warning. A version that is there is still never replaced. A repository that answers too slowly can take the job to its time limit instead, and the run fails.
   - A release added to `distributions.yaml`, and a changed public key or `autark8s.repo`, are published the same way.
 - **A version that doesn't pass its checks is built again by every push,** and each of those runs fails, until a change fixes or reverts it.
-- **Each of the two publishes one run of a branch at a time,** so a package is published later when many runs wait.
+- **Each of the two publishes one run at a time,** so a package is published later when many runs wait.
 - **A version that a later change reverts or replaces before a publish of it succeeds is not published by a later push.** Rerun its run to publish it.
 - **A pull request that changes a package's contents and keeps its version has a warning,** in the comment about coverage and as an annotation (`kept-versions`). It is no failure: several changes can wait for one version. It doesn't see a new build image or a new Go in `mise.toml`.
-- **On a release branch nothing is published.** A push there checks each unit with a version the repository doesn't have.
+- **An RPM a stopped run left in the repository, which no index lists, stays unlisted.** It is overwritten when a run builds the same version. In a release with no index yet, a run ends when it finds one it did not build.
+- **All of this runs on `main` and on pull requests into it, nowhere else:** no package is published from another branch.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
-- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. The next push to `main` repairs it. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it at once.
+- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. The next push to `main` finds the signature that is not the index's and repairs it, also when the change was reverted. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it at once.
 
 ## The deb repository
 
@@ -106,5 +107,5 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 ## Add a unit
 
 1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when what it is built from is made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
-2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
+2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, so that a pull request that changes one checks the unit. Add the file to the `self-repository` list in `.github/zizmor.yml`.
 3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in `changes`, a job named as the unit and the `needs` of `publish`. Until then that workflow fails and publishes nothing, for any unit (`require-checks`).

@@ -3,6 +3,8 @@ name: ci
 # each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
 # them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
 # own push, and rpm-publish.yaml and deb-publish.yaml call the packages' checks.
+# The packages' checks and the tests of their publishing run only for a pull request into main. One into a branch the
+# rules don't cover reports `gate-other-base`, so once its base is main it can't merge before a new run, with them, passes.
 on:
   pull_request:
 permissions:
@@ -44,16 +46,22 @@ jobs:
           fetch-depth: 2
       - name: The workflows whose paths the pull request changes
         id: match
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
             selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
             autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python publish-deb-test publish-rpm-test > matched
+          if [[ $BASE_BRANCH != main ]]; then
+            sed -i -E 's/^(.*-pkg-check|publish-(deb|rpm)-test)=true$/\1=false/' matched
+          fi
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"
       # A warning alone: a failure of it holds no pull request.
       - name: The packages whose contents change and whose version doesn't
         id: kept-versions
+        if: github.base_ref == 'main'
         continue-on-error: true
         run: |
           packaging/kept-versions HEAD^1 > kept-versions.md
@@ -222,6 +230,7 @@ jobs:
     if: needs.changes.outputs.publish-rpm-test == 'true'
     uses: ./.github/workflows/publish-rpm-test.yaml
   gate:
+    name: ${{ (github.base_ref == 'main' || startsWith(github.base_ref, 'release/')) && 'gate' || 'gate-other-base' }}
     if: always()
     needs:
       - changes

@@ -11,7 +11,8 @@
 # it. The key lives only in a gpg home under /tmp for the run. Each RPM is signed in place; TREE gets
 # createrepo_c's metadata, kept for packages already there, and repomd.xml.asc.
 # With no RPM, the metadata is rebuilt from the tree and kept as it was when it
-# already lists every package there, so a run that adds nothing changes nothing.
+# already lists every package there, so a run that adds nothing changes nothing,
+# but signs it again when repomd.xml.asc is not its signature.
 set -euo pipefail
 [[ $# -ge 1 ]] || {
   echo "usage: packaging/sign-rpm-repo TREE [RPM...]" >&2
@@ -45,7 +46,9 @@ if [[ $# -eq 0 && -n $before && $(packages) == "$before" ]]; then
   rm -rf "$tree/repodata"
   mkdir "$tree/repodata"
   cp -a "$kept/." "$tree/repodata/"
-  echo "$tree: the metadata already lists every package; unchanged"
-  exit 0
+  if gpg --batch --quiet --verify "$tree/repodata/repomd.xml.asc" "$tree/repodata/repomd.xml" 2>/dev/null; then
+    echo "$tree: the metadata already lists every package; unchanged"
+    exit 0
+  fi
 fi
 gpg --batch --yes --local-user "$primary" --detach-sign --armor "$tree/repodata/repomd.xml"

@@ -6,8 +6,9 @@
 # Build, lint and test a unit's packages for one release of a distribution, in its build-tools image.
 # Usage: packaging/check-unit UNIT DIST RELEASE, from the repository's root. The unit's check workflow runs it.
 #
-# It builds the unit and the units it needs (packaging/build-unit --with-needs), builds the unit once more and fails
-# unless both builds gave the same packages (packaging/compare-builds), then runs the unit's test as root in the
+# It builds the unit and the units it needs (packaging/build-unit --with-needs), fails unless the unit's packages are those
+# package_versions of packaging/lib.sh names, builds the unit once more and fails unless both builds gave the same
+# packages (packaging/compare-builds), then runs the unit's test as root in the
 # image, with DIST and RELEASE: packaging/<unit>/test, or packaging/test-install when it has none.
 set -euo pipefail
 source packaging/lib.sh
@@ -19,7 +20,15 @@ unit=$1
 dist=$2
 release=$3
 packaging/build-unit --with-needs "$dist" "$release" "$unit"
-out=packaging/$unit/build/$dist$release/$(package_format "$dist")
+format=$(package_format "$dist")
+out=packaging/$unit/build/$dist$release/$format
+built=$(find "$out" -name "*.$format" -exec basename {} \; | sort)
+named=$(package_versions "packaging/$unit" "$format")
+matched=$(for package in $named; do has_package "$package" "$format" <<<"$built" && echo "$package"; done) || true
+[[ $matched == "$named" && $(wc -l <<<"$built") -eq $(wc -l <<<"$named") ]] || {
+  echo "check-unit: $unit builds other packages than package_versions of packaging/lib.sh names, which decides what is published: '${built//$'\n'/ }' and '${named//$'\n'/ }'" >&2
+  exit 1
+}
 rm -rf "$out.first"
 mv "$out" "$out.first"
 packaging/build-unit "$dist" "$release" "$unit"

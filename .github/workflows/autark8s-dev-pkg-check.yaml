@@ -10,7 +10,6 @@ env:
     packaging/autark8s-dev/**
     dev-platform/**
     !dev-platform/tests/**
-    !dev-platform/README.md
     LICENSE
     packaging/*
     images/*-build-tools/**

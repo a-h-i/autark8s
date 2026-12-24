@@ -153,7 +153,6 @@ versions() {
 @test "after a stop at any upload the next run completes it, and only between the signature and the index does dnf refuse" {
   echo 'alma: [10]' >packaging/distributions.yaml
   local prefix=almalinux/10/x86_64 total stop
-  local package=publish-test-2-1.el10.noarch.rpm
   bucket
   publish_all 1
   cp -a bucket first
@@ -162,7 +161,7 @@ versions() {
   total=$(($(wc -l <uploads)))
   [[ $(tail -2 uploads) == "$prefix/repodata/repomd.xml.asc"$'\n'"$prefix/repodata/repomd.xml" ]]
   for ((stop = 1; stop <= total; stop++)); do
-    rm -rf bucket uploaded.rpm
+    rm -rf bucket
     cp -a first bucket
     : >uploads
     STOP_AT=$stop run publish_all 2
@@ -179,16 +178,85 @@ versions() {
       [ "$status" -eq 0 ]
       [[ $(versions) == 1 ]]
     fi
-    [[ ! -f bucket/$prefix/$package ]] || cp "bucket/$prefix/$package" uploaded.rpm
     publish_all 2
     verify
     [ "$status" -eq 0 ]
     [[ $(versions) == "1 2" ]]
     run lacks 2
     [ "$status" -eq 1 ]
-    # A package the stopped run uploaded stays as it was.
-    [[ ! -f uploaded.rpm ]] || cmp uploaded.rpm "bucket/$prefix/$package"
+    # The package that was listed stays as it was.
+    cmp "first/$prefix/publish-test-1-1.el10.noarch.rpm" "bucket/$prefix/publish-test-1-1.el10.noarch.rpm"
   done
+}
+
+# build_other: what packaging/build-unit leaves when it built the other unit alone.
+build_other() {
+  rm -rf packaging/unit/build
+  mkdir -p packaging/other/build/alma10
+  cp -a "$fixture/other-10" packaging/other/build/alma10/rpm
+  echo 'distributions: [alma]' >packaging/other/unit.yaml
+}
+
+@test "a package a stopped run left is not listed by the next publish of another, once its change is reverted" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  local prefix=almalinux/10/x86_64
+  bucket
+  publish_all 1
+  : >uploads
+  STOP_AT=2 run publish_all 2
+  [ "$status" -ne 0 ]
+  [[ $(cat uploads) == "$prefix/publish-test-2-1.el10.noarch.rpm" ]]
+  run lacks 1
+  [ "$status" -eq 1 ]
+  build_other
+  packaging/publish-rpm alma 10
+  [[ $(versions) == 1 ]]
+  [[ $(versions publish-other) == 2 ]]
+  verify
+  [ "$status" -eq 0 ]
+}
+
+@test "after a stop between the signature and the index, and a revert, the index is found and signed again" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  # The index holds each file's time in the bucket, so the repair finds the package list as it was.
+  sleep 1
+  publish_all 1
+  cp -a bucket first
+  : >uploads
+  publish_all 2
+  total=$(($(wc -l <uploads)))
+  rm -rf bucket && cp -a first bucket
+  : >uploads
+  STOP_AT=$total run publish_all 2
+  [ "$status" -ne 0 ]
+  verify
+  [ "$status" -eq 1 ]
+  lacks 1
+  publish_all 1
+  verify
+  [ "$status" -eq 0 ]
+  [[ $(versions) == 1 ]]
+  run lacks 1
+  [ "$status" -eq 1 ]
+  # With nothing to repair, nothing is uploaded.
+  : >uploads
+  publish_all 1
+  [[ ! -s uploads ]]
+}
+
+@test "with its index gone, a repository is not started again without the packages it holds" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  bucket
+  publish_all 1
+  rm bucket/almalinux/10/x86_64/repodata/repomd.xml
+  before=$(sums bucket)
+  build_other
+  run packaging/publish-rpm alma 10
+  [ "$status" -eq 1 ]
+  [[ $output == *"almalinux/10/x86_64/repodata/repomd.xml is missing"*"publish-test-1-1.el10.noarch.rpm"* ]]
+  [[ $(sums bucket) == "$before" ]]
 }
 
 @test "a release's first publish that stops at any upload is completed by the next run" {
@@ -231,10 +299,7 @@ versions() {
   echo 'alma: [10]' >packaging/distributions.yaml
   bucket
   publish_all 1
-  rm -rf packaging/unit/build
-  mkdir -p packaging/other/build/alma10
-  cp -a "$fixture/other-10" packaging/other/build/alma10/rpm
-  echo 'distributions: [alma]' >packaging/other/unit.yaml
+  build_other
   before=$(sha256sum bucket/almalinux/10/x86_64/publish-test-*.rpm)
   packaging/publish-rpm alma 10
   [[ $(sha256sum bucket/almalinux/10/x86_64/publish-test-*.rpm) == "$before" ]]

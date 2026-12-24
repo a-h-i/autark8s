@@ -10,9 +10,11 @@
 # The repo is <distro>/<releasever>/<arch>/ under PUBLISH_TARGET: s3://rpm, the R2
 # bucket behind rpm.autark8s.org (the default; R2_ENDPOINT and AWS_ACCESS_KEY_ID,
 # AWS_SECRET_ACCESS_KEY), or a local folder. A package whose file name is already
-# there is skipped, never replaced. The metadata is rebuilt from the whole tree on
-# every run, so a package an interrupted run uploaded without it is listed on the
-# next one; when nothing changed, nothing is uploaded.
+# listed is skipped, never replaced. The new index lists what the last one did and
+# what was built: a package no index lists, left by a run that stopped, is left out,
+# or overwritten when it is built again. With no index the script ends when the folder
+# holds a package that was not built. An index whose signature is of another one is
+# signed again. When nothing changed, nothing is uploaded.
 # New packages and metadata files are cached for a year, repomd.xml and its
 # signature for five minutes. RPM_SIGNING_KEY: see packaging/sign-rpm-repo.
 #
@@ -105,6 +107,23 @@ for arch in "${arches[@]}"; do
   rm -rf "$tree"
   mkdir -p "$tree"
   pull "$prefix" "$tree"
+  if [[ -f $tree/repodata/repomd.xml ]]; then
+    # A package no index lists, left by a run that stopped, is not taken up.
+    listed=$(rpm_index "$tree") || {
+      echo "packaging/publish-rpm: the package list that $prefix/repodata/repomd.xml names can't be read" >&2
+      exit 1
+    }
+    for rpm in "$tree"/*.rpm; do
+      grep -qxF "$(basename "$rpm")" <<<"$listed" || rm -f "$rpm"
+    done
+  else
+    # With no index nobody can say what was listed.
+    unlisted=$(comm -13 <(basename -a "${rpms[@]}" | sort) <(cd "$tree" && find . -name '*.rpm' | sed 's|^\./||' | sort))
+    [[ -z $unlisted ]] || {
+      echo "packaging/publish-rpm: $prefix/repodata/repomd.xml is missing, and a new index would not list these packages of $prefix/:"$'\n'"$unlisted"$'\n'"Find out why it is gone, and put it back, before anything is published" >&2
+      exit 1
+    }
+  fi
   before=$(cd "$tree" && find . -type f | sort)
 
   new=()
@@ -122,7 +141,7 @@ for arch in "${arches[@]}"; do
     echo "$prefix: nothing to publish"
     continue
   fi
-  repomd=$(cat "$tree/repodata/repomd.xml" 2>/dev/null || true)
+  signed=$(cat "$tree"/repodata/repomd.xml{,.asc} 2>/dev/null || true)
 
   IMAGE_ENV=RPM_SIGNING_KEY "${run[@]}" packaging/sign-rpm-repo "$tree" "${new[@]}"
   "${run[@]}" packaging/verify-rpm-repo "$tree" "$key"
@@ -134,7 +153,7 @@ for arch in "${arches[@]}"; do
     push "$tree/$file" "$prefix/$file" "$long"
     echo "$prefix: published $file"
   done < <(comm -13 <(echo "$before") <(cd "$tree" && find . -type f | sort))
-  if [[ $(cat "$tree/repodata/repomd.xml") == "$repomd" ]]; then
+  if [[ $(cat "$tree"/repodata/repomd.xml{,.asc}) == "$signed" ]]; then
     echo "$prefix: nothing new"
     continue
   fi

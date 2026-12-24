@@ -7,7 +7,7 @@
 # Usage: packaging/kept-versions BASE, from the repository's root.
 #
 # Prints the warning as Markdown, or nothing, and in a workflow an annotation for each unit on stderr. A unit's
-# contents are its folder, without its test, its unit.yaml and its Markdown, and the paths its unit.yaml lists as contents,
+# contents are its folder, without its test, its unit.yaml and its Markdown, which no package holds, and the paths its unit.yaml lists as contents,
 # without their tests. A unit with an RPM and a deb is named when either keeps its version. One that BASE doesn't have is
 # not. A new build image or a new Go in mise.toml is no change of contents here. Needs git, with BASE in the checkout.
 set -euo pipefail
@@ -27,7 +27,7 @@ for unit in $(units); do
   folder=packaging/$unit
   mapfile -t paths < <(yaml_list "$folder/unit.yaml" contents)
   changed=$(git diff --name-only "$base" HEAD -- "$folder" "${paths[@]}" ":!$folder/test" ":!$folder/unit.yaml" \
-    ':!*.md' ':!*.checks' ':!*/tests/*' ':!*_test.go' ':!*/testdata/*')
+    ":!$folder/*.md" ':!*.checks' ':!*/tests/*' ':!*_test.go' ':!*/testdata/*')
   [[ -n $changed ]] || continue
   first=$(head -1 <<<"$changed" | tr -c 'A-Za-z0-9._/\n-' '?')
   kept=()

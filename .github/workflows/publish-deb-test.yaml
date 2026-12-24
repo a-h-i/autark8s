@@ -4,7 +4,7 @@ name: publish-deb-test
 # check.yaml also runs it every night and at each release.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
     paths:
       - packaging/*
       - "!packaging/*.md"

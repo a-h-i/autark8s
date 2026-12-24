@@ -17,9 +17,21 @@
 # Tests for packaging/unpublished, in a fixture repository, against indexes the test writes in a local folder. The tests of
 # publish-rpm and publish-deb run it against what those scripts publish.
 
+setup_file() {
+  command -v gpg >/dev/null || return 0
+  export GNUPGHOME=$BATS_FILE_TMPDIR/gnupg
+  mkdir -m 700 "$GNUPGHOME"
+  gpg --batch --quiet --passphrase '' --quick-gen-key 'Packages <t@example.invalid>' ed25519 sign never
+}
+
+teardown_file() {
+  gpgconf --kill all 2>/dev/null || true
+}
+
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
   command -v curl >/dev/null || skip "curl is not installed"
+  command -v gpg >/dev/null || skip "gpg is not installed"
   unset GITHUB_ACTIONS
   mkdir "$BATS_TEST_TMPDIR/repo"
   cd "$BATS_TEST_TMPDIR/repo" || return
@@ -38,7 +50,7 @@ setup() {
   deb 3.0-1
   key=ansible/ansible_collections/autark8s/host/roles/autark8s_repo/files/RPM-GPG-KEY-autark8s
   mkdir -p "$(dirname "$key")"
-  echo key >"$key"
+  gpg --armor --export >"$key"
   cp "$key" bucket/RPM-GPG-KEY-autark8s
   cp "$key" bucket/autark8s.asc
   for dist in almalinux fedora; do
@@ -67,13 +79,14 @@ deb() {
   printf 'three (%s) trixie; urgency=medium\n\n  * x\n\nthree (0.1-1) trixie; urgency=medium\n' "$1" >packaging/three/debian/changelog
   printf 'Source: three-source\n\nPackage: three\nArchitecture: amd64\n' >packaging/three/debian/control
 }
-# rpms FOLDER FILE...: the index of an RPM repository that lists the files, as createrepo_c writes it.
+# rpms FOLDER FILE...: the signed index of an RPM repository that lists the files, as createrepo_c writes it.
 rpms() {
   local data=bucket/$1/x86_64/repodata
   rm -rf "$data" && mkdir -p "$data"
   shift
   printf '  <location href="%s"/>\n' "$@" | gzip >"$data/0a-primary.xml.gz"
   printf '    <location href="repodata/%s"/>\n' 0a-primary.xml.gz 0b-filelists.xml.gz >"$data/repomd.xml"
+  gpg --batch --quiet --armor --detach-sign "$data/repomd.xml"
 }
 # debs SUITE FILE...: the index of a suite that lists the files, named by its InRelease.
 debs() {
@@ -136,12 +149,42 @@ finds() {
   finds deb three "debian trixie:three"
 }
 
-@test "a tilde in a version and an epoch, which no file name holds, are read" {
-  spec one '1:1.1~rc1-1'
+@test "a package for another architecture is not taken for it" {
+  rpms almalinux/10 one-1.0-1.el10.aarch64.rpm
+  finds rpm one "alma 10:one"
+  debs trixie three_3.0-1_arm64.deb
+  finds deb three "debian trixie:three"
+  debs trixie three_3.0-1_all.deb
+  finds deb ""
+}
+
+@test "a version with an epoch is refused, as no file name holds it" {
+  spec one 1:1.0-1
+  deb 1:3.0-1
+  for format in rpm deb; do
+    run packaging/unpublished "$format"
+    [ "$status" -eq 1 ]
+    [[ $output == *": a version with an epoch is not supported: "*1:* ]]
+    [[ $output != *publish=* ]]
+  done
+}
+
+@test "an RPM index whose signature is of another one has every unit of its release built" {
+  local data=bucket/almalinux/10/x86_64/repodata
+  cp bucket/fedora/45/x86_64/repodata/repomd.xml.asc "$data/"
+  echo '<!-- -->' >>"$data/repomd.xml"
+  GITHUB_ACTIONS=true finds rpm one "alma 10:one"
+  grep -q '^::warning::alma 10: the signature of its index is of another one' why
+  rm "$data/repomd.xml.asc"
+  finds rpm one "alma 10:one"
+}
+
+@test "a tilde in a version is read" {
+  spec one '1.1~rc1-1'
   finds rpm one "alma 10:one" "fedora 45:one"
   rpms almalinux/10 one-1.1~rc1-1.el10.noarch.rpm
   finds rpm one "fedora 45:one"
-  deb '1:3.1~rc1-1'
+  deb '3.1~rc1-1'
   debs trixie three_3.1~rc1-1_amd64.deb
   finds deb ""
 }
