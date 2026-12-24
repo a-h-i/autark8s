@@ -12,6 +12,11 @@ on:
     branches: [main, "release/**"]
 permissions:
   contents: read
+# One run per branch at a time, the rest waiting in order: a run compares with what the one before it did.
+concurrency:
+  group: deb-publish-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 env:
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/*
@@ -67,10 +72,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.releases) }}
-    # One publish per suite at a time; a queued one runs after, never cancels it.
-    concurrency:
-      group: deb-publish-${{ matrix.dist }}-${{ matrix.release }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

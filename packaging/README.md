@@ -65,6 +65,7 @@ In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit
 1. Change the `Version` or the `Release` in the unit's spec, with its `%changelog` entry, and for a deb, add the version to `debian/changelog`.
 2. Merge it to `main`. `rpm-publish.yaml` and `deb-publish.yaml` run the checks of what changed, and publish every package whose file name their repository doesn't have.
 
+- **Each of the two publishes one run at a time on a branch,** and each run checks what changed since the last one that succeeded. A package is published later when many runs wait.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
 - **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next push to `main`: it repairs a release only when it publishes that release again.

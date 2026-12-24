@@ -11,6 +11,11 @@ on:
     branches: [main, "release/**"]
 permissions:
   contents: read
+# One run per branch at a time, the rest waiting in order: a run compares with what the one before it did.
+concurrency:
+  group: rpm-publish-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -79,10 +84,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.releases) }}
-    # One publish per tree at a time; a queued one runs after, never cancels it.
-    concurrency:
-      group: rpm-publish-${{ matrix.dist }}${{ matrix.release }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
