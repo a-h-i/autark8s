@@ -68,6 +68,8 @@ func updateToV021(t *testing.T, root, from string) {
 	}
 }
 
+func unedited(s string) string { return s }
+
 func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 	t.Parallel()
 	links := 0
@@ -81,6 +83,22 @@ func TestANewProjectsHostAlertsLinkToTheWebsite(t *testing.T) {
 	}
 	if links == 0 {
 		t.Fatal("no host alert has a runbook link")
+	}
+}
+
+func TestAnUneditedProjectUpdatedToV021HasANewProjectsHostAlerts(t *testing.T) {
+	t.Parallel()
+	want := freshAlerts(t)
+	for _, from := range []string{"v0.1.1", "v0.2.0"} {
+		t.Run(from, func(t *testing.T) {
+			root := alertsProject(t, from, unedited)
+			updateToV021(t, root, from)
+			for _, f := range alertFiles {
+				if got := read(t, root, alertsDir+f); got != want[f] {
+					t.Errorf("%s:\n%s\nwant:\n%s", f, got, want[f])
+				}
+			}
+		})
 	}
 }
 
