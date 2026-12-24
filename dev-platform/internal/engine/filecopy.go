@@ -68,7 +68,7 @@ func privateCopy(ctx context.Context, image, to string) (err error) {
 		}
 	}()
 	if unix.IoctlFileClone(int(out.Fd()), int(in.Fd())) == nil {
-		return nil
+		return ctx.Err()
 	}
 	return copyData(ctx, in, out)
 }
