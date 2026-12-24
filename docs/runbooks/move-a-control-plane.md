@@ -1,142 +1,276 @@
 # Moving a control plane to another host
 
-- **The goal:** a cluster with one control plane or three has one of them on another host, and the old VM is gone.
-- **Triggered by:** the control plane's host is being retired, or its drives are too slow for etcd.
+- **The goal:** a control plane runs on another host, and its old VM and disk are gone.
+- **Triggered by:** its host is being retired, or its drives are too slow for etcd. Already failed? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Don't** reboot, update or shut down a host or control plane, except where a step does.
+- **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
+- **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-The API follows the control planes by itself ([api-proxy.md](../../design/networking/api-proxy.md)): the API name has one address per host that runs a control plane of the cluster, and the proxy on each of those hosts passes a connection to a healthy control plane. So adding `<new>` adds its host, and removing `<old>` removes the old one.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
 
-`<cluster>` is the cluster, `<old>` and `<new>` the two control planes, `<old-host>` and `<new-host>` their hosts, and `<n>` the number of control planes the cluster has, 1 or 3. Run every command from the project's root, in one shell. The commands are the same for one and for three: the numbers and the hosts that change are named where they differ.
+```mermaid
+flowchart TB
+  subgraph three ["A cluster with three control planes"]
+    direction LR
+    b1["Before<br>old, A, B<br>can lose one"] --> b2["During<br>old, A, B, new<br>can lose one"] --> b3["After<br>A, B, new<br>can lose one"]
+  end
+  subgraph one ["A cluster with one control plane"]
+    direction LR
+    a1["Before<br>old<br>can lose none"] --> a2["During<br>old, new<br>can lose neither"] --> a3["After<br>new<br>can lose none"]
+  end
+```
 
-**The move rolls:** a new control plane joins, then the old one leaves. A cluster with one control plane runs two for the length of the move. Losing either then stops etcd, but the data stays on a live member; removing the old one first takes the API down for certain and leaves the state in one snapshot file. A cluster with three control planes keeps its quorum throughout ([how many to run](../project/topology.md#node_poolspool)).
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](../troubleshooting/control-plane-failed.md#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
-A cluster that cannot run a second control plane at all takes a snapshot, removes the old control plane and follows [the recovery](../troubleshooting/control-plane-failed.md). That has not been run.
+## 1. Check that you can start
 
-**Do it in one sitting.** From step 2 to step 3 etcd has `<n>` + 1 members.
+Nothing changes in this step.
 
-- **With one control plane,** it has two, and losing either stops it. Don't reboot or update either host meanwhile.
-- **With three,** it has four and keeps its quorum when it loses one. Losing a second stops it: don't reboot, update or stop any control plane's host meanwhile. The run kept three voting members answering from before step 2 to the end.
+1. **Collect the values.** A node's address is `10.32.<id>.<ip_last_octet>`, from the cluster's file.
 
-## 1. Before
+   | Value                                      | Is                                                                                   |
+   | ------------------------------------------ | ------------------------------------------------------------------------------------ |
+   | `<cluster>`                                | The cluster's name. Its file is `topology/clusters/<cluster>.yaml`                   |
+   | `<old>`, `<old ip>`, `<old-host>`          | The control plane that moves, its address and its host                               |
+   | `<new>`, `<new ip>`, `<new-host>`          | The new one: an unused name, an address with an unused `ip_last_octet`, and its host |
+   | `<n>`                                      | How many control planes the cluster has now, 1 or 3                                  |
+   | `<cp ips>`                                 | The addresses of all `<n>` control planes and `<new ip>`, with commas between them   |
+   | `<node ips>`                               | `<cp ips>` and every worker's address                                                |
+   | `<api name>`                               | The cluster's `api_hostname`                                                         |
+   | `<old-host address>`, `<new-host address>` | The `address` in each host's file, `topology/hosts/<host>.yaml`                      |
 
-- The new host is installed, set up and on the cluster's vSwitch ([add-a-host-to-a-cluster.md](add-a-host-to-a-cluster.md), steps 1, 2, 4, 5 and 6; its step 6 builds the cluster's bridge from the topology, so step 2.2 below does that part). It needn't run a node of the cluster or be in its `hosts`: step 2 adds it, with the new control plane as its first node. That was run with three control planes; with one, the run used a host that already ran the cluster's worker.
-- The new host has room for the new control plane beside what it runs. The `host-capacity` check in step 2 names what is over, in memory or in the volume group.
-- Check the cluster.
-
-  ```sh
-  export KUBECONFIG=/dev/null
-  eval "$(autark8s cluster kubeconfig <cluster>)"
-  export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
-  talosctl -n <old ip> etcd members
-  kubectl -n flux-system get kustomizations
-  kubectl get pods -A -o wide --field-selector spec.nodeName=<old>
-  ```
-
-  - **If `cluster kubeconfig` or `cluster talosconfig` prints an error, stop.** `KUBECONFIG=/dev/null` makes every `kubectl` fail after a failed `cluster kubeconfig`, instead of reaching another cluster.
-  - Expected: `<n>` etcd members, every one with `LEARNER` `false`, every Kustomization `True`, and on `<old>` only control plane pods, DaemonSet pods and pods that can run elsewhere.
-
-- **Keep this shell until step 4 is done.** While `<old>` is in the topology, and after step 3, `autark8s cluster kubeconfig` and `autark8s cluster talosconfig` wait for it and fail.
-- `talosctl` reaches the nodes through the API name, not by their addresses: leave the talosconfig's endpoints alone and name the node with `-n`.
-
-## 2. The new control plane joins
-
-1. `topology/clusters/<cluster>.yaml`: `hosts` gains `<new-host>` unless it lists it already, and the control plane pool gains `<new>`, with `host: <new-host>` and an unused `ip_last_octet`. Then:
+2. **Get the credentials,** in the project's root. Use this shell to the end.
 
    ```sh
-   autark8s cluster sync <cluster> --files-only
-   autark8s check --only topology-schema --only host-capacity
+   export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
+   config="$(autark8s cluster talosconfig <cluster>)" &&
+     export TALOSCONFIG="$config" &&
+     talosctl -n <old ip> kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
+     export KUBECONFIG="${config%/*}/kubeconfig"
    ```
 
-   - Expected: both checks pass. Commit.
+   - **You should see** no error.
 
-2. **The API proxy,** before the API name points at `<new-host>`:
-   - `autark8s host configure <new-host>` shows what it would change, then asks `configure <new-host>?`. Read it. When it is what this step expects, answer yes; otherwise answer no and stop.
-     - Expected: HAProxy installed and running, with `<new>` as its server and every other host that runs a control plane of the cluster as a backup. Until `<new>` exists, its connections go to a backup.
-   - `autark8s host configure <host> --apply` for `<old-host>` and for each other host that runs a control plane of the cluster.
-     - Expected: `<new-host>` added as a backup, and nothing else.
-3. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
-   - Expected in the DNS: the API name gains `<new-host>`'s address.
-   - Expected in the plan: `<new>`'s domain, volumes, config ISO and Talos machine added, and when `<new-host>` runs no other node of the cluster its network and Talos ISO too; every node's machine config changed in place (the plan hides it: it is a sensitive value); `talos_cluster` changed in place (its `control_plane_nodes` gains `<new>`), and `terraform_data.vms`.
-   - **Don't apply** if `talos_cluster` is replaced, or is tainted so that the plan must replace it: a create aimed at an empty control plane would bootstrap a second etcd.
-   - The apply configures `<new>` while its VM is still booting. When it fails with `connection refused` to `<new ip>:50000`, the VM and its disks are made, and the Talos machine is left. Wait a minute and run `autark8s cluster sync <cluster>` again. It shows what is left and asks: answer yes when that is only what remains of the list above; otherwise answer no and stop. **Don't apply** if `talos_cluster` is created or replaced.
-4. Check that it joined. `<new>` is a learner for a minute or two: repeat the first command until `LEARNER` is `false` for every member and `kubectl get node <new>` answers.
+3. **Check etcd and Flux:**
 
    ```sh
    talosctl -n <old ip> etcd members
-   talosctl -n <every control plane's ip> etcd status
-   kubectl wait node/<new> --for=condition=Ready --timeout=5m
-   talosctl -n <every node ip> get statichosts
-   curl -sk --resolve <api name>:6443:<new-host address> https://<api name>:6443/version -w '%{http_code}\n'
+   kubectl -n flux-system get kustomizations
    ```
 
-   - Expected: `<n>` + 1 members, `LEARNER` `false` for all, and raft indexes that differ by no more than a few (the cluster writes between the reads).
-   - Expected: `<new>` is `Ready`; its API server, controller manager and scheduler pods are `Ready` a few minutes later.
-   - Expected: each node lists every control plane's address for the API name, and `curl` gets an answer, with status 401.
+   - **You should see** `<n>` members, each with `LEARNER` `false`, and every Kustomization `True`.
 
-5. **Take a snapshot:**
+4. **Check what runs on the old control plane:**
 
    ```sh
-   folder="$(autark8s cluster runtime-folder <cluster>)" &&
-     talosctl -n <any control plane's ip> etcd snapshot "$folder/etcd-before-move.snapshot"
+   kubectl get pods -A -o wide --field-selector spec.nodeName=<old>
    ```
 
-   - It holds the cluster's Secrets, so it stays in the cluster's runtime folder, which is in memory.
-   - A restore from it has not been run, so [restoring etcd](restore-etcd-after-quorum-is-lost.md) doesn't use it: that page was run on a cluster with one control plane and its own snapshot.
+   - **You should see** only pods whose data on this node you can lose: its disk is wiped. If you can't rule out losing data you need, stop.
 
-## 3. The old control plane leaves
+## 2. Add the new control plane
 
-The point of no return.
-
-1. `talosctl -n <old ip> reset --wait=false`
-   - It drains the node, leaves etcd, wipes the disk and shuts the VM off.
-   - Expected: `talosctl -n <new ip> etcd members` shows `<n>` members, and `ssh root@<old-host> virsh domstate <old>` says `shut off`. This takes about 80 seconds.
-   - Meanwhile `<old-host>`'s proxy has no healthy server of its own, and passes connections to another host's. With three control planes the API answered at every check after the reset.
-2. `kubectl delete node <old>`
-3. **Don't start the VM again,** and answer no if a `cluster sync` before step 4 asks to make changes: its plan sets the VM running again (`running = false -> true`), and its config ISO is still attached.
-
-## 4. The old VM leaves the topology
-
-1. `topology/clusters/<cluster>.yaml`: `<old>` goes. `hosts` stays as it is. Then:
+1. **Add it to the topology.** In `topology/clusters/<cluster>.yaml`, add `<new-host>` to `hosts` if it isn't there, and `<new>` beside `<old>`, with its own host and `ip_last_octet` and `<old>`'s other fields.
 
    ```sh
    autark8s cluster sync <cluster> --files-only
    autark8s check --only topology-schema --only host-capacity
    ```
 
-   - Expected: both checks pass. Commit.
+   - **You should see** both checks pass. Commit.
 
-2. `autark8s cluster sync <cluster>` shows the DNS changes and the plan, then asks whether to make them. Read them. When they are what this step expects, answer yes; otherwise answer no and stop.
-   - Expected in the DNS: `<old-host>`'s address leaves the API name, unless the host runs another control plane of the cluster.
-   - Expected in the plan: `<old>`'s domain, volumes, config ISO and Talos machine destroyed, and the host's network and Talos ISO too when it runs no other VM of the cluster; `talos_cluster` changed in place (its `control_plane_nodes` loses `<old>`, and its `node` changes to the first remaining control plane's address when `<old>` was the first).
-   - Expected before it asks: it lists `<old>`'s system disk among the volumes the plan deletes, and names `<old>` as a control plane whose etcd member the disk holds. Step 3 already took that member out of etcd.
-   - **Don't apply** if it names any other control plane, or if `talos_cluster` is replaced.
-   - The disk leaves with this sync alone: afterwards `virsh list --all` and `lvs` on `<old-host>` show nothing of `<old>`.
-3. Wait for the API name's TTL. Then the proxies:
-   - `autark8s host configure <old-host> --apply`.
-     - Expected: HAProxy stopped, its config and the SELinux port labels removed, when no other cluster has a control plane on the host. The package stays installed.
-   - `autark8s host configure <host> --apply` for `<new-host>` and for each other host that runs a control plane of the cluster.
-     - Expected: `<old-host>` leaves its backups.
-4. Check:
+2. **Set up the new host's API proxy.** The command shows its changes, then asks. Answer yes only to HAProxy, installed or changed, with `<new>` as its server and the other control planes' hosts as backups. A host new to the cluster also gets the cluster's bridge.
+
+   ```sh
+   autark8s host configure <new-host>
+   ```
+
+3. **Tell the other proxies.** Run this for each host that runs a control plane now, `<old-host>` first. It doesn't ask:
+
+   ```sh
+   autark8s host configure <host> --apply
+   ```
+
+   - **You should see** `<new-host>` added as a backup, and nothing else.
+
+4. **Make the VM.** The command shows the DNS changes and the plan, then asks. Answer yes only when the lines are these:
+
+   ```text
+   dns: would change <api name> A ...                     <new-host address> is added
+   ...talos_cluster.talos_cluster.this                    updated in-place, never created or replaced
+   ...talos_cluster.terraform_data.vms                    updated in-place
+   ...talos_machine.this["<new>"]                         created
+   ...talos_machine.this["<each other node>"]             updated in-place
+   module.host["<new-host>"].module.vm["<new>"]...        created, every line
+   module.host["<new-host>"].libvirt_network.out          created, if no VM of the cluster ran there
+   module.host["<new-host>"].libvirt_volume.talos_iso     created, if no VM of the cluster ran there
+   Plan: ... 0 to destroy.
+   ```
 
    ```sh
    autark8s cluster sync <cluster>
+   ```
+
+   - **If it fails with `connection refused` to `<new ip>:50000`,** the VM is still booting. Wait a minute and run it again. Answer yes only when every change it shows is on the list above.
+
+5. **Wait until it has joined,** ten minutes at most. Repeat:
+
+   ```sh
+   talosctl -n <old ip> etcd members
+   kubectl get node <new>
+   ```
+
+   - **You should see** `<n>` + 1 members, each with `LEARNER` `false` ([etcd and quorum](../concepts/etcd-and-quorum.md)), and the node.
+   - **If it doesn't join,** see [nodes on a vSwitch can't reach each other](../troubleshooting/cross-vswitch-connectivity.md).
+
+## 3. Remove the old control plane
+
+1. **Check the new control plane.** Each command has its result under it.
+
+   ```sh
+   talosctl -n <old ip> etcd members
+   ```
+
+   - `<n>` + 1 members, each with `LEARNER` `false`, and `<old ip>` on the line of `<old>`.
+
+   ```sh
+   talosctl -n <cp ips> etcd status
+   ```
+
+   - A line for each control plane, no `ERRORS`, and `RAFT INDEX` ten apart at most, such as 52310 and 52314.
+
+   ```sh
+   kubectl wait node/<new> --for=condition=Ready --timeout=5m
+   kubectl -n kube-system wait pod/kube-apiserver-<new> pod/kube-controller-manager-<new> pod/kube-scheduler-<new> --for=condition=Ready --timeout=5m
+   ```
+
+   - `condition met` for the node and three pods. `NotFound` means not made yet: run it again, for five minutes at most.
+
+   ```sh
+   talosctl -n <node ips> get statichosts
+   ```
+
+   - For each node, the line of `<api name>` holds every address in `<cp ips>`.
+
+   ```sh
+   curl -sk --resolve <api name>:6443:<new-host address> https://<api name>:6443/version -w '%{http_code}\n'
+   ```
+
+   - It ends with `401`.
+
+2. **Take a snapshot,** a last copy of etcd before its member is wiped. It holds the cluster's Secrets: leave it where it is. `<kept ip>` is a control plane that stays, or `<old ip>` when the cluster had only one.
+
+   ```sh
+   folder="$(autark8s cluster runtime-folder <cluster>)" &&
+     snapshot="$folder/etcd-before-move.snapshot" &&
+     talosctl -n <kept ip> etcd snapshot "$snapshot"
+   ```
+
+   - **You should see** that the snapshot was saved, and no error.
+
+3. **Reset the old control plane. This can't be undone:** it leaves etcd, its disk is wiped and its VM shuts down. Go on only if you saw every result of 3.1 and 3.2. The command returns at once, and 3.4 shows its result.
+
+   ```sh
+   talosctl -n <old ip> reset --wait=false
+   ```
+
+4. **Wait until it is gone,** about 80 seconds, ten minutes at most. Repeat:
+
+   ```sh
+   talosctl -n <new ip> etcd members
+   ssh root@<old-host> virsh domstate <old>
+   ```
+
+   - **You should see** `<n>` members without `<old>`, and `shut off`.
+   - **If not,** `<old>` can't be brought back: keep `<new>` running, don't reset anything again, and ask for help.
+
+5. **Remove its node,** then go straight on: until step 4.1 is done, a `cluster sync` would start the old VM again.
+
+   ```sh
+   kubectl delete node <old>
+   ```
+
+## 4. Remove the old VM
+
+1. **Take it out of the topology.** Remove `<old>` from `topology/clusters/<cluster>.yaml`. Leave `hosts` as it is.
+
+   ```sh
+   autark8s cluster sync <cluster> --files-only
+   autark8s check --only topology-schema --only host-capacity
+   ```
+
+   - **You should see** both checks pass. Commit.
+
+2. **Delete the VM.** The command shows what it deletes, the DNS changes and the plan, then asks. Answer yes only when no other control plane is named there, and the lines are these. The warning about etcd is expected: step 3 took the member out.
+
+   ```text
+   this deletes volumes of <cluster>:                     <old>'s disk and config ISO, and <old-host>'s Talos ISO if no VM of the cluster is left there
+   <old> is a control plane: its etcd member is lost and is not removed for you; this can break quorum
+   dns: would change <api name> A ...                     <old-host address> is gone
+   ...talos_cluster.talos_cluster.this                    updated in-place, never created or replaced
+   ...talos_cluster.terraform_data.vms                    updated in-place
+   ...talos_machine.this["<old>"]                         destroyed
+   ...talos_machine.this["<each other node>"]             updated in-place
+   module.host["<old-host>"].module.vm["<old>"]...        destroyed, every line
+   module.host["<old-host>"].libvirt_network.out          destroyed, if no VM of the cluster is left there
+   module.host["<old-host>"].libvirt_volume.talos_iso     destroyed, if no VM of the cluster is left there
+   Plan: 0 to add, ...
+   ```
+
+   ```sh
+   autark8s cluster sync <cluster>
+   ```
+
+3. **Check that it is gone:**
+
+   ```sh
+   ssh root@<old-host> virsh list --all
+   ssh root@<old-host> lvs
+   ```
+
+   - **You should see** nothing of `<old>`.
+
+4. **Wait five minutes,** the TTL of the API name. Then take the proxy off the old host:
+
+   ```sh
+   autark8s host configure <old-host> --apply
+   ```
+
+   - **You should see** HAProxy stopped and its config removed, unless another cluster has a control plane there.
+
+5. **Tell the other proxies.** Run this for each host that runs a control plane now:
+
+   ```sh
+   autark8s host configure <host> --apply
+   ```
+
+   - **You should see** `<old-host>` leave the backups.
+
+## 5. Check that the move is done
+
+1. **The cluster matches the topology.** If it asks, answer no.
+
+   ```sh
+   autark8s cluster sync <cluster>
+   ```
+
+   - **You should see** `<cluster> matches its topology: nothing changed`.
+
+2. **The cluster is healthy:**
+
+   ```sh
    kubectl get nodes
    kubectl -n flux-system get kustomizations
    autark8s cluster tofu <cluster> -- output dns_records
+   talosctl -n <new ip> etcd members
    ```
 
-   - Expected: sync ends with `<cluster> matches its topology: nothing changed` (if it asks to make changes instead, answer no); every node is `Ready`; every Kustomization is `True`; `dns_records` lists the hosts that run a control plane of the cluster, `<new-host>` among them and `<old-host>` not.
+   - **You should see** every node `Ready`, every Kustomization `True`, `<n>` members, and in `dns_records` `<new-host address>` but not `<old-host address>`.
 
-## 5. After
+3. **Delete the snapshot:**
 
-- Some hours later, count etcd's warnings:
+   ```sh
+   rm -- "${snapshot:?missing snapshot path}"
+   ```
 
-  ```sh
-  talosctl -n <new ip> logs etcd | grep -c 'slow fdatasync'
-  talosctl -n <new ip> logs etcd | grep -c 'took too long'
-  ```
-
-  - Warnings during the join are expected. A steady stream after it means the drives are too slow for etcd, and the control plane moves again the same way.
-
-- Remove the snapshot of step 2.
-- With three control planes, etcd has three voting members again: `talosctl -n <ip> etcd members`.
-- When the API doesn't answer: [the API is unreachable](../troubleshooting/api-unreachable.md).
+**The move is done.** Keep the old host running: it is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer.
