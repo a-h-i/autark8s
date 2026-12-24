@@ -249,10 +249,8 @@ e2e_judge_move_gone() {
   if e2e_broken "$E2E_STAGE:gone"; then
     e2e_host_ssh virsh vol-create-as vms "$M_OLD-stray" 4M
   fi
-  local listing left
-  listing=$(e2e_host_ssh 'virsh list --all --name; for pool in $(virsh pool-list --all --name); do virsh vol-list "$pool" | tail -n +3; done; lvs --noheadings -o lv_name') \
-    || e2e_fail gone "could not list the VMs and volumes of $M_OLD_HOST"
-  left=$(rg "$M_OLD" <<<"$listing" || true)
+  local left
+  left=$(e2e_left_on_host "$M_OLD") || e2e_fail gone "could not list the VMs and volumes of $M_OLD_HOST"
   [[ -z $left ]] || e2e_fail gone "$M_OLD_HOST still has: $left"
 }
 
