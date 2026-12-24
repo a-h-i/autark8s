@@ -2,19 +2,11 @@
 #MISE description="Tests for scripts/build-adi-archives"
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "adi/drivers/go.work",
-#MISE   "adi/drivers/nope/go.mod",
-#MISE   "adi/drivers/rfc2136/**",
-#MISE   "adi/go.mod",
-#MISE   "adi/go.work",
-#MISE   "adi/proto/autark8s/adi/go.mod",
-#MISE   "adi/proto/autark8s/adi/v1/**",
-#MISE   "adi/proto/autark8s/go.mod",
-#MISE   "adi/proto/go.mod",
-#MISE   "adi/sdk/**",
+#MISE   "adi/**",
 #MISE   "go.work",
 #MISE   "scripts/build-adi-archives",
 #MISE   "tests/scripts/linux-only.bash",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/release-platform-build-adi-archives"]
 #MISE output="summary"

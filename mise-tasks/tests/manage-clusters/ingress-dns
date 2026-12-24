@@ -3,17 +3,7 @@
 #MISE depends=["build:cli"]
 #MISE sources=[
 #MISE   "scripts/traced",
-#MISE   "adi/ccache.conf",
-#MISE   "adi/drivers/ccache.conf",
-#MISE   "adi/drivers/go.work",
-#MISE   "adi/drivers/route53/**",
-#MISE   "adi/go.mod",
-#MISE   "adi/go.work",
-#MISE   "adi/proto/autark8s/adi/go.mod",
-#MISE   "adi/proto/autark8s/adi/v1/**",
-#MISE   "adi/proto/autark8s/go.mod",
-#MISE   "adi/proto/go.mod",
-#MISE   "adi/sdk/**",
+#MISE   "adi/**",
 #MISE   "autark8s.yaml",
 #MISE   "fixture-projects/forgejo/autark8s.yaml",
 #MISE   "fixture-projects/forgejo/kubernetes/**",
@@ -23,6 +13,7 @@
 #MISE   "go.work",
 #MISE   "kubernetes/**",
 #MISE   "scripts/lib/lib.sh",
+#MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/manage-clusters-ingress-dns"]
 #MISE output="summary"
