@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost or rebuild), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost, rebuild or volumes), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -313,6 +313,9 @@ e2e_judge_issuer() {
 # `~` from the password file; and in e2e_judge_vms the libvirt URI's knownhosts and keyfile, and the host's other keys in known_hosts.
 # Set here: E2E_HOME (the HOME of the adopter's commands), E2E_HOST_NAME (the host's name in the project), E2E_HOST_ADDRESS, E2E_HOST_FILE.
 E2E_HOSTS=(small-host small-host-2)
+# The hosts with a second drive, for a data disk, and its type (ssd or hdd). The drive's volume group is `data`.
+declare -A E2E_DATA_DRIVES=()
+E2E_DATA_DRIVE_GIB=32
 E2E_HOST_NAME=small-host
 E2E_HOST_FILE=topology/hosts/$E2E_HOST_NAME.yaml
 E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-26624}
@@ -504,7 +507,8 @@ e2e_host_project() {
 e2e_host_server() {
   local image drive log=$E2E_WORK/$E2E_HOST_NAME-server.log id
   read -r image drive < <(e2e_host_image) || e2e_fail server "Debian's cloud image could not be fetched"
-  jq --arg type "$drive" '.drives[0].type = $type' "$E2E_ROOT/tests/e2e/$E2E_DESCRIPTION-server.json" >"$E2E_WORK/server.json"
+  jq --arg type "$drive" --arg data "${E2E_DATA_DRIVES[$E2E_HOST_NAME]:-}" --argjson gib "$E2E_DATA_DRIVE_GIB" \
+    '.drives[0].type = $type | if $data != "" then .drives += [{type: $data, capacity_gib: $gib}] else . end' "$E2E_ROOT/tests/e2e/$E2E_DESCRIPTION-server.json" >"$E2E_WORK/server.json"
   autark8s-dev server create --namespace "$E2E_NS" --name "$E2E_HOST_NAME" --description "$E2E_WORK/server.json" --image "$image" \
     --address "$E2E_HOST_ADDRESS" --ssh-key "$E2E_WORK/host-key.pub" >"$log" 2>&1 \
     || e2e_fail server "the server was not made: $(tail -n 1 "$log")"
@@ -515,21 +519,33 @@ e2e_host_server() {
 
 # The host file: the fixture's, at the server's address, with what the server has in place of its stand-ins.
 e2e_host_describe() {
-  local p=$E2E_PROJECT file=$E2E_HOST_FILE drive pool cpus
+  local p=$E2E_PROJECT file=$E2E_HOST_FILE drive data pool cpus
   yq -i ".address = \"$E2E_HOST_ADDRESS\" | .libvirt_uri = \"qemu+ssh://root@$E2E_HOST_ADDRESS/system\"" "$p/$file"
   # The first pull writes the hardware and refuses the CPU pools; the server's CPUs go into the pool, and the second must match.
   e2e_adopter autark8s host pull "$E2E_HOST_NAME" >"$E2E_WORK/$E2E_HOST_NAME-pull.log" 2>&1 || true
   cpus=$(e2e_host_ssh nproc) || e2e_fail describe "the server's CPUs could not be counted"
   pool=$(seq -s, 0 $((cpus - 1)))
-  drive=$(yq '.hardware.drives[0].id' "$p/$file")
+  # The server's own drive is the larger one: a data drive has E2E_DATA_DRIVE_GIB.
+  drive=$(yq '.hardware.drives | sort_by(.capacity_gib) | .[-1].id' "$p/$file")
   [[ $drive == nvme-* || $drive == ata-* || $drive == scsi-* ]] || {
     tail -n 5 "$E2E_WORK/$E2E_HOST_NAME-pull.log" >&2
     e2e_fail describe "autark8s host pull read no drive from the server"
   }
   yq -i ".cpus.shared = [$pool] | .storage.system.on = \"$drive\" | .storage.volume_groups.vms.on = \"$drive\"" "$p/$file"
+  if [[ -n ${E2E_DATA_DRIVES[$E2E_HOST_NAME]:-} ]]; then
+    data=$(DRIVE=$drive yq '.hardware.drives | map(select(.id != strenv(DRIVE))) | .[].id' "$p/$file")
+    [[ -n $data && $data != *$'\n'* ]] || e2e_fail describe "$E2E_HOST_NAME must have one drive beside its own; it has: ${data:-none}"
+    DRIVE=$data yq -i '.storage.volume_groups.data = {"on": strenv(DRIVE), "encrypted": true}' "$p/$file"
+  fi
   e2e_adopter autark8s host pull "$E2E_HOST_NAME" >&2 || e2e_fail describe "autark8s host pull does not match the server to the host file"
   e2e_adopter autark8s check --only topology-schema --only host-capacity >&2 || e2e_fail describe "the host file fails its checks"
   git -C "$p" add -A
+}
+
+# e2e_data_disk <node> <disk> <GiB>: gives a node of the copy's small cluster a data disk in the volume group `data` of its host.
+e2e_data_disk() {
+  NODE=$1 DISK=$2 GIB=$3 yq -i '(.node_pools[].nodes | select(has(strenv(NODE))) | .[strenv(NODE)].data_disks[strenv(DISK)]) = {"gib": env(GIB), "storage_pool": "data"}' \
+    "$E2E_PROJECT/topology/clusters/small.yaml"
 }
 
 # The ED25519 key the install recorded for the host, and the one its SSH serves.
