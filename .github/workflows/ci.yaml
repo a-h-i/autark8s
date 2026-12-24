@@ -2,7 +2,7 @@ name: ci
 # A pull request's checks, behind one result for the branch rules to require: `gate`. It runs check, and
 # each other workflow below whose paths match a file the pull request changes (scripts/changed-workflows), or all of
 # them when this file or that script changes; a workflow it skips counts as passed. On main each workflow runs on its
-# own push, and rpm-publish.yaml calls the packages' checks.
+# own push. The packages' checks never run here: no package is published from a release branch.
 on:
   pull_request:
 permissions:
@@ -45,8 +45,7 @@ jobs:
         id: match
         run: |
           scripts/changed-workflows --all-on .github/workflows/ci.yaml --all-on scripts/changed-workflows HEAD^1 \
-            go-unit python-unit selinux-pkg-check host-pkg-check libvirt-exporter-pkg-check smartctl-exporter-pkg-check \
-            autark8s-dev-pkg-check host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
+            go-unit python-unit host-vm images scan-go install-vm adi-live-azure dns-live-azure adi-live-bridge adi-live-google adi-live-rfc2136 adi-live-route53 \
             codeql-go codeql-actions codeql-python > matched
           cat matched >> "$GITHUB_OUTPUT"
           sed 's/^/- /' matched | tee -a "$GITHUB_STEP_SUMMARY"

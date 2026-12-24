@@ -5,11 +5,11 @@ name: deb-publish
 # branch that succeeded, as rpm-publish.yaml does. PKG_CHECK_TRIGGER_PATHS names the files of the repository
 # itself, whose change publishes with no check to call.
 # Only a push to main publishes, after every check it called has passed, and nothing while a unit with a deb has no check
-# here (packaging/require-checks); a release branch runs the checks alone.
+# here (packaging/require-checks).
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
 permissions:
   contents: read
 env:

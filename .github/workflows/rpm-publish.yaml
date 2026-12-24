@@ -4,11 +4,11 @@ name: rpm-publish
 # changes of a run that failed or was cancelled are checked again before anything is published. All of them run
 # when there is no such run, and when the key, this file, ci.yaml or the script that matches the paths changed.
 # Only a push to main publishes, after every check it called has passed, and nothing while a unit with an RPM has no check here
-# (packaging/require-checks); a release branch runs the checks alone.
+# (packaging/require-checks).
 # Only the publish job reads the signing key and the bucket's credentials.
 on:
   push:
-    branches: [main, "release/**"]
+    branches: [main]
 permissions:
   contents: read
 jobs:
