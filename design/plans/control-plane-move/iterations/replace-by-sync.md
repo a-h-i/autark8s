@@ -1,18 +1,18 @@
 # Iteration: replace a lost control plane with a plain sync
 
-Status: draft
+Status: approved 2026-12-24
 
-## To decide (Ahmed)
+## Decided (Ahmed, 2026-12-24)
 
-**The page stops when the project may differ from what was last applied** ([5](#the-scenarios)). Cost: a reader with any commit or edit since their last apply, for another cluster or an update too, or who noted no commit, is left on two control planes with no spare, and asks for help. Recommended.
+**The page stops when the project may differ from what was last applied** ([5](#the-scenarios)). Reason: a sync applies the whole project, and the six expected actions don't show that no other change is waiting. Cost: a reader with any commit or edit since their last apply, for another cluster or an update too, or who noted no commit, is left on two control planes with no spare, and asks for help.
 
-**A failed apply is a stop** ([4](#the-scenarios)), where the published page allows a limited retry. Cost: a reader whose apply failed on a refused connection waits for help instead of retrying. Recommended.
+**A failed apply is a stop** ([4](#the-scenarios)), where [replace-a-control-plane-while-etcd-has-quorum](../../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md) allows a limited retry. Reason: nobody has seen a plain sync's retry plan, so there is nothing to judge one against. Cost: a reader whose apply failed on a refused connection waits for help instead of retrying.
 
 ## Outcome
 
 A cluster of three lost one control plane's VM and system disk. Its reader checks the case, runs `cluster sync`, reads the plan, types `yes`, and has three control planes again under the same names. Nothing is removed from etcd by hand and the topology is not edited.
 
-**Why:** the published page has the reader remove the member by hand, delete the node and rename the control plane in the topology, to do what one sync did in four runs out of four.
+**Why:** `replace-a-control-plane-while-etcd-has-quorum` has the reader remove the member by hand, delete the node and rename the control plane in the topology, to do what one sync did in four runs out of four.
 
 ## Test levels
 
@@ -27,7 +27,7 @@ A **stop** means: change nothing, keep every disk, and ask for help.
 
 **1. The lost control plane is replaced.** Talos removes the old member by hostname and the new VM joins: three voters, the old member's ID gone, an object made before the loss still there, and a second sync changes nothing.
 
-- **Test: live,** one run of `lost3` as it follows the new page: it judges a dry plan, then runs `--apply`. It loses the first control plane by name, as today. The same run is the guard for a Talos upgrade.
+- **Test: live,** one run of `lost3` as it follows the rewritten `replace-a-control-plane-while-etcd-has-quorum`: it judges a dry plan, then runs `--apply`. It loses the first control plane by name, as today. The same run is the guard for a Talos upgrade.
 
 **2. The page goes on only with a quorum it has seen.** Each survivor answers `etcd status` itself, both name the same leader, it is one of the two, and each lists the three expected voters. Silence, disagreement or anything unclear is a stop. Sync itself runs without quorum and says nothing.
 
