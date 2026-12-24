@@ -13,7 +13,8 @@ command under strace and fails the task when it used a file of the repository th
 - a folder it listed must have `<folder>/**` on the list, or `**` on it or an ancestor (the root: `*`, `**` or
   `**/*`), so that a new file does.
 A source that starts with `!` takes paths off the list, and one after it takes them back. Paths git ignores are not
-held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. A trace that can't be read
+held, nor the ones a command of `cache.command_inputs` names on a line that starts with `ambient: `. An exclusion that
+takes only some files out of a folder, such as `!data/*.json`, is not held against a listing of that folder. A trace that can't be read
 fails the task, and so does a git that can't say what is ignored. A trace without its command's end is a strace that
 died: the command runs once more. TRACED_WRITE=1 traces too, and adds what is missing to the task's `sources`.
 A task that declares no cache is never traced: mise runs it every time.
@@ -116,8 +117,7 @@ class Trace:
         self.cwd.setdefault(pid, [None])[0] = path
 
     def line(self, pid, rest, line):
-        # A thread that dies as its process exits leaves a call strace could no longer read, which returned nothing,
-        # and so does a process still in a call when strace ends.
+        # A call that a dying thread or the end of strace cut off returned nothing.
         lost = rest.startswith("???(") and rest.endswith((UNFINISHED, "= ?"))
         if lost or rest.endswith("<detached ...>") or (rest.startswith("<... ??? resumed>") and rest.endswith("= ?")):
             return
@@ -409,8 +409,10 @@ NOTICES = []
 
 
 def task_environment(root, depends, masks):
-    """The command's environment: no project or git checkout of the caller's, and only the checkout's own CLI."""
+    """The command's environment: no project, git checkout or `go env -w` setting of the caller's, and only the checkout's own CLI."""
     env = {k: v for k, v in os.environ.items() if k != "AUTARK8S_PROJECT" and not k.startswith("GIT_")}
+    # Go reads its `go env -w` file unless told not to, and no key holds that file.
+    env["GOENV"] = "off"
     with open(os.path.join(masks, "autark8s"), "w", encoding="utf-8") as handle:
         handle.write('#!/bin/sh\necho "this task has no CLI: add depends=[\\"build:cli\\"] to it" >&2\nexit 127\n')
     os.chmod(os.path.join(masks, "autark8s"), 0o755)

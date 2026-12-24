@@ -22,7 +22,7 @@ die() {
 minimum_of() {
   local found
   found=$(awk -v area="$1" '$1 == area { print $2 }' "$minimums")
-  [[ $found =~ ^[0-9]+$ ]] || die "scripts/coverage-minimums gives $1 no whole percent"
+  [[ $found =~ ^(0|[1-9][0-9]?|100)$ ]] || die "scripts/coverage-minimums gives $1 no whole percent from 0 to 100"
   echo "$found"
 }
 
@@ -41,8 +41,9 @@ summary() {
   local area minimum lcov found hit figure
   echo "| Area | Lines covered | Minimum |"
   echo "| --- | ---: | ---: |"
-  while read -r area minimum; do
+  while read -r area _; do
     [[ -n $area && $area != '#'* ]] || continue
+    minimum=$(minimum_of "$area")
     lcov=.cache/coverage/$area.lcov
     [[ -f $lcov ]] || lcov=.cache/coverage/$area.below
     if [[ -f $lcov ]]; then
@@ -72,7 +73,8 @@ case ${1:-} in
     ((found > 0)) || die "$lcov of $area holds no line"
     figure=$(percent "$found" "$hit")
     rm -f -- ".cache/coverage/$area.below"
-    if ((hit * 100 < minimum * found)); then
+    # Passes only on a true comparison: a value bash can't compare fails.
+    if ! ((hit * 100 >= minimum * found)); then
       # The task's outputs are removed when it fails: the summary reads this copy.
       mkdir -p .cache/coverage
       cp -- "$lcov" ".cache/coverage/$area.below"

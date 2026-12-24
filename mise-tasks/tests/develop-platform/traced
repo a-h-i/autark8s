@@ -129,6 +129,12 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   [ "$status" -eq 0 ]
 }
 
+@test "a task's go reads no go env file, traced or not" {
+  task '"data/one"' 'cat data/one; [ "$GOENV" = off ]'
+  GOENV=$BATS_TEST_TMPDIR/goenv one
+  [ "$status" -eq 0 ]
+}
+
 @test "a failing test keeps its exit status and runs again" {
   task '"data/one"' 'cat data/one; exit 3'
   one
