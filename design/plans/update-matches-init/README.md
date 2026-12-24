@@ -11,3 +11,4 @@
 | [findings.md](findings.md)                                               | What runs of the released CLIs showed                 |
 | [iterations/2-versions-scenarios.md](iterations/2-versions-scenarios.md) | What `update` does with the core parts' versions      |
 | [iterations/3-journey-scenarios.md](iterations/3-journey-scenarios.md)   | What the journey promises                             |
+| [iterations/3-journey.md](iterations/3-journey.md)                       | The builder's plan of the journey                     |
