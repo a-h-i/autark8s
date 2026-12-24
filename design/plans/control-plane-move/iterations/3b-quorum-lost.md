@@ -36,16 +36,17 @@ Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices
 - **when** the operator comes back to the page,
 - **then** it stops them: start no old VM, unlock no encrypted host, keep the old ones apart, ask for help.
 - **Refusals:** the survivor's etcd is wiped and waits; the survivor is recovered and leads alone; the operator doesn't know.
-- **If old ones already came back,** the page says to stop writing to the cluster, cut the old ones off, and ask for help before judging whose data is right. It gives no repair: a reset makes them join again, and loses what they alone had written.
+- **If old ones already came back,** the page says to stop writing to the cluster, and to ask for help before judging whose data is right. A VM that a recovery was run on is never turned off. Another is turned off only if everyone who can run a recovery was asked, and they, or their record, confirm that it was not recovered and has not joined since; otherwise none is. It gives no repair: a reset makes them join again, and loses what they alone had written.
 
 **1. The snapshot comes before anything else.**
 
 - **Given** a survivor that has not restarted since the loss, and whose etcd says "no leader",
-- **when** the operator follows step 1 of the restore page,
+- **when** the operator follows the entry page,
 - **then** a new snapshot is on their machine, with the hash, revision and key count that the command printed, and nothing in the cluster has changed. The page says not to restart the survivor before this.
 - **Break:** no snapshot is taken, into an empty folder; the check says stop.
+- **It is on the entry page, under "Several are lost",** and a stop follows it. This was written for step 1 of the restore page, whose step 2 is a wipe that no stage has proven beside lost control planes. 4b moves it there.
 
-**2. Before the wipe, every lost control plane is gone.** Choice 1.
+**2. Before the wipe, every lost control plane is gone.** Choice 1. Its gate comes with 4b, which brings the wipe. In 4a-ii the entry page stops this reader, and the stage shows only that the check names two VMs that are shut off.
 
 - **Given** the snapshot,
 - **when** the operator reaches the gate before the wipe,
@@ -171,7 +172,7 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 | last  | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
 - **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
-- **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. Until it exists, 4a-ii's page relies on its stop rule: the reader starts the VMs, and stops if the members and the leader are not what the step expects.
+- **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. It comes with 4a-ii. It doesn't look at the disk: a wiped one that is started waits and changes nothing, and the page's last step stops the reader.
 - **4b hands off only step 1 of `start-etcd-from-a-snapshot`,** and does its own credentials and checks. The procedure's step 2 waits on the first control plane by name, which may be lost, and its step 3 stops on a node that isn't `Ready`, as the lost ones aren't.
 - **7 and 17 are proven with one control plane:** the check reads one host at a time and never asks the cluster, so two more show nothing new. A reader who stops after the first host stays unshown.
 - **4a-i stops its reader safely by itself:** until 4a-ii gives the entry page its route, it says to change nothing and ask for help.
