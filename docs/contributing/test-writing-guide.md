@@ -22,11 +22,11 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 ## 2. Which test to write
 
-| Kind        | Proves                                             | Runs against                                                                                              |
-| ----------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Unit        | A part behaves as its interface says               | The part, with our own code used for real, and fakes only at the edge ([§3](#3-fakes-and-shared-helpers)) |
-| Integration | An assumption of ours about something else holds   | The real thing: a VM, a kind cluster, a provider's sandbox zone                                           |
-| End-to-end  | An outcome works for an adopter, through the whole | A project's commands against the dev platform                                                             |
+| Kind        | Proves                                             | Runs against                                                                                          |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Unit        | A part behaves as its interface says               | The part alone. What it calls runs for real or is replaced, as [§3](#3-fakes-and-shared-helpers) says |
+| Integration | An assumption of ours about something else holds   | The real thing: a VM, a kind cluster, a provider's sandbox zone                                       |
+| End-to-end  | An outcome works for an adopter, through the whole | A project's commands against the dev platform                                                         |
 
 [testing.md](testing.md#1-the-approach) says which layer each part of the platform is tested at.
 
@@ -59,16 +59,18 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 ## 3. Fakes and shared helpers
 
-A fake, stub or mock serves the code under test, never the test. Each one is a belief about something we did not run, so there are as few as the test can do with.
+A fake, stub or mock is a belief about something the test did not run. It is sound when something else holds that belief: a type the compiler checks, the replaced part's own tests, output taken from a real run, or a live proof. It earns its place when running the real thing would cost the test more than the belief does.
 
-- **Our own code runs for real:** the checkout's `autark8s`, our scripts, roles and modules. A fake between two of our own parts hides whether they fit.
-- **A tool that runs here offline runs for real too:** the binaries `mise.toml` pins, such as `sops` on a fixture's keys, `kustomize`, `tofu validate` and `mise` itself. A fake of one can only be more forgiving than the tool.
+- **Test the part that holds the new behaviour.** A change to how a path is computed is shown by a test of the function that computes it, not by a run of the command above it with everything the command needs.
+- **Between two parts of our own, a mock is sound when the replaced part has its own tests and the compiler holds its signature.** In Go, the caller reaches it through a package variable of function type or an interface, and the test sets its own ([§5](#5-go-tests)). The caller's test then needs none of what the replaced part needs. The mock answers as that part's contract says, never with whatever makes the test pass.
+- **Where nothing holds the signature, our parts run together:** a script that calls the checkout's `autark8s`, a role and its filter, a check and its library. A fake between them can drift from the real part with no test failing.
+- **A tool that runs here offline runs for real where that is cheap:** the binaries `mise.toml` pins, such as `sops` on a fixture's keys, `kustomize`, `tofu validate` and `mise` itself. A fake of one is a belief that nothing checks. One is fair where the real tool is slow, or can't be made to fail the way the test needs.
 - **A fake stands in for what reaches a host, a cluster, a provider or the network** (`ssh`, `kubectl`, `curl` for the Robot API), **for what would change this machine** (`nmcli`, the disk tools), **and for what can't give the same answer twice,** such as the clock.
 - **It prints what the real tool prints, where it prints it,** and fails the way the real tool fails. A fake more forgiving than the tool hides the fault the test exists for. Take its output from a real run when one exists.
 - **It goes first on `PATH` and records its arguments to a file.** For code whose work is to drive other tools, the calls and their order are the outcome, and the test asserts them. Between our own parts, a test asserts outcomes, not calls.
 - **Each tool has one fake, shared by every suite that needs it.** Copies drift apart, and then two suites believe different things about one tool. Before writing one, search for the one that exists.
 - **A test that skips a step tests less than it says.** A step left out because it needs set-up the tests lack is listed in [testing.md](testing.md#3-what-the-tests-cant-show).
-- **Adding a fake so that a test passes weakens the test.** So does making one more forgiving. Stop, and say so.
+- **Adding a fake so that a failing test passes weakens the test.** So does making one more forgiving. Stop, and say so. A fake a new test is designed around is not that.
 
 Helpers follow the same rule: one, shared, where suites would repeat each other.
 
@@ -171,6 +173,7 @@ The `macos` job is the only proof on BSD tools: no local command stands in for a
 The CLI, the dev platform and ADI are tested with `go test`, run with their coverage report by `mise run test-go`.
 
 - **A test goes through the package's interface,** never its internals, so it survives a refactor.
+- **A call that a test replaces goes through a package variable of function type, or an interface,** as `goos` and `volumes` do in [runtimedir.go](../../cli/internal/runtimedir/runtimedir.go). The test sets it and puts it back in a cleanup. Its replacement must have the same signature, so a change to the contract breaks the test's build. A test that sets one does not run in parallel with its package's others.
 - **A helper or a fake that a second package needs moves to a `<package>test` package** ([§3](#3-fakes-and-shared-helpers)). It is not written again.
 - **A branch on the operating system is tested for each one,** by passing the system in. In CI the Go tests run on Linux only, so a macOS branch that no test passes in is run nowhere there.
 - **A test that changes the environment or the working folder can't run in parallel.** Pass the value in where the code allows it.
