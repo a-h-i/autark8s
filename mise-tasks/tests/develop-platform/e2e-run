@@ -752,16 +752,16 @@ STUB
   source "$repo/tests/e2e/volumes.sh"
   e2e_volumes_names
   E2E_WORK=$BATS_TEST_TMPDIR
-  names='archive archive/data_00000-1.vg other'
+  names=(archive archive/data_00000-1.vg other)
   e2e_adopter() {
     [[ -z ${silent:-} ]] || return 1
-    printf '%s\n' . $names
+    printf '%s\n' . "${names[@]}"
   }
   e2e_volumes_archives >"$E2E_WORK/archives.before"
   [ "$(cat "$E2E_WORK/archives.before")" = archive/data_00000-1.vg ]
   run e2e_judge_volumes_archive
   [ "$status" -eq 0 ]
-  names+=' archive/data_00001-2.vg'
+  names+=(archive/data_00001-2.vg)
   run e2e_judge_volumes_archive
   [ "$status" -eq 1 ]
   [[ "$output" == *"FAIL archive: LVM wrote to the worker's /tmp: archive/data_00001-2.vg"* ]]

@@ -269,6 +269,7 @@ if [[ $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; the
   e2e_three_names
   e2e_step three "$E2E_WORK/three.log" e2e_three_project
 fi
+
 for step in trust state repository issuer; do
   e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
 done
