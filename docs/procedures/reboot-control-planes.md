@@ -29,14 +29,7 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
    - Expected: one line per control plane, the same `RAFT INDEX` give or take a few, and no `ERRORS`.
    - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. A control plane whose VM is lost: [replace it](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md) first.
 
-2. **Take a snapshot** of etcd before the first reboot. It holds every Secret: keep it where only you read it, and remove it when it is no longer needed.
-
-   ```sh
-   talosctl -n <ip> etcd snapshot "$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
-   ```
-
-   - Expected: the snapshot saved, with its size and key count.
-   - To restore from it: [restore-etcd-after-quorum-is-lost.md](../runbooks/restore-etcd-after-quorum-is-lost.md).
+2. **Take a snapshot** before the first reboot: follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
 
 3. **Reboot one control plane:**
 

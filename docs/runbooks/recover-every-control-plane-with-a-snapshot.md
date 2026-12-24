@@ -24,7 +24,7 @@ config="$(autark8s cluster talosconfig <cluster>)" &&
 - Expected: no error. **If it prints an error, run nothing below.**
 - **On macOS,** then run `export XDG_RUNTIME_DIR="${TALOSCONFIG%/autark8s/*}"`: the snapshot's folder is the CLI's RAM disk, which `XDG_RUNTIME_DIR` may not point at.
 
-Then look at the snapshot, taken as [restoring etcd](restore-etcd-after-quorum-is-lost.md#1-when-to-take-a-snapshot) says:
+Then look at the snapshot, taken as [taking an etcd snapshot](../procedures/take-an-etcd-snapshot.md) says:
 
 ```sh
 snapshot="$XDG_RUNTIME_DIR/autark8s/<cluster>/etcd.snapshot"
