@@ -69,3 +69,11 @@ mise-tasks/elsewhere/forgotten: nothing runs it: give it #MISE tags=["check"], o
   [ "$status" -eq 1 ]
   [[ $output == *"mise-tasks/check/a: not executable, so it is no task to mise: chmod +x it"* ]]
 }
+
+@test "fails for an excepted file that is not executable" {
+  task scan-go
+  chmod -x "$co/mise-tasks/scan-go"
+  run "$co/scripts/check-task-tags"
+  [ "$status" -eq 1 ]
+  [ "$output" = 'mise-tasks/scan-go: not executable, so it is no task to mise: chmod +x it' ]
+}

@@ -54,7 +54,7 @@
     {
       "customType": "regex",
       "description": "The govulncheck the scan-go task runs",
-      "managerFilePatterns": ["/^mise\\.toml$/"],
+      "managerFilePatterns": ["/^mise-tasks/scan-go$/"],
       "matchStrings": ["golang\\.org/x/vuln/cmd/govulncheck@(?<currentValue>v[0-9.]+)"],
       "depNameTemplate": "golang.org/x/vuln",
       "datasourceTemplate": "go"

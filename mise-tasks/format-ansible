@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Format the Ansible YAML with ansible-lint"
+#MISE depends=["ansible-deps"]
+#MISE sources=["ansible/**/*.yml", "ansible/**/*.yaml", "!@gitignore"]
+#MISE dir="{{ config_root }}/ansible/ansible_collections/autark8s/host"
+#MISE env={ANSIBLE_COLLECTIONS_PATH="{{ config_root }}/ansible:{{ config_root }}/ansible/collections"}
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# ansible-lint formats what it lints, and applies its rules' own fixes. It exits 8 when it fixed something.
+ansible-lint --offline --nocolor -q --fix . || [ $? -eq 8 ]

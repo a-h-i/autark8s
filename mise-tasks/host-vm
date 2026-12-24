@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Run the host playbook against a throwaway VM, twice"
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Needs KVM, QEMU with UEFI firmware (OVMF), make, and podman or docker.
+exec tests/host-vm/run fresh "$@"

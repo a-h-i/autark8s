@@ -93,6 +93,7 @@ sections:
       - docs/concepts/hosts-clusters-and-nodes.md
       - docs/concepts/secrets.md
       - docs/concepts/talos-linux.md
+      - docs/concepts/etcd-and-quorum.md
       - docs/concepts/opentofu-roots-and-state.md
       - docs/concepts/flux-and-the-three-layers.md
       - docs/concepts/networks.md

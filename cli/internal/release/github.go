@@ -19,6 +19,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // Release is one release GitHub lists.
@@ -202,7 +203,23 @@ func (g GitHub) get(ctx context.Context, path string, v any) (int, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, fmt.Errorf("GitHub answered %s", resp.Status)
+		return resp.StatusCode, refusal(resp)
 	}
 	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(v)
+}
+
+// refusal is the error for an answer that is not a 200; one over GitHub's request limit says when to try again,
+// and how to raise the limit when no GITHUB_TOKEN is set.
+func refusal(resp *http.Response) error {
+	if resp.Header.Get("X-RateLimit-Remaining") != "0" || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return fmt.Errorf("GitHub answered %s", resp.Status)
+	}
+	wait := "later"
+	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		wait = "after " + time.Unix(reset+59, 0).Format("15:04")
+	}
+	if os.Getenv("GITHUB_TOKEN") == "" {
+		wait += ", or set GITHUB_TOKEN to a GitHub token, which has a higher limit"
+	}
+	return fmt.Errorf("GitHub answered %s: its limit on requests is reached; try again %s", resp.Status, wait)
 }

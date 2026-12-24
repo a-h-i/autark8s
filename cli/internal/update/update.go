@@ -166,17 +166,15 @@ func (o Options) proceed(st *state) error {
 			}
 			st.Pending = &pending{Version: v, UntrackedBefore: before}
 		}
-		changed, stopped, err := o.apply(st, v)
-		changed = unionOf(st.Pending.Changed, changed)
+		stopped, err := o.apply(st, v)
 		if err == nil && len(stopped) > 0 {
 			st.Todo = st.Todo[1:]
-			return o.stop(st, v, changed, stopped)
+			return o.stop(st, v, stopped)
 		}
 		if err == nil {
-			err = commit(o.Root, commitMessage(v), changed)
+			err = commit(o.Root, commitMessage(v), st.Pending.Changed)
 		}
 		if err != nil {
-			st.Pending.Changed = changed
 			return o.failed(st, v, err, stopped)
 		}
 		st.Todo = st.Todo[1:]
@@ -403,30 +401,36 @@ func (o Options) startedBy() string {
 	return buildinfo.Dev
 }
 
-// apply moves the pins and runs the version's snapshot with the verified digests. It returns the files the steps changed, and
-// the files a step could not settle, those of the steps before a failing one included.
-func (o Options) apply(st *state, v string) (changed []string, stopped []Unsettled, err error) {
+// apply moves the pins and runs the version's snapshot with the verified digests, and saves what each step changed or could
+// not settle before the next one runs. It returns the files not settled, those of the steps before a failing one included.
+func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 	from := st.From
 	if len(st.Taken) > 0 {
 		from = st.Taken[len(st.Taken)-1]
 	}
 	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
 	for _, step := range append([]Step{pinStep{st: st, embeddedTools: o.Snapshots.embedsTools(v)}}, o.Snapshots.For(v).Steps...) {
-		files, err := step.Apply(env)
-		changed = append(changed, files...)
+		written, err := step.Apply(env)
+		st.Pending.Changed = unionOf(st.Pending.Changed, written)
 		var stop *Stop
 		if errors.As(err, &stop) {
 			stopped = append(stopped, stop.Files...)
+			st.Pending.Named = unionOf(st.Pending.Named, files(stop.Files))
 		} else if err != nil {
-			return changed, stopped, err
+			return stopped, err
+		}
+		if len(written) > 0 || stop != nil {
+			if err := st.save(o.Root); err != nil {
+				return stopped, err
+			}
 		}
 	}
 	// A stopped target is raised by --continue, once its files are fixed.
 	if len(stopped) == 0 && o.raises(st, v) {
-		files, err := raiseVersions{st}.Apply(env)
-		return append(changed, files...), stopped, err
+		_, err := raiseVersions{st}.Apply(env)
+		return stopped, err
 	}
-	return changed, stopped, nil
+	return stopped, nil
 }
 
 // raises says whether the commit of version v raises the versions of the platform's core parts: the target's alone, so no
