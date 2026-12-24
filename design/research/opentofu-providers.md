@@ -93,6 +93,19 @@ Checked on 2026-10-31 with OpenTofu 1.13.2, `dmacvicar/libvirt` 0.9.9 and `sider
 - **libvirt: every `libvirt_network` attribute but `autostart` forces a replacement.** I: a replaced network leaves the attached VMs' taps off its new bridge until they restart. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/network_resource.go#L46-L70
 - **libvirt: a `libvirt_domain` update** stops the guest (ACPI shutdown, 30 s by default, then forced off). Only `name` and `type` replace the domain. V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/domain_resource.go#L533-L556 and https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/codegen/policy/field_policy.go#L82-L100
 
+### A volume's content, and the VM that reads it (checked 2026-12-24)
+
+Provider 0.9.9, OpenTofu 1.13.12, libvirt 12.5.0 and 12.6.0. **L** was run, with a Talos v1.14.7 VM where a VM is named.
+
+- **The provider can't change a volume's content in place:** a volume's update always fails (`volume_resource.go:473`), so a change replaces it. A running VM keeps the old file open, and a node that is reset reads the old one. L; V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/provider/volume_resource.go
+- **`virsh vol-upload` into the same volume reaches a running VM** with no restart: the file keeps its inode, owner and SELinux label. `virsh change-media --update` and `update-device` with the same volume report success, and QEMU does not open the file again. L
+- **`vol-upload` ends with 0 for input that ended early,** with the new start and the old end in the volume. It makes a volume that is too small larger, and it does not flush the file to the disk. L; the flush by reading `src/util/virfdstream.c`
+- **A volume made with `capacity` and no `create`** shows no change in the next plan, before and after it is filled. L
+- **A new volume in a folder pool is root's until a VM is started with it,** then `qemu`'s, and stays so after the VM stops when the drive is read-only. L, on Fedora and on an AlmaLinux 10 host our playbook set up
+- **`virsh domstate` ends with 1 both for a VM that is not there and for a failed lookup.** L
+- **`virsh` ignores `knownhosts` in the URI,** where the provider honours it. The provider takes `~` from `$HOME`, `ssh` from the password file. L; V (code): https://github.com/dmacvicar/terraform-provider-libvirt/blob/v0.9.9/internal/libvirt/dialers/factory.go
+- **Bash reads its rc files when `sshd` starts it,** also for `bash -c`, and AlmaLinux's `/etc/bashrc` fails under `set -u`. `--norc` stops it. L
+
 ## Forgetting resources
 
 Checked on 2026-12-19 with OpenTofu 1.13.11.

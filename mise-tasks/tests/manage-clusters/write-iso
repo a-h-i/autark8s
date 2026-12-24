@@ -98,7 +98,7 @@ volume_hash() {
 
 # holds <config>: the last write ended well, printed nothing but xorriso's banner, and the volume is an ISO that holds the config.
 holds() {
-  [[ "$status" -eq 0 && -z "$(grep -v -e '^xorriso ' -e '^$' <<<"$output")" ]] || {
+  { [ "$status" -eq 0 ] && ! grep -qv -e '^xorriso ' -e '^$' <<<"$output"; } || {
     echo "$output"; return 1
   }
   local config
