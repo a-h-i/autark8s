@@ -137,10 +137,10 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 }
 
 @test "a task gets none of the caller's Go settings" {
-  task '"data/one"' 'cat data/one; ! env | grep "=caller$"'
+  task '"data/one"' 'cat data/one; ! env | grep "=set-by-the-caller$"'
   local name
   for name in GOFLAGS GOTOOLCHAIN GOOS GOARCH CGO_ENABLED GOEXPERIMENT GOWORK GODEBUG GOFIPS140 GOAMD64 GOARM64; do
-    export "$name=caller"
+    export "$name=set-by-the-caller"
   done
   one
   [ "$status" -eq 0 ]
