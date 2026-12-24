@@ -72,6 +72,8 @@ The plan refuses before any change, and names the command and the device:
   2. Take the drive out. If nothing on it is needed and it can be written, wipe it instead: `lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS` shows whether it is the one the refusal names, and that nothing on it is in use.
   3. Run again.
 
+  **"Can't be read clearly: the kernel has …":** the drive's partition table was changed, and the kernel still has the old one. Run the `blockdev --rereadpt` command the refusal gives, which reads the table again and writes nothing, then run again. `Device or resource busy` means something on the drive is in use.
+
   A run that removes and resizes nothing goes on, and `notes` names the drive. A blank drive or an empty card reader is not refused.
 
 - **What it reads doesn't add up:** a command failed or printed nothing, or two tools disagree about a device. Run the named command by hand. When udev was still probing, a second run is enough.

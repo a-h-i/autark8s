@@ -4607,6 +4607,64 @@ def test_nothing_is_removed_beside_a_drive_that_shows_a_table_which_cant_be_read
     assert refusal.startswith(f"{USB} (on {ON_USB}) can't be read with `sfdisk --json {USB}`, so it may hold a copy")
 
 
+def beside_partitions(label, *parts):
+    """built() beside a drive off the host file with these partitions, whose table has that label."""
+    sc = built()
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 512 * GIB, "table": label, "partitions": list(parts)}}
+    return sc
+
+
+USB1 = {"n": 1, "start": 2048, "size": 4096}
+USB2 = {"n": 2, "start": 8192, "size": 4096, "disk_missing": True}
+STALE = f"{USB} (on {ON_USB}) can't be read clearly: the kernel has {USB}2, which its partition table doesn't have"
+
+
+@pytest.mark.parametrize("label", ["gpt", "dos"])
+@pytest.mark.parametrize("others", [[], [USB1]], ids=["an empty table", "a table with another partition"])
+@pytest.mark.parametrize("decl, change", [(VMS_ONLY, "remove_vg data"), (RESIZED, "resize_partition vms")])
+def test_nothing_is_removed_or_resized_beside_a_drive_whose_table_lacks_a_partition_of_the_kernel(
+    label, others, decl, change
+):
+    [refusal] = errors(beside_partitions(label, *copy.deepcopy(others), dict(USB2)), decl)
+    assert refusal.startswith(f"{STALE}, so it may hold a copy of what the plan would change (")
+    assert change in refusal
+    assert refusal.endswith(f"): detach it, or run `blockdev --rereadpt {USB}`, then run again")
+
+
+def test_a_partitioned_mapping_on_a_drive_off_the_host_file_isnt_taken_for_a_drive_with_an_old_table():
+    sc = built()
+    sc["unlisted"] = {"usb-Z": {"dev": USB, "size": 8 * GIB, "content": {"luks": {"uuid": HDD_LUKS, "mapper": "usb"}}}}
+    obs = render(sc)
+    tree = json.loads(obs["commands"]["lsblk"]["stdout"])
+    part = {
+        "name": "/dev/mapper/usb1",
+        "type": "part",
+        "size": GIB,
+        "start": 2048,
+        "log-sec": 512,
+        "mountpoints": [None],
+    }
+    next(d for d in tree["blockdevices"] if d["name"] == USB)["children"][0]["children"] = [part]
+    obs["commands"]["lsblk"]["stdout"] = json.dumps(tree)
+    obs["commands"]["wipefs:usb1"] = {"rc": 0, "stdout": wipefs()}
+    assert plan(observation=obs, decl=NO_VMS)["errors"] == []
+
+
+def test_a_run_with_nothing_to_remove_goes_on_beside_a_drive_whose_table_lacks_a_partition_of_the_kernel():
+    result = plan(beside_partitions("gpt", dict(USB2)))
+    assert (result["errors"], result["actions"]) == ([], [])
+    assert result["notes"] == [
+        f"{STALE}. This run removes and resizes nothing; one that does is refused until {USB} can be read"
+    ]
+
+
+@pytest.mark.parametrize("label, parts", [("gpt", []), ("dos", []), ("gpt", [USB1]), ("dos", [USB1])])
+def test_a_drive_whose_table_and_kernel_agree_stops_nothing_and_isnt_mentioned(label, parts):
+    result = plan(beside_partitions(label, *copy.deepcopy(parts)), NO_VMS)
+    assert (result["errors"], result["notes"]) == ([], plan(built(), NO_VMS)["notes"])
+    assert steps(result) == actions(built(), NO_VMS)
+
+
 def test_a_run_with_nothing_to_remove_goes_on_beside_a_drive_that_cant_be_read_and_says_so():
     failed = {"rc": 1, "stdout": ""}
     sc = edit(edit(twin_partition(built(), A, 4), "wipefs:sdz", failed), "table:sdz", failed)

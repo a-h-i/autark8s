@@ -148,17 +148,27 @@ new_same() { # refuses a drive whose partitions aren't the good drive's with GUI
     { echo "STOP: $NEW has a GUID of $GOOD, or one twice"; return 1; }
   [ "$new" = "$(kernel_of "$NK")" ] || { echo "STOP: the kernel has other partitions on $NEW than its table"; return 1; }
 }
-new_stop() { # stops the arrays that lie on the new drive's partitions alone and aren't the host's
+old_array() { # refuses an array, by its kernel name, that isn't on the new drive's partitions alone, or may be the host's
   new_drive || return 1
-  local old="" m s
+  local s found=unknown
+  [ -n "$1" ] && [ -e "/sys/block/$1/slaves" ] || { echo "STOP: $1 isn't an array"; return 1; }
+  for s in "/sys/block/$1"/slaves/*; do
+    [ -e "/sys/block/$NK/${s##*/}/partition" ] || { echo "STOP: $1 has a member that isn't a partition of $NEW"; return 1; }
+  done
+  s=$(mdadm --detail --export "/dev/$1" | sed -n 's/^MD_UUID=//p')
+  [ -z "$s" ] || { grep -qiF -- "$s" /etc/mdadm.conf 2>/dev/null; found=$?; }
+  case $found in
+    1) ;;
+    0) echo "STOP: $1 is one of the host's arrays, in /etc/mdadm.conf"; return 1 ;;
+    *) echo "STOP: can't tell whether $1 is one of the host's arrays: its UUID or /etc/mdadm.conf can't be read"; return 1 ;;
+  esac
+}
+new_stop() { # stops each array on the new drive, once old_array passes all of them
+  new_drive || return 1
+  local old="" m
   udevadm settle
   for m in $(members "$NK" | cut -d' ' -f1 | sort -u); do
-    for s in "/sys/block/$m"/slaves/*; do
-      [ -e "/sys/block/$NK/${s##*/}/partition" ] || { echo "STOP: $m has a member that isn't a partition of $NEW"; return 1; }
-    done
-    s=$(mdadm --detail --export "/dev/$m" | sed -n 's/^MD_UUID=//p')
-    { [ -n "$s" ] && ! grep -qiF "$s" /etc/mdadm.conf 2>/dev/null; } ||
-      { echo "STOP: $m is one of the host's arrays, in /etc/mdadm.conf, or its UUID can't be read"; return 1; }
+    old_array "$m" || return 1
     old="$old $m"
   done
   for m in $old; do mdadm --stop "/dev/$m" || { echo "STOP: $m is in use"; return 1; }; done
@@ -255,6 +265,7 @@ new_same && new_clear
   - **"a name is empty"** or **"is missing, isn't a whole drive, or is the good drive":** `$NEW` is wrong. Run the naming lines of step 2 and step 4 again. Nothing was stopped or wiped.
   - **"has a member that isn't a partition of":** an array holds something of `$NEW` and something else: a partition of another drive, or a whole drive. Nothing was stopped or wiped. After step 6 that is expected: the members are added, and there is nothing to clear. Before step 6, `cat /proc/mdstat` shows the array's members: if it is one of the host's, `$NEW` names a drive the host uses, so check it against step 4.
   - **"is one of the host's arrays":** an array on `$NEW` alone is named in `/etc/mdadm.conf`, so it is the host's own and running on one drive. Nothing was stopped or wiped. `$NEW` names a drive the host uses: check it against step 4.
+  - **"can't tell whether":** `mdadm --detail` gives no UUID for that array, or `/etc/mdadm.conf` is missing or can't be read. Nothing was stopped or wiped. Look at both by hand, and go on only when the file can be read: without it, one of the host's arrays looks like an old one.
   - **"is in use":** `mdadm --stop` failed, since something on that old array was started. `lsblk "/dev/$NK"` shows what, such as a volume group, which `vgchange -an <volume group>` stops. `mdadm` prints `Cannot get exclusive access to /dev/<array>` before it. The old arrays listed before it are already stopped, and nothing was wiped. Then run `new_clear` again.
   - **"holds a member of an array":** an old array came up after the others were stopped. Nothing was wiped. Run `new_clear` again.
   - **"wipefs failed on":** something holds that partition open, such as an old volume group made on it directly; `lsblk "/dev/$NK"` shows it, and `vgchange -an <volume group>` stops one. The partitions before it are wiped. Then run `new_clear` again.
@@ -281,7 +292,7 @@ new_add
 - A state with `faulty` in it means the new drive failed. Its kernel log (`dmesg`) says why.
 - `cat /proc/mdstat` shows one array with `recovery = <n>%` and a finish time. The others wait with `resync=DELAYED` and start one after another.
 - A `STOP:` line says why it ended early. The arrays before it have their new member:
-  - **"holds a member of an old array",** with the array's name: the array has no member on the good drive. If the drive's old contents made it, `new_clear` stops and clears it, unless an array already has a new member: then `mdadm --stop /dev/<array>` for that one array, once `cat /proc/mdstat` shows that all its members are partitions of the new drive.
+  - **"holds a member of an old array",** with the array's name: the array has no member on the good drive. If the drive's old contents made it, `new_clear` stops and clears it, unless an array already has a new member: then run `old_array <array> && mdadm --stop /dev/<array>` for that one array, such as `md125`, and `new_add` again. `old_array` makes the checks of `new_clear`, and a `STOP:` line from it means the same as in step 5. **"is one of the host's arrays"** here can also be an array that has lost its member on the good drive: the new drive then holds its only copy, so stop, and look at `$GOOD` before anything else.
   - **"didn't take":** `mdadm` prints the reason before it.
   - **"not partition … of":** an array got another partition of `$NEW` than the good drive's number. Stop and look at `cat /proc/mdstat`.
   - The lines of `new_same`: step 5 says what each means. Once an array has its new member, erase nothing on `$NEW`.

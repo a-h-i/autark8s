@@ -796,7 +796,7 @@ class Observation:
         return out
 
     def unread(self):
-        """Returns what can't be read of the devices off the host file's drives, a line for each, by device.
+        """Returns what can't be read of the devices off the host file's drives and what to run, as {device: (what, command)}.
 
         A drive with no medium has size 0; one that is blank reads as having no signatures."""
         out = {}
@@ -804,14 +804,24 @@ class Observation:
             if not reads_signatures(d["type"]) or self.signed(name) or not _int(d.get("size")):
                 continue
             signs = self.signs.get(name)
-            shows_table = {t for t, _ in signs or []} & TABLE_SIGNS or any(
-                self.devs[c]["type"] == "part" for c in self.children[name]
-            )
+            table = self.tables.get(name)
+            parts = [c for c in self.children[name] if self.devs[c]["type"] == "part"]
+            shows_table = parts or {t for t, _ in signs or []} & TABLE_SIGNS
             failed = [] if signs is not None else [f"`wipefs {name}`"]
-            if d["type"] == "disk" and not self.tables[name] and shows_table:
+            if d["type"] == "disk" and not table and shows_table:
                 failed.append(f"`sfdisk --json {name}`")
             if failed:
-                out[name] = f"{self.described(name)} can't be read with {' and '.join(failed)}"
+                what = f"{self.described(name)} can't be read with {' and '.join(failed)}"
+                out[name] = (what, "run the command by hand to see why it fails")
+                continue
+            numbers = {p["n"] for p in table["parts"]} if table else set()
+            stale = sorted(c for c in parts if self.devs[c]["partn"] not in numbers)
+            if table and stale:
+                what = f"{self.described(name)} can't be read clearly: the kernel has {' and '.join(stale)}"
+                out[name] = (
+                    f"{what}, which its partition table doesn't have",
+                    f"run `blockdev --rereadpt {name}`, then run again",
+                )
         return out
 
     def signed(self, name):
@@ -915,11 +925,10 @@ class Planner:
             else:
                 self.notes.append(f"{who}. Nothing on them changes this run, but the next boot may open either: {COPY}")
         loses = [f"{a['action']} {a['target']}" for a in self.actions if a["action"] in LOSES]
-        for name, what in o.unread().items():
+        for name, (what, command) in o.unread().items():
             if loses:
                 self.errors.append(
-                    f"{what}, so it may hold a copy of what the plan would change ({', '.join(loses)}): detach it, or run the "
-                    f"command by hand to see why it fails"
+                    f"{what}, so it may hold a copy of what the plan would change ({', '.join(loses)}): detach it, or {command}"
                 )
             elif not refused:
                 self.notes.append(
