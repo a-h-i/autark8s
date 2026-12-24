@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+#MISE description="Every task that lists sources finds some"
+#MISE tags=["check"]
+# shellcheck shell=bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# shellcheck source=scripts/lib/check-task.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
+
+# A task whose sources match no file is skipped as up to date and exits 0, with only a warning, which this turns into
+# a failure. mise evaluates the sources in a dry run, with the cache off and no dependency run.
+
+# dry_run <task>...: what mise says of the tasks of the working folder's config, without running them.
+dry_run() {
+  local run=() name
+  for name in "$@"; do
+    run+=(::: "$name")
+  done
+  env -u MISE_TASK_SKIP -u MISE_QUIET -u MISE_SILENT MISE_LOG_LEVEL=info MISE_COLOR=0 MISE_TASK_CACHE=off \
+    mise run --dry-run --skip-deps "${run[@]:1}" 2>&1
+}
+
+# without_sources: the tasks dry_run's output names as matching no file.
+without_sources() {
+  sed -n 's/^mise WARN  *task \(.*\) has sources defined but no matching files found.*/\1/p'
+}
+
+# A task whose sources match nothing by design, so that a change to mise's wording fails instead of passing all.
+reads_the_warning() {
+  local control out
+  control=$(mktemp -d) || return 1
+  printf '[tasks.control]\nsources = ["no-such-file"]\nrun = "true"\n' >"$control/mise.toml"
+  out=$(cd "$control" && MISE_TRUSTED_CONFIG_PATHS=$control MISE_CEILING_PATHS=$(dirname -- "$control") dry_run control)
+  rm -rf -- "${control:?}"
+  [[ $(without_sources <<<"$out") == control ]] && return 0
+  echo "mise no longer warns of a task without sources as mise-tasks/check/task-sources reads it:"
+  sed 's/^/  /' <<<"$out"
+  return 1
+}
+
+check_task_sources() {
+  [[ -f $REPO_ROOT/mise.toml ]] || return 0
+  local tasks listed names=() name out empty status=0
+  tasks=$(cd "$REPO_ROOT" && mise tasks ls --hidden --no-global --json) \
+    && listed=$(jq -er '.[] | select(.sources | length > 0) | .name' <<<"$tasks") || {
+      echo "can't list the tasks that have sources"
+      return 1
+    }
+  mapfile -t names <<<"$listed"
+  reads_the_warning || return 1
+  out=$(cd "$REPO_ROOT" && dry_run "${names[@]}") || {
+    echo "mise can't dry-run the tasks:"
+    sed 's/^/  /' <<<"$out"
+    return 1
+  }
+  empty=$(without_sources <<<"$out")
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    echo "$name: its sources match no file, so mise skips it and reports a pass"
+    status=1
+  done <<<"$empty"
+  return "$status"
+}
+
+run_check task-sources "$@"
