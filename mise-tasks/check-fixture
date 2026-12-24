@@ -61,8 +61,6 @@
 
 # autark8s check on both fixture projects, with the CLI and the DNS driver built from this checkout.
 set -euo pipefail
-# The key holds none of these, and each changes what is vetted or built.
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 scripts/check-fixture
 scripts/check-fixture --fixture small
 mkdir -p .cache/lint

@@ -21,5 +21,4 @@
 # A pass is replayed until a source changes, a release among them. It depends on no task: a dependency that always runs
 # would leave it without a key.
 set -euo pipefail
-unset GOOS GOARCH GOFLAGS CGO_ENABLED GOEXPERIMENT GOWORK
 go run -C cli ./tests/updatejourney --root ..
