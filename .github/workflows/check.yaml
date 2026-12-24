@@ -61,12 +61,11 @@ jobs:
         # One run of mise, so that its jobs hold one limit over the checks and every test task.
         run: |
           set -o pipefail
-          mise run -j 4 --continue-on-error check ::: 'tests:**' 2>&1 | tee "$RUNNER_TEMP/run.log"
+          mise run --continue-on-error check ::: 'tests:**' 2>&1 | tee "$RUNNER_TEMP/run.log"
       - name: Script tests, with no stored result
         if: env.UNCACHED == 'true'
         env:
           MISE_TASK_CACHE: "off"
-          MISE_JOBS: "4"
           # Each task is traced at night, and by a start by hand: a release only runs the tests.
           TRACED: ${{ !inputs.uncached && '1' || '' }}
         run: mise run test
@@ -76,7 +75,7 @@ jobs:
           MISE_TASK_CACHE: "off"
           TRACED: "1"
         run: |
-          mise run -j 4 --continue-on-error check-fixture ::: 'lint:*'
+          mise run --continue-on-error check-fixture ::: 'lint:*'
       - name: Skipped tests
         if: always()
         run: scripts/list-skips
