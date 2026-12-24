@@ -4177,6 +4177,183 @@ def test_prepare_finds_a_mirrors_luks_volume_on_the_system_array():
     ]
 
 
+def second_hdd(sc, *drives):
+    """Another host's array hdd, on drives of its own, that holds a closed LUKS volume labelled hdd too."""
+    for i, did in enumerate(drives):
+        sc["drives"][did] = {"dev": f"/dev/sd{'ef'[i]}", "size": 1024 * GIB, "content": {"md": "other"}}
+    sc["arrays"]["other"] = {"dev": "/dev/md126", "name": "otherhost:hdd"}
+    sc["arrays"]["other"]["content"] = data_luks(label="hdd", uuid=VMS_LUKS, open=False)
+    return sc
+
+
+def second_vms_mirror(sc):
+    """Another host's array vms, on two whole drives beside the mirrored system's, with a closed LUKS volume."""
+    for did, dev in (("ata-E", "/dev/sde"), ("ata-F", "/dev/sdf")):
+        sc["drives"][did] = {"dev": dev, "size": 1024 * GIB, "content": {"md": "other"}}
+    sc["arrays"]["other"] = {"dev": "/dev/md126", "name": "otherhost:vms"}
+    sc["arrays"]["other"]["content"] = data_luks(label="vms", uuid=DATA_LUKS, open=False)
+    return sc
+
+
+def with_its_uuid(sc, key, running=False):
+    """A scenario whose array on other drives has the UUID of its array key, which is assembled only when running."""
+    sc["arrays"]["other"]["uuid"] = sc["arrays"][key].get("uuid", md_uid(key, "md"))
+    if not running:
+        del sc["arrays"][key]["dev"]
+    return sc
+
+
+def on_drives(decl, *more):
+    decl["hardware_drives"] += more
+    return decl
+
+
+def two_vms_slices(sc):
+    """built() with a second partition of A named vms, that holds a LUKS volume labelled vms."""
+    twin = dict(vms_part(size=20 * GIB // 512, uuid=HDD_LUKS, open=False), n=5, start=85987328 + 100 * GIB // 512)
+    sc["drives"][A]["partitions"].append(twin)
+    return sc
+
+
+def another_arrays_drive(sc):
+    """hdd_built() whose D is a drive of another host's array hdd, with C's array running without its second drive."""
+    sc["arrays"]["hdd"]["degraded"] = 1
+    sc["drives"][D]["content"] = {"md": "other"}
+    sc["arrays"]["other"] = {"dev": "/dev/md126", "name": "otherhost:hdd", "degraded": 1}
+    sc["arrays"]["other"]["content"] = data_luks(label="hdd", uuid=VMS_LUKS, open=False)
+    return sc
+
+
+def hdd_with_a_third_member(sc):
+    """hdd_built() with a drive in its array that the host file doesn't give it."""
+    sc["drives"]["ata-E"] = {"dev": "/dev/sde", "size": 1024 * GIB, "content": {"md": "hdd"}}
+    return sc
+
+
+def one_scan_line(sc):
+    """A scenario whose arrays with the UUID of vms are one line of mdadm's scan, with the members of all of them."""
+    lines = render(sc)["commands"]["mdadm-examine"]["stdout"].split("ARRAY ")
+    same = [x for x in lines if VMS_MD in x]
+    members = ",".join(x.strip().split("devices=")[-1] for x in same)
+    line = f"/dev/md/vms  level=raid1 metadata=1.2 num-devices=2 UUID={VMS_MD} name=host:vms\n   devices={members}\n"
+    return edit(sc, "mdadm-examine", "ARRAY ".join([x for x in lines if x not in same] + [line]))
+
+
+def vms_mirror_split(sc):
+    """A mirrored host whose array vms runs twice, once on each half, with its LUKS volume closed."""
+    sc["arrays"]["vms"]["content"]["luks"]["open"] = False
+    sc["drives"][H2]["partitions"][-1]["content"] = {"md": "half"}
+    sc["arrays"]["vms"]["degraded"] = 1
+    sc["arrays"]["half"] = dict(sc["arrays"]["vms"], dev="/dev/md126", name="host:vms")
+    return one_scan_line(sc)
+
+
+def vms_with_another_type(sc):
+    sc["drives"][A]["partitions"][-1]["type"] = LINUX
+    return sc
+
+
+@pytest.mark.parametrize(
+    "sc, decl, devices",
+    [
+        (
+            lambda: second_hdd(hdd_built(), "ata-E", "ata-F"),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [HDD_MD],
+        ),
+        (
+            lambda: second_vms_mirror(mirror_built()),
+            lambda: on_drives(mirror_declared(), "ata-E", "ata-F"),
+            ["/dev/md127"],
+        ),
+        (
+            lambda: with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd"),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (
+            lambda: edit(with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd"), "mdadm-examine", ""),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (
+            lambda: with_its_uuid(second_hdd(hdd_built(), "ata-E", "ata-F"), "hdd", running=True),
+            lambda: on_drives(hdd_declared(), "ata-E", "ata-F"),
+            [HDD_MD],
+        ),
+        (
+            lambda: one_scan_line(with_its_uuid(second_vms_mirror(mirror_built()), "vms")),
+            lambda: on_drives(mirror_declared(), "ata-E", "ata-F"),
+            [],
+        ),
+        (lambda: hdd_with_a_third_member(hdd_built()), lambda: on_drives(hdd_declared(), "ata-E"), []),
+        (lambda: another_arrays_drive(hdd_built()), hdd_declared, []),
+        (lambda: vms_mirror_split(mirror_built()), mirror_declared, []),
+        (lambda: two_vms_slices(built()), lambda: declared(VMS_DECL), []),
+        (lambda: vms_with_another_type(built()), lambda: declared(VMS_DECL), []),
+    ],
+    ids=[
+        "an array on other drives",
+        "a mirror off the system drives",
+        "the declared UUID running on other drives only",
+        "the declared UUID running on other drives only, with an empty scan",
+        "the declared UUID running on other drives too",
+        "a mirror's UUID running off the system drives only",
+        "an array with a member on another drive too",
+        "two arrays on the declared drives",
+        "one array running twice",
+        "two partitions",
+        "a partition the plan deletes",
+    ],
+)
+def test_prepare_names_only_the_volume_on_the_one_device_the_plan_chooses(sc, decl, devices):
+    assert [p["device"] for p in storage_prepare(render(sc()), decl())] == devices
+
+
+def hdd_without_d(sc):
+    """hdd_built() with D dead: the array runs on C, and D's name leads nowhere."""
+    del sc["drives"][D]
+    sc["arrays"]["hdd"]["degraded"] = 1
+    for k in ("resolve", "sfdisk", "md-member"):
+        edit(sc, f"{k}:{D}", {"rc": 1, "stdout": ""})
+    return sc
+
+
+def hdd_with_blank_d(sc):
+    """hdd_built() with D replaced by a blank drive."""
+    sc["drives"][D] = {"dev": DEV_D, "size": 1024 * GIB}
+    sc["arrays"]["hdd"]["degraded"] = 1
+    return sc
+
+
+def vms_partition_copied(sc):
+    """mirror_built() with H2 replaced: its table is copied from H1, and its vms partition isn't in the array yet."""
+    sc["drives"][H2]["partitions"][-1]["content"] = None
+    sc["arrays"]["vms"]["degraded"] = 1
+    return sc
+
+
+@pytest.mark.parametrize(
+    "sc, decl, device",
+    [
+        (lambda: hdd_without_d(hdd_built()), hdd_declared, HDD_MD),
+        (lambda: hdd_with_blank_d(hdd_built()), hdd_declared, HDD_MD),
+        (lambda: gone(mirror_built()), mirror_declared, "/dev/md127"),
+        (lambda: blank_h2(), mirror_declared, "/dev/md127"),
+        (lambda: vms_partition_copied(mirror_built()), mirror_declared, "/dev/md127"),
+    ],
+    ids=[
+        "a data drive gone",
+        "a data drive replaced",
+        "a system drive gone",
+        "a system drive replaced",
+        "a system drive partitioned again",
+    ],
+)
+def test_prepare_still_names_the_volume_of_an_array_that_misses_a_drive(sc, decl, device):
+    assert [p["device"] for p in storage_prepare(render(sc()), decl())] == [device]
+
+
 def test_prepare_names_nothing_for_volume_groups_without_luks():
     assert storage_prepare(render(plain_built()), plain_declared()) == []
 
