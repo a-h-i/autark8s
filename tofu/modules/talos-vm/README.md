@@ -54,7 +54,7 @@ A node reads its ISO each time it installs: on a new system disk, and after a `t
 | `qemu+ssh://[<user>@]<host>[:<port>]/system` | `ssh`, with host key checks on and no `ssh_config` read                    |
 | the same with `?keyfile=`, `?knownhosts=`    | with that key and that known hosts file; a leading `~/` is the home folder |
 
-The provider reads no `ssh_config` either, so both reach the same host: one that needs a `HostName`, a `ProxyJump` or an `IdentityFile` from `~/.ssh/config` fails the plan already. Without `keyfile`, the key comes from the agent in `SSH_AUTH_SOCK` or is a default one in `~/.ssh`.
+The provider reads no `ssh_config` either, so both reach the same host: one that needs a `HostName`, a `ProxyJump` or an `IdentityFile` from `~/.ssh/config` fails the plan already. The key must be one `ssh` tries by default (such as `~/.ssh/id_ed25519`), be in the agent of `SSH_AUTH_SOCK`, or be named as `keyfile`. The provider also tries `~/.ssh/identity`, which `ssh` does not: name that one as `keyfile`.
 
 ### When an ISO can't be written
 
