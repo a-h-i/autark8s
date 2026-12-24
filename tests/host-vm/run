@@ -36,9 +36,9 @@
 #             has to pass and name both, and one that resizes or removes the group has to refuse, name both and leave
 #             the copy as it was. With the copy gone, the group is removed and made again, each with a second run
 #             that changes nothing.
-#             With --base, the VM is one that <git-ref> installed, and after the refusals the tree at <git-ref> removes the group
-#             beside the copy, and the script prints what that did to the copy. For plain it has to change it. For data it may
-#             not: erasing the LUKS volume first can lead the link back to the drive.
+#             The same holds for a partition that the host file doesn't have, which the run would delete.
+#             With --base, the VM is one that <git-ref> installed, and the tree at <git-ref> deletes that partition beside the
+#             copy: it has to change the copy, and the script prints what that did to it.
 # The first two then check the host with tests/host-vm/verify, reboot it, open its root
 # again, and check it once more; fresh also checks that udev's database says what
 # the disks hold (tests/host-vm/check-probed). A tree is a copy of the repo in
@@ -276,22 +276,24 @@ copy_drive() {
     dd if=$1 of=$spare bs=4M oflag=direct conv=fsync status=none
     blockdev --rereadpt $spare
     udevadm settle
-    udevadm trigger --settle \$(readlink -e $spare-part1)
-    guid=\$(lsblk --nodeps --noheadings --output PARTUUID $spare-part1)
-    [[ \$(readlink -e /dev/disk/by-partuuid/\$guid) == \$(readlink -e $spare-part1) ]]" >&2 \
-    || vm_die "can't copy $1 so that its partition's link leads to the copy"
+    for part in $spare-part*; do
+      udevadm trigger --settle \$(readlink -e \$part)
+      guid=\$(lsblk --nodeps --noheadings --output PARTUUID \$part)
+      [[ \$(readlink -e /dev/disk/by-partuuid/\$guid) == \$(readlink -e \$part) ]]
+    done" >&2 \
+    || vm_die "can't copy $1 so that its partitions' links lead to the copy"
 }
 
-# spare_state: the checksum of the whole spare drive, and what its first partition holds.
+# spare_state: the checksum of the whole spare drive, and what each of its partitions holds.
 spare_state() {
-  vm_ssh "sha256sum < $spare | cut -c 1-16 && wipefs --json --output TYPE,UUID $spare-part1 | tr -d ' \n'"
+  vm_ssh "sha256sum < $spare | cut -c 1-16; for part in $spare-part*; do echo \${part##*-}: \$(wipefs --noheadings --output TYPE,UUID \$part | sort -u); done"
 }
 
 # names_both <log>: the log names a partition of the group's drive and its copy as having the same GUID.
 names_both() {
   local line
   line=$(grep -m 1 -F 'have the same' "$1") || return 1
-  [[ $line == *"$(vm_drive_id "$serial")"* && $line =~ /dev/nvme[0-9]+n1p1\ .*\ and\ /dev/nvme[0-9]+n1p1\  ]]
+  [[ $line == *"$(vm_drive_id "$serial")"* && $line =~ /dev/nvme[0-9]+n1p[12]\ .*\ and\ /dev/nvme[0-9]+n1p[12]\  ]]
 }
 
 # refuses_beside_copy <what> <log>: the working tree's run refuses before any change, names both, and leaves the copy as it was.
@@ -396,23 +398,25 @@ elif [[ $scenario == clone ]]; then
   declare_groups 1 1
   in_host_files "del(.storage.volume_groups.$only)"
   refuses_beside_copy "removing $only beside the copy" "$HOST_VM_STATE/refused.log"
+  declare_groups 1 1
+  drive=/dev/disk/by-id/$(vm_drive_id "$serial")
+  vm_ssh "sgdisk --new=2:0:+100M --change-name=2:old $drive && partx --update $drive && udevadm settle && mkfs.ext4 -q -F $drive-part2" >&2 \
+    || vm_die "can't make a partition that the host file doesn't have"
+  copy_drive "$drive"
+  refuses_beside_copy "deleting a partition beside its copy" "$HOST_VM_STATE/partition.log"
   if [[ -n $base ]]; then
-    say "removing $only beside the copy, by the tree at $base"
+    say "deleting the partition beside its copy, by the tree at $base"
     before=$(spare_state)
-    tree_play "$HOST_VM_STATE/tree-base" host "$HOST_VM_STATE/base-removes.log" --apply && ended=well || ended="with a failure"
+    tree_play "$HOST_VM_STATE/tree-base" host "$HOST_VM_STATE/base-deletes.log" --apply && ended=well || ended="with a failure"
     after=$(spare_state)
     say "the run of $base ended $ended"
     say "the copy before: ${before//$'\n'/ }"
     say "the copy after:  ${after//$'\n'/ }"
-    [[ $only == data || $after != "$before" ]] || vm_die "the tree at $base left the copy alone: --base takes a commit that removes a group by its GUID's link"
+    [[ $after != "$before" ]] || vm_die "the tree at $base left the copy alone: --base takes a commit that finds a partition by its GUID's link"
   fi
   vm_ssh "blkdiscard --force --zeroout $spare && blockdev --rereadpt $spare && udevadm settle && udevadm trigger --settle --subsystem-match=block" >&2 \
     || vm_die "can't empty the spare drive"
-  if [[ -n $base ]]; then
-    declare_groups 1 1
-    run_play "making $only again, now that the copy is gone" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/again.log"
-    in_host_files "del(.storage.volume_groups.$only)"
-  fi
+  in_host_files "del(.storage.volume_groups.$only)"
   run_play "removing $only" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/removed.log"
   second_run "removing $only, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/removed-again.log"
   ! vm_ssh "vgs $only || lsblk --noheadings --output NAME /dev/disk/by-id/$(vm_drive_id "$serial")-part1" >/dev/null 2>&1 \
