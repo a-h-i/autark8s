@@ -19,9 +19,9 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
-// AgeKey returns a new age identity and its recipient.
+// AgeKey returns a new post-quantum age identity, a hybrid of ML-KEM-768 and X25519, and its recipient.
 func AgeKey() (identity, recipient string, err error) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", "", err
 	}
