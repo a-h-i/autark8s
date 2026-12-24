@@ -59,9 +59,26 @@ The plan refuses before any change, and names the command and the device:
 - **Partitions named after a volume group of the system array that aren't one mirror, and hold something:** an md superblock, a LUKS header or a signature, on one drive only, for example, or an array of them that isn't running. It may be the only copy of that volume group's data, so it isn't deleted. The refusal names what each drive holds. Check them by hand (`mdadm --examine`, `cryptsetup luksDump`); to remove them, take the volume group out of the host file and run.
 - **A volume group on the system array has the name of a declared array.** Its mirror would be `/dev/md/<name>` too. Rename one of them.
 - **Something doesn't fit:** a drive is missing, the slices are larger than the drive, or an array carries no volume group.
+- **Two devices are the same by their ID, "one is a copy":** a drive that was cloned with `dd` or a cloning dock, or a partition table copied without new GUIDs, is attached beside the original. The refusal names both, with their drives, and the action that would change one. The plan doesn't choose between them.
+  1. Find the one the host uses: `lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS` shows what is open on each.
+  2. Shut the host down and take the other drive out, or, if nothing on it is needed, wipe it.
+  3. If both have to stay, as after an interrupted drive replacement, follow step 5 of [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md#5-copy-the-partition-table-from-the-good-drive).
+  4. Run again.
+
+  With nothing to change on either, the run goes on, and `notes` names both. Only a full copy of the system drive is refused then too, as `/etc/fstab` names two file systems. Take the copy out before the host's next boot: the boot opens volumes by the same IDs, and may open the copy's.
+
+- **A drive "can't be read with" a command, "so it may hold a copy":** a drive that isn't in `hardware.drives` shows partitions, or its signatures can't be listed, and the plan would remove or resize something. The refusal names the drive and the command.
+  1. Run the command by hand on the host: it prints why it fails, such as `Input/output error` on a failing drive or a damaged partition table.
+  2. Take the drive out. If nothing on it is needed and it can be written, wipe it instead: `lsblk -o NAME,SERIAL,TYPE,MOUNTPOINTS` shows whether it is the one the refusal names, and that nothing on it is in use.
+  3. Run again.
+
+  **"Can't be read clearly: the kernel has …":** the drive's partition table was changed, and the kernel still has the old one. Run the `blockdev --rereadpt` command the refusal gives, which reads the table again and writes nothing, then run again. `Device or resource busy` means something on the drive is in use.
+
+  A run that removes and resizes nothing goes on, and `notes` names the drive. A blank drive or an empty card reader is not refused.
+
 - **What it reads doesn't add up:** a command failed or printed nothing, or two tools disagree about a device. Run the named command by hand. When udev was still probing, a second run is enough.
 
-A real run checks each device again right before removing it: still the planned one, nothing mounted or open on it, and not the root's, `/boot` or the volume group `system`. A check that fails stops the run there.
+A real run finds each device again right before it changes it: a partition by its number on the drive's `/dev/disk/by-id` name, with the GUID and the start of the plan, and an array, a LUKS volume or a physical volume by its UUID on that partition. Before removing one it also checks that nothing is mounted or open on it, and that it isn't the root's, `/boot` or the volume group `system`. A check that fails stops the run there, names what it found, and leaves that device as it was. Run again for a new plan.
 
 ## A system on a mirror
 

@@ -1,0 +1,18 @@
+---
+# Sets storage_pv_end to the byte where the physical volume on storage_device ends.
+- name: "Read where the physical volume ends: {{ storage_device }}"
+  ansible.builtin.command: pvs --noheadings --units b --nosuffix -o pe_start,pv_size {{ storage_device }}
+  register: storage_pv_size
+  changed_when: false
+
+- name: Refuse an answer that isn't a start and a size
+  ansible.builtin.assert:
+    that: storage_pv_size.stdout is match('\s*\d+\s+\d+\s*$')
+    fail_msg: >-
+      pvs answers "{{ storage_pv_size.stdout | trim }}" for the physical volume on {{ storage_device }}, not its start and size,
+      so nothing says how far it can shrink. Nothing was changed on it.
+    quiet: true
+
+- name: Add the start and the size
+  ansible.builtin.set_fact:
+    storage_pv_end: "{{ storage_pv_size.stdout.split() | map('int') | sum }}"
