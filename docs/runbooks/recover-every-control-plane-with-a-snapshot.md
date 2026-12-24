@@ -1,17 +1,28 @@
 # Recovering every control plane with a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the control plane's VM is gone and a snapshot of it exists ([a control plane has failed](../troubleshooting/control-plane-failed.md) says which case you are in). This page was run, by the test that proves it, with the VM and its volumes destroyed on a host that kept running and the control plane made again on the same host. On another host it was run once by hand ([step 2](#2-where-it-comes-back)); a host that no longer answers has not been run.
+- **Triggered by:** the control plane's VM is gone and a snapshot of it exists ([a control plane has failed](../troubleshooting/control-plane-failed.md) says which case you are in). This page was run, by the test that proves it, with the VM and its volumes destroyed on a host that kept running and the control plane made again on the same host. On another host it was run once by hand ([step 2](#2-where-it-comes-back)).
 
 The snapshot is the only copy of the cluster's state: an app changed or a Secret rotated since it is undone. The workers keep their disks: a volume claim made before the snapshot comes back bound, and the data on the worker's disk stays. That was tried with a volume on the worker's disk; a snapshot of etcd restores no volume's contents, so each app's own backup still covers what a disk lost. Without a snapshot, [a control plane has failed](../troubleshooting/control-plane-failed.md) says what is possible.
 
 `<cluster>` is the cluster, `<cp>` its control plane and `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. Run every command from the project's root, in one shell.
 
+If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a snapshot or a secret there.
+
 ## 1. Before
 
 - The cluster's Talos secrets decrypt: `talos/<cluster>/secrets.sops.yaml` with an admin's age key ([secrets.md](../../design/secrets.md#6-what-cant-be-recovered)). Without them this case ends here.
 - `<new-host>` is one of the cluster's `hosts`, is configured, and has room for the control plane beside what it runs (step 2 checks).
-- The control plane's host answers. A host that is stopped or does not answer is not this page: change nothing and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
+- Every host in the `hosts` of `topology/clusters/<cluster>.yaml` answers, and none holds a VM or a volume of a control plane of `<cluster>`. Run both commands on each host and read each output in full.
+- **If a command fails, a host does not answer, or you see one,** change nothing: a control plane that is left, or only its disk, may hold newer state than the snapshot.
+
+```sh
+ssh root@<host> virsh list --all
+```
+
+```sh
+ssh root@<host> 'for p in $(virsh pool-list --all --name); do echo "== $p"; virsh vol-list "$p" || exit 1; done'
+```
 
 Set the shell up. Both variables point at nothing until each command has worked, so a failure cannot leave `talosctl` on another cluster's config:
 
@@ -33,7 +44,7 @@ test -f "$snapshot" && test -r "$snapshot" && test -s "$snapshot" && ls -l "$sna
 
 - Expected: the snapshot is listed, with a size and a date.
 - **Say which cluster it is from and when it was taken.** The date `ls` shows is not proof: a copy gets the date it was made. If you can't say both, stop. Everything changed since it was taken is lost.
-- **If you can't establish that the snapshot command finished successfully, and that any copy completed intact, stop.** A copy cut short passes this check. Keep the original and the node as they are, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a snapshot or a secret there.
+- **If you can't establish that the snapshot command finished successfully, and that any copy completed intact, stop.** A copy cut short passes this check. Keep the original as it is.
 - **On `STOP`, look for a snapshot kept elsewhere:** your own private copy, or one taken before a reboot or an upgrade. Copy it to the path above with `cp`, and run the block again.
 - **No command here shows that the file is whole.** Damage can surface late: a damaged file passes the recovery's first command and is found only by `service etcd` after it ([step 4](#4-recover)). Keep the original and the node as they are, whatever that shows.
 
