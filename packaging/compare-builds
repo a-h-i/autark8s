@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Compare the packages of two builds of a unit byte for byte, before they are signed, in a build-tools image.
+# packaging/check-unit runs it. Usage: packaging/compare-builds FIRST SECOND, each a folder that
+# packaging/build-rpm or packaging/build-deb wrote. Exits 1 when the two hold different packages, naming for each
+# RPM that differs its header fields, and for each deb the lines of its members, control fields and file lists.
+set -euo pipefail
+[[ $# -eq 2 ]] || {
+  echo "usage: packaging/compare-builds FIRST SECOND" >&2
+  exit 2
+}
+first=$1
+second=$2
+
+packages() { # FOLDER
+  (cd "$1" && find . -name '*.rpm' -o -name '*.deb' | sed 's|^\./||' | sort)
+}
+# describe PACKAGE: what it holds, one field a line.
+describe() {
+  if [[ $1 == *.rpm ]]; then
+    rpm -qp --xml "$1" | awk '
+      /<rpmTag name=/ { if (tag) print tag ": " value; split($0, part, "\""); tag = part[2]; value = ""; next }
+      { value = value $0 }
+      END { print tag ": " value }'
+  else
+    ar tv "$1"
+    dpkg-deb --field "$1"
+    dpkg-deb --ctrl-tarfile "$1" | tar -tv
+    dpkg-deb --ctrl-tarfile "$1" | tar -xO ./md5sums
+    dpkg-deb --fsys-tarfile "$1" | tar -tv
+  fi
+}
+
+built=$(packages "$first")
+again=$(packages "$second")
+[[ -n $built && $built == "$again" ]] || {
+  echo "compare-builds: the two builds hold different packages: '${built//$'\n'/ }' and '${again//$'\n'/ }'" >&2
+  exit 1
+}
+differ=0
+while IFS= read -r package; do
+  cmp -s "$first/$package" "$second/$package" && continue
+  differ=1
+  # diff exits 1 when they differ.
+  lines=$(diff <(describe "$first/$package") <(describe "$second/$package")) || true
+  if [[ $package == *.rpm ]]; then
+    fields=$(sed -nE 's/^> ([^:]+):.*/\1/p' <<<"$lines" | paste -sd' ' -)
+    echo "compare-builds: $package differs between two builds in: ${fields:-no header field}" >&2
+  else
+    echo "compare-builds: $package differs between two builds:"$'\n'"${lines:-in no member, field or file listed}" >&2
+  fi
+done <<<"$built"
+exit "$differ"
