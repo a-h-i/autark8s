@@ -179,6 +179,26 @@ versions() {
   done
 }
 
+@test "a release's first publish that stops at any upload is completed by the next run" {
+  echo 'alma: [10]' >packaging/distributions.yaml
+  local total stop
+  bucket
+  publish_all 1
+  total=$(($(wc -l <uploads)))
+  for ((stop = 1; stop <= total; stop++)); do
+    rm -rf bucket && mkdir bucket
+    : >uploads
+    STOP_AT=$stop run publish_all 1
+    echo "$output"
+    echo "stopped at upload $stop of $total"
+    [ "$status" -ne 0 ]
+    publish_all 1
+    verify
+    [ "$status" -eq 0 ]
+    [[ $(versions) == 1 ]]
+  done
+}
+
 @test "a release taken out of the file gets no new package, and its tree stays as it was" {
   echo 'alma: [9, 10]' >packaging/distributions.yaml
   publish_all 1

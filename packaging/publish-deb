@@ -112,12 +112,13 @@ while IFS= read -r file; do
       echo "packaging/publish-deb: $dist/$file differs from the one built, and with no InRelease a machine may have it. Put $dist/dists/$suite/InRelease back, or if the suite never had one, delete it and run again" >&2
       exit 1
     }
-    echo "${GITHUB_ACTIONS:+::warning::}$dist/$file: no index lists the one there, which differs from the one built: overwritten"
     new+=("$file")
   fi
 done < <(files pool)
 for file in "${new[@]}"; do
   push "$tree/$file" "$dist/$file" "$long"
+  [[ ! -f $published/pool/$(basename "$file") ]] \
+    || echo "${GITHUB_ACTIONS:+::warning::}$dist/$file: overwritten, as no index lists the one that was there and it differed from the one built"
 done
 while IFS= read -r file; do
   [[ -f $published/suite/${file#"dists/$suite/"} ]] || push "$tree/$file" "$dist/$file" "$long"
