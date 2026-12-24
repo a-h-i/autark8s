@@ -15,7 +15,7 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 
 - The scratch build's second project was in a folder with a space and a `:`. Its folder was `…trial\x20two\x3ax-p/small`, mode 0700 at each level, and `systemd-escape -u --path` gave the path back.
 - **The name and the hash joined in one level were built later,** in a second scratch copy, with `project.txt`. Five projects, two of them called `my-project` in different folders, and paths with a space and a `:`, with Chinese letters and with a part of 200 bytes, each got a folder of its own, mode 0700. `talosctl` read each project's endpoint, `project.txt` gave the path back, and a link gave the same folder. The CLI's tests were not judged there.
-- **Not run:** `cluster kubeconfig` without `--oidc` with two projects, which needs two clusters that answer. It writes to the same folder (`cli/autark8s/cmd/cluster/access.go:127`).
+- **`cluster kubeconfig` without `--oidc`,** run on 2026-12-24 with the CLI of `main`, two projects in folders called `my-project`, and a stub that answers `talosctl kubeconfig` with the endpoint of the talosconfig it is given: the shell of `a` read `https://api.b.example.com:6443`. No run had two real clusters.
 
 ## The chosen shape
 
@@ -37,7 +37,7 @@ Two copies of `fixture-projects/small`, each with its own `api_hostname`, one ru
 | Modes in the runtime folder               | 0700 at every level                                                                                                                                                                                                                                                           |
 | The command when it fails                 | Exit 1 and nothing made or printed on stdout: a cluster that does not exist, outside a project, a runtime folder on a disk                                                                                                                                                    |
 
-**Not run:** macOS, where two paths that differ only in case share the name level and not the hash; two live clusters; `cluster kubeconfig` without `--oidc`; a VM, whose ISO the module builds and uploads; a project that is moved; the CLI's own tests on the scratch build.
+**Not run:** macOS, where two paths that differ only in case share the name level and not the hash; two live clusters; `cluster kubeconfig` without `--oidc` (the third review ran it on a build of this shape, with a stub `talosctl`, and each project kept its own endpoint); a VM, whose ISO the module builds and uploads; a project that is moved; the CLI's own tests on the scratch build.
 
 ## A project has no name of its own
 
@@ -85,11 +85,16 @@ What the decision rests on. None of the five is the shape that was chosen.
 
 - **The project's root keeps its links:** `project.Root` uses `filepath.Abs` (`cli/internal/project/project.go:72`), which gave the link's path when run from a link.
 - **A new build folder should cause no plan for a VM that exists:** `create` is under `ignore_changes` (`iso.tf:46-48`). Read, not run; the live run shows it.
-- **An ISO built before the change is not built again after it:** the build step is in the state, and only a new system disk replaces it (`iso.tf:13-28`). The review showed it in a scratch root.
+- **An ISO built before the change is not built again after it:** the build step is in the state, and only a new system disk replaces it (`iso.tf:13-28`). Run in a scratch root of that form, without libvirt: after a failed upload and a change of folder the apply failed again, and it passed once the ISO's folder was moved to the new one.
+- **`RenameText` replaces fixed strings** (`cli/internal/update/rename_text.go`). The description in a project's `main.tf` has the cluster's name in its middle: `$XDG_RUNTIME_DIR/autark8s/small/build`.
+- **A command group prints its help and exits 0 for a subcommand it doesn't have:** `cluster runtime-folder small` with today's CLI, and `host nosuch`. A page's line on an older CLI then goes on with the help text as the folder, and `talosctl` finds no such folder.
+- **With lingering on** (`loginctl enable-linger`), systemd keeps the user's manager, and so `/run/user/<uid>`, after the last session ends. From memory and the man page.
 
 ## Every place that spells the folder
 
 Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runtime_dir`, `RuntimeDir`, `runtime folder`, `/run/user`, `/dev/shm`, `autark8s/<cluster>`, `autark8s/$`, `autark8s/%`, `autark8s/*`, `autark8s/` and a fixture's or the reference's cluster, `/kubeconfig`, `/talosconfig`, `.snapshot`, `KUBECONFIG`, `TALOSCONFIG`, `build_dir`, `XDG_CONFIG`; for callers of the Go package `runtimedir`; and in the repositories `autark8s.org` and `autark8s-r2-pkg-dir`.
+
+Iteration 1 changes the places that spell it. Iteration 2 changes `runtimedir.go`, `oidc.go`, the help of `--oidc`, `design/secrets.md`, the guarantees and the Go tests.
 
 **Makes or uses it**
 
@@ -125,14 +130,15 @@ Searched in the whole repository, hidden files too, for `XDG_RUNTIME_DIR`, `runt
 
 **Spells it, for us**
 
-| Where                                                                                                                                 | What                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands                 |
-| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage    |
-| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk                |
-| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                         |
-| `cli/internal/update/snapshot.go`                                                                                                     | Where the update step for the two project texts goes |
-| Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                 |
+| Where                                                                                                                                 | What                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `tests/e2e/move.sh:143-144`, `move3.sh:170-171`, `restore.sh:45,46,82`                                                                | The snapshot, by the pages' commands                           |
+| `tests/e2e/lib.sh:391-393`                                                                                                            | The private runtime folder of every cluster stage              |
+| `.github/workflows/macos.yaml:78`                                                                                                     | The folder it expects on the RAM disk                          |
+| `design/secrets.md:18`                                                                                                                | The rule on decrypted values                                   |
+| `.agents/review-boards/guarantees.md`                                                                                                 | Names the test of the runtime folder. A new promise gets a row |
+| `cli/internal/update/snapshot.go`                                                                                                     | Where the update step for the two project texts goes           |
+| Go tests in `cli/internal/{runtimedir,tofu,access}`, `cli/autark8s/main_test.go`, `cli/autark8s/cmd/cluster_{bootstrap,sync}_test.go` | The path they expect                                           |
 
 `tests/e2e/lost3.sh:80` takes it from the talosconfig's path, by the replace runbook's commands, and changes with them.
 
