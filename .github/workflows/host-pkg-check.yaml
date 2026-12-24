@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml and rpm-publish.yaml.
+  # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml.
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/host/**
     packaging/selinux/**
@@ -16,7 +16,6 @@ env:
     images/*-build-tools/**
     .github/workflows/host-pkg-check.yaml
     .github/workflows/pkg-check.yaml
-    .github/workflows/rpm-publish.yaml
 jobs:
   package:
     uses: ./.github/workflows/pkg-check.yaml

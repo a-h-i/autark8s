@@ -104,7 +104,7 @@ It refuses the release unless all of these hold, counting only runs on the tag's
 - **The workflow runs on the tag.** A run started by hand must be started on the tag itself.
 - **The tag is signed by a release signing key.** It is an annotated tag, signed with OpenPGP by a key in `.github/release-signing-keys/` on `main` (see [Release signing keys](#release-signing-keys)).
 - **Every push run on the tag's commit succeeded,** whatever the workflow, except `macos` and the `adi-live-*` workflows: ADI has versions of its own.
-  - `rpm-publish` and `deb-publish` run one at a time on a branch, so theirs can finish long after the others. Tag once both are green.
+  - A commit that starts `rpm-publish` or `deb-publish` ([packaging/README.md](../../packaging/README.md#release-a-package)) can have to wait for an earlier publish. Tag once they are green.
 - **`check` ran on that commit.** It has no path filter, so every commit has a run.
 - **For `host-vm` and `install-vm`, the newest run at or before the tag's commit succeeded.** Their path filters skip most commits, so the run that counts is often on an earlier commit.
 
@@ -265,7 +265,7 @@ A fix reaches the adopters of a minor line as a patch release, `vX.Y.Z`, on that
 - [SECURITY.md](../../SECURITY.md#supported-versions) states these rules for adopters.
 - **Cherry-picks are made by the backport workflow,** and by hand if it can't make one, by the steps of section 8.
 - **CI runs on `release/**`** from the first push, as on `main`, and the gate counts only the branch's runs ([section 3](#3-the-gate)).
-- **What stays on `main` only:** Renovate, publishing RPM and deb packages (their checks still run on `release/**`), and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
+- **What stays on `main` only:** Renovate, checking and publishing the RPM and deb packages, and the scheduled scans. A dependency bump on the branch is a cherry-pick of `main`'s. When `main` is already on a later minor or major of the dependency, the dependency round opens the bump on the branch itself (`.agents/skills/renovate-prs/SKILL.md`, "Patch the release lines").
 - **The notes:** the branch has its own `docs/releases/unreleased/`, and the notes of a patch tagged on it land on `main` too ([section 2](#2-the-notes-and-scriptsprepare-release)): by the release workflow's `notes-to-main` job, or by hand if it fails.
 
 ### A patch by fast-forward

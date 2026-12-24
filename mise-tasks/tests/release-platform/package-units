@@ -183,24 +183,24 @@ refused() {
   [[ $output == $'alma 10\nalma 11' ]]
 }
 
-# needs FILTER [FORMAT]: what `toJSON(needs)` gives the publish job when the check of unit one ran and the others' had nothing
-# to check, changed by a jq filter; then packaging/require-checks for FORMAT, by default rpm.
+# needs FILTER [FORMAT]: what `toJSON(needs)` gives the publish job when the units' checks passed, changed by a jq filter;
+# then packaging/require-checks for FORMAT, by default rpm.
 needs() {
   NEEDS=$(jq -n '{
-    changes: {result: "success", outputs: {one: "true", two: "false", three: "false", releases: "[]"}},
-    one: {result: "success", outputs: {}}, two: {result: "skipped", outputs: {}}, three: {result: "skipped", outputs: {}}
+    releases: {result: "success", outputs: {releases: "[]"}},
+    one: {result: "success", outputs: {}}, two: {result: "success", outputs: {}}, three: {result: "success", outputs: {}}
   } | '"$1")
   export NEEDS
   run packaging/require-checks "${2:-rpm}"
 }
 
-@test "units whose checks passed, or had nothing to check, may be published" {
+@test "units whose checks passed may be published" {
   needs .
   [ "$status" -eq 0 ]
 }
 
 @test "a unit with no check the publish job waited for stops the publish" {
-  # A new folder nobody wired, a job left out of the needs, and a job whose paths nobody matched.
+  # A new folder nobody wired, and a job left out of the needs.
   mkdir packaging/four
   echo 'distributions: [alma]' >packaging/four/unit.yaml
   needs .
@@ -208,9 +208,6 @@ needs() {
   [[ $output == *"four: "* ]]
   rm -r packaging/four
   needs 'del(.two)'
-  [ "$status" -eq 1 ]
-  [[ $output == *"two: "* ]]
-  needs 'del(.changes.outputs.two)'
   [ "$status" -eq 1 ]
   [[ $output == *"two: "* ]]
 }
@@ -228,7 +225,7 @@ needs() {
   [ "$status" -eq 2 ]
 }
 
-@test "a check that had to run and did not pass stops the publish, and so does a run with no needs" {
+@test "a check that did not pass stops the publish, and so does a run with no needs" {
   for result in skipped failure cancelled; do
     needs ".one.result = \"$result\""
     [ "$status" -eq 1 ]

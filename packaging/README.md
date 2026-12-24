@@ -58,18 +58,19 @@ sudo apt install --allow-downgrades ./packaging/autark8s-dev/build/local/ubuntur
 
 Its release ends in `.local.<time>`, so it goes over the version it was built from and an earlier local build. `dnf install` puts it over a newer published version too; `apt install` does so only with `--allow-downgrades`. `publish-rpm` and `publish-deb` never read that folder.
 
-In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check a second time on `main`.
+In CI, each unit has a workflow, `<unit>-pkg-check.yaml`, which runs `check-unit` for each release: on a pull request that changes what the unit is built from, unless it goes into a release branch, and before every publish of the unit's format. `PKG_CHECK_TRIGGER_PATHS` in it names the files whose change runs it. The list is in the workflow because a workflow that is only called takes no `paths`, and a `push` trigger to hold them would run the check on every such push to `main`.
 
 ## Release a package
 
 1. Change the `Version` or the `Release` in the unit's spec, with its `%changelog` entry, and for a deb, add the version to `debian/changelog`.
-2. Merge it to `main`. `rpm-publish.yaml` and `deb-publish.yaml` run the checks of what changed, and publish every package whose file name their repository doesn't have.
+2. Merge it to `main`. A changed spec starts `rpm-publish.yaml`, and a changed `debian/changelog` `deb-publish.yaml`. Each checks every unit of its format, and publishes every package whose file name its repository doesn't have.
 
-- **Each of the two publishes one run of a branch at a time,** and each run checks what differs from the last one that succeeded. A package is published later when many runs wait.
+- **Nothing else that is merged starts a publish,** but a change to `distributions.yaml`, the public key or, for the RPMs, `publish-rpm`, which writes `autark8s.repo`. Each of the two runs one publish at a time.
+- **A publish that fails is red, and nothing tries again by itself:** rerun it (`gh run rerun <run id>`). A rerun builds the same commit, so when the fault is in the repository, give a package a new version with the fix.
 - **A version that a later change reverts or replaces before a publish of it succeeds is not published by itself.** Rerun its run to publish it.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
-- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next push to `main`: it repairs a release only when it publishes that release again.
+- **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next publish, which can be weeks away.
 
 ## The deb repository
 
@@ -84,7 +85,7 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 - **`pool/<suite>/main/<package>/`** holds a suite's packages: two suites never share a file, as each release's packages are built for it.
 - **`dists/<suite>/InRelease`** is the only signature. It names the index, `main/binary-amd64/Packages`, by its hash, and apt fetches the index by that hash, from `by-hash/`. So a publish never breaks an `apt update` that runs meanwhile, and a run that stops leaves the suite as it was.
-- **A publish of debs that stops shows as failed, or cancelled.** Rerun that `deb-publish` run (`gh run rerun <run id>`) to repair it. Don't wait for the next push to `main`, which may not publish that suite, or in a new suite ends at the package that was left. A package a stopped run left in the pool, which no index lists, is overwritten when a run builds the same version and it differs, except in a suite with no `InRelease`, where the run ends.
+- **A publish of debs that stops shows as failed, or cancelled.** Rerun that `deb-publish` run (`gh run rerun <run id>`) to repair it. Don't wait for the next publish, which can be weeks away, or in a new suite ends at the package that was left. A package a stopped run left in the pool, which no index lists, is overwritten when a run builds the same version and it differs, except in a suite with no `InRelease`, where the run ends.
 - **What a suite holds is what its signed index lists,** never what is in the bucket: a deb carries no signature of its own, so a file put in the pool by anyone else is never listed.
 - **The key,** `autark8s.asc`, is the file the hosts get for the RPMs, `RPM-GPG-KEY-autark8s` in the host collection's `autark8s_repo` role.
 - **A release with no package has an empty suite,** which `apt update` accepts.
@@ -98,4 +99,4 @@ On Ubuntu the line is `deb [signed-by=/etc/apt/keyrings/autark8s.asc] https://de
 
 1. Make its folder: the spec, `debian/` or both, what it packages, `unit.yaml`, a `sources` when what it is built from is made from the repository, which runs in the image with the folder to write them to, and a `test` when an install and a removal don't cover it. `test` runs as root in the image, with the distribution and the release as arguments.
 2. Copy the workflow of a unit like it to `.github/workflows/<unit>-pkg-check.yaml`, and set the unit and its paths: its folder, and every other file its packages are built from, since a publish builds every unit and one that doesn't build stops them all. Add the file to the `self-repository` list in `.github/zizmor.yml`.
-3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in `changes`, a job named as the unit and the `needs` of `publish`. Until then that workflow publishes nothing, for any unit (`require-checks`).
+3. Call it from `ci.yaml`, in `changes`, a job and `gate`, and from `rpm-publish.yaml`, `deb-publish.yaml` or both, by the formats it has, in a job named as the unit and the `needs` of `publish`. Until then that workflow publishes nothing, for any unit (`require-checks`).

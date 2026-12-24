@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml, rpm-publish.yaml and deb-publish.yaml.
+  # The files that run this check, in the form of on.push.paths; scripts/changed-workflows reads them for ci.yaml.
   PKG_CHECK_TRIGGER_PATHS: |
     packaging/autark8s-dev/**
     dev-platform/**
@@ -18,8 +18,6 @@ env:
     mise.lock
     .github/workflows/autark8s-dev-pkg-check.yaml
     .github/workflows/pkg-check.yaml
-    .github/workflows/rpm-publish.yaml
-    .github/workflows/deb-publish.yaml
 jobs:
   package:
     uses: ./.github/workflows/pkg-check.yaml
