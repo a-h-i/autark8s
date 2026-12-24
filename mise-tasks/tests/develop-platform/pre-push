@@ -115,11 +115,21 @@ wait_for() {
 running() { kill -0 "$1" 2>/dev/null; }
 needs_flock() { command -v flock >/dev/null || skip "flock is not installed"; }
 
-@test "a lint is one of the hook's tasks by being a file" {
+@test "a lint is one of the hook's tasks by being a file of the pushed commit" {
   touch "$co/mise-tasks/lint/new"
-  run push "$head" "$zero"
+  git -C "$co" add -A
+  git -C "$co" commit -q -m lint
+  run push "$(git -C "$co" rev-parse HEAD)" "$zero"
   [ "$status" -eq 0 ]
   [[ $output == *"pre-push: skipping lint:new (no source changed since "* ]]
+}
+
+@test "a lint the pushed commit has and the checkout lost runs all checks" {
+  rm "$co/mise-tasks/lint/go"
+  run push "$head" "$zero"
+  [ "$status" -eq 0 ]
+  [[ $output == *"running all checks (mise.toml or mise-tasks/ in checkout differs from ${head:0:12})"* ]]
+  grep -qxF "run pre-push" "$seen"
 }
 
 @test "checks the pushed commit's files, not an uncommitted change or an untracked file" {
@@ -489,7 +499,7 @@ STUB
   STUB_AFFECTED_JSON='{"tasks":[]}' run push "$tip" "$head"
   [ "$status" -eq 0 ]
   grep -qx "run pre-push" "$seen"
-  [[ $output == *"pre-push: running all checks (mise.toml in checkout differs from ${tip:0:12})"* ]]
+  [[ $output == *"pre-push: running all checks (mise.toml or mise-tasks/ in checkout differs from ${tip:0:12})"* ]]
 }
 
 @test "multiple refs with the same tip run the union of their affected tasks" {

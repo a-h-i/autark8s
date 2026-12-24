@@ -4,9 +4,9 @@ name: check
 # before on the same inputs is replayed from mise's task cache. The tests of package publishing run in
 # publish-deb-test.yaml and publish-rpm-test.yaml instead.
 # Each night on main and when started by hand (gh workflow run check.yaml --ref <branch>), it runs
-# every script test and lint with no stored result, and checks each task's list of files, with
-# strace. When the release workflow calls it with `uncached`, it runs the script tests alone, with
-# no stored result.
+# every script test and lint with no stored result, and checks each cached task's list of files, with
+# strace. When the release workflow calls it with `uncached`, it runs the script tests alone, with no
+# stored result.
 on:
   push:
     branches: [main, "release/**"]
