@@ -111,7 +111,7 @@ case $1 in
   packaging/build-rpm)
     echo "$2" >>built
     mkdir -p "$3/RPMS/noarch"
-    printf 'host\n%s\n' "${CLOCK:+$(wc -l <built)}" >"$3/RPMS/noarch/$2.rpm"
+    printf 'host\n%s\n' "${CLOCK:+$(($(wc -l <built)))}" >"$3/RPMS/noarch/$2.rpm"
     ;;
   packaging/compare-builds) "$@" ;;
 esac
