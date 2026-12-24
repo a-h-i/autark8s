@@ -96,9 +96,9 @@ volume_hash() {
   inside root sha256sum /pool/t-w-1-config.iso
 }
 
-# holds <config>: the last write ended well, and the volume is an ISO that holds the config.
+# holds <config>: the last write ended well, printed nothing but xorriso's banner, and the volume is an ISO that holds the config.
 holds() {
-  [ "$status" -eq 0 ] || {
+  [[ "$status" -eq 0 && -z "$(grep -v -e '^xorriso ' -e '^$' <<<"$output")" ]] || {
     echo "$output"; return 1
   }
   local config
@@ -156,7 +156,7 @@ failed_with() {
   holds 'config: old'
   before=$(volume_hash)
   write cut 'config: new' SSH_HOST=localhost SSH_USER=root
-  failed_with 'The config ISO of t-w-1 was not written on localhost'
+  failed_with "ssh to localhost failed, so t-w-1's config ISO may not be written: run the sync again."
   [ "$(inside root cat /tmp/arrived)" -lt 200000 ]
   [ "$(volume_hash)" = "$before" ]
   # ssh_config's ProxyCommand has ssh's own environment.

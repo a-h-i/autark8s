@@ -46,7 +46,8 @@ unset TALOS_CONFIG
 iso=$dir/config.iso
 size=$(($(wc -c <"$iso")))
 sha256=$(hash_stdin <"$iso")
-on_host=(bash -euo pipefail -c "$(<"$here/host-write-iso.sh")"$'\nwrite_iso "$@"' write-iso "$VM" "$POOL" "$VOLUME" "$size" "$sha256")
+# --norc: bash reads its rc files when sshd starts it.
+on_host=(bash --norc -euo pipefail -c "$(<"$here/host-write-iso.sh")"$'\nwrite_iso "$@"' write-iso "$VM" "$POOL" "$VOLUME" "$size" "$sha256")
 
 if [[ -z $SSH_HOST ]]; then
   "${on_host[@]}" <"$iso"
@@ -60,7 +61,8 @@ options=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=30 -
 [[ -z $SSH_KNOWN_HOSTS ]] || options+=(-o "UserKnownHostsFile=$(in_home "$SSH_KNOWN_HOSTS")")
 command=
 for word in "${on_host[@]}"; do command+="$(quote "$word") "; done
-ssh "${options[@]}" -- "$SSH_HOST" "$command" <"$iso" || {
-  echo "The config ISO of $VM was not written on $SSH_HOST (exit code $?; 255 is ssh's own)." >&2
-  exit 1
-}
+status=0
+ssh "${options[@]}" -- "$SSH_HOST" "$command" <"$iso" || status=$?
+# 255 is ssh's own; for any other the host has said what failed.
+[[ $status -ne 255 ]] || echo "ssh to $SSH_HOST failed, so $VM's config ISO may not be written: run the sync again." >&2
+exit "$status"
