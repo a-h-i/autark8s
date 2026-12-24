@@ -111,13 +111,13 @@ e2e_judge_volumes_remove() {
   [[ -z ${lvs//[[:space:]]/} ]] || e2e_fail remove "the volume is gone and the volume group $V_DISK still holds: $lvs"
 }
 
-# Making and removing the volume left no LVM archive or backup in the worker's /tmp.
+# Making and removing the volume left no new LVM archive or backup file in the worker's /tmp.
 e2e_judge_volumes_archive() {
   local new
   e2e_volumes_archives >"$E2E_WORK/archives.after" || e2e_fail archive "the worker's /tmp cannot be listed"
   new=$(comm -13 "$E2E_WORK/archives.before" "$E2E_WORK/archives.after")
   [[ -z $new ]] || e2e_fail archive "LVM wrote to the worker's /tmp: $(tr '\n' ' ' <<<"$new")"
-  e2e_say "archive: LVM wrote no archive or backup to the worker's /tmp"
+  e2e_say "archive: no new LVM archive or backup file in the worker's /tmp"
 }
 
 # lvmd logged the volume it made and the one it removed, and no error.

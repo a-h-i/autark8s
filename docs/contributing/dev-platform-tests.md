@@ -239,7 +239,7 @@ The stage runs each runbook command as the adopter and prints it first. Before t
 | `ready`   | lvmd is ready on the worker, and the node publishes the data disk's free space.                            | Takes lvmd off the worker.                  |
 | `create`  | A claim of the class `any-disk` is bound, its pod keeps a file on it, and the node has one logical volume. | Cordons the worker.                         |
 | `remove`  | The volume and its logical volume go with the claim.                                                       | Sets the volume's reclaim policy to Retain. |
-| `archive` | LVM wrote no metadata archive or backup to the worker's `/tmp`.                                            | Sets `LVM_SYSTEM_DIR=/tmp` on lvmd.         |
+| `archive` | No new LVM archive or backup file is in the worker's `/tmp`.                                               | Sets `LVM_SYSTEM_DIR=/tmp` on lvmd.         |
 | `log`     | lvmd logged the volume it made and the one it removed, and no error.                                       | Asks for a volume larger than the disk.     |
 
 The data disk is a slice of a volume group, `data`, on a second drive of the worker's host. Another stage gets both with two lines, in the copy and never in the fixture:

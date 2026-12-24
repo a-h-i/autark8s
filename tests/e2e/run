@@ -122,7 +122,7 @@
 #     ready     lvmd is ready on the worker, and the node publishes the data disk's free space
 #     create    a claim is bound to a logical volume of the worker, and its pod keeps a file on it
 #     remove    the volume and its logical volume go with the claim
-#     archive   LVM wrote no metadata archive or backup to the worker's /tmp
+#     archive   no new LVM archive or backup file is in the worker's /tmp
 #     log       lvmd logged the volume it made and removed, and no error
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
