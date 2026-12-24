@@ -20,10 +20,11 @@ e2e_volumes_project() {
 }
 
 # LVM's metadata archives and backups in the worker's /tmp, one path a line. A node that does not answer fails it.
+# talosctl prints the names alone for one node.
 e2e_volumes_archives() {
   local listing
   listing=$(e2e_adopter talosctl -n "$V_WORKER_IP" ls --depth 2 /tmp) || return 1
-  awk 'NR > 1 && $2 ~ /^(archive|backup)\/./ { print $2 }' <<<"$listing" | sort
+  awk '$NF ~ /^(archive|backup)\/./ { print $NF }' <<<"$listing" | sort
 }
 
 e2e_volumes_lvmd() {

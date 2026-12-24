@@ -755,8 +755,7 @@ STUB
   names='archive archive/data_00000-1.vg other'
   e2e_adopter() {
     [[ -z ${silent:-} ]] || return 1
-    printf 'NODE NAME\n10.32.1.11 .\n'
-    printf '10.32.1.11 %s\n' $names
+    printf '%s\n' . $names
   }
   e2e_volumes_archives >"$E2E_WORK/archives.before"
   [ "$(cat "$E2E_WORK/archives.before")" = archive/data_00000-1.vg ]
