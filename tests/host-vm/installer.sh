@@ -3,15 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/host-vm/image and tests/host-vm/install after vm.sh, tree.sh and repo.sh: installs the fixture's
+# Sourced by tests/host-vm/image, tests/host-vm/install and tests/host-vm/jump after vm.sh, tree.sh and repo.sh: installs the fixture's
 # host on the VM with the install playbook, as a person installs a server.
 # The caller sets root, here, cache and HOST_VM_STATE, and picks the VM's shape with vm_variant.
 #   install_tree_info           sets installer_tree (AlmaLinux's BaseOS tree, or $HOST_VM_TREE) and treeinfo (its .treeinfo)
-#   install_setup               the run's key pair and known_hosts, the VM's blank drives, the tree the playbook runs from,
-#                               and that tree's packages, served to the VM (repo.sh)
-#   install_host <alma|debian>  starts the VM in that system, run from memory as a rescue system is, runs the install
-#                               playbook against it with install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`;
+#   install_setup               the run's key pair and known_hosts, the VM's blank drives and the tree the playbook runs from
+#   install_packages            that tree's packages, built and served to the VM (repo.sh)
+#   install_standin <alma|debian>  starts the VM in that system, run from memory as a rescue system is, and waits for its SSH:
 #                               alma is AlmaLinux's installer, debian the system tests/host-vm/standin-debian builds
+#   install_host <alma|debian>  starts the VM in that system, runs the install playbook against it with
+#                               install_accept_new_host_key, and opens the installed system's root with `autark8s host unlock`
 #   install_play <log> [options...] [-- ansible-playbook args...]  the install playbook through `autark8s host install`,
 #                               with those options, against whatever system the VM runs now
 #   install_check               tests/host-vm/check-install, on the VM, with the passphrase the tree's SOPS file holds
@@ -60,6 +61,9 @@ install_setup() {
   done
   vm_prepare "${files[@]}"
   make_tree head WORKTREE
+}
+
+install_packages() {
   repo_serve
   repo_build head
 }
@@ -139,24 +143,29 @@ VARS
     -e "@$(tree_vars "$state/tree-head")" -e "@$state/install-connection.yml" "${packages[@]}" "$@" >"$log" 2>&1
 }
 
-install_host() {
-  local standin=$1 state=$HOST_VM_STATE deadline started
+install_standin() {
+  local standin=$1 state=$HOST_VM_STATE deadline
   rm -f "$state/stopping" "$state/install.ended"
   "standin_$standin"
   vm_say "starting the VM in $standin, run from memory, which stands in for a rescue system"
   vm_launch -no-reboot -kernel "$standin_kernel" -initrd "$state/standin.img" -append "$standin_append"
-  # QEMU would start that kernel again at a reset, so it exits at the install's reboot, and this starts the VM from its drives.
-  (
-    pid=$(<"$state/qemu.pid")
-    while kill -0 "$pid" 2>/dev/null; do sleep 1; done
-    [[ ! -d $state || -e $state/stopping ]] || vm_launch
-  ) &
   deadline=$((SECONDS + 300))
   until standin_ssh true 2>"$state/standin-ssh.err"; do
     ((SECONDS < deadline)) \
       || vm_fail "the VM's first system did not answer SSH on port $VM_PORT within 300 seconds: $(tail -n 1 "$state/standin-ssh.err")"
     sleep 3
   done
+}
+
+install_host() {
+  local standin=$1 state=$HOST_VM_STATE started
+  install_standin "$standin"
+  # QEMU would start that kernel again at a reset, so it exits at the install's reboot, and this starts the VM from its drives.
+  (
+    pid=$(<"$state/qemu.pid")
+    while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+    [[ ! -d $state || -e $state/stopping ]] || vm_launch
+  ) &
   (
     while [[ -d $state && ! -e $state/install.ended ]]; do
       [[ $(empty_password_login) != *EMPTY-PASSWORD-LOGIN* ]] || touch "$state/empty-password-accepted"

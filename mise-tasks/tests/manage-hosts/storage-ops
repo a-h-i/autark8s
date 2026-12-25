@@ -546,7 +546,8 @@ dd_does() {
   dd_does "exec $(command -v dd) \"\$@\""
   keyfile
   passes
-  [ "$(stat -c '%s %a' "$key")" = "64 600" ]
+  [ "$(wc -c <"$key")" -eq 64 ]
+  [[ $(ls -l "$key") == -rw-------* ]]
   [ "$(ls "${key%/*}")" = vms.key ]
   first=$(sha256sum <"$key")
   keyfile
@@ -564,7 +565,7 @@ dd_does() {
   dd_does "exec $(command -v dd) \"\$@\""
   keyfile
   passes
-  [ "$(stat -c %s "$key")" -eq 64 ]
+  [ "$(wc -c <"$key")" -eq 64 ]
 }
 
 @test "an encrypted volume group's keyfile that isn't 64 bytes stops the run, in a dry run too, and is left as it is" {
@@ -575,7 +576,7 @@ dd_does() {
     stops "$BATS_TEST_TMPDIR/luks/vms.key holds 0 bytes, not the 64 random bytes this role writes"
     [[ ${output//$'\n'/ } == *"the LUKS volume of vms may open for anyone"* ]]
     [ ! -s "$stub/calls" ]
-    [ "$(stat -c %s "$BATS_TEST_TMPDIR/luks/vms.key")" -eq 0 ]
+    [ "$(wc -c <"$BATS_TEST_TMPDIR/luks/vms.key")" -eq 0 ]
   done
 }
 

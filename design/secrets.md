@@ -30,7 +30,7 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
 - **`<path-hash>` tells projects apart:** the first 16 hexadecimal digits of the SHA-256 of the project folder's path, links resolved. So two checkouts of one repository have two folders, and a link pointed at another project does not carry the first one's.
 - **`<project-name>` is there to be read,** and tells nothing apart: the last part of the path, kept to ASCII letters, digits, `.`, `_` and `-`, and to 64 bytes. A project has no name of its own.
 - **`project.txt` holds the whole path,** since the name gives only its last part.
-- **`cluster kubeconfig --oidc` has the same levels** under `~/.config/autark8s/`. Its file holds no secret, and does not expire.
+- **`cluster kubeconfig --oidc` has the same levels** under `${XDG_CONFIG_HOME:-~/.config}/autark8s/`. Its file holds no secret, and does not expire.
 - **What this accepts:** a project that is moved gets a new folder. One made again at the same path gets the old one. On macOS, one path typed in two cases may give two. Two paths with the same name and the same 16 digits would share a folder: that does not happen by accident, and `project.txt` is replaced without being compared.
 - **Rejected:** the path escaped into one name (the OpenTofu module's shell command loses a `\`, and a deep path passes 255 bytes); the path as nested folders (a `:`, a comma, a space or a `;` breaks `kubectl`, Helm or that command); the hash alone, which nobody can read.
 

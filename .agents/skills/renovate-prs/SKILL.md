@@ -41,7 +41,7 @@ The dashboard's `Waiting` table says what the last runs left waiting, and on wha
 
 1. **What changes:** the dependency, from and to, and the kind: digest, patch, minor or major.
 2. **Where the repo uses it:** search for the name and the old version. Sort it as CI-only or runtime, and name the published parts it reaches, if any.
-3. **What upstream says:** read the release notes or changelog between the two versions. Note breaking changes, removed settings, migrations and CVEs fixed.
+3. **What upstream says:** read the release notes and list what they break, as [One change](../../../docs/contributing/changes.md#one-change) says of a version bump. Note migrations and CVEs fixed too.
 4. **The checks:** green, red or pending. For red, first compare the branch's base with `origin/main`, then read the failing job's log:
    - **A merge since the base touches the same files or the failing job,** or **the log shows a cause the bump did not make:** rebase it through the Dependency Dashboard issue, a-h-i/autark8s#3. Tick the `<!-- rebase-branch=<headRefName> -->` checkbox under "Open" in the issue's body, and mark the pull request **wait** until the next round. Ticking starts the `renovate` workflow (`.github/workflows/renovate.yaml`)
    - **It fails again on the current base:** stop the run (`--stopped` when it is recorded), and file an issue for the flaky check as step 6 says.

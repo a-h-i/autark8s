@@ -119,7 +119,8 @@ tree_env() {
   while IFS= read -r name; do
     scrub+=(-u "$name")
   done < <(compgen -e | grep '^ANSIBLE_')
-  env "${scrub[@]}" ANSIBLE_NOCOLOR=1 SOPS_AGE_KEY_FILE="$HOST_VM_STATE/age.key" mise -C "$HOST_VM_TOOLS" exec -- "$@"
+  env "${scrub[@]}" ANSIBLE_NOCOLOR=1 SOPS_AGE_KEY_FILE="$HOST_VM_STATE/age.key" \
+    MISE_TRUSTED_CONFIG_PATHS="$HOST_VM_STATE:$HOST_VM_TOOLS" mise -C "$HOST_VM_TOOLS" exec -- "$@"
 }
 
 # tree_exec <tree> <name> <args...>: that tree's script <name> (autark8s-<name> in its tools tree, else scripts/<name>), with its tools first on PATH and the tree as the project.

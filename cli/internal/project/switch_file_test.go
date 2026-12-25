@@ -248,3 +248,23 @@ func TestSubnetGatewayWithAZoneIsRefused(t *testing.T) {
 		t.Errorf("gateway without a zone: %v", err)
 	}
 }
+
+func TestAVSwitchFileHasAVLANInTheRange(t *testing.T) {
+	for vlan, ok := range map[int]bool{3999: false, 4000: true, 4091: true, 4092: false} {
+		root := t.TempDir()
+		path := filepath.Join(root, "topology", "vswitches", "blue.yaml")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, fmt.Appendf(nil, "name: blue\nvlan: %d\nclusters: {}\n", vlan), 0600); err != nil {
+			t.Fatal(err)
+		}
+		d, err := ReadSwitch(root, "blue")
+		if err == nil {
+			d.Close()
+		}
+		if ok && err != nil || !ok && (err == nil || err.Error() != path+": invalid vlan") {
+			t.Errorf("vlan %d: %v", vlan, err)
+		}
+	}
+}

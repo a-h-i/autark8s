@@ -123,6 +123,16 @@ on_host() {
   inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh; "$@"' on-host "$@"
 }
 
+# write_while_running <text>: write_iso with the text as the ISO, where libvirt says that the VM runs. The container has no QEMU to run one.
+write_while_running() {
+  local sha256
+  sha256=$(printf %s "$1" | sha256sum)
+  # shellcheck disable=SC2016 # expanded in the container
+  run inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh
+    vm_state() { [[ $1 != t-w-1 ]] || echo running; }
+    write_iso t-w-1 images t-w-1-config.iso "$@"' write-iso "${#1}" "${sha256%% *}" < <(printf %s "$1")
+}
+
 # failed_with <text>: the last write failed, for this reason.
 failed_with() {
   [ "$status" -ne 0 ]
@@ -195,6 +205,25 @@ failed_with() {
   [ "$(volume_hash)" = "$before" ]
   [ "$(inside root grep -c '^VM=' /tmp/ssh-environment)" -eq 1 ]
   [ "$(inside root grep -c '^TALOS_CONFIG=' /tmp/ssh-environment)" -eq 0 ]
+}
+
+@test "an empty volume that a running VM was not started with is refused, and stays empty" {
+  local before
+  before=$(volume_hash)
+  write_while_running 'new ISO'
+  failed_with 't-w-1 must be restarted, and its config ISO was not written.'
+  failed_with "(The VM's state: running. The new volume's owner: root.)"
+  [ "$(volume_hash)" = "$before" ]
+}
+
+@test "a volume that holds an ISO is written while its VM runs" {
+  write root 'config: old'
+  holds 'config: old'
+  write_while_running 'new ISO'
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+  [ "$(inside root head -c 7 /pool/t-w-1-config.iso)" = 'new ISO' ]
 }
 
 @test "a volume that is not there fails" {

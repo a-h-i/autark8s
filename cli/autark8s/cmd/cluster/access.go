@@ -85,7 +85,7 @@ func talosconfigCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&hours, "hours", 12, "how long the certificate is valid, in hours")
-	cmd.Flags().StringVar(&role, "role", access.AdminRole, "the certificate's Talos role")
+	cmd.Flags().StringVar(&role, "role", access.AdminRole, "the certificate's Talos role, or several separated by commas")
 	return cmd
 }
 

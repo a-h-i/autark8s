@@ -29,17 +29,33 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "A cluster's Talos version",
-      "managerFilePatterns": ["/^topology/clusters/.+\\.yaml$/"],
-      "matchStrings": ["talos_version: (?<currentValue>v\\S+)"],
+      "description": "A cluster's Talos version, and the one a new cluster starts on",
+      "managerFilePatterns": [
+        "/^(examples/reference/|fixture-projects/[^/]+/)topology/clusters/.+\\.yaml$/",
+        "/^cli/internal/project/cluster\\.go$/",
+        "/^docs/cli/autark8s\\.md$/"
+      ],
+      "matchStrings": [
+        "talos_version: (?<currentValue>v\\S+)",
+        "DefaultTalosVersion\\s+= \"(?<currentValue>v[^\"]+)\"",
+        "the Talos version \\(default \"(?<currentValue>v[^\"]+)\"\\)"
+      ],
       "depNameTemplate": "siderolabs/talos",
       "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
-      "description": "A cluster's Kubernetes version",
-      "managerFilePatterns": ["/^(examples/reference/|fixture-projects/[^/]+/)?topology/clusters/.+\\.yaml$/"],
-      "matchStrings": ["kubernetes_version: (?<currentValue>v\\S+)"],
+      "description": "A cluster's Kubernetes version, and the one a new cluster starts on",
+      "managerFilePatterns": [
+        "/^(examples/reference/|fixture-projects/[^/]+/)topology/clusters/.+\\.yaml$/",
+        "/^cli/internal/project/cluster\\.go$/",
+        "/^docs/cli/autark8s\\.md$/"
+      ],
+      "matchStrings": [
+        "kubernetes_version: (?<currentValue>v\\S+)",
+        "DefaultKubernetesVersion\\s+= \"(?<currentValue>v[^\"]+)\"",
+        "the Kubernetes version \\(default \"(?<currentValue>v[^\"]+)\"\\)"
+      ],
       "depNameTemplate": "kubernetes/kubernetes",
       "datasourceTemplate": "github-releases"
     },
@@ -315,14 +331,17 @@
       "enabled": false
     },
     {
-      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
+      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request, a patch apart from a new minor, which waits for a Talos version that supports it. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
       "groupName": "kubernetes",
+      "separateMinorPatch": true,
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A cluster's Talos version and talosctl: no check builds a cluster on the new version, so they are listed on the dashboard and get no pull request until one is asked for there",
+      "description": "The clusters' Talos version and talosctl: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
       "matchDepNames": ["siderolabs/talos", "talosctl"],
+      "groupName": "talos",
+      "separateMinorPatch": true,
       "dependencyDashboardApproval": true
     },
     {

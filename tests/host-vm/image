@@ -97,6 +97,7 @@ trim_image() {
 
 vm_say "building the image from $installer_tree with the install playbook; this takes about ten minutes"
 install_setup
+install_packages
 install_host alma
 install_check
 trim_image
