@@ -44,7 +44,7 @@ repository=$repository yq -i '.data.REPO_URL = "https://github.com/" + strenv(re
 use_idp
 
 for cluster in "${clusters[@]}"; do
-  autark8s add cluster:topology "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone"
+  autark8s add cluster:topology "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone" "${cluster_versions[@]}"
   autark8s add cluster:talos "$cluster"
   [[ $cluster == ci ]] || add_workers "$cluster"
   autark8s-cluster-key-init "$cluster"
