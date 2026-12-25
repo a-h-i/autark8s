@@ -119,7 +119,8 @@ func mode(t *testing.T, path string) os.FileMode {
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
 	inMemory(t)
 	root := cluster(t)
-	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
+	started := time.Now()
+	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +136,11 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if !slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
 		t.Errorf("uses %v", cert.ExtKeyUsage)
 	}
-	if left := time.Until(cert.NotAfter); left <= 0 || left > 61*time.Minute {
-		t.Errorf("valid for %s", left)
+	if left := time.Until(cert.NotAfter); left <= 119*time.Minute || left > 2*time.Hour {
+		t.Errorf("asked for 2 hours, valid for %s", left)
+	}
+	if cert.NotBefore.After(started.Add(-30 * time.Second)) {
+		t.Errorf("a node whose clock is 30 seconds behind refuses it: valid from %s, made at %s", cert.NotBefore, started)
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(c.CA)
