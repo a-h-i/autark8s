@@ -65,7 +65,7 @@ Radar shows a cluster's workloads, events and logs to everyone who holds a group
 
 ## 7. Samples
 
-All of these are placeholders until you set them. [Quickstart](../docs/quickstart.md) walks through each.
+All of these are placeholders until you set them. [Observability](../docs/capabilities/observability.md#3-sign-in) walks through `operator-oidc-vars.yaml`, Grafana and Radar, [Talos](../docs/project/talos.md#oidcyaml-sign-in-to-the-api-servers) covers `talos/oidc.yaml`, and [OpenBao](openbao.md#2-unseal) lists `openbao-oidc.sops.yaml` ([§4](openbao.md#4-admins) covers its role and callbacks).
 
 - **The provider,** in two files the `operator-oidc-vars` check holds equal: `talos/oidc.yaml` for the API servers ([docs/project/talos.md](../docs/project/talos.md#oidcyaml-sign-in-to-the-api-servers) lists its keys), and `kubernetes/settings/operator-oidc-vars.yaml` for Grafana, Radar and OpenBao.
   - To give Grafana or Radar a provider of their own, change the second file and drop the comparison from the check. Radar's prefix must stay the API servers': it acts on the cluster under the names it builds with it.
