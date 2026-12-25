@@ -121,6 +121,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	root := cluster(t)
 	started := time.Now()
 	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 2)
+	ended := time.Now()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +137,12 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if !slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
 		t.Errorf("uses %v", cert.ExtKeyUsage)
 	}
-	if left := time.Until(cert.NotAfter); left <= 119*time.Minute || left > 2*time.Hour {
-		t.Errorf("asked for 2 hours, valid for %s", left)
+	// A certificate's times are whole seconds.
+	if first, last := started.Add(2*time.Hour).Truncate(time.Second), ended.Add(2*time.Hour); cert.NotAfter.Before(first) || cert.NotAfter.After(last) {
+		t.Errorf("asked for 2 hours, valid until %s, not from %s to %s", cert.NotAfter, first, last)
 	}
-	if cert.NotBefore.After(started.Add(-30 * time.Second)) {
-		t.Errorf("a node whose clock is 30 seconds behind refuses it: valid from %s, made at %s", cert.NotBefore, started)
+	if span := cert.NotAfter.Sub(cert.NotBefore); span != 2*time.Hour+time.Minute {
+		t.Errorf("asked for 2 hours, and a minute for a node whose clock is behind: valid for %s", span)
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(c.CA)
@@ -191,6 +193,9 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 			client, err := tls.X509KeyPair(c.Cert, c.Key)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != time.Hour+time.Minute {
+				t.Errorf("asked for 1 hour, and a minute for a node whose clock is behind: valid for %s", span)
 			}
 			roots := x509.NewCertPool()
 			roots.AppendCertsFromPEM(c.CA)
