@@ -106,7 +106,7 @@ Read in review, against the live run.
 
 On `barn`, on the installed dev platform:
 
-1. **A new stage, `tests/e2e/run upgrade`,** on three control planes and a worker (`tests/e2e/three.sh`) built at v1.37.3. It bumps the file to v1.37.4, then judges in turn: sync doesn't upgrade; the dry run; the upgrade, interrupted once and run again; a run with nothing left to do; a last sync that changes nothing. It is in this iteration's pull request, as [live proofs](../../../../docs/contributing/live-proofs.md#2-which-run-proves-what) asks when no run proves a change. No stage changes a version today, and later iterations need the same cluster. It needs about 34 GiB of memory, as `lost3` does.
+1. **A new stage, `tests/e2e/run upgrade`,** starts from what `tests/e2e/run cluster-3-cp` builds, three control planes and a worker, here at v1.37.3. That stage comes in a pull request of its own, ahead of this one. `upgrade` bumps the file to v1.37.4, then judges in turn: sync doesn't upgrade; the dry run; the upgrade, interrupted once and run again; a run with nothing left to do; a last sync that changes nothing. It is in this iteration's pull request, as [live proofs](../../../../docs/contributing/live-proofs.md#2-which-run-proves-what) asks when no run proves a change. No stage changes a version today, and later iterations add to this one. It needs about 34 GiB of memory, as `lost3` does.
 2. **One run by hand on one control plane and a worker,** from the page: `tests/e2e/run cluster --keep`, the file set to v1.37.3 and upgraded to it, then bumped to v1.37.4, upgraded and synced in the page's order. The spikes ran three control planes only, and one is what a first cluster has. It also shows a lower patch.
 
 ## How they are shown
