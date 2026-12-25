@@ -80,8 +80,8 @@ e2e_lost_make() {
 
 e2e_lost_snapshot() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
-export TALOSCONFIG="$(autark8s cluster talosconfig small)"'
-  e2e_runbook 'talosctl -n '"$L_CP_IP"' etcd members
+export TALOSCONFIG="$(autark8s cluster talosconfig small)"
+talosctl -n '"$L_CP_IP"' etcd members
 kubectl -n flux-system get kustomizations'
   [[ $(e2e_adopter talosctl -n "$L_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$L_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $L_CP"
   e2e_layers_ready || e2e_fail snapshot "every Flux layer must be Ready before the snapshot"
