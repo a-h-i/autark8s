@@ -1,6 +1,6 @@
 # Design
 
-Status: draft
+Status: approved 2026-12-25
 
 The problem is in [#1061](https://github.com/a-h-i/autark8s/issues/1061). Why it is built this way is in [decisions.md](decisions.md).
 
@@ -13,7 +13,7 @@ The problem is in [#1061](https://github.com/a-h-i/autark8s/issues/1061). Why it
 
 ### 3. A failed command leaves no other cluster in the shell
 
-[#1061](https://github.com/a-h-i/autark8s/issues/1061). Its scenarios are in [3-failed-command-scenarios.md](iterations/3-failed-command-scenarios.md), and what the maintainer has to decide is in [questions.md](questions.md).
+[#1061](https://github.com/a-h-i/autark8s/issues/1061). Its scenarios are in [3-failed-command-scenarios.md](iterations/3-failed-command-scenarios.md).
 
 - **Outcome:** `cluster kubeconfig` works while any control plane answers, and after a failed `kubeconfig` or `talosconfig` command, `kubectl` or `talosctl` reaches no cluster.
 - **Holds:** one argument in the kubeconfig request, one line printed on failure, and pages without their workaround.
@@ -60,7 +60,7 @@ What it does not cover: Ctrl-C, where an interactive bash drops the whole line a
 
 #### The pages
 
-- **The workaround goes,** if the maintainer agrees ([questions.md](questions.md)). The `/dev/null` lines and the guarded `config="$(...)" && export TALOSCONFIG="$config"` become the two plain lines of the table, in:
+- **The workaround goes** ([decisions.md](decisions.md#the-workaround-lines-leave-the-pages-with-the-fix)). The `/dev/null` lines and the guarded `config="$(...)" && export TALOSCONFIG="$config"` become the two plain lines of the table, in:
   - `docs/runbooks/`: `move-a-control-plane.md`, `replace-a-control-plane-while-etcd-has-quorum.md`, `restore-etcd-after-quorum-is-lost.md`, `recover-every-control-plane-with-a-snapshot.md` and `recover-every-control-plane-without-a-snapshot.md`;
   - `docs/procedures/`: `take-an-etcd-snapshot.md`, `start-etcd-from-a-snapshot.md` and `remove-a-worker.md`;
   - `docs/troubleshooting/control-plane-failed.md` and `docs/concepts/etcd-and-quorum.md`.

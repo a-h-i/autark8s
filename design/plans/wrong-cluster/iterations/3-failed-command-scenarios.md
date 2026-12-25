@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-25
 
 # A failed command leaves no other cluster in the shell: scenarios
 
