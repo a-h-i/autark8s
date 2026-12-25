@@ -27,7 +27,7 @@ autark8s check --only topology-schema --only host-capacity --only cluster-files 
 
 ## 2. Move its pods away
 
-**This discards what the pods keep in `emptyDir` and in generic ephemeral volumes.** Step 3 doesn't list data on a `hostPath`: look for it now, and decide.
+**This discards what the pods keep in `emptyDir` and in generic ephemeral volumes.** Step 3 can't show data on a `hostPath`, or every volume made by hand: look now, and decide.
 
 ```sh
 export KUBECONFIG=/dev/null
@@ -48,7 +48,7 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
 
 ## 3. Decide on its volumes
 
-**Steps 4 and 5 delete what is left here, and don't ask about it:** step 4 the disks, step 5, through TopoLVM, each claim that chose this worker.
+**Steps 4 and 5 delete what is left here, and don't ask about it:** step 4 the disks, step 5 TopoLVM's claims that chose this worker.
 
 1. List what is on the worker:
 
@@ -62,15 +62,15 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
    ```
 
    - Expected: it ends with `all lists read`. If not, run it again, and stop if it still fails.
-   - These lines count; leave any other:
-     - `PersistentVolume`: the last column has `operator:In values:[<worker>]`.
-     - `PersistentVolumeClaim`: the last column is `<worker>`, and its volume (fourth column) counts, or `kubectl get storageclass` shows its class (fifth) with `topolvm.io`, or not at all.
-     - `LogicalVolume`: the last column is `<worker>`.
+   - These lines count, by their last column; leave any other:
+     - `PersistentVolume`: `operator:In values:[<worker>]` alone. If it names the worker otherwise, inspect `kubectl get pv <volume> -o yaml`: it counts if its data is there. Stop if you can't tell.
+     - `PersistentVolumeClaim`: `<worker>`, if its volume counts or `kubectl get storageclass` shows `topolvm.io` for its class.
+     - `LogicalVolume`: `<worker>`.
 
 2. For each that counts, move the data away, or agree to lose it. To copy it out of a running app, go back first (step 2).
 
-   - **Stop if only this worker offered the class** and the app still needs a volume: it needs another class first.
-   - **A volume's line can name a claim that was since made again elsewhere.** Delete a claim without a line of its own only if `kubectl -n <namespace> get pvc <claim>` shows that volume.
+   - **Stop if an app still needs a class that only this worker offered.**
+   - **A volume's claim with no line of its own** may be new: delete it only if `kubectl -n <namespace> get pvc <claim>` shows that volume.
 
    **Deleting the claim can't be undone:**
 

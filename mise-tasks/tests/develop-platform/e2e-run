@@ -1040,11 +1040,11 @@ left: LogicalVolume pvc-KEPT" ]
   [[ $status -eq 0 && -z $output ]]
 }
 
-@test "worker stops at a claim that chose the leaving worker and has no volume, when its class is TopoLVM's or unknown" {
+@test "worker stops at a claim that chose the leaving worker and has no volume only when its class is TopoLVM's" {
   worker_said
   forget_leaving pv pvc logicalvolumes
   local class
-  for class in any-disk hdd-encrypted gone; do
+  for class in any-disk hdd-encrypted; do
     echo "PersistentVolumeClaim   waits   apps   <none>   $class   small-worker-2" >"$said/pvc"
     run left
     [ "$output" = "left: PersistentVolumeClaim apps/waits" ]
@@ -1054,28 +1054,38 @@ left: LogicalVolume pvc-KEPT" ]
   echo "PersistentVolumeClaim   waits   apps   <none>   hdd-encrypted   small-worker-2" >"$said/pvc"
   run left
   [ "$output" = "left: PersistentVolumeClaim apps/waits" ]
-  # A volume on the network is not on the worker, and a name that holds the worker's is not the worker.
+  # A volume on the network is not on the worker, TopoLVM leaves a claim whose class is gone, and a name that holds the worker's is not the worker.
   echo "remote   rbd.csi.ceph.com   Delete" >>"$said/storageclass"
-  echo "PersistentVolumeClaim   far   apps   pvc-1   remote   small-worker-2" >"$said/pvc"
-  echo "PersistentVolumeClaim   data-small-worker-2   apps   pvc-2   any-disk   small-worker-1" >>"$said/pvc"
-  echo "PersistentVolumeClaim   near   apps   pvc-3   any-disk   small-worker-20" >>"$said/pvc"
+  {
+    echo "PersistentVolumeClaim   far   apps   pvc-1   remote   small-worker-2"
+    echo "PersistentVolumeClaim   old   apps   pvc-4   gone   small-worker-2"
+    echo "PersistentVolumeClaim   data-small-worker-2   apps   pvc-2   any-disk   small-worker-1"
+    echo "PersistentVolumeClaim   near   apps   pvc-3   any-disk   small-worker-20"
+  } >"$said/pvc"
   run left
   [[ $status -eq 0 && -z $output ]]
 }
 
-@test "worker counts a volume only when the leaving worker is the one node it can be on, and then its claim whatever its class" {
+@test "worker counts a volume whose affinity is the leaving worker alone, with its claim, and has the reader inspect one that names it otherwise" {
   worker_said
   forget_leaving pv pvc logicalvolumes
-  local where
+  local where key=key:kubernetes.io/hostname
   echo "local   rancher.io/local-path   Delete" >>"$said/storageclass"
-  for where in "NotIn values:[small-worker-2]" "In values:[small-worker-1 small-worker-2]" "In values:[small-worker-20]"; do
-    echo "PersistentVolume   pv-1   apps   away   local   [map[matchExpressions:[map[key:kubernetes.io/hostname operator:$where]]]]" >"$said/pv"
-    echo "PersistentVolumeClaim   away   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  echo "PersistentVolumeClaim   away   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  for where in "map[matchExpressions:[map[$key operator:NotIn values:[small-worker-2]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-1 small-worker-2]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]] map[matchExpressions:[map[$key operator:In values:[small-worker-1]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-1]]]] map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]]"; do
+    echo "PersistentVolume   pv-1   apps   away   local   [$where]" >"$said/pv"
     run left
-    [[ $status -eq 0 && -z $output ]]
+    [ "$output" = "inspect: PersistentVolume pv-1" ]
   done
-  echo "PersistentVolume   pv-1   apps   here   local   [map[matchExpressions:[map[key:kubernetes.io/hostname operator:In values:[small-worker-2]]]]]" >"$said/pv"
+  echo "PersistentVolume   pv-1   apps   small-worker-2   local   [map[matchExpressions:[map[$key operator:In values:[small-worker-20]]]]]" >"$said/pv"
+  run left
+  [[ $status -eq 0 && -z $output ]]
+  echo "PersistentVolume   pv-1   apps   here   local   [map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]]]" >"$said/pv"
   echo "PersistentVolumeClaim   here   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  echo "PersistentVolumeClaim   unrelated   apps   pv-2   local   small-worker-2" >>"$said/pvc"
   run left
   [ "$output" = "left: PersistentVolume apps/pv-1
 left: PersistentVolumeClaim apps/here" ]
@@ -1091,6 +1101,10 @@ left: PersistentVolumeClaim apps/here" ]
     [ "$output" = "a list failed or was cut short" ]
     rm "$said/$list.fails"
   done
+  touch "$said/storageclass.fails"
+  run left
+  [ "$output" = "the storage classes cannot be read" ]
+  rm "$said/storageclass.fails"
   : >"$said/crd"
   touch "$said/logicalvolumes.fails"
   run left

@@ -38,17 +38,23 @@ e2e_worker_disks() {
 
 # The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
 
-# e2e_worker_volumes_left <lists> <storage classes> <worker>: the lines of step 3's lists that count. A volume counts when the worker is the only node it
-# can be on; a claim when its volume does, or its class is TopoLVM's or not in the cluster.
+# e2e_worker_volumes_left <lists> <storage classes> <worker>: the lines of step 3's lists that count, and those the reader has to inspect. A volume counts
+# when its affinity is one term with the worker alone; a claim when its volume does, or its class is TopoLVM's, which is how TopoLVM picks what it deletes.
 e2e_worker_volumes_left() {
   awk -v worker="$3" '
     FNR == NR { provisioner[$1] = $2 == "(default)" ? $3 : $2; next }
     { last = $0 }
     $0 == "all lists read" { next }
-    $1 == "PersistentVolume" && index($0, "operator:In values:[" worker "]") == 0 { next }
-    $1 == "PersistentVolume" { counts[$2] = 1 }
+    $1 == "PersistentVolume" && NF == 8 && $7 == "operator:In" && $8 == "values:[" worker "]]]]]" { counts[$2] = 1 }
+    $1 == "PersistentVolume" && !($2 in counts) {
+      where = ""
+      for (i = 6; i <= NF; i++) where = where " " $i " "
+      gsub(/[^A-Za-z0-9._-]/, " ", where)
+      if (index(where, " " worker " ")) print "inspect: " $1 " " $2
+      next
+    }
     $1 != "PersistentVolume" && $NF != worker { next }
-    $1 == "PersistentVolumeClaim" && !($4 in counts) && provisioner[$5] != "" && provisioner[$5] != "topolvm.io" { next }
+    $1 == "PersistentVolumeClaim" && !($4 in counts) && provisioner[$5] != "topolvm.io" { next }
     { print "left: " $1 " " ($1 == "LogicalVolume" || $3 == "<none>" ? "" : $3 "/") $2 }
     END { if (last != "all lists read") print "a list failed or was cut short" }' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
 }
@@ -96,7 +102,7 @@ W_LISTS='lists="$(
 e2e_worker_ask_volumes() {
   local lists classes
   lists=$(e2e_runbook "${W_LISTS//<worker>/$W_GONE}") || true
-  classes=$(e2e_runbook "kubectl get storageclass")
+  classes=$(e2e_runbook "kubectl get storageclass") || echo "the storage classes cannot be read"
   printf '%s\n' "$lists" "$classes" >&2
   e2e_worker_volumes_left "$(sed '/^\$ /,/^)" && /d' <<<"$lists")" "$classes" "$W_GONE"
 }
