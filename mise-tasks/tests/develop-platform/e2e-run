@@ -1185,6 +1185,70 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   [ "$output" = "the Node object cannot be read" ]
 }
 
+# The host's page: what the sync printed too early and with a silent host, and what the host listed before step 3.
+@test "worker takes a too early sync as refused only when it failed before asking, for the provider, with the VM running" {
+  worker_said
+  run e2e_worker_early_refused 1 "$said/sync-early" running
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_early_refused 0 "$said/sync-early" running
+  [ "$output" = "the sync did not fail" ]
+  sed '/Provider instance not present/d' "$said/sync-early" >"$said/other"
+  run e2e_worker_early_refused 1 "$said/other" running
+  [ "$output" = "the sync does not say: Provider instance not present" ]
+  cat "$said/sync-early" >"$said/asked"
+  echo "dry run: nothing changed; pass --apply to make the change" >>"$said/asked"
+  run e2e_worker_early_refused 1 "$said/asked" running
+  [ "$output" = "the sync went on to ask" ]
+  run e2e_worker_early_refused 1 "$said/sync-early" "shut off"
+  [ "$output" = "the VM is shut off, not running" ]
+}
+
+@test "worker commits the host's leaving only when the topology file alone changed" {
+  worker_said
+  run e2e_worker_files_unfit " M topology/clusters/small.yaml"
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_files_unfit ""
+  [ "$output" = "the files to commit are not the topology file alone: none" ]
+  run e2e_worker_files_unfit " M topology/clusters/small.yaml"$'\n'" M kubernetes/small/x.yaml"
+  [[ $output == "the files to commit are not the topology file alone: "*"kubernetes/small/x.yaml" ]]
+}
+
+@test "worker finds the bridge, the VLAN port and anything else of the cluster left on a host, and refuses a list it cannot read" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/worker.sh"
+  e2e_worker_names
+  step1_hosts
+  printf '#!/usr/bin/env bash\n[[ "${PWD##*/} ip" != "${STUB_FAIL:-}" ]] && cat links\n' >"$stub/ip"
+  chmod +x "$stub/ip"
+  local host=hosts/192.0.2.4 list file
+  E2E_HOST_ADDRESS=192.0.2.4
+  cp "$repo/tests/scripts/fixtures/worker/host-links" "$host/links"
+  : | tee "$host/nets" "$host/vms" "$host/pool-images" "$host/pool-vms" >"$host/lvs"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
+  sed -i '/vlan4000/d' "$host/links"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && -z $output ]]
+  local case added want
+  for case in 'links|br-vlan4000 UP|br-vlan4000' 'links|vlan4000@eth0 UP|vlan4000' 'links|br-out-1 DOWN|br-out-1' 'nets|small-out|small-out' \
+    'vms| 1 small-worker-2 running|small-worker-2' 'pool-images| talos-small.iso /x|talos-small.iso' 'lvs| small-worker-2-system|small-worker-2-system'; do
+    IFS='|' read -r file added want <<<"$case"
+    cp "$host/$file" "$BATS_TEST_TMPDIR/kept"
+    echo "$added" >>"$host/$file"
+    run e2e_worker_host_has
+    [[ $status -eq 0 && $output == *"$want"* ]]
+    cp "$BATS_TEST_TMPDIR/kept" "$host/$file"
+  done
+  for list in ip net-list list pool-list vol-list lvs; do
+    STUB_FAIL="192.0.2.4 $list" run e2e_worker_host_has
+    [ "$status" -ne 0 ]
+  done
+  : >"$host/links"
+  run e2e_worker_host_has
+  [ "$status" -ne 0 ]
+}
+
 # A host for step 1 of the recovery pages: ssh runs the command in a shell of its own, and virsh prints what the host's folder holds.
 step1_hosts() {
   cat >"$stub/ssh" <<'STUB'
@@ -1201,6 +1265,7 @@ case $1 in
   list) cat vms ;;
   pool-list) printf 'images\nvms\n\n' ;;
   vol-list) cat "pool-$2" ;;
+  net-list) cat nets ;;
 esac
 STUB
   printf '#!/usr/bin/env bash\n[[ "${PWD##*/} lvs" != "${STUB_FAIL:-}" ]] && cat lvs\n' >"$stub/lvs"
