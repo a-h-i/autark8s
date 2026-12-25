@@ -129,7 +129,7 @@ write_while_running() {
   sha256=$(printf %s "$1" | sha256sum)
   # shellcheck disable=SC2016 # expanded in the container
   run inside root bash --norc -euo pipefail -c '. /module/host-write-iso.sh
-    vm_state() { echo running; }
+    vm_state() { [[ $1 != t-w-1 ]] || echo running; }
     write_iso t-w-1 images t-w-1-config.iso "$@"' write-iso "${#1}" "${sha256%% *}" < <(printf %s "$1")
 }
 
@@ -212,6 +212,7 @@ failed_with() {
   before=$(volume_hash)
   write_while_running 'new ISO'
   failed_with 't-w-1 must be restarted, and its config ISO was not written.'
+  failed_with "(The VM's state: running. The new volume's owner: root.)"
   [ "$(volume_hash)" = "$before" ]
 }
 
