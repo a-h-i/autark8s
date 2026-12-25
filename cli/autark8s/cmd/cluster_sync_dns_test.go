@@ -15,6 +15,7 @@ import (
 
 	adiv1 "github.com/a-h-i/autark8s/adi/proto/autark8s/adi/v1"
 	"github.com/a-h-i/autark8s/cli/internal/dns/dnstest"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
@@ -32,7 +33,7 @@ func newDNSProject(t *testing.T) (syncProject, dnstest.Fake) {
 	fake.AddZone(t, "infra.example.com")
 	fake.AddZone(t, "example.com")
 	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\n"+
-		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; *) printf eA== ;; esac\n")
+		"case \"$*\" in *encrypt*) cat ;; *json*) printf '{\"token\":\""+dnstest.Credential+"\"}' ;; "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
 	p.write(t, "autark8s.yaml", dnsProject)
 	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: k8s.ci.infra.example.com\n"+
 		"dns: { app_zones: [dev.example.com] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+noDisk+"\n")

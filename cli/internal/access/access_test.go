@@ -7,6 +7,8 @@ package access
 import (
 	"bytes"
 	"context"
+	"crypto/elliptic"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -20,11 +22,13 @@ import (
 	"testing"
 	"time"
 
+	talosx509 "github.com/siderolabs/crypto/x509"
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const topologyFile = "name: t\nid: 7\napi_hostname: api.t.example\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n" +
@@ -132,7 +136,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(c.CA)
-	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
 		t.Errorf("does not chain to the CA: %v", err)
 	}
 	if left := entries(t, clusterFolder(t, envOf(t, root))); len(left) != 0 {
@@ -152,6 +156,32 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 		if err != nil || !bytes.HasPrefix(value, []byte("-----BEGIN ")) {
 			t.Errorf("%s is not base64 of PEM", name)
 		}
+	}
+}
+
+func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
+	for name, kind := range map[string]talosx509.Option{
+		"Ed25519, up to Talos 1.14": talosx509.SignatureAlgorithm(x509.PureEd25519),
+		"P-384, from Talos 1.15":    talosx509.ECDSACurve(elliptic.P384()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
+			stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
+			c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := tls.X509KeyPair(c.Cert, c.Key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			roots := x509.NewCertPool()
+			roots.AppendCertsFromPEM(c.CA)
+			if _, err := client.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+				t.Errorf("does not chain to the CA: %v", err)
+			}
+		})
 	}
 }
 
@@ -196,11 +226,8 @@ func fakeTalos(t *testing.T, fails string) (root, count string) {
 	root, count = t.TempDir(), filepath.Join(t.TempDir(), "count")
 	write(t, filepath.Join(root, "topology", "clusters", "t.yaml"), topologyFile, 0o644)
 	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
-	stub(t, "sops", "printf eA==")
-	stub(t, "talosctl", `case "$*" in
-gen*) touch client.key client.csr client.crt; exit ;;
-esac
-echo x >>`+count+`
+	stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t)+` esac`)
+	stub(t, "talosctl", `echo x >>`+count+`
 [ "$(wc -l <`+count+`)" -gt `+fails+` ] || { echo "rpc error: proxy refused" >&2; exit 1; }
 for last; do :; done
 echo fetched >"$last"`)
