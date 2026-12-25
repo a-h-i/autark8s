@@ -14,9 +14,15 @@ cpus:
 {{ template "hardware" .Hardware }}
 {{- define "hardware" }}hardware:
   memory_mib: {{ .MemoryMiB }}
-{{- with .UplinkMAC }}
+{{- if .Uplink.MAC }}
   uplink:
-    mac: "{{ . }}"
+    mac: "{{ .Uplink.MAC }}"
+{{- with .Uplink.Prefix }}
+    prefix: {{ . }}
+{{- end }}
+{{- with .Uplink.Gateway }}
+    gateway: {{ . }}
+{{- end }}
 {{- end }}
 {{- with .Drives }}
   drives:
