@@ -44,7 +44,6 @@ finish() {
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }
-trap finish EXIT
 
 # expect <what> <got> <pattern>: fails unless the pattern matches what the installer said.
 expect() {
@@ -80,6 +79,8 @@ install_tree_info
 for system in "${systems[@]}"; do
   HOST_VM_STATE=$(mktemp -d "$cache/jump/$system.XXXXXX")
   export HOST_VM_STATE
+  # Only now: a state folder this run did not make is never cleaned up.
+  trap finish EXIT
   passed=false
   vm_say "jumping from $system"
   jump_from "$system"
