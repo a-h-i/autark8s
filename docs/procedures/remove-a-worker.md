@@ -15,7 +15,7 @@ This was run on the dev platform: two workers with a data disk each, the one tha
 
 ## 1. Take it out of the project
 
-Remove `<worker>` from `topology/clusters/<cluster>.yaml`. Leave `hosts` as it is. Then:
+Remove `<worker>` from `topology/clusters/<cluster>.yaml`, with its pool if it was the only node there. Leave `hosts` as it is. Then:
 
 ```sh
 autark8s cluster sync <cluster> --files-only
@@ -23,7 +23,7 @@ autark8s check --only topology-schema --only host-capacity --only cluster-files 
 ```
 
 - Expected: every check passes. **Commit, and don't push before step 5:** the cluster needs what the push takes away.
-- **`kustomize` fails with `no matches for Id StorageClass`:** only this worker offered the class it names, and a patch of yours in `kubernetes/<cluster>/controllers/` still changes it. If the patch makes it the cluster's default, give the cluster another default first. Then run both commands again.
+- **`kustomize` fails with `no matches for Id StorageClass`:** only this worker offered the class it names, and a patch of yours in `kubernetes/<cluster>/controllers/` still changes it. If the patch makes it the cluster's default, the cluster needs another default first: put this step's edits back, name another class in the patch, push that, and start this page again once Flux has applied it.
 
 ## 2. Move its pods away
 
@@ -61,16 +61,16 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
    )" && { printf "%s\n" "$lists" | grep -wF -- "<worker>" || [ $? = 1 ]; } && echo "all lists read"
    ```
 
-   - Expected: only `all lists read`. Then go to step 4. Without that line a list failed: run it again, and stop if it still fails.
-   - A line counts when its last column names `<worker>`. A `PersistentVolumeClaim` counts only if `kubectl get storageclass` shows `topolvm.io` for its class, the fifth column.
+   - Expected: it ends with `all lists read`. Without that line a list failed: run it again, and stop if it still fails.
+   - A line counts when its last column names `<worker>`. A `PersistentVolumeClaim` counts only if `kubectl get storageclass` shows `topolvm.io` for its class, the fifth column, or doesn't list the class. Leave a line that doesn't count as it is.
 
-2. For each claim, move its data away, or agree to lose it. **Deleting the claim can't be undone:**
+2. For each claim that counts, move its data away, or agree to lose it. To copy it out of a running app, go back first, as step 2 says. **Deleting the claim can't be undone:**
 
    ```sh
    kubectl -n <namespace> delete pvc <claim>
    ```
 
-   - An app that still needs a volume needs a new claim, which is empty. A StatefulSet makes its own.
+   - An app that still needs a volume needs a new claim, which is empty. A StatefulSet makes its own. If only this worker offered the class, stop before you delete: the app needs another class first.
 
 3. List again. Where the class keeps volumes, the volume is still there, then TopoLVM's record of it. When its data may go too, delete each, and list again after each:
 
@@ -82,11 +82,11 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
    kubectl delete logicalvolumes.topolvm.io <volume>
    ```
 
-**Go on only when the list is empty but for `all lists read`.**
+**Go on only when no line counts, and the last is `all lists read`.**
 
 ## 4. Delete the VM
 
-**This can't be undone.** The command shows a plan and asks. Answer yes only when the lines are exactly these:
+**This can't be undone.** The command shows a plan and asks. Answer yes only when what the plan changes, its lines that start with `# module.`, is exactly this:
 
 ```text
 module.cluster.module.talos_cluster.terraform_data.vms                     updated in-place
@@ -106,7 +106,8 @@ Plan: 0 to add, 1 to change, ...
 autark8s cluster sync <cluster>
 ```
 
-- **Answer no and stop** if a line is missing, or anything else is there: another node, `talos_cluster.this`, a DNS record, or something created or replaced.
+- After the plan, `this deletes volumes of <cluster>` names the same disks and ISOs again.
+- **Answer no and stop** if a line is missing, or anything else would change: another node, `talos_cluster.this`, a DNS record (`dns: would`), or something created or replaced.
 - Expected: `Apply complete!`. If it fails, stop.
 
 ## 5. Delete the node, then push

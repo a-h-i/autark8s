@@ -214,24 +214,29 @@ e2e_worker_lists() {
   [[ -z $left ]] || e2e_fail lists "with each deleted, the page still stops at: $left"
 }
 
-# Step 4 of the page. The stage has no terminal: it judges the plan of the dry run, then applies.
+# Step 4 of the page. The stage has no terminal: it judges the plan of the dry run, then applies, and judges the plan that was applied.
 e2e_worker_sync() {
-  local dry=$E2E_WORK/sync-worker.log stops
+  local dry=$E2E_WORK/sync-worker.log applied=$E2E_WORK/sync-worker-apply.log stops
   e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" true "$W_GONE_DISK")
   [[ -z $stops ]] || e2e_fail sync "step 4 answers no to this plan: $stops"
-  e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" || e2e_fail sync "the apply failed, and the page stops here"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" >"$applied" || e2e_fail sync "the apply failed, and the page stops here (log $applied)"
+  cat "$applied"
+  e2e_plain "$applied"
+  stops=$(e2e_worker_plan_refused "$applied.plain" "$W_GONE_HOST" "$W_GONE" true "$W_GONE_DISK")
+  [[ -z $stops ]] || e2e_fail sync "the plan that was applied is not the one the page answers yes to: $stops"
 }
 
 # Step 5 of the page: the Node object goes, and only then the push.
 e2e_worker_node() {
-  local stops
+  local stops left
   stops=$(e2e_worker_node_unfit "$(kubectl --request-timeout=30s get node "$W_GONE" -o json)")
   [[ -z $stops ]] || e2e_fail node "$stops"
   e2e_runbook "kubectl delete node $W_GONE --timeout=5m" || e2e_fail node "the deletion of $W_GONE stalled, and the page stops before the push"
-  [[ -z $(kubectl --request-timeout=30s get node "$W_GONE" --ignore-not-found -o name) ]] || e2e_fail node "$W_GONE is still a node after its deletion"
+  left=$(kubectl --request-timeout=30s get node "$W_GONE" --ignore-not-found -o name) || e2e_fail node "the cluster's nodes cannot be read"
+  [[ -z $left ]] || e2e_fail node "$W_GONE is still a node after its deletion"
   [[ -z $(git -C "$E2E_PROJECT" status --short) ]] || e2e_fail node "the syncs left the project with changes that are not committed"
   e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
 }
@@ -258,8 +263,9 @@ e2e_judge_worker_moved() {
 # Step 6 of the page.
 e2e_worker_final() {
   local E2E_NODES='["small-cp-1","small-worker-1"]'
+  # The host had no other VM of the cluster, so nothing whose name holds the cluster's is left there.
   # shellcheck disable=SC2034 # move.sh's judgements read them
-  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/small.yaml M_OLD=$W_GONE M_OLD_HOST=$W_GONE_HOST
+  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/small.yaml M_OLD=$W_CLUSTER M_OLD_HOST=$W_GONE_HOST
   flux --timeout=10m reconcile kustomization flux-system --with-source
   e2e_judge_worker_kept
   e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "the nodes must be small-cp-1 and $W_STAYS, both Ready"

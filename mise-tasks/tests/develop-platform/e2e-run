@@ -7,6 +7,8 @@
 #MISE   "fixture-projects/small/**",
 #MISE   "go.work",
 #MISE   "tests/e2e/**",
+#MISE   "tests/scripts/fixtures/lost3/**",
+#MISE   "tests/scripts/fixtures/worker/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
