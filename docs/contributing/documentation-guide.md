@@ -125,7 +125,8 @@ A reader comes with one question, often in the middle of a task. A page that hol
 - **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
 - **One point per bullet.** A bullet with a condition, an explanation and an exception is split, or loses two of them.
 - **The common case comes first.** A rare one gets a line, or a page of its own.
-- **A link is for what the reader needs next,** not for everything related, and never back to the page they came from.
+- **A link in the text is for what the reader needs at that point,** never back to the page they came from.
+- **Next steps and related concepts go in a `Further reading` list** at the end of the page, five items at most. A page that has none leaves it out.
 - **A page that outgrows its plan is cut, not explained.** Commands, stop conditions and warnings about lost data stay.
 
 Whoever hands a page to the maintainer has read it once as its reader would, and has cut it.
