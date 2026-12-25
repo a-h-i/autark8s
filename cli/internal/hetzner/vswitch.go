@@ -38,7 +38,7 @@ type network struct {
 }
 
 func (s summary) valid() bool {
-	return s.ID > 0 && s.VLAN >= 4000 && s.VLAN <= 4091 && strings.TrimSpace(s.Name) != "" && strings.IndexFunc(s.Name, unicode.IsControl) < 0 && s.Cancelled != nil
+	return s.ID > 0 && project.ValidVLAN(s.VLAN) && strings.TrimSpace(s.Name) != "" && strings.IndexFunc(s.Name, unicode.IsControl) < 0 && s.Cancelled != nil
 }
 
 func (s summary) print(out io.Writer) {

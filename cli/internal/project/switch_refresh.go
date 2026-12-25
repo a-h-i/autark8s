@@ -116,7 +116,7 @@ func (d *Declaration) parse(name string) error {
 	if n := yamledit.Get(m, "provider_id"); n != nil && (n.Tag != "!!int" || d.ID <= 0) {
 		return errors.New("invalid provider_id")
 	}
-	if n := yamledit.Get(m, "vlan"); n != nil && (n.Tag != "!!int" || d.VLAN < minVLAN || d.VLAN > maxVLAN) {
+	if n := yamledit.Get(m, "vlan"); n != nil && (n.Tag != "!!int" || !ValidVLAN(d.VLAN)) {
 		return errors.New("invalid vlan")
 	}
 	if n := yamledit.Get(m, "subnets"); n != nil && n.Kind != yaml.SequenceNode {
