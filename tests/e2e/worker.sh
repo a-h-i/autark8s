@@ -41,11 +41,11 @@ e2e_worker_volumes_left() {
     FNR == NR { provisioner[$1] = $2 == "(default)" ? $3 : $2; next }
     { last = $0 }
     $0 == "all lists read" { next }
-    { where = ""; for (i = ($1 == "LogicalVolume" ? 5 : 6); i <= NF; i++) where = where " " $i " " }
+    { where = ""; for (i = ($1 == "LogicalVolume" ? 3 : 6); i <= NF; i++) where = where " " $i " " }
     { gsub(/[^A-Za-z0-9._-]/, " ", where) }
     index(where, " " worker " ") == 0 { next }
     $1 == "PersistentVolumeClaim" && provisioner[$5] != "" && provisioner[$5] != "topolvm.io" { next }
-    { print "left: " $1 " " ($3 == "<none>" ? "" : $3 "/") $2 }
+    { print "left: " $1 " " ($1 == "LogicalVolume" || $3 == "<none>" ? "" : $3 "/") $2 }
     END { if (last != "all lists read") print "a list failed or was cut short" }' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
 }
 
@@ -74,8 +74,11 @@ e2e_worker_plan_refused() {
 
 # e2e_worker_node_unfit <node as JSON>: why the Node object is not one TopoLVM still has to clean up.
 e2e_worker_node_unfit() {
-  jq -r 'if (.metadata.finalizers // []) | index("topolvm.io/node") then empty else "the Node object has no finalizer topolvm.io/node" end' <<<"$1" 2>/dev/null \
-    || echo "the Node object cannot be read"
+  case $(jq -r '.metadata | .name != null and any(.finalizers[]?; . == "topolvm.io/node")' <<<"$1" 2>/dev/null) in
+    true) ;;
+    false) echo "the Node object has no finalizer topolvm.io/node" ;;
+    *) echo "the Node object cannot be read" ;;
+  esac
 }
 
 # Step 3's lists, as the page gives them.
@@ -83,8 +86,8 @@ W_LISTS='lists="$(
   kubectl get pv --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.spec.claimRef.namespace,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName,NODE:.spec.nodeAffinity.required.nodeSelectorTerms" &&
     kubectl get pvc -A --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.metadata.namespace,VOLUME:.spec.volumeName,CLASS:.spec.storageClassName,NODE:.metadata.annotations.volume\.kubernetes\.io/selected-node" &&
     crd="$(kubectl get crd logicalvolumes.topolvm.io --ignore-not-found -o name)" &&
-    { [ -z "$crd" ] || kubectl get logicalvolumes.topolvm.io --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.metadata.namespace,DISK:.spec.deviceClass,NODE:.spec.nodeName"; }
-)" && { printf "%s\n" "$lists" | grep -wF -- "<worker>"; echo "all lists read"; }'
+    { [ -z "$crd" ] || kubectl get logicalvolumes.topolvm.io --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NODE:.spec.nodeName"; }
+)" && { printf "%s\n" "$lists" | grep -wF -- "<worker>" || [ $? = 1 ]; } && echo "all lists read"'
 
 e2e_worker_ask_volumes() {
   local lists classes
@@ -153,6 +156,8 @@ e2e_worker_lvmd() {
 e2e_worker_before() {
   local pod volume
   e2e_layers_ready || e2e_fail before "every Flux layer must be Ready"
+  # The cluster stage deletes this pod without waiting, and a drain refuses a pod that no controller owns.
+  kubectl --request-timeout=130s -n default wait --for=delete pod/e2e-bundle --timeout=120s
   kubectl --request-timeout=330s -n topolvm-system rollout status daemonset -l app.kubernetes.io/component=lvmd --timeout=300s
   kubectl --request-timeout=30s get storageclass "$W_GONE_CLASS"
   for pod in "$W_STAYS/$W_STAYS_DISK" "$W_GONE/$W_GONE_DISK"; do
