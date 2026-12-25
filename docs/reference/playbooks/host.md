@@ -133,7 +133,7 @@ flowchart TB
         n34["Write …"]:::step
       end
       n35["Keep the keyfile root's alone"]:::step
-      subgraph p36 ["Give the LUKS volume its keyfile as a key, as after a reinstall"]
+      subgraph p36 ["Give the LUKS volume its keyfile as a key, as when the keyfile was lost"]
         n37["Try the keyfile on the LUKS volume"]:::step
         n38["Add the keyfile with the passphrase"]:::step
         n39{{"Stop when the keyfile wasn't added"}}:::refuse
