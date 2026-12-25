@@ -8,6 +8,8 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** one etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
+**If you don't see what a step says, stop:** keep the snapshot and the node as they are, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+
 `<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
 Run every command from the project's root, in a shell set up as the caller's page says: `KUBECONFIG` and `TALOSCONFIG` point at nothing until `cluster talosconfig` has worked.
@@ -28,7 +30,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    ```
 
    - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here. Whatever you see, keep the snapshot and the node as they are, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
+   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here. Whatever you see, keep the snapshot and the node as they are, and ask for help.
    - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
