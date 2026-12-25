@@ -2,7 +2,7 @@
 
 **Goal:** an adopter moves a running cluster to a newer Kubernetes version by changing its file and running one command. Talos upgrades follow.
 
-**Tracked by:** the plan's issue, linked from [#527](https://github.com/a-h-i/autark8s/issues/527), which holds the wider work.
+**Tracked by:** [#1401](https://github.com/a-h-i/autark8s/issues/1401). The wider work is [#527](https://github.com/a-h-i/autark8s/issues/527).
 
 | File                         | Holds                                                    |
 | ---------------------------- | -------------------------------------------------------- |
