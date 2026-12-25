@@ -5,6 +5,7 @@
 #MISE   "scripts/lib/lib.sh",
 #MISE   "scripts/pre-push",
 #MISE   "scripts/test-slice",
+#MISE   "tests/scripts/wait_for.bash",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-pre-push"]
 #MISE output="summary"
@@ -16,6 +17,8 @@
 
 # Tests for scripts/pre-push. Each test runs a copy of the script in a small git checkout, with a real mise whose
 # state and the hook's folder for runs are the test's own. The hook is in no slice unless a test says so.
+
+load ../../../tests/scripts/wait_for
 
 setup() {
   command -v mise >/dev/null || skip "mise is not installed"
@@ -100,16 +103,6 @@ start_hook() {
 nothing_left() {
   [ -z "$(ls -A "$runs")" ] && [ -z "$(ls -A "$MISE_STATE_DIR/run-at")" ] \
     && [ "$(git -C "$co" worktree list | wc -l)" -eq 1 ]
-}
-
-# wait_for <command...>: true once the command is, within 20 seconds.
-wait_for() {
-  local _
-  for _ in $(seq 200); do
-    "$@" && return
-    sleep 0.1
-  done
-  return 1
 }
 
 running() { kill -0 "$1" 2>/dev/null; }

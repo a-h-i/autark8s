@@ -57,7 +57,7 @@ spec:
                   mountPath: /tmp
           containers:
             - name: upload
-              image: amazon/aws-cli:2.44.5
+              image: amazon/aws-cli:2.44.6
               command: ["/bin/sh", "-euc"]
               args:
                 - |
