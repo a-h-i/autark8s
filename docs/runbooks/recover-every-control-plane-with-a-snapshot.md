@@ -89,10 +89,11 @@ In step 3 the plan then differs from the same host's: it also moves the API name
 autark8s cluster sync <cluster>
 ```
 
-Then, expected: `STATE` is `Preparing`; repeat the command for a minute or two while the node starts. **Don't go on until it says `Preparing`.**
+Then, expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first. Repeat them for a minute or two while the node starts. **Don't go on until you see it.**
 
 ```sh
 talosctl -n <ip> service etcd
+talosctl -n <ip> get etcdmembershipstatus
 ```
 
 ## 4. Recover

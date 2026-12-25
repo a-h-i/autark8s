@@ -15,10 +15,6 @@ e2e_rebuild_names() {
   B_CERT=e2e-rebuild-cert B_ISSUER=e2e-rebuild-issuer
 }
 
-e2e_rebuild_etcd_state() {
-  e2e_adopter talosctl -n "$B_CP_IP" service etcd | awk '$1 == "STATE" { print $2 }'
-}
-
 # What the cluster holds only in etcd, and a volume claim whose data is on the worker's disk.
 e2e_rebuild_before() {
   e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
@@ -114,8 +110,9 @@ e2e_rebuild_sync_dry() {
 
 e2e_rebuild_etcd() {
   e2e_runbook "autark8s cluster sync $B_CLUSTER --apply"
-  e2e_wait 300 eval '[[ $(e2e_rebuild_etcd_state) == Preparing ]]' || e2e_fail bootstrap "etcd must be Preparing on the new VM: sync's apply did not bootstrap it ($(e2e_rebuild_etcd_state || true))"
-  e2e_runbook "talosctl -n $B_CP_IP service etcd"
+  e2e_wait 300 e2e_etcd_waits "$B_CP_IP" || e2e_fail bootstrap "etcd must wait without data on the new VM: sync's apply did not bootstrap it ($(e2e_etcd_state "$B_CP_IP" || true))"
+  e2e_runbook "talosctl -n $B_CP_IP service etcd" || true
+  e2e_runbook "talosctl -n $B_CP_IP get etcdmembershipstatus" || true
   if ! e2e_broken rebuild:etcd; then
     e2e_runbook "talosctl -n $B_CP_IP bootstrap"
   fi

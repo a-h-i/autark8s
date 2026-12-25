@@ -38,11 +38,11 @@ e2e_quorum_one_leader() {
   e2e_adopter timeout 20 talosctl -n "$(IFS=, && echo "${Q_IPS[*]}")" etcd status 2>/dev/null | e2e_quorum_whole "${Q_IPS[@]}"
 }
 
-# e2e_quorum_verdict <vm> <service> <status> <members>: what step 1 of the page tells the reader, from the three outputs of a control plane that runs.
+# e2e_quorum_verdict <vm> <service> <membership> <status> <members>: what step 1 of the page tells the reader, from the four outputs of a control plane that runs.
 e2e_quorum_verdict() {
-  local vm=$1 service=$2 status=$3 members=$4 leader
-  if [[ $(awk '$1 == "STATE" { print $2 }' <<<"$service") == Preparing ]]; then
-    echo "stop: Preparing"
+  local vm=$1 service=$2 membership=$3 status=$4 members=$5 leader
+  if e2e_etcd_no_data "$service" "$membership"; then
+    echo "stop: no data"
     return
   fi
   leader=$(e2e_quorum_leaders <<<"$status")
@@ -61,21 +61,18 @@ e2e_quorum_verdict() {
 
 # e2e_quorum_step1 <step> <address> <verdict> <vm>...: step 1 of the page, on this control plane that runs, leads the reader to the verdict for each VM.
 e2e_quorum_step1() {
-  local step=$1 ip=$2 want=$3 service status members got vm
+  local step=$1 ip=$2 want=$3 service membership status members got vm
   shift 3
   service=$(e2e_runbook "talosctl -n $ip service etcd" 2>&1 || true)
+  membership=$(e2e_runbook "talosctl -n $ip get etcdmembershipstatus" 2>&1 || true)
   status=$(e2e_runbook "timeout 20 talosctl -n $ip etcd status" 2>&1 || true)
   members=$(e2e_runbook "timeout 20 talosctl -n $ip etcd members" 2>&1 || true)
-  printf '%s\n' "$service" "$status" "$members"
+  printf '%s\n' "$service" "$membership" "$status" "$members"
   for vm in "$@"; do
-    got=$(e2e_quorum_verdict "$vm" "$(tail -n +2 <<<"$service")" "$(tail -n +2 <<<"$status")" "$(tail -n +2 <<<"$members")")
+    got=$(e2e_quorum_verdict "$vm" "$(tail -n +2 <<<"$service")" "$(tail -n +2 <<<"$membership")" "$(tail -n +2 <<<"$status")" "$(tail -n +2 <<<"$members")")
     e2e_say "finding: step 1 on $ip for $vm: $got"
     [[ $got == "$want" ]] || e2e_fail "$step" "step 1 of the page on $ip must say '$want' for $vm, and says '$got'"
   done
-}
-
-e2e_quorum_state_is() {
-  [[ $(e2e_etcd_state "$Q_KEEP_IP") == "$1" ]]
 }
 
 e2e_quorum_no_leader() {
@@ -168,9 +165,9 @@ e2e_quorum_begun() {
   e2e_wait 120 e2e_quorum_no_leader || e2e_fail begun "with two stopped again, $Q_KEEP must say that there is no leader"
   if ! e2e_broken quorum:begun; then
     e2e_runbook "talosctl -n $Q_KEEP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
-    e2e_wait 300 e2e_quorum_state_is Preparing || e2e_fail begun "etcd must be Preparing after its data is wiped"
+    e2e_wait 300 e2e_etcd_waits "$Q_KEEP_IP" || e2e_fail begun "etcd must wait without data after the wipe"
   fi
-  e2e_quorum_step1 begun "$Q_KEEP_IP" "stop: Preparing" "${Q_STOPPED[@]}"
+  e2e_quorum_step1 begun "$Q_KEEP_IP" "stop: no data" "${Q_STOPPED[@]}"
 }
 
 # The one that is left is recovered from its snapshot and leads alone: the page stops the reader, and both old VMs are still off.

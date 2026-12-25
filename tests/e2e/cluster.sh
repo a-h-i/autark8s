@@ -271,6 +271,17 @@ e2e_etcd_state() {
   e2e_adopter talosctl -n "$1" service etcd | awk '$1 == "STATE" { print $2 }'
 }
 
+# etcd on a control plane has no data and waits, from what `service etcd` and `get etcdmembershipstatus` print: Talos 1.14 says Preparing, 1.15 has no service yet.
+e2e_etcd_no_data() {
+  [[ $(awk '$1 == "STATE" { print $2 }' <<<"$1") == Preparing ]] && return
+  [[ $1 == *'service "etcd" is not registered on any nodes'* && $(awk '$3 == "EtcdMembershipStatus" { print $6 }' <<<"$2") == joining ]]
+}
+
+# e2e_etcd_waits <address>: the same, asked of the control plane.
+e2e_etcd_waits() {
+  e2e_etcd_no_data "$(e2e_adopter talosctl -n "$1" service etcd 2>&1)" "$(e2e_adopter talosctl -n "$1" get etcdmembershipstatus 2>&1)"
+}
+
 # e2e_recover_etcd <stage> <cluster> <control plane's address> <control plane> <worker's address>: steps 1 to 5 of
 # docs/procedures/start-etcd-from-a-snapshot.md as the adopter, with the credentials taken again from the recovered cluster.
 e2e_recover_etcd() {

@@ -82,7 +82,7 @@
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
-#     down       after the wipe etcd is Preparing and the API does not answer
+#     down       after the wipe etcd waits without data and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
 #     nodes      both nodes are Ready

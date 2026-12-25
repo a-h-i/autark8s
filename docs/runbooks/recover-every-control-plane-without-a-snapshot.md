@@ -50,15 +50,16 @@ The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`. **Answer `yes` on
 autark8s cluster sync <cluster>
 ```
 
-Expected: `STATE` is `Preparing`. Repeat for a minute or two while the node starts.
+Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first. Repeat for a minute or two while the node starts.
 
 ```sh
 talosctl -n <ip> service etcd
+talosctl -n <ip> get etcdmembershipstatus
 ```
 
 ## 3. Bootstrap etcd
 
-**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and etcd is `Preparing`. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
+**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
 
 ```sh
 talosctl -n <ip> bootstrap

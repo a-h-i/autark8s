@@ -672,19 +672,22 @@ STUB
 
 # The outputs are recorded from three control planes on the dev platform.
 @test "a stopped control plane is started only while etcd lists it, and never beside one that waits or leads without it" {
+  source "$repo/tests/e2e/cluster.sh"
   source "$repo/tests/e2e/quorum.sh"
   local running=$'NODE     10.32.1.12\nID       etcd\nSTATE    Running\nHEALTH   OK' waiting=$'NODE     10.32.1.12\nID       etcd\nSTATE    Preparing\nHEALTH   ?'
+  local gone='service "etcd" is not registered on any nodes' joining=$'NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID   ERROR\n10.32.1.12   etcd        EtcdMembershipStatus   etcd   2         joining'
   local head='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
   local leads="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
   local alone="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     21 MB (48.53%)   0000000000000000   11540        3           11540                false     3.7.4      3.7.0     etcdserver: no leader'
   local members=$'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER\n10.32.1.12   a784cee9de3b196f   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false\n10.32.1.12   c1f6167d20310d9d   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false'
   local none=$'NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER\nerror from node 10.32.1.12: rpc error: code = Unknown desc = etcdserver: no leader'
-  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "$members")" = "go on: listed" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$leads" "$members")" = "stop: not listed" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$alone" "$none")" = "ask: no leader" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$waiting" "$head" "$none")" = "stop: Preparing" ]
-  [ "$(e2e_quorum_verdict small-cp-3 "" "" "")" = unknown ]
-  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "")" = unknown ]
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "$leads" "$members")" = "go on: listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "" "$leads" "$members")" = "stop: not listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "" "$alone" "$none")" = "ask: no leader" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$waiting" "" "$head" "$none")" = "stop: no data" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$gone" "$joining" "$head" "$none")" = "stop: no data" ]
+  [ "$(e2e_quorum_verdict small-cp-3 "" "" "" "")" = unknown ]
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "$leads" "")" = unknown ]
   [ "$(e2e_quorum_raft <<<"$(tail -n 1 <<<"$leads")")" = "a784cee9de3b196f 11215" ]
 }
 
@@ -798,16 +801,20 @@ STUB
   [ "$output" = '[{"fast":{"gib":20,"storage_pool":"data"}}]' ]
 }
 
-@test "the restore reads etcd's service state from talosctl's output, and a node whose etcd runs is not Preparing" {
-  source "$repo/tests/e2e/restore.sh"
-  R_CP_IP=10.32.1.10
-  e2e_adopter() {
-    printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $state" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'
-  }
-  state=Preparing
-  [ "$(e2e_restore_etcd_state)" = Preparing ]
-  state=Running
-  [ "$(e2e_restore_etcd_state)" = Running ]
+# The outputs are recorded from a control plane on the dev platform with Talos 1.15.0, and the service's from 1.14.7.
+@test "etcd waits without data by what Talos 1.14 or 1.15 prints, and not while the node boots, joins with a service or runs" {
+  source "$repo/tests/e2e/cluster.sh"
+  local head='NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID   ERROR'
+  local gone='service "etcd" is not registered on any nodes' joining="$head"$'\n10.32.1.10   etcd        EtcdMembershipStatus   etcd   2         joining               '
+  local member="${joining/joining/member }" unknown='error: resource type "etcdmembershipstatus" is not registered'
+  service() { printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $1" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'; }
+  e2e_etcd_no_data "$gone" "$joining"
+  e2e_etcd_no_data "$(service Preparing)" "$unknown"
+  ! e2e_etcd_no_data "$gone" "$head" || false
+  ! e2e_etcd_no_data "$gone" "$member" || false
+  ! e2e_etcd_no_data "$gone" "$unknown" || false
+  ! e2e_etcd_no_data "$(service Running)" "$joining" || false
+  ! e2e_etcd_no_data "" "" || false
 }
 
 @test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {

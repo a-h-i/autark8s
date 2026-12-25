@@ -28,10 +28,11 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
 
    ```sh
    talosctl -n <ip> service etcd
+   talosctl -n <ip> get etcdmembershipstatus
    talosctl -n <ip> logs etcd
    ```
 
-   - Expected: a cause in etcd's own data, or `STATE` `Preparing`: etcd has no data and waits for it.
+   - Expected: a cause in etcd's own data, or [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data) and waits for it: `PHASE` `joining`, or on Talos 1.14 `STATE` `Preparing`.
    - **If the cause is outside its data,** such as a full disk or a network it can't reach, fix that instead.
    - **If it says `Running` with `HEALTH` `OK`,** etcd is fine: see [a cluster's API doesn't answer](../troubleshooting/api-unreachable.md).
 
@@ -59,7 +60,7 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
 - You can say which cluster the snapshot is from and when it was taken. The date `ls` shows can be a copy's.
 - You know that the snapshot command finished without an error, and that any copy is complete. Nothing here checks that: a file cut short is listed too.
 
-If step 1.2 said `Preparing`, there is nothing to wipe: go to step 3.2.
+If step 1.2 said that etcd has no data, there is nothing to wipe: go to step 3.2.
 
 `EPHEMERAL` is Talos's writable state partition, which holds etcd's data.
 
@@ -75,9 +76,10 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
 
    ```sh
    talosctl -n <ip> service etcd
+   talosctl -n <ip> get etcdmembershipstatus
    ```
 
-   - Expected: `STATE` `Preparing`.
+   - Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first.
 
 2. **Look at the plan, and answer no when it asks:**
 
