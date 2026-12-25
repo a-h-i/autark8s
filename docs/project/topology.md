@@ -30,7 +30,7 @@ Required. These are facts read from the host; the rest of the file holds what yo
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `memory_mib`              | The host's memory, in MiB: what the VMs and `reserve_mib` share.                                                                                                   |
 | `uplink.mac`              | Optional. The permanent MAC of the NIC that carries the default route. The NIC's name isn't recorded: it can differ between a rescue system and the installed one. |
-| `uplink.prefix`           | Optional. The prefix length the NIC holds the host's `address` with, such as `26`. `host pull` leaves it out when the NIC doesn't hold that address.               |
+| `uplink.prefix`           | Optional. The prefix length the NIC holds the host's `address` with, such as `26` or `32`. `host pull` leaves it out when the NIC doesn't hold that address.       |
 | `uplink.gateway`          | Optional. The default route's IPv4 gateway. Nothing uses it or the prefix yet: `host install` still reads both from the server.                                    |
 | `drives[]`                | Optional. Every drive, sorted by `id`.                                                                                                                             |
 | `drives[].id`             | The drive's name under `/dev/disk/by-id`.                                                                                                                          |
