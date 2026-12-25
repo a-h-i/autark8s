@@ -2,35 +2,37 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# The config ISO: volume label `metal-iso`, holding config.yaml. Talos reads it
-# on first boot only; later config changes go through talos_machine.
+# The config ISO: volume label `metal-iso`, holding config.yaml. A node reads it
+# each time it installs, so it always holds the current config.
 
-# Follows the VM's system disk, whichever of the two resources holds it: its id is known only once it is created.
-resource "terraform_data" "system_disk" {
-  input = one(concat(libvirt_volume.system[*].id, libvirt_volume.system_controlplane[*].id))
-}
+locals {
+  # QEMU holds the volume's file open, so a new config is written into it and it is never replaced.
+  config_iso_bytes = 512 * 1024
 
-resource "terraform_data" "config_iso" {
-  triggers_replace = sha256(var.machine_config)
+  # What a libvirt_uri may hold: %, $, + and quotes mean something else to the provider than to ssh.
+  uri_user = "[A-Za-z0-9_][A-Za-z0-9._-]*"
+  uri_host = "[A-Za-z0-9][A-Za-z0-9._-]*|\\[[0-9A-Fa-f:.]+\\]"
+  uri_path = "(?:~/|[^~\\s%$+&#;\"'\\\\])[^\\s%$+&#;\"'\\\\]*"
+  uri_options = join("|", [
+    "keyfile=${local.uri_path}(?:&knownhosts=${local.uri_path})?",
+    "knownhosts=${local.uri_path}(?:&keyfile=${local.uri_path})?",
+  ])
+  uri_forms = "^(?:qemu:///system|qemu\\+ssh://(?:${local.uri_user}@)?(?:${local.uri_host})(?::[0-9]{1,5})?/system(?:\\?(?:${local.uri_options}))?)$"
 
-  provisioner "local-exec" {
-    command = "${path.module}/build-iso.sh ${var.build_dir}/${var.vm.name}"
-    environment = {
-      TALOS_CONFIG = var.machine_config
-    }
-  }
-
-  lifecycle {
-    # First boot only: a config change must not rebuild the ISO.
-    ignore_changes = [triggers_replace]
-    # A VM whose system disk is created again boots for the first time again, and needs its ISO's file.
-    replace_triggered_by = [terraform_data.system_disk]
+  # How to reach the host with ssh; an empty host is this machine.
+  ssh = {
+    host        = trim(try(regex("^qemu\\+ssh://(?:[^@/]+@)?(${local.uri_host})", var.libvirt_uri)[0], ""), "[]")
+    user        = try(regex("^qemu\\+ssh://([^@/]+)@", var.libvirt_uri)[0], "")
+    port        = try(regex("^qemu\\+ssh://[^/]+:([0-9]+)/", var.libvirt_uri)[0], "")
+    key_file    = try(regex("^[^?]*\\?(?:[^&]*&)?keyfile=([^&]+)", var.libvirt_uri)[0], "")
+    known_hosts = try(regex("^[^?]*\\?(?:[^&]*&)?knownhosts=([^&]+)", var.libvirt_uri)[0], "")
   }
 }
 
 resource "libvirt_volume" "config_iso" {
-  name = "${var.vm.name}-config.iso"
-  pool = var.vm.iso_pool
+  name     = "${var.vm.name}-config.iso"
+  pool     = var.vm.iso_pool
+  capacity = local.config_iso_bytes
 
   # libvirt detects an ISO file's format as `iso`; anything else makes the
   # provider report an inconsistent result after apply.
@@ -38,14 +40,30 @@ resource "libvirt_volume" "config_iso" {
     format = { type = "iso" }
   }
 
-  # Uploaded once. The build folder is on tmpfs, so a wiped folder must cause no diff.
-  create = {
-    content = { url = "${var.build_dir}/${var.vm.name}/config.iso" }
-  }
-
   lifecycle {
-    ignore_changes = [create]
+    # A volume of an earlier release was made from a file, at that file's size.
+    ignore_changes = [create, capacity]
   }
+}
 
-  depends_on = [terraform_data.config_iso]
+resource "terraform_data" "config_iso" {
+  triggers_replace = [sha256(var.machine_config), libvirt_volume.config_iso.id]
+
+  provisioner "local-exec" {
+    command = "\"$WRITE_ISO\""
+    environment = {
+      WRITE_ISO       = "${path.module}/write-iso.sh"
+      TALOS_CONFIG    = var.machine_config
+      BUILD_DIR       = var.build_dir
+      VM              = var.vm.name
+      POOL            = libvirt_volume.config_iso.pool
+      VOLUME          = libvirt_volume.config_iso.name
+      MAX_BYTES       = local.config_iso_bytes
+      SSH_HOST        = local.ssh.host
+      SSH_USER        = local.ssh.user
+      SSH_PORT        = local.ssh.port
+      SSH_KEY_FILE    = local.ssh.key_file
+      SSH_KNOWN_HOSTS = local.ssh.known_hosts
+    }
+  }
 }

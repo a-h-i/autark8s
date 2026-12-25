@@ -65,7 +65,7 @@
 #     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
 #     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
 #                the API answers and the node is not Ready
-#     plan       the sync's plan is the six changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
+#     plan       the sync's plan is the five changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
 #     joined     within 5 minutes etcd lists the three, all voting, the lost one under another ID; an object made before the loss is there
 #     nodes      the nodes are the three control planes and the worker, all Ready
 #     pods       every pod is ready, and stays so for a minute with no container restarting

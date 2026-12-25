@@ -3,6 +3,7 @@
 One cluster's resources on one host: the factory ISO, the libvirt way-out network and the VMs placed there, each with a NIC on the cluster's host bridge and one on the way-out network. Call it once per host in the topology module's `hosts` output, each with that host's libvirt provider.
 
 - **Inputs:** `cluster`, `host` and `vms` (the topology module's outputs for one cluster; it builds only the VMs whose `host` is this one), `machine_configs` (sensitive, from the talos-config module), `factory_iso_url`, and `build_dir`, a folder on tmpfs for the config ISOs.
+- **`host`** is one element of the topology module's `hosts`: its `name`, `iso_pool`, and `libvirt_uri`, over which each VM's config ISO is written ([talos-vm](../talos-vm/README.md#how-the-host-is-reached)).
 - **Output:** `vm_ids`, the domain UUIDs of its VMs, keyed by VM name.
 - **Provider:** `dmacvicar/libvirt` 0.9.9, passed in as the default `libvirt`.
 
