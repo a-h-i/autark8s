@@ -161,7 +161,7 @@ The rules count one cluster at a time: the module doesn't check that clusters sh
 
 Three checks in `autark8s check` read these files without OpenTofu, and name the file at fault:
 
-- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster.
+- **`topology-schema`:** validates `hosts/*.yaml`, `clusters/*.yaml`, `vswitches/*.yaml` and `autark8s.yaml` against their JSON Schemas, refuses a file with more than one YAML document, checks that each file's `name` matches its filename, and rejects repeated VM names across pools in one cluster.
 - **`host-capacity`:**
   - on each host, the VMs' memory plus `reserve_mib` fits in `hardware.memory_mib`, and the VMs' disks fit in each pool whose size the `storage` block gives: a volume group's, or `images`;
   - the `storage` block describes a layout that can be built: every drive and array it names is in `hardware.drives`, none is used twice, every array carries a volume group (the system array needs none), and `/boot`, the root and the slices fit on their drive, or on the smallest drive of the system array.
