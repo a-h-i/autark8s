@@ -31,7 +31,7 @@ class Status:
     def __init__(self, ids):
         self.lock = threading.Lock()
         drives = {did: {"state": "waiting"} for did in ids}
-        self.state = {"ended": False, "problems": [], "keys": [], "drives": drives}
+        self.state = {"ended": False, "problems": [], "luks": [], "drives": drives}
         self._change(lambda: None)
 
     def drive(self, did, state, **more):
@@ -41,7 +41,7 @@ class Status:
         self._change(lambda: self.state["problems"].append(text))
 
     def key(self, volume):
-        self._change(lambda: self.state["keys"].append(volume))
+        self._change(lambda: self.state["luks"].append(volume))
 
     def end(self):
         self._change(lambda: self.state.update(ended=True))

@@ -57,7 +57,7 @@
       - >-
         {{ install_wipe_end.erased | dict2items | map(attribute='key')
         | zip(install_wipe_end.erased.values() | map('extract', install_wipe_how)) | map('join', ': ') | list }}
-      - "LUKS volumes whose key was erased first: {{ install_wipe_end.keys | join(', ') or 'none was found' }}."
+      - "LUKS volumes whose key was erased first: {{ install_wipe_end.luks | join(', ') or 'none was found' }}."
   vars:
     install_wipe_how:
       discarded: discarded, and reads empty

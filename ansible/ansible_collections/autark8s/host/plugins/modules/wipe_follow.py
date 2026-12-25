@@ -53,7 +53,7 @@ erased:
   description: How each erased drive was erased, C(discarded) or C(overwritten).
   type: dict
   returned: always
-keys:
+luks:
   description: The LUKS volumes whose key was erased, by the name the installer gave them.
   type: list
   elements: str
