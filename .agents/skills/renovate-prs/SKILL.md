@@ -9,11 +9,11 @@ Renovate (`autark8s-renovate[bot]`) opens one pull request per dependency update
 
 A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../review-boards/scopes.md) says. Read that page first: it holds how a run gets its work, its few limits and how it is recorded.
 
-| Scope   | `scripts/board work renovate <scope>` gives          | The run does     |
-| ------- | ---------------------------------------------------- | ---------------- |
-| `bumps` | Renovate's open pull requests, without the held ones | steps 1 to 7     |
-| `lines` | The release branches                                 | step 8           |
-| `open`  | The round's own open pull requests and issues        | what closes each |
+| Scope   | `scripts/board work renovate <scope>` gives                                           | The run does     |
+| ------- | ------------------------------------------------------------------------------------- | ---------------- |
+| `bumps` | Renovate's open pull requests, without the held ones; those that wait under `waiting` | steps 1 to 7     |
+| `lines` | The release branches                                                                  | step 8           |
+| `open`  | The round's own open pull requests and issues, and what waits                         | what closes each |
 
 ## Rules
 
@@ -35,7 +35,7 @@ scripts/board work renovate bumps
 gh pr view <n> --json body,statusCheckRollup
 ```
 
-The dashboard's `Waiting` table says what the last runs left waiting, and on what.
+`waiting` gives the ones the last runs left waiting, and on what. Check that first: a rebase may have finished, or the maintainer may have acted.
 
 ## 2. Assess each
 

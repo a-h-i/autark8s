@@ -19,11 +19,11 @@ scripts/board work code-board <scope>
 
 Seat the board from the files the run reads, as the roster ("Seating a run") says, and read enough around each change to judge it: its callers, its module, its tests. A finding names its expert and stands on its own: a `file:line`, what is wrong, and what it costs a reader, a later change, an adopter or an operator at 3am.
 
-| Scope    | Read                                                | Look for                                                                                                                          |
-| -------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `merged` | Each pull request under `take`, as merged           | What review at merge missed: a bug, a special case, a shallow module, a name that misleads, a test that would pass on broken code |
-| `rotate` | The part's code together with its tests             | What makes this part slow to change, starting with the files that change most. Its tests, against the test guide                  |
-| `open`   | The board's own open pull requests, then its issues | What stands between each and being closed                                                                                         |
+| Scope    | Read                                                                 | Look for                                                                                                                          |
+| -------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `merged` | Each pull request under `take`, as merged                            | What review at merge missed: a bug, a special case, a shallow module, a name that misleads, a test that would pass on broken code |
+| `rotate` | The part's code together with its tests                              | What makes this part slow to change, starting with the files that change most. Its tests, against the test guide                  |
+| `open`   | The board's own open pull requests, then its issues, then what waits | What stands between each and being closed                                                                                         |
 
 - **In `rotate`, the tests are half the work.** Read them against [`docs/contributing/test-writing-guide.md`](../../../docs/contributing/test-writing-guide.md), sections 1 to 3: would each fail if the behaviour broke, and is a path that matters covered at all.
 - **In `open`, an issue is work, not a record.** Fix the one the board can now prove, close the one that no longer holds with the evidence, and leave the one that waits on a decision, saying on it what is asked.

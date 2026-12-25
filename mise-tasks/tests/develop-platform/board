@@ -171,11 +171,54 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   [ "$(numbers issues)" = '9 3' ]
 }
 
-@test "open leaves out an issue that waits, so the next ones get their turn" {
+@test "open gives each issue that waits every run, with what it waits on, outside the issues' limit" {
   echo "[$(issue 1 2026-01-01),$(issue 2 2026-01-02),$(issue 3 2026-01-03),$(issue 4 2026-01-04)]" >"$GH/issues.json"
   board record test-board open --run https://example.test/1 --waiting '1=the maintainer: which way'
   board work test-board open
   [ "$(numbers issues)" = '2 3 4' ]
+  [ "$(field waiting)" = '[{"number": 1, "title": "title 1", "on": "the maintainer: which way"}]' ]
+  board record test-board open --run https://example.test/2
+  board work test-board open
+  [ "$(numbers waiting)" = 1 ]
+}
+
+@test "an authored scope names a held pull request that waits under held only, and counts the ones that wait" {
+  echo '[{"number":21,"title":"a","labels":[]},{"number":22,"title":"b","labels":[{"name":"DO NOT MERGE"}]},{"number":23,"title":"c","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --waiting '21=a rebase' --waiting '22=the maintainer'
+  grep -q '^| `bumps` | \[.*\](https://example.test/1) |  | 1 pull requests, 1 waiting |$' "$GH/body.md"
+  board work test-board bumps
+  [ "$(numbers pull_requests)" = 23 ]
+  [ "$(field held)" = '[22]' ]
+  [ "$(numbers waiting)" = 21 ]
+  board work test-board open
+  [ "$(field waiting)" = '[]' ]
+}
+
+@test "open gives a pull request that waits under waiting only, and leaves an authored scope's to that scope" {
+  echo '[{"number":11,"title":"a"},{"number":12,"title":"b"}]' >"$GH/open.json"
+  echo '[{"number":21,"title":"a","labels":[]},{"number":22,"title":"b","labels":[]}]' >"$GH/authored.json"
+  board record test-board open --run https://example.test/1 --waiting '11=CI' --waiting '21=a rebase' --waiting '5=the maintainer'
+  board work test-board open
+  [ "$(numbers pull_requests)" = 12 ]
+  [ "$(numbers waiting)" = '5 11' ]
+  board work test-board bumps
+  [ "$(numbers pull_requests)" = 22 ]
+  [ "$(field waiting)" = '[{"number": 21, "title": "title 21", "on": "a rebase"}]' ]
+}
+
+@test "work leaves out an entry that waits once it is closed" {
+  board record test-board open --run https://example.test/1 --waiting '5=the maintainer' --waiting '6=CI'
+  echo 5 >"$GH/closed"
+  board work test-board open
+  [ "$(numbers waiting)" = 6 ]
+}
+
+@test "record open counts what work gives: pull requests and issues that do not wait, all of them, and what waits" {
+  echo '[{"number":11,"title":"a"},{"number":12,"title":"b"}]' >"$GH/open.json"
+  echo "[$(issue 1 2026-01-01),$(issue 2 2026-01-02),$(issue 3 2026-01-03),$(issue 4 2026-01-04)]" >"$GH/issues.json"
+  echo "[$(issue 9 2026-01-04)]" >"$GH/also.json"
+  board record test-board open --run https://example.test/1 --waiting '1=the maintainer' --waiting '11=CI'
+  grep -q '^| `open` | \[.*\](https://example.test/1) | its open work | 1 pull requests, 4 issues, 2 waiting |$' "$GH/body.md"
 }
 
 @test "an authored scope gives the author's open pull requests, names the held ones, and counts the rest" {
@@ -184,7 +227,7 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   [ "$(numbers pull_requests)" = '21 23' ]
   [ "$(field held)" = '[22]' ]
   board record test-board bumps --run https://example.test/1 --read '#21'
-  grep -q '^| `bumps` | \[.*\](https://example.test/1) | #21 | 2 pull requests |$' "$GH/body.md"
+  grep -q '^| `bumps` | \[.*\](https://example.test/1) | #21 | 2 pull requests, 0 waiting |$' "$GH/body.md"
 }
 
 @test "a branches scope gives the branches that match its pattern" {
@@ -237,7 +280,7 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   board record test-board rotate --run https://example.test/1 --part first
   board record test-board open --run https://example.test/2
   grep -q '^| `rotate` | \[.*\](https://example.test/1) | first | next: second |$' "$GH/body.md"
-  grep -q '^| `open` | \[.*\](https://example.test/2) | its open work | 0 pull requests, 0 issues |$' "$GH/body.md"
+  grep -q '^| `open` | \[.*\](https://example.test/2) | its open work | 0 pull requests, 0 issues, 0 waiting |$' "$GH/body.md"
   grep -qx '| `merged` | never | | |' "$GH/body.md"
   grep -qx '| `lines` | never | | |' "$GH/body.md"
 }

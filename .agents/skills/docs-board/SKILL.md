@@ -22,11 +22,11 @@ scripts/board work docs-board <scope>
 
 Seat the board from the files the run reads, as the roster ("Seating a run") says. A change to code seats the experts for that code: they judge the pages that describe it. A finding names its expert and stands on its own: the page's `file:line`, what it says, what is true, with the code's `file:line` for a technical claim, and what it costs a reader.
 
-| Scope    | Read                                                      | Look for                                                                                        |
-| -------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `merged` | Each pull request under `take`, and the pages it bears on | A page the change made wrong, a feature no page covers, and the quality of the pages it changed |
-| `rotate` | Every page of the part                                    | Bloat, and steps that no longer work                                                            |
-| `open`   | The board's open pull requests, then the open docs issues | What stands between each and being closed                                                       |
+| Scope    | Read                                                                       | Look for                                                                                        |
+| -------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `merged` | Each pull request under `take`, and the pages it bears on                  | A page the change made wrong, a feature no page covers, and the quality of the pages it changed |
+| `rotate` | Every page of the part                                                     | Bloat, and steps that no longer work                                                            |
+| `open`   | The board's open pull requests, then the open docs issues, then what waits | What stands between each and being closed                                                       |
 
 - **In `merged`, find the pages by the names a change touched:** commands, flags, settings, file paths, labels, component names, error messages. A page that names one is in scope.
 - **A `feat` or a breaking change needs a page an adopter would look in,** as the table in `AGENTS.md` ("Where to look") says. When none covers it, write the section, citing the code. Where it belongs is a decision: an issue.
