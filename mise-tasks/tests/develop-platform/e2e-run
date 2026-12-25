@@ -1156,7 +1156,7 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   worker_said
   local plan=$BATS_TEST_TMPDIR/plan refused
   refused=(e2e_worker_plan_refused "$plan" small-host-3 small-worker-2 false bulk)
-  grep -vE 'libvirt_network.out|libvirt_volume.talos_iso' "$said/plan" | sed 's/ 9 to destroy/ 7 to destroy/' >"$plan"
+  grep -vE 'libvirt_network.out|libvirt_volume.talos_iso' "$said/plan" | sed 's/ 8 to destroy/ 6 to destroy/' >"$plan"
   run "${refused[@]}"
   [[ $status -eq 0 && -z $output ]]
   cp "$said/plan" "$plan"

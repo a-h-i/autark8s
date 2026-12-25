@@ -9,10 +9,10 @@ Choose the tenant name once: usually the cluster's name (`ci`), `hosts` (shared 
 
 ## 1. The password
 
-One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once into a shell variable for the session:
+One long random password per tenant. It is stored twice: hashed in the observability cluster, and in plain form in the writer's Secret. Generate it once and keep it for step 2.1 and step 3:
 
 ```sh
-read -r pw < <(openssl rand -hex 32)
+openssl rand -hex 32
 ```
 
 ## 2. In the observability cluster

@@ -35,7 +35,7 @@ ssh root@<ip> 'cat /etc/crypttab; ls -l /etc/luks/; grubby --info=ALL | grep -c 
 
 ## A refusal
 
-The plan refuses before any change, and names the command and the device:
+The plan refuses before any change, and names the command and the device. On a real run (`--apply`, or a yes in a terminal), one write may come before the refusal: when a kept LUKS volume's keyfile is missing, the run creates `/etc/luks/<volume group>.key` and adds it to that volume, found by its ID. Leave it: the next run uses it.
 
 - **An `/etc/crypttab` line outside the role's block opens a LUKS volume the run would erase.** Something other than the role, an operator or an earlier install, unlocks that volume at boot. The refusal quotes the line and names the device. Check what the volume holds before letting it go:
 

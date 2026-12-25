@@ -36,6 +36,6 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
 
    - Expected: the snapshot saved, with its size and key count. If it prints an error, you have no snapshot: don't start the work you wanted it for.
 
-4. **Copy `"$folder/etcd.snapshot"` to a private place of your own,** never the repository, with the cluster and the time in its name. The runtime folder is emptied when you log out, on macOS at a reboot. Delete the copy when it has served.
+4. **Copy `"$folder/etcd.snapshot"` to a private place of your own,** never the repository, with the cluster and the time in its name. Logging out or rebooting can empty the runtime folder. Delete the copy when it has served.
 
 A restore also needs `talos/<cluster>/secrets.sops.yaml` from the project, and an age key that decrypts it.

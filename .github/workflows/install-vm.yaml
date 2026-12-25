@@ -5,6 +5,7 @@ name: install-vm
 # installer, from Debian and from AlmaLinux (tests/host-vm/jump). The install takes a host's
 # packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
 # change to them runs this workflow too.
+# Its cli/ paths are the packages whose code its host verbs run, not all that they import.
 # A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
   push:
@@ -16,7 +17,6 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
       - ansible/requirements.yml
-      - scripts/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
       - cli/autark8s/*.go
@@ -26,19 +26,14 @@ on:
       - cli/autark8s/cmd/interact/**
       - cli/autark8s/cmd/report/**
       - cli/internal/ansible/**
-      - cli/internal/buildinfo/**
-      - cli/internal/component/**
       - cli/internal/homepath/**
-      - cli/internal/kustomization/**
       - cli/internal/openssh/**
       - cli/internal/project/**
-      - cli/internal/release/**
       - cli/internal/secrets/**
       - cli/internal/topology/**
       - cli/internal/trustroots/**
       - cli/internal/check/home/embed.go
       - cli/internal/unlock/**
-      - cli/internal/yamledit/**
       - cli/internal/prove/**
       - cli/internal/tool/**
       - cli/internal/check/home/share/schemas/**

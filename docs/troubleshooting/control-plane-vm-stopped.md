@@ -83,4 +83,4 @@ Control planes that were off during a recovery still hold the old cluster's data
 ssh root@<host> virsh destroy <vm>
 ```
 
-Then [ask for help](control-plane-failed.md#ask-for-help) before you judge whose data is right, and start nothing.
+Then ask for help before you judge whose data is right, and start nothing.

@@ -4,7 +4,7 @@
 
 `nav.schema.json` in this folder is its JSON Schema. It rejects unknown keys, so a typo fails.
 
-The `web-docs` check keeps it true. It runs with `autark8s check`, and it fails when `nav.yaml` and the docs disagree.
+The `web-docs` check keeps it true. It runs with `mise run check` (or `mise run check:web-docs`), and it fails when `nav.yaml` and the docs disagree.
 
 ## Where pages come from
 
