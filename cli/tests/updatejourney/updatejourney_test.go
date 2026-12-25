@@ -95,6 +95,43 @@ func TestManualStepsRunByVersionThenName(t *testing.T) {
 	}
 }
 
+func TestTheNewestScriptOfANameRunsInTheFirstOnesPlace(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{
+		"v1.9.0/01-move.sh": "#!", "v1.9.0/02-sync.sh": "#!", "v1.10.0/01-look.sh": "#!", "unreleased/01-move.sh": "#!", "unreleased/03-new.sh": "#!",
+	})
+	steps, err := manualSteps(folder, route{Published: []string{"v1.8.0", "v1.9.0", "v1.10.0"}, Unreleased: []string{"v1.10.1"}, Next: "v1.10.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		from, to string
+		want     []string
+	}{
+		{"v1.8.0", "v1.10.0", []string{"v1.9.0/01-move.sh", "v1.9.0/02-sync.sh", "v1.10.0/01-look.sh"}},
+		{"v1.10.0", "v1.10.1", []string{"unreleased/01-move.sh", "unreleased/03-new.sh"}},
+		{"v1.8.0", "v1.10.1", []string{"unreleased/01-move.sh", "v1.9.0/02-sync.sh", "v1.10.0/01-look.sh", "unreleased/03-new.sh"}},
+	} {
+		var got []string
+		for _, s := range between(steps, c.from, c.to) {
+			short, _ := filepath.Rel(folder, s)
+			got = append(got, short)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s to %s: got %v, want %v", c.from, c.to, got, c.want)
+		}
+	}
+}
+
+func TestAPreparedVersionThatIsNotPublishedIsInProgress(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{"oldest-supported": "v1.0.0\n", "v1.3.0/01-a.sh": "#!"})
+	r, err := newRoute(folder, []string{"v1.0.0", "v1.2.0"}, always, nil)
+	if err != nil || r.Latest != "v1.2.0" || r.Next != "v1.3.0" {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
 func TestAMisplacedManualStepIsNamed(t *testing.T) {
 	t.Parallel()
 	r := route{Published: []string{"v1.0.0"}, Unreleased: []string{"v1.0.1"}}

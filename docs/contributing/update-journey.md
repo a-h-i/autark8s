@@ -52,12 +52,12 @@ The Ansible collections and the `yq` image need no step: `update` raises them to
 
 ## 4. A release's manual steps
 
-A note that asks the adopter to change a file of the project gets a script in `tests/update-journey/<version>/`, such as `01-rename-commands.sh`. The journey finds the folder and runs its scripts in the order of their names.
+A note that asks the adopter to change a file of the project gets a script in `tests/update-journey/unreleased/`, such as `01-rename-commands.sh`. The folder stands for the version in progress, as `docs/releases/unreleased/` does for its notes. `scripts/prepare-release` moves its scripts to `tests/update-journey/vX.Y.Z/`. The journey runs the scripts of each version it passed, in the order of their names.
 
 - **A script does only what a note or the runbook it links to asks.** One that does more hides what the notes leave out. Nothing checks this but review.
 - **It runs in the project's folder,** with the project's tools and the arrival's CLI on `PATH`. `inputs.sh` has what the scripts share.
 - **A script of the version in progress runs with the latest release in the project's `mise.toml`,** as `update`'s own commands do, since mise cannot download a version that is not released. The pin is put back afterwards, and what else the script changed in the file stays. A script must not change that pin: the journey fails when it did.
-- **A script that stands in for a command does what the newest version's command does,** since that is the one an adopter runs after an update in one go. `v0.2.0/05-delete-dns-tf.sh` stands in for the takeover of `cluster sync`: a change to that takeover changes the script too.
+- **A command that changes gets a new script of the same name in `unreleased/`.** A script that stands in for a command, such as `05-delete-dns-tf.sh` for the takeover of `cluster sync`, does what that version's command does. An update that passes several versions runs the newest script of a name, in the place of the first: an adopter has only the command they arrived with. Leave the released version's script as it is, so the way by the latest release still shows whether `update` cleans up after the older command.
 - **It does nothing where its step does not apply,** and leaves out what a step does on a cluster, a host or at a provider.
 - **A script that fails, a file that is not executable, or a folder for a version that is neither released nor in progress fails the journey,** which names it.
 
@@ -79,6 +79,5 @@ A note that asks the adopter to change a file of the project gets a script in `t
 
 - What a step does on a cluster, a host or at a provider.
 - A project that is not on github.com, or that uses a mirror.
-- What an older version's command left behind, where a script stands in for it: the script does what the newest one does on both ways. An update step that cleans up after the older command needs its own test in `cli/internal/update/`.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.

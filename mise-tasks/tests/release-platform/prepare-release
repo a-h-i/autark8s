@@ -196,6 +196,35 @@ MD
   [ "$(git -C "$co" rev-parse HEAD)" = "$head" ]
 }
 
+# journey <path below tests/update-journey> <text>: write a script of the update journey.
+journey() {
+  mkdir -p "$(dirname "$co/tests/update-journey/$1")"
+  echo "$2" >"$co/tests/update-journey/$1"
+}
+
+@test "moves the update journey's unreleased scripts into the version's folder, and its git add has them" {
+  journey unreleased/01-a.sh first
+  git -C "$co" add -A && git -C "$co" commit -q -m script
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  add=$(sed -n 's/^  \(git add .*\)$/\1/p' <<<"$output")
+  (cd "$co" && eval "$add")
+  git -C "$co" diff --quiet
+  [ -z "$(git -C "$co" ls-files --others)" ]
+  [ "$(git -C "$co" ls-files tests)" = tests/update-journey/v0.2.0/01-a.sh ]
+}
+
+@test "a second run moves a script written since, over the one of its name" {
+  journey unreleased/01-a.sh first
+  git -C "$co" add -A && git -C "$co" commit -q -m script
+  prepare v0.2.0 >/dev/null
+  journey unreleased/01-a.sh second
+  run prepare v0.2.0
+  [ "$status" -eq 0 ]
+  [ "$(cat "$co/tests/update-journey/v0.2.0/01-a.sh")" = second ]
+  [ ! -e "$co/tests/update-journey/unreleased" ]
+}
+
 @test "prints the commands that commit and tag" {
   run prepare v0.2.0
   [[ $output == *"git add -A docs/releases ':!docs/releases/adi'"* ]]
