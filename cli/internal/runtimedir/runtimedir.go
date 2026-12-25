@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
 )
 
@@ -65,7 +66,7 @@ func ProjectFolder(ours, root, cluster string) (string, error) {
 			return "", err
 		}
 	}
-	return dir, writeProjectFile(hash, path)
+	return dir, atomicfile.Write(filepath.Join(hash, "project.txt"), []byte(path+"\n"), 0o600)
 }
 
 // projectName is the last part of path with every byte but an ASCII letter, a digit, `.`, `_` and `-` as `_`, at most 64 bytes.
@@ -84,20 +85,6 @@ func projectName(path string) string {
 func pathHash(path string) string {
 	sum := sha256.Sum256([]byte(path))
 	return hex.EncodeToString(sum[:8])
-}
-
-// writeProjectFile puts path in dir/project.txt as a new file renamed into place, since two commands can run at once.
-func writeProjectFile(dir, path string) error {
-	tmp, err := os.CreateTemp(dir, ".project.")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(path + "\n")
-	if err = errors.Join(err, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, "project.txt"))
 }
 
 // Private creates a folder in the cluster's runtime folder for one run; remove deletes it and what it holds.

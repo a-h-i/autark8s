@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 )
 
 func (w *watcher) listen() func() {
@@ -69,20 +71,7 @@ func (w *watcher) receive(dst http.ResponseWriter, r *http.Request) {
 }
 
 func saveStatus(dir, word string) error {
-	tmp, err := os.CreateTemp(dir, ".sign-in-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = fmt.Fprintln(tmp, word)
-	closeErr := tmp.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, "robot-sign-in"))
+	return atomicfile.Write(filepath.Join(dir, "robot-sign-in"), []byte(word+"\n"), 0o600)
 }
 
 // An invalid saved word can still establish silence from its modification time.
