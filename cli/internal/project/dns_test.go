@@ -51,6 +51,23 @@ func TestReadDNSOfAProjectWithoutItIsNotStated(t *testing.T) {
 	}
 }
 
+func TestReadDNSRefusesLeftoverACMEEmail(t *testing.T) {
+	for name, value := range map[string]string{
+		"address": "admin@example.com",
+		"empty":   `""`,
+		"null":    "null",
+		"blank":   "",
+		"list":    "[]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := readDNSOf(t, "dns:\n  acme_email: "+value+"\n")
+			if err == nil || !strings.Contains(err.Error(), "dns.acme_email") || !strings.Contains(err.Error(), "autark8s update") {
+				t.Fatalf("got %v, want dns.acme_email and autark8s update", err)
+			}
+		})
+	}
+}
+
 func TestReadDNSRefusesANameItDoesNotState(t *testing.T) {
 	for _, tc := range []struct{ change, want string }{
 		{"infra: { zone: infra.example.com, provider: gone }", `dns.infra.provider: "gone" is not in dns.providers`},

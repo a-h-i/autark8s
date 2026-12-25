@@ -62,6 +62,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
+	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},
 	signatureCheckRelease: {Steps: []Step{SignatureCheck{}, ModuleDigest{}, releaseAgeExcludes, RenameHostSetting{From: "lock_memory", To: "preallocate_memory"}, alertmanagerPatch, mimirRules}},

@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  ACME DNS-01 certificate issuers are now declared under `certificates.issuers` in `autark8s.yaml` instead of `dns.acme_email`, and `autark8s init` writes `certificates.issuers.letsencrypt-dns01` directly. `autark8s update` moves an existing `dns.acme_email` into `certificates.issuers.letsencrypt-dns01` (or removes an empty or null `dns.acme_email` without adding `certificates`), keeping comments and stopping if non-empty `dns.acme_email` and `certificates` both exist. A project updating from v0.1 in one go sets `certificates.issuers.letsencrypt-dns01` where the v0.2.0 notes say `dns.acme_email`. `autark8s check`, `autark8s cluster sync`, and `autark8s cluster add` refuse a leftover `dns.acme_email` key and direct you to run `autark8s update` (or move it to `certificates.issuers.letsencrypt-dns01` if already on this release).
+
+  For now, only `letsencrypt-dns01` with Let's Encrypt's production server (`https://acme-v02.api.letsencrypt.org/directory`) is rendered for a cluster; `autark8s cluster sync` refuses any other issuer on a cluster that writes DNS (it has a `controllers/dns-<provider>.sops.yaml`), and refuses a non-production `letsencrypt-dns01.acme.server` on those clusters and on any cluster whose `configs/kustomization.yaml` lists `configs/letsencrypt-dns01`. Rendered cluster manifests (`cluster-vars.yaml`, `controllers/generated/`, and `configs/generated/`) do not change in this release.
+custom:
+  Title: |-
+    `dns.acme_email` moves to `certificates.issuers.letsencrypt-dns01` in `autark8s.yaml`.

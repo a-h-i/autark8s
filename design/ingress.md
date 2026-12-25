@@ -90,5 +90,5 @@ Nothing enforces a name. This is the convention the platform's own services foll
 ## 6. Samples
 
 - **The DNS provider is stated,** in `dns.providers` of `autark8s.yaml`: `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge with the provider's driver, and the issuer `letsencrypt-dns01`, once the cluster has its writer file. Each signs in with the keys of that file, a Secret in the cluster's folder ([DNS](../docs/project/dns.md#the-clusters-records-and-certificates)).
-- **The domain and the ACME email** are `dns.infra.zone` and `dns.acme_email` in `autark8s.yaml`: `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, where every layer of the platform and of the project substitutes from. `dns-vars.yaml` is v0.1's file; one that still sets either is refused.
+- **The domain and the ACME email** are `dns.infra.zone` and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`: `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, where every layer of the platform and of the project substitutes from. `dns-vars.yaml` is v0.1's file; one that still sets either is refused.
 - [Quickstart](../docs/quickstart.md) walks through each, and shows other providers.
