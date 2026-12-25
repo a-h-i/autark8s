@@ -51,7 +51,7 @@ A test is evidence for a claim about what our code does. It is judged by two que
 
 - **The second author is for a requirement that could be misread:** a builder's test shares the builder's reading of what is wanted. Where the outcome fits in a line and the builder's test states it as plainly, no second set is written, and review reads that test against the scenario.
 - **A scenario says what is new.** It does not restate what the code below already does and has tests for.
-- **An integration test checks our assumption, not the other side.** It is written where the other side's behaviour is undocumented, ambiguous or changing. What it showed is then pinned in the cheap test, with its reason, so the real run need not be repeated.
+- **An integration test checks our assumption, not the other side.** It is written where the other side's behaviour is undocumented, ambiguous or changing. What it showed is then pinned in the cheap test, with its reason. The real run need not be repeated, unless it is of a system we don't choose ([§3](#3-fakes-and-shared-helpers)).
 - **Try more than the usual case.** Bugs come through where only the expected input and machine were tried:
   - a second project, a second document in a file, an empty value, a list where a string is expected;
   - the other operating system, where the code branches on it;
@@ -62,6 +62,13 @@ A test is evidence for a claim about what our code does. It is judged by two que
 ## 3. Fakes and shared helpers
 
 A fake, stub or mock is a belief about something the test did not run. It is sound when something else holds that belief: a type the compiler checks, the replaced part's own tests, output taken from a real run, or a live proof. It earns its place when running the real thing would cost the test more than the belief does.
+
+**A fake shares our mistakes.** It answers only what we thought of. Where our picture of the real system is wrong, the code and the fake are wrong together, and the test passes. Recorded output is better, but it speaks only for the systems it was recorded on: `autark8s host pull` passed on the output of two servers, and refused every server with a zram disk, which neither had.
+
+- **Code that reads a system we don't choose, such as an adopter's server, also runs against a real one in CI.** One good run is enough. The variations, and the failures a real system won't give on demand, stay with the fakes.
+- **Put that run in a job that already starts such a system.** The `jump` job of `install-vm` boots Debian and AlmaLinux for the install, and runs `host pull` on both first.
+
+For every fake:
 
 - **Test the part that holds the new behaviour.** A change to how a path is computed is shown by a test of the function that computes it, not by a run of the command above it with everything the command needs.
 - **Between two parts of our own, a mock is sound when the replaced part has its own tests and the compiler holds its signature.** In Go, the caller reaches it through a package variable of function type or an interface, and the test sets its own ([§5](#5-go-tests)). The caller's test then needs none of what the replaced part needs. The mock answers as that part's contract says, never with whatever makes the test pass.
@@ -155,7 +162,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 ### The VM tests
 
-`mise run host-vm` runs the `host` playbook and `mise run install-vm` the `install` playbook, for real against QEMU VMs they start and throw away. `mise run jump-vm` runs the `install` playbook only until the installer answers, in about a minute for each starting system. The headers of [tests/host-vm/run](../../tests/host-vm/run), [tests/host-vm/install](../../tests/host-vm/install) and [tests/host-vm/jump](../../tests/host-vm/jump) say what a run does, its options, what it needs and where a failed run keeps its logs.
+`mise run host-vm` runs the `host` playbook and `mise run install-vm` the `install` playbook, for real against QEMU VMs they start and throw away. `mise run jump-vm` runs the `install` playbook only until the installer answers, in about a minute for each starting system. Before that it checks what `host add --read-hardware` and `host pull` read from both. The headers of [tests/host-vm/run](../../tests/host-vm/run), [tests/host-vm/install](../../tests/host-vm/install) and [tests/host-vm/jump](../../tests/host-vm/jump) say what a run does, its options, what it needs and where a failed run keeps its logs.
 
 - **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
 - **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.

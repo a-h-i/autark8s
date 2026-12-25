@@ -25,11 +25,18 @@ which is its name unless the file gives one, decides what it gets:
   at the part its `first` names. A part's `except` lists what in its paths a
   run does not read.
 - open: the board's own open pull requests, and its open issues, the one changed
-  longest ago first, then the open issues of the scope's `also` label. What the
-  dashboard says is waiting is left out of the issues.
+  longest ago first, then the open issues of the scope's `also` label, up to the
+  scope's `issues` in all. Under `waiting` it gives every open entry of the
+  dashboard's Waiting table, with what it waits on, but the pull requests of an
+  authored scope's author; those are not in the other two lists.
 - authored: the open pull requests of the scope's `author`. The ones that carry
-  a label in its `without` are only named, under `held`.
+  a label in its `without` are only named, under `held`, also when they wait.
+  The others on the Waiting table are under `waiting`, with what they wait on.
 - branches: the branches on GitHub that match the scope's `pattern`.
+
+An open issue or pull request by an account that .agents/trusted-accounts.json
+does not name has "An issue by unknown" or "A PR by unknown" for its title, in
+`work` and on the dashboard. scripts/comments reads the same file.
 
 Every scope also gives `may_open`: how many pull requests the board may still
 open before it reaches its limit of open ones.
@@ -51,7 +58,8 @@ the comment at its end, which only an account that may edit the issue can change
 Two runs that record at the same moment can lose one record: schedule a board's
 scopes apart.
 
-Needs `gh`, logged in. BOARDS_FILE names another boards file.
+Needs `gh`, logged in. BOARDS_FILE names another boards file, and
+TRUSTED_ACCOUNTS another accounts file.
 """
 
 import argparse
@@ -66,6 +74,7 @@ import sys
 import tempfile
 
 BOARDS = pathlib.Path(__file__).resolve().parent.parent / ".agents/review-boards/boards.json"
+ACCOUNTS = BOARDS.parent.parent / "trusted-accounts.json"
 STATE = re.compile(r"<!-- board-state\n(.*?)\n-->", re.S)
 MOST = 1000
 
@@ -77,37 +86,72 @@ def gh(*args):
     return done.stdout
 
 
-def listed(what, *args):
-    return json.loads(gh(what, "list", "--state", "open", "--limit", str(MOST), *args))
+def title_by(login, what, title):
+    """The title, or who it is by when that account is not trusted. An app's login is `app/<name>` or `<name>[bot]`."""
+    accounts = json.loads(pathlib.Path(os.environ.get("TRUSTED_ACCOUNTS", ACCOUNTS)).read_text())
+    app = login.removeprefix("app/").removesuffix("[bot]")
+    trusted = accounts["apps"] if app != login else accounts["people"] + accounts["reporters"]
+    if app in trusted:
+        return title
+    return "A PR by unknown" if what == "pr" else "An issue by unknown"
+
+
+def listed(what, fields, *args):
+    limit = ["--state", "open", "--limit", str(MOST)]
+    found = json.loads(gh(what, "list", *limit, *args, "--json", f"{fields},author"))
+    for item in found:
+        item["title"] = title_by(item.pop("author")["login"], what, item["title"])
+    return found
 
 
 def open_pull_requests(board):
     fields = "number,title,isDraft,updatedAt,mergeable,mergeStateStatus,reviewDecision"
-    found = listed("pr", "--label", board["label"], "--json", fields)
+    found = listed("pr", fields, "--label", board["label"])
     return sorted(found, key=lambda item: item["number"])
 
 
 def open_issues(board, label, waiting):
-    found = listed("issue", "--label", label, "--json", "number,title,updatedAt")
+    found = listed("issue", "number,title,updatedAt", "--label", label)
     kept = [item for item in found if item["number"] != board["dashboard"] and str(item["number"]) not in waiting]
     return sorted(kept, key=lambda item: item["updatedAt"])
 
 
-def open_work(board, scope, waiting):
-    """The board's open issues, then the open issues of the scope's `also` label, up to the scope's limit."""
+def entries(waiting, numbers):
+    """The entries of the Waiting table among numbers, each with its title and what it waits on."""
+    kept = [
+        {"number": int(n), "title": item["title"], "on": item["on"]} for n, item in waiting.items() if int(n) in numbers
+    ]
+    return sorted(kept, key=lambda item: item["number"])
+
+
+def open_work(board, scope, pull_requests, waiting):
+    """The board's pull requests and issues that do not wait, and every entry that waits but an authored scope's."""
     issues = open_issues(board, board["label"], waiting)
     if "also" in scope:
         own = {item["number"] for item in issues}
         issues += [item for item in open_issues(board, scope["also"], waiting) if item["number"] not in own]
-    return issues[: scope["issues"]]
+    elsewhere = {
+        item["number"]
+        for other in board["scopes"].values()
+        if other.get("kind") == "authored"
+        for item in authored_prs(other)
+    }
+    numbers = {int(n) for n in waiting} - elsewhere
+    return [item for item in pull_requests if str(item["number"]) not in waiting], issues, entries(waiting, numbers)
 
 
-def authored(scope):
-    """The author's open pull requests, and the numbers of the ones a label holds back."""
-    found = listed("pr", "--author", scope["author"], "--json", "number,title,labels,headRefName,createdAt")
-    found.sort(key=lambda item: item["number"])
+def authored_prs(scope):
+    found = listed("pr", "number,title,labels,headRefName,createdAt", "--author", scope["author"])
+    return sorted(found, key=lambda item: item["number"])
+
+
+def authored(scope, waiting):
+    """The author's open pull requests that do not wait, the numbers of the ones a label holds back, and the ones that wait."""
+    found = authored_prs(scope)
     held = [item for item in found if {label["name"] for label in item["labels"]} & set(scope.get("without", []))]
-    return [item for item in found if item not in held], [item["number"] for item in held]
+    rest = [item for item in found if item not in held]
+    waits = entries(waiting, {item["number"] for item in rest})
+    return [item for item in rest if str(item["number"]) not in waiting], [item["number"] for item in held], waits
 
 
 def branches(scope):
@@ -151,13 +195,20 @@ def read_state(board):
     return json.loads(found.group(1)) if found else {"scopes": {}, "waiting": {}}
 
 
+def looked_up(number):
+    """The state and the title of an issue or a pull request."""
+    fields = '.state, .user.login, (if .pull_request then "pr" else "issue" end), .title'
+    state, login, what, title = gh("api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq", fields).split("\n", 3)
+    return state, title_by(login, what, title.strip())
+
+
 def still_waiting(waiting, named):
     """What waited before and what this run names, without what a run cleared and what is closed."""
     kept = {}
     for number, on in {**{number: item["on"] for number, item in waiting.items()}, **named}.items():
-        state, title = gh("api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq", ".state, .title").split("\n", 1)
+        state, title = looked_up(number)
         if on and state == "open":
-            kept[number] = {"on": on, "title": title.strip()}
+            kept[number] = {"on": on, "title": title}
     return kept
 
 
@@ -204,10 +255,13 @@ def work(board, name, scope, _):
     elif kind == "rotate":
         out["part"] = next_part(scope, read_state(board)["scopes"].get(name, {}))
     elif kind == "open":
-        out["pull_requests"] = pull_requests
-        out["issues"] = open_work(board, scope, read_state(board)["waiting"])
+        waiting = still_waiting(read_state(board)["waiting"], {})
+        out["pull_requests"], issues, out["waiting"] = open_work(board, scope, pull_requests, waiting)
+        out["issues"] = issues[: scope["issues"]]
     elif kind == "authored":
-        out["pull_requests"], out["held"] = authored(scope)
+        out["pull_requests"], out["held"], out["waiting"] = authored(
+            scope, still_waiting(read_state(board)["waiting"], {})
+        )
     else:
         out["branches"] = branches(scope)
     print(json.dumps(out, indent=2))
@@ -217,6 +271,8 @@ def record(board, name, scope, args):
     kind = scope.get("kind", name)
     run = {"run": args.run, "date": datetime.date.today().isoformat(), "stopped": args.stopped}
     run["read"], run["queued"] = args.read or "", ""
+    state = read_state(board)
+    state["waiting"] = still_waiting(state["waiting"], dict(pair.split("=", 1) for pair in args.waiting))
     if kind == "merged":
         take, skip, queued, more = unread(board, scope)
         for number in [*args.seen, *skip]:
@@ -225,20 +281,19 @@ def record(board, name, scope, args):
         run["read"] = ", ".join(f"#{number}" for number in args.seen) or "nothing"
         run["queued"] = f"{left} pull requests{' or more' if more else ''}"
     elif kind == "rotate":
-        part = next_part(scope, read_state(board)["scopes"].get(name, {}))
+        part = next_part(scope, state["scopes"].get(name, {}))
         if args.part != part["name"]:
             sys.exit(f"board: the next part is {part['name']!r}, not {args.part!r}")
         run["part"] = run["read"] = part["name"]
         run["queued"] = f"next: {next_part(scope, run)['name']}"
     elif kind == "open":
         run["read"] = args.read or "its open work"
-        issues = open_issues(board, board["label"], {})
-        run["queued"] = f"{len(open_pull_requests(board))} pull requests, {len(issues)} issues"
+        pull_requests, issues, waiting = open_work(board, scope, open_pull_requests(board), state["waiting"])
+        run["queued"] = f"{len(pull_requests)} pull requests, {len(issues)} issues, {len(waiting)} waiting"
     elif kind == "authored":
-        run["queued"] = f"{len(authored(scope)[0])} pull requests"
-    state = read_state(board)
+        pull_requests, _, waiting = authored(scope, state["waiting"])
+        run["queued"] = f"{len(pull_requests)} pull requests, {len(waiting)} waiting"
     state["scopes"][name] = run
-    state["waiting"] = still_waiting(state["waiting"], dict(pair.split("=", 1) for pair in args.waiting))
     with tempfile.NamedTemporaryFile("w", suffix=".md") as body:
         body.write(render(board, state))
         body.flush()

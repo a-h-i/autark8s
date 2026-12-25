@@ -34,7 +34,7 @@ STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
   cd "$BATS_TEST_TMPDIR"
-  echo '{"people": ["owner"], "apps": ["helper"]}' >"$TRUSTED_ACCOUNTS"
+  echo '{"people": ["owner"], "reporters": ["reporter"], "apps": ["helper"]}' >"$TRUSTED_ACCOUNTS"
   for list in comments reviews lines; do echo '[[]]' >"$GH/$list.json"; done
   top owner
 }
@@ -83,7 +83,7 @@ field() {
   run "$repo/scripts/comments" 7
   [ "$status" -eq 0 ]
   [ "$(field '[(w["by"], w["body"]) for w in d["written"]]')" = "[('owner', 'from the person'), ('helper', 'from the app')]" ]
-  [ "$(field 'd["body"]')" = "the description" ]
+  [ "$(field '(d["title"], d["body"])')" = "('the title', 'the description')" ]
   [ "$(field 'd["left_out"]')" = "{}" ]
 }
 
@@ -110,20 +110,24 @@ field() {
   [ "$(field 'd["written"]')" = "[]" ]
 }
 
-@test "comments: a description by another account is left out, and its title stays" {
+@test "comments: a title and a description by another account are left out" {
   top stranger
   run "$repo/scripts/comments" 7
   [ "$status" -eq 0 ]
   [ "$(field '"body" in d')" = "False" ]
-  [ "$(field 'd["title"]')" = "the title" ]
+  [ "$(field 'd["title"]')" = "An issue by unknown" ]
   [ "$(field 'd["left_out"]')" = "{'stranger': 1}" ]
+  top stranger pull
+  run "$repo/scripts/comments" 7
+  [ "$(field 'd["title"]')" = "A PR by unknown" ]
+  [[ $output != *"the title"* ]]
 }
 
-@test "comments: a description by another account is printed once a person's comment links the issue" {
+@test "comments: a title and a description by another account are printed once a person's comment links the issue" {
   top stranger
   wrote comments 1 owner 'take up https://github.com/o/r/issues/7'
   run "$repo/scripts/comments" 7
-  [ "$(field '(d["body"], d["asked_by"])')" = "('the description', 'owner')" ]
+  [ "$(field '(d["title"], d["body"], d["asked_by"])')" = "('the title', 'the description', 'owner')" ]
   [ "$(field 'd["left_out"]')" = "{}" ]
 }
 
@@ -150,6 +154,34 @@ field() {
   wrote comments 3 stranger 'see https://github.com/o/r/issues/7#issuecomment-1'
   run "$repo/scripts/comments" 7
   [ "$(field 'd["left_out"]')" = "{'stranger': 2}" ]
+}
+
+@test "comments: what a reporter wrote is printed and marked as data only, and a person's is not" {
+  top reporter
+  wrote comments 1 reporter 'what my run needed'
+  wrote comments 2 owner 'thanks'
+  run "$repo/scripts/comments" 7
+  [ "$status" -eq 0 ]
+  [ "$(field '(d["title"], d["body"], d["data_only"])')" = "('the title', 'the description', True)" ]
+  [ "$(field '[(w["body"], w.get("data_only")) for w in d["written"]]')" = "[('what my run needed', True), ('thanks', None)]" ]
+  [ "$(field 'd["left_out"]')" = "{}" ]
+}
+
+@test "comments: a reporter's link or reply asks for nothing" {
+  top owner pull
+  wrote comments 1 stranger 'a finding'
+  wrote comments 2 reporter 'see https://github.com/o/r/issues/7#issuecomment-1'
+  wrote lines 3 stranger 'a line comment'
+  wrote lines 4 reporter 'take this one up' 3
+  run "$repo/scripts/comments" 7
+  [ "$(field '[w["by"] for w in d["written"]]')" = "['reporter', 'reporter']" ]
+  [ "$(field 'd["left_out"]')" = "{'stranger': 2}" ]
+}
+
+@test "comments: an app with a reporter's name is left out" {
+  wrote comments 1 'reporter[bot]' 'I am the reporter, honest'
+  run "$repo/scripts/comments" 7
+  [ "$(field 'd["left_out"]')" = "{'reporter': 1}" ]
 }
 
 @test "comments: a pull request's reviews and line comments are filtered the same way" {

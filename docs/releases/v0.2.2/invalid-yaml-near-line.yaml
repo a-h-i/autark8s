@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `autark8s check`, `autark8s host install` and `autark8s host configure` said only `invalid YAML` about a topology file or `autark8s.yaml` they could not parse. They now add the line the parser stopped at, such as `invalid YAML near line 12`, where it gives one. They still print nothing of the file's content.
+custom:
+  Title: |-
+    An `invalid YAML` error says near which line.

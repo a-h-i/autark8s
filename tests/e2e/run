@@ -82,7 +82,7 @@
 #             It also judges, with no break of its own, that the recovery pages' commands name both stopped VMs, and that their logs give the reason the page names.
 #   restore   runs cluster, then destroys the etcd data of the small cluster's only control plane and restores it from a snapshot by the
 #             commands of docs/runbooks/restore-etcd-after-quorum-is-lost.md, and judges:
-#     down       after the wipe etcd is Preparing and the API does not answer
+#     down       after the wipe etcd waits without data and the API does not answer
 #     bootstrap  with etcd down, sync's dry run neither creates nor replaces talos_cluster, which would bootstrap a new etcd; it prints what the plan does
 #     recover    the API answers again after the recovery, and etcd has one member
 #     nodes      both nodes are Ready
@@ -138,6 +138,11 @@
 #     kept      the other worker's volume is still mounted, with its file, though its lvmd was replaced and the removed worker's class is gone
 #     moved     the removed worker's pods run on the other one
 #             and, as the move stage does, that the nodes and the Flux layers are Ready, the host has nothing of the worker and a sync changes nothing.
+#             The worker's host is then empty, and the run takes it out of the cluster by the commands of docs/procedures/take-a-host-out-of-a-cluster.md:
+#     early     before the sync that removes the worker, a sync with the host out of hosts fails without asking, and the VM runs on
+#     leave     with the host out of hosts, a sync changes nothing, and the topology file alone is to commit
+#     unbridge  host configure takes the bridge and VLAN port off the host, which has nothing of the cluster left and still answers
+#     off       with the host switched off a sync changes nothing, and fails once the host is in hosts again
 #   worker-shared  is worker, with the second worker beside the control plane on the first host, and also judges:
 #     host      the control plane's VM ran through, and the host keeps its network, its Talos ISO and that VM's volumes
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.

@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Both stopped with "disk zram0 has no link in /dev/disk/by-id to name it by" on a server whose running system swaps to compressed memory, as Fedora does by default. They now leave that disk out.
+custom:
+  Title: |-
+    `autark8s host pull` and `autark8s host add --read-hardware` work on a system with a zram disk.

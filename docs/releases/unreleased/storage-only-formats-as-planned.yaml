@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  Each `host configure --apply` opens the encrypted volume groups that are closed, and checks that the host's passphrase and the keyfile are keys of their LUKS volumes. The Ansible module it used for that formats a volume it takes for one without LUKS, and it took any failure to read the volume for that. So a read error at that moment, on a drive that then worked again, could have formatted a volume group that holds VMs' disks. This was found by reading the code; we know of no host on which it happened.
+
+  Now `host configure` stops there with `cryptsetup`'s own message and leaves the volume as it is. Only a format that the storage plan shows is ever made.
+custom:
+  Title: |-
+    `host configure` no longer risks formatting an encrypted volume it can't read for a moment.

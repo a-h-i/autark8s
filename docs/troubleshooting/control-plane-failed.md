@@ -22,7 +22,7 @@ flowchart TB
   q2a -->|gone| replace
   q2a -->|"shut off"| stopped
   q2b -->|"shut off"| stopped
-  q2b -->|"runs, and etcd is<br>Preparing or Failed"| q3a
+  q2b -->|"runs, and etcd has<br>no data or Failed"| q3a
   q2b -->|"runs, and<br>anything else"| help
   q2b -->|gone| q3b
   q3a -->|yes| restore
@@ -68,10 +68,10 @@ With several, the first line here that fits any of them is yours:
 3. **An error,** but not that there is no such domain: it doesn't show that the VM is gone. Ask for help.
 4. **`running`, or no such domain,** which means that the VM is gone if both names are right:
 
-| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                               | One of several, and none names a leader |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| **Runs** | No page covers it: ask for help                                                                                                 | Question 3 only if `talosctl -n <ip> service etcd` says `Preparing` or `Failed`. Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
-| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                 | [Several are lost](#several-are-lost)   |
+| Its VM   | Another one names a leader                                                                                                      | It is the only control plane                                                                                                                          | One of several, and none names a leader |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| **Runs** | No page covers it: ask for help                                                                                                 | Question 3 only if `talosctl -n <ip> service etcd` says `Failed`, or [etcd has no data](#etcd-has-no-data). Anything else, or no answer: ask for help | [Several are lost](#several-are-lost)   |
+| **Gone** | [Replace a control plane while etcd has quorum](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md). You lose nothing | Question 3                                                                                                                                            | [Several are lost](#several-are-lost)   |
 
 ## 3. Do you have a snapshot?
 
@@ -88,6 +88,16 @@ Look for `etcd.snapshot`, then where you or another admin keep copies. A move's 
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Runs** | [Restore etcd after quorum is lost](../runbooks/restore-etcd-after-quorum-is-lost.md). About 5 minutes on a small cluster                      | Don't wipe it: its disk may hold the only copy of the state. Ask for help                                                                                                                                                                           |
 | **Gone** | [Recover every control plane with a snapshot](../runbooks/recover-every-control-plane-with-a-snapshot.md). About 10 minutes on a small cluster | [Recover every control plane without a snapshot](../runbooks/recover-every-control-plane-without-a-snapshot.md). You lose what only etcd held: Secrets made in the cluster, and each volume's link to its data. About 15 minutes on a small cluster |
+
+### etcd has no data
+
+```sh
+talosctl -n <ip> service etcd
+talosctl -n <ip> get etcdmembershipstatus
+```
+
+- **Talos 1.15:** `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. The first alone can be a node that still boots. An `ERROR` `error getting etcd member list` beside it is expected. `PHASE` `preparing` is not this: ask again after a minute.
+- **Talos 1.14:** `STATE` `Preparing` from the first and an error from the second, which it doesn't know.
 
 ## Where there are no steps yet
 

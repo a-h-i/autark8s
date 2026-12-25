@@ -1,26 +1,32 @@
 ---
 # Opens the LUKS volume storage_kept names when it is closed, and adds its volume group's keyfile to it.
+# No command here can format: the volume holds data.
 - name: Find the LUKS volume of {{ storage_kept.item.vg }}
   ansible.builtin.include_tasks: resolve.yml
   vars:
     storage_ref: "{{ storage_kept.item.at }}"
 
 - name: Open the closed LUKS volume with its keyfile
-  community.crypto.luks_device:
-    device: "{{ storage_device }}"
-    state: opened
-    name: luks-{{ storage_kept.item.uuid }}
-    keyfile: "{{ storage_kept.stat.path }}"
+  ansible.builtin.command:
+    argv: [cryptsetup, open, --type, luks, --key-file, "{{ storage_kept.stat.path }}", "{{ storage_device }}", "luks-{{ storage_kept.item.uuid }}"]
+  changed_when: true
   when: not storage_kept.item.open and storage_kept.stat.exists
 
 - name: Open the closed LUKS volume without a keyfile with the passphrase
-  community.crypto.luks_device:
-    device: "{{ storage_device }}"
-    state: opened
-    name: luks-{{ storage_kept.item.uuid }}
-    passphrase: "{{ luks_passphrase }}"
+  ansible.builtin.command:
+    argv: [cryptsetup, open, --type, luks, --key-file, "-", "{{ storage_device }}", "luks-{{ storage_kept.item.uuid }}"]
+    stdin: "{{ luks_passphrase }}"
+    stdin_add_newline: false
   no_log: true
+  register: storage_opened
+  changed_when: storage_opened.rc == 0
+  failed_when: false
   when: not storage_kept.item.open and not storage_kept.stat.exists
+
+- name: Stop when the passphrase didn't open the LUKS volume
+  ansible.builtin.fail:
+    msg: "cryptsetup open {{ storage_device }}: {{ storage_opened.stderr | default(storage_opened.msg, true) }}"
+  when: storage_opened is not skipped and storage_opened.rc != 0
 
 - name: Create the keyfile of {{ storage_kept.item.vg }}
   ansible.builtin.include_tasks: keyfile.yml
@@ -34,11 +40,28 @@
     group: root
     mode: "0600"
 
-- name: Add the keyfile with the passphrase, as after a reinstall
-  community.crypto.luks_device:
-    device: "{{ storage_device }}"
-    state: present
-    passphrase: "{{ luks_passphrase }}"
-    new_keyfile: /etc/luks/{{ storage_kept.item.vg }}.key
-  no_log: true
+- name: Give the LUKS volume its keyfile as a key, as when the keyfile was lost
   when: luks_passphrase is defined
+  block:
+    - name: Try the keyfile on the LUKS volume
+      ansible.builtin.command:
+        argv: [cryptsetup, open, --test-passphrase, --type, luks, --key-file, "/etc/luks/{{ storage_kept.item.vg }}.key", "{{ storage_device }}"]
+      register: storage_key_tried
+      changed_when: false
+      failed_when: storage_key_tried.rc not in [0, storage_luks_wrong_key]
+
+    - name: Add the keyfile with the passphrase
+      ansible.builtin.command:
+        argv: [cryptsetup, luksAddKey, --key-file, "-", "{{ storage_device }}", "/etc/luks/{{ storage_kept.item.vg }}.key"]
+        stdin: "{{ luks_passphrase }}"
+        stdin_add_newline: false
+      no_log: true
+      register: storage_key_added
+      changed_when: storage_key_added.rc == 0
+      failed_when: false
+      when: storage_key_tried.rc != 0
+
+    - name: Stop when the keyfile wasn't added
+      ansible.builtin.fail:
+        msg: "cryptsetup luksAddKey {{ storage_device }}: {{ storage_key_added.stderr | default(storage_key_added.msg, true) }}"
+      when: storage_key_added is not skipped and storage_key_added.rc != 0

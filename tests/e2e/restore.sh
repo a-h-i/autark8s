@@ -13,11 +13,6 @@ e2e_restore_names() {
   R_BEFORE=e2e-restore-before R_AFTER=e2e-restore-after R_SECRET=e2e-restore-secret R_SECRET_VALUE=e2e-restore-value
 }
 
-# The state of etcd's service on the control plane: Running, Preparing, ...
-e2e_restore_etcd_state() {
-  e2e_adopter talosctl -n "$R_CP_IP" service etcd | awk '$1 == "STATE" { print $2 }'
-}
-
 # The objects of the run: the first and the Secret exist at the snapshot, the second only after it. A break moves one to the other side.
 e2e_restore_make() {
   case $1 in
@@ -73,8 +68,9 @@ e2e_restore_wipe() {
   if ! e2e_broken restore:down; then
     e2e_runbook "talosctl -n $R_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
   fi
-  e2e_wait 300 eval '[[ $(e2e_restore_etcd_state) == Preparing ]]' || e2e_fail down "etcd must be Preparing after its data is wiped, not $(e2e_restore_etcd_state || true)"
-  e2e_runbook "talosctl -n $R_CP_IP service etcd"
+  e2e_wait 300 e2e_etcd_waits "$R_CP_IP" || e2e_fail down "etcd must wait without data after the wipe, not $(e2e_etcd_shown "$R_CP_IP")"
+  e2e_runbook "talosctl -n $R_CP_IP service etcd" || true
+  e2e_runbook "talosctl -n $R_CP_IP get etcdmembershipstatus" || true
   ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with etcd down"
 }
 

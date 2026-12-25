@@ -1,8 +1,8 @@
 # Three control planes: two on h2, one on h1; the worker on h3.
 name: t
 id: 7
-talos_version: v1.14.7
-kubernetes_version: v1.37.3
+talos_version: v1.15.0
+kubernetes_version: v1.37.4
 extensions: [siderolabs/qemu-guest-agent]
 api_hostname: k8s.t.infra.example.com
 hosts: [h1, h2, h3]

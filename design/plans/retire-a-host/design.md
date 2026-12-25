@@ -4,18 +4,14 @@ Status: approved 2026-12-24
 
 Each iteration is one pull request, readable alone. An agent that will not build an iteration writes its scenarios, and the maintainer approves them before the build.
 
-## 2. The host leaves `hosts`
+## 3. `autark8s host wipe`
 
-- **Holds:** the step that takes a host out of a cluster's `hosts` once its last VM there is gone, and the last line of [move-a-control-plane.md](../../../docs/runbooks/move-a-control-plane.md), which says to keep the old host running.
-- **Proven:** live: after the removal, a sync plans nothing. The stage `tests/e2e/run worker` ends with a host that has no VM of the cluster, so it can go on from there.
+- **Holds:** a verb and a playbook that erase every drive of a host, at any provider, and power it off. It reuses the install's observation, its guard and its jump into an installer in memory ([kexec](../../../docs/concepts/kexec.md)), and never installs anything. Where a server can't make the jump, the same command starts from a rescue system.
+- **Interface:** `autark8s host wipe <host>...` shows what it would erase. `--apply` erases, and nothing else is asked.
+- **Proven:** live, with the server's disks read from outside afterwards.
 
-## 3. The retire page
+## 4. The retire page
 
-- **Holds:** `docs/runbooks/retire-a-host.md`, cut from the reporter's text. Their order and their traps stay. The cluster's side links [remove-a-worker.md](../../../docs/procedures/remove-a-worker.md) and iteration 2. The provider's side is theirs, labelled as run once at Hetzner.
-- **Proven:** nothing new. What no run showed is said on the page, briefly.
-- **Closes:** #184.
-
-## 4. The `HostSilent` silence
-
-- **Holds:** the step that silences `HostSilent` for the host before it stops.
-- **Proven:** tried once by hand where the dev platform's cluster runs the monitoring part. Otherwise the step stays marked untested.
+- **Holds:** `docs/runbooks/retire-a-host.md`, for any provider, light to read. The cluster's side links [remove-a-worker.md](../../../docs/procedures/remove-a-worker.md) and [take-a-host-out-of-a-cluster.md](../../../docs/procedures/take-a-host-out-of-a-cluster.md), the wipe is iteration 3's command, and `HostSilent` is a note at the end ([why no more](decisions.md#hostsilent-gets-a-line-not-a-step)).
+- **Proven:** live: with the host's files gone, the checks pass and a sync plans nothing.
+- **Closes:** #184. It is the last iteration.

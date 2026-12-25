@@ -10,7 +10,7 @@ How the boards and the Renovate round in `.agents/skills/` run.
 | -------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
 | `merged` | The pull requests merged into `main` that the board has not read, oldest first | To catch a fault soon after it lands, while its author remembers it |
 | `rotate` | The next part of what the board covers, in turn                                | What no merge touches is otherwise never read, and never improves   |
-| `open`   | The board's own open pull requests and issues                                  | Work that is opened and not closed costs the maintainer attention   |
+| `open`   | The board's own open pull requests and issues, and what waits                  | Work that is opened and not closed costs the maintainer attention   |
 
 The Renovate round has `bumps` and `lines` in place of the first two: Renovate's open pull requests, and the release branches.
 
@@ -26,6 +26,7 @@ scripts/board record <board> <scope> --run <the run's comment> ...
 What is the run's own is judgement:
 
 - **Read what `work` gave, and say what you could not.** The dashboard will say it was read. Only the run's `Not checked` can say how much.
+- **Check what waits.** `open`, and a scope of one author's pull requests, give every run the entries of the dashboard's Waiting table they cover, under `waiting`, with what each waits on. Check that, not the issue's activity: a blocker can move where GitHub shows nothing, such as a token's scope. Work the one whose blocker moved, and restate with `--waiting` the one whose wait has changed.
 - **A finding is worth acting on when it costs someone:** a reader, a later change, an adopter, an operator. Name the cost. What is taste alone is dropped.
 - **Change what you can prove,** one concern per pull request ([`changes.md`](../../docs/contributing/changes.md)). What you can't prove, or what needs a decision, is an issue when it is worth someone's time, and nothing when it is not.
 - **A guard has a cost too.** Before asking for a check, a confirmation, a flag, a rule or a test, say what already covers the risk and what the addition costs whoever uses the thing. Where what is there covers it, there is no finding.

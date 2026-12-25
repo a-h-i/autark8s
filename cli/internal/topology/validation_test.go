@@ -18,6 +18,20 @@ func TestInvalidProjectValuesArePrivate(t *testing.T) {
 	}
 }
 
+func TestInvalidYAMLNamesTheParsersLineAndNoValue(t *testing.T) {
+	for raw, want := range map[string]string{
+		"name: a\nprivate-marker: x: y\n":               "invalid YAML near line 2",
+		"name: a\nprivate-marker: 1\nprivate-marker: 2": "invalid YAML near line 3",
+		"name: a\nb: *private-marker\n":                 "invalid YAML",
+		"name: a\n'line 7: private-marker': *line\n":    "invalid YAML",
+	} {
+		_, err := Validate("topology/hosts/a.yaml", []byte(raw))
+		if want = "topology/hosts/a.yaml: " + want; err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %q", raw, err, want)
+		}
+	}
+}
+
 func TestNodeNamesAreUniqueWithinOneCluster(t *testing.T) {
 	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10, host: a"
 	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a]\nnode_pools:\n"

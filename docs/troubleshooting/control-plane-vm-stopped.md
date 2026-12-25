@@ -19,13 +19,14 @@ Then ask each control plane that runs. If none does, go to step 2.
 
 ```sh
 talosctl -n <ip> service etcd
+talosctl -n <ip> get etcdmembershipstatus
 talosctl -n <ip> etcd status
 talosctl -n <ip> etcd members
 ```
 
-The first line here that fits any of them is yours:
+On Talos 1.14 the second command prints an error, which is expected. The first line here that fits any of them is yours:
 
-1. **`STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
+1. **`PHASE` is `joining`, or on Talos 1.14 `STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
 2. **`etcdserver: no leader`:** the cluster can't tell you. Go on.
 3. **An ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start it, and ask for help.
 4. **An ID under `LEADER`, and `<vm>` is among the members:** go on.
@@ -63,7 +64,7 @@ talosctl -n <ip> etcd members
 ```
 
 - **You should see** a line for each in the first, all with the same nonzero ID under `LEADER` and nothing under `ERRORS`. The second lists every control plane, with `LEARNER` `false`.
-- **The VM you started waits for `talosctl bootstrap`, or its etcd stays `Preparing`:** stop, even if the others name a leader. Don't bootstrap it, and ask for help.
+- **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop, even if the others name a leader. Don't bootstrap it, and ask for help.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which saves the state you have.
 - **One is still missing:** begin again at [a control plane has failed](control-plane-failed.md).

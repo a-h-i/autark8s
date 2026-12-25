@@ -30,8 +30,17 @@ var hardwareScript string
 // Hardware is a host file's hardware block.
 type Hardware struct {
 	MemoryMiB int
-	UplinkMAC string
+	Uplink    Uplink
 	Drives    []Drive
+}
+
+// Uplink is a host file's hardware.uplink: the network card that carries the default route.
+type Uplink struct {
+	MAC string
+	// Prefix is the length of the prefix the card holds the host's address with, or 0 when the card doesn't hold it.
+	Prefix int
+	// Gateway is the default route's IPv4 gateway, or empty when the route has none.
+	Gateway string
 }
 
 // Drive is one entry of a host file's hardware.drives.
@@ -65,15 +74,15 @@ func readHardware(ctx context.Context, address string, stderr io.Writer, options
 	if err := ssh.Run(); err != nil {
 		return Hardware{}, nil, fmt.Errorf("cannot read the hardware of root@%s over SSH: %w", address, err)
 	}
-	hw, cpus, err := parseHardware(out.Bytes())
+	hw, cpus, err := parseHardware(out.Bytes(), address)
 	if err != nil {
 		return Hardware{}, nil, fmt.Errorf("root@%s: %w", address, err)
 	}
 	return hw, cpus, nil
 }
 
-// parseHardware reads the output of hardwareScript: the hardware block and the CPU numbers.
-func parseHardware(out []byte) (Hardware, []int, error) {
+// parseHardware reads the output of hardwareScript on the server at address: the hardware block and the CPU numbers.
+func parseHardware(out []byte, address string) (Hardware, []int, error) {
 	s := sections(out)
 	var hw Hardware
 	var err error
@@ -84,7 +93,7 @@ func parseHardware(out []byte) (Hardware, []int, error) {
 	if err != nil {
 		return Hardware{}, nil, err
 	}
-	if hw.UplinkMAC, err = uplinkMAC(s["route"], s["links"]); err != nil {
+	if hw.Uplink, err = uplink(s["route"], s["links"], s["addresses"], address); err != nil {
 		return Hardware{}, nil, err
 	}
 	if hw.Drives, err = drives(s["drives"], s["by-id"]); err != nil {
@@ -142,21 +151,40 @@ func cpus(lscpu string) ([]int, error) {
 	return ids, nil
 }
 
-func uplinkMAC(route, links string) (string, error) {
-	var routes []struct{ Dev string }
+func uplink(route, links, addresses, address string) (Uplink, error) {
+	var routes []struct{ Dev, Gateway string }
 	if err := json.Unmarshal([]byte(route), &routes); err != nil || len(routes) == 0 || routes[0].Dev == "" {
-		return "", errors.New("no default route")
+		return Uplink{}, errors.New("no default route")
 	}
 	var nics []struct{ Ifname, Address string }
 	if err := json.Unmarshal([]byte(links), &nics); err != nil {
-		return "", fmt.Errorf("ip link's output: %w", err)
+		return Uplink{}, fmt.Errorf("ip link's output: %w", err)
+	}
+	var holders []struct {
+		Ifname   string
+		AddrInfo []struct {
+			Local     string
+			Prefixlen int
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal([]byte(addresses), &holders); err != nil {
+		return Uplink{}, fmt.Errorf("ip address's output: %w", err)
+	}
+	up := Uplink{Gateway: routes[0].Gateway}
+	for _, holder := range holders {
+		for _, held := range holder.AddrInfo {
+			if holder.Ifname == routes[0].Dev && held.Local == address {
+				up.Prefix = held.Prefixlen
+			}
+		}
 	}
 	for _, nic := range nics {
 		if nic.Ifname == routes[0].Dev {
-			return nic.Address, nil
+			up.MAC = nic.Address
+			return up, nil
 		}
 	}
-	return "", fmt.Errorf("no link %s, which the default route goes through", routes[0].Dev)
+	return Uplink{}, fmt.Errorf("no link %s, which the default route goes through", routes[0].Dev)
 }
 
 // lsblkDevice is one device of lsblk's JSON, whose numbers and booleans older versions print as strings.
@@ -177,7 +205,8 @@ func drives(lsblk, byID string) ([]Drive, error) {
 	ids := diskLinks(byID)
 	var found []Drive
 	for _, d := range listed.Blockdevices {
-		if d.Type != "disk" {
+		// A zram disk is compressed memory that the system swaps to.
+		if d.Type != "disk" || strings.HasPrefix(d.Name, "zram") {
 			continue
 		}
 		size, err := strconv.ParseInt(strings.Trim(string(d.Size), `"`), 10, 64)

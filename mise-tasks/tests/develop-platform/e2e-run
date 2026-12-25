@@ -672,19 +672,22 @@ STUB
 
 # The outputs are recorded from three control planes on the dev platform.
 @test "a stopped control plane is started only while etcd lists it, and never beside one that waits or leads without it" {
+  source "$repo/tests/e2e/cluster.sh"
   source "$repo/tests/e2e/quorum.sh"
   local running=$'NODE     10.32.1.12\nID       etcd\nSTATE    Running\nHEALTH   OK' waiting=$'NODE     10.32.1.12\nID       etcd\nSTATE    Preparing\nHEALTH   ?'
+  local gone='service "etcd" is not registered on any nodes' joining=$'NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID   ERROR\n10.32.1.12   etcd        EtcdMembershipStatus   etcd   2         joining'
   local head='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
   local leads="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     '
   local alone="$head"$'\n10.32.1.12   a784cee9de3b196f   43 MB     21 MB (48.53%)   0000000000000000   11540        3           11540                false     3.7.4      3.7.0     etcdserver: no leader'
   local members=$'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER\n10.32.1.12   a784cee9de3b196f   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false\n10.32.1.12   c1f6167d20310d9d   small-cp-3   https://10.32.1.13:2380   https://10.32.1.13:2379   false'
   local none=$'NODE   ID   HOSTNAME   PEER URLS   CLIENT URLS   LEARNER\nerror from node 10.32.1.12: rpc error: code = Unknown desc = etcdserver: no leader'
-  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "$members")" = "go on: listed" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$leads" "$members")" = "stop: not listed" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$running" "$alone" "$none")" = "ask: no leader" ]
-  [ "$(e2e_quorum_verdict small-cp-1 "$waiting" "$head" "$none")" = "stop: Preparing" ]
-  [ "$(e2e_quorum_verdict small-cp-3 "" "" "")" = unknown ]
-  [ "$(e2e_quorum_verdict small-cp-3 "$running" "$leads" "")" = unknown ]
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "$leads" "$members")" = "go on: listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "" "$leads" "$members")" = "stop: not listed" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$running" "" "$alone" "$none")" = "ask: no leader" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$waiting" "" "$head" "$none")" = "stop: no data" ]
+  [ "$(e2e_quorum_verdict small-cp-1 "$gone" "$joining" "$head" "$none")" = "stop: no data" ]
+  [ "$(e2e_quorum_verdict small-cp-3 "" "" "" "")" = unknown ]
+  [ "$(e2e_quorum_verdict small-cp-3 "$running" "" "$leads" "")" = unknown ]
   [ "$(e2e_quorum_raft <<<"$(tail -n 1 <<<"$leads")")" = "a784cee9de3b196f 11215" ]
 }
 
@@ -798,16 +801,20 @@ STUB
   [ "$output" = '[{"fast":{"gib":20,"storage_pool":"data"}}]' ]
 }
 
-@test "the restore reads etcd's service state from talosctl's output, and a node whose etcd runs is not Preparing" {
-  source "$repo/tests/e2e/restore.sh"
-  R_CP_IP=10.32.1.10
-  e2e_adopter() {
-    printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $state" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'
-  }
-  state=Preparing
-  [ "$(e2e_restore_etcd_state)" = Preparing ]
-  state=Running
-  [ "$(e2e_restore_etcd_state)" = Running ]
+# The outputs are recorded from a control plane on the dev platform with Talos 1.15.0, and the service's from 1.14.7.
+@test "etcd waits without data by what Talos 1.14 or 1.15 prints, and not while the node boots, joins with a service or runs" {
+  source "$repo/tests/e2e/cluster.sh"
+  local head='NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID   ERROR'
+  local gone='service "etcd" is not registered on any nodes' joining="$head"$'\n10.32.1.10   etcd        EtcdMembershipStatus   etcd   2         joining               '
+  local member="${joining/joining/member }" unknown='error: resource type "etcdmembershipstatus" is not registered'
+  service() { printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $1" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'; }
+  e2e_etcd_no_data "$gone" "$joining"
+  e2e_etcd_no_data "$(service Preparing)" "$unknown"
+  ! e2e_etcd_no_data "$gone" "$head" || false
+  ! e2e_etcd_no_data "$gone" "$member" || false
+  ! e2e_etcd_no_data "$gone" "$unknown" || false
+  ! e2e_etcd_no_data "$(service Running)" "$joining" || false
+  ! e2e_etcd_no_data "" "" || false
 }
 
 @test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {
@@ -1185,6 +1192,116 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   [ "$output" = "the Node object cannot be read" ]
 }
 
+# The host's page: what the sync printed too early and with a silent host, and what the host listed before step 3.
+@test "worker takes a too early sync as refused only when it failed before asking, for the provider, with the VM running" {
+  worker_said
+  run e2e_worker_early_refused 1 "$said/sync-early" running
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_early_refused 0 "$said/sync-early" running
+  [ "$output" = "the sync did not fail" ]
+  sed '/Provider instance not present/d' "$said/sync-early" >"$said/other"
+  run e2e_worker_early_refused 1 "$said/other" running
+  [ "$output" = "the sync does not say: Provider instance not present" ]
+  cat "$said/sync-early" >"$said/asked"
+  echo "dry run: nothing changed; pass --apply to make the change" >>"$said/asked"
+  run e2e_worker_early_refused 1 "$said/asked" running
+  [ "$output" = "the sync went on to ask" ]
+  run e2e_worker_early_refused 1 "$said/sync-early" "shut off"
+  [ "$output" = "the VM is shut off, not running" ]
+}
+
+@test "worker takes a sync with a switched-off host listed as failed only when it failed and names the host" {
+  worker_said
+  run e2e_worker_dead_host_refused 1 "$said/sync-listed" 192.0.2.151
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_dead_host_refused 0 "$said/sync-listed" 192.0.2.151
+  [ "$output" = "the sync did not fail" ]
+  run e2e_worker_dead_host_refused 1 "$said/sync-early" 192.0.2.151
+  [ "$output" = "the sync does not name 192.0.2.151" ]
+}
+
+@test "worker answers yes to host configure only when it would delete the bridge's and the port's profiles and nothing else" {
+  worker_said
+  run e2e_worker_configure_refused "$said/configure-dry"
+  [[ $status -eq 0 && -z $output ]]
+  sed '/leftover profile autark8s-vlan4000/d' "$said/configure-dry" >"$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [ "$output" = "the dry run's differences are not the page's: leftover profile autark8s-br-vlan4000" ]
+  awk '{ print } /"differences":/ { print "            \"br-vlan4000 is missing\"," }' "$said/configure-dry" >"$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [[ $output == "the dry run's differences are not the page's: br-vlan4000 is missing"* ]]
+  run e2e_worker_configure_refused "$said/sync-listed"
+  [ "$output" = "the dry run's differences are not the page's: none"$'\n'"the dry run shows no storage plan" ]
+}
+
+@test "worker answers no to host configure when its storage plan has an action pending or cannot be read" {
+  worker_said
+  local erases
+  for erases in '' '"/dev/sdb"'; do
+    awk -v erases="$erases" '/"actions": \[\],/ {
+      print "        \"actions\": ["; print "            {\"action\": \"mkfs\", \"erases\": [" erases "]}"; print "        ],"; next
+    } { print }' "$said/configure-dry" >"$said/other"
+    run e2e_worker_configure_refused "$said/other"
+    [ "$output" = "the storage plan has actions pending" ]
+  done
+  sed '/storage : Show the plan/,/^$/d; /"actions": \[\],/,/^}/d' "$said/configure-dry" >"$said/other"
+  grep -q 'leftover profile autark8s-vlan4000' "$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [ "$output" = "the dry run shows no storage plan" ]
+}
+
+@test "worker commits the host's leaving only when the topology file alone changed" {
+  worker_said
+  run e2e_worker_files_unfit " M topology/clusters/small.yaml"
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_files_unfit ""
+  [ "$output" = "the files to commit are not the topology file alone: none" ]
+  run e2e_worker_files_unfit " M topology/clusters/small.yaml"$'\n'" M kubernetes/small/x.yaml"
+  [[ $output == "the files to commit are not the topology file alone: "*"kubernetes/small/x.yaml" ]]
+}
+
+@test "worker finds the bridge, the VLAN port and anything else of the cluster left on a host, and refuses a list it cannot read" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/worker.sh"
+  e2e_worker_names
+  step1_hosts
+  printf '#!/usr/bin/env bash\n[[ "${PWD##*/} ip" != "${STUB_FAIL:-}" ]] && cat links\n' >"$stub/ip"
+  chmod +x "$stub/ip"
+  local host=hosts/192.0.2.4 list file
+  E2E_HOST_ADDRESS=192.0.2.4
+  cp "$repo/tests/scripts/fixtures/worker/host-links" "$host/links"
+  : | tee "$host/nets" "$host/vms" "$host/pool-images" "$host/pool-vms" >"$host/lvs"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
+  # ip lists interfaces in the order they were made, which the answer must not follow.
+  sort -r "$host/links" >"$host/other"
+  mv "$host/other" "$host/links"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
+  sed '/vlan4000/d' "$host/links" >"$host/other"
+  mv "$host/other" "$host/links"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && -z $output ]]
+  local case added want
+  for case in 'links|br-vlan4000 UP|br-vlan4000' 'links|vlan4000@eth0 UP|vlan4000' 'links|br-out-1 DOWN|br-out-1' 'nets|small-out|small-out' \
+    'vms| 1 small-worker-2 running|small-worker-2' 'pool-images| talos-small.iso /x|talos-small.iso' 'lvs| small-worker-2-system|small-worker-2-system'; do
+    IFS='|' read -r file added want <<<"$case"
+    cp "$host/$file" "$BATS_TEST_TMPDIR/kept"
+    echo "$added" >>"$host/$file"
+    run e2e_worker_host_has
+    [[ $status -eq 0 && $output == *"$want"* ]]
+    cp "$BATS_TEST_TMPDIR/kept" "$host/$file"
+  done
+  for list in ip net-list list pool-list vol-list lvs; do
+    STUB_FAIL="192.0.2.4 $list" run e2e_worker_host_has
+    [ "$status" -ne 0 ]
+  done
+  : >"$host/links"
+  run e2e_worker_host_has
+  [ "$status" -ne 0 ]
+}
+
 # A host for step 1 of the recovery pages: ssh runs the command in a shell of its own, and virsh prints what the host's folder holds.
 step1_hosts() {
   cat >"$stub/ssh" <<'STUB'
@@ -1201,6 +1318,7 @@ case $1 in
   list) cat vms ;;
   pool-list) printf 'images\nvms\n\n' ;;
   vol-list) cat "pool-$2" ;;
+  net-list) cat nets ;;
 esac
 STUB
   printf '#!/usr/bin/env bash\n[[ "${PWD##*/} lvs" != "${STUB_FAIL:-}" ]] && cat lvs\n' >"$stub/lvs"

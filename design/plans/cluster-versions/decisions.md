@@ -1,0 +1,33 @@
+# Decisions
+
+## The upgrade command
+
+### The CLI drives `talosctl upgrade-k8s`
+
+- **Decided (maintainer, 2026-12-25):** `autark8s cluster upgrade <cluster>` runs `talosctl upgrade-k8s`, a dry run first.
+- **Why:** it has a real dry run, where an OpenTofu plan shows only the version's change. It leaves room for our own checks and an etcd snapshot. Talos upgrades need the CLI to drive the nodes anyway, so one command serves both.
+- **Rejected:** `cluster sync` upgrades through the provider's `talos_cluster`, as it does today. It calls the same library, so the order, the waits and the missing health check are the same; it has no dry run of the upgrade.
+
+### OpenTofu never upgrades Kubernetes
+
+- **Decided (maintainer, 2026-12-25):** `lifecycle { ignore_changes = [kubernetes_version] }` on `talos_cluster`.
+- **Why:** `kubernetes_version` is required there and a change runs the provider's upgrade, so without it a bump and a sync upgrade with no dry run.
+- **Rejected:** keeping the provider as a second path. Two ways to upgrade, and the unguarded one is the easier to reach by accident.
+- **Reopen when:** a spike shows `ignore_changes` breaks a new cluster's bootstrap or a recovery.
+
+### The file states the version
+
+- **Decided (maintainer, 2026-12-25):** the command takes the version from `kubernetes_version` in the cluster's file, and has no `--to` flag.
+- **Why:** a flag would let the file and the cluster disagree.
+
+## Scope
+
+### The first version has no snapshot and no verification
+
+- **Decided (maintainer, 2026-12-25):** iteration 1 is the dry run and the upgrade. The snapshot, the checks and the verification are later iterations.
+- **Why:** small iterations are each proven live; taking and restoring an etcd snapshot deserve their own commands and procedures.
+
+### Kubernetes before Talos
+
+- **Decided (maintainer, 2026-12-25):** Kubernetes upgrades are built first; Talos upgrades are deferred, not dropped.
+- **Why:** a Kubernetes upgrade reboots and drains nothing, and running clusters have no path to a patch (#527).

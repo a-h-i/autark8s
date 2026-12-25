@@ -1,0 +1,27 @@
+TASK [autark8s.host.storage : Show the plan] ***********************************
+ok: [small-host-3] => {
+    "msg": {
+        "actions": [],
+        "erases": [],
+        "host": "small-host-3",
+        "notes": [],
+        "refusals": []
+    }
+}
+
+TASK [autark8s.host.storage : Show the plan] ***********************************
+skipping: [small-host-3]
+
+TASK [autark8s.host.network : Show what differs and the steps that fix it] *****
+ok: [small-host-3] => {
+    "msg": {
+        "differences": [
+            "leftover profile autark8s-br-vlan4000",
+            "leftover profile autark8s-vlan4000"
+        ],
+        "steps": [
+            "delete autark8s-br-vlan4000",
+            "delete autark8s-vlan4000"
+        ]
+    }
+}

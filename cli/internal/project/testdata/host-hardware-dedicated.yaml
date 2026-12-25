@@ -2,6 +2,8 @@ hardware:
   memory_mib: 64081
   uplink:
     mac: "00:00:5e:00:53:54"
+    prefix: 26
+    gateway: 198.51.100.1
   drives:
     - id: ata-EXAMPLE_HDD_2TB_S0000001
       capacity_gib: 1863

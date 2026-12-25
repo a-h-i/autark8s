@@ -171,7 +171,7 @@ func hardwareOf(raw []byte) (Hardware, error) {
 	var file struct {
 		Hardware struct {
 			MemoryMiB int `yaml:"memory_mib"`
-			Uplink    struct{ MAC string }
+			Uplink    Uplink
 			Drives    []struct {
 				ID          string
 				CapacityGiB int `yaml:"capacity_gib"`
@@ -182,7 +182,7 @@ func hardwareOf(raw []byte) (Hardware, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Hardware{}, err
 	}
-	hw := Hardware{MemoryMiB: file.Hardware.MemoryMiB, UplinkMAC: file.Hardware.Uplink.MAC}
+	hw := Hardware{MemoryMiB: file.Hardware.MemoryMiB, Uplink: file.Hardware.Uplink}
 	for _, d := range file.Hardware.Drives {
 		hw.Drives = append(hw.Drives, Drive{ID: d.ID, CapacityGiB: d.CapacityGiB, Type: d.Type, Model: d.Model})
 	}

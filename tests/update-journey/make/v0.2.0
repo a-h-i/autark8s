@@ -39,7 +39,7 @@ git remote add origin "git@github.com:$repository.git"
 autark8s repo set "ssh://git@github.com/$repository" --apply
 
 for cluster in "${clusters[@]}"; do
-  autark8s cluster add "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone" \
+  autark8s cluster add "$cluster" --host h1 --api-hostname "k8s.$cluster.$zone" "${cluster_versions[@]}" \
     --state-s3-bucket "$bucket" --state-s3-region "$bucket_region" --state-s3-endpoint "$bucket_endpoint"
   [[ $cluster == ci ]] || add_workers "$cluster"
   fill "tofu/clusters/$cluster/backend.sops.yaml" access_key_id secret_access_key
