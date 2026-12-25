@@ -21,11 +21,11 @@ What proves that `autark8s update` gives a project the files a new one gets, how
 
 `mise run update-journey` runs three tasks of `mise-tasks/update-journey/`, one after the other:
 
-| Task       | Does                                                                          | Runs                                                |
-| ---------- | ----------------------------------------------------------------------------- | --------------------------------------------------- |
-| `releases` | Writes the tags of the published releases to `.cache/update-journey/releases` | Every time                                          |
-| `clis`     | Downloads the CLIs of the oldest and the latest release, beside the list      | When the list, the oldest version or a note changes |
-| `run`      | Makes, updates and compares the projects                                      | When the list, a CLI or a file it reads changes     |
+| Task       | Does                                                                          | Runs                                                                               |
+| ---------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `releases` | Writes the tags of the published releases to `.cache/update-journey/releases` | Every time                                                                         |
+| `clis`     | Downloads the CLIs of the oldest and the latest release, beside the list      | When the list, the oldest version or a release's `docs/releases/*.md` file changes |
+| `run`      | Makes, updates and compares the projects                                      | When the list, a CLI or a file it reads changes                                    |
 
 - **A new release changes the list, so the journey runs.** The downloads may be replayed because a published release never changes.
 - **The journey depends on neither task,** and lists their files as its sources. A dependency that always runs would leave it without a key. mise computes a task's key when the task starts, so the order is enough. Started alone without the files, it fails and names the command.
@@ -63,7 +63,7 @@ A note that asks the adopter to change a file of the project gets a script in `t
 
 ## 6. Why it is built this way
 
-- **No list of what `update` may leave behind.** Only what is random in every project is left out of the comparison: keys, certificates, secrets, and the time and digest of a tool's lock. A list of exceptions would hide the next gap.
+- **No list of what `update` may leave behind.** Only what is random in every project is left out of the comparison: key material, certificates, secret values, and the time and digest of a tool's lock. A list of exceptions would hide the next gap.
 - **The project has no Forgejo,** since a starter app's version in a project's files is the adopter's.
 - **A released CLI makes the older project,** not files kept in this repository, which someone would have to trust and renew. Its archive is downloaded over HTTPS, and no checksum is checked.
 - **It is a step of `check`, not a job of its own.** `check` already has the stored results, the nightly run and the release's run with none. The cost: a download that fails fails `check`.
