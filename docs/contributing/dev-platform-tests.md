@@ -249,13 +249,13 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 ### The `worker` stage
 
-`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. Use it for a change to that page, to what a sync destroys with a worker, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 30 minutes: the cluster stage takes about 23, the removal 4 to 8.
+`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. Use it for a change to that page, to what a sync destroys with a worker, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 30 minutes: the cluster stage takes about 23, the removal 4 to 8.
 
-It has no `--break`. The judgements of the page's lists, of the sync's plan and of the node's finalizer are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
+Neither has a `--break`. The judgements of the page's lists, of the sync's plan and of the node's finalizer are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
 
 - **The lists stop the run first:** the leaving worker holds two volumes, one of which outlives its claim, and the stage deletes what the page says until the lists are empty.
 - **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
-- **It doesn't show** the cluster's last data disk leaving, another VM of the cluster on the same host, exclusive CPUs, or a drain that a disruption budget blocks.
+- **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, or a drain that a disruption budget blocks.
 
 ## 3. A session older than its group
 

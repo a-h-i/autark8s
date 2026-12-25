@@ -751,13 +751,15 @@ STUB
 
 @test "worker takes no break" {
   require_cluster_tools
-  run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" worker
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"worker stage needs DNS, registry and OIDC users"* ]]
-  for step in "" sync nodes; do
-    run "$repo/tests/e2e/run" worker --break "$step"
+  for stage in worker worker-shared; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" "$stage"
     [ "$status" -eq 1 ]
-    [[ "$output" == *"usage:"* ]]
+    [[ "$output" == *"$stage stage needs DNS, registry and OIDC users"* ]]
+    for step in "" sync nodes; do
+      run "$repo/tests/e2e/run" "$stage" --break "$step"
+      [ "$status" -eq 1 ]
+      [[ "$output" == *"usage:"* ]]
+    done
   done
   run rg -q "namespace create" "$STUB_LOG"
   [ "$status" -eq 1 ]
@@ -1059,6 +1061,24 @@ left: LogicalVolume pvc-KEPT" ]
   echo "PersistentVolumeClaim   near   apps   pvc-3   any-disk   small-worker-20" >>"$said/pvc"
   run left
   [[ $status -eq 0 && -z $output ]]
+}
+
+@test "worker counts a volume only when the leaving worker is the one node it can be on, and then its claim whatever its class" {
+  worker_said
+  forget_leaving pv pvc logicalvolumes
+  local where
+  echo "local   rancher.io/local-path   Delete" >>"$said/storageclass"
+  for where in "NotIn values:[small-worker-2]" "In values:[small-worker-1 small-worker-2]" "In values:[small-worker-20]"; do
+    echo "PersistentVolume   pv-1   apps   away   local   [map[matchExpressions:[map[key:kubernetes.io/hostname operator:$where]]]]" >"$said/pv"
+    echo "PersistentVolumeClaim   away   apps   pv-1   local   small-worker-2" >"$said/pvc"
+    run left
+    [[ $status -eq 0 && -z $output ]]
+  done
+  echo "PersistentVolume   pv-1   apps   here   local   [map[matchExpressions:[map[key:kubernetes.io/hostname operator:In values:[small-worker-2]]]]]" >"$said/pv"
+  echo "PersistentVolumeClaim   here   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  run left
+  [ "$output" = "left: PersistentVolume apps/pv-1
+left: PersistentVolumeClaim apps/here" ]
 }
 
 @test "worker stops when a list fails or is cut short, and goes on without TopoLVM, which has no records to list" {

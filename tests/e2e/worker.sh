@@ -3,10 +3,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Sourced by tests/e2e/run. The run's copy gets a second worker, alone on a third host, and each worker a data disk on a drive of its own. After the
+# Sourced by tests/e2e/run. The run's copy gets a second worker, and each worker a data disk on a drive of its own. After the
 # cluster stage it removes the second worker with the commands of docs/procedures/remove-a-worker.md. Each command of the page runs as the adopter
 # (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
-#   small-host    small-cp-1, 8 GiB server
+#   small-host    small-cp-1, 8 GiB server. In the stage worker-shared small-worker-2 is here too, on a 16 GiB server, and there is no third host
 #   small-host-2  small-worker-1, which stays, 16 GiB server, data disk `fast` on an SSD
 #   small-host-3  small-worker-2, which leaves, 8 GiB server, data disk `bulk` on an HDD
 # `bulk` sorts before `fast`, so the lvmd of the worker that stays gets another name, and so another pod, when the other leaves.
@@ -14,13 +14,17 @@
 e2e_worker_names() {
   W_GONE=small-worker-2 W_GONE_HOST=small-host-3 W_GONE_DISK=bulk W_GONE_CLASS=hdd-encrypted
   W_STAYS=small-worker-1 W_STAYS_DISK=fast W_CLUSTER=small W_VALUE=e2e-worker-value
+  W_ALONE=true
+  if [[ ${E2E_STAGE:-} == worker-shared ]]; then
+    W_ALONE=false W_GONE_HOST=small-host
+  fi
   export E2E_NODES='["small-cp-1","small-worker-1","small-worker-2"]'
 }
 
 e2e_worker_project() {
   e2e_extra_hosts
   W_GONE=$W_GONE W_GONE_HOST=$W_GONE_HOST yq -i '
-    .hosts += [strenv(W_GONE_HOST)] |
+    .hosts = (.hosts + [strenv(W_GONE_HOST)] | unique) |
     .node_pools.worker.nodes[strenv(W_GONE)] = {"host": strenv(W_GONE_HOST), "vcpu": 2, "cpu_pool": "shared", "cpu_shares": 1024,
       "memory_mib": 6144, "storage_pool": "vms", "system_disk_gib": 20, "ip_last_octet": 12}' "$E2E_PROJECT/topology/clusters/small.yaml"
   git -C "$E2E_PROJECT" add -A
@@ -34,17 +38,17 @@ e2e_worker_disks() {
 
 # The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
 
-# e2e_worker_volumes_left <lists> <storage classes> <worker>: what step 3's lists still name on the worker. A claim of a class that isn't TopoLVM's is not
-# on it; one whose class the cluster doesn't have is not known to be elsewhere, and stops too.
+# e2e_worker_volumes_left <lists> <storage classes> <worker>: the lines of step 3's lists that count. A volume counts when the worker is the only node it
+# can be on; a claim when its volume does, or its class is TopoLVM's or not in the cluster.
 e2e_worker_volumes_left() {
   awk -v worker="$3" '
     FNR == NR { provisioner[$1] = $2 == "(default)" ? $3 : $2; next }
     { last = $0 }
     $0 == "all lists read" { next }
-    { where = ""; for (i = ($1 == "LogicalVolume" ? 3 : 6); i <= NF; i++) where = where " " $i " " }
-    { gsub(/[^A-Za-z0-9._-]/, " ", where) }
-    index(where, " " worker " ") == 0 { next }
-    $1 == "PersistentVolumeClaim" && provisioner[$5] != "" && provisioner[$5] != "topolvm.io" { next }
+    $1 == "PersistentVolume" && index($0, "operator:In values:[" worker "]") == 0 { next }
+    $1 == "PersistentVolume" { counts[$2] = 1 }
+    $1 != "PersistentVolume" && $NF != worker { next }
+    $1 == "PersistentVolumeClaim" && !($4 in counts) && provisioner[$5] != "" && provisioner[$5] != "topolvm.io" { next }
     { print "left: " $1 " " ($1 == "LogicalVolume" || $3 == "<none>" ? "" : $3 "/") $2 }
     END { if (last != "all lists read") print "a list failed or was cut short" }' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
 }
@@ -152,6 +156,14 @@ e2e_worker_lvmd() {
     | jq -er '.items | select(length == 1) | .[0] | select(any(.status.conditions[]; .type == "Ready" and .status == "True")) | .metadata.uid'
 }
 
+# What the host of the leaving worker has beside it: its running VMs with their IDs, which a restart changes, its networks and its volumes.
+e2e_worker_host_rest() {
+  local listing
+  e2e_select_host "$W_GONE_HOST"
+  listing=$(e2e_host_ssh 'set -e; virsh list --all; virsh net-list --all; pools=$(virsh pool-list --all --name); for pool in $pools; do virsh vol-list "$pool"; done; lvs --noheadings -o vg_name,lv_name') || return 1
+  awk -v gone="$W_GONE" 'index($0, gone) == 0 && !/^[ -]*$/ { $1 = $1; print }' <<<"$listing" | LC_ALL=C sort
+}
+
 # Both workers serve their data disk; each has an app with a volume, and the leaving one also a volume that outlives its claim.
 e2e_worker_before() {
   local pod volume
@@ -173,6 +185,7 @@ e2e_worker_before() {
   volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
   kubectl --request-timeout=30s patch pv "$volume" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
   e2e_worker_kept >"$E2E_WORK/worker-kept.before"
+  e2e_worker_host_rest >"$E2E_WORK/worker-host.before"
   e2e_worker_lvmd >"$E2E_WORK/worker-lvmd.before"
 }
 
@@ -220,12 +233,12 @@ e2e_worker_sync() {
   e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
-  stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" true "$W_GONE_DISK")
+  stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")
   [[ -z $stops ]] || e2e_fail sync "step 4 answers no to this plan: $stops"
   e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" >"$applied" || e2e_fail sync "the apply failed, and the page stops here (log $applied)"
   cat "$applied"
   e2e_plain "$applied"
-  stops=$(e2e_worker_plan_refused "$applied.plain" "$W_GONE_HOST" "$W_GONE" true "$W_GONE_DISK")
+  stops=$(e2e_worker_plan_refused "$applied.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")
   [[ -z $stops ]] || e2e_fail sync "the plan that was applied is not the one the page answers yes to: $stops"
 }
 
@@ -239,6 +252,20 @@ e2e_worker_node() {
   [[ -z $left ]] || e2e_fail node "$W_GONE is still a node after its deletion"
   [[ -z $(git -C "$E2E_PROJECT" status --short) ]] || e2e_fail node "the syncs left the project with changes that are not committed"
   e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
+}
+
+# Flux took the pushed commit by itself, and every layer is Ready.
+e2e_worker_flux_at_push() {
+  kubectl --request-timeout=30s -n flux-system get kustomization flux-system -o json \
+    | jq -e --arg commit "$(git -C "$E2E_PROJECT" rev-parse HEAD)" '.status.lastAppliedRevision | endswith(":" + $commit)' && e2e_layers_ready
+}
+
+# The other VM of the cluster on that host ran through, and it keeps the network, the Talos ISO and its volumes.
+e2e_judge_worker_host_kept() {
+  e2e_worker_host_rest >"$E2E_WORK/worker-host.after" || e2e_fail host "$W_GONE_HOST cannot be read"
+  cat "$E2E_WORK/worker-host.after"
+  rg -q '^[0-9]+ small-cp-1 running$' "$E2E_WORK/worker-host.after" || e2e_fail host "small-cp-1 does not run on $W_GONE_HOST"
+  diff "$E2E_WORK/worker-host.before" "$E2E_WORK/worker-host.after" || e2e_fail host "$W_GONE_HOST changed beside $W_GONE"
 }
 
 e2e_worker_lvmd_replaced() {
@@ -263,16 +290,19 @@ e2e_judge_worker_moved() {
 # Step 6 of the page.
 e2e_worker_final() {
   local E2E_NODES='["small-cp-1","small-worker-1"]'
-  # The host had no other VM of the cluster, so nothing whose name holds the cluster's is left there.
+  # On a host with no other VM of the cluster, nothing whose name holds the cluster's is left.
   # shellcheck disable=SC2034 # move.sh's judgements read them
   local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/small.yaml M_OLD=$W_CLUSTER M_OLD_HOST=$W_GONE_HOST
-  flux --timeout=10m reconcile kustomization flux-system --with-source
+  # shellcheck disable=SC2034 # move.sh's judgements read it
+  [[ $W_ALONE == true ]] || M_OLD=$W_GONE
+  e2e_wait 600 e2e_worker_flux_at_push || e2e_fail flux "10 minutes after the push, flux-system is not at the pushed commit or a layer is not Ready"
   e2e_judge_worker_kept
   e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "the nodes must be small-cp-1 and $W_STAYS, both Ready"
   e2e_judge_move_flux
   e2e_judge_worker_moved
   e2e_judge_move3_pods
   e2e_judge_move_gone
+  [[ $W_ALONE == true ]] || e2e_judge_worker_host_kept
   e2e_judge_move_settled
   e2e_select_host "$W_GONE_HOST"
   e2e_runbook "kubectl get nodes
