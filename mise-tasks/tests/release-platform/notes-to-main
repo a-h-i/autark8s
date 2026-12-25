@@ -108,6 +108,29 @@ origin() { git -C "$BATS_TEST_TMPDIR/origin.git" "$@"; }
   grep -qF 'released from `release/v0.0`' "$GH_LOG"
 }
 
+@test "leaves unreleased as it is when a newer line has a release branch" {
+  origin branch release/v0.10 main
+  run "$repo/scripts/notes-to-main" v0.0.4
+  [ "$status" -eq 0 ]
+  [ "$(origin diff --no-renames --name-status main release-notes/v0.0.4)" = "$(printf 'A\tdocs/releases/v0.0.4.md\nA\tdocs/releases/v0.0.4/fix-a.yaml\nA\tdocs/releases/v0.0.4/fix-c.yaml')" ]
+  grep -qF 'leaves `docs/releases/unreleased` as it is: `release/v0.10` is a newer line' "$GH_LOG"
+}
+
+@test "deletes the released notes from unreleased on the newest line, its minor compared as a number" {
+  origin branch release/v0.9 main
+  git checkout --quiet -b prepare v0.0.4
+  mkdir -p docs/releases/v0.10.1
+  git mv docs/releases/v0.0.4/fix-a.yaml docs/releases/v0.10.1/
+  echo "# v0.10.1" >docs/releases/v0.10.1.md
+  git add docs
+  git commit --quiet -m "Prepare v0.10.1"
+  git tag v0.10.1
+  git push --quiet origin prepare:release/v0.10
+  run "$repo/scripts/notes-to-main" v0.10.1
+  [ "$status" -eq 0 ]
+  [ "$(origin diff --no-renames --name-status main release-notes/v0.10.1)" = "$(printf 'D\tdocs/releases/unreleased/fix-a.yaml\nA\tdocs/releases/v0.10.1.md\nA\tdocs/releases/v0.10.1/fix-a.yaml')" ]
+}
+
 @test "starts from main as origin has it now, not as it was fetched" {
   git clone --quiet "$BATS_TEST_TMPDIR/origin.git" "$BATS_TEST_TMPDIR/other" 2>/dev/null
   git -C "$BATS_TEST_TMPDIR/other" commit --quiet --allow-empty -m "merged since"

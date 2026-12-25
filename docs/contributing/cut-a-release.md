@@ -120,7 +120,7 @@ For the newest minor line, when `main` holds nothing [a patch can't carry](relea
    ```
 
 3. **Tag the head of the branch** once its CI is green, as in section 4. If the gate names a workflow with no run on the branch, start it: `gh workflow run <workflow>.yaml --ref release/vX.Y`.
-4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md` and the patch's `docs/releases/vX.Y.Z/` folder, and deletes from `main`'s `docs/releases/unreleased/` the note files of the same names. It merges as it is.
+4. **Merge the notes into `main`.** Once the release is published, its `notes-to-main` job opens a pull request into `main` from `release-notes/vX.Y.Z` that adds `docs/releases/vX.Y.Z.md` and the patch's `docs/releases/vX.Y.Z/` folder. For a patch of the newest line, it also deletes from `main`'s `docs/releases/unreleased/` the note files of the same names. It merges as it is.
 5. **Move the patch's journey scripts on `main`,** when it has any. The job doesn't bring them: in a pull request of your own, move each script in the branch's `tests/update-journey/vX.Y.Z/` from `main`'s `tests/update-journey/unreleased/` to the same folder on `main`.
 
 If `notes-to-main` failed, re-run it, or do the same by hand, from a checkout with the tag fetched:
