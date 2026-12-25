@@ -7,17 +7,18 @@
 # shellcheck source=tests/update-journey/inputs.sh
 . "$(cd "$(dirname "$0")/.." && pwd)/inputs.sh"
 
-rm -f tofu/clusters/*/dns.tf tofu/clusters/*/dns.sops.yaml
-
-# drop START END FILE: takes out the lines from each that matches START to the next that matches END.
-drop() {
-  sed -E "/$1/,/$2/d" "$3" >"$3.new"
-  cat "$3.new" >"$3"
-  rm "$3.new"
-}
-
-# The providers only dns.tf used.
-for cluster in "${dns_clusters[@]}"; do
-  drop '^    (aws|azurerm) = \{$' '^    \}$' "tofu/clusters/$cluster/versions.tf"
-  drop '^provider "registry\.opentofu\.org\/hashicorp\/(aws|azurerm)" \{$' '^$' "tofu/clusters/$cluster/.terraform.lock.hcl"
+for dns in tofu/clusters/*/dns.tf; do
+  [[ -e $dns ]] || continue
+  root=${dns%/*}
+  rm -f "$dns" "$root/dns.sops.yaml"
+  # At the versions v0.1 ships: the takeover leaves a changed block.
+  for provider in aws:6.74.0 azurerm:5.15.0; do
+    name=${provider%:*}
+    block="    $name = {"$'\n'"      source  = \"hashicorp/$name\""$'\n'"      version = \"${provider#*:}\""$'\n    }\n'
+    versions=$(<"$root/versions.tf")
+    [[ $versions == *"$block"* ]] || continue
+    printf '%s\n' "${versions/"$block"/}" >"$root/versions.tf"
+    lock=$(sed "/^provider \"registry\.opentofu\.org\/hashicorp\/$name\" {\$/,/^}\$/d" "$root/.terraform.lock.hcl" | cat -s)
+    printf '%s\n' "$lock" >"$root/.terraform.lock.hcl"
+  done
 done
