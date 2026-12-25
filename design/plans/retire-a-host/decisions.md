@@ -14,6 +14,12 @@
 - **Why:** the run happened, and its gate on the disks' identity is careful. Nothing here can run a rescue system.
 - **Rejected:** leaving them as "not covered" until someone runs them with the page open.
 
+### `HostSilent` gets a line, not a step
+
+- **Decided (Ahmed, 2026-12-25):** the page says that the alert fires when the host stops and ends by itself within a day, and to silence it if it would page someone. The iteration that would have added and tried the silence is dropped.
+- **Why:** the reporter let the alert fire and nothing was lost. A step of its own costs an iteration and makes the page longer.
+- **Cost:** the page doesn't say how to add a silence.
+
 ## Volumes
 
 ### The `state rm` path is for releases before v0.2 only
