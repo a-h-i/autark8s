@@ -164,8 +164,8 @@ func groupVars(root string) (object, []any, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if yaml.Unmarshal(raw, &settings) != nil {
-		return nil, nil, fmt.Errorf("%s: invalid inventory settings", project.File)
+	if err := yaml.Unmarshal(raw, &settings); err != nil {
+		return nil, nil, fmt.Errorf("%s: invalid inventory settings%s", project.File, topology.NearLine(err))
 	}
 	bundle, err := trustroots.Inventory(root, settings.Trust.Roots)
 	if err != nil {
