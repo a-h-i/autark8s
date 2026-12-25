@@ -217,9 +217,9 @@ autark8s add cluster:topology <name> [flags]
   -h, --help                        help for cluster:topology
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
-      --kubernetes-version string   the Kubernetes version (default "v1.37.3")
+      --kubernetes-version string   the Kubernetes version (default "v1.37.4")
       --storage-pool string         the first host's volume group for the node's disk (default "vms")
-      --talos-version string        the Talos version (default "v1.14.7")
+      --talos-version string        the Talos version (default "v1.14.9")
 ```
 
 **Options inherited from parent commands**
