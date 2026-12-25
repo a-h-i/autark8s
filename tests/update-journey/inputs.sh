@@ -12,6 +12,8 @@ acme_email=ops@example.com
 idp=login.example.com
 repository=example-org/platform
 clusters=(obs edge ci)
+# An adopter's cluster keeps its versions through an update, so the older project and the new one are given the same.
+cluster_versions=(--talos-version v1.14.7 --kubernetes-version v1.37.3)
 # The cluster with resolvers of its own.
 resolvers='{"primary": "192.0.2.53", "secondary": "192.0.2.54"}'
 # The clusters that keep their DNS at a provider.

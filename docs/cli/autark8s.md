@@ -293,14 +293,14 @@ autark8s cluster add <name> [flags]
       --host strings                a host the cluster may run VMs on; repeat it, the first gets the control plane node
       --id int                      the cluster's ID, 1 to 127 (default: the lowest no cluster has)
       --insecure                    the platform's registry has no TLS
-      --kubernetes-version string   the Kubernetes version (default "v1.37.3")
+      --kubernetes-version string   the Kubernetes version (default "v1.37.4")
       --modules string              where the autark8s modules are: an oci:// address of the module package, with ?tag=<release> for one release, or a folder; by default this CLI's release, on ghcr.io (default "oci://ghcr.io/a-h-i/autark8s/tofu?tag=@AUTARK8S_TAG@")
       --state-s3-bucket string      the S3-compatible bucket that holds the cluster's OpenTofu state (default: state.default.s3 in autark8s.yaml)
       --state-s3-endpoint string    the https URL of the bucket's S3 endpoint
       --state-s3-region string      the bucket's region
       --storage-pool string         the first host's volume group for the node's disk (default "vms")
       --tag string                  the platform release's tag; by default this CLI's
-      --talos-version string        the Talos version (default "v1.14.7")
+      --talos-version string        the Talos version (default "v1.15.0")
 ```
 
 **Options inherited from parent commands**

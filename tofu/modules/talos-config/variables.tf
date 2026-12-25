@@ -19,7 +19,7 @@ variable "secrets_bundle" {
 }
 
 variable "installer_image" {
-  description = "The Image Factory installer image, such as factory.talos.dev/metal-installer/<schematic>:v1.14.7."
+  description = "The Image Factory installer image, such as factory.talos.dev/metal-installer/<schematic>:v1.15.0."
   type        = string
 }
 
