@@ -53,6 +53,7 @@ autark8s cluster sync <cluster>
 It plans the files that follow from the topology, the cluster's DNS, its Kubernetes CA certificate (`talos/<cluster>/kubernetes-ca.crt`), and OpenTofu's plan for the cluster's VMs. On your yes, or with `--apply`, it applies the DNS, writes the files, and then applies the OpenTofu plan; the files stay written if the OpenTofu apply fails.
 
 - **Removing a data disk or a node from the topology deletes its volumes.** So does renaming one or moving a node to another host. A disk moved to another storage pool gets a new volume in place of the old one. Before it asks, the command lists each volume the plan deletes, and each it replaces: the data on a replaced volume doesn't move to the new one.
+- **A change to a node's Talos config also shows `terraform_data.config_iso` replaced** for its VM, so the plan counts one more to add and one more to destroy. It writes the VM's config ISO again, from which a node installs, and restarts nothing. When an ISO can't be written, the sync fails, and no running node gets its change until a sync has written it: the message says what to do ([talos-vm](../../tofu/modules/talos-vm/README.md#when-an-iso-cant-be-written)).
 - **Removing a control plane** can break etcd's quorum: the command warns, and doesn't handle the etcd member.
 
 For any other `tofu` command, run it through `cluster tofu`, with tofu's arguments after `--`:

@@ -61,7 +61,7 @@ e2e_lost3_not_whole() {
     END { if (vms != 1 || pools != 2) print "not one list of VMs and two of volumes" }' <<<"$1"
 }
 
-# e2e_lost3_plan_refused <plan without colours> <host> <control plane>: what keeps step 2 from answering yes. The plan's changes must be the six
+# e2e_lost3_plan_refused <plan without colours> <host> <control plane>: what keeps step 2 from answering yes. The plan's changes must be the five
 # of the page, no more and no fewer, with no DNS change.
 e2e_lost3_plan_refused() {
   local plan=$1 vm="module.host[\"$2\"].module.vm[\"$3\"]" want got
@@ -70,14 +70,13 @@ e2e_lost3_plan_refused() {
     "$vm.libvirt_domain.this will be created" \
     "$vm.libvirt_volume.config_iso will be created" \
     "$vm.libvirt_volume.system_controlplane[0] will be created" \
-    "$vm.terraform_data.config_iso will be replaced due to changes in replace_triggered_by" \
-    "$vm.terraform_data.system_disk will be updated in-place" | LC_ALL=C sort)
+    "$vm.terraform_data.config_iso must be replaced" | LC_ALL=C sort)
   # OpenTofu's note of the loss is no change; a note about anything else is.
   got=$(sed -n 's/^  # \([a-z].*\)$/\1/p' "$plan" \
     | awk -v lost="$vm.libvirt_" '!(index($0, lost) == 1 && / has been deleted$/)' | LC_ALL=C sort)
   LC_ALL=C comm -13 <(echo "$want") <(echo "$got") | sed '/^$/d; s/^/unexpected: /'
   LC_ALL=C comm -23 <(echo "$want") <(echo "$got") | sed 's/^/missing: /'
-  grep -q '^Plan: 4 to add, 2 to change, 1 to destroy\.' "$plan" || echo "the plan does not end 4 to add, 2 to change, 1 to destroy"
+  grep -q '^Plan: 4 to add, 1 to change, 1 to destroy\.' "$plan" || echo "the plan does not end 4 to add, 1 to change, 1 to destroy"
   grep -E '^(dns: )?would ' "$plan" || true
 }
 

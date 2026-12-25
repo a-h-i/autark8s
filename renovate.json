@@ -272,7 +272,7 @@
       "groupName": "actions-runner-controller"
     },
     {
-      "description": "A Gateway API update means vendoring its standard-install.yaml again by hand: it is listed on the dashboard and gets no pull request",
+      "description": "The Gateway API CRDs are vendored by hand from standard-install.yaml, and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
       "matchDepNames": ["kubernetes-sigs/gateway-api"],
       "dependencyDashboardApproval": true
     },
@@ -339,11 +339,6 @@
       "description": "nginx's stable line only: an even minor version",
       "matchDepNames": ["nginxinc/nginx-unprivileged"],
       "allowedVersions": "/^1\\.\\d*[02468]\\./"
-    },
-    {
-      "description": "The Gateway API CRDs are vendored and move only when Envoy Gateway and Cilium support the version: listed on the dashboard, no pull request",
-      "matchDepNames": ["kubernetes-sigs/gateway-api"],
-      "dependencyDashboardApproval": true
     },
     {
       "description": "A tool projects run has the same pin in mise.toml, in the starter's mise/autark8s.toml and in the Forgejo fixture (the tool-pins check), so one pull request moves the three: lock the platform and the fixture again whole, for the dependency files of the tools the bumped one installs",

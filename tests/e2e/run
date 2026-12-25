@@ -14,6 +14,7 @@
 #        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
 #        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
 #        tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+#        tests/e2e/run worker|worker-shared [--keep]
 #
 # Runs an adopter's commands on a small project against the dev platform's services, in a namespace of its own:
 #   services  makes the namespace and starts its S3, Git and OIDC services (its CA is the user's, which the system trusts),
@@ -64,7 +65,7 @@
 #     quorum     before the loss, the page's quorum check goes on for two control planes, one of them etcd's leader
 #     loss       after the loss the two that are left pass the same check, the host lists nothing of the lost one, it answers no etcd status,
 #                the API answers and the node is not Ready
-#     plan       the sync's plan is the six changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
+#     plan       the sync's plan is the five changes the page answers yes to; the stage then applies it once, and a failed apply fails the run
 #     joined     within 5 minutes etcd lists the three, all voting, the lost one under another ID; an object made before the loss is there
 #     nodes      the nodes are the three control planes and the worker, all Ready
 #     pods       every pod is ready, and stays so for a minute with no container restarting
@@ -124,6 +125,21 @@
 #     remove    the volume and its logical volume go with the claim
 #     archive   no new LVM archive or backup file is in the worker's /tmp
 #     log       lvmd logged the volume it made and removed, and no error
+#   worker    runs cluster on a copy with two workers, each with a data disk and the second alone on a third host, then removes the second by the
+#             commands of docs/procedures/remove-a-worker.md, and judges:
+#     files     the checks pass on the files without the worker
+#     cordon    a claim made after the cordon chooses the other worker, the page's lists stay as they were and the worker's pod runs on
+#     lists     the page's lists name the worker's volumes, its claims and TopoLVM's records
+#     drain     the drain ends, and the pod with volumes on the worker waits as Pending with no node
+#     delete    each claim goes while its pod still waits, and the lists name nothing once the volume and the record that are kept are deleted too
+#     sync      the sync's plan is the worker's own resources
+#     node      the Node object has TopoLVM's finalizer, and is gone after its deletion and before the push
+#     flux      flux-system takes the pushed commit by itself within 10 minutes, and every layer is Ready
+#     kept      the other worker's volume is still mounted, with its file, though its lvmd was replaced and the removed worker's class is gone
+#     moved     the removed worker's pods run on the other one
+#             and, as the move stage does, that the nodes and the Flux layers are Ready, the host has nothing of the worker and a sync changes nothing.
+#   worker-shared  is worker, with the second worker beside the control plane on the first host, and also judges:
+#     host      the control plane's VM ran through, and the host keeps its network, its Talos ISO and that VM's volumes
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
 # In the copy only, the pushed digest replaces release signature verification and certSecretRef supplies the project root.
 # Only a published release can prove the release identity.
@@ -150,7 +166,8 @@ usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|is
        tests/e2e/run restore [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|flux|object|marker|secret|mint|nosnapshot|sync]
        tests/e2e/run lost [--keep] [--break down|bootstrap|recover|kubelet|nodes|pods|scheduling|flux|object|marker|secret|claim|mint|nosnapshot|sync]
        tests/e2e/run rebuild [--keep] [--break down|bootstrap|etcd|worker|nodes|flux|pods|lost|data|sync]
-       tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]"
+       tests/e2e/run volumes [--keep] [--break ready|create|remove|archive|log]
+       tests/e2e/run worker|worker-shared [--keep]"
 E2E_STAGE=${1:-}
 case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
@@ -176,6 +193,16 @@ case $E2E_STAGE in
     breaks='ready|create|remove|archive|log' range=documentation
     E2E_DATA_DRIVES=(["small-host-2"]=ssd)
     ;;
+  worker)
+    breaks='' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    E2E_DATA_DRIVES=(["small-host-2"]=ssd ["small-host-3"]=hdd)
+    ;;
+  worker-shared)
+    breaks='' range=documentation
+    E2E_LARGE_HOSTS=(small-host small-host-2) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    E2E_DATA_DRIVES=(["small-host-2"]=ssd ["small-host"]=hdd)
+    ;;
   *) e2e_die "$usage" ;;
 esac
 shift
@@ -187,7 +214,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --break)
-      [[ ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
+      [[ -n $breaks && ${2:-} =~ ^($breaks)$ ]] || e2e_die "$usage"
       E2E_BREAK=$E2E_STAGE:$2
       shift 2
       ;;
@@ -269,6 +296,12 @@ if [[ $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; the
   e2e_three_names
   e2e_step three "$E2E_WORK/three.log" e2e_three_project
 fi
+if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+  # shellcheck source=tests/e2e/worker.sh
+  source "$here/worker.sh"
+  e2e_worker_names
+  e2e_step worker-project "$E2E_WORK/worker-project.log" e2e_worker_project
+fi
 
 for step in trust state repository issuer; do
   e2e_step "$step" "$E2E_WORK/$step.log" "e2e_judge_$step"
@@ -286,6 +319,9 @@ if e2e_has_cluster; then
     source "$here/volumes.sh"
     e2e_volumes_names
     e2e_step volumes-project "$E2E_WORK/volumes-project.log" e2e_volumes_project
+  fi
+  if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+    e2e_step worker-disks "$E2E_WORK/worker-disks.log" e2e_worker_disks
   fi
   e2e_cluster_stage
 fi
@@ -332,4 +368,11 @@ if [[ $E2E_STAGE == rebuild ]]; then
 fi
 if [[ $E2E_STAGE == volumes ]]; then
   e2e_volumes_stage
+fi
+if [[ $E2E_STAGE == worker || $E2E_STAGE == worker-shared ]]; then
+  # shellcheck source=tests/e2e/move.sh
+  source "$here/move.sh"
+  # shellcheck source=tests/e2e/move3.sh
+  source "$here/move3.sh"
+  e2e_worker_stage
 fi

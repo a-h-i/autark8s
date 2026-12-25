@@ -95,6 +95,43 @@ func TestManualStepsRunByVersionThenName(t *testing.T) {
 	}
 }
 
+func TestTheNewestScriptOfANameRunsInTheFirstOnesPlace(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{
+		"v1.9.0/01-move.sh": "#!", "v1.9.0/02-sync.sh": "#!", "v1.10.0/01-look.sh": "#!", "unreleased/01-move.sh": "#!", "unreleased/03-new.sh": "#!",
+	})
+	steps, err := manualSteps(folder, route{Published: []string{"v1.8.0", "v1.9.0", "v1.10.0"}, Unreleased: []string{"v1.10.1"}, Next: "v1.10.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		from, to string
+		want     []string
+	}{
+		{"v1.8.0", "v1.10.0", []string{"v1.9.0/01-move.sh", "v1.9.0/02-sync.sh", "v1.10.0/01-look.sh"}},
+		{"v1.10.0", "v1.10.1", []string{"unreleased/01-move.sh", "unreleased/03-new.sh"}},
+		{"v1.8.0", "v1.10.1", []string{"unreleased/01-move.sh", "v1.9.0/02-sync.sh", "v1.10.0/01-look.sh", "unreleased/03-new.sh"}},
+	} {
+		var got []string
+		for _, s := range between(steps, c.from, c.to) {
+			short, _ := filepath.Rel(folder, s)
+			got = append(got, short)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s to %s: got %v, want %v", c.from, c.to, got, c.want)
+		}
+	}
+}
+
+func TestAPreparedVersionThatIsNotPublishedIsInProgress(t *testing.T) {
+	t.Parallel()
+	folder := folderWith(t, map[string]string{"oldest-supported": "v1.0.0\n", "v1.3.0/01-a.sh": "#!"})
+	r, err := newRoute(folder, []string{"v1.0.0", "v1.2.0"}, always, nil)
+	if err != nil || r.Latest != "v1.2.0" || r.Next != "v1.3.0" {
+		t.Errorf("%+v, %v", r, err)
+	}
+}
+
 func TestAMisplacedManualStepIsNamed(t *testing.T) {
 	t.Parallel()
 	r := route{Published: []string{"v1.0.0"}, Unreleased: []string{"v1.0.1"}}
@@ -329,7 +366,7 @@ func TestAHostThatIsNotListedIsRefusedAndNamed(t *testing.T) {
 	}
 }
 
-func TestAPinOfTheLatestReleaseIsPutBackUnlessTheFileChangedMeanwhile(t *testing.T) {
+func TestAPinOfTheLatestReleaseIsPutBackUnlessThePinChangedMeanwhile(t *testing.T) {
 	r := route{Latest: "v0.2.0", Unreleased: []string{"v0.2.1"}}
 	root := t.TempDir()
 	file := filepath.Join(root, "mise.toml")
@@ -358,7 +395,23 @@ func TestAPinOfTheLatestReleaseIsPutBackUnlessTheFileChangedMeanwhile(t *testing
 		t.Fatal(err)
 	}
 	if err := pinned.restore(); err == nil {
-		t.Error("a change made while the latest release was pinned is overwritten without a word")
+		t.Error("a pin that was removed meanwhile is put back without a word")
+	}
+	if err := os.WriteFile(file, []byte(was), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pinned, err = pinLatest(root, r); err != nil {
+		t.Fatal(err)
+	}
+	const added = "[tools.other]\nversion = \"1\"\n"
+	if err := os.WriteFile(file, []byte("[tools.autark8s]\nversion = \"v0.2.0\"\n"+added), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinned.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != was+added {
+		t.Errorf("a tool added beside the pin is not kept with the pin put back:\n%s", got)
 	}
 	const released = "[tools.autark8s]\nversion = \"v0.2.0\"\n"
 	if err := os.WriteFile(file, []byte(released), 0o644); err != nil {

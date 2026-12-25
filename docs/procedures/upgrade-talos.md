@@ -13,7 +13,7 @@ Each node is drained, upgraded and rebooted. Upgrade one node per apply, with `-
    autark8s cluster tofu <cluster> -- plan
    ```
 
-   It updates each node's `talos_machine` in place (its `image`) and replaces each host's `libvirt_volume.talos_iso`. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
+   It updates each node's `talos_machine` in place (its `image`), and replaces each host's `libvirt_volume.talos_iso` and each VM's `terraform_data.config_iso`, which writes the new config to the VM's config ISO without a restart. Stop on anything else, above all a VM or a disk being replaced. After a provider bump, run `autark8s cluster tofu <cluster> -- init` first.
 
 2. **Take a snapshot:** follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
 

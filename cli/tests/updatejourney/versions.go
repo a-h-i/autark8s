@@ -28,7 +28,7 @@ type route struct {
 }
 
 // newRoute reads the oldest supported version from the file in folder, and finds the others from the published releases, the
-// versions that have notes, and those update has a snapshot for.
+// versions that have notes, and those update has a snapshot for. A version with notes and scripts that is not published is in progress.
 func newRoute(folder string, published []string, hasNotes func(tag string) bool, snapshots []string) (route, error) {
 	raw, err := os.ReadFile(filepath.Join(folder, "oldest-supported"))
 	if err != nil {
@@ -51,8 +51,18 @@ func newRoute(folder string, published []string, hasNotes func(tag string) bool,
 	if r.Latest == "" || compareTags(r.Oldest, r.Latest) >= 0 {
 		return route{}, fmt.Errorf("no release after %s has notes in docs/releases", r.Oldest)
 	}
-	for _, tag := range snapshots {
-		if compareTags(tag, r.Latest) > 0 {
+	folders, err := filepath.Glob(filepath.Join(folder, "v*"))
+	if err != nil {
+		return route{}, err
+	}
+	inProgress := slices.Clone(snapshots)
+	for _, dir := range folders {
+		if tag := filepath.Base(dir); hasNotes(tag) {
+			inProgress = append(inProgress, tag)
+		}
+	}
+	for _, tag := range inProgress {
+		if compareTags(tag, r.Latest) > 0 && !slices.Contains(r.Unreleased, tag) {
 			r.Unreleased = append(r.Unreleased, tag)
 		}
 	}
@@ -96,16 +106,25 @@ func makeScript(folder, tag string) (string, error) {
 	return filepath.Join(folder, "make", best), nil
 }
 
-// manualSteps returns each version's scripts in the order of their names. A folder for a version that is neither published
-// nor in progress is an error, and so is a file no one can execute.
+// unreleasedFolder holds the scripts of the version in progress until scripts/prepare-release names it.
+const unreleasedFolder = "unreleased"
+
+// manualSteps returns each version's scripts in the order of their names, those of unreleasedFolder last under Next. A folder for a
+// version that is neither published nor in progress is an error, and so is a file no one can execute.
 func manualSteps(folder string, r route) (map[string][]string, error) {
 	folders, err := filepath.Glob(filepath.Join(folder, "v*"))
 	if err != nil {
 		return nil, err
 	}
+	if _, err := os.Stat(filepath.Join(folder, unreleasedFolder)); err == nil {
+		folders = append(folders, filepath.Join(folder, unreleasedFolder))
+	}
 	steps := map[string][]string{}
 	for _, dir := range folders {
 		tag := filepath.Base(dir)
+		if tag == unreleasedFolder {
+			tag = r.Next
+		}
 		if !slices.Contains(r.Published, tag) && !slices.Contains(r.Unreleased, tag) {
 			return nil, fmt.Errorf("%s is for a version that is neither released nor in progress (%s)", rel(folder, dir), strings.Join(r.Unreleased, ", "))
 		}
@@ -128,7 +147,8 @@ func manualSteps(folder string, r route) (map[string][]string, error) {
 	return steps, nil
 }
 
-// between returns the scripts of the versions after from, up to and including to, in order.
+// between returns the scripts of the versions after from, up to and including to, in order. A later version's script takes the place
+// of an earlier one of the same name, since an adopter runs the command of the version they arrive at.
 func between(steps map[string][]string, from, to string) []string {
 	tags := make([]string, 0, len(steps))
 	for tag := range steps {
@@ -139,7 +159,14 @@ func between(steps map[string][]string, from, to string) []string {
 	slices.SortFunc(tags, compareTags)
 	var out []string
 	for _, tag := range tags {
-		out = append(out, steps[tag]...)
+		for _, script := range steps[tag] {
+			sameName := func(s string) bool { return filepath.Base(s) == filepath.Base(script) }
+			if i := slices.IndexFunc(out, sameName); i >= 0 {
+				out[i] = script
+				continue
+			}
+			out = append(out, script)
+		}
 	}
 	return out
 }

@@ -64,6 +64,19 @@ Checked 2026-12-03, at the same tag.
 - **A claim whose class has no capacity on an allowed node stays Pending with its pod:** Kubernetes considers only nodes with enough storage, for a class that waits for its first consumer and a driver that publishes capacity. V: https://kubernetes.io/docs/concepts/storage/storage-capacity/#scheduling
   - That csi-provisioner publishes capacity only for a class's allowed nodes was not read in its source. Seen live on a cluster.
 
+## A Node that is deleted
+
+Checked 2026-12-25, for chart 17.4.0 (TopoLVM 0.43.0) and Kubernetes v1.37.3. **L** is seen in runs that removed one of a cluster's two workers. N: https://github.com/topolvm/topolvm/blob/topolvm-chart-v17.4.0/internal/controller/node_controller.go
+
+- **`topolvm-node` puts the finalizer `topolvm.io/node` on its Node.** V (code): https://github.com/topolvm/topolvm/blob/topolvm-chart-v17.4.0/internal/runners/metrics_exporter.go#L253. L.
+- **On the Node's deletion the controller deletes claims without asking:** those whose `volume.kubernetes.io/selected-node` is the node and whose StorageClass has the provisioner `topolvm.io`, bound or not. V (code): N#L79-L128
+  - It leaves a claim with no class, or whose class is gone. It doesn't read the claim's `storage-provisioner` annotation. V (code): N#L114-L120
+- **Then it deletes the node's LogicalVolumes, and takes the finalizer off.** V (code): N#L130-L141 and N#L69-L74. L: the Node was gone within a second, with nothing left on it to delete.
+- **Only the controller takes the finalizer off,** so without it the deletion hangs. I.
+- **The chart can turn the clean-up off,** with `controller.nodeFinalize.skipped`. V: https://github.com/topolvm/topolvm/blob/topolvm-chart-v17.4.0/charts/topolvm/values.yaml#L471-L472
+- **A claim made after a cordon doesn't choose the cordoned node,** for a class that waits for its first consumer. L: of two apps that preferred the node, the one made before the cordon got its volume there, the one made after it on the other node.
+- **A deleted claim is held only by a pod that has a node.** V (code): https://github.com/kubernetes/kubernetes/blob/v1.37.3/pkg/controller/volume/pvcprotection/pvc_protection_controller.go#L457-L471. L: gone within a second while its pod was Pending; `Terminating` while its pod ran, with `kubectl` printing `deleted` before it hung.
+
 ## LVM's system directory on Talos
 
 Checked 2026-12-24, for Talos v1.14.7 (LVM 2.03.44) and chart 17.4.0 (TopoLVM 0.43.0). **L** is seen on a one-node Talos VM with a data disk.

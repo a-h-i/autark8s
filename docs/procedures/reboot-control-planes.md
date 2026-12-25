@@ -27,7 +27,7 @@ Reboot one control plane at a time, and start the next only once etcd is healthy
 
    - Each control plane's address is in the `INTERNAL-IP` column.
    - Expected: one line per control plane, the same `RAFT INDEX` give or take a few, and no `ERRORS`.
-   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. A control plane whose VM is lost: [replace it](../runbooks/replace-a-control-plane-while-etcd-has-quorum.md) first.
+   - Stop if a member is missing or reports an error. Rebooting another member then can stop etcd. If a control plane is lost, see [a control plane has failed](../troubleshooting/control-plane-failed.md) first.
 
 2. **Take a snapshot** before the first reboot: follow all of [taking an etcd snapshot](take-an-etcd-snapshot.md) in this shell, then come back for step 3.
 

@@ -1,8 +1,8 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// Command updatejourney takes a project of the oldest supported release, with an adopter's edits, to the latest release and
-// then to this source, and compares each arrival with a new project that has the same edits.
+// Command updatejourney takes a project of the oldest supported release, with an adopter's edits, to this source: by way of the
+// latest release, and in one update. It compares each arrival with a new project that has the same edits.
 package main
 
 import (
@@ -39,7 +39,7 @@ func main() {
 	fmt.Printf("passed with seed %d\n", *seed)
 }
 
-// journey makes the projects, takes the older one through its two updates, and returns what is wrong with it.
+// journey makes the projects, takes the older one to this source on both ways, and returns what is wrong with it.
 func journey(repo string, seed uint64, keep bool) (err error) {
 	repo, err = filepath.Abs(repo)
 	if err != nil {
@@ -80,7 +80,7 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("from %s to %s, then to this source as %s\n", r.Oldest, r.Latest, r.Next)
+	fmt.Printf("from %s to this source as %s: by way of %s, and in one update\n", r.Oldest, r.Next, r.Latest)
 
 	old, latest, next, err := makeProjects(m, repo, folder, filepath.Join(downloads, "clis"), r)
 	if err != nil {
@@ -105,27 +105,73 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 		}
 	}
 
-	// The report on the latest release blocks nothing: that version is frozen.
-	differences, conflicts, err := arrive(m, folder, old.root, r, r.Latest, latest, edits, between(steps, r.Oldest, r.Latest),
-		func() ([]string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) })
-	if err != nil {
+	direct := filepath.Join(m.work, "updated-at-once")
+	if err := os.CopyFS(direct, os.DirFS(old.root)); err != nil {
 		return err
 	}
-	report(r.Latest, differences)
-	differences, more, err := arrive(m, folder, old.root, r, r.Next, next, edits, between(steps, r.Latest, r.Next),
-		func() ([]string, error) { return updateToNext(m, old.root, next.cli, r) })
-	if err != nil {
-		return err
+	toNext := func(root string) func() ([]string, error) {
+		return func() ([]string, error) { return updateToNext(m, root, next.cli, r) }
 	}
-	report("this source", differences)
-	if len(conflicts)+len(more) == 0 {
+	ways := []*way{
+		{name: "by way of " + r.Latest, root: old.root, legs: []leg{
+			{r.Latest, latest, between(steps, r.Oldest, r.Latest), func() ([]string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
+			{r.Next, next, between(steps, r.Latest, r.Next), toNext(old.root)},
+		}},
+		{name: "in one update", root: direct, legs: []leg{
+			{r.Next, next, between(steps, r.Oldest, r.Next), toNext(direct)},
+		}},
+	}
+	var wait sync.WaitGroup
+	for _, w := range ways {
+		wait.Go(func() { w.err = w.travel(m, folder, r, edits) })
+	}
+	wait.Wait()
+	var wrong []error
+	for _, w := range ways {
+		// The report on the latest release blocks nothing: that version is frozen.
+		for i, differences := range w.differences {
+			report(w.legs[i].tag+", "+w.name, differences)
+		}
+		if w.err != nil {
+			wrong = append(wrong, fmt.Errorf("%s: %w", w.name, w.err))
+		}
+	}
+	return errors.Join(append(wrong, m.checkHosts())...)
+}
+
+// leg is one update of a way: to the version tag, then through its manual steps, to compare with the new project fresh.
+type leg struct {
+	tag     string
+	fresh   project
+	scripts []string
+	goThere func() ([]string, error)
+}
+
+// way is how the project at root gets to this source, and what was found on it.
+type way struct {
+	name, root string
+	legs       []leg
+	// differences are those at the end of each leg that was finished.
+	differences [][]string
+	err         error
+}
+
+// travel goes through the legs, and fails when none met a conflict or the last arrival differs from a new project.
+func (w *way) travel(m *machine, folder string, r route, edits []edit) error {
+	met := 0
+	for _, l := range w.legs {
+		differences, conflicts, err := w.arrive(m, folder, r, l, edits)
+		if err != nil {
+			return err
+		}
+		w.differences = append(w.differences, differences)
+		met += len(conflicts)
+	}
+	if met == 0 {
 		return errors.New("no update met a conflict, so none was resolved: make an edit beside a line that a release changes (edits.go)")
 	}
-	if err := m.checkHosts(); err != nil {
-		return err
-	}
-	if len(differences) > 0 {
-		return fmt.Errorf("an updated project differs from a new one in %d places, listed above: add an update step under %s, or its manual step's script", len(differences), r.Next)
+	if last := w.differences[len(w.differences)-1]; len(last) > 0 {
+		return fmt.Errorf("an updated project differs from a new one in %d places, listed above: add an update step under %s, or its manual step's script", len(last), r.Next)
 	}
 	return nil
 }
@@ -140,20 +186,20 @@ func manualStep(m *machine, root, cli, script string, r route) (string, error) {
 	return out, errors.Join(err, pinned.restore())
 }
 
-// arrive updates the project at root to tag, runs the manual steps, and returns its differences from the new project and the files that
-// had a conflict.
-func arrive(m *machine, folder, root string, r route, tag string, fresh project, edits []edit, scripts []string, goThere func() ([]string, error)) (differences, conflicts []string, err error) {
+// arrive updates the project through the leg, and returns its differences from the new project and the files that had a conflict.
+func (w *way) arrive(m *machine, folder string, r route, l leg, edits []edit) (differences, conflicts []string, err error) {
+	root, tag, fresh := w.root, l.tag, l.fresh
 	started := time.Now()
-	conflicts, err = goThere()
+	conflicts, err = l.goThere()
 	if err != nil {
 		return nil, nil, fmt.Errorf("the update to %s failed: %w", tag, err)
 	}
-	fmt.Printf("updated to %s in %s; conflicts resolved: %s\n", tag, since(started), orNone(conflicts))
-	for _, script := range scripts {
+	fmt.Printf("%s: updated to %s in %s; conflicts resolved: %s\n", w.name, tag, since(started), orNone(conflicts))
+	for _, script := range l.scripts {
 		if out, err := manualStep(m, root, fresh.cli, script, r); err != nil {
 			return nil, nil, fmt.Errorf("the manual step %s failed: %w", rel(folder, script), failure(out, err))
 		}
-		fmt.Printf("ran %s\n", rel(folder, script))
+		fmt.Printf("%s: ran %s\n", w.name, rel(folder, script))
 	}
 	if err := m.commit(root, "The manual steps to "+tag); err != nil {
 		return nil, nil, err
@@ -192,7 +238,7 @@ func orNone(names []string) string {
 }
 
 func report(where string, differences []string) {
-	fmt.Printf("differences from a new project of %s: %d\n", where, len(differences))
+	fmt.Printf("differences from a new project at %s: %d\n", where, len(differences))
 	for _, d := range differences {
 		fmt.Printf("  %s\n", d)
 	}

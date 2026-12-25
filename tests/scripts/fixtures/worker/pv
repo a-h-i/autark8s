@@ -1,0 +1,3 @@
+PersistentVolume   pvc-STAYS   default   data-e2e-stays-0    any-disk   [map[matchExpressions:[map[key:topology.topolvm.io/node operator:In values:[small-worker-1]]]]]
+PersistentVolume   pvc-DATA   default   data-e2e-leaves-0   any-disk   [map[matchExpressions:[map[key:topology.topolvm.io/node operator:In values:[small-worker-2]]]]]
+PersistentVolume   pvc-KEPT   default   kept-e2e-leaves-0   any-disk   [map[matchExpressions:[map[key:topology.topolvm.io/node operator:In values:[small-worker-2]]]]]
