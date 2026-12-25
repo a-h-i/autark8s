@@ -13,6 +13,7 @@ import (
 	"os/exec"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/cluster"
 	"github.com/a-h-i/autark8s/cli/internal/buildinfo"
 )
 
@@ -20,7 +21,11 @@ import (
 var version = buildinfo.Dev
 
 func main() {
-	if err := cmd.New(version).Execute(); err != nil {
+	if ran, err := cmd.New(version).ExecuteC(); err != nil {
+		// A shell that evaluates or captures the output must not stay on an earlier config.
+		if line, ok := ran.Annotations[cluster.OnFailure]; ok {
+			fmt.Println(line)
+		}
 		// A tool that had the terminal returns its bare exit error, and has said why itself.
 		if exit, ok := err.(*exec.ExitError); ok {
 			os.Exit(exit.ExitCode())
