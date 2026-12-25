@@ -123,6 +123,7 @@ The reserve is the only slack the host has, since the guests' memory can't be re
 
 - **A host's cores are split into two pools,** in its host file: `cpus.exclusive` and `cpus.shared`.
   - **An exclusive vCPU has a core to itself.** Use it for a VM whose latency must not depend on its neighbours.
+  - **Exclusive cores are given out in order of VM name** (`tofu/modules/topology/main.tf`). Removing a VM can so move the cores of others on its host, and `cluster sync` then changes those VMs too. Read in the module, not run.
   - **Shared VMs float over the shared cores,** which can be given out more than once. CPU that one VM doesn't use is there for the others.
 - **Every VM's emulator and I/O thread run on the shared pool,** whichever pool its vCPUs use. A host with every core exclusive would leave them nowhere to run.
 - **Keep the shared pool large enough for the host too.** The host's own processes run there, and a starved host is slow to answer SSH and to scrape.
