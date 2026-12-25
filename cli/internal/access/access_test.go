@@ -120,7 +120,7 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	inMemory(t)
 	root := cluster(t)
 	started := time.Now()
-	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 2)
+	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
 	ended := time.Now()
 	if err != nil {
 		t.Fatal(err)
@@ -138,11 +138,11 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 		t.Errorf("uses %v", cert.ExtKeyUsage)
 	}
 	// A certificate's times are whole seconds.
-	if first, last := started.Add(2*time.Hour).Truncate(time.Second), ended.Add(2*time.Hour); cert.NotAfter.Before(first) || cert.NotAfter.After(last) {
-		t.Errorf("asked for 2 hours, valid until %s, not from %s to %s", cert.NotAfter, first, last)
+	if first, last := started.Add(time.Hour).Truncate(time.Second), ended.Add(time.Hour); cert.NotAfter.Before(first) || cert.NotAfter.After(last) {
+		t.Errorf("asked for 1 hour, valid until %s, not from %s to %s", cert.NotAfter, first, last)
 	}
-	if span := cert.NotAfter.Sub(cert.NotBefore); span != 2*time.Hour+time.Minute {
-		t.Errorf("asked for 2 hours, and a minute for a node whose clock is behind: valid for %s", span)
+	if span := cert.NotAfter.Sub(cert.NotBefore); span != time.Hour+time.Minute {
+		t.Errorf("asked for 1 hour, and a minute for a node whose clock is behind: valid for %s", span)
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(c.CA)
@@ -186,7 +186,7 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 			root := t.TempDir()
 			write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
 			stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
-			c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, 1)
+			c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, 2)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,8 +194,8 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != time.Hour+time.Minute {
-				t.Errorf("asked for 1 hour, and a minute for a node whose clock is behind: valid for %s", span)
+			if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != 2*time.Hour+time.Minute {
+				t.Errorf("asked for 2 hours, and a minute for a node whose clock is behind: valid for %s", span)
 			}
 			roots := x509.NewCertPool()
 			roots.AppendCertsFromPEM(c.CA)
