@@ -8,7 +8,7 @@
 
 **Only for** a cluster with one control plane, and a snapshot of that control plane. A move's `etcd-before-move.snapshot` isn't one to use: a restore from it isn't tested.
 
-**If you don't see what a step says, stop:** change nothing, and [ask for help](../troubleshooting/control-plane-failed.md#ask-for-help).
+**If you don't see what a step says, stop:** change nothing, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
 ## 1. Check that a wipe is right
 
