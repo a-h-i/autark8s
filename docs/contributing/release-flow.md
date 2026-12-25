@@ -69,7 +69,7 @@ custom:
 | `Fixed`    | A fault of a published release that they could have hit, and what happens now   |
 | `Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks |
 
-- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host` and `cluster`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them; never `adi`: ADI's parts are released on their own tags, with notes of their own ([section 9](#9-adis-releases)). A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
+- **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host` and `cluster`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them; never `adi`: ADI's parts are released on their own tags, with notes of their own ([section 9](#9-adis-releases)); never the cross-cutting topic labels `networking`, `talos` or `storage`: they cut across the parts. A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
 - **The `release-notes` check** refuses a file that is not `*.yaml` in `unreleased/`, a key outside the table above, another heading or area, the kind `general` outside `Notes`, no title or a title of more than one line, a `Breaking` note with no action or an action on another note, and a body that opens with a table, code fence, heading, list or quote. It reads the folders `docs/releases/vX.Y.Z/` too.
 
 ### Preparing a release
