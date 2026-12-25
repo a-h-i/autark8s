@@ -2955,13 +2955,19 @@ tool_pins_tree() {
 
 @test "tool-pins lets the repository ask for a later mise than projects need, and not for an earlier one" {
   tool_pins_tree
-  sed -i.bak 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/$starter" "$fx/fixture-projects/forgejo/mise.toml"
-  sed -i.bak 's/^min_version = "1"/min_version = "2026.12.18"/' "$fx/mise.toml"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/$starter"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.5"/' "$fx/fixture-projects/forgejo/mise.toml"
+  sed_file 's/^min_version = "1"/min_version = "2026.12.18"/' "$fx/mise.toml"
   run autark8s_check --root "$fx" --only tool-pins
   [ "$status" -eq 0 ]
-  sed -i.bak 's/2026.12.18/2026.12.4/' "$fx/mise.toml"
-  run autark8s_check --root "$fx" --only tool-pins
-  [[ $status -eq 1 && $output == *'mise.toml: min_version is not "2026.12.5"'* ]]
+  local minimum
+  for minimum in 2026.12.4 '' 2026.12.18-rc.1; do
+    sed_file "s/^min_version = .*/min_version = \"$minimum\"/" "$fx/mise.toml"
+    run autark8s_check --root "$fx" --only tool-pins
+    [[ $status -eq 1 && $output == *'mise.toml: min_version is not "2026.12.5"'* ]] || {
+      echo "'$minimum': $status $output"; return 1
+    }
+  done
 }
 
 @test "mise-env refuses a top-level env in mise.toml, in any spelling, and allows a task's" {

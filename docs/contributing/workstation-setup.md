@@ -1,6 +1,6 @@
 # Setting up a workstation for autark8s itself
 
-What a machine needs to work on this repo, beyond what an adopter's needs. Do steps 3 and 6 of [setting up a workstation](../runbooks/set-up-a-workstation.md) first, from this repo's root.
+What a machine needs to work on this repo, beyond what an adopter's needs. It needs mise 2026.12.18 or later, which `min_version` in [mise.toml](../../mise.toml) asks for. Do steps 3 and 6 of [setting up a workstation](../runbooks/set-up-a-workstation.md) first, from this repo's root.
 
 - **podman or Docker,** for the `talos-validate` check, which runs kube-apiserver in a container. On Linux, `tests:manage-hosts:reboot-container` needs podman itself, rootless, and skips without it. The doctor doesn't check for either.
 - **`mise run setup`** installs what is not a tool: the Ansible collections, and the npm package the diagrams take their colours from. `mise install` runs it, and so does entering the repo in a shell with `mise activate`.

@@ -31,11 +31,11 @@ check_tool_pins() {
   return "$bad"
 }
 
-# newer_minimum <version> <pins>: the pins' min_version is that version or a later one.
+# newer_minimum <version> <pins>: the pins' min_version is that version or a later one, both plain release numbers.
 newer_minimum() {
   local own
   own=$(sed -n $'s/^min_version\t//p' <<<"$2")
-  [[ $own == '"'* && $(printf '%s\n' "$1" "$own" | sort -V | head -n 1) == "$1" ]]
+  [[ $own =~ ^\"[0-9]+(\.[0-9]+)*\"$ && $(printf '%s\n' "$1" "$own" | sort -V | head -n 1) == "$1" ]]
 }
 
 # tool_pins <file>: a line for mise's minimum version and for each tool of a mise.toml, with its definition as JSON.
