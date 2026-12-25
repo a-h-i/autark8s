@@ -22,9 +22,11 @@ For a host with no VM of the cluster left on it.
    autark8s host configure <host>
    ```
 
-   Answer yes if `differences` lists nothing but these:
+   **This can erase drives:** a yes applies every change the host is due. Answer yes only when the storage plan's `actions` are empty, and `differences` lists just these:
 
    ```text
    leftover profile autark8s-br-vlan<vlan>
    leftover profile autark8s-vlan<vlan>
    ```
+
+   `differences` is empty? Another cluster still uses the bridge. Answer no: you are done.

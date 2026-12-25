@@ -1224,7 +1224,23 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   run e2e_worker_configure_refused "$said/other"
   [[ $output == "the dry run's differences are not the page's: br-vlan4000 is missing"* ]]
   run e2e_worker_configure_refused "$said/sync-listed"
-  [ "$output" = "the dry run's differences are not the page's: none" ]
+  [ "$output" = "the dry run's differences are not the page's: none"$'\n'"the dry run shows no storage plan" ]
+}
+
+@test "worker answers no to host configure when its storage plan has an action pending or cannot be read" {
+  worker_said
+  local erases
+  for erases in '' '"/dev/sdb"'; do
+    awk -v erases="$erases" '/"actions": \[\],/ {
+      print "        \"actions\": ["; print "            {\"action\": \"mkfs\", \"erases\": [" erases "]}"; print "        ],"; next
+    } { print }' "$said/configure-dry" >"$said/other"
+    run e2e_worker_configure_refused "$said/other"
+    [ "$output" = "the storage plan has actions pending" ]
+  done
+  sed '/storage : Show the plan/,/^$/d; /"actions": \[\],/,/^}/d' "$said/configure-dry" >"$said/other"
+  grep -q 'leftover profile autark8s-vlan4000' "$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [ "$output" = "the dry run shows no storage plan" ]
 }
 
 @test "worker commits the host's leaving only when the topology file alone changed" {

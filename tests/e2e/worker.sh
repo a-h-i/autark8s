@@ -400,6 +400,12 @@ e2e_worker_configure_refused() {
   got=$(awk '/"differences": \[/ { p = 1; next } p && /\]/ { exit } p' "$1" | sed 's/^ *"//; s/",*$//' | LC_ALL=C sort)
   want=$(printf 'leftover profile autark8s-%s\n' "$W_BRIDGE" "$W_PORT" | LC_ALL=C sort)
   [[ $got == "$want" ]] || echo "the dry run's differences are not the page's: ${got:-none}"
+  got=$(awk '/^TASK \[/ { p = /autark8s\.host\.storage : Show the plan\]/ } p && /"actions":/' "$1" | sed 's/^ *//')
+  case $got in
+    '"actions": [],') ;;
+    '') echo "the dry run shows no storage plan" ;;
+    *) echo "the storage plan has actions pending" ;;
+  esac
 }
 
 # e2e_worker_host_has: the bridges, VLAN ports, libvirt networks, VMs and volumes of the cluster on the selected host. A list that cannot be read fails it.

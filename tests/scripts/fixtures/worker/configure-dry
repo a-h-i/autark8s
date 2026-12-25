@@ -1,3 +1,17 @@
+TASK [autark8s.host.storage : Show the plan] ***********************************
+ok: [small-host-3] => {
+    "msg": {
+        "actions": [],
+        "erases": [],
+        "host": "small-host-3",
+        "notes": [],
+        "refusals": []
+    }
+}
+
+TASK [autark8s.host.storage : Show the plan] ***********************************
+skipping: [small-host-3]
+
 TASK [autark8s.host.network : Show what differs and the steps that fix it] *****
 ok: [small-host-3] => {
     "msg": {
