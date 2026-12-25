@@ -109,7 +109,7 @@ mise run ansible-deps
 
 Nothing to do. `autark8s` refuses to write decrypted files to disk and keeps each cluster's under `autark8s cluster runtime-folder <cluster>`:
 
-- **Linux:** `/run/user/<uid>` (tmpfs, cleared when your last session ends or at reboot if lingering is on via `loginctl enable-linger`; Fedora's zram swap stays in memory).
+- **Linux:** `/run/user/<uid>` (tmpfs, cleared when your last session ends or at reboot if lingering is on via `loginctl enable-linger`). tmpfs pages can reach swap, so swap should be in memory or encrypted (Fedora's zram swap stays in memory).
 - **macOS:** a 64 MiB RAM disk at `/Volumes/autark8s-runtime` created automatically without root (or the RAM disk `XDG_RUNTIME_DIR` points at), kept until reboot and removable with `diskutil eject /Volumes/autark8s-runtime`. Its pages can reach encrypted swap.
 
 ## 6. The check
