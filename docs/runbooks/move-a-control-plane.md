@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. Taking the old host out of the cluster isn't covered yet, nor are its other VMs.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. The old host's other VMs aren't covered.
 
 ```mermaid
 flowchart TB
@@ -275,4 +275,4 @@ Nothing changes in this step.
    rm -- "${snapshot:?missing snapshot path}"
    ```
 
-**The move is done.** Keep the old host running: it is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer.
+**The move is done.** `<old-host>` is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer. If it runs no other VM of the cluster, [take it out](../procedures/take-a-host-out-of-a-cluster.md).
