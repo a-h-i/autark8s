@@ -31,9 +31,6 @@
   changed_when: true
 
 - name: Add the host's passphrase as a second key
-  community.crypto.luks_device:
-    device: "{{ storage_device }}"
-    state: present
-    keyfile: /etc/luks/{{ storage_action.vg }}.key
-    new_passphrase: "{{ luks_passphrase }}"
-  no_log: true
+  ansible.builtin.include_tasks: add_passphrase.yml
+  vars:
+    storage_wired: "{{ storage_action }}"

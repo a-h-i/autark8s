@@ -1,13 +1,37 @@
 ---
+# Makes the host's passphrase a key of storage_wired's LUKS volume, which its keyfile opens. No command here can format.
 - name: Find the LUKS volume of {{ storage_wired.vg }}
   ansible.builtin.include_tasks: resolve.yml
   vars:
     storage_ref: "{{ storage_wired.at }}"
 
-- name: Make the host's passphrase a key of {{ storage_wired.vg }}
-  community.crypto.luks_device:
-    device: "{{ storage_device }}"
-    state: present
-    keyfile: /etc/luks/{{ storage_wired.vg }}.key
-    new_passphrase: "{{ luks_passphrase }}"
+- name: Try the host's passphrase on {{ storage_wired.vg }}
+  ansible.builtin.command:
+    argv: [cryptsetup, open, --test-passphrase, --type, luks, --key-file, "-", "{{ storage_device }}"]
+    stdin: "{{ luks_passphrase }}"
+    stdin_add_newline: false
   no_log: true
+  register: storage_key_tried
+  changed_when: false
+  failed_when: false
+
+- name: Stop when the LUKS volume couldn't be read
+  ansible.builtin.fail:
+    msg: "cryptsetup open {{ storage_device }}: {{ storage_key_tried.stderr | default(storage_key_tried.msg, true) }}"
+  when: storage_key_tried.rc not in [0, storage_luks_wrong_key]
+
+- name: Make the host's passphrase a key of {{ storage_wired.vg }}
+  ansible.builtin.command:
+    argv: [cryptsetup, luksAddKey, --key-file, "/etc/luks/{{ storage_wired.vg }}.key", "{{ storage_device }}", "-"]
+    stdin: "{{ luks_passphrase }}"
+    stdin_add_newline: false
+  no_log: true
+  register: storage_key_added
+  changed_when: storage_key_added.rc == 0
+  failed_when: false
+  when: storage_key_tried.rc != 0
+
+- name: Stop when the passphrase wasn't added
+  ansible.builtin.fail:
+    msg: "cryptsetup luksAddKey {{ storage_device }}: {{ storage_key_added.stderr | default(storage_key_added.msg, true) }}"
+  when: storage_key_added is not skipped and storage_key_added.rc != 0

@@ -1,0 +1,213 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="How the storage role opens a LUKS volume it keeps, on an image file in a container"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/**",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__synthetic__",
+#MISE   "ansible/ansible_collections/community",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-storage-luks-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for the storage role's steps on a LUKS volume that holds data, tasks/keep_luks.yml and add_passphrase.yml, with the
+# real cryptsetup, in a container whose /etc/luks is its own. The host's one drive is a LUKS volume in the file /volume. A
+# container has no drive and no device mapper, so the drive's device node is /dev/null, and opening the volume tests the key
+# and records the name in /opened. /calls has cryptsetup's arguments, and /fails how many of its next calls can't read the drive.
+
+load ../../../tests/scripts/test_host
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_FILE_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_FILE_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
+  : >"$ANSIBLE_CONFIG"
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
+  export host_id inventory
+  assert_in_test_host
+  inside bash -euo pipefail <<'SH'
+mkdir -p -m 700 /etc/luks /dev/disk/by-id
+ln -s /dev/null /dev/disk/by-id/nvme-EXAMPLE
+cat >/usr/local/bin/cryptsetup <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>/calls
+fails=$(cat /fails 2>/dev/null || echo 0)
+if ((fails > 0)); then
+  echo $((fails - 1)) >/fails
+  echo "Device /dev/null does not exist or access denied." >&2
+  exit 4
+fi
+args=("${@/#\/dev\/null/\/volume}")
+[[ " $* " == *" open "* && " $* " != *" --test-passphrase "* ]] || exec /usr/sbin/cryptsetup "${args[@]}"
+/usr/sbin/cryptsetup --test-passphrase "${args[@]}" && echo "${@: -1}" >/opened
+EOF
+cat >/usr/local/bin/lsblk <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "--json --paths -o NAME,MAJ:MIN,TYPE,START")
+    echo '{"blockdevices": [{"name": "/dev/null", "maj:min": "259:0", "type": "disk", "start": null}]}' ;;
+  "/dev/null -nlo type,name")
+    echo "disk null"
+    [[ ! -e /opened ]] || echo "crypt $(</opened)" ;;
+  *) echo "stub lsblk: unexpected arguments: $*" >&2; exit 2 ;;
+esac
+EOF
+chmod +x /usr/local/bin/cryptsetup /usr/local/bin/lsblk
+SH
+  cat >play.yml <<'EOF'
+- name: Storage role
+  hosts: host-1
+  gather_facts: false
+  tasks:
+    - name: Run one of the storage role's task files
+      ansible.builtin.include_role:
+        name: autark8s.host.storage
+        tasks_from: "{{ storage_test_from }}"
+EOF
+}
+
+teardown_file() {
+  stop_test_host
+}
+
+setup() {
+  export BATS_TEST_TIMEOUT=120
+  inside sh -c 'rm -f /etc/luks/* /opened /volume /calls /fails'
+}
+
+# inside <command>: runs the command in the container, with standard input.
+inside() {
+  podman exec -i "$host_id" "$@"
+}
+
+# volume_with_key <key>: a closed LUKS volume that this key opens, and no other.
+volume_with_key() {
+  inside sh -c 'truncate -s 20M /volume && /usr/sbin/cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - /volume' <<<"$1"
+}
+
+# opens <key>: the key opens the volume.
+opens() {
+  inside /usr/sbin/cryptsetup open --test-passphrase --key-file - /volume <<<"$1"
+}
+
+# keyfile_holds <key>: the keyfile of the volume group vms holds that key.
+keyfile_holds() {
+  inside sh -c 'umask 077 && cat >/etc/luks/vms.key' <<<"$1"
+}
+
+# step <tasks file> <variables as JSON>: runs that tasks file of the role. The host's passphrase is `sentinel` and a newline,
+# and stays out of the output, the arguments and the host's journal.
+step() {
+  run ansible-playbook -vvv -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e "storage_test_from=$1" -e '{"luks_passphrase": "sentinel\n"}' -e "$2"
+  local seen
+  seen=$(inside sh -c 'cat /calls; journalctl --no-pager')
+  [[ "$seen" == *"Invoked with"* && "$output$seen" != *sentinel* ]] || {
+    echo "the passphrase was shown, or the journal has no module run"; return 1
+  }
+}
+
+# keep <keyfile is there: true|false> [<volume is open: true|false>]: gives the volume the role keeps its keyfile, and opens it.
+keep() {
+  step keep_luks "{\"storage_kept\": {
+    \"item\": {\"vg\": \"vms\", \"uuid\": \"example\", \"open\": ${2:-false}, \"at\": {\"drive\": \"nvme-EXAMPLE\"}},
+    \"stat\": {\"exists\": $1, \"path\": \"/etc/luks/vms.key\"}}}"
+}
+
+add_passphrase() {
+  step add_passphrase '{"storage_wired": {"vg": "vms", "at": {"drive": "nvme-EXAMPLE"}}}'
+}
+
+# changed <count>: the step ended well and changed that many tasks.
+changed() {
+  [[ "$status" -eq 0 && "$output" == *" changed=$1 "* ]] || {
+    echo "$output"; return 1
+  }
+}
+
+# stopped_with <text>: the step stopped, for this reason.
+stopped_with() {
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$1"* ]] || {
+    echo "$output"; return 1
+  }
+}
+
+# opened_with_its_keyfile: the volume is open under its name, and the keyfile opens it.
+opened_with_its_keyfile() {
+  [ "$(inside cat /opened)" = luks-example ]
+  inside /usr/sbin/cryptsetup open --test-passphrase --key-file /etc/luks/vms.key /volume
+}
+
+@test "a volume is opened with its keyfile" {
+  volume_with_key "the keyfile"
+  keyfile_holds "the keyfile"
+  keep true
+  changed 1
+  opened_with_its_keyfile
+}
+
+@test "a volume without a keyfile is opened with the passphrase, and gets one" {
+  volume_with_key sentinel
+  keep false
+  changed 3
+  opened_with_its_keyfile
+  [ "$(inside stat -c '%s %a %U' /etc/luks/vms.key)" = "64 600 root" ]
+}
+
+@test "a volume that the passphrase doesn't open stops the run, with cryptsetup's message" {
+  volume_with_key "an earlier passphrase"
+  keep false
+  stopped_with "No key available with this passphrase"
+  run inside test -e /opened
+  [ "$status" -eq 1 ]
+}
+
+@test "the passphrase becomes a key of a volume once" {
+  volume_with_key "the keyfile"
+  keyfile_holds "the keyfile"
+  add_passphrase
+  changed 1
+  opens sentinel
+  add_passphrase
+  changed 0
+}
+
+@test "a passphrase that can't be added stops the run, with cryptsetup's message" {
+  volume_with_key "an earlier keyfile"
+  keyfile_holds "the keyfile"
+  add_passphrase
+  stopped_with "No key available with this passphrase"
+}
+
+@test "a kept volume that can't be read for a moment is not formatted: the run stops, and leaves it as it was" {
+  volume_with_key sentinel
+  keyfile_holds sentinel
+  local before
+  before=$(inside sha256sum /volume)
+  for run_step in "keep true" "keep false" "keep true true" add_passphrase; do
+    inside sh -c 'echo 1 >/fails'
+    $run_step
+    [ "$(inside sha256sum /volume)" = "$before" ] || {
+      echo "$run_step changed the volume"; return 1
+    }
+    stopped_with "Device /dev/null does not exist or access denied"
+  done
+}
