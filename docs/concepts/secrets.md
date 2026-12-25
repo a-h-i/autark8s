@@ -11,10 +11,10 @@ age is a small encryption tool. An age key has two halves:
 
 A project has two kinds:
 
-- **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file. The pinned `age-keygen` (`1.4.0`) creates post-quantum hybrid keys by default.
+- **Each admin's,** at `~/.config/sops/age/keys.txt`. An admin can decrypt every file. The pinned `age-keygen` creates post-quantum hybrid keys by default.
 - **Each cluster's,** made by `autark8s cluster add`, which creates a post-quantum hybrid key. It decrypts that cluster's Kubernetes secrets and nothing else. Its private half is in the repo, encrypted to the admins, and the bootstrap gives it to the cluster's Flux.
 
-Classic X25519 keys remain accepted. A secret is only as resistant to a future quantum computer as the weakest recipient key it is encrypted to, so both admin and cluster keys must be post-quantum for quantum resistance.
+Classic X25519 keys remain accepted. A secret is only as resistant to a future quantum computer as the weakest recipient key it is encrypted to, so every admin's key, and the cluster's for its Kubernetes secrets, must be post-quantum.
 
 ## SOPS and `.sops.yaml`
 
