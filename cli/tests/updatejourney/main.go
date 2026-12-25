@@ -105,8 +105,8 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 		}
 	}
 
-	direct := project{root: filepath.Join(m.work, "updated-at-once"), cli: old.cli, release: r.Oldest}
-	if err := os.CopyFS(direct.root, os.DirFS(old.root)); err != nil {
+	direct := filepath.Join(m.work, "updated-at-once")
+	if err := os.CopyFS(direct, os.DirFS(old.root)); err != nil {
 		return err
 	}
 	toNext := func(root string) func() ([]string, error) {
@@ -117,8 +117,8 @@ func journey(repo string, seed uint64, keep bool) (err error) {
 			{r.Latest, latest, between(steps, r.Oldest, r.Latest), func() ([]string, error) { return updateToRelease(m, old.root, old.cli, r.Latest) }},
 			{r.Next, next, between(steps, r.Latest, r.Next), toNext(old.root)},
 		}},
-		{name: "in one update", root: direct.root, legs: []leg{
-			{r.Next, next, between(steps, r.Oldest, r.Next), toNext(direct.root)},
+		{name: "in one update", root: direct, legs: []leg{
+			{r.Next, next, between(steps, r.Oldest, r.Next), toNext(direct)},
 		}},
 	}
 	var wait sync.WaitGroup

@@ -158,7 +158,7 @@ func (p pin) restore() error {
 		return os.WriteFile(p.path, p.was, 0o644)
 	}
 	if bytes.Count(p.now, p.latest) != 1 || bytes.Count(got, p.latest) != 1 {
-		return fmt.Errorf("the pin of autark8s in %s changed while it had the latest release in place of an unreleased one, and the journey cannot keep that change", filepath.Base(p.path))
+		return fmt.Errorf("%s had %q in place of an unreleased version, and a command left that line out or added another: the journey cannot put the version back", filepath.Base(p.path), p.latest)
 	}
 	return os.WriteFile(p.path, bytes.Replace(got, p.latest, p.unreleased, 1), 0o644)
 }

@@ -57,7 +57,7 @@ A note that asks the adopter to change a file of the project gets a script in `t
 - **A script does only what a note or the runbook it links to asks.** One that does more hides what the notes leave out. Nothing checks this but review.
 - **It runs in the project's folder,** with the project's tools and the arrival's CLI on `PATH`. `inputs.sh` has what the scripts share.
 - **A script of the version in progress runs with the latest release in the project's `mise.toml`,** as `update`'s own commands do, since mise cannot download a version that is not released. The pin is put back afterwards, and what else the script changed in the file stays. A script must not change that pin: the journey fails when it did.
-- **A script that stands in for a command does what the newest version's command does,** since an adopter runs the CLI they arrived at. `v0.2.0/05-delete-dns-tf.sh` stands in for the takeover of `cluster sync`: a change to that takeover changes the script too.
+- **A script that stands in for a command does what the newest version's command does,** since that is the one an adopter runs after an update in one go. `v0.2.0/05-delete-dns-tf.sh` stands in for the takeover of `cluster sync`: a change to that takeover changes the script too.
 - **It does nothing where its step does not apply,** and leaves out what a step does on a cluster, a host or at a provider.
 - **A script that fails, a file that is not executable, or a folder for a version that is neither released nor in progress fails the journey,** which names it.
 
@@ -79,5 +79,6 @@ A note that asks the adopter to change a file of the project gets a script in `t
 
 - What a step does on a cluster, a host or at a provider.
 - A project that is not on github.com, or that uses a mirror.
+- What an older version's command left behind, where a script stands in for it: the script does what the newest one does on both ways. An update step that cleans up after the older command needs its own test in `cli/internal/update/`.
 - How a released CLI hands the update in one go over to the newer CLI: the journey starts it with your checkout's.
 - A project of a version between the oldest and the latest. The tests in `cli/internal/update/` cover each version's steps.
