@@ -6,9 +6,9 @@ A plan, not a description of the repo.
 
 **Tracked by:** [#1338](https://github.com/a-h-i/autark8s/issues/1338) (blocks [#147](https://github.com/a-h-i/autark8s/issues/147)).
 
-| File                         | Holds                                                        |
-| ---------------------------- | ------------------------------------------------------------ |
-| [outline.md](outline.md)     | What is wanted, why, how we will know, and what is left out  |
-| [design.md](design.md)       | The architecture, the single iteration, and how it is proven |
-| [decisions.md](decisions.md) | What was decided in discovery, why, and what was rejected    |
-| [findings.md](findings.md)   | Verified facts from the code and dependencies                |
+| File                         | Holds                                                       |
+| ---------------------------- | ----------------------------------------------------------- |
+| [outline.md](outline.md)     | What is wanted, why, how we will know, and what is left out |
+| [design.md](design.md)       | The architecture, the two iterations, and how each is shown |
+| [decisions.md](decisions.md) | What was decided, why, and what was rejected                |
+| [findings.md](findings.md)   | Verified facts from the code and dependencies               |
