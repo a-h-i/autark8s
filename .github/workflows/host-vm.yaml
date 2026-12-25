@@ -10,13 +10,13 @@ name: host-vm
 # with a key made in the job (tests/host-vm/repo.sh), so a change to them runs this workflow too. A release run (release.yaml) starts the upgrade tests from the
 # highest published full release below the tag, runs no fresh scenario, and runs nothing when there is none.
 # The nightly run (host-vm-nightly.yaml) does the same at main's head, from the highest published full release.
+# Its cli/ paths are the packages whose code its host verbs run, not all that they import.
 # A change to only docs, the CLI's Go tests or test data, or mise.toml does not start it.
 on:
   push:
     branches: [main, "release/**"]
     paths:
       - ansible/**
-      - scripts/lib/lib.sh
       - cli/go.mod
       - cli/go.sum
       - cli/autark8s/*.go
@@ -26,19 +26,15 @@ on:
       - cli/autark8s/cmd/interact/**
       - cli/autark8s/cmd/report/**
       - cli/internal/ansible/**
-      - cli/internal/buildinfo/**
-      - cli/internal/component/**
       - cli/internal/homepath/**
-      - cli/internal/kustomization/**
       - cli/internal/openssh/**
       - cli/internal/project/**
-      - cli/internal/release/**
       - cli/internal/secrets/**
+      - cli/internal/tool/**
       - cli/internal/topology/**
       - cli/internal/trustroots/**
       - cli/internal/check/home/embed.go
       - cli/internal/unlock/**
-      - cli/internal/yamledit/**
       - cli/internal/check/home/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/install"
