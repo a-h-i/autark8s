@@ -5,6 +5,7 @@
 package atomicfile_test
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -37,5 +38,25 @@ func TestTheOldFileStaysWholeUntilTheNewOneReplacesIt(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 1 {
 		t.Errorf("the folder holds %v, %v", entries, err)
+	}
+}
+
+func TestAWriteThatCannotReplaceLeavesNothingBehind(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "taken")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := atomicfile.Write(path, []byte("new"), 0o600)
+	var failed *os.LinkError
+	if !errors.As(err, &failed) || failed.Op != "rename" || failed.New != path {
+		t.Fatalf("not a failed rename to %s: %v", path, err)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0].Name() != "taken" {
+		t.Errorf("left behind: %v", left)
 	}
 }

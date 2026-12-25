@@ -16,6 +16,7 @@ func Write(path string, content []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
+	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(content)
 	if merr := tmp.Chmod(perm); werr == nil {
 		werr = merr
@@ -24,7 +25,6 @@ func Write(path string, content []byte, perm os.FileMode) error {
 		werr = cerr
 	}
 	if werr != nil {
-		os.Remove(tmp.Name())
 		return werr
 	}
 	return os.Rename(tmp.Name(), path)
