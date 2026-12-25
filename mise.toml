@@ -26,7 +26,7 @@ go = "1.27.5"
 ripgrep = "16.0.0"
 fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the lint:schemas task).
-jsonschema = "17.3.3"
+jsonschema = "17.3.4"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
 hadolint = "2.17.0"
 trivy = "0.77.0"
