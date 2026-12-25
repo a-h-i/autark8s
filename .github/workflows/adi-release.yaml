@@ -91,7 +91,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           # A release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked go trivy cosign oras
