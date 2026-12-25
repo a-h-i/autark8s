@@ -67,7 +67,7 @@ In CI, `pkg-check.yaml` runs `check-unit` for each unit and release `checks` lis
 
 - **Nothing else that is merged starts a publish,** but a change to `distributions.yaml`, the public key or, for the RPMs, `publish-rpm`, which writes `autark8s.repo`. Each of the two runs one publish at a time.
 - **A publish that fails is red, and nothing tries again by itself:** rerun it (`gh run rerun <run id>`). A rerun builds the same commit, so when the fault is in the repository, give a package a new version with the fix.
-- **A version that a later change reverts or replaces before a publish of it succeeds is not published by itself.** Rerun its run to publish it.
+- **Each matching merge to `main` queues its own publish run at that commit,** so a later change that reverts or replaces a version does not cancel that queued run. Only if that run fails or is cancelled (including past GitHub's queue limit) is the version left unpublished; rerun it to publish it.
 - **A published package is never replaced:** a change to a package's contents without a new version is not published.
 - **A package has its own version,** apart from autark8s's releases, and every version stays published.
 - **A publish of RPMs that stops between `repomd.xml.asc` and `repomd.xml`** leaves `dnf` refusing the repository with `repomd.xml GPG signature verification error: Bad PGP signature`, as it does for the second or two between the two uploads of any publish. Rerun that `rpm-publish` run (`gh run rerun <run id>`), failed or cancelled, to repair it. Don't wait for the next publish, which can be weeks away.
