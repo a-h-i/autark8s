@@ -40,7 +40,7 @@
     group: root
     mode: "0600"
 
-- name: Give the LUKS volume its keyfile as a key, as after a reinstall
+- name: Give the LUKS volume its keyfile as a key, as when the keyfile was lost
   when: luks_passphrase is defined
   block:
     - name: Try the keyfile on the LUKS volume
