@@ -122,6 +122,17 @@ green() {
   [[ $output == *"no push run of check on $base on release/v0.0; tag a commit whose push ran CI"* ]]
 }
 
+@test "a check started by hand on the tag's commit does not stand in for its push run" {
+  run_of check release/v0.0 "$branch_tip" workflow_dispatch success
+  for workflow in macos host-vm install-vm; do
+    run_of "$workflow" release/v0.0 "$branch_tip" push success
+  done
+  git tag v0.0.4 "$branch_tip"
+  run "$repo/scripts/release-gate" v0.0.4
+  [ "$status" -eq 1 ]
+  [[ $output == *"no push run of check on $branch_tip on release/v0.0; tag a commit whose push ran CI"* ]]
+}
+
 @test "a newest branch run of host-vm still in progress fails it" {
   green main "$base"
   git tag v0.0.4 "$branch_tip"
