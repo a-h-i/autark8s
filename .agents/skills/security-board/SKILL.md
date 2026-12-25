@@ -21,11 +21,11 @@ scripts/board work security-board <scope>
 
 Read what the scope gives and enough around it to follow each path: who calls it, what it trusts, where its input comes from.
 
-| Scope    | Read                                      | Look for                                                              |
-| -------- | ----------------------------------------- | --------------------------------------------------------------------- |
-| `merged` | Each pull request under `take`, as merged | What the change gives an attacker, and whether it loosened a guard    |
-| `rotate` | The part, as it is at `main`              | The same, in code no merge has touched since it was last read         |
-| `open`   | The board's open pull requests and issues | What stands between each and being closed, and each fix and a release |
+| Scope    | Read                                                      | Look for                                                              |
+| -------- | --------------------------------------------------------- | --------------------------------------------------------------------- |
+| `merged` | Each pull request under `take`, as merged                 | What the change gives an attacker, and whether it loosened a guard    |
+| `rotate` | The part, as it is at `main`                              | The same, in code no merge has touched since it was last read         |
+| `open`   | The board's open pull requests and issues, and what waits | What stands between each and being closed, and each fix and a release |
 
 Name a risk by what someone could do here, never by its kind. "This handles a secret" is a kind, and no amount of guarding ever meets it. "A token is printed in the workflow's log, which anyone can read" is a risk: it is there or it is not. So follow each path to its end: who reaches it, with what they control, across which boundary of trust, and what they hold afterwards. Look hardest where a change moved such a boundary: a secret's reach, a privilege, a listener, an input that becomes a command, a check of who is calling, a key or a signature, a pinned dependency, and what a step leaves behind when it dies halfway.
 
