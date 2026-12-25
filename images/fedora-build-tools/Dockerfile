@@ -6,7 +6,7 @@
 ARG RELEASE=45
 # A base for each release packaging/distributions.yaml lists; Renovate moves its tag and its digest.
 # Fedora's own registry keeps a digest after the tag moves on; quay.io drops it within a day.
-FROM registry.fedoraproject.org/fedora:45@sha256:eb6cfbd441875644bd3f8df8e43347a667753268b42e856441b271c4c2748e43 AS release-45
+FROM registry.fedoraproject.org/fedora:45@sha256:d6fed9d867dfa666f09fb8b1a2447b8e80bc63fefd59c6b2e1860232f19605e3 AS release-45
 
 # Go at mise.lock's pin, not Fedora's; CI=1 skips mise.toml's postinstall hook.
 FROM ghcr.io/jdx/mise:2026.12.17-debian@sha256:8add90a63859b03ccc6a38ed2a0df5d862daf568bd50a816a00016a59cc379c4 AS go
