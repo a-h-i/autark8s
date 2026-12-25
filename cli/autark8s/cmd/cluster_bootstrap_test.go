@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // bootstrapProject is a copy of the fixture project, with stubs of the tools that reach its cluster ci; changes is the file
@@ -53,8 +54,8 @@ func bootstrapProject(t *testing.T) (root, changes string) {
 	t.Setenv("AUTARK8S_PLATFORM", platform)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
-	stubTool(t, "sops", "#!/bin/sh\nprintf eA==\n")
-	stubTool(t, "talosctl", "#!/bin/sh\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n")
+	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
+	stubTool(t, "talosctl", "#!/bin/sh\nfor last; do :; done; touch \"$last\"\n")
 	stubTool(t, "helm", "#!/bin/sh\necho helm >>"+changes+"\n")
 	stubTool(t, "kubectl", "#!/bin/sh\ncase \"$*\" in *'get nodes'*) seq 50 ;; *'-f -') cat >>"+changes+" ;; esac\n")
 	return root, changes

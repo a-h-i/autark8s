@@ -15,6 +15,7 @@ import (
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/release"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 // cliVar makes the test binary run as the autark8s command, so a test runs it in a process of its own, as a person does.
@@ -59,8 +60,8 @@ func newCommandProject(t *testing.T, autark8sYAML, apiHostname, clusterLines, cr
 	writeLiveFile(t, stubs, "credentials.json", credentialsJSON)
 	for name, script := range map[string]string{
 		"findmnt":  "#!/bin/sh\necho tmpfs\n",
-		"sops":     "#!/bin/sh\ncase \"$*\" in *passphrase*) printf 'a passphrase for the test, long enough' ;; *json*) cat " + credentials + " ;; *) printf eA== ;; esac\n",
-		"talosctl": "#!/bin/sh\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n",
+		"sops":     "#!/bin/sh\ncase \"$*\" in *passphrase*) printf 'a passphrase for the test, long enough' ;; *json*) cat " + credentials + " ;; " + tooltest.TalosCA(t) + " *) printf eA== ;; esac\n",
+		"talosctl": "#!/bin/sh\nfor last; do :; done; touch \"$last\"\n",
 	} {
 		writeLiveFile(t, stubs, name, script)
 		if err := os.Chmod(filepath.Join(stubs, name), 0o755); err != nil {
