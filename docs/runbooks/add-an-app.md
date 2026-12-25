@@ -113,7 +113,7 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 **A hostname outside the cluster's own domain:** beyond `<cluster>.<dns.infra.zone>` and named app zones, declare the zone and `autark8s cluster sync` renders the rest (as `production` does for `git.apps.example.com`; see [DNS](../project/dns.md)):
 
 - **Zone:** add it to `dns.zones` in `autark8s.yaml` with its `provider`, and name it in the cluster's `dns.app_zones` (`topology/clusters/<cluster>.yaml`).
-- **Writer credentials:** create `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with `autark8s secret new`, and set `dns.writers.<provider>` if the provider requires a writer identity (`rfc2136` takes none).
+- **Writer credentials:** create `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with `autark8s secret new`, and set `dns.writers.<provider>` if the provider requires a writer identity (an Azure object ID, IAM ARN, or Google service account email; `rfc2136` takes none) so sync grants it access to the zone.
 - **Another provider:** add it under `dns.providers` with its credentials and reference it from the zone's `provider`; sync renders a separate external-dns and solver with its own owner ID.
 
 ## 6. Disk
