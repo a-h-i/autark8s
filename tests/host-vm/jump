@@ -12,6 +12,8 @@
 # The installer must be a system the VM booted into after the starting one,
 # take the admin's key and no empty password, and have the uplink under the installer's name with
 # the host file's address and the gateway, set and not leased.
+# Before the jump, `autark8s host add --read-hardware` and `autark8s host pull`
+# must read that starting system's hardware as the VM has it.
 # The play is told not to wait for the install, so it ends by itself there,
 # and nothing the installer does afterwards is looked at. A failed run keeps
 # its logs in .cache/host-vm/jump/<system>.<id>/ (or under $HOST_VM_CACHE).
@@ -51,10 +53,61 @@ expect() {
   [[ $2 == $3 ]] || vm_fail "the installer's $1 is '$2'"
 }
 
+# host_file_is <what wrote it> <file>: fails unless the file's hardware block is the VM's.
+host_file_is() {
+  local memory want
+  memory=$(sed -n 's/^  memory_mib: //p' "$2")
+  # The kernel keeps some of the VM's 4096 MiB for itself, how much depends on the system.
+  [[ $memory =~ ^[0-9]+$ ]] && ((memory > 3500 && memory <= 4096)) || vm_fail "$1 read a memory of '$memory' MiB"
+  want="hardware:
+  memory_mib: $memory
+  uplink:
+    mac: \"$HOST_VM_MAC\"
+    prefix: 24
+    gateway: 10.0.2.2
+  drives:
+$(hardware_drive VMDATA0001 "$HOST_VM_DATA_GIB")
+$(hardware_drive VMDATA0002 "$HOST_VM_DATA_GIB")
+$(hardware_drive VMSYS0001 "$HOST_VM_SYSTEM_GIB")"
+  diff <(echo "$want") <(sed -n '/^hardware:/,$p' "$2") >&2 || vm_fail "$1 did not write the VM's hardware (< wanted, > written)"
+}
+
+hardware_drive() {
+  printf '    - id: %s\n      capacity_gib: %s\n      type: nvme\n      model: "QEMU NVMe Ctrl"' "$(vm_drive_id "$1")" "$2"
+}
+
+# read_hardware: describes the VM with `host add` and `host pull`, in place of the fixture's host file, which it puts back.
+read_hardware() {
+  local tree=$HOST_VM_STATE/tree-head bin=$HOST_VM_STATE/standin-bin file kept=$HOST_VM_STATE/fixture-host.yaml out
+  file=$tree/topology/hosts/$HOST_VM_NAME.yaml
+  mkdir -p "$bin"
+  # The CLI runs the user's ssh with its settings: this one reaches the VM through QEMU's port forward.
+  cat >"$bin/ssh" <<SSH
+#!/bin/sh
+exec $(command -v ssh) -F /dev/null -i "$HOST_VM_STATE/id_ed25519" -p $VM_PORT -o HostName=127.0.0.1 -o IdentitiesOnly=yes \
+  -o IdentityAgent=none -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes "\$@"
+SSH
+  chmod +x "$bin/ssh"
+  mv "$file" "$kept"
+  PATH=$bin:$PATH tree_host "$tree" add "$HOST_VM_NAME" --address 10.0.2.15 --region test --read-hardware >&2 \
+    || vm_fail "host add could not read the VM's hardware"
+  host_file_is "host add" "$file"
+  grep -qx '  shared: \[0, 1\]' "$file" || vm_fail "host add did not write the VM's two CPUs"
+  out=$(PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME") || vm_fail "host pull could not read the VM's hardware"
+  [[ $out == *"matches the server" ]] || vm_fail "host pull changed what host add had just written: $out"
+  sed 's/^    gateway: .*/    gateway: 10.0.2.99/' "$file" >"$HOST_VM_STATE/wrong-gateway.yaml"
+  cp "$HOST_VM_STATE/wrong-gateway.yaml" "$file"
+  PATH=$bin:$PATH tree_host "$tree" pull "$HOST_VM_NAME" >&2 || vm_fail "host pull could not correct a gateway"
+  host_file_is "host pull" "$file"
+  mv "$kept" "$file"
+  vm_say "host add and host pull read the VM's hardware"
+}
+
 jump_from() {
   local system=$1 log=$HOST_VM_STATE/install.log before started
   install_setup
   install_standin "$system"
+  read_hardware
   before=$(standin_ssh cat /proc/sys/kernel/random/boot_id)
   vm_say "running the install playbook until the installer answers"
   started=$SECONDS
