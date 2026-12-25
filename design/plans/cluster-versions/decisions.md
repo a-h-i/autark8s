@@ -8,6 +8,13 @@
 - **Why:** it has a real dry run, where an OpenTofu plan shows only the version's change. It leaves room for our own checks and an etcd snapshot. Talos upgrades need the CLI to drive the nodes anyway, so one command serves both.
 - **Rejected:** `cluster sync` upgrades through the provider's `talos_cluster`, as it does today. It calls the same library, so the order, the waits and the missing health check are the same; it has no dry run of the upgrade.
 
+### The dry run is `talosctl`'s, with its image pre-pull
+
+- **Decided (maintainer, 2026-12-25):** the dry run runs `talosctl upgrade-k8s --dry-run` as it is, pre-pull included.
+- **Why:** it gives upstream's checks and the change of each component on each node, shows that every image can be pulled, and leaves the images ready for the upgrade.
+- **Rejected:** `--pre-pull-images=false`, which keeps the dry run to half a second and off the nodes' disks, but finds an image that can't be pulled only when the upgrade starts.
+- **Rejected:** a dry run of our own that only reads each node's version. It writes nothing, and loses upstream's checks until the upgrade.
+
 ### OpenTofu never upgrades Kubernetes
 
 - **Decided (maintainer, 2026-12-25):** `lifecycle { ignore_changes = [kubernetes_version] }` on `talos_cluster`.
