@@ -11,4 +11,4 @@ A plan, not a description of the repo.
 | [outline.md](outline.md)     | What is wanted, why, how we will know, the limits         |
 | [design.md](design.md)       | The iterations, what each proves, and what stays unproven |
 | [decisions.md](decisions.md) | What was decided, why, and what was rejected              |
-| [iterations/](iterations/)   | The scenarios of iteration 3, the last one, approved      |
+| [iterations/](iterations/)   | The scenarios of the wipe and of the page, approved       |
