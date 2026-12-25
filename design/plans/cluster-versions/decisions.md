@@ -20,7 +20,7 @@
 - **Decided (maintainer, 2026-12-25):** `lifecycle { ignore_changes = [kubernetes_version] }` on `talos_cluster`.
 - **Why:** `kubernetes_version` is required there and a change runs the provider's upgrade, so without it a bump and a sync upgrade with no dry run.
 - **Rejected:** keeping the provider as a second path. Two ways to upgrade, and the unguarded one is the easier to reach by accident.
-- **Reopen when:** a spike shows `ignore_changes` breaks a new cluster's bootstrap or a recovery.
+- **Reopen when:** a spike shows `ignore_changes` breaks a control plane's recovery. A new cluster's bootstrap passed with it.
 
 ### The file states the version
 
