@@ -1,4 +1,5 @@
-# An AlmaLinux host for tests: systemd as its first process, SSH for root by key, Python for Ansible, and libvirt for volumes.
+# An AlmaLinux host for tests: systemd as its first process, SSH for root by key, Python for Ansible, libvirt for volumes,
+# and cryptsetup, which works on an image file there and can't open one.
 # libvirt has no QEMU, so it defines no VM. openssh-clients and xorriso let the host act as a workstation too.
 # It has no network card, drive or kernel of its own: it is a container of the machine that runs the test.
 # The tests run it with podman only, and the image scan in CI also builds it with docker: an instruction has to work in both.
@@ -6,6 +7,7 @@ FROM quay.io/almalinuxorg/almalinux:10.3@sha256:498b0b31dab82c3be22ac50efb8bf865
 # Upgraded at build, so the image has the release's errata without a pin per package.
 RUN dnf -y upgrade --refresh \
   && dnf -y install --setopt=install_weak_deps=False \
+    cryptsetup \
     libvirt-client \
     libvirt-daemon-driver-qemu \
     libvirt-daemon-driver-storage-core \
