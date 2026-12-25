@@ -39,3 +39,21 @@ func TestTheOldFileStaysWholeUntilTheNewOneReplacesIt(t *testing.T) {
 		t.Errorf("the folder holds %v, %v", entries, err)
 	}
 }
+
+func TestAWriteThatCannotReplaceLeavesNothingBehind(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "taken")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicfile.Write(path, []byte("new"), 0o600); err == nil {
+		t.Fatal("replaced a folder")
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0].Name() != "taken" {
+		t.Errorf("left behind: %v", left)
+	}
+}
