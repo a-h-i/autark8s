@@ -3,7 +3,7 @@ kind: cluster
 body: |-
   `autark8s cluster add` writes `talos_version: v1.14.9` and `kubernetes_version: v1.37.4`. Before, it wrote v1.14.7 and v1.37.3, and Kubernetes v1.37.3 has two vulnerabilities rated high: [CVE-2026-126533](https://github.com/kubernetes/kubernetes/issues/144790) and [CVE-2026-124275](https://github.com/kubernetes/kubernetes/issues/144789). The project's `talosctl` and `kubectl` move to the same releases.
 
-  - **A cluster you have stays on the versions in its file,** and so keeps the vulnerabilities if that is v1.37.3 or older. This release doesn't upgrade it.
+  - **A cluster you have stays on the versions in its file,** and keeps the vulnerabilities if the advisories list its version. This release doesn't upgrade it. Both advisories have a mitigation for a cluster that stays.
   - **Talos 1.14 gets no more community patches:** its support ended when Talos v1.15.0 shipped.
 custom:
   Title: |-
