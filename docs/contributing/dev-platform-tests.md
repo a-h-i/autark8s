@@ -249,7 +249,7 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 ### The `worker` stage
 
-`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. Use it for a change to that page, to what a sync destroys with a worker, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 30 minutes: the cluster stage takes about 24, the removal about 4.
+`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. Use it for a change to that page, to what a sync destroys with a worker, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 30 minutes: the cluster stage takes about 23, the removal 4 to 8.
 
 It has no `--break`. The judgements of the page's lists, of the sync's plan and of the node's finalizer are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
 
