@@ -16,26 +16,29 @@
 # and answers from files in $GH: merged.json, open.json, authored.json, issues.json and also.json (the issues of
 # the label area/docs) for the lists, branches for the branch names, and body.md for the dashboard issue's body,
 # which `gh issue edit --body-file` replaces. An issue or a pull request <n> is open and titled "title <n>",
-# unless $GH/closed names it. With GH_FAIL set the stub fails with that text.
+# unless $GH/closed names it. The trusted account `owner` opened it, unless its entry has an `author` or
+# $GH/strangers has a line `<n> issue` or `<n> pr`. With GH_FAIL set the stub fails with that text.
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  export GH=$BATS_TEST_TMPDIR/gh BOARDS_FILE=$BATS_TEST_TMPDIR/boards.json
+  export GH=$BATS_TEST_TMPDIR/gh BOARDS_FILE=$BATS_TEST_TMPDIR/boards.json TRUSTED_ACCOUNTS=$BATS_TEST_TMPDIR/accounts.json
   mkdir -p "$GH" "$BATS_TEST_TMPDIR/bin"
   cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >>"$GH/calls"
 [ -z "$GH_FAIL" ] || { echo "$GH_FAIL" >&2; exit 1; }
+opened() { python3 -c 'import json, sys; print(json.dumps([{"author": {"login": "owner"}, **item} for item in json.load(open(sys.argv[1]))]))' "$1"; }
 case "$1 $2 $*" in
 "pr list"*"--state merged"*) cat "$GH/merged.json" ;;
-"pr list"*"--author app/bot"*) cat "$GH/authored.json" ;;
-"pr list"*) cat "$GH/open.json" ;;
-"issue list"*"--label area/docs"*) cat "$GH/also.json" ;;
-"issue list"*) cat "$GH/issues.json" ;;
+"pr list"*"--author app/bot"*) opened "$GH/authored.json" ;;
+"pr list"*) opened "$GH/open.json" ;;
+"issue list"*"--label area/docs"*) opened "$GH/also.json" ;;
+"issue list"*) opened "$GH/issues.json" ;;
 "api repos/{owner}/{repo}/branches"*) cat "$GH/branches" ;;
 "api repos/{owner}/{repo}/issues/"*)
   number=${2##*/}
   if grep -qx "$number" "$GH/closed"; then echo closed; else echo open; fi
+  if kind=$(grep "^$number " "$GH/strangers"); then echo stranger; echo "${kind#* }"; else echo owner; echo issue; fi
   echo "title $number"
   ;;
 "issue view"*) python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "$GH/body.md" ;;
@@ -46,7 +49,9 @@ STUB
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
   cd "$BATS_TEST_TMPDIR"
   for list in merged open issues also authored; do echo '[]' >"$GH/$list.json"; done
+  echo '{"people": ["owner"], "reporters": ["reporter"], "apps": ["bot"]}' >"$TRUSTED_ACCOUNTS"
   : >"$GH/closed"
+  : >"$GH/strangers"
   : >"$GH/branches"
   echo 'An older body.' >"$GH/body.md"
   cat >"$BOARDS_FILE" <<'BOARDS'
@@ -206,6 +211,31 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   echo "[$(issue 9 2026-01-04)]" >"$GH/also.json"
   board record test-board open --run https://example.test/1 --waiting '1=the maintainer' --waiting '11=CI'
   grep -q '^| `open` | \[.*\](https://example.test/1) | its open work | 1 pull requests, 4 issues, 2 waiting |$' "$GH/body.md"
+}
+
+# by <number> <login>: one open issue or pull request by that account, as `gh ... list --json` gives it.
+by() { printf '{"number":%s,"title":"title %s","updatedAt":"2026-01-01","labels":[],"author":{"login":"%s"}}' "$1" "$1" "$2"; }
+
+titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.load(sys.stdin)[sys.argv[1]]], sep=", ")' "$1" <<<"$output"; }
+
+@test "open says unknown for the title of an account that is not trusted, and gives the others'" {
+  echo "[$(by 11 stranger),$(by 12 app/bot),$(by 13 app/stranger)]" >"$GH/open.json"
+  echo "[$(by 1 stranger),$(by 2 reporter),$(by 3 bot)]" >"$GH/issues.json"
+  board work test-board open
+  [ "$status" -eq 0 ]
+  [ "$(titles pull_requests)" = 'A PR by unknown, title 12, A PR by unknown' ]
+  [ "$(titles issues)" = 'An issue by unknown, title 2, An issue by unknown' ]
+  [[ $output != *stranger* ]]
+}
+
+@test "what waits says unknown for the title of an account that is not trusted, in work and on the dashboard" {
+  printf '%s\n' '5 issue' '11 pr' >"$GH/strangers"
+  board record test-board open --run https://example.test/1 --waiting '5=CI' --waiting '6=CI' --waiting '11=CI'
+  grep -qx '| #5 An issue by unknown | CI |' "$GH/body.md"
+  grep -qx '| #6 title 6 | CI |' "$GH/body.md"
+  grep -qx '| #11 A PR by unknown | CI |' "$GH/body.md"
+  board work test-board open
+  [ "$(titles waiting)" = 'An issue by unknown, title 6, A PR by unknown' ]
 }
 
 @test "an authored scope gives the author's open pull requests, names the held ones, and counts the rest" {

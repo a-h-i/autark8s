@@ -34,6 +34,10 @@ which is its name unless the file gives one, decides what it gets:
   table are under `waiting`, with what they wait on.
 - branches: the branches on GitHub that match the scope's `pattern`.
 
+An open issue or pull request by an account that .agents/trusted-accounts.json
+does not name has "An issue by unknown" or "A PR by unknown" for its title, in
+`work` and on the dashboard. scripts/comments reads the same file.
+
 Every scope also gives `may_open`: how many pull requests the board may still
 open before it reaches its limit of open ones.
 
@@ -54,7 +58,8 @@ the comment at its end, which only an account that may edit the issue can change
 Two runs that record at the same moment can lose one record: schedule a board's
 scopes apart.
 
-Needs `gh`, logged in. BOARDS_FILE names another boards file.
+Needs `gh`, logged in. BOARDS_FILE names another boards file, and
+TRUSTED_ACCOUNTS another accounts file.
 """
 
 import argparse
@@ -69,6 +74,7 @@ import sys
 import tempfile
 
 BOARDS = pathlib.Path(__file__).resolve().parent.parent / ".agents/review-boards/boards.json"
+ACCOUNTS = BOARDS.parent.parent / "trusted-accounts.json"
 STATE = re.compile(r"<!-- board-state\n(.*?)\n-->", re.S)
 MOST = 1000
 
@@ -80,18 +86,32 @@ def gh(*args):
     return done.stdout
 
 
-def listed(what, *args):
-    return json.loads(gh(what, "list", "--state", "open", "--limit", str(MOST), *args))
+def title_by(login, what, title):
+    """The title, or who it is by when that account is not trusted. An app's login is `app/<name>` or `<name>[bot]`."""
+    accounts = json.loads(pathlib.Path(os.environ.get("TRUSTED_ACCOUNTS", ACCOUNTS)).read_text())
+    app = login.removeprefix("app/").removesuffix("[bot]")
+    trusted = accounts["apps"] if app != login else accounts["people"] + accounts["reporters"]
+    if app in trusted:
+        return title
+    return "A PR by unknown" if what == "pr" else "An issue by unknown"
+
+
+def listed(what, fields, *args):
+    limit = ["--state", "open", "--limit", str(MOST)]
+    found = json.loads(gh(what, "list", *limit, *args, "--json", f"{fields},author"))
+    for item in found:
+        item["title"] = title_by(item.pop("author")["login"], what, item["title"])
+    return found
 
 
 def open_pull_requests(board):
     fields = "number,title,isDraft,updatedAt,mergeable,mergeStateStatus,reviewDecision"
-    found = listed("pr", "--label", board["label"], "--json", fields)
+    found = listed("pr", fields, "--label", board["label"])
     return sorted(found, key=lambda item: item["number"])
 
 
 def open_issues(board, label, waiting):
-    found = listed("issue", "--label", label, "--json", "number,title,updatedAt")
+    found = listed("issue", "number,title,updatedAt", "--label", label)
     kept = [item for item in found if item["number"] != board["dashboard"] and str(item["number"]) not in waiting]
     return sorted(kept, key=lambda item: item["updatedAt"])
 
@@ -121,7 +141,7 @@ def open_work(board, scope, pull_requests, waiting):
 
 
 def authored_prs(scope):
-    found = listed("pr", "--author", scope["author"], "--json", "number,title,labels,headRefName,createdAt")
+    found = listed("pr", "number,title,labels,headRefName,createdAt", "--author", scope["author"])
     return sorted(found, key=lambda item: item["number"])
 
 
@@ -175,13 +195,20 @@ def read_state(board):
     return json.loads(found.group(1)) if found else {"scopes": {}, "waiting": {}}
 
 
+def looked_up(number):
+    """The state and the title of an issue or a pull request."""
+    fields = '.state, .user.login, (if .pull_request then "pr" else "issue" end), .title'
+    state, login, what, title = gh("api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq", fields).split("\n", 3)
+    return state, title_by(login, what, title.strip())
+
+
 def still_waiting(waiting, named):
     """What waited before and what this run names, without what a run cleared and what is closed."""
     kept = {}
     for number, on in {**{number: item["on"] for number, item in waiting.items()}, **named}.items():
-        state, title = gh("api", f"repos/{{owner}}/{{repo}}/issues/{number}", "--jq", ".state, .title").split("\n", 1)
+        state, title = looked_up(number)
         if on and state == "open":
-            kept[number] = {"on": on, "title": title.strip()}
+            kept[number] = {"on": on, "title": title}
     return kept
 
 
