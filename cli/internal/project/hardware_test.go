@@ -86,6 +86,29 @@ func TestParseHardwareLeavesOutAPrefixOrGatewayTheServerDoesNotHave(t *testing.T
 	}
 }
 
+func TestParseHardwareReadsAnAddressWithAPrefixOf32(t *testing.T) {
+	out := strings.NewReplacer(`"198.51.100.10","prefixlen":26`, `"198.51.100.10","prefixlen":32`, `"flags":[]`, `"flags":["onlink"]`).Replace(string(dedicatedServer))
+	hw, _, err := parseHardware([]byte(out), "198.51.100.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Uplink{MAC: "00:00:5e:00:53:54", Prefix: 32, Gateway: "198.51.100.1"}); hw.Uplink != want {
+		t.Errorf("read as %+v, want %+v", hw.Uplink, want)
+	}
+}
+
+func TestParseHardwareLeavesOutAZramDisk(t *testing.T) {
+	first := `{"blockdevices": [`
+	out := strings.Replace(string(dedicatedServer), first, first+`{"name": "zram0", "size": 8589934592, "rota": false, "model": null, "type": "disk", "tran": null},`, 1)
+	hw, _, err := parseHardware([]byte(out), "198.51.100.10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hw.Drives) != 3 {
+		t.Errorf("drives read as %+v, want the server's three", hw.Drives)
+	}
+}
+
 func TestParseHardwareReadsAnOlderLsblk(t *testing.T) {
 	out := strings.Replace(string(dedicatedServer),
 		`{"name": "sda", "size": 2000398934016, "rota": true,`,
