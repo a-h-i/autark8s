@@ -24,6 +24,9 @@ const (
 	maxVLAN = 4091
 )
 
+// ValidVLAN says whether a vSwitch may have the VLAN ID.
+func ValidVLAN(vlan int) bool { return vlan >= minVLAN && vlan <= maxVLAN }
+
 // VSwitch is what a vSwitch's starter topology file is written from.
 type VSwitch struct {
 	ID       int
@@ -38,7 +41,7 @@ func (v VSwitch) validate() error {
 		return err
 	}
 	switch {
-	case v.VLAN != 0 && (v.VLAN < minVLAN || v.VLAN > maxVLAN):
+	case v.VLAN != 0 && !ValidVLAN(v.VLAN):
 		return fmt.Errorf("vlan %d: must be %d to %d", v.VLAN, minVLAN, maxVLAN)
 	}
 	for i, c := range v.Clusters {

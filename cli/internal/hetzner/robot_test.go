@@ -5,6 +5,7 @@
 package hetzner
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -90,6 +91,18 @@ func TestSwitchResponseEvidence(t *testing.T) {
 		err := (robot{}).request(t.Context(), tc.method, tc.path, nil, target)
 		if (err == nil) != tc.ok {
 			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
+
+func TestARobotVSwitchHasAVLANInTheRange(t *testing.T) {
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	for vlan, ok := range map[int]bool{3999: false, 4000: true, 4091: true, 4092: false} {
+		http.DefaultTransport = robotReply{200, fmt.Sprintf(`[{"id":42,"vlan":%d,"name":"blue","cancelled":false}]`, vlan)}
+		_, err := (robot{}).switches(t.Context(), false)
+		if ok && err != nil || !ok && (err == nil || err.Error() != "invalid or duplicate Robot vSwitch identity") {
+			t.Errorf("vlan %d: %v", vlan, err)
 		}
 	}
 }
