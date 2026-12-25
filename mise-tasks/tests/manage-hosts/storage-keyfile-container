@@ -1,0 +1,120 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="How the storage role treats a keyfile that is cut short, on a full disk in a container"
+#MISE depends=["ansible-deps"]
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
+#MISE   "ansible/ansible_collections/autark8s/host/meta/**",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/storage/**",
+#MISE   "ansible/ansible_collections/ansible",
+#MISE   "ansible/ansible_collections/autark8s/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__synthetic__",
+#MISE   "ansible/ansible_collections/community",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
+#MISE   "!@gitignore",
+#MISE   "!**/__pycache__/**",
+#MISE ]
+#MISE outputs=[".cache/test-notes/manage-hosts-storage-keyfile-container"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests that the storage role's steps which make a keyfile leave none when its write fails, and that the role stops on a
+# short one, in a container whose /etc/luks is its own. That folder is on the container's /dev/shm, a tmpfs a test can fill.
+# The keyfile tasks by themselves are in storage-ops.
+
+load ../../../tests/scripts/test_host
+
+setup_file() {
+  repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_FILE_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_FILE_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
+  : >"$ANSIBLE_CONFIG"
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
+  export host_id inventory
+  assert_in_test_host
+  # lsblk would list this machine's drives. The container's one drive is /dev/null.
+  inside bash -euo pipefail <<'SH'
+mkdir -p /dev/shm/luks /dev/disk/by-id
+ln -s /dev/shm/luks /etc/luks
+ln -s /dev/null /dev/disk/by-id/nvme-EXAMPLE
+cat >/usr/local/bin/lsblk <<'EOF'
+#!/bin/sh
+echo '{"blockdevices": [{"name": "/dev/null", "maj:min": "259:0", "type": "disk", "start": null}]}'
+EOF
+chmod +x /usr/local/bin/lsblk
+SH
+  cat >play.yml <<'EOF'
+- name: Storage role
+  hosts: host-1
+  gather_facts: false
+  tasks:
+    - name: Run the storage role from one of its task files
+      ansible.builtin.include_role:
+        name: autark8s.host.storage
+        tasks_from: "{{ storage_test_from }}"
+EOF
+}
+
+teardown_file() {
+  stop_test_host
+}
+
+setup() {
+  export BATS_TEST_TIMEOUT=120
+  inside sh -c 'rm -f /dev/shm/fill /etc/luks/*'
+}
+
+# inside <command>: runs the command in the container, with standard input.
+inside() {
+  podman exec -i "$host_id" "$@"
+}
+
+# role <tasks file> <variables as JSON>: runs the role from that tasks file.
+role() {
+  run ansible-playbook -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e "storage_test_from=$1" -e "$2"
+}
+
+fill_the_disk() {
+  run inside sh -c 'cat /dev/zero >/dev/shm/fill'
+  [[ "$output" == *"No space left on device"* ]]
+}
+
+# stopped_with <text>: the role failed, for this reason.
+stopped_with() {
+  [ "$status" -ne 0 ]
+  [[ "${output//$'\n'/ }" == *"$1"* ]] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "formatting a volume on a full disk leaves no keyfile" {
+  fill_the_disk
+  role ops/format_luks '{"storage_action": {"vg": "vms", "at": {"drive": "nvme-EXAMPLE"}}}'
+  stopped_with "No space left on device"
+  [ -z "$(inside ls -A /etc/luks/)" ]
+}
+
+@test "giving a kept volume its keyfile on a full disk leaves no keyfile" {
+  fill_the_disk
+  role keep_luks '{"storage_kept": {"item": {"vg": "vms", "uuid": "example", "open": true, "at": {"drive": "nvme-EXAMPLE"}},
+    "stat": {"exists": false}}}'
+  stopped_with "No space left on device"
+  [ -z "$(inside ls -A /etc/luks/)" ]
+}
+
+@test "the role stops on a short keyfile" {
+  inside touch /etc/luks/vms.key
+  role main '{"luks_passphrase": "passphrase", "hardware_drives": ["nvme-EXAMPLE"],
+    "storage": {"volume_groups": {"vms": {"on": "nvme-EXAMPLE", "encrypted": true}}}}'
+  stopped_with "/etc/luks/vms.key holds 0 bytes, not the 64 random bytes this role writes"
+}
