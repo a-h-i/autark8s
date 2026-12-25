@@ -148,7 +148,7 @@ rd.neednet=1 ip=<address>::<gateway>:<netmask>:::none BOOTIF=01-<the MAC, with d
 
 - **NetworkManager in the initramfs makes one profile of it,** bound to the card with that permanent MAC. A drive or card that comes, goes or dies changes the card's name, and the line still fits.
 - **Nothing for it goes into the initramfs,** so dracut's `hostonly` setting doesn't matter.
-- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have an `rd.luks.uuid=` or `rd.luks.name=` (with or without `rd.`), and a static `ip=`. A host whose initramfs unlocks nothing isn't touched. An `ip=` of another form (DHCP, IPv6) is left as it is, with a message.
+- **The install's kickstart writes the line, and the `network` role keeps it,** on a host whose boot entries have `luks.uuid=` or `luks.name=` (with or without `rd.`), and an `ip=` argument. A host whose initramfs unlocks nothing isn't touched. An `ip=` of another form (DHCP, IPv6) is left as it is, with a message.
 
 ### How a run changes it
 
