@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/secrets"
 	"github.com/a-h-i/autark8s/cli/internal/tool"
@@ -109,7 +110,7 @@ func (c Certificate) Talosconfig(root, cluster, dir string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "talosconfig")
-	return path, replace(path, out)
+	return path, atomicfile.Write(path, out, 0o600)
 }
 
 // Wait is how often to ask an API that doesn't answer, and where to say that it doesn't.
@@ -180,22 +181,5 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 		return "", err
 	}
 	path := filepath.Join(dir, "kubeconfig")
-	return path, replace(path, content)
-}
-
-// replace writes content to path for its owner alone, in one step.
-func replace(path string, content []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".new.")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(content); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return path, atomicfile.Write(path, content, 0o600)
 }

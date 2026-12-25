@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/a-h-i/autark8s/cli/internal/atomicfile"
 	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
 	"github.com/a-h-i/autark8s/cli/internal/topology"
 )
@@ -73,5 +74,5 @@ func OIDCKubeconfig(root, cluster, configHome string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, "kubeconfig-oidc")
-	return path, replace(path, out)
+	return path, atomicfile.Write(path, out, 0o600)
 }
