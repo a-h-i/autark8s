@@ -1220,7 +1220,7 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   sed '/leftover profile autark8s-vlan4000/d' "$said/configure-dry" >"$said/other"
   run e2e_worker_configure_refused "$said/other"
   [ "$output" = "the dry run's differences are not the page's: leftover profile autark8s-br-vlan4000" ]
-  sed 's/"differences": \[/&\n            "br-vlan4000 is missing",/' "$said/configure-dry" >"$said/other"
+  awk '{ print } /"differences":/ { print "            \"br-vlan4000 is missing\"," }' "$said/configure-dry" >"$said/other"
   run e2e_worker_configure_refused "$said/other"
   [[ $output == "the dry run's differences are not the page's: br-vlan4000 is missing"* ]]
   run e2e_worker_configure_refused "$said/sync-listed"
@@ -1251,7 +1251,8 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   : | tee "$host/nets" "$host/vms" "$host/pool-images" "$host/pool-vms" >"$host/lvs"
   run e2e_worker_host_has
   [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
-  sed -i '/vlan4000/d' "$host/links"
+  sed '/vlan4000/d' "$host/links" >"$host/other"
+  mv "$host/other" "$host/links"
   run e2e_worker_host_has
   [[ $status -eq 0 && -z $output ]]
   local case added want
