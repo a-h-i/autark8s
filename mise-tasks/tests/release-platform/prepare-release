@@ -221,6 +221,7 @@ journey() {
   journey unreleased/01-a.sh second
   run prepare v0.2.0
   [ "$status" -eq 0 ]
+  [[ $output == *"tests/update-journey/v0.2.0/01-a.sh is replaced"* ]]
   [ "$(cat "$co/tests/update-journey/v0.2.0/01-a.sh")" = second ]
   [ ! -e "$co/tests/update-journey/unreleased" ]
 }
@@ -396,6 +397,11 @@ tree() { (cd "$co" && find . -path ./.git -prune -o -type f -print | sort); }
 
 @test "refuses uncommitted changes outside docs/releases" {
   echo x >>"$co/pins.txt"
+  want="uncommitted changes" refused v0.2.0
+}
+
+@test "refuses an uncommitted change to another version's scripts of the update journey" {
+  journey v0.1.0/01-a.sh first
   want="uncommitted changes" refused v0.2.0
 }
 

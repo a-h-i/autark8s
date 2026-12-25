@@ -15,7 +15,7 @@
 # in the folder all give the notes now present; with none, the file holds the title and Dependencies.
 # It also moves the update journey's scripts of tests/update-journey/unreleased/ into tests/update-journey/vX.Y.Z/.
 # It first fetches the tags of origin, when there is one. It refuses a version already tagged and
-# uncommitted changes outside docs/releases/ and tests/update-journey/, and commits and tags nothing: it prints the commands that do, which
+# uncommitted changes outside docs/releases/ and those two folders, and commits and tags nothing: it prints the commands that do, which
 # leave out ADI's notes in docs/releases/adi/.
 set -euo pipefail
 # shellcheck source=lib/lib.sh
@@ -33,9 +33,10 @@ if git -C "$root" remote get-url origin >/dev/null 2>&1; then
 fi
 
 notes=docs/releases/unreleased
+journey=tests/update-journey
 target=docs/releases/$version.md
 git -C "$root" rev-parse -q --verify "refs/tags/$version" >/dev/null && die "prepare-release: $version is already tagged"
-[[ -z $(git -C "$root" status --porcelain -- . ':!docs/releases' ':!tests/update-journey') ]] || die "prepare-release: uncommitted changes: commit or stash them first"
+[[ -z $(git -C "$root" status --porcelain -- . ':!docs/releases' ":!$journey/unreleased" ":!$journey/$version") ]] || die "prepare-release: uncommitted changes: commit or stash them first"
 
 last=$(cd "$root" && "$here/last-release" --before "$version") || die "prepare-release: could not find the last release"
 
@@ -77,12 +78,15 @@ else
 fi
 (cd "$root" && prettier --write --log-level warn "$target") || die "prepare-release: prettier could not format $target"
 
-journey=tests/update-journey
 scripts=("$root/$journey"/unreleased/*)
 if ((${#scripts[@]})); then
   mkdir -p "$root/$journey/$version"
-  mv -f "${scripts[@]}" "$root/$journey/$version/"
-  rmdir "$root/$journey/unreleased"
+  for script in "${scripts[@]}"; do
+    moved=$journey/$version/${script##*/}
+    [[ ! -e $root/$moved ]] || echo "prepare-release: $moved is replaced by the one in $journey/unreleased/"
+    mv -f "$script" "$root/$moved"
+  done
+  rmdir "$root/$journey/unreleased" 2>/dev/null || true
 fi
 paths="docs/releases ':!docs/releases/adi'"
 [[ ! -d $root/$journey/$version ]] || paths+=" $journey"
