@@ -108,7 +108,7 @@ func (r *Runner) notify(ctx context.Context, pages []string, kind string, count 
 		if ctx.Err() != nil {
 			return
 		}
-		if err := r.Open(ctx, target); err != nil {
+		if err := r.Open(ctx, target); err != nil && ctx.Err() == nil {
 			r.warn("could not open browser: %v", err)
 		}
 	}

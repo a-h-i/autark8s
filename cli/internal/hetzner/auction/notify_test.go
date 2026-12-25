@@ -53,6 +53,24 @@ func TestAnOpenerInTheForegroundIsLeftRunning(t *testing.T) {
 	appears("closed")
 }
 
+func TestStoppingTheWatcherWhileItWaitsIsNoBrowserFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var out, diagnostics bytes.Buffer
+	r := New(&out, &diagnostics, nil)
+	r.Open = func(ctx context.Context, _ string) error {
+		cancel()
+		return launch(ctx, time.Minute, "sleep", "1")
+	}
+	r.Play = func(context.Context, string, int) error {
+		t.Error("played a sound after the stop")
+		return nil
+	}
+	r.notify(ctx, []string{"one", "two"}, "hit", 5)
+	if diagnostics.Len() != 0 {
+		t.Errorf("reported %q", diagnostics.String())
+	}
+}
+
 func TestPlayerFailure(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
