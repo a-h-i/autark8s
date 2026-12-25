@@ -70,7 +70,7 @@ e2e_worker_plan_refused() {
   want=$(
     echo "module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place"
     printf '%s will be destroyed\n' "module.cluster.module.talos_cluster.talos_machine.this[\"$worker\"]" "$vm.libvirt_domain.this" \
-      "$vm.libvirt_volume.system[0]" "$vm.libvirt_volume.config_iso" "$vm.terraform_data.config_iso" "$vm.terraform_data.system_disk"
+      "$vm.libvirt_volume.system[0]" "$vm.libvirt_volume.config_iso" "$vm.terraform_data.config_iso"
     for disk in "$@"; do
       echo "$vm.libvirt_volume.data[\"$disk\"] will be destroyed"
     done

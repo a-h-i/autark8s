@@ -1,0 +1,20 @@
+---
+# Stops on a keyfile in storage_keyfiles_dir, of an encrypted volume group the host file declares, that isn't 64 bytes.
+# Changes nothing, and runs in --check too.
+- name: Read the size of each encrypted volume group's keyfile
+  ansible.builtin.stat:
+    path: "{{ storage_keyfiles_dir }}/{{ item }}.key"
+    get_checksum: false
+  loop: "{{ storage.volume_groups | default({}) | dict2items | selectattr('value.encrypted') | map(attribute='key') | list }}"
+  register: storage_keyfile_sizes
+
+- name: Refuse a keyfile that isn't 64 bytes
+  ansible.builtin.fail:
+    msg: >-
+      {{ item.stat.path }} holds {{ item.stat.size }} bytes, not the 64 random bytes this role writes, as a run that
+      failed while writing it left it. cryptsetup takes any file as a key, so the LUKS volume of {{ item.item }} may open
+      for anyone with a file of the same bytes. No drive was changed. To give the volume a new keyfile, follow
+      "isn't 64 bytes" in docs/troubleshooting/host-storage.md.
+  loop: "{{ storage_keyfile_sizes.results | selectattr('stat.exists') | rejectattr('stat.size', 'eq', 64) }}"
+  loop_control:
+    label: "{{ item.stat.path }}"

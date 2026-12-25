@@ -8,9 +8,9 @@
     mode: "0700"
 
 - name: Create the keyfile of {{ storage_action.vg }}
-  ansible.builtin.command:
-    cmd: dd if=/dev/urandom of=/etc/luks/{{ storage_action.vg }}.key bs=64 count=1 status=none
-    creates: /etc/luks/{{ storage_action.vg }}.key
+  ansible.builtin.include_tasks: keyfile.yml
+  vars:
+    storage_keyfile: /etc/luks/{{ storage_action.vg }}.key
 
 - name: Keep the keyfile root's alone
   ansible.builtin.file:

@@ -95,87 +95,92 @@ Makes the host's drives match its `storage` block: observe, plan, refuse or show
 ```mermaid
 flowchart TB
   n1{{"Refuse encrypted volume groups without the host's passphrase"}}:::refuse
-  n2["Describe the host's declared storage for the planner"]:::step
-  n3["Start libvirt's QEMU socket, which the observation asks for the host's VMs"]:::step
-  subgraph p4 ["Assemble arrays and open LUKS volumes the host file names"]
-    n5["Assemble the arrays found on the drives"]:::step
-    subgraph p6 ["Observe the drives before opening anything"]
-      n7["Wait for udev to finish probing devices"]:::step
-      n8["Run the observation commands"]:::step
-      n9["Collect the first observation"]:::step
-      n10["Run the follow-up commands"]:::step
-      n11["Collect the follow-ups"]:::step
-      n12["Run the follow-up commands that the first ones call for"]:::step
-      n13["Collect the whole observation"]:::step
-      n14["Name each VM block disk's device as lsblk does"]:::step
-      n15["Add the VM disks to the observation"]:::step
+  subgraph p2 ["Refuse a keyfile a failed run left short"]
+    n3["Read the size of each encrypted volume group's keyfile"]:::step
+    n4{{"Refuse a keyfile that isn't 64 bytes"}}:::refuse
+  end
+  n5["Describe the host's declared storage for the planner"]:::step
+  n6["Start libvirt's QEMU socket, which the observation asks for the host's VMs"]:::step
+  subgraph p7 ["Assemble arrays and open LUKS volumes the host file names"]
+    n8["Assemble the arrays found on the drives"]:::step
+    subgraph p9 ["Observe the drives before opening anything"]
+      n10["Wait for udev to finish probing devices"]:::step
+      n11["Run the observation commands"]:::step
+      n12["Collect the first observation"]:::step
+      n13["Run the follow-up commands"]:::step
+      n14["Collect the follow-ups"]:::step
+      n15["Run the follow-up commands that the first ones call for"]:::step
+      n16["Collect the whole observation"]:::step
+      n17["Name each VM block disk's device as lsblk does"]:::step
+      n18["Add the VM disks to the observation"]:::step
     end
-    n16["Find the LUKS volumes the run keeps"]:::step
-    n17["Look for each LUKS volume's keyfile"]:::step
-    n18{{"Refuse to open a LUKS volume without its keyfile or the passphrase"}}:::refuse
-    n19["Create the keyfiles' folder"]:::step
-    subgraph p20 ["Open each LUKS volume the run keeps, and give it its keyfile"]
-      subgraph p21 ["Find the LUKS volume of …"]
-        n22["Read the drives to find a planned device"]:::step
-        n23["Read what the planned device holds"]:::step
-        n24["Find the planned device"]:::step
-        n25{{"Refuse to go on without the planned device"}}:::refuse
-        n26["Name the device"]:::step
+    n19["Find the LUKS volumes the run keeps"]:::step
+    n20["Look for each LUKS volume's keyfile"]:::step
+    n21{{"Refuse to open a LUKS volume without its keyfile or the passphrase"}}:::refuse
+    n22["Create the keyfiles' folder"]:::step
+    subgraph p23 ["Open each LUKS volume the run keeps, and give it its keyfile"]
+      subgraph p24 ["Find the LUKS volume of …"]
+        n25["Read the drives to find a planned device"]:::step
+        n26["Read what the planned device holds"]:::step
+        n27["Find the planned device"]:::step
+        n28{{"Refuse to go on without the planned device"}}:::refuse
+        n29["Name the device"]:::step
       end
-      n27["Open the closed LUKS volume with its keyfile"]:::step
-      n28["Open the closed LUKS volume without a keyfile with the passphrase"]:::step
-      n29["Create the keyfile of …"]:::step
-      n30["Keep the keyfile root's alone"]:::step
-      n31["Add the keyfile with the passphrase, as after a reinstall"]:::step
+      n30["Open the closed LUKS volume with its keyfile"]:::step
+      n31["Open the closed LUKS volume without a keyfile with the passphrase"]:::step
+      subgraph p32 ["Create the keyfile of …"]
+        n33["Write …"]:::step
+      end
+      n34["Keep the keyfile root's alone"]:::step
+      n35["Add the keyfile with the passphrase, as after a reinstall"]:::step
     end
-    n32["Activate the volume groups"]:::step
+    n36["Activate the volume groups"]:::step
   end
-  n33["Observe the drives"]:::step
-  n34["Plan the changes"]:::step
-  n35[["Save the observation for test fixtures"]]:::operator
-  n36[/"Show the plan"/]:::inform
-  n37{{"Refuse before any change"}}:::refuse
-  n38["Apply each action in order"]:::step
-  n39["Observe the drives again"]:::step
-  n40["Have udev probe again what sits on the host file's drives"]:::step
-  subgraph p41 ["Wire the volumes into the boot"]
-    n42["Read what the boot wiring needs"]:::step
-    n43{{"Fail when the drives still differ from the host file"}}:::refuse
-    n44["Create the keyfiles' folder"]:::step
-    n45["Keep each keyfile root's alone"]:::step
-    subgraph p46 ["Make the host's passphrase a key of each encrypted volume group"]
-      n47["Find the LUKS volume of …"]:::step
-      n48["Make the host's passphrase a key of …"]:::step
+  n37["Observe the drives"]:::step
+  n38["Plan the changes"]:::step
+  n39[["Save the observation for test fixtures"]]:::operator
+  n40[/"Show the plan"/]:::inform
+  n41{{"Refuse before any change"}}:::refuse
+  n42["Apply each action in order"]:::step
+  n43["Observe the drives again"]:::step
+  n44["Have udev probe again what sits on the host file's drives"]:::step
+  subgraph p45 ["Wire the volumes into the boot"]
+    n46["Read what the boot wiring needs"]:::step
+    n47{{"Fail when the drives still differ from the host file"}}:::refuse
+    n48["Create the keyfiles' folder"]:::step
+    n49["Keep each keyfile root's alone"]:::step
+    subgraph p50 ["Make the host's passphrase a key of each encrypted volume group"]
+      n51["Find the LUKS volume of …"]:::step
+      n52["Make the host's passphrase a key of …"]:::step
     end
-    n49["Open each encrypted volume group at boot with its keyfile, after root"]:::step
-    n50["Assemble each array the role makes under its name at boot"]:::step
-    n51["Read /etc/mdadm.conf on a host whose root is on an array"]:::step
-    n52{{"Refuse an mdadm.conf that doesn't name the root's array"}}:::refuse
-    n53["Leave md out of the initramfs, so the arrays assemble after root and open by keyfile"]:::step
-    n54["Remove the initramfs setting where md stays in it"]:::step
-    n55["Put the SSH unlock of an encrypted root in the initramfs"]:::step
-    n56["Keep the initramfs's network profile off the booted system"]:::step
-    n57["Read what the initramfs holds"]:::step
-    n58["Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted"]:::step
-    n59["Report array events to the journal while there are arrays"]:::step
-    n60["Read the root's LUKS UUID from its device"]:::step
-    n61{{"Refuse a root LUKS UUID that blkid doesn't confirm"}}:::refuse
-    n62["Read the kernels' arguments"]:::step
-    n63["Make the initramfs open only the root's LUKS volume"]:::step
-    n64["Make the initramfs assemble only the root's array"]:::step
-    n65["Create libvirt's drop-in folders"]:::step
-    n66["Start libvirt only after the volume groups' devices are there"]:::step
-    n67["Remove libvirt's start order without volume groups"]:::step
-    n68["List the files in /etc/luks"]:::step
-    n69[/"Report files in /etc/luks that no volume group uses"/]:::inform
+    n53["Open each encrypted volume group at boot with its keyfile, after root"]:::step
+    n54["Assemble each array the role makes under its name at boot"]:::step
+    n55["Read /etc/mdadm.conf on a host whose root is on an array"]:::step
+    n56{{"Refuse an mdadm.conf that doesn't name the root's array"}}:::refuse
+    n57["Leave md out of the initramfs, so the arrays assemble after root and open by keyfile"]:::step
+    n58["Remove the initramfs setting where md stays in it"]:::step
+    n59["Put the SSH unlock of an encrypted root in the initramfs"]:::step
+    n60["Keep the initramfs's network profile off the booted system"]:::step
+    n61["Read what the initramfs holds"]:::step
+    n62["Rebuild the initramfs when what it holds of md or of the SSH unlock is not what is wanted"]:::step
+    n63["Report array events to the journal while there are arrays"]:::step
+    n64["Read the root's LUKS UUID from its device"]:::step
+    n65{{"Refuse a root LUKS UUID that blkid doesn't confirm"}}:::refuse
+    n66["Read the kernels' arguments"]:::step
+    n67["Make the initramfs open only the root's LUKS volume"]:::step
+    n68["Make the initramfs assemble only the root's array"]:::step
+    n69["Create libvirt's drop-in folders"]:::step
+    n70["Start libvirt only after the volume groups' devices are there"]:::step
+    n71["Remove libvirt's start order without volume groups"]:::step
+    n72["List the files in /etc/luks"]:::step
+    n73[/"Report files in /etc/luks that no volume group uses"/]:::inform
   end
-  n1 --> n2
-  n2 -->|"not a dry run"| n3
-  n3 -->|"not a dry run"| n5
-  n5 --> n7
-  n7 --> n8
-  n8 --> n9
-  n9 --> n10
+  n1 --> n3
+  n3 --> n4
+  n4 --> n5
+  n5 -->|"not a dry run"| n6
+  n6 -->|"not a dry run"| n8
+  n8 --> n10
   n10 --> n11
   n11 --> n12
   n12 --> n13
@@ -185,34 +190,33 @@ flowchart TB
   n16 --> n17
   n17 --> n18
   n18 --> n19
-  n19 --> n22
-  n22 --> n23
-  n23 --> n24
-  n24 --> n25
+  n19 --> n20
+  n20 --> n21
+  n21 --> n22
+  n22 --> n25
   n25 --> n26
   n26 --> n27
   n27 --> n28
   n28 --> n29
   n29 --> n30
   n30 --> n31
-  n31 --> n32
-  n32 --> n33
+  n31 --> n33
   n33 --> n34
   n34 --> n35
   n35 --> n36
   n36 --> n37
-  n37 -->|"not a dry run"| n38
-  n38 -->|"not a dry run"| n39
+  n37 --> n38
+  n38 --> n39
   n39 --> n40
-  n40 -->|"not a dry run"| n42
-  n42 --> n43
+  n40 --> n41
+  n41 -->|"not a dry run"| n42
+  n42 -->|"not a dry run"| n43
   n43 --> n44
-  n44 --> n45
-  n45 --> n47
+  n44 -->|"not a dry run"| n46
+  n46 --> n47
   n47 --> n48
   n48 --> n49
-  n49 --> n50
-  n50 --> n51
+  n49 --> n51
   n51 --> n52
   n52 --> n53
   n53 --> n54
@@ -231,6 +235,10 @@ flowchart TB
   n66 --> n67
   n67 --> n68
   n68 --> n69
+  n69 --> n70
+  n70 --> n71
+  n71 --> n72
+  n72 --> n73
 ```
 
 ## trust_roots
