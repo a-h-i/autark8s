@@ -329,7 +329,7 @@ func TestAHostThatIsNotListedIsRefusedAndNamed(t *testing.T) {
 	}
 }
 
-func TestAPinOfTheLatestReleaseIsPutBackUnlessTheFileChangedMeanwhile(t *testing.T) {
+func TestAPinOfTheLatestReleaseIsPutBackUnlessThePinChangedMeanwhile(t *testing.T) {
 	r := route{Latest: "v0.2.0", Unreleased: []string{"v0.2.1"}}
 	root := t.TempDir()
 	file := filepath.Join(root, "mise.toml")
@@ -358,7 +358,23 @@ func TestAPinOfTheLatestReleaseIsPutBackUnlessTheFileChangedMeanwhile(t *testing
 		t.Fatal(err)
 	}
 	if err := pinned.restore(); err == nil {
-		t.Error("a change made while the latest release was pinned is overwritten without a word")
+		t.Error("a pin that was removed meanwhile is put back without a word")
+	}
+	if err := os.WriteFile(file, []byte(was), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pinned, err = pinLatest(root, r); err != nil {
+		t.Fatal(err)
+	}
+	const added = "[tools.other]\nversion = \"1\"\n"
+	if err := os.WriteFile(file, []byte("[tools.autark8s]\nversion = \"v0.2.0\"\n"+added), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pinned.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != was+added {
+		t.Errorf("a tool added beside the pin is not kept with the pin put back:\n%s", got)
 	}
 	const released = "[tools.autark8s]\nversion = \"v0.2.0\"\n"
 	if err := os.WriteFile(file, []byte(released), 0o644); err != nil {

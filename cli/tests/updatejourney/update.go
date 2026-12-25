@@ -141,19 +141,26 @@ func updateToNext(m *machine, root, cli string, r route) ([]string, error) {
 type pin struct {
 	path     string
 	was, now []byte
+	// latest and unreleased are the lines that pin them; unreleased is empty when the file had no such pin.
+	latest, unreleased []byte
 }
 
-// restore puts the file back where it had an unreleased pin, and refuses when something changed it meanwhile.
+// restore puts the unreleased pin back and keeps any other change made meanwhile. It refuses when the pin itself changed.
 func (p pin) restore() error {
-	if bytes.Equal(p.was, p.now) {
+	if len(p.unreleased) == 0 {
 		return nil
 	}
-	if got, err := os.ReadFile(p.path); err != nil {
+	got, err := os.ReadFile(p.path)
+	if err != nil {
 		return err
-	} else if !bytes.Equal(got, p.now) {
-		return fmt.Errorf("%s changed while it had the latest release in place of an unreleased one, and the journey cannot keep that change", filepath.Base(p.path))
 	}
-	return os.WriteFile(p.path, p.was, 0o644)
+	if bytes.Equal(got, p.now) {
+		return os.WriteFile(p.path, p.was, 0o644)
+	}
+	if bytes.Count(p.now, p.latest) != 1 || bytes.Count(got, p.latest) != 1 {
+		return fmt.Errorf("the pin of autark8s in %s changed while it had the latest release in place of an unreleased one, and the journey cannot keep that change", filepath.Base(p.path))
+	}
+	return os.WriteFile(p.path, bytes.Replace(got, p.latest, p.unreleased, 1), 0o644)
 }
 
 // pinLatest puts the latest release in place of an unreleased one in mise.toml, since mise locks only what it can download.
@@ -167,6 +174,8 @@ func pinLatest(root string, r route) (pin, error) {
 	for _, tag := range r.Unreleased {
 		names = append(names, regexp.QuoteMeta(tag))
 	}
-	now := regexp.MustCompile(`(?m)^version = "(`+strings.Join(names, "|")+`)"$`).ReplaceAll(was, []byte(`version = "`+r.Latest+`"`))
-	return pin{path, was, now}, os.WriteFile(path, now, 0o644)
+	unreleased := regexp.MustCompile(`(?m)^version = "(` + strings.Join(names, "|") + `)"$`)
+	latest := []byte(`version = "` + r.Latest + `"`)
+	now := unreleased.ReplaceAll(was, latest)
+	return pin{path, was, now, latest, unreleased.Find(was)}, os.WriteFile(path, now, 0o644)
 }
