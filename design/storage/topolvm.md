@@ -67,3 +67,19 @@ Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
 - **Each volume group's size and free space are metrics,** which the capacity dashboard shows and the `VolumeFillingUp` alert covers per volume.
 - **A class can't change once it exists.** Kubernetes forbids it ([storage-classes.md](storage-classes.md#1-the-rules)).
 - **A new group of nodes can restart lvmd elsewhere.** The chart numbers its lvmd DaemonSets in list order, so a group that sorts before existing ones renumbers them and their pods are replaced. Volumes stay mounted; new volumes wait for the restart.
+
+## 6. When a worker leaves
+
+[The procedure](../../docs/procedures/remove-a-worker.md) has one order: the files, cordon, the lists and the decision, drain, the claims, `cluster sync`, the Node object, push.
+
+- **Cordon, then list.** No new claim chooses a cordoned worker, so the lists stay true while the operator moves data.
+- **Decide before the drain.** A pod with a volume on the worker can't move: a drain only leaves it waiting. Data to keep is moved while its app still runs.
+- **Claims after the drain.** A claim goes at once while its pod waits for a node, and hangs while its pod runs.
+- **The Node object before the push.** TopoLVM cleans up when that object is deleted, and [finds the claims by their StorageClass](../research/topolvm.md#a-node-that-is-deleted). A push first can take that class away, and with the cluster's last data disk the controller, without which the deletion would hang.
+  - The cost: the VM is gone before the change is on `main`.
+- **The page has lists of its own.** `cluster sync` names the disks it deletes, not the claims on them, and its warning about TopoLVM's volumes comes only in the sync that takes TopoLVM out of the files.
+
+**Not shown by a run:**
+
+- the cluster's last data disk leaving, which the order is meant to be safe for;
+- a disruption budget that blocks the drain: when the worker holds two replicas of an app that may miss only one, the first would wait for its claim and the second never be evicted.
