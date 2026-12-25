@@ -3,6 +3,8 @@
 - **The goal:** a cluster's DNS is made by `autark8s cluster sync`, with no `dns.tf` in its OpenTofu root, no provider only it used, and no zone recreated.
 - **Triggered by:** stating `dns.infra.provider` in `autark8s.yaml`, with `dns.providers`, for a project whose clusters each hold a `dns.tf` that made their DNS, as a v0.1 project's do. Without `dns.infra.provider` sync takes nothing over, whatever app zones the project states: it keeps `dns.tf` and its state, and says so in one line.
 
+If a result is not what a step says, stop and ask for help.
+
 `dns.tf` comes in two shapes: the one an earlier `cluster add --dns` wrote, which makes the API's record in a zone that exists, and an adopter's own, which makes the cluster's zone, its delegation, app zones and their grants. Either way, the first `cluster sync` after the project states `dns.infra.provider` takes the cluster off it: what `dns.tf` made stays at the provider, as it is. From then on sync writes the records and delegations the stated DNS names, and the bridge's external-dns the routes' records; the rest of what `dns.tf` made is nobody's, as [What nobody owns afterwards](#what-nobody-owns-afterwards) says.
 
 First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (one cluster, an adopter's own `dns.tf`, one app zone without `parent`, v0.1's external-dns with its own `txtPrefix`); the live tests at Azure and Route 53 run step 3's commands on a root OpenTofu made.
@@ -52,6 +54,13 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
 
    - **References and overrides in other root files** (`*.tf`, `*.tofu`, `*.tfvars`; hidden files are skipped except `.*.auto.tfvars` and `.*.auto.tfvars.json`): remove the use; for a `provider` block, move it with what it reads from `dns.tf` to another file.
    - **Modules with only data sources, or never applied:** sync doesn't read modules, so it only detects a module's reliance on a `dns.tf` provider block through resources in the state. Give such a module its provider's configuration in another file of the root first.
+
+   Two refusals need an OpenTofu command before you run sync again:
+
+   - **Unapplied `moved` block:** run `autark8s cluster tofu ci -- apply` first with `dns.tf` as it is.
+   - **Stranded resource you no longer want OpenTofu to manage:** run `autark8s cluster tofu ci -- state rm <address>`; it stays at the provider as it is (to keep managing it, move its block and provider configuration to another file instead).
+
+   Fix what stopped it, then run `autark8s cluster sync ci` again.
 
    [What stays](#what-stays) says which other providers sync leaves, without a word in the dry run.
 
