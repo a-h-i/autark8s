@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost, rebuild or volumes), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost, rebuild, volumes or worker), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -540,6 +540,19 @@ e2e_host_describe() {
   e2e_adopter autark8s host pull "$E2E_HOST_NAME" >&2 || e2e_fail describe "autark8s host pull does not match the server to the host file"
   e2e_adopter autark8s check --only topology-schema --only host-capacity >&2 || e2e_fail describe "the host file fails its checks"
   git -C "$p" add -A
+}
+
+# Describes the run's hosts after the fixture's two in the copy, each like small-host. Their passphrase is the fixture's test value for small-host-2.
+e2e_extra_hosts() {
+  local p=$E2E_PROJECT host n=0
+  for host in "${E2E_HOSTS[@]:2}"; do
+    n=$((n + 1))
+    cp "$p/topology/hosts/small-host.yaml" "$p/topology/hosts/$host.yaml"
+    HOST=$host ADDRESS=198.51.100.$((22 + n)) DRIVE=EXAMPLE_NVME_256GB_S000000$((2 + n)) yq -i '
+      .name = strenv(HOST) | .address = strenv(ADDRESS) | .libvirt_uri = "qemu+ssh://root@" + strenv(ADDRESS) + "/system" |
+      .storage.system.on = "nvme-" + strenv(DRIVE) | .storage.volume_groups.vms.on = "nvme-" + strenv(DRIVE)' "$p/topology/hosts/$host.yaml"
+    cp "$p/ansible/inventory/host_vars/small-host-2.sops.yaml" "$p/ansible/inventory/host_vars/$host.sops.yaml"
+  done
 }
 
 # e2e_data_disk <node> <disk> <GiB>: gives a node of the copy's small cluster a data disk in the volume group `data` of its host.

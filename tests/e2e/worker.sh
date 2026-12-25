@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Sourced by tests/e2e/run. The run's copy gets a second worker, alone on a third host, and each worker a data disk on a drive of its own. After the
+# cluster stage it removes the second worker with the commands of docs/procedures/remove-a-worker.md. Each command of the page runs as the adopter
+# (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
+#   small-host    small-cp-1, 8 GiB server
+#   small-host-2  small-worker-1, which stays, 16 GiB server, data disk `fast` on an SSD
+#   small-host-3  small-worker-2, which leaves, 8 GiB server, data disk `bulk` on an HDD
+# `bulk` sorts before `fast`, so the lvmd of the worker that stays gets another name, and so another pod, when the other leaves.
+
+e2e_worker_names() {
+  W_GONE=small-worker-2 W_GONE_HOST=small-host-3 W_GONE_DISK=bulk W_GONE_CLASS=hdd-encrypted
+  W_STAYS=small-worker-1 W_STAYS_DISK=fast W_CLUSTER=small W_VALUE=e2e-worker-value
+  export E2E_NODES='["small-cp-1","small-worker-1","small-worker-2"]'
+}
+
+e2e_worker_project() {
+  e2e_extra_hosts
+  W_GONE=$W_GONE W_GONE_HOST=$W_GONE_HOST yq -i '
+    .hosts += [strenv(W_GONE_HOST)] |
+    .node_pools.worker.nodes[strenv(W_GONE)] = {"host": strenv(W_GONE_HOST), "vcpu": 2, "cpu_pool": "shared", "cpu_shares": 1024,
+      "memory_mib": 6144, "storage_pool": "vms", "system_disk_gib": 20, "ip_last_octet": 12}' "$E2E_PROJECT/topology/clusters/small.yaml"
+  git -C "$E2E_PROJECT" add -A
+}
+
+e2e_worker_disks() {
+  e2e_data_disk "$W_STAYS" "$W_STAYS_DISK" 20
+  e2e_data_disk "$W_GONE" "$W_GONE_DISK" 20
+  git -C "$E2E_PROJECT" add -A
+}
+
+# The judgements of what the page's commands print: each prints why the page stops there, and nothing when it goes on.
+
+# e2e_worker_volumes_left <lists> <storage classes> <worker>: what step 3's lists still name on the worker. A claim of a class that isn't TopoLVM's is not
+# on it; one whose class the cluster doesn't have is not known to be elsewhere, and stops too.
+e2e_worker_volumes_left() {
+  awk -v worker="$3" '
+    FNR == NR { provisioner[$1] = $2 == "(default)" ? $3 : $2; next }
+    { last = $0 }
+    $0 == "all lists read" { next }
+    { where = ""; for (i = ($1 == "LogicalVolume" ? 5 : 6); i <= NF; i++) where = where " " $i " " }
+    { gsub(/[^A-Za-z0-9._-]/, " ", where) }
+    index(where, " " worker " ") == 0 { next }
+    $1 == "PersistentVolumeClaim" && provisioner[$5] != "" && provisioner[$5] != "topolvm.io" { next }
+    { print "left: " $1 " " ($3 == "<none>" ? "" : $3 "/") $2 }
+    END { if (last != "all lists read") print "a list failed or was cut short" }' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
+}
+
+# e2e_worker_plan_refused <sync without colours> <host> <worker> <alone on its host: true|false> <data disk...>: what keeps step 4 from answering yes.
+# The changes must be the page's, no more and no fewer.
+e2e_worker_plan_refused() {
+  local plan=$1 host="module.host[\"$2\"]" worker=$3 alone=$4 vm want got disk
+  shift 4
+  vm="$host.module.vm[\"$worker\"]"
+  want=$(
+    echo "module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place"
+    printf '%s will be destroyed\n' "module.cluster.module.talos_cluster.talos_machine.this[\"$worker\"]" "$vm.libvirt_domain.this" \
+      "$vm.libvirt_volume.system[0]" "$vm.libvirt_volume.config_iso" "$vm.terraform_data.config_iso" "$vm.terraform_data.system_disk"
+    for disk in "$@"; do
+      echo "$vm.libvirt_volume.data[\"$disk\"] will be destroyed"
+    done
+    [[ $alone == false ]] || printf '%s will be destroyed\n' "$host.libvirt_network.out" "$host.libvirt_volume.talos_iso"
+  )
+  want=$(LC_ALL=C sort <<<"$want")
+  got=$(sed -n 's/^  # \([a-z].*\)$/\1/p' "$plan" | LC_ALL=C sort)
+  LC_ALL=C comm -13 <(echo "$want") <(echo "$got") | sed '/^$/d; s/^/unexpected: /'
+  LC_ALL=C comm -23 <(echo "$want") <(echo "$got") | sed 's/^/missing: /'
+  grep -q "^Plan: 0 to add, 1 to change, $(grep -c 'will be destroyed$' <<<"$want") to destroy\." "$plan" || echo "the plan's totals are not the page's"
+  grep -E '^(dns: )?would ' "$plan" || true
+}
+
+# e2e_worker_node_unfit <node as JSON>: why the Node object is not one TopoLVM still has to clean up.
+e2e_worker_node_unfit() {
+  jq -r 'if (.metadata.finalizers // []) | index("topolvm.io/node") then empty else "the Node object has no finalizer topolvm.io/node" end' <<<"$1" 2>/dev/null \
+    || echo "the Node object cannot be read"
+}
+
+# Step 3's lists, as the page gives them.
+W_LISTS='lists="$(
+  kubectl get pv --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.spec.claimRef.namespace,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName,NODE:.spec.nodeAffinity.required.nodeSelectorTerms" &&
+    kubectl get pvc -A --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.metadata.namespace,VOLUME:.spec.volumeName,CLASS:.spec.storageClassName,NODE:.metadata.annotations.volume\.kubernetes\.io/selected-node" &&
+    crd="$(kubectl get crd logicalvolumes.topolvm.io --ignore-not-found -o name)" &&
+    { [ -z "$crd" ] || kubectl get logicalvolumes.topolvm.io --no-headers -o "custom-columns=KIND:.kind,NAME:.metadata.name,NAMESPACE:.metadata.namespace,DISK:.spec.deviceClass,NODE:.spec.nodeName"; }
+)" && { printf "%s\n" "$lists" | grep -wF -- "<worker>"; echo "all lists read"; }'
+
+e2e_worker_ask_volumes() {
+  local lists classes
+  lists=$(e2e_runbook "${W_LISTS//<worker>/$W_GONE}") || true
+  classes=$(e2e_runbook "kubectl get storageclass")
+  printf '%s\n' "$lists" "$classes" >&2
+  e2e_worker_volumes_left "$(sed '/^\$ /,/^)" && /d' <<<"$lists")" "$classes" "$W_GONE"
+}
+
+# A pod that keeps a file on a volume of the class any-disk. The app of the leaving worker prefers it, so it can start elsewhere, and has a second volume.
+e2e_worker_app() {
+  local name=$1 node=$2 claims=("${@:3}") claim
+  {
+    cat <<YAML
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: $name, namespace: default}
+spec:
+  serviceName: $name
+  selector: {matchLabels: {app: $name}}
+  template:
+    metadata: {labels: {app: $name}}
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: {matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [$node]}]}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      securityContext: {runAsNonRoot: true, runAsUser: 100, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: writer
+          image: curlimages/curl:8.12.1
+          command: [sleep, "86400"]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+YAML
+    for claim in "${claims[@]}"; do
+      echo "            - {name: $claim, mountPath: /$claim}"
+    done
+    echo '  volumeClaimTemplates:'
+    for claim in "${claims[@]}"; do
+      printf '    - {metadata: {name: %s}, spec: {accessModes: [ReadWriteOnce], storageClassName: any-disk, resources: {requests: {storage: 1Gi}}}}\n' "$claim"
+    done
+  } | kubectl --request-timeout=30s apply -f -
+}
+
+e2e_worker_pod_node() {
+  kubectl --request-timeout=30s -n default get pod "$1" -o jsonpath='{.spec.nodeName}'
+}
+
+# The pod's UID, its container's restarts and its file.
+e2e_worker_kept() {
+  kubectl --request-timeout=30s -n default get pod e2e-stays-0 -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].restartCount}{"\n"}' \
+    && kubectl --request-timeout=30s -n default exec e2e-stays-0 -- cat /data/file \
+    && kubectl --request-timeout=30s -n default exec e2e-stays-0 -- grep ' /data ' /proc/mounts
+}
+
+e2e_worker_lvmd() {
+  kubectl --request-timeout=30s -n topolvm-system get pods -l app.kubernetes.io/component=lvmd --field-selector "spec.nodeName=$W_STAYS" -o json \
+    | jq -er '.items | select(length == 1) | .[0] | select(any(.status.conditions[]; .type == "Ready" and .status == "True")) | .metadata.uid'
+}
+
+# Both workers serve their data disk; each has an app with a volume, and the leaving one also a volume that outlives its claim.
+e2e_worker_before() {
+  local pod volume
+  e2e_layers_ready || e2e_fail before "every Flux layer must be Ready"
+  kubectl --request-timeout=330s -n topolvm-system rollout status daemonset -l app.kubernetes.io/component=lvmd --timeout=300s
+  kubectl --request-timeout=30s get storageclass "$W_GONE_CLASS"
+  for pod in "$W_STAYS/$W_STAYS_DISK" "$W_GONE/$W_GONE_DISK"; do
+    e2e_wait 180 eval "kubectl --request-timeout=30s get node ${pod%/*} -o json | jq -e '.metadata.annotations[\"capacity.topolvm.io/${pod#*/}\"] | tonumber > 0'" \
+      || e2e_fail before "${pod%/*} publishes no free space for ${pod#*/}"
+  done
+  e2e_worker_app e2e-stays "$W_STAYS" data
+  e2e_worker_app e2e-leaves "$W_GONE" data kept
+  kubectl --request-timeout=330s -n default rollout status statefulset/e2e-stays statefulset/e2e-leaves --timeout=300s
+  [[ $(e2e_worker_pod_node e2e-stays-0) == "$W_STAYS" ]] || e2e_fail before "e2e-stays-0 must run on $W_STAYS"
+  [[ $(e2e_worker_pod_node e2e-leaves-0) == "$W_GONE" ]] || e2e_fail before "e2e-leaves-0 must run on $W_GONE"
+  kubectl --request-timeout=30s -n default exec e2e-stays-0 -- sh -c "echo $W_VALUE >/data/file && sync /data/file"
+  volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
+  kubectl --request-timeout=30s patch pv "$volume" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+  e2e_worker_kept >"$E2E_WORK/worker-kept.before"
+  e2e_worker_lvmd >"$E2E_WORK/worker-lvmd.before"
+}
+
+# Step 1 of the page.
+e2e_worker_files() {
+  NODE=$W_GONE yq -i 'del(.node_pools[].nodes[strenv(NODE)])' "$E2E_PROJECT/topology/clusters/small.yaml"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER --files-only
+autark8s check --only topology-schema --only host-capacity --only cluster-files --only kustomize"
+  ! rg "$W_GONE_CLASS|$W_GONE" "$E2E_PROJECT/kubernetes/small" || e2e_fail files "the generated files still name $W_GONE or its class"
+  git -C "$E2E_PROJECT" add -A
+  git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm "Remove a worker"
+}
+
+# Step 2 of the page.
+e2e_worker_drain() {
+  e2e_runbook "export KUBECONFIG=/dev/null
+eval \"\$(autark8s cluster kubeconfig $W_CLUSTER)\"
+kubectl get nodes"
+  e2e_runbook "kubectl drain $W_GONE --ignore-daemonsets --delete-emptydir-data --timeout=10m" || e2e_fail drain "the drain did not finish"
+}
+
+# Step 3 of the page: the lists stop the reader until each claim, volume and record is gone.
+e2e_worker_lists() {
+  local left volume
+  volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
+  left=$(e2e_worker_ask_volumes)
+  [[ $(rg -c '^left: PersistentVolumeClaim default/(data|kept)-e2e-leaves-0$' <<<"$left") == 2 && $(rg -c '^left: PersistentVolume default/pvc-' <<<"$left") == 2
+    && $(rg -c '^left: LogicalVolume pvc-' <<<"$left") == 2 && $(wc -l <<<"$left") == 6 ]] || e2e_fail lists "the lists must stop at two claims, two volumes and two records; they stop at: $left"
+  e2e_runbook "kubectl -n default delete pvc data-e2e-leaves-0"
+  e2e_runbook "kubectl -n default delete pvc kept-e2e-leaves-0"
+  e2e_wait 120 eval '[[ $(e2e_worker_ask_volumes 2>/dev/null | wc -l) == 2 ]]' || true
+  left=$(e2e_worker_ask_volumes)
+  [[ $left == "left: PersistentVolume default/$volume"$'\n'"left: LogicalVolume $volume" ]] || e2e_fail lists "with the claims deleted, the lists must stop at the volume that is kept and its record; they stop at: $left"
+  e2e_runbook "kubectl delete pv $volume"
+  left=$(e2e_worker_ask_volumes)
+  [[ $left == "left: LogicalVolume $volume" ]] || e2e_fail lists "with the volume deleted, the lists must stop at its record; they stop at: $left"
+  e2e_runbook "kubectl delete logicalvolumes.topolvm.io $volume"
+  left=$(e2e_worker_ask_volumes)
+  [[ -z $left ]] || e2e_fail lists "with each deleted, the page still stops at: $left"
+}
+
+# Step 4 of the page. The stage has no terminal: it judges the plan of the dry run, then applies.
+e2e_worker_sync() {
+  local dry=$E2E_WORK/sync-worker.log stops
+  e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
+  cat "$dry"
+  e2e_plain "$dry"
+  stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" true "$W_GONE_DISK")
+  [[ -z $stops ]] || e2e_fail sync "step 4 answers no to this plan: $stops"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" || e2e_fail sync "the apply failed, and the page stops here"
+}
+
+# Step 5 of the page: the Node object goes, and only then the push.
+e2e_worker_node() {
+  local stops
+  stops=$(e2e_worker_node_unfit "$(kubectl --request-timeout=30s get node "$W_GONE" -o json)")
+  [[ -z $stops ]] || e2e_fail node "$stops"
+  e2e_runbook "kubectl delete node $W_GONE --timeout=5m" || e2e_fail node "the deletion of $W_GONE stalled, and the page stops before the push"
+  [[ -z $(kubectl --request-timeout=30s get node "$W_GONE" --ignore-not-found -o name) ]] || e2e_fail node "$W_GONE is still a node after its deletion"
+  [[ -z $(git -C "$E2E_PROJECT" status --short) ]] || e2e_fail node "the syncs left the project with changes that are not committed"
+  e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
+}
+
+e2e_worker_lvmd_replaced() {
+  local lvmd
+  lvmd=$(e2e_worker_lvmd) && [[ $lvmd != "$(<"$E2E_WORK/worker-lvmd.before")" ]]
+}
+
+e2e_judge_worker_kept() {
+  e2e_wait 600 eval '[[ -z $(kubectl --request-timeout=30s get storageclass "$W_GONE_CLASS" --ignore-not-found -o name || echo failed) ]]' || e2e_fail kept "the class $W_GONE_CLASS is still there"
+  e2e_wait 600 e2e_worker_lvmd_replaced || e2e_fail kept "the lvmd of $W_STAYS was not replaced by one that is Ready"
+  e2e_worker_kept >"$E2E_WORK/worker-kept.after" || e2e_fail kept "the volume of $W_STAYS cannot be read"
+  cat "$E2E_WORK/worker-kept.after"
+  rg -qx "$W_VALUE" "$E2E_WORK/worker-kept.after" || e2e_fail kept "the volume of $W_STAYS lost its file"
+  cmp "$E2E_WORK/worker-kept.before" "$E2E_WORK/worker-kept.after" || e2e_fail kept "the pod, its file or its mount on $W_STAYS changed"
+}
+
+e2e_judge_worker_moved() {
+  kubectl --request-timeout=330s -n default rollout status statefulset/e2e-leaves --timeout=300s
+  [[ $(e2e_worker_pod_node e2e-leaves-0) == "$W_STAYS" ]] || e2e_fail moved "e2e-leaves-0 does not run on $W_STAYS"
+}
+
+# Step 6 of the page.
+e2e_worker_final() {
+  local E2E_NODES='["small-cp-1","small-worker-1"]'
+  # shellcheck disable=SC2034 # move.sh's judgements read them
+  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/small.yaml M_OLD=$W_GONE M_OLD_HOST=$W_GONE_HOST
+  flux --timeout=10m reconcile kustomization flux-system --with-source
+  e2e_judge_worker_kept
+  e2e_wait 300 e2e_nodes_ready || e2e_fail nodes "the nodes must be small-cp-1 and $W_STAYS, both Ready"
+  e2e_judge_move_flux
+  e2e_judge_worker_moved
+  e2e_judge_move3_pods
+  e2e_judge_move_gone
+  e2e_judge_move_settled
+  e2e_select_host "$W_GONE_HOST"
+  e2e_runbook "kubectl get nodes
+kubectl -n flux-system get kustomizations
+kubectl get pods -A -o wide
+ssh root@$E2E_HOST_ADDRESS 'virsh list --all && lvs'"
+}
+
+e2e_worker_stage() {
+  local step
+  for step in before files drain lists sync node final; do
+    e2e_step "worker-$step" "$E2E_WORK/worker-$step.log" "e2e_worker_$step"
+  done
+  e2e_say "worker: every step passed"
+}
