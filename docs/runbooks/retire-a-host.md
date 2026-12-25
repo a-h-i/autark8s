@@ -27,7 +27,11 @@ For each file in `topology/vswitches/`:
 autark8s hetzner vswitch sync <vswitch>
 ```
 
-Answer yes only if it removes server `<number>`, and no other change. `No changes` is fine.
+This only previews. It must add no server, and remove none but `<number>`. Unless it says `No changes`, apply it:
+
+```sh
+autark8s hetzner vswitch sync <vswitch> --apply
+```
 
 ## 4. Write down what identifies it
 
