@@ -208,17 +208,15 @@ func adminKeys(admins yaml.Node) ([]any, error) {
 		if admins.Content[i+1].Decode(&admin) != nil {
 			return nil, fmt.Errorf("%s: invalid admin", project.File)
 		}
-		suffix := " " + admins.Content[i].Value
-		switch key := admin.Key.(type) {
-		case nil:
+		if admin.Key == nil {
 			continue
-		case string:
-			keys = append(keys, key+suffix)
-		case []any:
-			keys = append(keys, append(key, suffix))
-		default:
-			return nil, fmt.Errorf("%s: invalid admins ssh_key", project.File)
 		}
+		name := admins.Content[i].Value
+		key, _ := admin.Key.(string)
+		if strings.TrimSpace(key) == "" {
+			return nil, fmt.Errorf("%s: the ssh_key of admin %q must be one SSH public key", project.File, name)
+		}
+		keys = append(keys, key+" "+name)
 	}
 	return keys, nil
 }

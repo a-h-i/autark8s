@@ -19,7 +19,7 @@ const hostFields = "region: west\naddress: 192.0.2.1\nlibvirt_uri: qemu:///syste
 
 func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "repo: {known_hosts: x}\ndns: {acme_email: nope, default: {cluster: {primary: 1.1.1.1}}}\nadmins: {z: {ssh_key: first}, b: {}, a: {ssh_key: ''}, c: {ssh_key: null}}\n", 0600)
+	write(t, filepath.Join(root, "autark8s.yaml"), "repo: {known_hosts: x}\ndns: {acme_email: nope, default: {cluster: {primary: 1.1.1.1}}}\nadmins: {z: {ssh_key: first}, b: {}, a: {ssh_key: second}, c: {ssh_key: null}}\n", 0600)
 	for name, id := range map[string]string{"a-c": "0o17", "ab": "0x10", "a2": "1e3", "a10": "'001'", "yes": "'yes'"} {
 		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), "name: "+name+"\nprovider_id: "+id+"\n"+hostFields, 0600)
 	}
@@ -60,8 +60,25 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	if _, ok := vars["alloy_ingest_url_unencrypted"]; ok {
 		t.Error("unexpected URL")
 	}
-	if !reflect.DeepEqual(vars["admin_ssh_keys"], []any{"first z", " a"}) {
+	if !reflect.DeepEqual(vars["admin_ssh_keys"], []any{"first z", "second a"}) {
 		t.Error("wrong keys")
+	}
+}
+
+func TestAnAdminsSSHKeyIsOneNonEmptyString(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)
+	for _, key := range []string{"''", "' '", "[private-marker]", "[]", "{private-marker: x}", "17"} {
+		write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: first}, grace: {ssh_key: "+key+"}}\n", 0600)
+		raw, err := inventory(root, []string{"a"})
+		if want := `autark8s.yaml: the ssh_key of admin "grace" must be one SSH public key`; err == nil || err.Error() != want || raw != nil {
+			t.Errorf("ssh_key %s: got %v, want %q", key, err, want)
+		}
+	}
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {\"grace\\nand more\": {ssh_key: []}}\n", 0600)
+	want := `autark8s.yaml: the ssh_key of admin "grace\nand more" must be one SSH public key`
+	if _, err := inventory(root, []string{"a"}); err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 
