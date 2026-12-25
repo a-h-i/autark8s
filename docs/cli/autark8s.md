@@ -708,7 +708,7 @@ autark8s cluster talosconfig <cluster> [flags]
 ```text
   -h, --help          help for talosconfig
       --hours int     how long the certificate is valid, in hours (default 12)
-      --role string   the certificate's Talos role (default "os:admin")
+      --role string   the certificate's Talos role, or several separated by commas (default "os:admin")
 ```
 
 **Options inherited from parent commands**

@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,12 @@ import (
 // AdminRole is the Talos role that may do everything.
 const AdminRole = "os:admin"
 
+// talosRoles are the roles Talos knows; it ignores any other in a certificate.
+var talosRoles = []string{
+	AdminRole, "os:operator", "os:reader", "os:etcd:backup", "os:image:verifier", "os:meta:writer",
+	"os:content-library:reader", "os:content-library:writer", "os:impersonator",
+}
+
 // clockSkew is how far a node's clock may be behind this machine's.
 const clockSkew = time.Minute
 
@@ -39,8 +46,25 @@ type Certificate struct {
 	CA, Cert, Key []byte
 }
 
-// Mint signs a client certificate with the cluster's OS CA, in memory.
+// roles reads a comma-separated list of Talos roles.
+func roles(list string) ([]string, error) {
+	var found []string
+	for role := range strings.SplitSeq(list, ",") {
+		role = strings.TrimSpace(role)
+		if !slices.Contains(talosRoles, role) {
+			return nil, fmt.Errorf("unknown Talos role %q: give one or more of %s, separated by commas", role, strings.Join(talosRoles, ", "))
+		}
+		found = append(found, role)
+	}
+	return found, nil
+}
+
+// Mint signs a client certificate with the cluster's OS CA, in memory. role is one Talos role, or several separated by commas.
 func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (Certificate, error) {
+	granted, err := roles(role)
+	if err != nil {
+		return Certificate{}, err
+	}
 	bundle := filepath.ToSlash(filepath.Join(topology.TalosDir("", cluster), "secrets.sops.yaml"))
 	if _, err := os.Stat(filepath.Join(env.Root(), bundle)); errors.Is(err, os.ErrNotExist) {
 		return Certificate{}, fmt.Errorf("no Talos secrets for %s: %s", cluster, bundle)
@@ -64,7 +88,7 @@ func Mint(ctx context.Context, env tool.Env, cluster, role string, hours int) (C
 	}
 	now := time.Now()
 	client, err := x509.NewKeyPair(ca,
-		x509.Organization(role),
+		x509.Organization(granted...),
 		x509.NotBefore(now.Add(-clockSkew)),
 		x509.NotAfter(now.Add(time.Duration(hours)*time.Hour)),
 		x509.KeyUsage(stdx509.KeyUsageDigitalSignature),

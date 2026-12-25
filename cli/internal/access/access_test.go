@@ -119,7 +119,7 @@ func mode(t *testing.T, path string) os.FileMode {
 func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.T) {
 	inMemory(t)
 	root := cluster(t)
-	c, err := Mint(context.Background(), envOf(t, root), "t", "os:operator", 1)
+	c, err := Mint(context.Background(), envOf(t, root), "t", "os:reader,os:operator", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,8 +128,12 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cert.Subject.Organization, []string{"os:operator"}) {
+	if !slices.Equal(cert.Subject.Organization, []string{"os:reader", "os:operator"}) {
 		t.Errorf("roles %v", cert.Subject.Organization)
+	}
+	// Talos refuses a client certificate with any other use beside this one.
+	if !slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) {
+		t.Errorf("uses %v", cert.ExtKeyUsage)
 	}
 	if left := time.Until(cert.NotAfter); left <= 0 || left > 61*time.Minute {
 		t.Errorf("valid for %s", left)
@@ -155,6 +159,14 @@ func TestTheCertificateHasItsRoleAndLifetimeAndChainsToTheClustersCA(t *testing.
 		value, err := base64.StdEncoding.DecodeString(fields[name])
 		if err != nil || !bytes.HasPrefix(value, []byte("-----BEGIN ")) {
 			t.Errorf("%s is not base64 of PEM", name)
+		}
+	}
+}
+
+func TestARoleTalosDoesNotKnowIsRefused(t *testing.T) {
+	for _, role := range []string{"os:amdin", "", "os:reader,", "os:reader,os:amdin"} {
+		if _, err := Mint(context.Background(), envOf(t, t.TempDir()), "t", role, 1); err == nil || !strings.Contains(err.Error(), "unknown Talos role") {
+			t.Errorf("%q: got %v", role, err)
 		}
 	}
 }
