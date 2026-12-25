@@ -4,7 +4,7 @@
 
 ### #1065 and #1061 are separate iterations
 
-- **Decided (maintainer, 2026-12-23):** #1065 first, then #1061, after the primary work of `design/plans/control-plane-move`. This plan does not design #1061 yet.
+- **Decided (maintainer, 2026-12-23):** #1065 first, then #1061, after the primary work of `design/plans/control-plane-move`.
 
 ## The pages
 
