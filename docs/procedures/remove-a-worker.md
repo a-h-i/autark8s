@@ -63,7 +63,7 @@ kubectl get nodes
 
 ## 4. Drain it
 
-**This discards data in `emptyDir` and generic ephemeral volumes.** The lists can't show data on a `hostPath`, or every volume made by hand: decide on it now.
+**This discards data in `emptyDir` and generic ephemeral volumes.** The lists can't show data on a `hostPath`, or every volume made by hand: decide now.
 
 A pod with a volume on this worker does not move: it waits as `Pending` until its claim is deleted and made again elsewhere.
 
@@ -71,8 +71,8 @@ A pod with a volume on this worker does not move: it waits as `Pending` until it
 kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
 ```
 
-- Expected: it ends with `node/<worker> drained`.
-- **It refuses a pod that `declare no controller`:** nothing starts it elsewhere. Delete it and drain again, or go back.
+- Expected: `node/<worker> drained`.
+- **It refuses a pod that `declare no controller`:** nothing starts it elsewhere. Delete it if you can spare it and drain again, or go back.
 
 ## 5. Delete its volumes
 
