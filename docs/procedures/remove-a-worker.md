@@ -28,7 +28,6 @@ autark8s check --only topology-schema --only host-capacity --only cluster-files 
 ## 2. Cordon it
 
 ```sh
-export KUBECONFIG=/dev/null
 eval "$(autark8s cluster kubeconfig <cluster>)"
 kubectl cordon <worker>
 kubectl get nodes

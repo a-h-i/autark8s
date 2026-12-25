@@ -282,8 +282,7 @@ e2e_recover_etcd() {
   fi
   e2e_wait 300 eval '[[ $(e2e_etcd_state "$cp_ip") == Running ]]' || e2e_fail recover "etcd is not Running within 5 minutes of the recovery ($(e2e_etcd_state "$cp_ip" || true))"
   e2e_runbook "talosctl -n $cp_ip service etcd"
-  e2e_runbook 'export KUBECONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig '"$cluster"')"'
+  e2e_runbook 'eval "$(autark8s cluster kubeconfig '"$cluster"')"'
   [[ -s $KUBECONFIG ]] || e2e_fail recover "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail recover "the API does not answer within 5 minutes of the recovery"
   e2e_runbook "kubectl get --raw /readyz"

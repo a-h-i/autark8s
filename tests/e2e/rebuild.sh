@@ -86,9 +86,7 @@ e2e_rebuild_destroy() {
   fi
   e2e_step1_finds down "$B_CP"
   ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with the control plane gone"
-  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-config="$(autark8s cluster talosconfig '"$B_CLUSTER"')" &&
-  export TALOSCONFIG="$config"'
+  e2e_runbook 'export TALOSCONFIG="$(autark8s cluster talosconfig '"$B_CLUSTER"')"'
 }
 
 # Nothing is applied: the dry run shows whether sync would bootstrap an empty etcd, and what it makes again.
@@ -120,8 +118,7 @@ e2e_rebuild_etcd() {
     e2e_runbook "talosctl -n $B_CP_IP bootstrap"
   fi
   rm -f "$KUBECONFIG"
-  e2e_runbook 'export KUBECONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig '"$B_CLUSTER"')"'
+  e2e_runbook 'eval "$(autark8s cluster kubeconfig '"$B_CLUSTER"')"'
   [[ -s $KUBECONFIG ]] || e2e_fail etcd "cluster kubeconfig did not make the kubeconfig the run uses"
   e2e_wait 300 kubectl --request-timeout=20s get --raw /readyz || e2e_fail etcd "the API does not answer within 5 minutes of the bootstrap"
   e2e_runbook "kubectl get --raw /readyz

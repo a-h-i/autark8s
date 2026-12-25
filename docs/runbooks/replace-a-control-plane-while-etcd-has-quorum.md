@@ -16,9 +16,7 @@ One `cluster sync` makes the lost control plane again, with the same name and ad
 1. Get Talos's credentials:
 
    ```sh
-   export TALOSCONFIG=/dev/null
-   config="$(autark8s cluster talosconfig <cluster>)" &&
-     export TALOSCONFIG="$config"
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
    ```
 
 2. Ask each control plane that runs about etcd:
@@ -93,7 +91,6 @@ Items 1 and 2 hold within 5 minutes of the apply's end. Until then, run a comman
 2. Check the cluster:
 
    ```sh
-   export KUBECONFIG=/dev/null
    eval "$(autark8s cluster kubeconfig <cluster>)"
    talosctl -n <every control plane's ip> etcd status
    kubectl get nodes

@@ -17,9 +17,7 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
 1. **Get the credentials,** in the project's root. Use this shell to the end.
 
    ```sh
-   export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-   config="$(autark8s cluster talosconfig <cluster>)" &&
-     export TALOSCONFIG="$config"
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
    ```
 
    - Expected: no error.

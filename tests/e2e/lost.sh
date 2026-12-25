@@ -79,10 +79,8 @@ e2e_lost_make() {
 }
 
 e2e_lost_snapshot() {
-  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig small)"
-config="$(autark8s cluster talosconfig small)" &&
-  export TALOSCONFIG="$config"'
+  e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
+export TALOSCONFIG="$(autark8s cluster talosconfig small)"'
   e2e_runbook 'talosctl -n '"$L_CP_IP"' etcd members
 kubectl -n flux-system get kustomizations'
   [[ $(e2e_adopter talosctl -n "$L_CP_IP" etcd members | awk 'NR > 1 { print $3, $NF }') == "$L_CP false" ]] || e2e_fail snapshot "the cluster must start with one etcd member, $L_CP"
@@ -122,9 +120,7 @@ e2e_lost_credentials() {
   local mint="autark8s cluster talosconfig $L_CLUSTER"
   ! e2e_broken lost:mint || mint=false
   rm -f "$TALOSCONFIG"
-  e2e_runbook 'export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-config="$('"$mint"')" &&
-  export TALOSCONFIG="$config"'
+  e2e_runbook 'export TALOSCONFIG="$('"$mint"')"'
   [[ -s $TALOSCONFIG ]] || e2e_fail down "cluster talosconfig did not make the talosconfig the run uses"
   if e2e_broken lost:nosnapshot; then
     e2e_adopter bash -c "folder=\"\$(autark8s cluster runtime-folder $L_CLUSTER)\" && rm -f \"\$folder/etcd.snapshot\""

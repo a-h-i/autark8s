@@ -12,7 +12,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
 
 `<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
-Run every command from the project's root, in a shell set up as the caller's page says: `KUBECONFIG` and `TALOSCONFIG` point at nothing until `cluster talosconfig` has worked.
+Run every command from the project's root, in the shell the caller's page set up, with `TALOSCONFIG` from `cluster talosconfig`.
 
 For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
 
@@ -36,11 +36,10 @@ For what the commands do, and for a cluster with several control planes, see [Ta
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
 
    ```sh
-   export KUBECONFIG=/dev/null
    eval "$(autark8s cluster kubeconfig <cluster>)"
    ```
 
-   - **Stop if `cluster kubeconfig` prints an error:** without a kubeconfig of the new cluster, `kubectl` would stay on whatever it pointed at before. `KUBECONFIG=/dev/null` leaves it pointing at nothing until the command succeeds.
+   - **Stop if `cluster kubeconfig` prints an error:** `kubectl` then reaches no cluster.
 
    ```sh
    kubectl get --raw /readyz
