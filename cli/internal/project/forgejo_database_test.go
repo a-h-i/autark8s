@@ -140,6 +140,9 @@ func TestForgejosDatabaseHasTheNamesThePlatformsForgejoAsksFor(t *testing.T) {
 		"what the backup backs up":        {at(docs[names{"ScheduledBackup", name}], "spec", "cluster", "name"), name},
 		"the pods Forgejo may reach":      {at(first(first(docs[names{"NetworkPolicy", "forgejo-to-db-postgres"}], "spec", "egress"), "to"), "podSelector", "matchLabels", "cnpg.io/cluster"), name},
 		"the pods that let Forgejo in":    {at(docs[names{"NetworkPolicy", "db-postgres-ingress"}], "spec", "podSelector", "matchLabels", "cnpg.io/cluster"), name},
+		"the instances that get in":       {at(first(first(docs[names{"NetworkPolicy", "db-postgres-between-instances"}], "spec", "ingress"), "from"), "podSelector", "matchLabels", "cnpg.io/cluster"), name},
+		"the instances they may reach":    {at(first(first(docs[names{"NetworkPolicy", "db-postgres-between-instances"}], "spec", "egress"), "to"), "podSelector", "matchLabels", "cnpg.io/cluster"), name},
+		"the instances that connect":      {at(docs[names{"NetworkPolicy", "db-postgres-between-instances"}], "spec", "podSelector", "matchLabels", "cnpg.io/cluster"), name},
 		"the pods that reach the storage": {at(docs[names{"CiliumNetworkPolicy", "db-postgres-egress-to-object-storage"}], "spec", "endpointSelector", "matchLabels", "cnpg.io/cluster"), name},
 	} {
 		if c.got == "" || c.got != c.want {
