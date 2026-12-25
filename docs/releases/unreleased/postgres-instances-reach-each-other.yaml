@@ -3,7 +3,7 @@ kind: cluster
 body: |-
   A PostgreSQL database with more than one instance never got its replicas: the network policies in [the PostgreSQL page](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/postgres.md) and in Forgejo's database didn't let its instances reach each other. A replica stayed in `Init`, and nothing could take over from the primary.
 
-  **For each database you have,** add the page's `db-postgres-between-instances` policy to its folder, with your database's name and namespace. Forgejo's is in `kubernetes/<cluster>/apps/forgejo/db-postgres/networkpolicy.yaml`, which no update changes. A database with one instance needs it only when you raise `instances`.
+  **For each database you have,** add the page's `db-postgres-between-instances` policy to the file in its folder that holds its other policies, with your database's name and namespace. A new file works only once the folder's `kustomization.yaml` lists it. Forgejo's is in `kubernetes/<cluster>/apps/forgejo/db-postgres/networkpolicy.yaml`, which no update changes. A database with one instance needs it only when you raise `instances`.
 custom:
   Title: |-
     A database's replicas can reach its primary: add one network policy to each database.
