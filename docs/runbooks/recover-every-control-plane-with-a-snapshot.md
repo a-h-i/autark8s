@@ -81,7 +81,7 @@ In step 3 the plan then differs from the same host's: it also moves the API name
 
 `cluster sync` shows the plan and asks. Sync refreshes first, finds the VM and its volumes gone and says so under "Objects have changed outside of OpenTofu".
 
-- **On the same host,** expected in the plan: `<cp>`'s domain, system volume and config ISO created, on its host; `<cp>`'s config ISO step replaced, and its `system_disk` step and `terraform_data.vms` changed in place (`Plan: 4 to add, 2 to change, 1 to destroy`). On another host the plan has more, as step 2 says.
+- **On the same host,** expected in the plan: `<cp>`'s domain, system volume and config ISO created, on its host; `<cp>`'s config ISO step replaced, and `terraform_data.vms` changed in place (`Plan: 4 to add, 1 to change, 1 to destroy`). On another host the plan has more, as step 2 says.
 - **Answer `no` and stop if `talos_cluster` is created or replaced:** it would bootstrap an empty etcd. It is in the state, so the plan leaves it alone, and the apply never starts etcd: the new VM waits. Answer `no` too when the plan shows anything else.
 - **Answer `yes` only when the plan matches.** The apply takes about two minutes. **If it fails, stop.**
 

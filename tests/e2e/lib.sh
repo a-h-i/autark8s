@@ -15,7 +15,7 @@
 #   e2e_leftovers                   names the namespaces of runs that are gone
 #   e2e_judge_<step>                one step's judgement; each calls e2e_fail
 # Set here: E2E_RUNS (where each run's pid file and kept logs are) and E2E_BUCKET (the state's bucket).
-# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost, rebuild or volumes), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
+# The caller sets E2E_STAGE (services, host, cluster, move, move3, lost3, quorum, restore, lost, rebuild, volumes, worker or worker-shared), E2E_NS (the namespace), E2E_ROOT (the repo), E2E_WORK (the run's folder),
 # E2E_PROJECT (the copy of the fixture), E2E_GATEWAY (the namespace's gateway with its prefix, made by e2e_gateway) and
 # E2E_BREAK (a step of the stage to make fail, or empty).
 
@@ -316,6 +316,8 @@ E2E_HOSTS=(small-host small-host-2)
 # The hosts with a second drive, for a data disk, and its type (ssd or hdd). The drive's volume group is `data`.
 declare -A E2E_DATA_DRIVES=()
 E2E_DATA_DRIVE_GIB=32
+# The hosts on the larger server, of 16 GiB.
+E2E_LARGE_HOSTS=(small-host-2)
 E2E_HOST_NAME=small-host
 E2E_HOST_FILE=topology/hosts/$E2E_HOST_NAME.yaml
 E2E_HOST_MEMORY_MIB=${E2E_HOST_MEMORY_MIB:-26624}
@@ -542,6 +544,19 @@ e2e_host_describe() {
   git -C "$p" add -A
 }
 
+# Describes the run's hosts after the fixture's two in the copy, each like small-host. Their passphrase is the fixture's test value for small-host-2.
+e2e_extra_hosts() {
+  local p=$E2E_PROJECT host n=0
+  for host in "${E2E_HOSTS[@]:2}"; do
+    n=$((n + 1))
+    cp "$p/topology/hosts/small-host.yaml" "$p/topology/hosts/$host.yaml"
+    HOST=$host ADDRESS=198.51.100.$((22 + n)) DRIVE=EXAMPLE_NVME_256GB_S000000$((2 + n)) yq -i '
+      .name = strenv(HOST) | .address = strenv(ADDRESS) | .libvirt_uri = "qemu+ssh://root@" + strenv(ADDRESS) + "/system" |
+      .storage.system.on = "nvme-" + strenv(DRIVE) | .storage.volume_groups.vms.on = "nvme-" + strenv(DRIVE)' "$p/topology/hosts/$host.yaml"
+    cp "$p/ansible/inventory/host_vars/small-host-2.sops.yaml" "$p/ansible/inventory/host_vars/$host.sops.yaml"
+  done
+}
+
 # e2e_data_disk <node> <disk> <GiB>: gives a node of the copy's small cluster a data disk in the volume group `data` of its host.
 e2e_data_disk() {
   NODE=$1 DISK=$2 GIB=$3 yq -i '(.node_pools[].nodes | select(has(strenv(NODE))) | .[strenv(NODE)].data_disks[strenv(DISK)]) = {"gib": env(GIB), "storage_pool": "data"}' \
@@ -668,7 +683,7 @@ e2e_select_host() {
   E2E_HOST_NAME=$1
   E2E_HOST_FILE=topology/hosts/$1.yaml
   E2E_DESCRIPTION=host
-  [[ $1 != small-host-2 ]] || E2E_DESCRIPTION=worker
+  [[ " ${E2E_LARGE_HOSTS[*]} " != *" $1 "* ]] || E2E_DESCRIPTION=worker
   E2E_HOST_ADDRESS=''
   for i in "${!E2E_HOSTS[@]}"; do
     [[ ${E2E_HOSTS[i]} != "$1" ]] || E2E_HOST_ADDRESS=$(e2e_host_address $((i + 4)))

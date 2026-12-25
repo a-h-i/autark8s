@@ -10,8 +10,9 @@ variable "cluster" {
 variable "host" {
   description = "One element of the topology module's `hosts` output: the host this module builds on."
   type = object({
-    name     = string
-    iso_pool = string
+    name        = string
+    iso_pool    = string
+    libvirt_uri = string
   })
 }
 

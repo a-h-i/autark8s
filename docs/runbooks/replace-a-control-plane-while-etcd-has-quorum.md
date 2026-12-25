@@ -62,20 +62,19 @@ One `cluster sync` makes the lost control plane again, with the same name and ad
 autark8s cluster sync <cluster>
 ```
 
-It shows a plan and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are exactly these six and no DNS record changes:**
+It shows a plan and asks `make these changes to <cluster>?`. **Answer yes only when the plan's changes are exactly these five and no DNS record changes:**
 
 ```text
 module.cluster.module.talos_cluster.terraform_data.vms will be updated in-place
 module.host["<host>"].module.vm["<dead>"].libvirt_domain.this will be created
 module.host["<host>"].module.vm["<dead>"].libvirt_volume.config_iso will be created
 module.host["<host>"].module.vm["<dead>"].libvirt_volume.system_controlplane[0] will be created
-module.host["<host>"].module.vm["<dead>"].terraform_data.config_iso will be replaced due to changes in replace_triggered_by
-module.host["<host>"].module.vm["<dead>"].terraform_data.system_disk will be updated in-place
+module.host["<host>"].module.vm["<dead>"].terraform_data.config_iso must be replaced
 ```
 
-- The plan ends `4 to add, 2 to change, 1 to destroy`.
+- The plan ends `4 to add, 1 to change, 1 to destroy`.
 - Above the plan, OpenTofu may say that `<dead>`'s domain or volumes have `been deleted`: that is the loss.
-- **Otherwise answer no and stop.** So too if one of the six is missing, or the plan changes a Talos machine, the resource `talos_cluster.this`, a file or another node or host.
+- **Otherwise answer no and stop.** So too if one of the five is missing, or the plan changes a Talos machine, the resource `talos_cluster.this`, a file or another node or host.
 - **If the apply fails, stop.** Don't run the sync again.
 
 ## 3. Check
