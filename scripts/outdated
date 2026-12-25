@@ -7,7 +7,7 @@
 #
 # Lists every pinned version that has a newer release: charts, images, OpenTofu
 # providers, mise tools, GitHub Actions, Ansible collections, and each cluster's
-# Kubernetes version. Renovate finds them in the working tree with
+# Talos and Kubernetes versions. Renovate finds them in the working tree with
 # renovate.json, offline from GitHub, and changes nothing. One line per pin:
 # its name, the version pinned, each newer version with its kind (patch, minor,
 # major or digest), and the files that pin it.

@@ -29,6 +29,14 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "A cluster's Talos version",
+      "managerFilePatterns": ["/^topology/clusters/.+\\.yaml$/"],
+      "matchStrings": ["talos_version: (?<currentValue>v\\S+)"],
+      "depNameTemplate": "siderolabs/talos",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
       "description": "A cluster's Kubernetes version",
       "managerFilePatterns": ["/^(examples/reference/|fixture-projects/[^/]+/)?topology/clusters/.+\\.yaml$/"],
       "matchStrings": ["kubernetes_version: (?<currentValue>v\\S+)"],
@@ -313,8 +321,8 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "talosctl, and with it a cluster's Talos version: no check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
-      "matchDepNames": ["talosctl"],
+      "description": "A cluster's Talos version and talosctl: no check builds a cluster on the new version, so they are listed on the dashboard and get no pull request until one is asked for there",
+      "matchDepNames": ["siderolabs/talos", "talosctl"],
       "dependencyDashboardApproval": true
     },
     {
