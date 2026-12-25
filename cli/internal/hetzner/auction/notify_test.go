@@ -9,9 +9,49 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
+
+func TestAnOpenerInTheForegroundIsLeftRunning(t *testing.T) {
+	dir := t.TempDir()
+	opener := filepath.Join(dir, "opener")
+	script := "#!/bin/sh\ncd \"$1\"\necho $$ > pid.new\nmv pid.new pid\nwhile [ ! -e close ]; do sleep 0.02; done\ntouch closed\n"
+	if err := os.WriteFile(opener, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	appears := func(name string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the opener wrote no %s file", name)
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	if err := launch(ctx, 500*time.Millisecond, opener, dir); err != nil {
+		t.Errorf("an opener that still runs is reported as a failure: %v", err)
+	}
+	cancel()
+	appears("pid")
+	pid, err := strconv.Atoi(strings.TrimSpace(string(read(t, filepath.Join(dir, "pid")))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if group, err := syscall.Getpgid(pid); err != nil || group == syscall.Getpgrp() {
+		t.Errorf("group %d, %v: a Ctrl+C in the watcher's terminal reaches the opener", group, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "close"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	appears("closed")
+}
 
 func TestPlayerFailure(t *testing.T) {
 	dir := t.TempDir()

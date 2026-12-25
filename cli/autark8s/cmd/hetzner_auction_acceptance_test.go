@@ -80,11 +80,14 @@ func newAuction(t *testing.T, config string) *auctionFixture {
 printf '%s\n' "$@" >> "$HOME/pages"
 `)
 	}
-	openerPath := os.Getenv("PATH")
-	for _, tool := range []string{"afplay", "pw-play", "paplay", "aplay"} {
-		stubTool(t, tool, `#!/bin/sh
+	const player = `#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/sounds"
-`)
+`
+	// aplay can't decode the .oga file, so it is no player.
+	stubTool(t, "aplay", player)
+	openerPath := os.Getenv("PATH")
+	for _, tool := range []string{"afplay", "pw-play", "paplay"} {
+		stubTool(t, tool, player)
 	}
 	a := &auctionFixture{t: t, openerPath: openerPath, config: home + "/config/hetzner-auction-watch/config.toml", state: home + "/state/hetzner-auction-watch/", stamp: "Mon, 21 Dec 2026 02:29:02 GMT"}
 	if config != "" {
