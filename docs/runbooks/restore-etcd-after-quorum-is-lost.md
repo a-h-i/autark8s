@@ -32,7 +32,7 @@ Nothing changes in this step. `<ip>` is the control plane's address, `10.32.<id>
    talosctl -n <ip> logs etcd
    ```
 
-   - Expected: a cause in etcd's own data, or [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data) and waits for it: `PHASE` `joining`, or on Talos 1.14 `STATE` `Preparing`.
+   - Expected: a cause in etcd's own data, or [etcd has no data](../troubleshooting/control-plane-failed.md#etcd-has-no-data) and waits for it: `PHASE` `joining`, or on Talos 1.14 `STATE` `Preparing` and an error from the second command.
    - **If the cause is outside its data,** such as a full disk or a network it can't reach, fix that instead.
    - **If it says `Running` with `HEALTH` `OK`,** etcd is fine: see [a cluster's API doesn't answer](../troubleshooting/api-unreachable.md).
 
@@ -79,7 +79,7 @@ talosctl -n <ip> reset --graceful=false --reboot --system-labels-to-wipe=EPHEMER
    talosctl -n <ip> get etcdmembershipstatus
    ```
 
-   - Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first.
+   - Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second.
 
 2. **Look at the plan, and answer no when it asks:**
 

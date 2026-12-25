@@ -162,7 +162,7 @@ e2e_lost_sync_dry() {
 
 e2e_lost_sync_apply() {
   e2e_runbook "autark8s cluster sync $L_CLUSTER --apply"
-  e2e_wait 300 e2e_etcd_waits "$L_CP_IP" || e2e_fail bootstrap "etcd must wait without data on the new VM: sync's apply did not bootstrap it, and it did not start by itself ($(e2e_etcd_state "$L_CP_IP" || true))"
+  e2e_wait 300 e2e_etcd_waits "$L_CP_IP" || e2e_fail bootstrap "etcd must wait without data on the new VM: sync's apply did not bootstrap it, and it did not start by itself ($(e2e_etcd_shown "$L_CP_IP"))"
   e2e_runbook "talosctl -n $L_CP_IP service etcd" || true
   e2e_runbook "talosctl -n $L_CP_IP get etcdmembershipstatus" || true
 }

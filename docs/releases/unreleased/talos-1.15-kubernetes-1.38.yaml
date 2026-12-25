@@ -6,7 +6,7 @@ body: |-
   - **A cluster you have stays on the versions in its file,** and keeps the vulnerabilities if the advisories list its version. This release doesn't upgrade it. Kubernetes v1.37.4 fixes both, but there is no tested procedure yet to move a running cluster to it. Until there is, use the mitigation each advisory gives.
   - **Kubernetes 1.38 needs Talos 1.15:** Talos 1.14 supports Kubernetes up to 1.37. Don't set `kubernetes_version` to v1.38 on a cluster whose nodes run Talos 1.14.
   - **A control plane whose etcd has no data shows it differently on Talos 1.15:** `talosctl service etcd` says that etcd is not registered, where 1.14 says `Preparing`. The recovery runbooks cover both.
-  - **Your own Talos patches can't use what is new in 1.15 yet,** such as `DiskSMARTConfig`: `cluster sync` renders the config with 1.14's rules. Compare your patches with [Talos's upgrade notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0) before you set `talos_version` to 1.15.
+  - **Your own Talos patches can't use what is new in 1.15 yet,** such as `DiskSMARTConfig`: `cluster sync` renders the config with 1.14's rules. Compare your patches with [Talos's upgrade notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0) before you use them on a cluster that runs 1.15.
   - **Sign-in on Kubernetes 1.38 needs an issuer whose RSA keys have at most 4096 bits.** The API server refuses tokens signed with a larger one.
 custom:
   Title: |-

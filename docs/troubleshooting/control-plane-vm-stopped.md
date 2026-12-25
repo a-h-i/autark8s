@@ -24,7 +24,7 @@ talosctl -n <ip> etcd status
 talosctl -n <ip> etcd members
 ```
 
-The first line here that fits any of them is yours:
+On Talos 1.14 the second command prints an error, which is expected. The first line here that fits any of them is yours:
 
 1. **`PHASE` is `joining`, or on Talos 1.14 `STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
 2. **`etcdserver: no leader`:** the cluster can't tell you. Go on.

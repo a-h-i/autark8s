@@ -98,8 +98,8 @@ talosctl -n <ip> service etcd
 talosctl -n <ip> get etcdmembershipstatus
 ```
 
-- **Talos 1.15:** `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. The first alone can be a node that still boots. An `ERROR` `error getting etcd member list` beside it is expected.
-- **Talos 1.14:** `STATE` `Preparing` from the first. It doesn't know the second.
+- **Talos 1.15:** `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. The first alone can be a node that still boots. An `ERROR` `error getting etcd member list` beside it is expected. `PHASE` `preparing` is not this: ask again after a minute.
+- **Talos 1.14:** `STATE` `Preparing` from the first and an error from the second, which it doesn't know.
 
 ## Where there are no steps yet
 

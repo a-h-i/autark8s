@@ -50,7 +50,7 @@ The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`. **Answer `yes` on
 autark8s cluster sync <cluster>
 ```
 
-Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first. Repeat for a minute or two while the node starts.
+Expected: `service "etcd" is not registered on any nodes` from the first and `PHASE` `joining` from the second. On Talos 1.14, `STATE` `Preparing` from the first and an error from the second. Repeat for a minute or two while the node starts.
 
 ```sh
 talosctl -n <ip> service etcd

@@ -72,7 +72,7 @@ e2e_restore_wipe() {
   if ! e2e_broken restore:down; then
     e2e_runbook "talosctl -n $R_CP_IP reset --graceful=false --reboot --system-labels-to-wipe=EPHEMERAL"
   fi
-  e2e_wait 300 e2e_etcd_waits "$R_CP_IP" || e2e_fail down "etcd must wait without data after the wipe, not $(e2e_etcd_state "$R_CP_IP" || true)"
+  e2e_wait 300 e2e_etcd_waits "$R_CP_IP" || e2e_fail down "etcd must wait without data after the wipe, not $(e2e_etcd_shown "$R_CP_IP")"
   e2e_runbook "talosctl -n $R_CP_IP service etcd" || true
   e2e_runbook "talosctl -n $R_CP_IP get etcdmembershipstatus" || true
   ! kubectl --request-timeout=20s get --raw /readyz >/dev/null 2>&1 || e2e_fail down "the API still answers with etcd down"
