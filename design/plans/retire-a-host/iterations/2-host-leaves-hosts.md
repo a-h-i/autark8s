@@ -1,6 +1,12 @@
 # Iteration 2: the host leaves `hosts`
 
-Status: draft
+Status: approved 2026-12-25
+
+## Decided (Ahmed, 2026-12-25)
+
+**The step is a page of its own,** `docs/procedures/take-a-host-out-of-a-cluster.md`. The reasons, the cost and what was rejected are [below](#the-page-a-short-procedure-of-its-own).
+
+**`host configure` is part of the step.** Without it, the cluster's bridge and VLAN port stay on a host that is kept. For a host about to be wiped it adds nothing, and iteration 3 can say to skip it.
 
 ## Outcome
 
@@ -8,7 +14,7 @@ Once the last VM of a cluster has left a host, an operator takes that host out o
 
 ## The page: a short procedure of its own
 
-**Recommended:** `docs/procedures/take-a-host-out-of-a-cluster.md`, with three steps:
+**The page:** `docs/procedures/take-a-host-out-of-a-cluster.md`, with three steps:
 
 1. Take `<host>` out of `hosts` in `topology/clusters/<cluster>.yaml`.
 2. `autark8s cluster sync <cluster>`: it says that nothing changed. Commit and push.
@@ -91,8 +97,3 @@ No host, VM or libvirt daemon was touched.
 - **A host that stays in another cluster,** live. Script tests cover it.
 - **A real vSwitch:** the server's membership at Hetzner.
 - **A host that died with VMs on it:** [#378](https://github.com/a-h-i/autark8s/issues/378).
-
-## For the maintainer
-
-1. **A page of its own, or two changed lines?** Recommended: the page, for the reasons above.
-2. **Is `host configure` part of the step?** Recommended: yes. Without it the bridge and the VLAN port stay on a host that is kept. For a host about to be wiped it adds nothing, and iteration 3 can say to skip it.
