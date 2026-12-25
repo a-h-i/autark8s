@@ -82,7 +82,7 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
    kubectl -n <namespace> delete pvc <claim>
    ```
 
-   - Expected: `deleted`, though its pod still waits. If it hangs, a pod on the worker still uses it. A StatefulSet makes a new, empty claim; another app needs one from you.
+   - Expected: it ends, though its pod still waits. If it hangs, a pod still runs with that claim. A StatefulSet makes a new, empty claim; another app needs one from you.
    - **A volume's claim with no line of its own** may be new: delete it only if `kubectl -n <namespace> get pvc <claim>` shows that volume.
 
 2. List again, as in step 3. A class may keep the volume, and then TopoLVM its record. Delete each, and list again after it:
