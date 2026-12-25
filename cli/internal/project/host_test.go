@@ -71,7 +71,7 @@ func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 		"a host name":             func(h *Host) { h.Address = "host.example.com" },
 		"no CPUs":                 func(h *Host) { h.CPUs = nil },
 		"no memory":               func(h *Host) { h.Hardware.MemoryMiB = 0 },
-		"an upper-case MAC":       func(h *Host) { h.Hardware.UplinkMAC = "00:00:5E:00:53:54" },
+		"an upper-case MAC":       func(h *Host) { h.Hardware.Uplink.MAC = "00:00:5E:00:53:54" },
 		"a drive id with a slash": func(h *Host) { h.Hardware.Drives = []Drive{{ID: "../sda", Type: "ssd"}} },
 	} {
 		root := t.TempDir()

@@ -19,3 +19,5 @@ echo '== route'
 ip -j route show default
 echo '== links'
 ip -j link show
+echo '== addresses'
+ip -j -4 address show

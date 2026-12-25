@@ -92,8 +92,8 @@ func (hw Hardware) validate() error {
 	switch {
 	case hw.MemoryMiB < 1:
 		return errors.New("memory must be 1 MiB or more")
-	case hw.UplinkMAC != "" && !macPattern.MatchString(hw.UplinkMAC):
-		return fmt.Errorf("uplink MAC %q: six lower-case hex pairs split by colons", hw.UplinkMAC)
+	case hw.Uplink.MAC != "" && !macPattern.MatchString(hw.Uplink.MAC):
+		return fmt.Errorf("uplink MAC %q: six lower-case hex pairs split by colons", hw.Uplink.MAC)
 	}
 	for _, d := range hw.Drives {
 		if !driveIDPattern.MatchString(d.ID) {
