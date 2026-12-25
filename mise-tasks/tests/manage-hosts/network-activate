@@ -1,20 +1,19 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for the network role's activation (tasks/activate.yml"
+#MISE description="The network role's activation, with a real NetworkManager on a container's own network"
 #MISE depends=["ansible-deps"]
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "ansible/ansible_collections/autark8s/host/plugins/**",
 #MISE   "ansible/ansible_collections/autark8s/host/meta/**",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/**",
-#MISE   "tests/scripts/fixtures/network/host-first-run.json",
-#MISE   "tests/scripts/fixtures/network/host-second-run.json",
-#MISE   "tests/scripts/fixtures/network/host.vars.json",
-#MISE   "tests/scripts/fixtures/network/render.py",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "ansible/ansible_collections/autark8s/__synthetic__",
 #MISE   "ansible/ansible_collections/autark8s/host/__synthetic__",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/__synthetic__",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
 #MISE   "!@gitignore",
 #MISE   "!**/__pycache__/**",
 #MISE ]
@@ -26,35 +25,45 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the network role's activation (tasks/activate.yml, step.yml, conform.yml), run by Ansible on this
-# machine with stub nmcli, busctl and ip first on PATH. The stubs record their arguments and answer the probe from
-# a "before" scenario until the first nmcli step that changes something, then from an "after" one. Nothing touches
-# the machine's network.
+# Tests for the network role's activation (tasks/activate.yml, step.yml, conform.yml) with a real NetworkManager, in a
+# container with a network namespace of its own. Its uplink is the veth up0, whose peer stays unmanaged, and a folder of
+# the test's own says it is a physical card. nmcli, busctl and ip in /usr/local/bin note their arguments in /calls and run
+# the real tool. A hook there makes a change at an exact moment: /after-up after a profile came up, /gone-checkpoint.
 
-setup() {
+load ../../../tests/scripts/test_host
+
+setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  # What a tool looks for in the working folder is not looked for in the repository.
-  cd "$BATS_TEST_TMPDIR" || return
-  fx=$repo/tests/scripts/fixtures/network
-  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
-  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_FILE_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_FILE_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
   : >"$ANSIBLE_CONFIG"
-  conn=$BATS_TEST_TMPDIR/conn
-  stub=$BATS_TEST_TMPDIR/stub
-  sys=$BATS_TEST_TMPDIR/sys
-  mkdir -p "$conn" "$stub/bin" "$sys/enp0s31f6/device" "$sys/lo"
-  cp "$fx/host.vars.json" "$BATS_TEST_TMPDIR/vars.json"
-  cp "$fx/host-first-run.json" "$BATS_TEST_TMPDIR/before.json"
-  cp "$fx/host-second-run.json" "$BATS_TEST_TMPDIR/after.json"
-  export STUB=$stub
-  # The profiles' UUIDs, which the role derives from their names (to_uuid).
-  br4000=a179803e-274c-525b-9225-abd557b7538a vlan4000=72c6eb5c-964a-5742-9c08-888ad53c535e
-  br3=2fcc13ed-765e-561d-a049-a62c59f9eb17 br4=23438508-ac46-5b2f-a970-de1c0511808a
-  write_stubs
-  cat >"$BATS_TEST_TMPDIR/play.yml" <<'EOF'
+  # NET_ADMIN covers the container's own network namespace, and nothing of this machine's.
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host --cap-add NET_ADMIN --timeout 900
+  export host_id inventory
+  assert_in_test_host
+  inside bash -euo pipefail <<'SH'
+# What podman gave the container for SSH stays as it is, and the uplink's route is the only default one.
+own=$(ip -o link show | awk -F': ' '$2 != "lo" { sub(/@.*/, "", $2); print "interface-name:" $2 ";" }' | tr -d '\n')
+ip route del default || true
+printf '[main]\nno-auto-default=*\n[connection]\nipv4.dad-timeout=0\n[keyfile]\nunmanaged-devices=%sinterface-name:peer0;interface-name:vnet*\n' "$own" \
+  >/etc/NetworkManager/conf.d/10-test.conf
+mkdir -p /run/test-sys/up0/device /run/test-sys/lo
+for tool in nmcli busctl ip; do
+  cat >/usr/local/bin/$tool <<EOF
+#!/usr/bin/env bash
+echo "$tool \$*" >>/calls
+if [[ "$tool \$*" == busctl*CheckpointDestroy* && -e /gone-checkpoint ]]; then /usr/bin/env PATH=/usr/sbin:/usr/bin busctl "\$@" >/dev/null; fi
+/usr/bin/env PATH=/usr/sbin:/usr/bin $tool "\$@" || exit
+[[ "$tool \$*" != "nmcli --wait 15 connection up "* || ! -e /after-up ]] || . /after-up "\$@"
+EOF
+  chmod +x /usr/local/bin/$tool
+done
+SH
+  cat >play.yml <<'EOF'
 - name: Network
-  hosts: localhost
+  hosts: host-1
   gather_facts: false
   tasks:
     - name: Run the role's steps after its host-wide files
@@ -65,131 +74,136 @@ setup() {
 EOF
 }
 
-write_stubs() {
-  cat >"$stub/bin/nmcli" <<'EOF'
-#!/usr/bin/env bash
-echo "nmcli $*" >> "$STUB/calls"
-state=$(cat "$STUB/state")
-case "$*" in
-  "-t -f GENERAL.DEVICE,GENERAL.TYPE,GENERAL.CON-UUID device show") cat "$STUB/$state/devices" ;;
-  "-t -f NAME,UUID,TYPE,DEVICE,FILENAME connection show") cat "$STUB/$state/connections" ;;
-  "connection load "*) ;;
-  "--wait 15 device reapply "*)
-    if [[ -e $STUB/refuse-reapply ]]; then
-      echo "Error: Reapplying connection to device '${@: -1}' failed: Can't reapply changes to '802-3-ethernet.cloned-mac-address' setting" >&2
-      exit 1
-    fi
-    echo after > "$STUB/state" ;;
-  "--wait 15 connection up "*) echo after > "$STUB/state" ;;
-  "--wait 15 connection delete uuid "*)
-    # Deleting a profile removes its file.
-    rm -f -- "$(awk -F: -v u="${@: -1}" '$2 == u { print $5 }' "$STUB/before/connections")"
-    echo after > "$STUB/state" ;;
-  *) echo "stub nmcli: unexpected arguments: $*" >&2; exit 2 ;;
-esac
-EOF
-  cat >"$stub/bin/busctl" <<'EOF'
-#!/usr/bin/env bash
-echo "busctl $*" >> "$STUB/calls"
-nm="org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager"
-case "$*" in
-  "get-property $nm Checkpoints") cat "$STUB/$(cat "$STUB/state")/checkpoints" ;;
-  "call $nm CheckpointCreate aouu 0 "*) echo 'o "/org/freedesktop/NetworkManager/Checkpoint/7"' ;;
-  "call $nm CheckpointDestroy o "*)
-    if [[ -e $STUB/fail-destroy ]]; then echo "Call failed: The checkpoint was not found" >&2; exit 1; fi ;;
-  "call $nm CheckpointRollback o "*) echo 'a{su} 1 "/org/freedesktop/NetworkManager/Devices/2" 0' ;;
-  *) echo "stub busctl: unexpected arguments: $*" >&2; exit 2 ;;
-esac
-EOF
-  cat >"$stub/bin/ip" <<'EOF'
-#!/usr/bin/env bash
-echo "ip $*" >> "$STUB/calls"
-case "$*" in
-  "-j -d addr show") cat "$STUB/$(cat "$STUB/state")/links" ;;
-  "-j -4 route show default") cat "$STUB/$(cat "$STUB/state")/routes" ;;
-  *) echo "stub ip: unexpected arguments: $*" >&2; exit 2 ;;
-esac
-EOF
-  chmod +x "$stub/bin/"*
+teardown_file() {
+  stop_test_host
 }
 
-before() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/before.json"; }
-after() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/after.json"; }
+setup() {
+  export BATS_TEST_TIMEOUT=180
+  conn=/etc/NetworkManager/system-connections
+  # The profiles' UUIDs, which the role derives from their names (to_uuid).
+  br4000=a179803e-274c-525b-9225-abd557b7538a vlan4000=72c6eb5c-964a-5742-9c08-888ad53c535e
+  br3=2fcc13ed-765e-561d-a049-a62c59f9eb17 br4=23438508-ac46-5b2f-a970-de1c0511808a
+  cat >"$BATS_TEST_TMPDIR/vars.json" <<'EOF'
+{"uplink_mac": "00:00:5e:00:53:d1", "network_sysfs_dir": "/run/test-sys", "clusters": [
+  {"name": "ci", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400},
+  {"name": "observability", "bridge": "br-vlan4000", "vlan": 4000, "mtu": 1400}]}
+EOF
+  # The host as the install leaves it: the uplink, its address and default route, and one profile.
+  inside bash -euo pipefail <<'SH'
+rm -f /after-up /gone-checkpoint
+systemctl stop NetworkManager
+rm -rf /etc/NetworkManager/system-connections/* /var/lib/NetworkManager/*
+for link in $(ip -o link show | awk -F': ' '{ sub(/@.*/, "", $2); print $2 }' | grep -E '^(up0|br-|vlan|vnet)'); do
+  ip link del "$link" 2>/dev/null || true
+done
+ip link add up0 address 00:00:5e:00:53:d1 type veth peer name peer0
+ip link set peer0 up
+systemctl start NetworkManager
+nmcli connection add type ethernet ifname up0 con-name uplink ipv4.method manual ipv4.addresses 198.51.100.70/32 \
+  ipv4.gateway 198.51.100.65 ipv6.method disabled >/dev/null
+nmcli --wait 15 connection up uplink >/dev/null
+SH
+  : >"$BATS_TEST_TMPDIR/calls"
+}
+
 vars() { yq -i -p json -o json "$1" "$BATS_TEST_TMPDIR/vars.json"; }
 
-# stage <name> <scenario>: renders a scenario's probe outputs into the stub's folder <name>.
-stage() {
-  local key
-  python3 -I "$fx/render.py" "$2" "$conn" >"$stub/$1.json"
-  mkdir -p "$stub/$1"
-  for key in devices connections checkpoints links routes; do
-    yq -p json -r ".$key" "$stub/$1.json" >"$stub/$1/$key"
-  done
-}
-
-# play [args]: stages both scenarios, then runs the role's steps; $output is Ansible's, $stub/calls the commands.
+# play [args]: runs the role's steps; $output is Ansible's, $BATS_TEST_TMPDIR/calls the commands of this run.
 play() {
-  stage before "$BATS_TEST_TMPDIR/before.json"
-  stage after "$BATS_TEST_TMPDIR/after.json"
-  echo before >"$stub/state"
-  : >"$stub/calls"
-  PATH="$stub/bin:$PATH" run ansible-playbook -i localhost, -c local "$BATS_TEST_TMPDIR/play.yml" "$@" \
-    -e "@$BATS_TEST_TMPDIR/vars.json" -e "network_connections_dir=$conn" -e "network_sysfs_dir=$sys"
+  inside sh -c ': >/calls'
+  run ansible-playbook -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e "@$BATS_TEST_TMPDIR/vars.json" \
+    -e ansible_host=198.51.100.70 -e ansible_ssh_host=127.0.0.1 "$@"
+  inside cat /calls >"$BATS_TEST_TMPDIR/calls"
 }
 
 # line <pattern>: the number of the first recorded command matching the extended regex, or 0.
-line() { { grep -nE -m1 -- "$1" "$stub/calls" || echo 0; } | cut -d: -f1; }
+line() { { grep -nE -m1 -- "$1" "$BATS_TEST_TMPDIR/calls" || echo 0; } | cut -d: -f1; }
 # last <pattern>: the number of the last recorded command matching it, or 0.
-last() { { grep -nE -- "$1" "$stub/calls" || echo 0; } | tail -1 | cut -d: -f1; }
+last() { { grep -nE -- "$1" "$BATS_TEST_TMPDIR/calls" || echo 0; } | tail -1 | cut -d: -f1; }
 # calls <pattern>: how many recorded commands match it.
-calls() { grep -cE -- "$1" "$stub/calls" || true; }
+calls() { grep -cE -- "$1" "$BATS_TEST_TMPDIR/calls" || true; }
 
 passes() { [ "$status" -eq 0 ] || {
   echo "$output"
-  cat "$stub/calls"; return 1
+  cat "$BATS_TEST_TMPDIR/calls"; return 1
 }; }
 fails() { [ "$status" -ne 0 ] || {
   echo "the play should have failed"
-  cat "$stub/calls"; return 1
+  cat "$BATS_TEST_TMPDIR/calls"; return 1
 }; }
+
+# devices: the host's links but lo and the container's own, one "name kind master mtu" a line, sorted.
+devices() {
+  inside /usr/sbin/ip -j -d link show | jq -r '.[] | select(.ifname | test("^(br-|vlan|vnet0$)"))
+    | "\(.ifname) \(.linkinfo.info_kind) \(.master // "-") \(.mtu)"' | sort
+}
+
+# addresses <link>: its IPv4 addresses.
+addresses() { inside /usr/sbin/ip -j -4 addr show dev "$1" | jq -r '.[].addr_info[] | "\(.local)/\(.prefixlen)"'; }
+
+# profiles: the names of NetworkManager's profiles but lo's, sorted.
+profiles() { inside /usr/bin/nmcli -t -f NAME connection show | grep -vx lo | sort; }
+
+# files: the role's profile files.
+files() { inside sh -c "cd $conn && ls autark8s-* 2>/dev/null || true"; }
+
+# checkpoints: how many NetworkManager holds.
+checkpoints() {
+  inside /usr/bin/busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Checkpoints | awk '{ print $2 }'
+}
+
+# vm_port: a port on br-vlan4000 that no profile holds, as a VM's tap is.
+vm_port() {
+  inside sh -c 'ip link add vnet0 mtu 1400 type veth peer name vnet0p && ip link set vnet0 master br-vlan4000 && ip link set vnet0 up && ip link set vnet0p up'
+}
+
+with_both_bridges='br-vlan4000 bridge - 1400
+vlan4000 vlan br-vlan4000 1400'
 
 @test "a first run creates the checkpoint with flags 6 before any change, and destroys it only after a verify that passed" {
   play
   passes
-  create=$(line 'CheckpointCreate aouu 0 [0-9]+ 6$')
+  create=$(line 'CheckpointCreate aouu 0 100 6$')
   [ "$create" -gt 0 ]
-  [ "$(calls 'CheckpointCreate aouu 0 100 6$')" = 1 ]
-  first=$(line 'connection up|device reapply|connection delete')
-  [ "$first" -gt "$create" ]
+  [ "$(line 'connection up|device reapply|connection delete')" -gt "$create" ]
   [ "$(line "connection up uuid $br4000")" -lt "$(line "connection up uuid $vlan4000")" ]
   # The verify step reads the devices again after the last step, then the checkpoint is destroyed.
   [ "$(last 'ip -j -d addr show')" -gt "$(last 'connection up|device reapply|connection delete')" ]
-  [ "$(line 'CheckpointDestroy o /org/freedesktop/NetworkManager/Checkpoint/7')" -gt "$(last 'ip -j -d addr show')" ]
+  [ "$(line 'CheckpointDestroy o /org/freedesktop/NetworkManager/Checkpoint/1$')" -gt "$(last 'ip -j -d addr show')" ]
   [ "$(calls 'CheckpointRollback')" = 0 ]
   [ "$(calls '^nmcli connection load ')" = 2 ]
   [ "$(calls 'connection reload')" = 0 ]
+  [ "$(checkpoints)" = 0 ]
+  [ "$(devices)" = "$with_both_bridges" ]
+  [ -z "$(addresses br-vlan4000)" ]
+  [ "$(addresses up0)" = 198.51.100.70/32 ]
 }
 
-@test "a verify that fails rolls back and fails the play, without destroying the checkpoint" {
-  cp "$BATS_TEST_TMPDIR/before.json" "$BATS_TEST_TMPDIR/after.json"
+@test "a verify that fails rolls back, which takes the new profiles and devices away" {
+  # The bridge is down before the verify, as when something else takes it down.
+  inside sh -c "echo '[[ \"\$*\" != *$vlan4000 ]] || /usr/bin/nmcli connection down autark8s-br-vlan4000 >/dev/null' >/after-up"
   play
   fails
   [[ "$output" == *"After activation: br-vlan4000 is missing"* ]]
   [[ "$output" == *"rolled back to the checkpoint"* ]]
-  [ "$(line 'CheckpointRollback o /org/freedesktop/NetworkManager/Checkpoint/7')" -gt "$(line 'connection up')" ]
+  [ "$(line 'CheckpointRollback o /org/freedesktop/NetworkManager/Checkpoint/1$')" -gt "$(line 'connection up')" ]
   [ "$(calls 'CheckpointDestroy')" = 0 ]
+  [ -z "$(devices)" ]
+  [ "$(profiles)" = uplink ]
+  [ -z "$(files)" ]
 }
 
 @test "a CheckpointDestroy that fails fails the play" {
-  touch "$stub/fail-destroy"
+  inside touch /gone-checkpoint
   play
   fails
-  [[ "$output" == *"Destroying the checkpoint /org/freedesktop/NetworkManager/Checkpoint/7 failed"* ]]
+  [[ "$output" == *"Destroying the checkpoint /org/freedesktop/NetworkManager/Checkpoint/1 failed"* ]]
   [[ "$output" == *"its rollback may"* ]]
 }
 
-@test "observed state that matches and unchanged files make no checkpoint, and a second run changes nothing" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
+@test "a second run makes no checkpoint and changes nothing" {
   play
   passes
   play
@@ -200,39 +214,43 @@ fails() { [ "$status" -ne 0 ] || {
 }
 
 @test "files unchanged but the bridge missing still activates: a rerun after an interrupted run" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
   play
   passes
-  # The files are on disk and loaded, but the devices never came up.
-  cp "$fx/host-second-run.json" "$BATS_TEST_TMPDIR/before.json"
-  before 'del(.devices[] | select(.name == "br-vlan4000" or .name == "vlan4000"))'
+  # The files are on disk and loaded, but the devices are down.
+  inside sh -c 'nmcli connection down autark8s-vlan4000; nmcli connection down autark8s-br-vlan4000' >/dev/null
+  [ -z "$(devices)" ]
   play
   passes
   [ "$(calls 'CheckpointCreate')" = 1 ]
   [ "$(line "connection up uuid $br4000")" -gt "$(line 'CheckpointCreate')" ]
   [ "$(line 'CheckpointDestroy')" -gt 0 ]
+  [ "$(devices)" = "$with_both_bridges" ]
 }
 
-@test "an address change on a bridge with a VM port reapplies it" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
+@test "an address on a bridge with a VM port reapplies it" {
   play
   passes
-  before '.devices += [{"name": "vnet0", "kind": "tun", "mac": "fe:54:00:20:03:0a", "mtu": 1400, "master": "br-vlan4000"}]
-    | (.devices[] | select(.name == "br-vlan4000")).inet = ["10.32.3.1/24"]'
-  after '.devices += [{"name": "vnet0", "kind": "tun", "mac": "fe:54:00:20:03:0a", "mtu": 1400, "master": "br-vlan4000"}]'
+  vm_port
+  inside /usr/sbin/ip addr add 10.32.3.1/24 dev br-vlan4000
   play
   passes
   [ "$(calls 'device reapply br-vlan4000')" = 1 ]
   [ "$(calls 'connection up')" = 0 ]
+  [ -z "$(addresses br-vlan4000)" ]
+  [[ "$(devices)" == *"vnet0 veth br-vlan4000 1400"* ]]
+}
+
+# other_mac_mode: brings the bridge up with a setting NetworkManager can't reapply over, and another MTU.
+other_mac_mode() {
+  inside sh -c 'nmcli connection modify autark8s-br-vlan4000 ethernet.cloned-mac-address permanent ethernet.mtu 1300 \
+    && nmcli --wait 15 connection up autark8s-br-vlan4000 && nmcli --wait 15 connection up autark8s-vlan4000' >/dev/null
 }
 
 @test "a refused reapply on a bridge with a VM port fails without bringing it up, and rolls back" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
   play
   passes
-  before '.devices += [{"name": "vnet0", "kind": "tun", "mac": "fe:54:00:20:03:0a", "mtu": 1400, "master": "br-vlan4000"}]
-    | (.devices[] | select(.name == "br-vlan4000")).mtu = 1500'
-  touch "$stub/refuse-reapply"
+  other_mac_mode
+  vm_port
   play
   fails
   [[ "$output" == *"NetworkManager refused to reapply br-vlan4000"* ]]
@@ -240,18 +258,18 @@ fails() { [ "$status" -ne 0 ] || {
   [[ "$output" == *"vnet0"* ]]
   [ "$(calls 'connection up')" = 0 ]
   [ "$(calls 'CheckpointRollback')" = 1 ]
+  [[ "$(devices)" == *"vnet0 veth br-vlan4000 "* ]]
 }
 
 @test "a refused reapply on a bridge with no external port falls back to bringing it up" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
   play
   passes
-  before '(.devices[] | select(.name == "br-vlan4000")).mtu = 1500'
-  touch "$stub/refuse-reapply"
+  other_mac_mode
   play
   passes
   [ "$(line "connection up uuid $br4000")" -gt "$(line 'device reapply br-vlan4000')" ]
   [ "$(last "connection up uuid $vlan4000")" -gt "$(line "connection up uuid $br4000")" ]
+  [ "$(devices)" = "$with_both_bridges" ]
 }
 
 @test "--check shows the changes and makes none: no load, no checkpoint, no step, no file" {
@@ -259,80 +277,80 @@ fails() { [ "$status" -ne 0 ] || {
   passes
   [ "$(calls '^busctl call')" = 0 ]
   [ "$(calls 'connection load|connection up|device reapply|connection delete')" = 0 ]
-  [ -z "$(ls "$conn")" ]
+  [ -z "$(files)" ]
+  [ -z "$(devices)" ]
   [[ "$output" == *"br-vlan4000 is missing"* ]]
   [[ "$output" == *"method=disabled"* ]]
 }
 
-@test "a cluster moving off the vSwitch: the old bridge and its VLAN port are deleted before the new bridges come up" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
-  play
-  passes
+# off_the_vswitch: the two clusters get a local bridge each, without a VLAN.
+off_the_vswitch() {
   vars '.clusters[0].bridge = "br-local-4" | .clusters[0].vlan = null | .clusters[1].bridge = "br-local-3" | .clusters[1].vlan = null'
-  cp "$fx/host-first-run.json" "$BATS_TEST_TMPDIR/after.json"
-  after '.devices += [
-      {"name": "br-local-3", "kind": "bridge", "mac": "6a:00:00:00:00:03", "mtu": 1400, "profile": "autark8s-br-local-3"},
-      {"name": "br-local-4", "kind": "bridge", "mac": "6a:00:00:00:00:04", "mtu": 1400, "profile": "autark8s-br-local-4"}]
-    | .profiles += [
-      {"name": "autark8s-br-local-3", "uuid": "00000000-0000-4000-8000-000000000003", "type": "bridge", "file": "@DIR@/autark8s-br-local-3.nmconnection"},
-      {"name": "autark8s-br-local-4", "uuid": "00000000-0000-4000-8000-000000000004", "type": "bridge", "file": "@DIR@/autark8s-br-local-4.nmconnection"}]'
+}
+
+@test "a cluster moving off the vSwitch: the old bridge and its VLAN port are deleted before the new bridges come up" {
   play
   passes
-  [ "$(calls 'connection delete uuid a179803e-274c-525b-9225-abd557b7538a')" = 1 ]
-  [ "$(calls 'connection delete uuid 72c6eb5c-964a-5742-9c08-888ad53c535e')" = 1 ]
+  off_the_vswitch
+  play
+  passes
+  [ "$(calls "connection delete uuid $br4000")" = 1 ]
+  [ "$(calls "connection delete uuid $vlan4000")" = 1 ]
   [ "$(last 'connection delete')" -lt "$(line "connection up uuid $br3")" ]
   [ "$(line "connection up uuid $br4")" -gt 0 ]
+  [ "$(devices)" = 'br-local-3 bridge - 1400
+br-local-4 bridge - 1400' ]
+  [ "$(profiles)" = 'autark8s-br-local-3
+autark8s-br-local-4
+uplink' ]
 }
 
 @test "a leftover bridge with a VM port is kept, warned about and stripped first; its VLAN port is deleted" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
   play
   passes
-  vars '.clusters[0].bridge = "br-local-4" | .clusters[0].vlan = null | .clusters[1].bridge = "br-local-3" | .clusters[1].vlan = null'
-  vnet='{"name": "vnet0", "kind": "tun", "mac": "fe:54:00:20:03:0a", "mtu": 1400, "master": "br-vlan4000"}'
-  before ".devices += [$vnet]"
-  cp "$fx/host-first-run.json" "$BATS_TEST_TMPDIR/after.json"
-  after ".devices += [$vnet,
-      {\"name\": \"br-vlan4000\", \"kind\": \"bridge\", \"mac\": \"6a:00:00:00:00:27\", \"mtu\": 1400, \"profile\": \"autark8s-br-vlan4000\"},
-      {\"name\": \"br-local-3\", \"kind\": \"bridge\", \"mac\": \"6a:00:00:00:00:03\", \"mtu\": 1400, \"profile\": \"autark8s-br-local-3\"},
-      {\"name\": \"br-local-4\", \"kind\": \"bridge\", \"mac\": \"6a:00:00:00:00:04\", \"mtu\": 1400, \"profile\": \"autark8s-br-local-4\"}]
-    | .profiles += [
-      {\"name\": \"autark8s-br-vlan4000\", \"uuid\": \"a179803e-274c-525b-9225-abd557b7538a\", \"type\": \"bridge\", \"file\": \"@DIR@/autark8s-br-vlan4000.nmconnection\"},
-      {\"name\": \"autark8s-br-local-3\", \"uuid\": \"00000000-0000-4000-8000-000000000003\", \"type\": \"bridge\", \"file\": \"@DIR@/autark8s-br-local-3.nmconnection\"},
-      {\"name\": \"autark8s-br-local-4\", \"uuid\": \"00000000-0000-4000-8000-000000000004\", \"type\": \"bridge\", \"file\": \"@DIR@/autark8s-br-local-4.nmconnection\"}]"
+  vm_port
+  inside /usr/sbin/ip addr add 10.32.3.1/24 dev br-vlan4000
+  off_the_vswitch
   play
   passes
   [[ "$output" == *"WARNING: br-vlan4000 is kept, stripped of its addresses, because ports are still attached: vnet0"* ]]
   [ "$(line 'device reapply br-vlan4000')" -lt "$(line "connection up uuid $br3")" ]
-  [ "$(calls 'connection delete uuid 72c6eb5c-964a-5742-9c08-888ad53c535e')" = 1 ]
-  [ "$(calls 'connection delete uuid a179803e-274c-525b-9225-abd557b7538a')" = 0 ]
+  [ "$(calls "connection delete uuid $vlan4000")" = 1 ]
+  [ "$(calls "connection delete uuid $br4000")" = 0 ]
+  [ -z "$(addresses br-vlan4000)" ]
+  [ "$(devices)" = 'br-local-3 bridge - 1400
+br-local-4 bridge - 1400
+br-vlan4000 bridge - 1400
+vnet0 veth br-vlan4000 1400' ]
 }
 
 @test "a host in no cluster deletes the role's leftover profiles" {
-  cp "$BATS_TEST_TMPDIR/after.json" "$BATS_TEST_TMPDIR/before.json"
   play
   passes
   vars '.clusters = [] | del(.uplink_mac)'
-  cp "$fx/host-first-run.json" "$BATS_TEST_TMPDIR/after.json"
   play
   passes
   [ "$(calls 'connection delete uuid')" = 2 ]
   [ "$(calls 'connection up')" = 0 ]
+  [ -z "$(devices)$(files)" ]
+  [ "$(profiles)" = uplink ]
 }
 
 @test "a leftover file NetworkManager never loaded doesn't fail the verify, and is removed after the activation" {
-  printf '[connection]\nid=autark8s-br-old\ntype=bridge\n' >"$conn/autark8s-br-old.nmconnection"
+  inside sh -c "printf '[connection]\nid=autark8s-br-old\ntype=bridge\n' >$conn/autark8s-br-old.nmconnection"
   play
   passes
   [ "$(calls 'CheckpointDestroy')" = 1 ]
-  [ ! -e "$conn/autark8s-br-old.nmconnection" ]
+  [ "$(files)" = 'autark8s-br-vlan4000.nmconnection
+autark8s-vlan4000.nmconnection' ]
 }
 
 @test "a default route that left the uplink fails the verify and rolls back" {
-  after '.default_dev = "vlan4000"'
+  inside sh -c "echo '[[ \"\$*\" != *$vlan4000 ]] || /usr/sbin/ip route add default dev br-vlan4000 metric 1' >/after-up"
   play
   fails
-  [[ "$output" == *"the default route is on vlan4000, not on the uplink enp0s31f6"* ]]
+  [[ "$output" == *"the default route is on br-vlan4000, not on the uplink up0"* ]]
   [ "$(calls 'CheckpointRollback')" = 1 ]
   [ "$(calls 'CheckpointDestroy')" = 0 ]
+  [ -z "$(devices)" ]
 }

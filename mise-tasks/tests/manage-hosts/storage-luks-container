@@ -93,11 +93,6 @@ setup() {
   inside sh -c 'rm -f /etc/luks/* /opened /volume /calls /fails'
 }
 
-# inside <command>: runs the command in the container, with standard input.
-inside() {
-  podman exec -i "$host_id" "$@"
-}
-
 # volume_with_key <key>: a closed LUKS volume that this key opens, and no other.
 volume_with_key() {
   inside sh -c 'truncate -s 20M /volume && /usr/sbin/cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - /volume' <<<"$1"

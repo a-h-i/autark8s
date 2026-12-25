@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bats
-#MISE description="Tests for the network role's kernel command line for the remote unlock (tasks/unlock.yml)"
+#MISE description="The network role's kernel command line for the remote unlock, with the real grubby and generator"
 #MISE depends=["ansible-deps"]
 #MISE sources=[
 #MISE   "scripts/traced",
@@ -8,6 +8,12 @@
 #MISE   "ansible/ansible_collections/autark8s/host/roles/network/**",
 #MISE   "ansible/ansible_collections/ansible",
 #MISE   "ansible/ansible_collections/autark8s/host/roles/__init__.py",
+#MISE   "ansible/ansible_collections/autark8s/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/__synthetic__",
+#MISE   "ansible/ansible_collections/autark8s/host/roles/__synthetic__",
+#MISE   "images/alma-test-host/Containerfile*",
+#MISE   "scripts/test-slice",
+#MISE   "tests/scripts/test_host.bash",
 #MISE   "!@gitignore",
 #MISE   "!**/__pycache__/**",
 #MISE ]
@@ -19,42 +25,33 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the network role's tasks/unlock.yml, run by Ansible on this machine against files of the test's own, with a
-# stub grubby that lists $ENTRIES and notes its other calls, and a stub generator that prints $PROFILE.
+# Tests for the network role's tasks/unlock.yml with the real grubby and nm-initrd-generator, on a container's own boot
+# entries and command line files, at the role's default paths. grubby in /usr/local/bin notes its calls in /calls.
 # The arguments themselves are unit-tested in the collection's tests/unit/plugins/filter/test_network.py.
 
-setup() {
+load ../../../tests/scripts/test_host
+
+setup_file() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
-  # What a tool looks for in the working folder is not looked for in the repository.
-  cd "$BATS_TEST_TMPDIR" || return
-  ANSIBLE_PYTHON_INTERPRETER=$(command -v python3)
-  export ANSIBLE_CONFIG=$BATS_TEST_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_TEST_TMPDIR/tmp ANSIBLE_PYTHON_INTERPRETER
-  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections
+  needs_podman
+  cd "$BATS_FILE_TMPDIR" || return
+  export ANSIBLE_CONFIG=$BATS_FILE_TMPDIR/ansible.cfg ANSIBLE_LOCAL_TEMP=$BATS_FILE_TMPDIR/tmp ANSIBLE_NOCOLOR=1
+  export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
   : >"$ANSIBLE_CONFIG"
-  old="ip=198.51.100.70::198.51.100.65:255.255.255.192::enp0s4:none"
-  new="ip=198.51.100.70::198.51.100.65:255.255.255.192:::none BOOTIF=01-00-00-5e-00-53-d1"
-  export ENTRIES=$BATS_TEST_TMPDIR/entries PROFILE=$BATS_TEST_TMPDIR/profile CALLS=$BATS_TEST_TMPDIR/calls
-  : >"$CALLS"
-  mkdir bin
-  cat >bin/grubby <<'STUB'
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host
+  export host_id inventory
+  assert_in_test_host
+  inside bash -euo pipefail <<'SH'
+cat >/usr/local/bin/grubby <<'EOF'
 #!/usr/bin/env bash
-if [[ $* == --info=ALL ]]; then
-  cat "$ENTRIES"
-else
-  printf '%s\n' "grubby $*, with a command line for new kernels: $([[ -e cmdline ]] && echo yes || echo no)" >>"$CALLS"
-fi
-STUB
-  cat >bin/generator <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "generator $*" >>"$CALLS"
-cat "$PROFILE"
-STUB
-  chmod +x bin/*
-  printf '%s\n' "*** Connection 'default_connection' ***" '[ethernet]' mac-address=00:00:5E:00:53:D1 '[ipv4]' \
-    address1=198.51.100.70/26 >"$PROFILE"
+echo "grubby $*" >>/calls
+exec /usr/sbin/grubby "$@"
+EOF
+chmod +x /usr/local/bin/grubby
+SH
   cat >play.yml <<'EOF'
 - name: Unlock
-  hosts: localhost
+  hosts: host-1
   gather_facts: false
   tasks:
     - name: Run the role's tasks
@@ -64,95 +61,139 @@ STUB
 EOF
 }
 
+teardown_file() {
+  stop_test_host
+}
+
+setup() {
+  export BATS_TEST_TIMEOUT=120
+  old="ip=198.51.100.70::198.51.100.65:255.255.255.192::enp0s4:none"
+  new="ip=198.51.100.70::198.51.100.65:255.255.255.192:::none BOOTIF=01-00-00-5e-00-53-d1"
+}
+
 # host <network arguments of the boot entry> <GRUB_CMDLINE_LINUX> <arguments for new kernels> [the entry's other arguments, by default an encrypted root's]
 host() {
-  printf 'index=0\nargs="%s %s"\nroot="/dev/mapper/system-root"\n' "${4-rd.luks.uuid=0a1b}" "$1" >"$ENTRIES"
-  printf 'GRUB_CMDLINE_LINUX="%s"\n' "$2" >grub
-  printf '%s\n' "$3" >cmdline
+  inside bash -euo pipefail -s -- "root=/dev/mapper/system-root ${4-rd.luks.uuid=0a1b} $1" "$2" "$3" <<'SH'
+rm -rf /boot/loader /calls
+mkdir -p /boot/loader/entries /etc/kernel
+: >/calls
+version=6.12.0-1.el10.x86_64
+printf 'title AlmaLinux\nversion %s\nlinux /vmlinuz-%s\ninitrd /initramfs-%s.img\noptions %s\n' "$version" "$version" "$version" "$1" \
+  >"/boot/loader/entries/$(cat /etc/machine-id)-$version.conf"
+printf 'GRUB_CMDLINE_LINUX="%s"\n' "$2" >/etc/default/grub
+printf '%s\n' "$3" >/etc/kernel/cmdline
+SH
 }
+
+# written: the three places that hold the kernels' arguments.
+written() { inside sh -c 'grep -h ^options /boot/loader/entries/*.conf; cat /etc/default/grub /etc/kernel/cmdline'; }
+
+# updates: how many times grubby was told to change a kernel.
+updates() { inside grep -c -- --update-kernel /calls || true; }
 
 # unlock [ansible-playbook args]: runs the tasks.
 unlock() {
-  run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" ansible-playbook -i localhost, -c local play.yml \
-    -e ansible_host=198.51.100.70 -e network_uplink_mac=00:00:5e:00:53:d1 -e "network_default_grub=$PWD/grub" \
-    -e "network_kernel_cmdline=$PWD/cmdline" -e "network_initrd_generator=$PWD/bin/generator" "$@"
+  run ansible-playbook -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e ansible_host=198.51.100.70 \
+    -e ansible_ssh_host=127.0.0.1 -e network_uplink_mac=00:00:5e:00:53:d1 "$@"
 }
 
-# called <lines>: the stubs' calls were these.
-called() { diff <(printf '%s' "$1") "$CALLS"; }
-
-@test "a host whose boot entry names the card gets the new line, once the generator has read it" {
-  host "$old" "$old" "root=/dev/a $old"
-  unlock
-  [ "$status" -eq 0 ]
-  called "generator --stdout -- rd.luks.uuid=0a1b $new
-grubby --update-kernel=ALL --args=$new, with a command line for new kernels: yes
-"
+ended_well() {
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
 }
 
-@test "a host whose command line for new kernels alone is old gets the new line" {
-  host "$new" "$new" "root=/dev/a $old"
+# holds_the_new_line <other arguments>: every place names the uplink by its MAC and keeps what else it held.
+holds_the_new_line() {
+  [ "$(written)" = "options root=/dev/mapper/system-root $1 $new
+GRUB_CMDLINE_LINUX=\"$new\"
+root=/dev/mapper/system-root $1 $new" ] || {
+    written; return 1
+  }
+}
+
+@test "a host whose boot entry names the card gets the new line" {
+  host "$old" "$old" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $old"
   unlock
-  [ "$status" -eq 0 ]
-  [ "$(grep -c "^grubby --update-kernel=ALL --args=$new," "$CALLS")" = 1 ]
+  ended_well
+  holds_the_new_line rd.luks.uuid=0a1b
+}
+
+@test "a host whose command line for new kernels, or GRUB_CMDLINE_LINUX, alone is old gets the new line" {
+  host "$new" "$new" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $old"
+  unlock
+  ended_well
+  [ "$(updates)" = 1 ]
+  holds_the_new_line rd.luks.uuid=0a1b
+  host "$new" "$old" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new"
+  unlock
+  ended_well
+  [ "$(updates)" = 1 ]
+  holds_the_new_line rd.luks.uuid=0a1b
+}
+
+# left_alone: a run ends well and writes nothing.
+left_alone() {
+  local before
+  before=$(written)
+  unlock
+  ended_well
+  [ "$(updates)" = 0 ]
+  [ "$(written)" = "$before" ]
 }
 
 @test "a host that has the line everywhere, one without remote unlock and an unencrypted one are left alone" {
-  host "$new" "$new" "root=/dev/a $new"
-  unlock
-  [ "$status" -eq 0 ]
-  host quiet quiet ""
-  unlock
-  [ "$status" -eq 0 ]
-  host "$old" "$old" "" "ro quiet"
-  unlock
-  [ "$status" -eq 0 ]
-  [ -e cmdline ]
-  called ""
+  host "$new" "$new" "root=/dev/mapper/system-root $new"
+  left_alone
+  host quiet quiet quiet
+  left_alone
+  host "$old" "$old" "root=/dev/sda2 $old" ""
+  left_alone
 }
 
-@test "a command line for new kernels that lost its root is removed before grubby writes it again" {
+@test "a command line for new kernels that lost its root gets it back from grubby" {
   host "$new" "$new" ""
   unlock
-  [ "$status" -eq 0 ]
-  [ "$(tail -n 1 "$CALLS")" = "grubby --update-kernel=ALL --args=$new, with a command line for new kernels: no" ]
+  ended_well
+  [ "$(inside cat /etc/kernel/cmdline)" = "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new" ]
 }
 
 @test "a command line for new kernels with options of its own and no root stays, and the run says what to do" {
   host "$new" "$new" "quiet $new"
-  unlock
-  [ "$status" -eq 0 ]
+  left_alone
   [[ $output == *"has options of its own (quiet), so this role leaves it: add the root= "* ]]
-  called ""
-  [ "$(<cmdline)" = "quiet $new" ]
 }
 
 @test "arguments that override the MAC are taken out in the same call" {
-  host "$new rd.bootif=0 bootif=01-00-00-5e-00-53-d2" "$new" "root=/dev/a $new"
+  local override="rd.bootif=0 bootif=01-00-00-5e-00-53-d2"
+  host "$new $override" "$new $override" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new $override"
   unlock
-  [ "$status" -eq 0 ]
-  called "generator --stdout -- rd.luks.uuid=0a1b $new
-grubby --update-kernel=ALL --args=$new --remove-args=bootif rd.bootif, with a command line for new kernels: yes
-"
+  ended_well
+  [ "$(updates)" = 1 ]
+  holds_the_new_line rd.luks.uuid=0a1b
 }
 
 @test "a line the host's generator reads otherwise is refused, and nothing is written" {
-  host "$old" "$old" ""
-  sed -i.bak 's/^mac-address=.*//' "$PROFILE"
+  # A VLAN of its own on the card: the generator makes profiles for it too.
+  host "$old" "$old" "root=/dev/mapper/system-root $old" "rd.luks.uuid=0a1b vlan=vlan5:enp0s4"
+  local before
+  before=$(written)
   unlock
   [ "$status" -ne 0 ]
-  [[ $output == *"gives 198.51.100.70 to no mac"*"were not changed. The refused arguments: $new."*"still unlocks as long as its hardware stays the same"* ]]
-  called "generator --stdout -- rd.luks.uuid=0a1b $new
-"
-  [ -e cmdline ]
+  [[ $output == *"nm-initrd-generator makes 3 profiles of the new command line, not one. The kernels' command lines were not changed. The refused arguments: $new."*"still unlocks as long as its hardware stays the same"* ]] || {
+    echo "$output"; return 1
+  }
+  [ "$(updates)" = 0 ]
+  [ "$(written)" = "$before" ]
 }
 
 @test "a dry run says what it would write, and writes nothing" {
   host "$old" "$old" ""
+  local before
+  before=$(written)
   unlock --check
-  [ "$status" -eq 0 ]
+  ended_well
   [[ $output == *"A run gives every kernel's command line $new."* ]]
-  called "generator --stdout -- rd.luks.uuid=0a1b $new
-"
-  [ -e cmdline ]
+  [ "$(updates)" = 0 ]
+  [ "$(written)" = "$before" ]
 }
