@@ -940,7 +940,7 @@ the two list different member IDs" ]
   # Another host: the plan names it, and every change is then unexpected on the lost one's.
   sed 's/\["small-host"\]/["small-host-4"]/' "$said/plan" >"$plan"
   run refused
-  [[ $(grep -c '^unexpected: .*small-host-4' <<<"$output") == 7 && $(grep -c '^missing: .*\["small-host"\]' <<<"$output") == 5 ]]
+  [[ $(grep -c '^unexpected: .*small-host-4' <<<"$output") == 6 && $(grep -c '^missing: .*\["small-host"\]' <<<"$output") == 4 ]]
   while read -r line; do
     grep -vF "$line" "$said/plan" >"$plan"
     run refused
@@ -952,7 +952,7 @@ the two list different member IDs" ]
 missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this will be created' ]
   sed 's/^Plan: 4 to add/Plan: 5 to add/' "$said/plan" >"$plan"
   run refused
-  [ "$output" = "the plan does not end 4 to add, 2 to change, 1 to destroy" ]
+  [ "$output" = "the plan does not end 4 to add, 1 to change, 1 to destroy" ]
 }
 
 @test "lost3 goes on after the sync only with three voters, the lost one under a new ID" {

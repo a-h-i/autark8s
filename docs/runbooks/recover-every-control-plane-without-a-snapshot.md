@@ -38,13 +38,13 @@ config="$(autark8s cluster talosconfig <cluster>)" &&
 
 ## 2. Make the VM again
 
-The sync shows a plan and asks. Expected in the plan, besides lines saying an object `has been deleted`, which only report what is missing, these six, all under `<cp>`'s VM or `talos_cluster`:
+The sync shows a plan and asks. Expected in the plan, besides lines saying an object `has been deleted`, which only report what is missing, these five, all under `<cp>`'s VM or `talos_cluster`:
 
 - will be created: `libvirt_domain.this`, `libvirt_volume.config_iso`, `libvirt_volume.system_controlplane[0]`
-- will be replaced: `terraform_data.config_iso`
-- will be updated in place: `terraform_data.system_disk`, `terraform_data.vms`
+- must be replaced: `terraform_data.config_iso`
+- will be updated in place: `terraform_data.vms`
 
-The summary reads `Plan: 4 to add, 2 to change, 1 to destroy`. **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
+The summary reads `Plan: 4 to add, 1 to change, 1 to destroy`. **Answer `yes` only when the plan matches;** the apply takes about two minutes. **Otherwise answer `no` and stop,** whatever the plan shows: if it creates or replaces `talos_cluster`, it would start an etcd that step 3 then starts again.
 
 ```sh
 autark8s cluster sync <cluster>

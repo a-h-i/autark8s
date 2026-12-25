@@ -1,8 +1,8 @@
 # talos-vm
 
-One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
+One libvirt VM for a Talos node, with its disks and its config ISO.
 
-- **Inputs:** one element of the topology module's `vms`, the factory ISO volume (`talos_iso`), the machine config, a build folder on tmpfs, the node bridge, the way-out libvirt network and the MTU.
+- **Inputs:** one element of the topology module's `vms`, the factory ISO volume (`talos_iso`), the machine config, the host's `libvirt_uri`, a build folder on tmpfs, the node bridge, the way-out libvirt network and the MTU.
 - **Outputs:** `domain_id` (the domain's UUID, stable across restarts; libvirt's numeric domain `id` changes on every start), `ip`, `data_volume_ids`, and `interfaces`, what each NIC attaches to, the node NIC first.
 - **Provider:** `dmacvicar/libvirt` 0.9.9. Its schema mirrors libvirt's domain XML.
 
@@ -18,7 +18,7 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
   - `autark8s cluster sync` lists every volume a plan deletes before it applies it. `autark8s cluster tofu <cluster> -- apply` doesn't.
   - A control plane's system disk, which holds etcd, is `system_controlplane`; a worker's is `system`. So a plan shows which one it deletes.
 - **Boot:** BIOS on q35, `hd` then `cdrom`. On first boot the system disk is empty, so the Talos ISO boots and installs onto the disk with serial `system`.
-- **Config ISO:** `build-iso.sh` writes `config.yaml` into an ISO labelled `metal-iso`, under `<build_dir>/<vm>/`. A `local-exec` passes the config in the environment variable `TALOS_CONFIG`. The ISO is uploaded once as `<vm>-config.iso`.
+- **Config ISO:** `<vm>-config.iso`, an ISO labelled `metal-iso` that holds `config.yaml`. It holds the current config after every sync that ended well ([below](#the-config-iso)).
 - **CPU and memory:** host-passthrough CPU, `cpu_tune` shares and pinning from the topology, one I/O thread for every virtio disk, and memory allocated in full at start unless the host turns it off. Memory is never locked.
 - **NICs:** two virtio NICs at `var.mtu` (the topology module sets 1400). The node NIC is on `var.bridge` (a host bridge) with `vm.mac`; the way-out NIC is on `var.network` (a libvirt network) with `vm.out_mac`. A bridge that only a libvirt network creates must be attached through that network: at boot, libvirt autostarts VMs before its network daemon has started, so the bridge isn't there yet.
 - **Clean shutdown on update:** a change to the domain stops the guest first, and the provider forces it off after 30 s, so `update.shutdown` waits up to 300 s.
@@ -33,26 +33,78 @@ One libvirt VM for a Talos node, with its disks and its first-boot config ISO.
 - **Canonical cpusets:** libvirt stores a cpuset sorted, with consecutive cores as ranges (`0,1,2,3` becomes `0-3`), and the provider fails when the value comes back different. The module converts the topology's lists to that form.
 - **ISO volumes declare format `iso`, not `raw`:** libvirt detects an ISO file's format as `iso`, and the provider fails when the declared format differs.
 - **Serial console without a `source`:** the provider requires `source.pty.path` if a pty source is given, but libvirt allocates that path at boot. So the serial device sets only `target.port = 0`.
-- **The config ISO is built once:** `terraform_data.config_iso` ignores changes to its `triggers_replace` (a hash of the config). A config change then reaches the node only through `talos_machine`, and leaves the VM and its ISO alone. A rebuilt VM gets a fresh ISO: the `terraform_data` is replaced whenever the VM's system disk is created again (`replace_triggered_by`, through `terraform_data.system_disk`, which follows the disk's id), so a VM that lost its volumes, as on a reinstalled host, has its ISO's file built again before the upload.
+
+## The config ISO
+
+A node reads its ISO each time it installs: on a new system disk, and after a `talosctl reset` that wipes STATE. [design/config-iso.md](../../../design/config-iso.md) says why it is written this way.
+
+- **The provider makes the volume empty,** at 512 KiB, and never replaces it for a config change.
+- **`terraform_data.config_iso` fills it,** again whenever the config or the volume changes, and the domain waits for it. `write-iso.sh` builds the ISO in a folder of its own below `build_dir`, removes that folder at the end, and refuses an ISO over 512 KiB.
+- **On the host,** `host-write-iso.sh` takes the whole ISO into a file in `/dev/shm` and compares its sha256, writes the volume with `virsh vol-upload`, then reads as many bytes back and compares again. An older, longer ISO can leave bytes behind the new one.
+- **No restart:** `vol-upload` writes into the file QEMU holds open.
+- **A sync that stopped is run again,** with the same config or another: OpenTofu marks a failed write, and the next sync does it again.
+
+### How the host is reached
+
+`virsh` runs on the host, as `qemu:///system`. The workstation needs `ssh` and no libvirt client. A `libvirt_uri` in another form fails the plan:
+
+| `libvirt_uri`                                | How                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------- |
+| `qemu:///system`                             | directly on this machine                                                   |
+| `qemu+ssh://[<user>@]<host>[:<port>]/system` | `ssh`, with host key checks on and no `ssh_config` read                    |
+| the same with `?keyfile=`, `?knownhosts=`    | with that key and that known hosts file; a leading `~/` is the home folder |
+
+The provider reads no `ssh_config` either, so both reach the same host: one that needs a `HostName`, a `ProxyJump` or an `IdentityFile` from `~/.ssh/config` fails the plan already. The key must be one `ssh` tries by default (such as `~/.ssh/id_ed25519`), be in the agent of `SSH_AUTH_SOCK`, or be named as `keyfile`. The provider also tries `~/.ssh/identity`, which `ssh` does not: name that one as `keyfile`.
+
+### When an ISO can't be written
+
+The sync fails, and its message says why.
+
+- **What waits:** every node's change to its Talos config or version, since each waits for all VMs of the cluster.
+- **What may go ahead:** the other VMs' ISOs, and those VMs made or started. One that installs then comes up on the new config. DNS changes are done before.
+- **The next good sync** of the same config does the rest.
+- **When you go back to the old config instead,** the next good sync writes the old config into the ISOs again. But a node that installed since the failed sync stays on the new one, and no plan shows it: on each such node, check a value that the change had set. A `talosctl reset` of a node that has the new one installs the old config from its ISO.
+
+**"`<vm>` must be restarted":** someone deleted the ISO's volume on the host while the VM ran. QEMU still reads the deleted file, so the new volume would not be used. Shut the VM down as the message says and sync again. Until then each sync fails. The step tells by the empty volume's owner, which libvirt makes `qemu` when it starts a VM with it, and by the VM's state: only a VM that is not there or `shut off` counts as off.
+
+### When the state is wrong about an ISO
+
+A sync compares the config with its state and does not look at the host. An ISO can then differ from what the state says after:
+
+- the workstation crashed, or `tofu` was killed, after the write and before the state was saved, and git then went back to exactly the config before;
+- the host lost power within seconds of a sync that ended well;
+- someone wrote into the volume by hand;
+- two syncs of one cluster ran at the same time.
+
+The next change of the config repairs it, and so does:
+
+```sh
+autark8s cluster tofu <cluster> -- apply -replace='module.host["<host>"].module.vm["<vm>"].terraform_data.config_iso'
+```
+
+A host that crashes during its own copy, or a volume deleted while a sync applies, is repaired by the next sync.
 
 ## Tests
 
 - **`tests/vm.tftest.hcl`,** with a mocked libvirt provider:
   - pinning in canonical form, the emulator and I/O threads on the shared cores, and memory preallocation;
-  - the disk order and serials, the two CD-ROMs, and the ISO volume's format `iso`;
+  - the disk order and serials, the two CD-ROMs, and the config ISO's volume, made empty with the format `iso`;
   - both NICs, in order, with their sources, MACs and MTU, and the 300 s update shutdown;
   - the system disk's address for each role, and the data disk's size;
   - ACPI and APIC, the 300 s clean shutdown, `domain_id` as the UUID, and the boot order.
-- **`mise-tasks/tests/manage-clusters/build-iso`:** the ISO's label is `metal-iso` and it holds `config.yaml`; nothing else is left behind; an empty config is refused. It skips without `xorriso`.
+- **`tests/libvirt_uri.tftest.hcl`:** what `ssh` is given for each accepted `libvirt_uri`, and that the plan fails for each refused one.
+- **`mise-tasks/tests/manage-clusters/build-iso`:** the ISO's label and content, a build folder with shell characters in its path, and an ISO larger than its volume. It skips without `xorriso`.
+- **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: an `ssh_config` that would change the connection, a wrong host key, a broken connection, a missing volume, a stopped libvirt, and other bytes read back. It has no QEMU, so no VM. It needs podman, on Linux.
+- **`mise-tasks/tests/manage-clusters/empty-iso-volume`:** when an empty volume may be written, by the VM's state and the volume's owner. The container test shows how both are read, except for a VM that is there.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.
 
 ## Known gaps
 
-- **The config ISO stays after first boot.**
-  - The volume `<vm>-config.iso` stays in the storage pool, attached as `sdb`, for the VM's life.
+- **The config ISO stays for the VM's life.**
+  - The volume `<vm>-config.iso` stays in the storage pool, attached as `sdb`.
   - It holds the node's whole machine config, secrets included. Root and `qemu` on the host can read it.
   - The node's system disk holds the same config.
-- **Re-creating only a config ISO volume after the build folder is gone:**
-  - The build folder is on tmpfs, so it's empty after a reboot.
-  - A VM that is rebuilt gets its ISO's file again, with its system disk. If only `libvirt_volume.config_iso` must be created again, while the system disk stays, nothing rebuilds the file and the upload fails.
-  - Then replace the build with the volume: `-replace` on that VM's `terraform_data.config_iso`. This worked on a real cluster.
+- **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh images` on the host. The volume is then gone as after `virsh vol-delete`.
+- **A volume on the host that is not in the state:** each sync fails and says that the volume exists. Delete it on the host with `virsh vol-delete`.
+- **A config that keeps the sync from reaching the node:** a corrected one does not reach the running node either. Its ISO is right, so a reset or a new disk is enough.
+- **No Mac has run the write over `ssh`:** the container test skips there.
