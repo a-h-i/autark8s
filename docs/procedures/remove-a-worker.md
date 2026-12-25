@@ -1,17 +1,17 @@
 # Removing a worker from a cluster
 
-Takes one worker out of a cluster. Its pods move to the others, and its VM and disks are deleted.
+Takes one worker out of a cluster, and deletes its VM and disks.
 
-- **You lose** the data on the worker's disks. Step 3 lists the volumes: what becomes of each is yours to decide.
+- **You lose** the data on the worker's disks. Step 3 lists the volumes; each is yours to decide.
 - **Leaves:** the other nodes as they were, and the host in `hosts`.
 - **A control plane** is another page: [move it](../runbooks/move-a-control-plane.md).
 - **Time:** about 10 minutes on a small cluster.
 
-This was run on the dev platform with two workers, each with a data disk. The one that left was once alone on its host, once beside a control plane. **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
+This was run on the dev platform with two workers, each with a data disk: the one that left was alone on its host, or beside a control plane. **Stop if this worker is the cluster's last, or has its last data disk:** that was not run.
 
 **Stop means:** answer no, change nothing more, push nothing, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. **Stop if a result is not what a step says, or the worker's host doesn't answer.**
 
-`<worker>` is the worker and `<host>` its host, from `topology/clusters/<cluster>.yaml`. Work in the project's root, in one shell.
+`<worker>` and its `<host>` are in `topology/clusters/<cluster>.yaml`. Work in the project's root, in one shell.
 
 ## 1. Take it out of the project
 
@@ -22,33 +22,25 @@ autark8s cluster sync <cluster> --files-only
 autark8s check --only topology-schema --only host-capacity --only cluster-files --only kustomize
 ```
 
-- Expected: every check passes. **Commit, and don't push before step 5:** the cluster needs what the push takes away.
+- Expected: every check passes. **Commit, and don't push before step 7:** the cluster needs what the push takes away.
 - **`kustomize` fails with `no matches for Id StorageClass`:** only this worker offered that class, and a patch of yours in `kubernetes/<cluster>/controllers/` names it. If the patch makes it the default, the cluster needs another first: undo this step's edits, name another class in the patch, push, and start again once Flux has applied it.
 
-## 2. Move its pods away
-
-**This discards what the pods keep in `emptyDir` and in generic ephemeral volumes.** Step 3 can't show data on a `hostPath`, or every volume made by hand: look now, and decide.
+## 2. Cordon it
 
 ```sh
 export KUBECONFIG=/dev/null
 eval "$(autark8s cluster kubeconfig <cluster>)"
+kubectl cordon <worker>
 kubectl get nodes
 ```
 
-- Expected: every node `Ready`.
+- Expected: every node `Ready`, `<worker>` also `SchedulingDisabled`. New pods no longer start there, so no new claim chooses it. Running pods keep running.
 
-```sh
-kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
-```
+**To go back, until step 6:** `kubectl uncordon <worker>`, and revert the commit. That undoes everything but what the drain discarded and a deleted claim's data.
 
-- Expected: it ends with `node/<worker> drained`. A pod whose volume is on the worker now waits as `Pending`.
-- **It refuses a pod that `declare no controller`:** nothing starts it again elsewhere. Delete it if you can do without it and drain again, or go back.
+## 3. List its volumes, and decide
 
-**To go back, until step 4:** `kubectl uncordon <worker>` lets pods run there again, and reverting the commit restores the project. Neither brings back what the drain discarded, or a deleted claim's data.
-
-## 3. Decide on its volumes
-
-**Steps 4 and 5 delete what is left here, and don't ask about it:** step 4 the disks, step 5 TopoLVM's claims that chose this worker.
+**Steps 6 and 7 delete what is left, without asking:** the disks, then TopoLVM's claims that chose this worker.
 
 1. List what is on the worker:
 
@@ -61,26 +53,39 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
    )" && { printf "%s\n" "$lists" | grep -wF -- "<worker>" || [ $? = 1 ]; } && echo "all lists read"
    ```
 
-   - Expected: it ends with `all lists read`. If not, run it again, and stop if it still fails.
+   - Expected: it ends with `all lists read`.
    - These lines count, by their last column; leave any other:
      - `PersistentVolume`: `operator:In values:[<worker>]` alone. If it names the worker otherwise, inspect `kubectl get pv <volume> -o yaml`: it counts if its data is there. Stop if you can't tell.
      - `PersistentVolumeClaim`: `<worker>`, if its volume counts or `kubectl get storageclass` shows `topolvm.io` for its class.
      - `LogicalVolume`: `<worker>`.
 
-2. For each that counts, move the data away, or agree to lose it. To copy it out of a running app, go back first (step 2).
+2. For each that counts, move the data away by its app's own means, or agree to lose it. **Stop if an app needs a class that only this worker offered.**
 
-   - **Stop if an app still needs a class that only this worker offered.**
-   - **A volume's claim with no line of its own** may be new: delete it only if `kubectl -n <namespace> get pvc <claim>` shows that volume.
+## 4. Drain it
 
-   **Deleting the claim can't be undone:**
+**This discards data in `emptyDir` and generic ephemeral volumes.** The lists can't show data on a `hostPath`, or every volume made by hand: decide on it now.
+
+A pod with a volume on this worker does not move: it waits as `Pending` until its claim is deleted and made again elsewhere.
+
+```sh
+kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
+```
+
+- Expected: it ends with `node/<worker> drained`.
+- **It refuses a pod that `declare no controller`:** nothing starts it elsewhere. Delete it and drain again, or go back.
+
+## 5. Delete its volumes
+
+1. Delete each claim that counts. **This can't be undone:**
 
    ```sh
    kubectl -n <namespace> delete pvc <claim>
    ```
 
-   - A StatefulSet makes a new, empty claim. Another app needs one from you.
+   - Expected: `deleted`, though its pod still waits. If it hangs, a pod on the worker still uses it. A StatefulSet makes a new, empty claim; another app needs one from you.
+   - **A volume's claim with no line of its own** may be new: delete it only if `kubectl -n <namespace> get pvc <claim>` shows that volume.
 
-3. List again. Where the class keeps volumes, the volume is still there, then TopoLVM's record of it. Delete each once its data may go, and list again after each:
+2. List again, as in step 3. A class may keep the volume, and then TopoLVM its record. Delete each, and list again after it:
 
    ```sh
    kubectl delete pv <volume>
@@ -92,7 +97,7 @@ kubectl drain <worker> --ignore-daemonsets --delete-emptydir-data --timeout=10m
 
 **Go on only when no line counts, and the last is `all lists read`.**
 
-## 4. Delete the VM
+## 6. Delete the VM
 
 **This can't be undone.** Answer yes only when the plan's lines that start with `# module.` are exactly these:
 
@@ -118,7 +123,7 @@ autark8s cluster sync <cluster>
 - **Answer no and stop** if a line is missing, or anything else would change: another node, `talos_cluster.this`, a DNS record (`dns: would`), or something created or replaced.
 - Expected: `Apply complete!`. If it fails, stop.
 
-## 5. Delete the node, then push
+## 7. Delete the node, then push
 
 ```sh
 kubectl delete node <worker> --timeout=5m
@@ -128,7 +133,7 @@ kubectl delete node <worker> --timeout=5m
 
 Now push, or merge, the commit of step 1 to `main`.
 
-## 6. Check
+## 8. Check
 
 ```sh
 kubectl get nodes

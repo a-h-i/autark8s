@@ -59,7 +59,7 @@ e2e_worker_volumes_left() {
     END { if (last != "all lists read") print "a list failed or was cut short" }' <(printf '%s\n' "$2") <(printf '%s\n' "$1")
 }
 
-# e2e_worker_plan_refused <sync without colours> <host> <worker> <alone on its host: true|false> <data disk...>: what keeps step 4 from answering yes.
+# e2e_worker_plan_refused <sync without colours> <host> <worker> <alone on its host: true|false> <data disk...>: what keeps step 6 from answering yes.
 # The changes must be the page's, no more and no fewer.
 e2e_worker_plan_refused() {
   local plan=$1 host="module.host[\"$2\"]" worker=$3 alone=$4 vm want got disk
@@ -150,6 +150,23 @@ e2e_worker_pod_node() {
   kubectl --request-timeout=30s -n default get pod "$1" -o jsonpath='{.spec.nodeName}'
 }
 
+# The node a claim's volume was made for.
+e2e_worker_claim_node() {
+  kubectl --request-timeout=30s -n default get pvc "$1" -o json | jq -r '.metadata.annotations["volume.kubernetes.io/selected-node"]'
+}
+
+# e2e_worker_waits <pod as JSON> <claim...>: why the pod is not one that waits for these volumes with no node of its own.
+e2e_worker_waits() {
+  local claims
+  claims=$(printf '%s\n' "${@:2}" | jq -R . | jq -sc sort)
+  jq -nr --argjson claims "$claims" --argjson pod "$1" '$pod |
+    if .status.phase != "Pending" then "the pod is \(.status.phase), not Pending" else empty end,
+    if .spec.nodeName then "the pod has the node \(.spec.nodeName)" else empty end,
+    if ([.spec.volumes[]?.persistentVolumeClaim.claimName | values] | sort) != $claims then "the pod does not name the claims" else empty end,
+    if any(.status.conditions[]?; .type == "PodScheduled" and .status == "False") then empty else "the scheduler has not refused the pod" end' 2>/dev/null \
+    || echo "the pod cannot be read"
+}
+
 # The pod's UID, its container's restarts and its file.
 e2e_worker_kept() {
   kubectl --request-timeout=30s -n default get pod e2e-stays-0 -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].restartCount}{"\n"}' \
@@ -187,6 +204,7 @@ e2e_worker_before() {
   kubectl --request-timeout=330s -n default rollout status statefulset/e2e-stays statefulset/e2e-leaves --timeout=300s
   [[ $(e2e_worker_pod_node e2e-stays-0) == "$W_STAYS" ]] || e2e_fail before "e2e-stays-0 must run on $W_STAYS"
   [[ $(e2e_worker_pod_node e2e-leaves-0) == "$W_GONE" ]] || e2e_fail before "e2e-leaves-0 must run on $W_GONE"
+  [[ $(e2e_worker_claim_node data-e2e-leaves-0) == "$W_GONE" ]] || e2e_fail before "the claim of e2e-leaves-0 must choose $W_GONE"
   kubectl --request-timeout=30s -n default exec e2e-stays-0 -- sh -c "echo $W_VALUE >/data/file && sync /data/file"
   volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
   kubectl --request-timeout=30s patch pv "$volume" -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
@@ -205,42 +223,78 @@ autark8s check --only topology-schema --only host-capacity --only cluster-files 
   git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm "Remove a worker"
 }
 
-# Step 2 of the page.
-e2e_worker_drain() {
+# Step 2 of the page. An app that prefers the cordoned worker, as e2e-leaves does, starts elsewhere, and so does its claim.
+e2e_worker_cordon() {
+  local pod
+  pod=$(kubectl --request-timeout=30s -n default get pod e2e-leaves-0 -o jsonpath='{.metadata.uid}')
   e2e_runbook "export KUBECONFIG=/dev/null
 eval \"\$(autark8s cluster kubeconfig $W_CLUSTER)\"
+kubectl cordon $W_GONE
 kubectl get nodes"
-  e2e_runbook "kubectl drain $W_GONE --ignore-daemonsets --delete-emptydir-data --timeout=10m" || e2e_fail drain "the drain did not finish"
+  e2e_worker_ask_volumes >"$E2E_WORK/worker-lists.cordoned"
+  e2e_worker_app e2e-late "$W_GONE" data
+  kubectl --request-timeout=330s -n default rollout status statefulset/e2e-late --timeout=300s
+  kubectl --request-timeout=30s -n default get pods,pvc -o wide
+  [[ $(e2e_worker_claim_node data-e2e-late-0) == "$W_STAYS" ]] || e2e_fail cordon "a claim made after the cordon must choose $W_STAYS"
+  [[ $(e2e_worker_pod_node e2e-late-0) == "$W_STAYS" ]] || e2e_fail cordon "a pod made after the cordon must run on $W_STAYS"
+  e2e_worker_ask_volumes | diff "$E2E_WORK/worker-lists.cordoned" - || e2e_fail cordon "the lists of $W_GONE changed after the cordon"
+  [[ $(kubectl --request-timeout=30s -n default get pod e2e-leaves-0 -o jsonpath='{.metadata.uid} {.status.phase}') == "$pod Running" ]] \
+    || e2e_fail cordon "e2e-leaves-0 must run on through the cordon"
 }
 
-# Step 3 of the page: the lists stop the reader until each claim, volume and record is gone.
+# Step 3 of the page: the lists name each claim, volume and record while the pods still run.
 e2e_worker_lists() {
-  local left volume
-  volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
+  local left
   left=$(e2e_worker_ask_volumes)
   [[ $(rg -c '^left: PersistentVolumeClaim default/(data|kept)-e2e-leaves-0$' <<<"$left") == 2 && $(rg -c '^left: PersistentVolume default/pvc-' <<<"$left") == 2
     && $(rg -c '^left: LogicalVolume pvc-' <<<"$left") == 2 && $(wc -l <<<"$left") == 6 ]] || e2e_fail lists "the lists must stop at two claims, two volumes and two records; they stop at: $left"
-  e2e_runbook "kubectl -n default delete pvc data-e2e-leaves-0"
-  e2e_runbook "kubectl -n default delete pvc kept-e2e-leaves-0"
-  e2e_wait 120 eval '[[ $(e2e_worker_ask_volumes 2>/dev/null | wc -l) == 2 ]]' || true
-  left=$(e2e_worker_ask_volumes)
-  [[ $left == "left: PersistentVolume default/$volume"$'\n'"left: LogicalVolume $volume" ]] || e2e_fail lists "with the claims deleted, the lists must stop at the volume that is kept and its record; they stop at: $left"
-  e2e_runbook "kubectl delete pv $volume"
-  left=$(e2e_worker_ask_volumes)
-  [[ $left == "left: LogicalVolume $volume" ]] || e2e_fail lists "with the volume deleted, the lists must stop at its record; they stop at: $left"
-  e2e_runbook "kubectl delete logicalvolumes.topolvm.io $volume"
-  left=$(e2e_worker_ask_volumes)
-  [[ -z $left ]] || e2e_fail lists "with each deleted, the page still stops at: $left"
 }
 
-# Step 4 of the page. The stage has no terminal: it judges the plan of the dry run, then applies, and judges the plan that was applied.
+e2e_worker_leaves_waits() {
+  local pod
+  pod=$(kubectl --request-timeout=30s -n default get pod e2e-leaves-0 -o json) || return 1
+  [[ -z $(e2e_worker_waits "$pod" data-e2e-leaves-0 kept-e2e-leaves-0) ]]
+}
+
+# Step 4 of the page.
+e2e_worker_drain() {
+  e2e_runbook "kubectl drain $W_GONE --ignore-daemonsets --delete-emptydir-data --timeout=10m" || e2e_fail drain "the drain did not finish"
+  e2e_wait 120 e2e_worker_leaves_waits || e2e_fail drain "e2e-leaves-0 must wait as Pending, with its claims and no node"
+}
+
+# Step 5 of the page: the lists stop the reader until each claim, volume and record is gone. Each claim goes while its pod still waits for it.
+e2e_worker_delete() {
+  local left volume claim uid now start
+  volume=$(kubectl --request-timeout=30s -n default get pvc kept-e2e-leaves-0 -o jsonpath='{.spec.volumeName}')
+  for claim in data-e2e-leaves-0 kept-e2e-leaves-0; do
+    e2e_worker_leaves_waits || e2e_fail delete "e2e-leaves-0 must still wait when $claim is deleted"
+    uid=$(kubectl --request-timeout=30s -n default get pvc "$claim" -o jsonpath='{.metadata.uid}')
+    start=$SECONDS
+    e2e_runbook "kubectl -n default delete pvc $claim --timeout=60s" || e2e_fail delete "$claim was not gone within a minute, while its pod waits"
+    echo "$claim was gone after $((SECONDS - start)) s"
+    now=$(kubectl --request-timeout=30s -n default get pvc "$claim" --ignore-not-found -o jsonpath='{.metadata.uid}') || e2e_fail delete "$claim cannot be read"
+    [[ $now != "$uid" ]] || e2e_fail delete "$claim is still there after its deletion"
+  done
+  kubectl --request-timeout=30s -n default get pods,pvc -o wide
+  e2e_wait 120 eval '[[ $(e2e_worker_ask_volumes 2>/dev/null | wc -l) == 2 ]]' || true
+  left=$(e2e_worker_ask_volumes)
+  [[ $left == "left: PersistentVolume default/$volume"$'\n'"left: LogicalVolume $volume" ]] || e2e_fail delete "with the claims deleted, the lists must stop at the volume that is kept and its record; they stop at: $left"
+  e2e_runbook "kubectl delete pv $volume"
+  left=$(e2e_worker_ask_volumes)
+  [[ $left == "left: LogicalVolume $volume" ]] || e2e_fail delete "with the volume deleted, the lists must stop at its record; they stop at: $left"
+  e2e_runbook "kubectl delete logicalvolumes.topolvm.io $volume"
+  left=$(e2e_worker_ask_volumes)
+  [[ -z $left ]] || e2e_fail delete "with each deleted, the page still stops at: $left"
+}
+
+# Step 6 of the page. The stage has no terminal: it judges the plan of the dry run, then applies, and judges the plan that was applied.
 e2e_worker_sync() {
   local dry=$E2E_WORK/sync-worker.log applied=$E2E_WORK/sync-worker-apply.log stops
   e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$dry"
   cat "$dry"
   e2e_plain "$dry"
   stops=$(e2e_worker_plan_refused "$dry.plain" "$W_GONE_HOST" "$W_GONE" "$W_ALONE" "$W_GONE_DISK")
-  [[ -z $stops ]] || e2e_fail sync "step 4 answers no to this plan: $stops"
+  [[ -z $stops ]] || e2e_fail sync "step 6 answers no to this plan: $stops"
   e2e_runbook "autark8s cluster sync $W_CLUSTER --apply" >"$applied" || e2e_fail sync "the apply failed, and the page stops here (log $applied)"
   cat "$applied"
   e2e_plain "$applied"
@@ -248,7 +302,7 @@ e2e_worker_sync() {
   [[ -z $stops ]] || e2e_fail sync "the plan that was applied is not the one the page answers yes to: $stops"
 }
 
-# Step 5 of the page: the Node object goes, and only then the push.
+# Step 7 of the page: the Node object goes, and only then the push.
 e2e_worker_node() {
   local stops left
   stops=$(e2e_worker_node_unfit "$(kubectl --request-timeout=30s get node "$W_GONE" -o json)")
@@ -293,7 +347,7 @@ e2e_judge_worker_moved() {
   [[ $(e2e_worker_pod_node e2e-leaves-0) == "$W_STAYS" ]] || e2e_fail moved "e2e-leaves-0 does not run on $W_STAYS"
 }
 
-# Step 6 of the page.
+# Step 8 of the page.
 e2e_worker_final() {
   local E2E_NODES='["small-cp-1","small-worker-1"]'
   # On a host with no other VM of the cluster, nothing whose name holds the cluster's is left.
@@ -319,7 +373,7 @@ ssh root@$E2E_HOST_ADDRESS 'virsh list --all && lvs'"
 
 e2e_worker_stage() {
   local step
-  for step in before files drain lists sync node final; do
+  for step in before files cordon lists drain delete sync node final; do
     e2e_step "worker-$step" "$E2E_WORK/worker-$step.log" "e2e_worker_$step"
   done
   e2e_say "worker: every step passed"

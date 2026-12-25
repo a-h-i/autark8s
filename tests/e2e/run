@@ -128,7 +128,10 @@
 #   worker    runs cluster on a copy with two workers, each with a data disk and the second alone on a third host, then removes the second by the
 #             commands of docs/procedures/remove-a-worker.md, and judges:
 #     files     the checks pass on the files without the worker
-#     lists     the page's lists name the worker's volumes, its claims and TopoLVM's records, and nothing once each is deleted
+#     cordon    a claim made after the cordon chooses the other worker, the page's lists stay as they were and the worker's pod runs on
+#     lists     the page's lists name the worker's volumes, its claims and TopoLVM's records
+#     drain     the drain ends, and the pod with volumes on the worker waits as Pending with no node
+#     delete    each claim goes while its pod still waits, and the lists name nothing once the volume and the record that are kept are deleted too
 #     sync      the sync's plan is the worker's own resources
 #     node      the Node object has TopoLVM's finalizer, and is gone after its deletion and before the push
 #     flux      flux-system takes the pushed commit by itself within 10 minutes, and every layer is Ready

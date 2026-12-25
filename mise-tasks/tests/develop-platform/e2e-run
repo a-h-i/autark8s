@@ -1158,6 +1158,23 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   [[ $output == *'unexpected: module.host["small-host-3"].libvirt_volume.talos_iso will be destroyed'* ]]
 }
 
+@test "worker takes a drained pod as waiting only when it is Pending, without a node, refused by the scheduler and names its claims" {
+  worker_said
+  waits='{"spec":{"volumes":[{"name":"kept","persistentVolumeClaim":{"claimName":"kept-app-0"}},{"name":"data","persistentVolumeClaim":{"claimName":"data-app-0"}},{"name":"token","emptyDir":{}}]},"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable"}]}}'
+  run e2e_worker_waits "$waits" data-app-0 kept-app-0
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_waits "$waits" data-app-0
+  [ "$output" = "the pod does not name the claims" ]
+  run e2e_worker_waits "$(jq '.spec.nodeName = "small-worker-1"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the pod has the node small-worker-1" ]
+  run e2e_worker_waits "$(jq '.status.phase = "Running"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the pod is Running, not Pending" ]
+  run e2e_worker_waits "$(jq '.status.conditions[0].status = "True"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the scheduler has not refused the pod" ]
+  run e2e_worker_waits "" data-app-0 kept-app-0
+  [ "$output" = "the pod cannot be read" ]
+}
+
 @test "worker deletes the Node object only while TopoLVM's finalizer is on it" {
   worker_said
   run e2e_worker_node_unfit '{"metadata":{"name":"small-worker-2","finalizers":["topolvm.io/node"]}}'

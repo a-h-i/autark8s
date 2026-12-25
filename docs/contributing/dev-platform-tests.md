@@ -253,7 +253,8 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 Neither has a `--break`. The judgements of the page's lists, of the sync's plan and of the node's finalizer are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
 
-- **The lists stop the run first:** the leaving worker holds two volumes, one of which outlives its claim, and the stage deletes what the page says until the lists are empty.
+- **The cordon freezes the lists:** an app made after it prefers the leaving worker, as the app before it did, and its claim must choose the other one.
+- **The lists stop the run:** the leaving worker holds two volumes, one of which outlives its claim. After the drain the stage deletes what the page says until the lists are empty, each claim while its pod still waits as `Pending`.
 - **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
 - **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, or a drain that a disruption budget blocks.
 
