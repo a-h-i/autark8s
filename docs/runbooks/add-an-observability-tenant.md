@@ -3,11 +3,9 @@
 - **The goal:** a writer (a cluster, or the hosts) sends its metrics and logs to its own tenant in the observability cluster.
 - **Triggered by:** a new cluster that should be observed, or a new kind of writer.
 
-Gives one writer its own tenant in the observability cluster, and sets the writer up to send to it. A tenant is usually a cluster, named after it (`ci`). Every host shares the tenant `hosts`, and the observability cluster writes to its own tenant, `observability`.
+Run every command from the repo root. If a result is not what a step says, stop and ask for help.
 
-Run every command from the repo root.
-
-The tenant's name is always its username on the ingest hostname. It is also its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo. Choose it once. The username is not a secret; the password is.
+Choose the tenant name once: usually the cluster's name (`ci`), `hosts` (shared by every host), or `observability` (the observability cluster itself). It is the username on the ingest hostname (not a secret; the password is), its key in every list below, and its `X-Scope-OrgID` in Mimir, Loki and Tempo.
 
 ## 1. The password
 
