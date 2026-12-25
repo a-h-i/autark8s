@@ -5,6 +5,7 @@
 package atomicfile_test
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -46,8 +47,10 @@ func TestAWriteThatCannotReplaceLeavesNothingBehind(t *testing.T) {
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := atomicfile.Write(path, []byte("new"), 0o600); err == nil {
-		t.Fatal("replaced a folder")
+	err := atomicfile.Write(path, []byte("new"), 0o600)
+	var failed *os.LinkError
+	if !errors.As(err, &failed) || failed.Op != "rename" || failed.New != path {
+		t.Fatalf("not a failed rename to %s: %v", path, err)
 	}
 	left, err := os.ReadDir(dir)
 	if err != nil {
