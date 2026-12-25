@@ -1203,6 +1203,30 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   [ "$output" = "the VM is shut off, not running" ]
 }
 
+@test "worker takes a sync with a switched-off host listed as failed only when it failed and names the host" {
+  worker_said
+  run e2e_worker_dead_host_refused 1 "$said/sync-listed" 192.0.2.151
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_dead_host_refused 0 "$said/sync-listed" 192.0.2.151
+  [ "$output" = "the sync did not fail" ]
+  run e2e_worker_dead_host_refused 1 "$said/sync-early" 192.0.2.151
+  [ "$output" = "the sync does not name 192.0.2.151" ]
+}
+
+@test "worker answers yes to host configure only when it would delete the bridge's and the port's profiles and nothing else" {
+  worker_said
+  run e2e_worker_configure_refused "$said/configure-dry"
+  [[ $status -eq 0 && -z $output ]]
+  sed '/leftover profile autark8s-vlan4000/d' "$said/configure-dry" >"$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [ "$output" = "the dry run's differences are not the page's: leftover profile autark8s-br-vlan4000" ]
+  sed 's/"differences": \[/&\n            "br-vlan4000 is missing",/' "$said/configure-dry" >"$said/other"
+  run e2e_worker_configure_refused "$said/other"
+  [[ $output == "the dry run's differences are not the page's: br-vlan4000 is missing"* ]]
+  run e2e_worker_configure_refused "$said/sync-listed"
+  [ "$output" = "the dry run's differences are not the page's: none" ]
+}
+
 @test "worker commits the host's leaving only when the topology file alone changed" {
   worker_said
   run e2e_worker_files_unfit " M topology/clusters/small.yaml"

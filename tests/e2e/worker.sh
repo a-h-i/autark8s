@@ -394,6 +394,14 @@ e2e_worker_files_unfit() {
   [[ $1 == " M topology/clusters/$W_CLUSTER.yaml" ]] || echo "the files to commit are not the topology file alone: ${1:-none}"
 }
 
+# e2e_worker_configure_refused <dry run without colours>: what keeps step 3 of the host's page from answering yes.
+e2e_worker_configure_refused() {
+  local got want
+  got=$(awk '/"differences": \[/ { p = 1; next } p && /\]/ { exit } p' "$1" | sed 's/^ *"//; s/",*$//' | LC_ALL=C sort)
+  want=$(printf 'leftover profile autark8s-%s\n' "$W_BRIDGE" "$W_PORT" | LC_ALL=C sort)
+  [[ $got == "$want" ]] || echo "the dry run's differences are not the page's: ${got:-none}"
+}
+
 # e2e_worker_host_has: the bridges, VLAN ports, libvirt networks, VMs and volumes of the cluster on the selected host. A list that cannot be read fails it.
 e2e_worker_host_has() {
   local links networks left
@@ -436,11 +444,15 @@ e2e_worker_leave() {
 
 # Step 3 of the host's page. Before it the host must still have the bridge and the port, so that their absence after it means something.
 e2e_worker_unbridge() {
-  local has
+  local has stops log=$E2E_WORK/configure-dry.log
   e2e_select_host "$W_GONE_HOST"
   has=$(e2e_worker_host_has) || e2e_fail unbridge "$W_GONE_HOST cannot be listed"
   [[ $has == "$W_BRIDGE"$'\n'"$W_PORT" ]] || e2e_fail unbridge "before step 3 $W_GONE_HOST must have $W_BRIDGE and $W_PORT alone of the cluster; it has: ${has:-nothing}"
-  e2e_runbook "autark8s host configure $W_GONE_HOST"
+  e2e_runbook "autark8s host configure $W_GONE_HOST" >"$log" 2>&1 || e2e_fail unbridge "the dry run of host configure failed (log $log)"
+  cat "$log"
+  e2e_plain "$log"
+  stops=$(e2e_worker_configure_refused "$log.plain")
+  [[ -z $stops ]] || e2e_fail unbridge "step 3 answers no to this dry run: $stops"
   e2e_runbook "autark8s host configure $W_GONE_HOST --apply"
   has=$(e2e_worker_host_has) || e2e_fail unbridge "$W_GONE_HOST cannot be listed"
   [[ -z $has ]] || e2e_fail unbridge "$W_GONE_HOST still has: $has"

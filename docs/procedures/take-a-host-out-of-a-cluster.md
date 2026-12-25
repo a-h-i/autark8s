@@ -26,4 +26,6 @@ This was run on the dev platform, with a cluster on a vSwitch.
    autark8s host configure <host>
    ```
 
-   - Expected: it deletes the cluster's bridge and VLAN port, unless another cluster on `<host>` uses them. Answer yes.
+   - Expected: under `differences`, only `leftover profile autark8s-br-vlan<vlan>` and `leftover profile autark8s-vlan<vlan>`: the cluster's bridge and its VLAN port. `<vlan>` is in the cluster's file in `topology/vswitches/`. Answer yes.
+   - With another cluster of `<host>` on that vSwitch, neither is listed: they stay.
+   - **Anything else there:** answer no, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret.

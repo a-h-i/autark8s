@@ -9,16 +9,15 @@ state, without changing any real infrastructure.
 ╷
 │ Error: Provider instance not present
 │ 
-│ To work with
-│ module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0]
-│ its original provider instance at
+│ To work with module.host["small-host-3"].libvirt_volume.talos_iso its
+│ original provider instance at
 │ provider["registry.opentofu.org/dmacvicar/libvirt"].host["small-host-3"] is
 │ required, but it has been removed. This occurs when an element is removed
 │ from the provider configuration's for_each collection while objects created
 │ by that the associated provider instance still exist in the state. Re-add
 │ the for_each element to destroy
-│ module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0],
-│ after which you can remove the provider configuration again.
+│ module.host["small-host-3"].libvirt_volume.talos_iso, after which you can
+│ remove the provider configuration again.
 │ 
 │ This is commonly caused by using the same for_each collection both for a
 │ resource (or its containing module) and its associated provider
