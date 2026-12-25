@@ -237,7 +237,7 @@ elif cmd == "cat /run/autark8s-wipe.json":
     ids = json.loads(re.search(r"^main\((\[.*\])\)$", open(state("ks.cfg")).read(), re.M).group(1))
     failed = {"state": "failed", "error": "[Errno 5] Input/output error"}
     drives = {did: failed if did == env("STUB_WIPE_FAILED") else {"state": "discarded"} for did in ids}
-    print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "drives": drives}))
+    print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "keys": ["/dev/md127"], "drives": drives}))
 elif cmd == "systemctl poweroff":
     mark("poweroff" if env("STUB_POWEROFF") == "ignored" else "off")
     sys.exit(255)

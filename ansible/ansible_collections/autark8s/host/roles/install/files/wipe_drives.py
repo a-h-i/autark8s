@@ -30,7 +30,8 @@ class Status:
 
     def __init__(self, ids):
         self.lock = threading.Lock()
-        self.state = {"ended": False, "problems": [], "drives": {did: {"state": "waiting"} for did in ids}}
+        drives = {did: {"state": "waiting"} for did in ids}
+        self.state = {"ended": False, "problems": [], "keys": [], "drives": drives}
         self._change(lambda: None)
 
     def drive(self, did, state, **more):
@@ -38,6 +39,9 @@ class Status:
 
     def problem(self, text):
         self._change(lambda: self.state["problems"].append(text))
+
+    def key(self, volume):
+        self._change(lambda: self.state["keys"].append(volume))
 
     def end(self):
         self._change(lambda: self.state.update(ended=True))
@@ -67,7 +71,9 @@ def release_drives(status):
     rows = [line.split() for line in listed.stdout.splitlines()]
     for volume in dict.fromkeys(row[0] for row in rows if row[1:] == ["crypto_LUKS"]):
         erased = call("cryptsetup", "erase", "--batch-mode", volume)
-        if erased.returncode != 0:
+        if erased.returncode == 0:
+            status.key(volume)
+        else:
             status.problem(f"the LUKS key on {volume} was not erased: {erased.stderr.strip()}")
     # A drive one of these leaves in use can't be opened for its erase, and fails there.
     call("vgchange", "-an")

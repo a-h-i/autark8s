@@ -83,7 +83,7 @@ def server(tmp_path, monkeypatch):
 
 def test_a_drive_that_discards_ends_empty(server):
     path = server.drive("a")
-    assert server.followed(["a"]) == {"erased": {"a": "discarded"}, "problems": []}
+    assert server.followed(["a"]) == {"erased": {"a": "discarded"}, "keys": [], "problems": []}
     assert not any(path.read_bytes())
     assert server.shown == ["a discarded"]
 
@@ -91,7 +91,7 @@ def test_a_drive_that_discards_ends_empty(server):
 @pytest.mark.parametrize("discard", ["refuses", "breaks", "lies"])
 def test_a_drive_a_discard_does_not_empty_is_overwritten(server, discard):
     path = server.drive("a", discard=discard)
-    assert server.followed(["a"]) == {"erased": {"a": "overwritten"}, "problems": []}
+    assert server.followed(["a"]) == {"erased": {"a": "overwritten"}, "keys": [], "problems": []}
     assert not any(path.read_bytes())
 
 
@@ -132,7 +132,7 @@ def test_a_drive_that_is_gone_or_not_a_whole_disk_is_named(server, monkeypatch):
 def test_the_keys_go_first_and_then_what_holds_the_drives(server):
     server.drive("a")
     server.luks = ["/dev/md127", "/dev/md127", "/dev/sdb1"]
-    server.followed(["a"])
+    assert server.followed(["a"])["keys"] == ["/dev/md127", "/dev/sdb1"]
     order = [c for c in server.calls if c.split()[0] in ("cryptsetup", "vgchange", "mdadm")]
     assert order == [
         "mdadm --incremental --run --scan",
@@ -150,6 +150,7 @@ def test_a_key_that_is_not_erased_is_a_problem_and_the_drives_are_still_erased(s
     server.fails = {"cryptsetup erase --batch-mode /dev/sda1": (1, "Device is busy.\n")}
     assert server.followed(["a"]) == {
         "erased": {"a": "discarded"},
+        "keys": [],
         "problems": ["the LUKS key on /dev/sda1 was not erased: Device is busy."],
     }
 
@@ -169,7 +170,7 @@ def test_a_tool_the_installer_lacks_is_a_problem_and_ends_the_wipe(server, monke
 
 def status(ended=True, problems=(), **drives):
     held = {did: d if isinstance(d, dict) else {"state": d} for did, d in drives.items()}
-    return json.dumps({"ended": ended, "problems": list(problems), "drives": held})
+    return json.dumps({"ended": ended, "problems": list(problems), "keys": [], "drives": held})
 
 
 def watch(answers, drives=("a",), wait=100, poll=10):
@@ -189,7 +190,11 @@ def watch(answers, drives=("a",), wait=100, poll=10):
 
 def test_a_drive_the_status_leaves_out_is_a_problem():
     verdict, _ = watch([status(a="discarded")], drives=["a", "b"])
-    assert verdict == {"erased": {"a": "discarded"}, "problems": ["b is not known to be erased: not reported"]}
+    assert verdict == {
+        "erased": {"a": "discarded"},
+        "keys": [],
+        "problems": ["b is not known to be erased: not reported"],
+    }
 
 
 @pytest.mark.parametrize(
@@ -200,8 +205,9 @@ def test_a_drive_the_status_leaves_out_is_a_problem():
         "[]",
         "{}",
         '{"ended": true}',
-        '{"ended": true, "problems": [], "drives": {"a": "discarded"}}',
-        '{"ended": "yes", "problems": [], "drives": {"a": {"state": "discarded"}}}',
+        '{"ended": true, "problems": [], "drives": {"a": {"state": "discarded"}}}',
+        '{"ended": true, "problems": [], "keys": [], "drives": {"a": "discarded"}}',
+        '{"ended": "yes", "problems": [], "keys": [], "drives": {"a": {"state": "discarded"}}}',
         (255, status(a="discarded"), "Connection refused"),
     ],
 )
@@ -215,7 +221,7 @@ def test_an_answer_that_is_no_status_never_ends_as_erased(answer):
 def test_a_slow_overwrite_is_followed_as_long_as_it_moves_and_shown_every_ten_minutes():
     steps = [status(ended=False, a={"state": "overwriting", "done": n, "size": 400}) for n in range(400)]
     verdict, shown = watch([*steps, status(a="overwritten")])
-    assert verdict == {"erased": {"a": "overwritten"}, "problems": []}
+    assert verdict == {"erased": {"a": "overwritten"}, "keys": [], "problems": []}
     assert shown[:3] == ["a overwriting", "a overwriting, 15%", "a overwriting, 30%"]
     assert shown[-1] == "a overwritten"
     assert len(shown) == 8

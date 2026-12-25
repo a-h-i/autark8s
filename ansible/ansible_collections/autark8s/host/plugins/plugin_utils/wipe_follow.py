@@ -32,12 +32,13 @@ def read_status(text):
         states = {did: drive["state"] for did, drive in status["drives"].items()}
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
-    complete = isinstance(status.get("ended"), bool) and isinstance(status.get("problems"), list)
+    lists = all(isinstance(status.get(name), list) for name in ("problems", "keys"))
+    complete = lists and isinstance(status.get("ended"), bool)
     return status if complete and all(isinstance(s, str) for s in states.values()) else None
 
 
 def judge(drives, status):
-    """Returns {erased, problems}: how each drive was erased, and everything that keeps the wipe from being one."""
+    """Returns {erased, keys, problems}: how each drive was erased, the LUKS volumes whose key was, and what went wrong."""
     held = status["drives"] if status else {}
     problems = [str(p) for p in status["problems"]] if status else []
     erased = {}
@@ -49,7 +50,7 @@ def judge(drives, status):
             problems.append(f"{did} was not erased: {drive.get('error') or 'no reason given'}")
         else:
             problems.append(f"{did} is not known to be erased: {drive['state']}")
-    return {"erased": erased, "problems": problems}
+    return {"erased": erased, "keys": status["keys"] if status else [], "problems": problems}
 
 
 def _progress(did, drive):

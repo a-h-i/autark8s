@@ -70,7 +70,7 @@ not_wiped() {
   [ -e "$STUB_SERVER/off" ]
   [ ! -e "$STUB_SERVER/released" ]
   [[ "$output" == *"host-1: $first discarded; $second discarded"* ]]
-  [[ "$output" == *"Every drive of host-1 was erased, and the server is off"* ]]
+  [[ "$output" == *"Every drive of host-1 was erased, and the server is off"*"whose key was erased first: /dev/md127."* ]]
   [ "$(snapshot)" = "$before" ]
   [ "$(cd "$fx" && find topology ansible/inventory autark8s.yaml -type f -exec sha256sum {} +)" = "$project" ]
   if ls "$TMPDIR"/*.known_hosts* >/dev/null 2>&1; then
