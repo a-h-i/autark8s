@@ -63,15 +63,19 @@ func TestAddHostKeepsAnExistingFile(t *testing.T) {
 func TestAddHostRefusesWhatTheSchemaWould(t *testing.T) {
 	good := Host{Name: "host-1", Region: "fsn1.hetzner", Address: "198.51.100.10", CPUs: CPUsUpTo(4), Hardware: Hardware{MemoryMiB: 65536}}
 	for name, change := range map[string]func(*Host){
-		"a name with a capital":   func(h *Host) { h.Name = "Host-1" },
-		"a name with a slash":     func(h *Host) { h.Name = "../x" },
-		"no region":               func(h *Host) { h.Region = "" },
-		"a region with a space":   func(h *Host) { h.Region = "fsn1 hetzner" },
-		"an IPv6 address":         func(h *Host) { h.Address = "2001:db8::1" },
-		"a host name":             func(h *Host) { h.Address = "host.example.com" },
-		"no CPUs":                 func(h *Host) { h.CPUs = nil },
-		"no memory":               func(h *Host) { h.Hardware.MemoryMiB = 0 },
-		"an upper-case MAC":       func(h *Host) { h.Hardware.Uplink.MAC = "00:00:5E:00:53:54" },
+		"a name with a capital": func(h *Host) { h.Name = "Host-1" },
+		"a name with a slash":   func(h *Host) { h.Name = "../x" },
+		"no region":             func(h *Host) { h.Region = "" },
+		"a region with a space": func(h *Host) { h.Region = "fsn1 hetzner" },
+		"an IPv6 address":       func(h *Host) { h.Address = "2001:db8::1" },
+		"a host name":           func(h *Host) { h.Address = "host.example.com" },
+		"no CPUs":               func(h *Host) { h.CPUs = nil },
+		"no memory":             func(h *Host) { h.Hardware.MemoryMiB = 0 },
+		"an upper-case MAC":     func(h *Host) { h.Hardware.Uplink.MAC = "00:00:5E:00:53:54" },
+		"a prefix over 32":      func(h *Host) { h.Hardware.Uplink = Uplink{MAC: "00:00:5e:00:53:54", Prefix: 33} },
+		"a gateway with a second line": func(h *Host) {
+			h.Hardware.Uplink = Uplink{MAC: "00:00:5e:00:53:54", Gateway: "198.51.100.1\nextra: {}"}
+		},
 		"a drive id with a slash": func(h *Host) { h.Hardware.Drives = []Drive{{ID: "../sda", Type: "ssd"}} },
 	} {
 		root := t.TempDir()
