@@ -19,6 +19,7 @@ exceptions=(
   "mise-tasks/format-playbook-docs: run by \`format\` and the pre-commit hook"
   "mise-tasks/host-vm: run by hand"
   "mise-tasks/install-vm: run by hand"
+  "mise-tasks/jump-vm: run by hand"
   "mise-tasks/landing-flows: run by hand"
   "mise-tasks/scan-cluster-images: run by hand"
   "mise-tasks/scan-go: run by the scan-go workflow and by hand"

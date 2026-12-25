@@ -80,7 +80,6 @@ finish() {
     echo "host-vm: the logs are in $HOST_VM_STATE" >&2
   fi
 }
-trap finish EXIT
 
 # play <what> <log> [--apply]: host configure from the working tree, and the end of its log when it fails.
 play() {
@@ -184,9 +183,12 @@ for variant in "${variants[@]}"; do
   if [[ $variant == running ]]; then vm_variant uefi; else vm_variant "$variant"; fi
   HOST_VM_STATE=$(mktemp -d "$cache/install/$variant.XXXXXX")
   export HOST_VM_STATE
+  # Only now: a state folder this run did not make is never cleaned up.
+  trap finish EXIT
   passed=false
   vm_say "the variant $variant"
   install_setup
+  install_packages
   if [[ $variant == running ]]; then
     install_host alma
     over_running
