@@ -42,6 +42,7 @@ on:
       - cli/internal/check/home/share/schemas/**
       - tests/host-vm/**
       - "!tests/host-vm/install"
+      - "!tests/host-vm/jump"
       - "!tests/host-vm/standin-debian"
       - "!tests/host-vm/fixture/variants/**"
       - packaging/**

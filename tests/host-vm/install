@@ -187,6 +187,7 @@ for variant in "${variants[@]}"; do
   passed=false
   vm_say "the variant $variant"
   install_setup
+  install_packages
   if [[ $variant == running ]]; then
     install_host alma
     over_running
