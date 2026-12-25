@@ -120,7 +120,7 @@ A diagram goes where a reader would otherwise build the picture in their head: w
 
 ## 10. A page is light to read
 
-A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. This holds for the pages under `docs/` that an adopter reads. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps.
+A reader comes with one question, often in the middle of a task. A page that holds everything we know about its subject hides the answer. [The runbook guide](runbook-writing-guide.md#a-runbook-is-light-to-read) has what it means for steps.
 
 - **A sentence earns its place** by changing what the reader does, decides or understands about the page's one subject. The rest leaves the page.
 - **One point per bullet.** A bullet with a condition, an explanation and an exception is split, or loses two of them.
@@ -129,6 +129,11 @@ A reader comes with one question, often in the middle of a task. A page that hol
 - **Next steps and related concepts go in a `Further reading` list** at the end of the page, five items at most. A page that has none leaves it out.
 - **A page that outgrows its plan is cut, not explained.** Commands, stop conditions and warnings about lost data stay.
 
-**The pages under `design/` go deeper,** `design/research/` included. They are for adopters who dig into how a part works and why, and they are the documentation of contributors and maintainers too. Reasons, alternatives, limits and sources belong there, at the length they need. They are still readable: one point per bullet, the main idea first, and nothing said twice.
+**How deep a page goes depends on what its reader came for:**
+
+- **To do something** (get started, capabilities, runbooks, procedures, troubleshooting): only what the task needs.
+- **To understand a term** (concepts): a brief explanation, and how to tell which case applies to them. How autark8s uses it, and why, is in `design/`.
+- **To look something up** (project, CLI, playbooks): every field, flag and default, in tables. The text around them stays light.
+- **To dig into how and why** (`design/`, `design/research/` included): reasons, alternatives, limits and sources, at the length they need. These pages are for adopters, contributors and maintainers alike, and are still readable.
 
 Whoever hands a page to the maintainer has read it once as its reader would, and has cut it.
