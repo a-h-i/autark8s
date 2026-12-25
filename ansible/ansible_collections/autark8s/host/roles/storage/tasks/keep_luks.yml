@@ -23,9 +23,9 @@
   when: not storage_kept.item.open and not storage_kept.stat.exists
 
 - name: Create the keyfile of {{ storage_kept.item.vg }}
-  ansible.builtin.command:
-    cmd: dd if=/dev/urandom of=/etc/luks/{{ storage_kept.item.vg }}.key bs=64 count=1 status=none
-    creates: /etc/luks/{{ storage_kept.item.vg }}.key
+  ansible.builtin.include_tasks: keyfile.yml
+  vars:
+    storage_keyfile: /etc/luks/{{ storage_kept.item.vg }}.key
 
 - name: Keep the keyfile root's alone
   ansible.builtin.file:
