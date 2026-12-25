@@ -10,10 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 var binary string
@@ -93,10 +96,10 @@ func project(t *testing.T) string {
 }
 
 // clusterStubs answer as sops and talosctl do, but for talosctl's kubeconfig, which fails.
-func clusterStubs() map[string]string {
+func clusterStubs(t *testing.T) map[string]string {
 	return map[string]string{
-		"sops":     "printf eA==",
-		"talosctl": `case "$*" in gen*) touch client.key client.csr client.crt ;; *) echo refused >&2; exit 1 ;; esac`,
+		"sops":     `case "$*" in ` + tooltest.TalosCA(t) + ` *) printf eA== ;; esac`,
+		"talosctl": "echo refused >&2; exit 1",
 	}
 }
 
@@ -123,10 +126,13 @@ func TestAToolThatFailsInsideACommandIsNamed(t *testing.T) {
 	}
 }
 
+// freshCertificate is what differs between two runs: each makes a client certificate and key of its own.
+var freshCertificate = regexp.MustCompile(`"(client_certificate|client_key)":"[^"]+"`)
+
 func TestTofuAndClusterTofuRunTheSameTofu(t *testing.T) {
 	root, record := project(t), filepath.Join(t.TempDir(), "record")
 	write(t, filepath.Join(root, "tofu", "clusters", "c", "backend.sops.yaml"), "{}\n", 0o644)
-	stubs := clusterStubs()
+	stubs := clusterStubs(t)
 	stubs["tofu"] = `{ printf '%s\n' "$@"; env | grep -E '^(TF_|AWS_)' | sort; } >` + record + `; exit 2`
 	ran := func(args ...string) string {
 		t.Helper()
@@ -139,7 +145,7 @@ func TestTofuAndClusterTofuRunTheSameTofu(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.ReplaceAll(string(raw), runtimeDir, "RUNTIME")
+		return freshCertificate.ReplaceAllString(strings.ReplaceAll(string(raw), runtimeDir, "RUNTIME"), `"$1":"FRESH"`)
 	}
 	byRoot, byCluster := ran("tofu", "clusters/c"), ran("cluster", "tofu", "c")
 	if byRoot != byCluster {
@@ -155,7 +161,7 @@ func TestTofuAndClusterTofuRunTheSameTofu(t *testing.T) {
 func TestARefusedRootNeverReachesTofu(t *testing.T) {
 	root := project(t)
 	write(t, filepath.Join(root, "tofu", "dns", "main.tf"), "", 0o644)
-	stubs := clusterStubs()
+	stubs := clusterStubs(t)
 	stubs["tofu"] = "echo tofu ran >&2"
 	for _, name := range []string{"dns", "../topology", filepath.Join(root, "tofu", "clusters", "c")} {
 		if code, stderr := run(t, root, stubs, "tofu", name, "--", "version"); code != 1 || !strings.HasPrefix(stderr, "autark8s: ") || strings.Contains(stderr, "tofu ran") {
@@ -169,7 +175,7 @@ func TestClusterTofuRunsOnlyInARootOfTheProjectsClusters(t *testing.T) {
 	for _, name := range []string{"dns", "hosts/a", "clusters/gone"} {
 		write(t, filepath.Join(root, "tofu", name, "state.sops.yaml"), "{}\n", 0o644)
 	}
-	stubs := clusterStubs()
+	stubs := clusterStubs(t)
 	stubs["tofu"] = "echo tofu ran >&2"
 	for name, says := range map[string]string{"../dns": "not a cluster's name", "../hosts/a": "not a cluster's name", "gone": "the project has no cluster gone"} {
 		if code, stderr := run(t, root, stubs, "cluster", "tofu", name, "--", "version"); code != 1 || !strings.Contains(stderr, says) {
@@ -187,7 +193,7 @@ func TestASignalEndsAWaitAndLeavesNoPrivateFolder(t *testing.T) {
 // signalled sends s to cluster kubeconfig while it waits for the API, and checks what it leaves.
 func signalled(t *testing.T, s os.Signal) {
 	t.Helper()
-	cmd, runtimeDir := command(t, project(t), clusterStubs(), "cluster", "kubeconfig", "c")
+	cmd, runtimeDir := command(t, project(t), clusterStubs(t), "cluster", "kubeconfig", "c")
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +220,7 @@ func interrupted(t *testing.T, reached string, args ...string) (code int, seen s
 	t.Helper()
 	root, record := project(t), t.TempDir()
 	write(t, filepath.Join(root, "kubernetes", "c", "controllers", "kustomization.yaml"), "kind: Kustomization\n", 0o644)
-	stubs := clusterStubs()
+	stubs := clusterStubs(t)
 	stubs["tofu"] = `case "$2" in
 plan) exit 2 ;;
 show) echo '{"format_version":"1.2"}' ;;

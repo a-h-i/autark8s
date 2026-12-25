@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
 const (
@@ -44,8 +45,8 @@ func newSyncProject(t *testing.T, node string) syncProject {
 	p := syncProject{t.TempDir(), t.TempDir(), t.TempDir()}
 	t.Setenv("XDG_RUNTIME_DIR", p.runtimeDir)
 	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
-	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\nprintf eA==\n")
-	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\ncase \"$*\" in gen*) touch client.key client.csr client.crt ;; *) for last; do :; done; touch \"$last\" ;; esac\n")
+	stubTool(t, "sops", "#!/bin/sh\necho sops >>"+p.answers+"/calls\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) printf eA== ;; esac\n")
+	stubTool(t, "talosctl", "#!/bin/sh\necho talosctl >>"+p.answers+"/calls\nfor last; do :; done; touch \"$last\"\n")
 	stubTool(t, "kubectl", `#!/bin/sh
 echo kubectl >>`+p.answers+`/calls
 code=$(cat `+p.answers+`/kubectl 2>/dev/null || echo 0)
