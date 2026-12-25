@@ -8,7 +8,7 @@ Makes a control plane whose etcd waits start from a snapshot, and brings the clu
   - the cluster's Talos secrets, `talos/<cluster>/secrets.sops.yaml` in the project: etcd's Secrets are encrypted with a key in it ([secrets.md](../../design/secrets.md)).
 - **Leaves:** one etcd member, the API answering, every node `Ready`, a new pod able to start on each worker, with the state of the snapshot, and the cluster left for you to inspect.
 
-`<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. Run every command from the project's root, in a shell set up as the caller's page says: `KUBECONFIG` and `TALOSCONFIG` point at nothing until `cluster talosconfig` has worked.
+`<cluster>` is the cluster, `<ip>` its control plane's address and `<worker-ip>` a worker's. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in a shell set up as the caller's page says: `KUBECONFIG` and `TALOSCONFIG` point at nothing until `cluster talosconfig` has worked.
 
 For what the commands do, and for a cluster with several control planes, see [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml`.
 
@@ -61,10 +61,17 @@ For what the commands do, and for a cluster with several control planes, see [Ta
 
    - Expected: no error. Run it for each worker. Pods on the worker stop and start again.
 
-5. **Restart Cilium.** After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts ([#1027](https://github.com/a-h-i/autark8s/issues/1027)). Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
+5. **Restart Cilium.** After the recovery, the worker's Cilium agent has no backend for the API's Service until it restarts. Without this step, the pods that reach the API through that address (Flux's controllers, cert-manager) crash with `no route to host`, though every node and Kustomization still shows `Ready`.
 
    ```sh
    kubectl -n kube-system rollout restart daemonset/cilium
+   ```
+
+   - Expected: no error.
+
+   Wait for the rollout:
+
+   ```sh
    kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
    ```
 
@@ -106,3 +113,5 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    ```
 
    - What you find is yours to judge.
+
+If a runbook sent you here, go back to it for its next step.
