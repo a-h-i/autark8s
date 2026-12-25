@@ -205,7 +205,8 @@ func drives(lsblk, byID string) ([]Drive, error) {
 	ids := diskLinks(byID)
 	var found []Drive
 	for _, d := range listed.Blockdevices {
-		if d.Type != "disk" {
+		// A zram disk is compressed memory that the system swaps to.
+		if d.Type != "disk" || strings.HasPrefix(d.Name, "zram") {
 			continue
 		}
 		size, err := strconv.ParseInt(strings.Trim(string(d.Size), `"`), 10, 64)
