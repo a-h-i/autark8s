@@ -16,15 +16,8 @@ e2e_three_names() {
 }
 
 e2e_three_project() {
-  local p=$E2E_PROJECT host n=0
-  for host in "${E2E_HOSTS[@]:2}"; do
-    n=$((n + 1))
-    cp "$p/topology/hosts/small-host.yaml" "$p/topology/hosts/$host.yaml"
-    HOST=$host ADDRESS=198.51.100.$((22 + n)) DRIVE=EXAMPLE_NVME_256GB_S000000$((2 + n)) yq -i '
-      .name = strenv(HOST) | .address = strenv(ADDRESS) | .libvirt_uri = "qemu+ssh://root@" + strenv(ADDRESS) + "/system" |
-      .storage.system.on = "nvme-" + strenv(DRIVE) | .storage.volume_groups.vms.on = "nvme-" + strenv(DRIVE)' "$p/topology/hosts/$host.yaml"
-    cp "$p/ansible/inventory/host_vars/small-host-2.sops.yaml" "$p/ansible/inventory/host_vars/$host.sops.yaml"
-  done
+  local p=$E2E_PROJECT
+  e2e_extra_hosts
   yq -i '
     .hosts = ["small-host", "small-host-2", "small-host-3"] |
     .node_pools.controlplane.nodes.small-cp-2 = {"host": "small-host-2", "vcpu": 2, "cpu_pool": "shared", "cpu_shares": 1024,

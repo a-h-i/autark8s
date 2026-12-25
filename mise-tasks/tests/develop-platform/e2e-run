@@ -7,6 +7,8 @@
 #MISE   "fixture-projects/small/**",
 #MISE   "go.work",
 #MISE   "tests/e2e/**",
+#MISE   "tests/scripts/fixtures/lost3/**",
+#MISE   "tests/scripts/fixtures/worker/**",
 #MISE   "!@gitignore",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-e2e-run"]
@@ -747,6 +749,22 @@ STUB
   [ "$status" -eq 1 ]
 }
 
+@test "worker takes no break" {
+  require_cluster_tools
+  for stage in worker worker-shared; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" "$stage"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"$stage stage needs DNS, registry and OIDC users"* ]]
+    for step in "" sync nodes; do
+      run "$repo/tests/e2e/run" "$stage" --break "$step"
+      [ "$status" -eq 1 ]
+      [[ "$output" == *"usage:"* ]]
+    done
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "volumes finds a new LVM archive in the worker's /tmp, passes without one, and refuses a node that does not answer" {
   source "$repo/tests/e2e/lib.sh"
   source "$repo/tests/e2e/volumes.sh"
@@ -957,6 +975,214 @@ missing: module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this w
   run e2e_lost3_not_replaced "$(changed members-replaced '/small-cp-1/d')" "$old" small-cp-1 "${names[@]}"
   [ "$output" = "etcd does not list exactly small-cp-1 small-cp-2 small-cp-3, all voting
 small-cp-1's member ID is not listed, and it was $old" ]
+}
+
+# What the page's commands printed in a run that removed small-worker-2; tests/scripts/fixtures/worker holds it.
+worker_said() {
+  source "$repo/tests/e2e/worker.sh"
+  e2e_worker_names
+  said=$BATS_TEST_TMPDIR/said
+  cp -R "$repo/tests/scripts/fixtures/worker" "$said"
+  cat >"$stub/kubectl" <<STUB
+#!/usr/bin/env bash
+case "\$*" in
+  "get pv "*) file=pv ;;
+  "get pvc -A "*) file=pvc ;;
+  "get crd logicalvolumes.topolvm.io --ignore-not-found -o name") file=crd ;;
+  "get logicalvolumes.topolvm.io "*) file=logicalvolumes ;;
+  "get storageclass") file=storageclass ;;
+  *) echo "unexpected: kubectl \$*" >&2; exit 1 ;;
+esac
+cat "$said/\$file"
+[[ ! -e $said/\$file.fails ]]
+STUB
+  chmod +x "$stub/kubectl"
+  # shellcheck disable=SC2329 # worker.sh calls it
+  e2e_runbook() {
+    printf '$ %s\n' "$1"
+    bash -euo pipefail -c "$1"
+  }
+}
+
+# forget_leaving <list>...: takes the lines of the leaving worker out of these lists
+forget_leaving() {
+  local list
+  for list in "$@"; do
+    sed /small-worker-2/d "$said/$list" >"$said/new"
+    mv "$said/new" "$said/$list"
+  done
+}
+
+# why the page stops at the lists
+left() { e2e_worker_ask_volumes 2>/dev/null; }
+
+@test "worker goes on only when no volume, claim or record is left on the leaving worker" {
+  worker_said
+  # The other worker's volume, claim and record stay in the lists.
+  run rg -c small-worker-1 "$said/pv" "$said/pvc" "$said/logicalvolumes" --no-filename
+  [ "$output" = $'1\n1\n1' ]
+  run left
+  [ "$(LC_ALL=C sort <<<"$output")" = "left: LogicalVolume pvc-DATA
+left: LogicalVolume pvc-KEPT
+left: PersistentVolume default/pvc-DATA
+left: PersistentVolume default/pvc-KEPT
+left: PersistentVolumeClaim default/data-e2e-leaves-0
+left: PersistentVolumeClaim default/kept-e2e-leaves-0" ]
+  forget_leaving pv pvc
+  run left
+  [ "$output" = "left: LogicalVolume pvc-DATA
+left: LogicalVolume pvc-KEPT" ]
+  forget_leaving logicalvolumes
+  run left
+  [[ $status -eq 0 && -z $output ]]
+  : >"$said/pv" && : >"$said/pvc" && : >"$said/logicalvolumes"
+  run left
+  [[ $status -eq 0 && -z $output ]]
+}
+
+@test "worker stops at a claim that chose the leaving worker and has no volume only when its class is TopoLVM's" {
+  worker_said
+  forget_leaving pv pvc logicalvolumes
+  local class
+  for class in any-disk hdd-encrypted; do
+    echo "PersistentVolumeClaim   waits   apps   <none>   $class   small-worker-2" >"$said/pvc"
+    run left
+    [ "$output" = "left: PersistentVolumeClaim apps/waits" ]
+  done
+  sed 's/^hdd-encrypted  */&(default) /' "$said/storageclass" >"$said/new"
+  mv "$said/new" "$said/storageclass"
+  echo "PersistentVolumeClaim   waits   apps   <none>   hdd-encrypted   small-worker-2" >"$said/pvc"
+  run left
+  [ "$output" = "left: PersistentVolumeClaim apps/waits" ]
+  # A volume on the network is not on the worker, TopoLVM leaves a claim whose class is gone, and a name that holds the worker's is not the worker.
+  echo "remote   rbd.csi.ceph.com   Delete" >>"$said/storageclass"
+  {
+    echo "PersistentVolumeClaim   far   apps   pvc-1   remote   small-worker-2"
+    echo "PersistentVolumeClaim   old   apps   pvc-4   gone   small-worker-2"
+    echo "PersistentVolumeClaim   data-small-worker-2   apps   pvc-2   any-disk   small-worker-1"
+    echo "PersistentVolumeClaim   near   apps   pvc-3   any-disk   small-worker-20"
+  } >"$said/pvc"
+  run left
+  [[ $status -eq 0 && -z $output ]]
+}
+
+@test "worker counts a volume whose affinity is the leaving worker alone, with its claim, and has the reader inspect one that names it otherwise" {
+  worker_said
+  forget_leaving pv pvc logicalvolumes
+  local where key=key:kubernetes.io/hostname
+  echo "local   rancher.io/local-path   Delete" >>"$said/storageclass"
+  echo "PersistentVolumeClaim   away   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  for where in "map[matchExpressions:[map[$key operator:NotIn values:[small-worker-2]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-1 small-worker-2]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]] map[matchExpressions:[map[$key operator:In values:[small-worker-1]]]]" \
+    "map[matchExpressions:[map[$key operator:In values:[small-worker-1]]]] map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]]"; do
+    echo "PersistentVolume   pv-1   apps   away   local   [$where]" >"$said/pv"
+    run left
+    [ "$output" = "inspect: PersistentVolume pv-1" ]
+  done
+  echo "PersistentVolume   pv-1   apps   small-worker-2   local   [map[matchExpressions:[map[$key operator:In values:[small-worker-20]]]]]" >"$said/pv"
+  run left
+  [[ $status -eq 0 && -z $output ]]
+  echo "PersistentVolume   pv-1   apps   here   local   [map[matchExpressions:[map[$key operator:In values:[small-worker-2]]]]]" >"$said/pv"
+  echo "PersistentVolumeClaim   here   apps   pv-1   local   small-worker-2" >"$said/pvc"
+  echo "PersistentVolumeClaim   unrelated   apps   pv-2   local   small-worker-2" >>"$said/pvc"
+  run left
+  [ "$output" = "left: PersistentVolume apps/pv-1
+left: PersistentVolumeClaim apps/here" ]
+}
+
+@test "worker stops when a list fails or is cut short, and goes on without TopoLVM, which has no records to list" {
+  worker_said
+  forget_leaving pv pvc logicalvolumes
+  local list
+  for list in pv pvc crd logicalvolumes; do
+    touch "$said/$list.fails"
+    run left
+    [ "$output" = "a list failed or was cut short" ]
+    rm "$said/$list.fails"
+  done
+  touch "$said/storageclass.fails"
+  run left
+  [ "$output" = "the storage classes cannot be read" ]
+  rm "$said/storageclass.fails"
+  : >"$said/crd"
+  touch "$said/logicalvolumes.fails"
+  run left
+  [[ $status -eq 0 && -z $output ]]
+}
+
+@test "worker answers yes to the recorded plan, and to no plan with a line added, changed or missing" {
+  worker_said
+  local plan=$BATS_TEST_TMPDIR/plan line refused
+  refused=(e2e_worker_plan_refused "$plan" small-host-3 small-worker-2 true bulk)
+  cp "$said/plan" "$plan"
+  run "${refused[@]}"
+  [[ $status -eq 0 && -z $output ]]
+  for line in 'module.host["small-host-2"].module.vm["small-worker-1"].libvirt_domain.this will be updated in-place' \
+    'module.host["small-host-2"].module.vm["small-worker-1"].libvirt_volume.data["fast"] will be destroyed' \
+    'module.host["small-host"].module.vm["small-cp-1"].libvirt_domain.this will be destroyed' \
+    'module.cluster.module.talos_cluster.talos_cluster.this will be updated in-place' \
+    'module.cluster.module.talos_cluster.talos_cluster.this is tainted, so must be replaced' \
+    'module.host["small-host-3"].module.vm["small-worker-3"].libvirt_domain.this will be created'; do
+    { cat "$said/plan" && echo "  # $line"; } >"$plan"
+    run "${refused[@]}"
+    [ "$output" = "unexpected: $line" ]
+  done
+  echo 'dns: would change api.small.example A 192.0.2.4' | cat "$said/plan" - >"$plan"
+  run "${refused[@]}"
+  [ "$output" = 'dns: would change api.small.example A 192.0.2.4' ]
+  while read -r line; do
+    grep -vF "$line" "$said/plan" >"$plan"
+    run "${refused[@]}"
+    [ "$output" = "missing: ${line#\# }" ]
+  done < <(sed -n 's/^  \(# .*\)$/\1/p' "$said/plan")
+  sed 's/libvirt_volume.system\[0\] will be destroyed/libvirt_volume.system[0] must be replaced/' "$said/plan" >"$plan"
+  run "${refused[@]}"
+  [ "$output" = 'unexpected: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0] must be replaced
+missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0] will be destroyed' ]
+  sed 's/^Plan: 0 to add/Plan: 1 to add/' "$said/plan" >"$plan"
+  run "${refused[@]}"
+  [ "$output" = "the plan's totals are not the page's" ]
+}
+
+@test "worker keeps the host's network and Talos ISO in the plan while another VM of the cluster is on the host" {
+  worker_said
+  local plan=$BATS_TEST_TMPDIR/plan refused
+  refused=(e2e_worker_plan_refused "$plan" small-host-3 small-worker-2 false bulk)
+  grep -vE 'libvirt_network.out|libvirt_volume.talos_iso' "$said/plan" | sed 's/ 9 to destroy/ 7 to destroy/' >"$plan"
+  run "${refused[@]}"
+  [[ $status -eq 0 && -z $output ]]
+  cp "$said/plan" "$plan"
+  run "${refused[@]}"
+  [[ $output == *'unexpected: module.host["small-host-3"].libvirt_network.out will be destroyed'* ]]
+  [[ $output == *'unexpected: module.host["small-host-3"].libvirt_volume.talos_iso will be destroyed'* ]]
+}
+
+@test "worker takes a drained pod as waiting only when it is Pending, without a node, refused by the scheduler and names its claims" {
+  worker_said
+  waits='{"spec":{"volumes":[{"name":"kept","persistentVolumeClaim":{"claimName":"kept-app-0"}},{"name":"data","persistentVolumeClaim":{"claimName":"data-app-0"}},{"name":"token","emptyDir":{}}]},"status":{"phase":"Pending","conditions":[{"type":"PodScheduled","status":"False","reason":"Unschedulable"}]}}'
+  run e2e_worker_waits "$waits" data-app-0 kept-app-0
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_waits "$waits" data-app-0
+  [ "$output" = "the pod does not name the claims" ]
+  run e2e_worker_waits "$(jq '.spec.nodeName = "small-worker-1"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the pod has the node small-worker-1" ]
+  run e2e_worker_waits "$(jq '.status.phase = "Running"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the pod is Running, not Pending" ]
+  run e2e_worker_waits "$(jq '.status.conditions[0].status = "True"' <<<"$waits")" data-app-0 kept-app-0
+  [ "$output" = "the scheduler has not refused the pod" ]
+  run e2e_worker_waits "" data-app-0 kept-app-0
+  [ "$output" = "the pod cannot be read" ]
+}
+
+@test "worker deletes the Node object only while TopoLVM's finalizer is on it" {
+  worker_said
+  run e2e_worker_node_unfit '{"metadata":{"name":"small-worker-2","finalizers":["topolvm.io/node"]}}'
+  [[ $status -eq 0 && -z $output ]]
+  run e2e_worker_node_unfit '{"metadata":{"name":"small-worker-2"}}'
+  [ "$output" = "the Node object has no finalizer topolvm.io/node" ]
+  run e2e_worker_node_unfit ""
+  [ "$output" = "the Node object cannot be read" ]
 }
 
 # A host for step 1 of the recovery pages: ssh runs the command in a shell of its own, and virsh prints what the host's folder holds.

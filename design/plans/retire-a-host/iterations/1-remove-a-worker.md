@@ -14,6 +14,14 @@ Status: approved 2026-12-24
 
 **The live run has data disks,** the first run of TopoLVM on the dev platform. Reason: a lost volume is what this page must prevent, and without data disks scenarios 2 and 5 have no live proof. Cost: a third server, a second drive on it, and the set-up for both in the stage.
 
+## Decided (Ahmed, 2026-12-25)
+
+**Cordon, list and decide, and only then drain.** The page goes: files and checks, commit, cordon, the lists of scenario 2 and the reader's decision, drain, the claims and what is left deleted, `cluster sync`, the Node object deleted, push. It replaces "drain, the lists" in the order of 2026-12-24; the push still comes last.
+
+- **Reason:** a pod with a TopoLVM volume can't move, because its volume is on this worker's disk: a drain only leaves it `Pending`. A reader with data to keep must move it while the app still runs, by the app's own means, so they decide before the drain. The cordon comes first so that no new claim chooses the worker after the lists were read.
+- **Cost:** new pods no longer start on the worker while the reader moves data.
+- **What the lists can't show is said at the lists,** not at the drain (scenario 6): that is where the reader decides about data.
+
 ## Outcome
 
 An operator removes a worker from a cluster by following one page in `docs/procedures/`. Afterwards a `cluster sync` plans nothing, and no volume was lost that they did not agree to lose.
@@ -37,8 +45,8 @@ A **stop** means: answer no, change nothing more, and ask for help.
 
 **2. Only the volumes the reader gave up are lost.**
 
-- **Given** a volume on each worker, and the leaving one drained
-- **When** the reader lists what is left on the leaving worker, before the sync:
+- **Given** a volume on each worker, and the leaving one cordoned, its pods still running
+- **When** the reader lists what is on the leaving worker and decides, before the drain, and after it deletes what they gave up and lists again, before the sync:
   - volumes tied to the node;
   - claims, in every namespace, whose selected node it is and whose class is TopoLVM's, bound or not;
   - TopoLVM's own records of volumes on the node (LogicalVolumes)
@@ -77,7 +85,7 @@ A **stop** means: answer no, change nothing more, and ask for help.
 - **Given** a drain that doesn't finish, or a doubt, before the sync
 - **When** the reader stops
 - **Then** the page says how to go back: `kubectl uncordon` lets pods run there again, and reverting the topology edit and the generated files restores the project. Neither brings back data: count a deleted claim's data as lost, and what the drain discarded.
-- **Before the first loss** the page says so where it happens. A claim is deleted only once the reader has agreed to lose its data. One line at the drain says that it discards `emptyDir` data and that data on a `hostPath` is in none of the lists: look and decide.
+- **Before the first loss** the page says so where it happens. A claim is deleted only once the reader has agreed to lose its data. One line at the drain says that it discards `emptyDir` data. One line at the lists says that data on a `hostPath` is in none of them: look and decide.
 - **Test: review.**
 
 **7. A reader with another case is sent away at the top.** A control plane goes to [move-a-control-plane.md](../../../../docs/runbooks/move-a-control-plane.md). A host that doesn't answer is a stop. The host stays in `hosts`.
