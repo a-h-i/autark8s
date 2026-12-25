@@ -42,44 +42,34 @@ kubernetes/apps/<app>/
 ```
 
 - **Two examples** in the autark8s platform repository (mounted read-only at `kubernetes/autark8s/apps/` by Flux): `kubernetes/apps/radar/` is a small app in one flat folder, and `kubernetes/apps/forgejo/` is a chart whose database is in the project's own folder, as in the reference project's [`db-postgres/`](../../examples/reference/kubernetes/production/apps/forgejo/db-postgres/).
-- **A service only this app uses** is a subfolder of the app, named after its role and then its technology (`db-postgres`, `cache-valkey`). It is created, upgraded and removed with the app.
-  - **A database is backed up from the start.** Its volume is on one node's disk ([why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)), so the copy that survives a lost host is the one in an object store. In Forgejo's `db-postgres/`, the `ObjectStore` and the `ScheduledBackup` sit beside the `Cluster`, which archives its write-ahead log through the Barman Cloud plugin.
-  - **In a base of your own that several clusters share, the base says how and the cluster says where.** In the cluster's folder: a patch with the bucket and its endpoint, the credential as a secret (step 7), and the policy that lets the database's pods reach the object store's host.
-  - **A starter app's database is the project's,** not part of the base autark8s ships ([how we ship apps](../../design/apps.md)): `autark8s cluster component add` writes it into `kubernetes/<cluster>/apps/<app>/db-postgres/`, at the version the CLI carries, and it is yours from then on.
-- **A third-party chart** is a `HelmRelease` with its source beside it. Pin the chart's version.
-  - Render it before you write its values, to see the labels, ports and Services it makes: `helm template <name> <chart> --version <version> -f <your values>`. The policies and the route name them.
+- **A service only this app uses** is a subfolder named `<role>-<technology>` (`db-postgres`, `cache-valkey`), managed with the app.
+  - **Back up a database from the start** to an object store (local volumes don't survive a lost host; [why](../../design/storage/topolvm.md#1-why-local-volumes-and-what-they-cost)). In Forgejo's `db-postgres/`, `ObjectStore` and `ScheduledBackup` sit beside `Cluster` (Barman Cloud WAL archiving). In a shared base, keep the bucket/endpoint patch, secret (step 7), and object-store egress policy in each cluster's folder.
+  - **A starter app's database** is written by `autark8s cluster component add` into `kubernetes/<cluster>/apps/<app>/db-postgres/` at the CLI's version and belongs to your project ([how we ship apps](../../design/apps.md)).
+- **A third-party chart** is a `HelmRelease` with its source beside it, version pinned. Render first (`helm template <name> <chart> --version <version> -f <your values>`) to see the labels, ports and Services that policies and routes name.
 - **Rule: no encrypted file in a base.** No cluster's key applies there, and the `sops-placement` check fails on one. Secrets come in step 7.
 
 ### The namespace
 
 `namespace.yaml` names the namespace after the app. Its labels switch on what the app needs, and each one is a rule the cluster enforces:
 
-| Label                                            | Add it when                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pod-security.kubernetes.io/enforce: restricted` | Always, unless a pod truly needs more. Kubernetes then refuses a pod that runs as root or asks for privileges. Most charts need their security context set in values to pass: `kubernetes/apps/forgejo/helmrelease.yaml` in the platform repository shows the four settings. |
-| `autark8s.org/gateway-attach: "true"`            | The app is exposed through the Gateway (step 5).                                                                                                                                                                                                                             |
-| `autark8s.org/api-server-access: "true"`         | A pod calls the Kubernetes API. Most apps don't.                                                                                                                                                                                                                             |
+| Label                                            | Add it when                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pod-security.kubernetes.io/enforce: restricted` | Always, unless a pod truly needs more. Kubernetes then refuses a pod that runs as root or asks for privileges. Most charts need their security context set in values to pass: `kubernetes/apps/forgejo/helmrelease.yaml` in the platform repository shows the pod and container security context settings. |
+| `autark8s.org/gateway-attach: "true"`            | The app is exposed through the Gateway (step 5).                                                                                                                                                                                                                                                           |
+| `autark8s.org/api-server-access: "true"`         | A pod calls the Kubernetes API. Most apps don't.                                                                                                                                                                                                                                                           |
 
 ### Labels on what you write
 
-A convention, from Kubernetes' recommended labels: `app.kubernetes.io/name`, `component` and `part-of`, on the workloads you write and not on what a chart or an operator creates. Select on them in the app's Services and policies. [The labelling convention](../../design/labelling-convention.md#apps) gives each one's value.
+By convention, put `app.kubernetes.io/name`, `component` and `part-of` on workloads you write (not chart/operator output) and select on them in Services and policies ([labelling convention](../../design/labelling-convention.md#apps)).
 
 ## 4. Network policy
 
-**Rule:** a pod sends and receives nothing that a policy doesn't allow. The cluster enforces it, so an app with no policies starts and then reaches nothing.
+**Rule:** pods are default-deny in both directions ([network policies](../../design/networking/network-policies.md)). The platform already allows DNS, node health checks, and (with the step 3 label) the API server; allow everything else beside its workload:
 
-Every pod already has, from the platform:
-
-- DNS;
-- the node's health checks;
-- the API server, only in a namespace with the label from step 3.
-
-Everything else is yours to allow, beside the workload it concerns:
-
-- **Between two pods, both sides.** The caller needs an egress allow and the receiver an ingress allow, each selecting the other. This also holds inside one namespace: the backend's egress to the database, and the database's ingress from the backend.
-- **A pod an operator manages** also needs the operator, and often the API server. Those allows come with the operator (step 2), for every instance in any namespace. The app writes only who may reach its instance.
-- **A host outside the cluster,** by name and port, as a `CiliumNetworkPolicy` with `toFQDNs`. `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml` in the platform repository is an example.
-- **Or open a whole namespace to itself,** when an app's pods all talk to each other and listing every pair adds nothing. One policy covers both sides of every connection inside it:
+- **Pod-to-pod, both sides** (egress on caller, ingress on receiver), including inside one namespace.
+- **Operator-managed pods:** operator and API server allows come with the operator (step 2); the app allows only who may reach its instance.
+- **External hosts:** a `CiliumNetworkPolicy` with `toFQDNs` by name and port (example: `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml`).
+- **Or open a whole namespace to itself:**
 
   ```yaml
   apiVersion: networking.k8s.io/v1
@@ -120,11 +110,11 @@ The cluster enforces the namespace label, the backend label and the policy ([the
 
 **Where the hostname is written.** A name the platform's settings can build, such as `<app>.${CLUSTER_NAME}.${DNS_DOMAIN}`, goes in the base. A name of the app's own differs per cluster, so the base leaves it out and each cluster's folder sets it (step 7).
 
-**A hostname outside the cluster's own domain:** as shipped, the cluster writes only the names in its own zone, `<cluster>.<dns.infra.zone>`, and in the app zones it names. For another name, state its zone, and `autark8s cluster sync` renders the rest. The `production` cluster does, for `git.apps.example.com`:
+**A hostname outside the cluster's own domain:** beyond `<cluster>.<dns.infra.zone>` and named app zones, declare the zone and `autark8s cluster sync` renders the rest (as `production` does for `git.apps.example.com`; see [DNS](../project/dns.md)):
 
-- **The zone** in `dns.zones` of `autark8s.yaml`, with its provider, and the cluster's `dns.app_zones` in `topology/clusters/<cluster>.yaml` naming it. external-dns's domain filter, the bridge's zones and the issuer's solver all come from that one statement, so no patch is written ([DNS](../project/dns.md)).
-- **The writer's credential** for the zone's provider, in `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml`, made with `autark8s secret new`. Where the provider takes a writer identity (an object ID, an ARN, an email), name it in the cluster's `dns.writers.<provider>`; sync grants it the zone. `rfc2136` takes none.
-- **When the zone sits at another DNS provider,** add that provider under `dns.providers` with its own credentials and name it in the zone's `provider`. Sync renders a second external-dns and a second solver for it, with an owner ID of its own, so the two don't claim each other's records.
+- **Zone:** add it to `dns.zones` in `autark8s.yaml` with its `provider`, and name it in the cluster's `dns.app_zones` (`topology/clusters/<cluster>.yaml`).
+- **Writer credentials:** create `kubernetes/<cluster>/controllers/dns-<provider>.sops.yaml` with `autark8s secret new`, and set `dns.writers.<provider>` if the provider requires a writer identity (an Azure object ID, IAM ARN, or Google service account email; `rfc2136` takes none) so sync grants it access to the zone.
+- **Another provider:** add it under `dns.providers` with its credentials and reference it from the zone's `provider`; sync renders a separate external-dns and solver with its own owner ID.
 
 ## 6. Disk
 

@@ -37,13 +37,23 @@ variable "talos_iso" {
 }
 
 variable "machine_config" {
-  description = "The VM's Talos machine config, written to its config ISO for first boot."
+  description = "The VM's Talos machine config, written to its config ISO at each change."
   type        = string
   sensitive   = true
 }
 
+variable "libvirt_uri" {
+  description = "How libvirt on the VM's host is reached, from the host file. The config ISO is written there."
+  type        = string
+
+  validation {
+    condition     = can(regex(local.uri_forms, var.libvirt_uri))
+    error_message = "The host file of ${var.vm.name}'s host has a libvirt_uri that can't be used to write the VM's config ISO. Use qemu:///system, or qemu+ssh://[<user>@]<host>[:<port>]/system with no options but keyfile=<path> and knownhosts=<path>. A path has no spaces, quotes, %, $, +, &, # or ;."
+  }
+}
+
 variable "build_dir" {
-  description = "Folder (on tmpfs) where the config ISO is built, in <build_dir>/<vm>/."
+  description = "Folder (on tmpfs) where the config ISO is built, in a folder of its own that is removed once the ISO is written."
   type        = string
 }
 

@@ -36,7 +36,6 @@ What is the run's own is judgement:
 These few are not judgement. Each is here because a board runs with nobody watching.
 
 - **A board merges only what [`AGENTS.md`](../../AGENTS.md#what-agents-merge) lets an agent merge,** after its review ([`merging.md`](../../docs/contributing/merging.md)). The rest waits for the maintainer, and `--waiting` puts it on the dashboard.
-- **A board never opens a `*.sops.yaml` or anything under `~/.ssh/`,** a fixture's included.
 - **Nothing that can't be undone is done on the board's own judgement,** and no check or test is weakened to get a change through. A merge that turned out wrong is reverted first.
 - **Open pull requests and issues are worked in `open` only,** and a draft is still its run's. Two scopes of one board may be running.
 - **The maintainer decides.** A board argues its view as `AGENTS.md` ("Arguing for the outcome") says, and never resolves the maintainer's thread itself.

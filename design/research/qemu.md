@@ -34,3 +34,7 @@ What QEMU does that the dev platform's servers depend on: drive identity, CPU na
 - **A server with KVM runs a VM:** `virt-host-validate` passes inside it, warning only about IOMMU and SEV. **L:** Debian 13 guest on Fedora 45, 2026-12-12.
 - **On a hosted GitHub runner** (`ubuntu-latest`, 4 vCPUs, 15 GiB, Ubuntu 26.04) a server answers SSH 17 to 21 s after creation, a VM in it boots to login in 52 to 78 s, and about 13 GiB are free, so a 16 GiB server does not fit. A Talos control plane in an 8 GiB server was Ready after 161 to 1805 s, depending on the runner's CPU. **L:** seven runs, 2026-12-18.
 - **Hetzner Cloud has no nested virtualisation on any tier,** so a cloud VM cannot run it. V: https://docs.hetzner.com/cloud/servers/faq/#2
+
+## A CD-ROM image that changes under a running VM
+
+- **QEMU reads new content of the same file, and does not see it grow.** After an ISO of 495,616 bytes was written over one of 395,264, Talos still logged `size 395 kB` and read the new config: `xorriso` ends an ISO with about 300 KB of padding. **L:** Fedora 45, 2026-12-24.

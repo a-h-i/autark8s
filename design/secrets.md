@@ -44,6 +44,7 @@ A project's cluster has a folder of its own, so two projects with a cluster of t
 - **Admin keys:** one per person, at `~/.config/sops/age/keys.txt`. An admin can decrypt every file.
 - **Cluster keys:** one per cluster. A cluster's key decrypts that cluster's Kubernetes secrets and nothing else: not another cluster's, and not an admins-only file.
   - Its private half is in the repo, in `talos/<cluster>/bootstrap.sops.yaml`, encrypted to the admins, so the cluster can be rebuilt.
+- **Kind of key:** `age-keygen` (in the pinned `age`) and `autark8s cluster add` generate post-quantum hybrid keys (ML-KEM-768 + X25519, `age1pq1...`). A classic X25519 recipient is accepted for either.
 - **`.sops.yaml`** holds both lists and the rules that apply them by path:
   - **A cluster's Kubernetes secrets** (`kubernetes/<cluster>/{controllers,configs}/`, `kubernetes/<cluster>/apps/`) are encrypted to the admins and that cluster's key. Only `data` and `stringData` are encrypted: Flux can't apply a manifest whose `apiVersion`, `kind` or `metadata` it can't read, and the checks read them too.
   - **`talos/`, `tofu/`, `ansible/`, `accounts/` and `dns/`** are encrypted to the admins only, and whole.
