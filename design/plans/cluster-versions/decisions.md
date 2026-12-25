@@ -6,7 +6,7 @@
 
 - **Decided (maintainer, 2026-12-25):** `autark8s cluster upgrade <cluster>` runs `talosctl upgrade-k8s`, a dry run first.
 - **Why:** it has a real dry run, where an OpenTofu plan shows only the version's change. It leaves room for our own checks and an etcd snapshot. Talos upgrades need the CLI to drive the nodes anyway, so one command serves both.
-- **Rejected:** `cluster sync` upgrades through the provider's `talos_cluster`, as it does today. It calls the same library, but has no dry run, no health check and one 30-minute timeout.
+- **Rejected:** `cluster sync` upgrades through the provider's `talos_cluster`, as it does today. It calls the same library, so the order, the waits and the missing health check are the same; it has no dry run and no place for our checks.
 
 ### OpenTofu never upgrades Kubernetes
 
@@ -30,4 +30,4 @@
 ### Kubernetes before Talos
 
 - **Decided (maintainer, 2026-12-25):** Kubernetes upgrades are built first; Talos upgrades are deferred, not dropped.
-- **Why:** a Kubernetes upgrade reboots and drains nothing, and #1287 waits on it.
+- **Why:** a Kubernetes upgrade reboots and drains nothing, and running clusters have no path to a patch (#527).

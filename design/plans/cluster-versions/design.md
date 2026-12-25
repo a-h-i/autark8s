@@ -9,7 +9,8 @@ What is wanted is in [the outline](outline.md); why each choice was made is in [
 - **One version of each per cluster:** `talos_version` and `kubernetes_version` in `topology/clusters/<cluster>.yaml`.
 - **A `kubernetes_version` bump and `cluster sync` already upgrade Kubernetes,** through the provider's `talos_cluster` ([findings](findings.md)). It has no dry run and no check of the cluster's health, and nothing reads the version a cluster runs.
 - **A Talos bump upgrades every node in one apply;** one node at a time only with `-target`, by hand ([Upgrading Talos](../../../docs/procedures/upgrade-talos.md)).
-- **No compatibility checks,** and no command shows each node's version.
+- **Upstream's upgrade refuses a skipped minor and a Kubernetes version the nodes' Talos does not support.** Nothing checks before that, and nothing checks the versions a platform release supports.
+- **No command shows each node's version.**
 
 ## The upgrade
 
@@ -20,17 +21,17 @@ What is wanted is in [the outline](outline.md); why each choice was made is in [
 
 On the dev platform, before iteration 1 is specified. Their findings go to [findings.md](findings.md).
 
-1. **`talosctl upgrade-k8s` on a patch bump,** v1.37.3 to v1.37.4, the dry run and then the upgrade: what each prints, how long it takes, and what a second run does after the first is interrupted.
+1. **`talosctl upgrade-k8s` on a patch bump,** v1.37.3 to v1.37.4, the dry run and then the upgrade: what each prints, how long it takes, and what a second run does after the first is interrupted. On the project's `talosctl`, 1.15.0. Also whether the dry run pulls images on the nodes, whether a wait can hang without a limit, and how the refusal of a skipped minor reads.
 2. **`ignore_changes` on `talos_cluster`:** a new cluster still bootstraps, and after an upgrade and the file's bump, sync plans no change.
-3. **A bump with another machine config change:** the file is bumped, the upgrade has not run, and a sync carries another change to the machine config. What happens to the nodes, and what a guard in sync would have to read.
+3. **A bump with another machine config change:** the file is bumped, the upgrade has not run, and a sync carries another change to the machine config. What happens to the nodes, what a node added in that gap starts on, and what a guard in sync would have to read.
 
 ## Iterations
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
 1. **`cluster upgrade`: the dry run, then the upgrade.** Kubernetes only. With it: `ignore_changes` on `talos_cluster`, a procedure page and the release note.
-2. **Sync guards the gap:** it refuses a machine config change while the cluster's running version differs from the file's, and says to run the upgrade.
-3. **Checks before the upgrade:** etcd is healthy, every node is Ready, and no minor version is skipped.
+2. **Sync guards the gap:** it refuses a machine config change, or a new node, while the cluster's running version differs from the file's, and says to run the upgrade.
+3. **Checks before the upgrade:** etcd is healthy and every node is Ready. A skipped minor is refused upstream; ours comes first only if spike 1 shows that refusal is unclear.
 4. **Verification after:** every node is Ready on the new version.
 5. **A view of the version each node runs.**
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
