@@ -40,7 +40,10 @@ fi
 cd -- "$root" || die "can't enter $root"
 mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACMR)
 ((${#staged[@]} > 0)) || exit 0
-affected=$(mise run --affected --affected-uncommitted --affected-head HEAD --affected-json 'format-*') || die "mise can't list the formatters to run"
+# mise compares commits or the working tree, so what is staged becomes a commit that no branch holds.
+index=$(git write-tree) && commit=$(git -c user.name=pre-commit -c user.email=pre-commit commit-tree -p HEAD -m staged "$index") \
+  || die "can't make a commit of what is staged"
+affected=$(mise run --affected --affected-base HEAD --affected-head "$commit" --affected-json 'format-*') || die "mise can't list the formatters to run"
 # -e: an empty answer is an error too, where a list with no task is not.
 names=$(jq -er '.tasks | if type == "array" and all(.[]; .name | type == "string" and . != "")
   then map(.name) | join("\n") else error("not a list of named tasks") end' <<<"$affected") || die "can't read mise's list of formatters to run"
