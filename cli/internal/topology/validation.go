@@ -79,7 +79,7 @@ func validate(path string, raw []byte, single bool) (map[string]any, error) {
 	var value any
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
 	if err := decoder.Decode(&value); err != nil && err != io.EOF {
-		return nil, fmt.Errorf("%s: invalid YAML", path)
+		return nil, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
 	}
 	if single && decoder.Decode(new(yaml.Node)) != io.EOF {
 		return nil, fmt.Errorf("%s: expected one YAML document", path)
@@ -108,6 +108,16 @@ func validate(path string, raw []byte, single bool) (map[string]any, error) {
 		}
 	}
 	return doc, nil
+}
+
+var parserLine = regexp.MustCompile(`^yaml: (?:unmarshal errors:\n  )?line (\d+): `)
+
+// NearLine returns " near line N" with the line a YAML error starts with, or nothing. The rest of the error can quote the file.
+func NearLine(err error) string {
+	if match := parserLine.FindStringSubmatch(err.Error()); match != nil {
+		return " near line " + match[1]
+	}
+	return ""
 }
 
 var fieldPattern = regexp.MustCompile("^[A-Za-z0-9._-]{1,128}$")
