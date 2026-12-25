@@ -1,6 +1,6 @@
 # Certificate issuers in `autark8s.yaml`: design
 
-Status: draft
+Status: approved 2026-12-25
 
 **Outline:** [outline.md](outline.md). **Decisions:** [decisions.md](decisions.md). **Findings:** [findings.md](findings.md).
 
