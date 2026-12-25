@@ -50,7 +50,7 @@ First run on a real project on `v0.2.0-rc.2` with `autark8s-dns-azure` 0.2.0 (on
    - the deletion of `tofu/clusters/ci/dns.tf`;
    - that OpenTofu's plan comes with the sync after the takeover: the takeover run makes none.
 
-   It stops before taking anything over and prints the refusal and fix. Two cases worth knowing before you start:
+   It stops before taking anything over and prints the refusal. Two cases worth knowing before you start:
 
    - **References and overrides in other root files** (`*.tf`, `*.tofu`, `*.tfvars`; hidden files are skipped except `.*.auto.tfvars` and `.*.auto.tfvars.json`): remove the use; for a `provider` block, move it with what it reads from `dns.tf` to another file.
    - **Modules with only data sources, or never applied:** sync doesn't read modules, so it only detects a module's reliance on a `dns.tf` provider block through resources in the state. Give such a module its provider's configuration in another file of the root first.
