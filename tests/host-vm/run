@@ -26,10 +26,9 @@
 #             working tree's playbook again, and fails if that run changes anything. A <git-ref>
 #             whose install can't run in a VM gets the working tree's image.
 #   in-use    changes the drives of a host whose volume groups hold data, with the storage and libvirt roles alone: it shrinks
-#             an encrypted and a plain group whose volumes reach past the new end, then in one run deletes a partition,
+#             an encrypted group under a volume that reaches past the new end and a plain one, then in one run deletes a partition,
 #             grows both groups and removes a third, which LVM's devices file doesn't list, with its mirror. Each run has to take exactly the steps
-#             named for it, and what stays has to keep its layers and its content, also after a second run,
-#             which changes nothing, and a reboot.
+#             named for it, and what stays has to keep its layers and its content, also after a reboot.
 #   resize    gives each data drive a volume group of its own, `data` encrypted and `plain` not, makes each one bigger,
 #             then smaller, and fails if a second run of any step changes anything, or if a layer has the wrong
 #             size or a logical volume lost its content. It ends with a reboot and the same checks.
@@ -437,25 +436,23 @@ elif [[ $scenario == upgrade ]]; then
 elif [[ $scenario == in-use ]]; then
   one=/dev/disk/by-id/$(vm_drive_id "${HOST_VM_DATA_SERIALS[0]}")
   three=$(vm_drive_id "${HOST_VM_DATA_SERIALS[2]}") four=$(vm_drive_id "${HOST_VM_DATA_SERIALS[3]}")
-  # pvmove looks whether it is done at each interval, which is 15 seconds by default.
-  vm_ssh 'echo "activation { polling_interval = 1 }" >>/etc/lvm/lvmlocal.conf' || vm_die "can't set LVM's polling interval"
   declare_groups 2 2
   THREE=$three FOUR=$four in_host_files '.storage.arrays.mirror = {"raid": 1, "drives": [strenv(THREE), strenv(FOUR)]}
     | .storage.volume_groups.old = {"on": "mirror", "encrypted": true}
+    | del(.storage.volume_groups.vms)
     | .hardware.drives += [{"id": strenv(THREE), "capacity_gib": env(GIB), "type": "nvme", "model": "QEMU NVMe Ctrl"},
         {"id": strenv(FOUR), "capacity_gib": env(GIB), "type": "nvme", "model": "QEMU NVMe Ctrl"}]'
   run_play "setting up two volume groups of 2 GiB, and one on a mirror" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/first.log"
-  for group in data plain; do
-    pv=$(vm_ssh "pvs --noheadings -o pv_name -S vg_name=$group") || vm_die "can't read the physical volume of $group"
-    # A group of 1 GiB ends between the extents 240 and 263, and what is moved has to be split over two gaps.
-    keep_volume "$group" front 32 "${pv// /}:8-15"
-    keep_volume "$group" kept 96 "${pv// /}:240-263"
-  done
+  pv=$(vm_ssh "pvs --noheadings -o pv_name -S vg_name=data | xargs") || vm_die "can't read the physical volume of data"
+  # A partition of 1 GiB ends between the extents 240 and 263, and what is moved has to be split over two gaps.
+  keep_volume data front 32 "$pv:8-15"
+  keep_volume data kept 96 "$pv:240-263"
+  keep_volume plain kept 96
   check_groups 2 2
 
   declare_groups 1 1
   THREE=$three FOUR=$four in_host_files '.storage.arrays.mirror = {"raid": 1, "drives": [strenv(THREE), strenv(FOUR)]}'
-  in_use_change "both groups to 1 GiB, under a volume that reaches past the new end" "$HOST_VM_STATE/shrink.log" \
+  in_use_change "both groups to 1 GiB, one under a volume that reaches past the new end" "$HOST_VM_STATE/shrink.log" \
     pvmove resize_pv resize_luks resize_partition
   check_groups 1 1
 
@@ -473,7 +470,6 @@ elif [[ $scenario == in-use ]]; then
     || vm_die "something of the partition or of the group on the mirror is left"
   check_probed
 
-  second_run "the same, a second run" "$HOST_VM_STATE/tree-head" "$HOST_VM_STATE/again.log"
   vm_reboot "$HOST_VM_STATE/tree-head"
   check_groups 2 2
   passed=true

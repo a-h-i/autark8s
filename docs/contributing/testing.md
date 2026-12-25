@@ -58,7 +58,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - the LVM devices file after a reinstall;
   - the boot order with an unencrypted volume group.
 - **An interrupted `pvmove`.** Only a stub has run the step that finishes one. In a VM, LVM finishes a move whose data is all copied as soon as the role activates the volume groups, so the step needs a move still copying when the role reads the drives.
-- **A `pvmove` at LVM's own pace.** `tests/host-vm/run in-use` makes LVM look every second whether a move is done, not every 15.
 - **A mirrored host beyond BIOS with HDDs and an install on NVMe.** [replace-a-mirrored-drive.md](../procedures/replace-a-mirrored-drive.md) marks its own untested steps. Beyond those, no test or run covers:
   - a degraded boot, or a drive replacement, on NVMe;
   - a UEFI host on real firmware after its install;
