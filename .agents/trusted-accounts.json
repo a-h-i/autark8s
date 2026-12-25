@@ -1,4 +1,4 @@
 {
-  "people": ["a-h-i"],
+  "people": ["a-h-i", "nikatlas"],
   "apps": ["autark8s-release", "autark8s-renovate", "claude", "github-actions"]
 }
