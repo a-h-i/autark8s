@@ -40,7 +40,8 @@ setup_file() {
   export ANSIBLE_COLLECTIONS_PATH=$repo/ansible:$repo/ansible/collections ANSIBLE_PIPELINING=True
   : >"$ANSIBLE_CONFIG"
   # NET_ADMIN covers the container's own network namespace, and nothing of this machine's.
-  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host --cap-add NET_ADMIN --timeout 900
+  # The nightly trace follows the container too, and takes many times as long.
+  BATS_TEST_TMPDIR=$BATS_FILE_TMPDIR start_test_host --cap-add NET_ADMIN --timeout 3600
   export host_id inventory
   assert_in_test_host
   inside bash -euo pipefail <<'SH'
@@ -79,7 +80,7 @@ teardown_file() {
 }
 
 setup() {
-  export BATS_TEST_TIMEOUT=180
+  export BATS_TEST_TIMEOUT=600
   conn=/etc/NetworkManager/system-connections
   # The profiles' UUIDs, which the role derives from their names (to_uuid).
   br4000=a179803e-274c-525b-9225-abd557b7538a vlan4000=72c6eb5c-964a-5742-9c08-888ad53c535e
