@@ -89,10 +89,10 @@ fill_the_disk() {
   [[ "$output" == *"No space left on device"* ]]
 }
 
-# stopped_with <text>: the role failed, for this reason.
+# stopped_with <text>: the role failed for this reason, and ran nothing after it.
 stopped_with() {
   [ "$status" -ne 0 ]
-  [[ "${output//$'\n'/ }" == *"$1"* ]] || {
+  [[ "${output//$'\n'/ }" == *"$1"* && "$output" == *" failed=1 "*" ignored=0 "* ]] || {
     echo "$output"; return 1
   }
 }
