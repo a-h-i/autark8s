@@ -9,10 +9,12 @@
 - name: Open the closed LUKS volume with its keyfile
   ansible.builtin.command:
     argv: [cryptsetup, open, --type, luks, --key-file, "{{ storage_kept.stat.path }}", "{{ storage_device }}", "luks-{{ storage_kept.item.uuid }}"]
-  changed_when: true
+  register: storage_opened_by_keyfile
+  changed_when: storage_opened_by_keyfile.rc == 0
+  failed_when: storage_opened_by_keyfile.rc not in [0, storage_luks_wrong_key]
   when: not storage_kept.item.open and storage_kept.stat.exists
 
-- name: Open the closed LUKS volume without a keyfile with the passphrase
+- name: Open the closed LUKS volume with the passphrase when its keyfile is absent or isn't one of its keys
   ansible.builtin.command:
     argv: [cryptsetup, open, --type, luks, --key-file, "-", "{{ storage_device }}", "luks-{{ storage_kept.item.uuid }}"]
     stdin: "{{ luks_passphrase }}"
@@ -21,7 +23,7 @@
   register: storage_opened
   changed_when: storage_opened.rc == 0
   failed_when: false
-  when: not storage_kept.item.open and not storage_kept.stat.exists
+  when: not storage_kept.item.open and (not storage_kept.stat.exists or storage_opened_by_keyfile.rc == storage_luks_wrong_key)
 
 - name: Stop when the passphrase didn't open the LUKS volume
   ansible.builtin.fail:

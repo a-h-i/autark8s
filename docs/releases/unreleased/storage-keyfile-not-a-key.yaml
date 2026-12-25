@@ -1,0 +1,9 @@
+component: Fixed
+kind: host
+body: |-
+  On a host that was installed again and keeps an encrypted volume group, `host configure` gives the volume group a new keyfile. Before, when that run stopped between writing the keyfile and adding it as a key of the LUKS volume, and the host was rebooted, the volume stayed closed, and every `host configure --apply` after that failed with `No key available with this passphrase`. No data was lost.
+
+  Now `autark8s host configure <host> --apply` opens such a volume with the host's passphrase and adds the keyfile as a key. The keyfile is still tried first.
+custom:
+  Title: |-
+    A volume group whose keyfile doesn't open it comes back with `host configure`.

@@ -127,7 +127,7 @@ flowchart TB
         n29["Name the device"]:::step
       end
       n30["Open the closed LUKS volume with its keyfile"]:::step
-      n31["Open the closed LUKS volume without a keyfile with the passphrase"]:::step
+      n31["Open the closed LUKS volume with the passphrase when its keyfile is absent or isn't one of its keys"]:::step
       n32{{"Stop when the passphrase didn't open the LUKS volume"}}:::refuse
       subgraph p33 ["Create the keyfile of …"]
         n34["Write …"]:::step

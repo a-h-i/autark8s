@@ -172,6 +172,15 @@ opened_with_its_keyfile() {
   [ "$(inside stat -c '%s %a %U' /etc/luks/vms.key)" = "64 600 root" ]
 }
 
+@test "a volume whose keyfile is not one of its keys is opened with the passphrase, and the keyfile becomes a key" {
+  volume_with_key sentinel
+  keyfile_holds "the bytes of a run that died"
+  keep true
+  changed 2
+  opened_with_its_keyfile
+  [ "$(inside cat /etc/luks/vms.key)" = "the bytes of a run that died" ]
+}
+
 @test "a volume that the passphrase doesn't open stops the run, with cryptsetup's message" {
   volume_with_key "an earlier passphrase"
   keep false
