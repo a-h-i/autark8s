@@ -186,21 +186,23 @@ func TestTheCertificateIsSignedByACAOfEitherKindTalosMakes(t *testing.T) {
 			root := t.TempDir()
 			write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
 			stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t, kind)+` esac`)
-			c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, 2)
-			if err != nil {
-				t.Fatal(err)
-			}
-			client, err := tls.X509KeyPair(c.Cert, c.Key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != 2*time.Hour+time.Minute {
-				t.Errorf("asked for 2 hours, and a minute for a node whose clock is behind: valid for %s", span)
-			}
-			roots := x509.NewCertPool()
-			roots.AppendCertsFromPEM(c.CA)
-			if _, err := client.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
-				t.Errorf("does not chain to the CA: %v", err)
+			for _, hours := range []int{1, 2} {
+				c, err := Mint(context.Background(), envOf(t, root), "t", AdminRole, hours)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client, err := tls.X509KeyPair(c.Cert, c.Key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if span := client.Leaf.NotAfter.Sub(client.Leaf.NotBefore); span != time.Duration(hours)*time.Hour+time.Minute {
+					t.Errorf("asked for %d hours, and a minute for a node whose clock is behind: valid for %s", hours, span)
+				}
+				roots := x509.NewCertPool()
+				roots.AppendCertsFromPEM(c.CA)
+				if _, err := client.Leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+					t.Errorf("does not chain to the CA: %v", err)
+				}
 			}
 		})
 	}
