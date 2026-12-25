@@ -8,7 +8,7 @@ ARG RELEASE=resolute
 FROM public.ecr.aws/ubuntu/ubuntu:resolute@sha256:7087815535cf58d44cf9cfd89b7d24d51ed4b0e267216bae24cccef765598e96 AS release-resolute
 
 # Go at mise.lock's pin, not Ubuntu's; CI=1 skips mise.toml's postinstall hook.
-FROM ghcr.io/jdx/mise:2026.12.15-debian@sha256:e6f6997b8df5a28acc2038182023fe3c8e4f2662adca6364273dad9686f69690 AS go
+FROM ghcr.io/jdx/mise:2026.12.17-debian@sha256:8add90a63859b03ccc6a38ed2a0df5d862daf568bd50a816a00016a59cc379c4 AS go
 WORKDIR /src
 RUN --mount=type=bind,source=mise.toml,target=/src/mise.toml \
   --mount=type=bind,source=mise.lock,target=/src/mise.lock \
