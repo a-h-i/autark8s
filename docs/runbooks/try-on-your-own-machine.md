@@ -3,6 +3,8 @@
 - **The goal:** the quickstart's cluster on your own Linux machine, with nothing rented.
 - **Triggered by:** you want to try autark8s, and have no server to spare.
 
+If a result is not what a step says, stop and ask for help.
+
 The dev platform makes a server on your machine, as a virtual machine, with a Git repository, a bucket and a domain beside it.
 
 You need Fedora, AlmaLinux 10, Debian 13 or Ubuntu 26.04 on `x86_64`, with more than 32 GiB of memory, 20 GiB of it free, and 30 GiB of free disk.
@@ -75,14 +77,14 @@ autark8s-dev server create --namespace try --name host-1 --description server.js
 
 Follow [the quickstart](../quickstart.md) with the values below. Your domain is `try.u<your user id>.autark8s.internal`. `autark8s-dev namespace ls` prints it, under `SUFFIX`.
 
-| The quickstart asks for   | Use                                                        |
-| ------------------------- | ---------------------------------------------------------- |
-| Your domain               | the one above                                              |
-| The repository's SSH URL  | `ssh://git@198.51.100.17:2222/my-infra.git`                |
-| The server's IPv4 address | `198.51.100.21`                                            |
-| The bucket and its region | `state` and `us-east-1`                                    |
-| The bucket's endpoint     | `https://s3.<your domain>:9000`                            |
-| The bucket's access key   | what `autark8s-dev service show s3 --namespace try` prints |
+| The quickstart asks for             | Use                                                                               |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| Your domain                         | the one above                                                                     |
+| The repository's SSH URL            | `ssh://git@198.51.100.17:2222/my-infra.git`                                       |
+| The server's IPv4 address           | `198.51.100.21`                                                                   |
+| The bucket and its region           | `state` and `us-east-1`                                                           |
+| The bucket's endpoint               | `https://s3.<your domain>:9000`                                                   |
+| The bucket's access and secret keys | `Access key` and `Secret key` from `autark8s-dev service show s3 --namespace try` |
 
 Three steps differ:
 
@@ -116,7 +118,7 @@ Three steps differ:
 
 ### If you stop halfway
 
-The server stops when you log out or restart. `autark8s-dev server ls` shows its ID, and this starts it again:
+The server stops when you restart, or when you log out unless lingering is on (`loginctl enable-linger "$USER"`). `autark8s-dev server ls --namespace try` shows its ID, and this starts it again:
 
 ```sh
 autark8s-dev namespace up try
@@ -134,4 +136,4 @@ ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
 
-This removes the server and everything that stood in for a provider. Your project's folder, your keys, the Debian image and the tools you installed stay.
+This removes the server and everything that stood in for a provider. `autark8s-dev ca rm` removes the root CA shared by all your namespaces and runs only once no namespace remains; skip it if you have other namespaces. Your project's folder, your keys, the Debian image and the tools you installed stay.
