@@ -237,7 +237,7 @@ history() {
 
 @test "a change to a file the units share has them all checked, and one outside them none" {
   history
-  for file in packaging/build-rpm packaging/distributions.yaml images/alma-build-tools/files/a LICENSE .github/workflows/pkg-check.yaml; do
+  for file in packaging/build-rpm packaging/distributions.yaml images/alma-build-tools/files/a LICENSE .github/workflows/pkg-check.yaml .github/workflows/ci.yaml; do
     [[ $(change "$file") == "one three two" ]]
   done
   [[ -z $(change docs/a.md packaging/README.md images/other/Dockerfile .github/workflows/other.yaml) ]]

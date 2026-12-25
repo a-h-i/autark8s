@@ -35,7 +35,8 @@ case "$1 $2" in
     git -C "$ORIGIN" update-ref "$ref" "$sha"
     ;;
   "run list")
-    [[ " ${GH_RUNS:-} " == *" $4 "* ]] && echo 1 || echo 0
+    # Every workflow has a run on main; GH_RUNS names those with one on the release branch.
+    [[ " $* " != *" --branch release/v0.1 "* || " ${GH_RUNS:-} " == *" $4 "* ]] && echo 1 || echo 0
     ;;
   "workflow run")
     if [[ -n ${GH_RUN_FAIL:-} ]]; then
