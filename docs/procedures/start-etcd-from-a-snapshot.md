@@ -30,7 +30,7 @@ For what the commands do, and for a cluster with several control planes, see [Ta
    ```
 
    - Expected: `STATE` is `Running`; repeat the command for a minute or two.
-   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here. Whatever you see, keep the snapshot and the node as they are, and ask for help.
+   - **Stop if the recovery command prints an error, or `etcd` goes to `Failed`, or is not `Running` within a few minutes.** Damage can surface late: a damaged snapshot passes the first command and fails here.
    - The member has a new ID: the recovery makes a new etcd cluster from the snapshot's data.
 
 2. **Credentials, then the API.** Take them from the recovered cluster, never from before the loss:
