@@ -187,7 +187,7 @@ left_alone() {
   [ "$(written)" = "$before" ]
 }
 
-@test "a dry run says what it would write, and writes nothing" {
+@test "a dry run says what it would write or refuses it as a run would, and writes nothing" {
   host "$old" "$old" ""
   local before
   before=$(written)
@@ -196,4 +196,8 @@ left_alone() {
   [[ $output == *"A run gives every kernel's command line $new."* ]]
   [ "$(updates)" = 0 ]
   [ "$(written)" = "$before" ]
+  host "$old" "$old" "" "rd.luks.uuid=0a1b vlan=vlan5:enp0s4"
+  unlock --check
+  [ "$status" -ne 0 ]
+  [[ $output == *"makes 3 profiles of the new command line"* ]]
 }
