@@ -28,7 +28,7 @@ SOPS encrypts a file's values to a list of recipients, and leaves its keys reada
 
 ## Plain text only in memory
 
-The tools that decrypt a secret to a file write it only under `autark8s/` in the runtime folder (`autark8s cluster runtime-folder <cluster>` prints a cluster's), which is in memory: `XDG_RUNTIME_DIR` on tmpfs on Linux; on macOS, a RAM disk, which `autark8s` makes when it needs one. A decrypted secret is then never written to a disk.
+The tools that decrypt a secret to a file write it only under `autark8s/` in the runtime folder, which is in memory: `XDG_RUNTIME_DIR` on tmpfs on Linux; on macOS, a RAM disk, which `autark8s` makes when it needs one. A decrypted secret is then never written to a disk. `autark8s cluster runtime-folder <cluster>` prints a cluster's folder.
 
 ## Where to go next
 
