@@ -62,6 +62,7 @@ sections:
       - docs/procedures/upgrade-talos.md
       - docs/procedures/reboot-control-planes.md
       - docs/procedures/remove-a-worker.md
+      - docs/procedures/take-a-host-out-of-a-cluster.md
       - docs/procedures/take-an-etcd-snapshot.md
       - docs/procedures/update-a-host.md
       - docs/procedures/replace-a-mirrored-drive.md

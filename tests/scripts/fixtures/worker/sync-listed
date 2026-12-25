@@ -1,0 +1,16 @@
+Planning failed. OpenTofu encountered an error while generating this plan.
+
+╷
+│ Error: Unable to Connect to Libvirt
+│
+│   with provider["registry.opentofu.org/dmacvicar/libvirt"].host["small-host-3"],
+│   on providers.tf line 19, in provider "libvirt":
+│   19: provider "libvirt" {
+│
+│ An error occurred while connecting to libvirt.
+│
+│ URI:
+│ qemu+ssh://root@192.0.2.151/system?knownhosts=/tmp/e2e.rxiQhZ/home/.ssh/known_hosts&keyfile=/tmp/e2e.rxiQhZ/host-key
+│ Error: failed to dial libvirt: dial tcp 192.0.2.151:22: connect: no route
+│ to host
+╵

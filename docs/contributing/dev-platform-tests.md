@@ -249,14 +249,14 @@ The data disk is a slice of a volume group, `data`, on a second drive of the wor
 
 ### The `worker` stage
 
-`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. Use it for a change to that page, to what a sync destroys with a worker, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 30 minutes: the cluster stage takes about 23, the removal 4 to 8.
+`tests/e2e/run worker` removes one of two workers from the small cluster, by the commands of [the procedure](../procedures/remove-a-worker.md). Each worker has a data disk, and the one that leaves is alone on a third host. `tests/e2e/run worker-shared` is the same run with that worker on the control plane's host, and judges that the control plane ran through and the host kept what is its. `worker` then takes the emptied host out of the cluster by the commands of [its procedure](../procedures/take-a-host-out-of-a-cluster.md), after trying it once too early, and switches the host off. Use it for a change to either page, to what a sync destroys with a worker, to what `host configure` removes when a cluster leaves a host, or to how TopoLVM handles a node that goes. It needs what `lost3` needs. Allow about 40 minutes: the cluster stage takes about 23, the removal 4 to 8 and, in `worker`, the host's leaving about 7.
 
-Neither has a `--break`. The judgements of the page's lists, of the sync's plan and of the node's finalizer are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
+Neither has a `--break`. The judgements of the page's lists, of the sync's plan, of the node's finalizer and of the host's leaving are tested on output recorded from a run, in [the runner's tests](../../mise-tasks/tests/develop-platform/e2e-run), and those of the nodes, Flux, the host and the settled sync are the `move` stage's, which have their breaks.
 
 - **The cordon freezes the lists:** an app made after it prefers the leaving worker, as the app before it did, and its claim must choose the other one.
 - **The lists stop the run:** the leaving worker holds two volumes, one of which outlives its claim. After the drain the stage deletes what the page says until the lists are empty, each claim while its pod still waits as `Pending`.
 - **The two data disks differ in name and drive type,** so a storage class leaves with the worker, and the lvmd of the worker that stays is replaced. That worker's volume must stay mounted, with its file.
-- **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, or a drain that a disruption budget blocks.
+- **It doesn't show** the cluster's last data disk leaving, exclusive CPUs, a drain that a disruption budget blocks, a host that stays in another cluster, or a vSwitch at a provider.
 
 ## 3. A session older than its group
 

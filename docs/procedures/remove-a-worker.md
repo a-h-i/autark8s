@@ -3,7 +3,7 @@
 Takes one worker out of a cluster, and deletes its VM and disks.
 
 - **You lose** the data on the worker's disks. Step 3 lists the volumes; each is yours to decide.
-- **Leaves:** the other nodes as they were, and the host in `hosts`.
+- **Leaves:** the other nodes as they were, and the host in `hosts`. With no VM of the cluster left there, you can [take it out](take-a-host-out-of-a-cluster.md).
 - **A control plane** is another page: [move it](../runbooks/move-a-control-plane.md).
 - **Time:** about 10 minutes on a small cluster.
 

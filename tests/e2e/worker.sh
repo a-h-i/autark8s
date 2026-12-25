@@ -4,7 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Sourced by tests/e2e/run. The run's copy gets a second worker, and each worker a data disk on a drive of its own. After the
-# cluster stage it removes the second worker with the commands of docs/procedures/remove-a-worker.md. Each command of the page runs as the adopter
+# cluster stage it removes the second worker with the commands of docs/procedures/remove-a-worker.md, and, where that worker was alone on its
+# host, takes the host out of the cluster with those of docs/procedures/take-a-host-out-of-a-cluster.md. Each command of a page runs as the adopter
 # (e2e_runbook) and is printed first. The judgements of move.sh and move3.sh that hold for this run are theirs.
 #   small-host    small-cp-1, 8 GiB server. In the stage worker-shared small-worker-2 is here too, on a 16 GiB server, and there is no third host
 #   small-host-2  small-worker-1, which stays, 16 GiB server, data disk `fast` on an SSD
@@ -15,6 +16,7 @@ e2e_worker_names() {
   W_GONE=small-worker-2 W_GONE_HOST=small-host-3 W_GONE_DISK=bulk W_GONE_CLASS=hdd-encrypted
   W_STAYS=small-worker-1 W_STAYS_DISK=fast W_CLUSTER=small W_VALUE=e2e-worker-value
   W_ALONE=true
+  W_BRIDGE=br-vlan4000 W_PORT=vlan4000 W_OUT_BRIDGE=br-out-1
   if [[ ${E2E_STAGE:-} == worker-shared ]]; then
     W_ALONE=false W_GONE_HOST=small-host
   fi
@@ -371,9 +373,122 @@ kubectl get pods -A -o wide
 ssh root@$E2E_HOST_ADDRESS 'virsh list --all && lvs'"
 }
 
+# Each judgement below prints why the run stops there, and nothing when it goes on.
+
+# e2e_worker_early_refused <status> <sync without colours> <the VM's state>: what is not a sync that refused a host with a VM on it, before asking.
+e2e_worker_early_refused() {
+  (($1 != 0)) || echo "the sync did not fail"
+  grep -q 'Provider instance not present' "$2" || echo "the sync does not say: Provider instance not present"
+  ! grep -q '^dry run: ' "$2" || echo "the sync went on to ask"
+  [[ $3 == running ]] || echo "the VM is $3, not running"
+}
+
+# e2e_worker_dead_host_refused <status> <sync without colours> <the host's address>: what is not a sync that failed for want of the host.
+e2e_worker_dead_host_refused() {
+  (($1 != 0)) || echo "the sync did not fail"
+  grep -qF -- "$3" "$2" || echo "the sync does not name $3"
+}
+
+# e2e_worker_files_unfit <git status --porcelain>: what keeps the topology file from being the only one to commit.
+e2e_worker_files_unfit() {
+  [[ $1 == " M topology/clusters/$W_CLUSTER.yaml" ]] || echo "the files to commit are not the topology file alone: ${1:-none}"
+}
+
+# e2e_worker_configure_refused <dry run without colours>: what keeps step 3 of the host's page from answering yes.
+e2e_worker_configure_refused() {
+  local got want
+  got=$(awk '/"differences": \[/ { p = 1; next } p && /\]/ { exit } p' "$1" | sed 's/^ *"//; s/",*$//' | LC_ALL=C sort)
+  want=$(printf 'leftover profile autark8s-%s\n' "$W_BRIDGE" "$W_PORT" | LC_ALL=C sort)
+  [[ $got == "$want" ]] || echo "the dry run's differences are not the page's: ${got:-none}"
+  got=$(awk '/^TASK \[/ { p = /autark8s\.host\.storage : Show the plan\]/ } p && /"actions":/' "$1" | sed 's/^ *//')
+  case $got in
+    '"actions": [],') ;;
+    '') echo "the dry run shows no storage plan" ;;
+    *) echo "the storage plan has actions pending" ;;
+  esac
+}
+
+# e2e_worker_host_has: the bridges, VLAN ports, libvirt networks, VMs and volumes of the cluster on the selected host. A list that cannot be read fails it.
+e2e_worker_host_has() {
+  local links networks left
+  links=$(e2e_host_ssh ip -br link) || return 1
+  grep -q '^lo ' <<<"$links" || return 1
+  networks=$(e2e_host_ssh virsh net-list --all --name) || return 1
+  left=$(e2e_left_on_host "$W_CLUSTER") || return 1
+  {
+    awk -v bridge="$W_BRIDGE" -v port="$W_PORT" -v out="$W_OUT_BRIDGE" '{ sub(/@.*/, "", $1) } $1 == bridge || $1 == port || $1 == out { print $1 }' <<<"$links"
+    grep -F -- "$W_CLUSTER" <<<"$networks" || true
+    [[ -z $left ]] || printf '%s\n' "$left"
+  } | LC_ALL=C sort
+}
+
+# Too early, between the page's steps 5 and 6: the host leaves `hosts` while the VM is still on it, then goes back.
+e2e_worker_early() {
+  local log=$E2E_WORK/sync-early.log status=0 state stops
+  e2e_select_host "$W_GONE_HOST"
+  HOST=$W_GONE_HOST yq -i 'del(.hosts[] | select(. == strenv(HOST)))' "$E2E_PROJECT/topology/clusters/$W_CLUSTER.yaml"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$log" 2>&1 || status=$?
+  cat "$log"
+  e2e_plain "$log"
+  state=$(e2e_host_ssh virsh domstate "$W_GONE") || e2e_fail early "the state of $W_GONE cannot be read"
+  stops=$(e2e_worker_early_refused "$status" "$log.plain" "$state")
+  [[ -z $stops ]] || e2e_fail early "$stops"
+  git -C "$E2E_PROJECT" checkout -q -- "topology/clusters/$W_CLUSTER.yaml"
+  [[ -z $(git -C "$E2E_PROJECT" status --porcelain) ]] || e2e_fail early "the refused sync left changes"
+}
+
+# Steps 1 and 2 of the host's page.
+e2e_worker_leave() {
+  # shellcheck disable=SC2034 # move.sh's judgements read them
+  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/$W_CLUSTER.yaml stops
+  HOST=$W_GONE_HOST yq -i 'del(.hosts[] | select(. == strenv(HOST)))' "$E2E_PROJECT/$M_TOPOLOGY"
+  e2e_judge_move_settled
+  stops=$(e2e_worker_files_unfit "$(git -C "$E2E_PROJECT" status --porcelain)")
+  [[ -z $stops ]] || e2e_fail leave "$stops"
+  git -C "$E2E_PROJECT" add -A
+  git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm "Take a host out of the cluster"
+  e2e_git -C "$E2E_PROJECT" push -q "$(yq -er .repo.url "$E2E_PROJECT/autark8s.yaml")" HEAD:refs/heads/main
+}
+
+# Step 3 of the host's page. Before it the host must still have the bridge and the port, so that their absence after it means something.
+e2e_worker_unbridge() {
+  local has stops log=$E2E_WORK/configure-dry.log
+  e2e_select_host "$W_GONE_HOST"
+  has=$(e2e_worker_host_has) || e2e_fail unbridge "$W_GONE_HOST cannot be listed"
+  [[ $has == "$(printf '%s\n' "$W_BRIDGE" "$W_PORT" | LC_ALL=C sort)" ]] || e2e_fail unbridge "before step 3 $W_GONE_HOST must have $W_BRIDGE and $W_PORT alone of the cluster; it has: ${has:-nothing}"
+  e2e_runbook "autark8s host configure $W_GONE_HOST" >"$log" 2>&1 || e2e_fail unbridge "the dry run of host configure failed (log $log)"
+  cat "$log"
+  e2e_plain "$log"
+  stops=$(e2e_worker_configure_refused "$log.plain")
+  [[ -z $stops ]] || e2e_fail unbridge "step 3 answers no to this dry run: $stops"
+  e2e_runbook "autark8s host configure $W_GONE_HOST --apply"
+  has=$(e2e_worker_host_has) || e2e_fail unbridge "$W_GONE_HOST cannot be listed"
+  [[ -z $has ]] || e2e_fail unbridge "$W_GONE_HOST still has: $has"
+  e2e_runbook "ssh root@$E2E_HOST_ADDRESS 'ip -br link; virsh net-list --all'"
+}
+
+# The host is switched off: a sync changes nothing, and the same sync with the host still listed fails.
+e2e_worker_off() {
+  # shellcheck disable=SC2034 # move.sh's judgements read them
+  local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/$W_CLUSTER.yaml log=$E2E_WORK/sync-listed.log status=0 id stops
+  e2e_select_host "$W_GONE_HOST"
+  id=$(e2e_dev 30 server ls --namespace "$E2E_NS" --json | jq -er --arg host "$W_GONE_HOST" '.servers[] | select(.name == $host) | .id')
+  e2e_dev 120 server stop "$id"
+  ! e2e_host_ssh true 2>/dev/null || e2e_fail off "$W_GONE_HOST still answers"
+  e2e_judge_move_settled
+  HOST=$W_GONE_HOST yq -i '.hosts += [strenv(HOST)]' "$E2E_PROJECT/$M_TOPOLOGY"
+  e2e_runbook "autark8s cluster sync $W_CLUSTER" >"$log" 2>&1 || status=$?
+  cat "$log"
+  e2e_plain "$log"
+  stops=$(e2e_worker_dead_host_refused "$status" "$log.plain" "$E2E_HOST_ADDRESS")
+  [[ -z $stops ]] || e2e_fail off "with the host listed: $stops"
+  git -C "$E2E_PROJECT" checkout -q -- "$M_TOPOLOGY"
+}
+
 e2e_worker_stage() {
-  local step
-  for step in before files cordon lists drain delete sync node final; do
+  local step steps=(before files cordon lists drain delete sync node final)
+  [[ $W_ALONE == false ]] || steps=(before files cordon lists drain delete early sync node final leave unbridge off)
+  for step in "${steps[@]}"; do
     e2e_step "worker-$step" "$E2E_WORK/worker-$step.log" "e2e_worker_$step"
   done
   e2e_say "worker: every step passed"
