@@ -182,8 +182,21 @@ numbers() { python3 -c 'import json, sys; print(*[item["number"] for item in jso
   board work test-board open
   [ "$(numbers issues)" = '2 3 4' ]
   [ "$(field waiting)" = '[{"number": 1, "title": "title 1", "on": "the maintainer: which way"}]' ]
+  board record test-board open --run https://example.test/2
   board work test-board open
   [ "$(numbers waiting)" = 1 ]
+}
+
+@test "an authored scope names a held pull request that waits under held only, and counts the ones that wait" {
+  echo '[{"number":21,"title":"a","labels":[]},{"number":22,"title":"b","labels":[{"name":"DO NOT MERGE"}]},{"number":23,"title":"c","labels":[]}]' >"$GH/authored.json"
+  board record test-board bumps --run https://example.test/1 --waiting '21=a rebase' --waiting '22=the maintainer'
+  grep -q '^| `bumps` | \[.*\](https://example.test/1) |  | 1 pull requests, 1 waiting |$' "$GH/body.md"
+  board work test-board bumps
+  [ "$(numbers pull_requests)" = 23 ]
+  [ "$(field held)" = '[22]' ]
+  [ "$(numbers waiting)" = 21 ]
+  board work test-board open
+  [ "$(field waiting)" = '[]' ]
 }
 
 @test "open gives a pull request that waits under waiting only, and leaves an authored scope's to that scope" {

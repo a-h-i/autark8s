@@ -25,13 +25,13 @@ which is its name unless the file gives one, decides what it gets:
   at the part its `first` names. A part's `except` lists what in its paths a
   run does not read.
 - open: the board's own open pull requests, and its open issues, the one changed
-  longest ago first, up to the scope's `issues`, then the open issues of the
-  scope's `also` label. Under `waiting` it gives every open entry of the
-  dashboard's Waiting table, with what it waits on, but the pull requests an
-  authored scope of the board gives; those are not in the other two lists.
+  longest ago first, then the open issues of the scope's `also` label, up to the
+  scope's `issues` in all. Under `waiting` it gives every open entry of the
+  dashboard's Waiting table, with what it waits on, but the pull requests of an
+  authored scope's author; those are not in the other two lists.
 - authored: the open pull requests of the scope's `author`. The ones that carry
-  a label in its `without` are only named, under `held`. The ones on the Waiting
-  table are under `waiting`, with what they wait on.
+  a label in its `without` are only named, under `held`, also when they wait.
+  The others on the Waiting table are under `waiting`, with what they wait on.
 - branches: the branches on GitHub that match the scope's `pattern`.
 
 An open issue or pull request by an account that .agents/trusted-accounts.json
