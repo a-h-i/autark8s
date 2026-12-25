@@ -1,31 +1,30 @@
 # Taking a host out of a cluster
 
-Takes a host that runs no VM of the cluster out of the cluster's `hosts`.
+For a host with no VM of the cluster left on it.
 
-- **Needs:** no VM of the cluster on `<host>`: [each worker removed](remove-a-worker.md) or [control plane moved](../runbooks/move-a-control-plane.md), and `autark8s cluster sync <cluster>` says `nothing changed`.
-- **Leaves:** the cluster as it was, nothing of it on `<host>`, and no further need of `<host>` by the cluster.
-
-This was run on the dev platform, with a cluster on a vSwitch.
-
-**`<host>` doesn't answer?** If a sync was applied after the cluster's last VM left it, do steps 1 and 2 only. If a VM of the cluster is still there, stop: this page doesn't cover that.
+- **Before you start:** `autark8s cluster sync <cluster>` says `nothing changed`.
+- **The host is dead?** If its last VM was removed before that, do steps 1 and 2 only. Otherwise stop: this page doesn't cover it.
+- **A step shows something else?** Stop and [ask for help](https://github.com/a-h-i/autark8s/discussions). Never post a secret there.
 
 1. Take `<host>` out of `hosts` in `topology/clusters/<cluster>.yaml`.
 
-2. Sync, then commit and push:
+2. Sync. When it says `nothing changed`, commit and push.
 
    ```sh
    autark8s cluster sync <cluster>
    ```
 
-   - Expected: `<cluster> matches its topology: nothing changed`.
-   - **`Provider instance not present`:** a VM of the cluster is still on `<host>`. Put `<host>` back in `hosts`, and remove the VM first.
+   `Provider instance not present` means that a VM is still on the host. Put the host back in `hosts`, and remove the VM first.
 
-3. Remove the cluster's bridge from `<host>`:
+3. Remove the cluster's network from the host:
 
    ```sh
    autark8s host configure <host>
    ```
 
-   - Expected: under `differences`, only `leftover profile autark8s-br-vlan<vlan>` and `leftover profile autark8s-vlan<vlan>`: the cluster's bridge and its VLAN port. `<vlan>` is in the cluster's file in `topology/vswitches/`. Answer yes.
-   - With another cluster of `<host>` on that vSwitch, neither is listed: they stay.
-   - **Anything else there:** answer no, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret.
+   Answer yes if `differences` lists nothing but these:
+
+   ```text
+   leftover profile autark8s-br-vlan<vlan>
+   leftover profile autark8s-vlan<vlan>
+   ```

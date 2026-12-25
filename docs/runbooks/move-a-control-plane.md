@@ -275,4 +275,4 @@ Nothing changes in this step.
    rm -- "${snapshot:?missing snapshot path}"
    ```
 
-**The move is done.** `<old-host>` is still in the cluster's `hosts`, and a sync fails when a host there doesn't answer. If it runs no other VM of the cluster, [take it out](../procedures/take-a-host-out-of-a-cluster.md).
+**The move is done.** Keep `<old-host>` running until you [take it out of the cluster](../procedures/take-a-host-out-of-a-cluster.md).
