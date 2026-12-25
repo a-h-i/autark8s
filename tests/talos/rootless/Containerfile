@@ -1,0 +1,10 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Talos for a rootless container: runc.go, built as `runc` beside this file, stands in front of Talos's runc.
+FROM ghcr.io/siderolabs/talos:v1.15.0@sha256:07e884678628418eb209d0345b7163bc71613cfc174ee3efd0fa36ba3608373d AS talos
+
+FROM talos
+COPY --from=talos /usr/bin/runc /usr/bin/runc.real
+COPY runc /usr/bin/runc

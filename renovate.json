@@ -240,6 +240,15 @@
     },
     {
       "customType": "regex",
+      "description": "The HAProxy image the kubeconfig test runs in front of its control planes",
+      "managerFilePatterns": ["/^mise-tasks/tests/manage-clusters/kubeconfig-containers$/"],
+      "matchStrings": [
+        "proxy_image=docker\\.io/library/(?<depName>haproxy):(?<currentValue>[0-9.]+-alpine)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "The images the ADI bridge's live test runs: kind's node, BIND and Pebble",
       "managerFilePatterns": ["/^adi/bridge/live/run$/"],
       "matchStrings": [
@@ -338,8 +347,8 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The clusters' Talos version and talosctl: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
-      "matchDepNames": ["siderolabs/talos", "talosctl"],
+      "description": "The clusters' Talos version, talosctl and the Talos image the kubeconfig test runs: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
+      "matchDepNames": ["siderolabs/talos", "talosctl", "ghcr.io/siderolabs/talos"],
       "groupName": "talos",
       "separateMinorPatch": true,
       "dependencyDashboardApproval": true
