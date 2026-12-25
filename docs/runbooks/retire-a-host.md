@@ -90,13 +90,17 @@ Outside the project, write down `<number>`, `<address>` and every drive's serial
    lsblk -e 1,7 -o NAME,FSTYPE
    ```
 
-   Erase the keys of each `crypto_LUKS` entry, then each drive:
+   Erase the keys of each `crypto_LUKS` entry, stop any array, then wipe each drive:
 
    ```sh
    cryptsetup erase -q /dev/<encrypted>
+   vgchange -an
+   mdadm --stop --scan
    blkdiscard -f /dev/<drive>
    wipefs -a /dev/<drive>
    ```
+
+   Where `blkdiscard` refuses, as on a hard disk, run `shred -n 1 -v /dev/<drive>` instead. It takes hours.
 
 8. Check:
 
