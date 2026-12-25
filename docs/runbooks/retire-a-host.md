@@ -50,7 +50,7 @@ Outside the project, write down `<number>`, `<address>` and every drive's serial
    ssh root@<address> virsh list --all
    ```
 
-   Expected: no line from the first, no VM from the second. Otherwise go back to step 1 or 2.
+   Expected: no line from the first that names `<host>` itself (it also finds names such as `<host>-2`), no VM from the second. Otherwise go back to step 1 or 2.
 
 2. `HostSilent` fires when the host stops and ends within a day. Silence it if it would page someone.
 
@@ -108,7 +108,7 @@ Outside the project, write down `<number>`, `<address>` and every drive's serial
    lsblk -e 1,7 -o NAME,FSTYPE
    ```
 
-   Expected: no `FSTYPE` on any line.
+   Expected: no `FSTYPE` on any line. This shows that no volume is left, not that every byte is gone. If data on an SSD was ever unencrypted, ask the provider to erase the drive before you cancel.
 
 ## 6. Remove its files
 
@@ -120,7 +120,7 @@ git grep -w <host>
 ```
 
 - Expected: the checks pass, and the sync, run for each cluster you took it from, says `nothing changed`.
-- `git grep` shows what else names it. Remove that, commit and push.
+- `git grep` shows what else names it. Remove only what names `<host>` itself, commit and push.
 
 ## 7. Cancel it
 
@@ -130,5 +130,5 @@ git grep -w <host>
 
    ```sh
    ssh-keygen -R <address>
-   rm -f ~/.ssh/known_hosts.rescue
+   ssh-keygen -R <address> -f ~/.ssh/known_hosts.rescue
    ```
