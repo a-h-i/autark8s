@@ -46,7 +46,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 - **Thick volumes, no thin pools.** A volume's size is taken from the volume group when it is made, so a volume group can't be promised twice.
   - The cost: no snapshots, which TopoLVM offers only on thin pools.
-- **One lvmd per group of nodes with the same data disks,** pinned to them by name. Each group gets a config that lists only what its nodes have. lvmd exits at start when a volume group it was told about is missing, and that node then offers no storage at all (checked for TopoLVM 0.42.1).
+- **One lvmd per group of nodes with the same data disks,** pinned to them by name. Each group gets a config that lists only what its nodes have. lvmd exits at start when a volume group it was told about is missing, and that node then offers no storage at all (checked for TopoLVM 0.43.0).
 - **LVM runs with the node's own settings.** Talos's `/etc/lvm/lvm.conf` turns LVM's metadata backup and archive off, and LVM needs nothing writable in that folder. So lvmd sets no `LVM_SYSTEM_DIR`, although TopoLVM's documentation advises one for a read-only `/etc/lvm`: with `/tmp`, LVM misses Talos's file and archives to the node's 64 MiB `/tmp` at every volume made or removed, until it is full and no volume can be made ([research](../research/topolvm.md#lvms-system-directory-on-talos)).
 - **TopoLVM's own storage classes are off.** Every class comes from `autark8s cluster sync`.
 - **A cluster runs TopoLVM exactly while a node has a data disk.** `autark8s cluster sync` lists it in the cluster's generated kustomization, `kubernetes/<cluster>/controllers/generated/`, and takes it out with the last disk.
@@ -55,7 +55,7 @@ Pods get their disk from the node they run on: [TopoLVM](https://github.com/topo
 
 ## 5. Facts
 
-Checked for the pinned chart, 17.3.1, which ships TopoLVM 0.42.1.
+Checked for the pinned chart, 17.4.0, which ships TopoLVM 0.43.0.
 
 - **A volume is made when its pod is scheduled,** not when it is claimed. The classes use `WaitForFirstConsumer`, so the pod's needs choose the node and the volume follows.
 - **The scheduler knows each node's free space.** TopoLVM publishes the free bytes of every device class per node, and Kubernetes leaves out a node that can't fit the volume. A node without the device class counts as having none.
