@@ -409,9 +409,11 @@ e2e_worker_host_has() {
   grep -q '^lo ' <<<"$links" || return 1
   networks=$(e2e_host_ssh virsh net-list --all --name) || return 1
   left=$(e2e_left_on_host "$W_CLUSTER") || return 1
-  awk -v bridge="$W_BRIDGE" -v port="$W_PORT" -v out="$W_OUT_BRIDGE" '{ sub(/@.*/, "", $1) } $1 == bridge || $1 == port || $1 == out { print $1 }' <<<"$links"
-  grep -F -- "$W_CLUSTER" <<<"$networks" || true
-  [[ -z $left ]] || printf '%s\n' "$left"
+  {
+    awk -v bridge="$W_BRIDGE" -v port="$W_PORT" -v out="$W_OUT_BRIDGE" '{ sub(/@.*/, "", $1) } $1 == bridge || $1 == port || $1 == out { print $1 }' <<<"$links"
+    grep -F -- "$W_CLUSTER" <<<"$networks" || true
+    [[ -z $left ]] || printf '%s\n' "$left"
+  } | LC_ALL=C sort
 }
 
 # Too early, between the page's steps 5 and 6: the host leaves `hosts` while the VM is still on it, then goes back.
@@ -447,7 +449,7 @@ e2e_worker_unbridge() {
   local has stops log=$E2E_WORK/configure-dry.log
   e2e_select_host "$W_GONE_HOST"
   has=$(e2e_worker_host_has) || e2e_fail unbridge "$W_GONE_HOST cannot be listed"
-  [[ $has == "$W_BRIDGE"$'\n'"$W_PORT" ]] || e2e_fail unbridge "before step 3 $W_GONE_HOST must have $W_BRIDGE and $W_PORT alone of the cluster; it has: ${has:-nothing}"
+  [[ $has == "$(printf '%s\n' "$W_BRIDGE" "$W_PORT" | LC_ALL=C sort)" ]] || e2e_fail unbridge "before step 3 $W_GONE_HOST must have $W_BRIDGE and $W_PORT alone of the cluster; it has: ${has:-nothing}"
   e2e_runbook "autark8s host configure $W_GONE_HOST" >"$log" 2>&1 || e2e_fail unbridge "the dry run of host configure failed (log $log)"
   cat "$log"
   e2e_plain "$log"

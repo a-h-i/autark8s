@@ -1251,6 +1251,11 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   : | tee "$host/nets" "$host/vms" "$host/pool-images" "$host/pool-vms" >"$host/lvs"
   run e2e_worker_host_has
   [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
+  # ip lists interfaces in the order they were made, which the answer must not follow.
+  sort -r "$host/links" >"$host/other"
+  mv "$host/other" "$host/links"
+  run e2e_worker_host_has
+  [[ $status -eq 0 && $output == "br-vlan4000"$'\n'"vlan4000" ]]
   sed '/vlan4000/d' "$host/links" >"$host/other"
   mv "$host/other" "$host/links"
   run e2e_worker_host_has

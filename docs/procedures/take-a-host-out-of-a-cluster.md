@@ -3,7 +3,7 @@
 Takes a host that runs no VM of the cluster out of the cluster's `hosts`.
 
 - **Needs:** no VM of the cluster on `<host>`: [each worker removed](remove-a-worker.md) or [control plane moved](../runbooks/move-a-control-plane.md), and `autark8s cluster sync <cluster>` says `nothing changed`.
-- **Leaves:** the cluster as it was, nothing of it on `<host>`, and `<host>` free to be switched off.
+- **Leaves:** the cluster as it was, nothing of it on `<host>`, and no further need of `<host>` by the cluster.
 
 This was run on the dev platform, with a cluster on a vSwitch.
 
