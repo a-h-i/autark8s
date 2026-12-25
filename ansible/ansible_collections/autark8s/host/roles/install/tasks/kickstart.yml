@@ -4,7 +4,7 @@
   ansible.builtin.set_fact:
     install_admin_keys: "{{ admin_ssh_keys | default([]) }}"
 
-- name: Check this install can write the kickstart for the host
+- name: Check this run can write the kickstart for the host
   ansible.builtin.set_fact:
     install_kickstart_problems: >-
       {{ (['no admin has an SSH key in autark8s.yaml'] if install_admin_keys | length == 0 else [])
@@ -23,6 +23,6 @@
 - name: Write the kickstart without the passphrase
   ansible.builtin.set_fact:
     install_kickstart_shown: >-
-      {{ lookup('ansible.builtin.template', 'kickstart.cfg.j2',
+      {{ lookup('ansible.builtin.template', install_kickstart_template,
       template_vars={'install_ks_passphrase': '<luks_passphrase, not shown>'}) }}
   when: install_kickstart_problems | length == 0

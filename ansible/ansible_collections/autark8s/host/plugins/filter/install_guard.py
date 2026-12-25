@@ -177,6 +177,9 @@ def _mounts(node):
 class Guard:
     """Runs the guards G2 to G5 over one observation; ok only when each ran on every input and refused nothing."""
 
+    # What the run is called in the notes and warnings.
+    run_name = "install"
+
     def __init__(self, observed, declared):
         self.d = declared or {}
         self.errors = []
@@ -292,7 +295,7 @@ class Guard:
             self.packages = list(dict.fromkeys(PACKAGES[t][manager] for t in tools))
             self.notes.append(
                 f"{', '.join(tools)} {'are' if len(tools) > 1 else 'is'}n't on the server: "
-                f"the install adds {', '.join(self.packages)} with {manager}"
+                f"the {self.run_name} adds {', '.join(self.packages)} with {manager}"
             )
         return [t for t in missing if t not in tools]
 
@@ -451,7 +454,7 @@ class Guard:
             many = len(vms) > 1
             self.warnings.append(
                 f"{len(vms)} VM{'s run' if many else ' runs'} on the server ({', '.join(sorted(set(vms)))}): "
-                f"the install ends {'them' if many else 'it'}"
+                f"the {self.run_name} ends {'them' if many else 'it'}"
             )
         self.check("G5 running", [self.links, self.disks, self.processes], [])
 
