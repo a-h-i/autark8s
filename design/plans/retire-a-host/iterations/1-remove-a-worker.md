@@ -20,6 +20,7 @@ Status: approved 2026-12-24
 
 - **Reason:** a pod with a TopoLVM volume can't move, because its volume is on this worker's disk: a drain only leaves it `Pending`. A reader with data to keep must move it while the app still runs, by the app's own means, so they decide before the drain. The cordon comes first so that no new claim chooses the worker after the lists were read.
 - **Cost:** new pods no longer start on the worker while the reader moves data.
+- **What the lists can't show is said at the lists,** not at the drain (scenario 6): that is where the reader decides about data.
 
 ## Outcome
 
@@ -84,7 +85,7 @@ A **stop** means: answer no, change nothing more, and ask for help.
 - **Given** a drain that doesn't finish, or a doubt, before the sync
 - **When** the reader stops
 - **Then** the page says how to go back: `kubectl uncordon` lets pods run there again, and reverting the topology edit and the generated files restores the project. Neither brings back data: count a deleted claim's data as lost, and what the drain discarded.
-- **Before the first loss** the page says so where it happens. A claim is deleted only once the reader has agreed to lose its data. One line at the drain says that it discards `emptyDir` data and that data on a `hostPath` is in none of the lists: look and decide.
+- **Before the first loss** the page says so where it happens. A claim is deleted only once the reader has agreed to lose its data. One line at the drain says that it discards `emptyDir` data. One line at the lists says that data on a `hostPath` is in none of them: look and decide.
 - **Test: review.**
 
 **7. A reader with another case is sent away at the top.** A control plane goes to [move-a-control-plane.md](../../../../docs/runbooks/move-a-control-plane.md). A host that doesn't answer is a stop. The host stays in `hosts`.

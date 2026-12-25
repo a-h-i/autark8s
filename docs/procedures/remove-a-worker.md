@@ -59,11 +59,11 @@ kubectl get nodes
      - `PersistentVolumeClaim`: `<worker>`, if its volume counts or `kubectl get storageclass` shows `topolvm.io` for its class.
      - `LogicalVolume`: `<worker>`.
 
-2. For each that counts, move the data away by its app's own means, or agree to lose it. **Stop if an app needs a class that only this worker offered.**
+2. For each that counts, move the data away by its app's own means, or agree to lose it. The lists can't show `hostPath` data, or every volume made by hand: look, and decide. **Stop if an app needs a class that only this worker offered.**
 
 ## 4. Drain it
 
-**This discards data in `emptyDir` and generic ephemeral volumes.** The lists can't show data on a `hostPath`, or every volume made by hand: decide now.
+**This discards data in `emptyDir` and generic ephemeral volumes.**
 
 A pod with a volume on this worker does not move: it waits as `Pending` until its claim is deleted and made again elsewhere.
 
