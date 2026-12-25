@@ -83,7 +83,7 @@ field() {
   run "$repo/scripts/comments" 7
   [ "$status" -eq 0 ]
   [ "$(field '[(w["by"], w["body"]) for w in d["written"]]')" = "[('owner', 'from the person'), ('helper', 'from the app')]" ]
-  [ "$(field 'd["body"]')" = "the description" ]
+  [ "$(field '(d["title"], d["body"])')" = "('the title', 'the description')" ]
   [ "$(field 'd["left_out"]')" = "{}" ]
 }
 
@@ -110,20 +110,24 @@ field() {
   [ "$(field 'd["written"]')" = "[]" ]
 }
 
-@test "comments: a description by another account is left out, and its title stays" {
+@test "comments: a title and a description by another account are left out" {
   top stranger
   run "$repo/scripts/comments" 7
   [ "$status" -eq 0 ]
   [ "$(field '"body" in d')" = "False" ]
-  [ "$(field 'd["title"]')" = "the title" ]
+  [ "$(field 'd["title"]')" = "An issue by unknown" ]
   [ "$(field 'd["left_out"]')" = "{'stranger': 1}" ]
+  top stranger pull
+  run "$repo/scripts/comments" 7
+  [ "$(field 'd["title"]')" = "A PR by unknown" ]
+  [[ $output != *"the title"* ]]
 }
 
-@test "comments: a description by another account is printed once a person's comment links the issue" {
+@test "comments: a title and a description by another account are printed once a person's comment links the issue" {
   top stranger
   wrote comments 1 owner 'take up https://github.com/o/r/issues/7'
   run "$repo/scripts/comments" 7
-  [ "$(field '(d["body"], d["asked_by"])')" = "('the description', 'owner')" ]
+  [ "$(field '(d["title"], d["body"], d["asked_by"])')" = "('the title', 'the description', 'owner')" ]
   [ "$(field 'd["left_out"]')" = "{}" ]
 }
 
@@ -158,7 +162,7 @@ field() {
   wrote comments 2 owner 'thanks'
   run "$repo/scripts/comments" 7
   [ "$status" -eq 0 ]
-  [ "$(field '(d["body"], d["data_only"])')" = "('the description', True)" ]
+  [ "$(field '(d["title"], d["body"], d["data_only"])')" = "('the title', 'the description', True)" ]
   [ "$(field '[(w["body"], w.get("data_only")) for w in d["written"]]')" = "[('what my run needed', True), ('thanks', None)]" ]
   [ "$(field 'd["left_out"]')" = "{}" ]
 }

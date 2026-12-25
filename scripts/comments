@@ -23,9 +23,9 @@ One of the people can ask for such a comment to be read: by a comment of their
 own on the same issue or pull request that holds its link, or by a reply in its
 thread on a line. It is then printed with `asked_by`, and is data.
 
-A description by another account is left out the same way, and its title is
-kept. One of the people asks for it by a comment that holds the issue's or the
-pull request's own link.
+A title and a description by another account are left out the same way. One of
+the people asks for them by a comment that holds the issue's or the pull
+request's own link.
 
 Needs `gh`, logged in. TRUSTED_ACCOUNTS names another accounts file.
 """
@@ -95,6 +95,7 @@ def main():
     elif top["html_url"] in asked_for:
         out["body"], out["asked_by"] = top.get("body") or "", asked_for[top["html_url"]]
     else:
+        out["title"] = "A PR by unknown" if "pull_request" in top else "An issue by unknown"
         left_out[out["by"]] += 1
     for item, kind in sorted(found, key=lambda pair: pair[0].get("submitted_at") or pair[0]["created_at"]):
         one = written(item, kind)
