@@ -62,9 +62,9 @@
     mode: "0700"
 
 - name: Create the keyfile of each LUKS volume the run keeps
-  ansible.builtin.command:
-    cmd: dd if=/dev/urandom of=/etc/luks/{{ item.vg }}.key bs=64 count=1 status=none
-    creates: /etc/luks/{{ item.vg }}.key
+  ansible.builtin.include_tasks: keyfile.yml
+  vars:
+    storage_keyfile: /etc/luks/{{ item.vg }}.key
   loop: "{{ storage_found_luks }}"
   loop_control:
     label: "{{ item.vg }}"

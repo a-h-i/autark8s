@@ -61,6 +61,32 @@ The plan refuses before any change, and names the command and the device:
 - **Something doesn't fit:** a drive is missing, the slices are larger than the drive, or an array carries no volume group.
 - **What it reads doesn't add up:** a command failed or printed nothing, or two tools disagree about a device. Run the named command by hand. When udev was still probing, a second run is enough.
 
+- **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty. cryptsetup takes any file as a key: if a run before this refusal existed formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
+
+  1. **Find the volume's device:** `mdadm --assemble --scan`, which assembles an array the volume may be on, then `blkid -L <volume group>`. If that prints nothing, no volume was formatted: delete the file and go to step 4.
+  2. **Check that the host's passphrase opens the volume,** typing what `autark8s host passphrase <host>` prints:
+
+     ```sh
+     cryptsetup open --test-passphrase <device>
+     ```
+
+     `No key available with this passphrase`, with the passphrase typed right, means the short keyfile may be the volume's only key. Make the passphrase a key first, typing it at the prompt, and check again. If this fails with the same message, the file is no key either, and the volume opens only with an earlier passphrase:
+
+     ```sh
+     cryptsetup luksAddKey --key-file /etc/luks/<volume group>.key <device>
+     ```
+
+  3. **Take the short key off the volume, and delete the file,** only once the passphrase opens the volume:
+
+     ```sh
+     cryptsetup luksRemoveKey <device> /etc/luks/<volume group>.key
+     rm /etc/luks/<volume group>.key
+     ```
+
+     `No key available with this passphrase` from `luksRemoveKey` means the file was never a key of the volume: delete it all the same.
+
+  4. **Run `autark8s host configure <host> --apply` again:** it opens the volume with the passphrase and writes a new keyfile.
+
 A real run checks each device again right before removing it: still the planned one, nothing mounted or open on it, and not the root's, `/boot` or the volume group `system`. A check that fails stops the run there.
 
 ## A system on a mirror

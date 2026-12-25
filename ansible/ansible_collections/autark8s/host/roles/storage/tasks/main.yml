@@ -9,6 +9,11 @@
     quiet: true
   when: (storage.volume_groups | default({})).values() | selectattr('encrypted') | list | length > 0
 
+- name: Refuse a keyfile a failed run left short
+  ansible.builtin.include_tasks: keyfiles.yml
+  vars:
+    storage_keyfiles_dir: /etc/luks
+
 - name: Describe the host's declared storage for the planner
   ansible.builtin.set_fact:
     storage_declared:
