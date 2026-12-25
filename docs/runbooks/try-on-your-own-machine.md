@@ -129,6 +129,8 @@ Once the quickstart has installed it, also run `autark8s host unlock host-1`.
 
 ## 4. Clean up
 
+Skip `autark8s-dev ca rm` if you have other namespaces: it removes the root CA shared by all your namespaces and runs only once no namespace remains.
+
 ```sh
 autark8s-dev namespace rm try
 autark8s-dev ca rm
@@ -136,4 +138,4 @@ ssh-keygen -R 198.51.100.21
 ssh-keygen -R '[198.51.100.17]:2222'
 ```
 
-This removes the server and everything that stood in for a provider. `autark8s-dev ca rm` removes the root CA shared by all your namespaces and runs only once no namespace remains; skip it if you have other namespaces. Your project's folder, your keys, the Debian image and the tools you installed stay.
+This removes the server and everything that stood in for a provider. Your project's folder, your keys, the Debian image and the tools you installed stay.
