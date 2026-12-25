@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-25
 
 # `certificates.issuers` settings, starter, and `autark8s update` migration
 
