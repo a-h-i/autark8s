@@ -35,7 +35,7 @@ render=$root/tofu/tests/render
 # kube-apiserver compiles its authentication config at start. It passes once
 # the OIDC authenticator is built from it, which then fails to reach the issuer
 # offline. It dials etcd before compiling, so the dial proves nothing.
-apiserver_image=registry.k8s.io/kube-apiserver:v1.38.0@sha256:4939fc987833b4e0d2fd6b77252045271a5f119a47bd29d5d0021d6073e4fb6e
+apiserver_image=registry.k8s.io/kube-apiserver:v1.37.4@sha256:f5047cb8d8f62ba5839d6bdff81857c87674f456f32137c98d7e76265b3ed62f
 runtime=$(command -v podman || command -v docker) || runtime=""
 
 if ! tofu -chdir="$render" init -backend=false -input=false -no-color >"$work/tofu.log" 2>&1; then

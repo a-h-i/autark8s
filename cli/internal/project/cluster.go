@@ -29,7 +29,7 @@ var hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0
 // The versions a new cluster starts on.
 const (
 	DefaultTalosVersion      = "v1.15.0"
-	DefaultKubernetesVersion = "v1.38.0"
+	DefaultKubernetesVersion = "v1.37.4"
 )
 
 // maxClusterID is the highest ID the cluster schema allows.
