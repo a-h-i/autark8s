@@ -1,6 +1,6 @@
 # The CloudNativePG operator: it runs the Postgres clusters that apps declare in
 # their own namespaces. The policies here cover what every cluster needs from the operator and
-# the API server; an app writes only who may reach its database.
+# the API server; an app writes who may reach its database, and lets its instances reach each other.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:

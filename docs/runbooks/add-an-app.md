@@ -67,7 +67,7 @@ By convention, put `app.kubernetes.io/name`, `component` and `part-of` on worklo
 **Rule:** pods are default-deny in both directions ([network policies](../../design/networking/network-policies.md)). The platform already allows DNS, node health checks, and (with the step 3 label) the API server; allow everything else beside its workload:
 
 - **Pod-to-pod, both sides** (egress on caller, ingress on receiver), including inside one namespace.
-- **Operator-managed pods:** operator and API server allows come with the operator (step 2); the app allows only who may reach its instance.
+- **Operator-managed pods:** operator and API server allows come with the operator (step 2); the app allows who may reach its database, and the database's instances to reach each other ([the policies](../capabilities/postgres.md#2-declare-an-apps-database)).
 - **External hosts:** a `CiliumNetworkPolicy` with `toFQDNs` by name and port (example: `examples/reference/kubernetes/observability/apps/lgtm/object-storage-egress.yaml`).
 - **Or open a whole namespace to itself:**
 
