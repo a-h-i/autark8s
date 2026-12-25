@@ -9,5 +9,4 @@ dns: the driver of main can't make zones: the cluster's records go into e2e.exam
   # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.data["bulk"] will be destroyed
   # module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.system[0] will be destroyed
   # module.host["small-host-3"].module.vm["small-worker-2"].terraform_data.config_iso will be destroyed
-  # module.host["small-host-3"].module.vm["small-worker-2"].terraform_data.system_disk will be destroyed
-Plan: 0 to add, 1 to change, 9 to destroy.
+Plan: 0 to add, 1 to change, 8 to destroy.

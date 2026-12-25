@@ -109,7 +109,6 @@ module.host["<host>"].module.vm["<worker>"].libvirt_volume.system[0]       destr
 module.host["<host>"].module.vm["<worker>"].libvirt_volume.data["<disk>"]  destroyed, for each of its data disks
 module.host["<host>"].module.vm["<worker>"].libvirt_volume.config_iso      destroyed
 module.host["<host>"].module.vm["<worker>"].terraform_data.config_iso      destroyed
-module.host["<host>"].module.vm["<worker>"].terraform_data.system_disk     destroyed
 module.host["<host>"].libvirt_network.out                                  destroyed, if no VM of the cluster is left there
 module.host["<host>"].libvirt_volume.talos_iso                             destroyed, if no VM of the cluster is left there
 Plan: 0 to add, 1 to change, ...
