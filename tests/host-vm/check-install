@@ -46,6 +46,7 @@ array() {
   grep -q "UUID=$(sed -n 's/^MD_UUID=//p' <<<"$detail")" /etc/mdadm.conf || fail "/etc/mdadm.conf doesn't name $dev ($2)"
 }
 
+# Every system drive has the same layout: a mirror's new and replaced members are placed by number, start and size.
 member=0FC63DAF-8483-4772-8E79-3D69D8477DE4
 [[ $# -eq 1 ]] || member=A19D880F-05FC-4D3B-A006-743F0F84911E
 if [[ $firmware == uefi ]]; then
