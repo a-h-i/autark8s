@@ -59,7 +59,7 @@ run "valid" {
     error_message = "A VM's way-out address is 10.33.<id>.<ip_last_octet>, and its MAC is 52:54:00:21 plus the id and the octet."
   }
   assert {
-    condition     = output.vms["t-w-1"].ip == "10.32.7.21" && output.vms["t-w-1"].mac == "52:54:00:20:07:15"
+    condition     = output.vms["t-w-1"].ip == "10.32.7.21" && output.vms["t-w-1"].mac == "52:54:00:20:07:15" && output.vms["t-cp-1"].ip == "10.32.7.10"
     error_message = "A VM's address is 10.32.<id>.<ip_last_octet>, and its MAC is 52:54:00 plus the address's last three octets."
   }
   assert {
