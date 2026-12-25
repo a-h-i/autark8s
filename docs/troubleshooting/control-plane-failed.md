@@ -2,7 +2,7 @@
 
 For a cluster whose API doesn't answer, or with a control plane that is down.
 
-**Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: logging out deletes a snapshot in the runtime folder.
+**Until you are on that page,** don't reset, wipe, reboot or bootstrap a control plane, even where a node's log asks for `talosctl bootstrap`. Answer no when `autark8s cluster sync` asks, and stay logged in: a logout or a reboot can delete a snapshot in the runtime folder.
 
 ```mermaid
 flowchart TB
@@ -112,7 +112,7 @@ folder="$(autark8s cluster runtime-folder <cluster>)" &&
   talosctl -n <ip> etcd snapshot "$folder/etcd-<vm>.snapshot"
 ```
 
-- **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: logging out deletes it.
+- **You should see** `etcd snapshot saved`, with a hash, a revision and a key count. Copy the file to a private place of your own: a logout or a reboot can delete it.
 - **An error, or nothing after a minute:** you have no snapshot. Stop the command and change nothing.
 
 Keep every snapshot, VM and disk that is left, and ask for help.
