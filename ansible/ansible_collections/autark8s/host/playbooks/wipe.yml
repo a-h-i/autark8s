@@ -1,0 +1,10 @@
+---
+# Erases every drive of each host the limit names, from whatever Linux it runs, and powers it off: --limit <host>[,<host>...].
+- name: Wipe the named servers
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wipe the named hosts
+      ansible.builtin.include_role:
+        name: install
+        tasks_from: wipe_run

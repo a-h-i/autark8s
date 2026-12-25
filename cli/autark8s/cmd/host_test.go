@@ -368,3 +368,29 @@ esac
 		})
 	}
 }
+
+func TestWipeNeverAsksAndErasesOnlyWithApply(t *testing.T) {
+	root, runs := hostProject(t, "a", "b")
+	if _, err := runIn(t, interact.AsTerminal(strings.NewReader("a\n")), "--project", root, "host", "wipe"); err == nil || !strings.Contains(err.Error(), "missing <host>") {
+		t.Errorf("no host given: %v", err)
+	}
+	out, err := runIn(t, interact.AsTerminal(strings.NewReader("y\n")), "--project", root, "host", "wipe", "a", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "[y/N]") {
+		t.Errorf("asked: %q", out)
+	}
+	if got := playbookRuns(t, runs); !slices.Equal(got, []string{"autark8s.host.wipe --limit a,b --check"}) {
+		t.Fatalf("the preview ran %q", got)
+	}
+	if _, err := runIn(t, noTerminal(), "--project", root, "host", "wipe", "a", "--apply"); err != nil {
+		t.Fatal(err)
+	}
+	if got := playbookRuns(t, runs); !slices.Equal(got[1:], []string{"autark8s.host.wipe --limit a"}) {
+		t.Errorf("--apply ran %q", got[1:])
+	}
+	if vars, _ := filepath.Glob(filepath.Join(root, "ansible/inventory/host_vars/*")); len(vars) != 0 {
+		t.Errorf("wrote %q", vars)
+	}
+}

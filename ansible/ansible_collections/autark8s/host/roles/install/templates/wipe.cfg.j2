@@ -1,0 +1,27 @@
+# Kickstart that erases the drives of {{ install_declared.name }} and installs nothing: its last script never ends.
+text
+{% for key in install_admin_keys %}
+sshpw --username=root --sshkey "{{ key }}"
+{% endfor %}
+
+%pre --interpreter=/bin/bash --erroronfail
+set -euo pipefail
+umask 077
+rm -f /etc/ssh/ssh_host_*
+cat > /etc/ssh/ssh_host_ed25519_key << 'KEY'
+@INSTALLER_HOST_KEY@
+KEY
+ssh-keygen -y -f /etc/ssh/ssh_host_ed25519_key > /etc/ssh/ssh_host_ed25519_key.pub
+systemctl restart anaconda-sshd.service
+%end
+
+%pre --interpreter=/usr/bin/python3 --erroronfail
+{{ lookup('ansible.builtin.file', 'wipe_drives.py') }}
+
+
+import time
+
+main({{ install_verdict.targets | map(attribute='id') | list | to_json }})
+while True:
+    time.sleep(3600)
+%end

@@ -1402,6 +1402,7 @@ Describe, install and run the project's hosts
 * [autark8s host reboot](#autark8s-host-reboot)	 - Reboot hosts one after another, unlocking each
 * [autark8s host unlock](#autark8s-host-unlock)	 - Unlock the encrypted root of rebooted hosts
 * [autark8s host update](#autark8s-host-update)	 - Update every package of hosts
+* [autark8s host wipe](#autark8s-host-wipe)	 - Erase every drive of hosts and power them off, without asking
 
 ## autark8s host add
 
@@ -1804,6 +1805,48 @@ autark8s host update <host>... [-- <ansible-playbook args>] [flags]
 ```text
       --apply   make the change without asking; outside a terminal the change is made only with it
   -h, --help    help for update
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s host](#autark8s-host)	 - Describe, install and run the project's hosts
+
+## autark8s host wipe
+
+Erase every drive of hosts and power them off, without asking
+
+**Synopsis**
+
+Erases every drive of each host, from whatever Linux it runs, its installed system or a provider's rescue system, and powers it off. Nothing is installed. **Nothing on the drives can be recovered.**
+
+**It never asks,** unlike the other host commands. Without `--apply` it changes nothing: it lists, per host, the drives it would erase, what they hold and the VMs that run there. With `--apply` it erases them at once, running VMs included.
+
+It refuses a server whose SSH key or hardware isn't the host's. Each drive is discarded, or overwritten from start to end where a discard doesn't empty it, which takes hours on a large hard disk. A host with a drive that could not be erased stays on, and the command fails and names the drive.
+
+Each host is named by its file in `topology/hosts/`. Arguments after `--` go to `ansible-playbook` as they are.
+
+```text
+autark8s host wipe <host>... [-- <ansible-playbook args>] [flags]
+```
+
+**Examples**
+
+```text
+  autark8s host wipe host-1
+  autark8s host wipe host-1 host-2 --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change, without asking; without it nothing is changed
+  -h, --help    help for wipe
 ```
 
 **Options inherited from parent commands**
