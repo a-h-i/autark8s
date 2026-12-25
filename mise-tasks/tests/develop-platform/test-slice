@@ -3,6 +3,7 @@
 #MISE sources=[
 #MISE   "scripts/traced",
 #MISE   "scripts/test-slice",
+#MISE   "tests/scripts/wait_for.bash",
 #MISE ]
 #MISE outputs=[".cache/test-notes/develop-platform-test-slice"]
 #MISE output="summary"
@@ -13,6 +14,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for scripts/test-slice, with the user's real systemd where there is one, in a slice of each test's own.
+
+load ../../../tests/scripts/wait_for
 
 setup() {
   repo=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd -P)
@@ -47,15 +50,6 @@ teardown() {
 
 user_systemd() { "$repo/scripts/test-slice" --available; }
 
-# wait_for <command...>: true once the command is, within 20 seconds.
-wait_for() {
-  local _
-  for _ in $(seq 200); do
-    "$@" && return
-    sleep 0.1
-  done
-  return 1
-}
 no_unit() {
   local units
   units=$(systemctl --user list-units --all --no-legend "autark8s-tests-$1-*") && [ -z "$units" ]
