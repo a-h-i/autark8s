@@ -64,7 +64,13 @@ The plan refuses before any change, and names the command and the device:
 - **A keyfile isn't 64 bytes** (`/etc/luks/<volume group>.key holds <n> bytes, not the 64 random bytes this role writes`). An earlier run failed while it wrote the keyfile, on a full root for one, and left it short or empty. cryptsetup takes any file as a key: if a run before this refusal existed formatted the volume with that file, or added it as a key, the volume opens for anyone with a file of the same bytes. Give the volume a new keyfile, on the host:
 
   1. **Find the volume's device:** `mdadm --assemble --scan`, which assembles an array the volume may be on, then `blkid -L <volume group>`. If that prints nothing, no volume was formatted: delete the file and go to step 4.
-  2. **Check that the host's passphrase opens the volume,** typing what `autark8s host passphrase <host>` prints:
+  2. **Check that the host's passphrase opens the volume.** It is `luks_passphrase` in `ansible/inventory/host_vars/<host>.sops.yaml` ([describe-a-host.md](../procedures/describe-a-host.md#3-the-passphrase-person)). This prints it, from your project's root on your machine:
+
+     ```sh
+     sops decrypt --extract '["luks_passphrase"]' ansible/inventory/host_vars/<host>.sops.yaml
+     ```
+
+     Then, on the host, type it at this prompt:
 
      ```sh
      cryptsetup open --test-passphrase <device>
@@ -85,7 +91,16 @@ The plan refuses before any change, and names the command and the device:
 
      `No key available with this passphrase` from `luksRemoveKey` means the file was never a key of the volume: delete it all the same.
 
-  4. **Run `autark8s host configure <host> --apply` again:** it opens the volume with the passphrase and writes a new keyfile.
+  4. **From your project, run `autark8s-ansible host <host> --apply`:** it opens the volume with the passphrase, writes a new keyfile and adds it to the volume.
+
+  **If a short keyfile was ever deleted or replaced by hand,** the volume may still have the empty key, although the file is 64 bytes now and nothing refuses it. Once the passphrase opens the volume (step 2), test it with an empty file, on the host:
+
+  ```sh
+  : > /root/empty.key
+  cryptsetup open --test-passphrase --key-file /root/empty.key <device>
+  ```
+
+  `No key available with this passphrase` means the empty file is no key. No message means it is one: remove it with `cryptsetup luksRemoveKey <device> /root/empty.key`. Then delete `/root/empty.key`.
 
 A real run checks each device again right before removing it: still the planned one, nothing mounted or open on it, and not the root's, `/boot` or the volume group `system`. A check that fails stops the run there.
 

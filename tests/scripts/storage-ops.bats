@@ -314,13 +314,15 @@ dd_does() {
 
 @test "an encrypted volume group's keyfile that isn't 64 bytes stops the run, in a dry run too, and is left as it is" {
   mkdir -p "$BATS_TEST_TMPDIR/luks"
-  : >"$BATS_TEST_TMPDIR/luks/vms.key"
-  for mode in "" --check; do
-    keyfiles $mode
-    stops "$BATS_TEST_TMPDIR/luks/vms.key holds 0 bytes, not the 64 random bytes this role writes"
-    [[ ${output//$'\n'/ } == *"the LUKS volume of vms may open for anyone"* ]]
-    [ ! -s "$stub/calls" ]
-    [ "$(wc -c <"$BATS_TEST_TMPDIR/luks/vms.key")" -eq 0 ]
+  for size in 0 32; do
+    head -c "$size" /dev/urandom >"$BATS_TEST_TMPDIR/luks/vms.key"
+    for mode in "" --check; do
+      keyfiles $mode
+      stops "$BATS_TEST_TMPDIR/luks/vms.key holds $size bytes, not the 64 random bytes this role writes"
+      [[ ${output//$'\n'/ } == *"the LUKS volume of vms may open for anyone"* ]]
+      [ ! -s "$stub/calls" ]
+      [ "$(wc -c <"$BATS_TEST_TMPDIR/luks/vms.key")" -eq "$size" ]
+    done
   done
 }
 
