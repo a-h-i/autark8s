@@ -71,9 +71,14 @@ func TestAnAdminsSSHKeyIsOneNonEmptyString(t *testing.T) {
 	for _, key := range []string{"''", "' '", "[private-marker]", "[]", "{private-marker: x}", "17"} {
 		write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: first}, grace: {ssh_key: "+key+"}}\n", 0600)
 		raw, err := inventory(root, []string{"a"})
-		if want := "autark8s.yaml: the ssh_key of admin grace must be one SSH public key"; err == nil || err.Error() != want || raw != nil {
+		if want := `autark8s.yaml: the ssh_key of admin "grace" must be one SSH public key`; err == nil || err.Error() != want || raw != nil {
 			t.Errorf("ssh_key %s: got %v, want %q", key, err, want)
 		}
+	}
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {\"grace\\nand more\": {ssh_key: []}}\n", 0600)
+	want := `autark8s.yaml: the ssh_key of admin "grace\nand more" must be one SSH public key`
+	if _, err := inventory(root, []string{"a"}); err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 

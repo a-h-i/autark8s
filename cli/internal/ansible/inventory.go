@@ -214,7 +214,7 @@ func adminKeys(admins yaml.Node) ([]any, error) {
 		name := admins.Content[i].Value
 		key, _ := admin.Key.(string)
 		if strings.TrimSpace(key) == "" {
-			return nil, fmt.Errorf("%s: the ssh_key of admin %s must be one SSH public key", project.File, name)
+			return nil, fmt.Errorf("%s: the ssh_key of admin %q must be one SSH public key", project.File, name)
 		}
 		keys = append(keys, key+" "+name)
 	}
