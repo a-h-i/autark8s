@@ -114,6 +114,26 @@ func TestAClustersAlloyFollowsTheIngest(t *testing.T) {
 	}
 }
 
+func TestAClusterThatStatesNoSignalsRunsNoAlloy(t *testing.T) {
+	for ingest, says := range map[string]Alloy{
+		"":                               {},
+		"{ cluster: t }":                 {NoSignals: true},
+		"{ url: https://x.example.com }": {NoSignals: true},
+	} {
+		root := withIngest(t, ingest)
+		write(t, root, credentialPath, "kind: Secret\n")
+		file := "topology/clusters/t.yaml"
+		without, _, _ := strings.Cut(read(t, root, file), "telemetry:")
+		write(t, root, file, without)
+		if p := sync(t, root); p.Alloy != says {
+			t.Errorf("%q: says %+v, want %+v", ingest, p.Alloy, says)
+		}
+		if got := alloyOf(t, root); len(got) > 0 {
+			t.Errorf("%q: runs %v", ingest, got)
+		}
+	}
+}
+
 func TestTheIngestComesAndGoesAndTheClustersFilesComeBackAsTheyWere(t *testing.T) {
 	root := withIngest(t, "{ url: https://x.example.com }")
 	write(t, root, credentialPath, "kind: Secret\n")
@@ -177,6 +197,7 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 		names string // empty is no addition
 	}{
 		"a component that merges into its config": {"components:\n  - drop\n", map[string]string{"kustomization.yaml": metricsFilter}, "drop"},
+		"a component under another name":          {"components:\n  - drop\n", map[string]string{"kustomization.yml": metricsFilter}, "drop"},
 		"a component of components":               {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\ncomponents: [more]\n", "more/kustomization.yaml": metricsFilter}, "drop"},
 		"a signal of the platform's":              {"components:\n  - ../../autark8s/controllers/alloy/signals/traces\n", nil, "signals/traces"},
 		"a policy in its namespace":               {"resources:\n  - drop/policy.yaml\n", map[string]string{"policy.yaml": "kind: NetworkPolicy\nmetadata: { name: p, namespace: alloy }\n"}, "drop/policy.yaml"},
@@ -209,7 +230,7 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 				} else if err == nil || !strings.Contains(err.Error(), c.names) || !strings.Contains(err.Error(), "cluster t") {
 					t.Errorf("%s: %v; want a refusal that names %s", why, err, c.names)
 				}
-				write(t, root, "topology/clusters/t.yaml", strings.Split(read(t, root, "topology/clusters/t.yaml"), "telemetry:")[0])
+				sends(t, root, "[metrics, logs, audit]")
 			}
 		})
 	}
@@ -225,6 +246,18 @@ func TestTheIngestStaysWhileAnyClusterRunsLGTM(t *testing.T) {
 	}
 	if p, err := ForIngest(root, "t", nil, project.Ingest{Cluster: "mon"}); err != nil || len(p.Changes) == 0 {
 		t.Errorf("with an ingest: %v, %v", changes(p), err)
+	}
+}
+
+func TestTheIngestStaysWhileAnyClusterAddsToAlloy(t *testing.T) {
+	root := withIngest(t, "{ url: https://x.example.com }")
+	sync(t, root)
+	write(t, root, "kubernetes/ci/ci.autark8s.yaml", "")
+	write(t, root, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\ncomponents:\n  - drop\n")
+	write(t, root, "kubernetes/ci/controllers/drop/kustomization.yaml", metricsFilter)
+	state(t, root, "")
+	if p, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster ci adds to Alloy") || !strings.Contains(err.Error(), "drop") {
+		t.Errorf("a sync of another cluster: %v, %v", changes(p), err)
 	}
 }
 

@@ -34,7 +34,7 @@ A tenant needs all of these. Without its Alertmanager config, a tenant falls bac
 
 The cluster needs its age key and its creation rule in `.sops.yaml` first ([secrets.md](../../design/secrets.md)). Without them, `sops encrypt` fails with "no matching creation rules".
 
-1. **What it sends,** only where that is not `metrics`, `logs` and `audit`: list it in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends) of `topology/clusters/<cluster>.yaml`. A cluster that accepts OpenTelemetry traces adds `traces`.
+1. **What it sends:** check [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends) of `topology/clusters/<cluster>.yaml`. `autark8s cluster add` writes `metrics`, `logs` and `audit`; a cluster that lists none runs no Alloy. A cluster that accepts OpenTelemetry traces adds `traces`.
 2. **Its credential:** create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
 
    ```sh

@@ -163,6 +163,34 @@ func TestSettingTheIngestStatesAllOfItAndKeepsComments(t *testing.T) {
 	}
 }
 
+func TestAnIngestThatReadsAsAnotherTypeIsWrittenAsText(t *testing.T) {
+	for _, before := range []string{"", "observability: { ingest: { cluster: mon } }\n", "observability: { ingest: { cluster: 'mon' } }\n"} {
+		for _, name := range []string{"true", "null", "7", "1e3"} {
+			root := t.TempDir()
+			ingestFile(t, root, File, ingestZone+before)
+			if err := SetIngest(root, Ingest{Cluster: name}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ReadIngest(root); err != nil || got.Cluster != name {
+				t.Errorf("%s after %q reads as %+v, %v", name, before, got, err)
+			}
+		}
+	}
+}
+
+func TestAlloyIsFoundUnderEachNameKustomizeReads(t *testing.T) {
+	for _, name := range []string{"kustomization.yaml", "kustomization.yml", "Kustomization"} {
+		root := t.TempDir()
+		ingestFile(t, root, File, "")
+		ingestFile(t, root, "kubernetes/ci/ci.autark8s.yaml", "")
+		ingestFile(t, root, "kubernetes/ci/controllers/kustomization.yaml", "resources: [custom]\n")
+		ingestFile(t, root, "kubernetes/ci/controllers/custom/"+name, "resources: [../../../autark8s/controllers/alloy]\n")
+		if _, err := ReadIngest(root); err == nil || !strings.Contains(err.Error(), "for the cluster ci") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestHostsSendWhereTheyDoToday(t *testing.T) {
 	for text, want := range map[string]string{
 		"":                                       "https://observability.infra.example.com",

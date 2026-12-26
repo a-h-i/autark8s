@@ -44,7 +44,7 @@
       "required": ["signals"],
       "properties": {
         "signals": {
-          "description": "The signals its Alloy sends. Without telemetry: metrics, logs and audit. An empty list sends nothing, and the cluster runs no Alloy",
+          "description": "The signals its Alloy sends. Without telemetry, or with an empty list, it sends nothing and the cluster runs no Alloy",
           "type": "array",
           "uniqueItems": true,
           "items": { "enum": ["metrics", "logs", "audit", "traces"] }

@@ -12,7 +12,7 @@ import (
 
 func TestAClustersSignals(t *testing.T) {
 	for text, want := range map[string][]string{
-		"": {"metrics", "logs", "audit"},
+		"": {},
 		"telemetry: { signals: [logs, metrics] }":                {"metrics", "logs"},
 		"telemetry: { signals: [traces, audit, metrics, logs] }": {"metrics", "logs", "audit", "traces"},
 		"telemetry: { signals: [] }":                             {},

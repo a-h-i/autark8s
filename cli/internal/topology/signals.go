@@ -14,17 +14,17 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
-var (
-	// signals are what a cluster's Alloy can send, in the order the generated files list them.
-	signals        = []string{"metrics", "logs", "audit", "traces"}
-	defaultSignals = []string{"metrics", "logs", "audit"}
-)
+// signals are what a cluster's Alloy can send, in the order the generated files list them.
+var signals = []string{"metrics", "logs", "audit", "traces"}
 
-// Signals are what the cluster sends to the project's ingest: telemetry.signals of its topology file, else metrics, logs and
-// audit. It refuses a value it does not understand.
+// StatesSignals says whether the cluster's topology file has telemetry.signals, an empty list included.
+func (c Cluster) StatesSignals() bool { return c.telemetry != nil }
+
+// Signals are what the cluster sends to the project's ingest: telemetry.signals of its topology file, and none without it. It
+// refuses a value it does not understand.
 func (c Cluster) Signals() ([]string, error) {
 	if c.telemetry == nil {
-		return slices.Clone(defaultSignals), nil
+		return nil, nil
 	}
 	refuse := func(what string) ([]string, error) {
 		return nil, fmt.Errorf("%s: %s; the signals are %s", c.path, what, strings.Join(signals, ", "))

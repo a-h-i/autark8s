@@ -97,7 +97,7 @@ One fact of the project, `observability.ingest`, says where telemetry goes. The 
 
 | The cluster                                              | What is derived                                              |
 | -------------------------------------------------------- | ------------------------------------------------------------ |
-| is in a project with no ingest, or has `signals: []`     | no Alloy                                                     |
+| is in a project with no ingest, or states no signals     | no Alloy                                                     |
 | is the ingest's                                          | Alloy, its signals and the local writer                      |
 | is another, and has its credential file                  | Alloy, its signals and the remote writer                     |
 | is another, without that file                            | no Alloy, and the command names the file                     |
@@ -110,6 +110,7 @@ One fact of the project, `observability.ingest`, says where telemetry goes. The 
 - **The named cluster need not exist yet,** as hosts and clusters are set up before the cluster behind the ingest.
 - **The settings file keeps both its keys with no ingest,** empty: the Flux layers require the ConfigMap, and the `substitution` check a key for every variable.
 - **Alloy is not taken from what needs it.** A cluster's own addition, a patch or a `metrics-drop.alloy`, doesn't build without Alloy, and LGTM's listener needs the ingest's name. A command that would remove either stops before it writes, and names what to take out first. It looks at every cluster, since the settings file is shared.
+- **Signals are opt-in.** `cluster add` writes `[metrics, logs, audit]`, and the update writes what each cluster it moves sends today. A topology file without `telemetry.signals` means no signals, so a cluster that ran no Alloy before the update stays without it. The commands name such a cluster while the project has an ingest; `signals: []` says it is meant. Rejected: three signals by default, which gave Alloy to a cluster nobody had asked it for.
 - **A project that states no ingest and still has v0.2's setup** (`base_remote_url`, or a cluster that lists Alloy) is refused by `check`, `cluster sync`, `cluster add` and the `observability` commands, and pointed to `autark8s update`. A sync would empty the address its clusters send to.
 - **Rejected: `cluster add` writes the remote writer with a generated credential.** A new project would send to an ingest it doesn't have.
 - **Rejected: a base Alloy whose writer has no endpoint,** or Alloy arriving with a writer component. Either stops the crash loop and leaves the choice of a writer to a hand edit on every cluster.

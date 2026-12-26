@@ -62,7 +62,7 @@ func newProject(t *testing.T, nodes ...string) string {
 
 func setNodes(t *testing.T, root string, nodes ...string) {
 	t.Helper()
-	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\n")
+	write(t, root, "topology/clusters/t.yaml", "name: t\nid: 7\nnode_pools:\n  workers:\n    role: worker\n    nodes:\n      "+strings.Join(nodes, "\n      ")+"\ntelemetry: { signals: [metrics, logs, audit] }\n")
 }
 
 func sync(t *testing.T, root string) Plan {

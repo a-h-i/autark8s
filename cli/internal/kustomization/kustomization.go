@@ -140,6 +140,17 @@ func Replace(file, list, old, value string) error {
 	})
 }
 
+// File is the kustomization in folder, under whichever name kustomize reads it by; kustomization.yaml when there is none.
+func File(folder string) string {
+	for _, name := range []string{"kustomization.yaml", "kustomization.yml", "Kustomization"} {
+		file := filepath.Join(folder, name)
+		if info, err := os.Stat(file); err == nil && !info.IsDir() {
+			return file
+		}
+	}
+	return filepath.Join(folder, "kustomization.yaml")
+}
+
 // Reaches says whether the kustomization in folder, or a folder of its own that it takes in, lists the platform's part, such
 // as controllers/alloy. Entries named in skip are not followed.
 func Reaches(folder, part string, skip ...string) (bool, error) {
@@ -151,7 +162,7 @@ func reaches(folder, part string, skip []string, seen map[string]bool) (bool, er
 		return false, nil
 	}
 	seen[folder] = true
-	file := filepath.Join(folder, "kustomization.yaml")
+	file := File(folder)
 	for _, list := range []string{"resources", "components"} {
 		values, err := Values(file, list)
 		if errors.Is(err, os.ErrNotExist) {

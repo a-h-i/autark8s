@@ -18,7 +18,10 @@ func Alloy(cluster string, a entail.Alloy) []string {
 		lines = append(lines, NoIngestCluster(a.NoCluster))
 	}
 	if a.ByHand {
-		lines = append(lines, fmt.Sprintf("%s lists Alloy itself in %s: none is derived for it. To let it follow the ingest, take its Alloy entries out and run `autark8s cluster sync %s`", cluster, project.OwnControllers(cluster), cluster))
+		lines = append(lines, fmt.Sprintf("%s lists Alloy itself in %s: none is derived for it. To let it follow the ingest, take its Alloy entries out, list what it sends in telemetry.signals of topology/clusters/%s.yaml, and run `autark8s cluster sync %s`", cluster, project.OwnControllers(cluster), cluster, cluster))
+	}
+	if a.NoSignals {
+		lines = append(lines, fmt.Sprintf("%s runs no Alloy: it states no signals. List what it sends in topology/clusters/%s.yaml, as `telemetry: {signals: [metrics, logs, audit]}`, or none as `signals: []`, and run `autark8s cluster sync %s`", cluster, cluster, cluster))
 	}
 	if a.Lacks != "" {
 		lines = append(lines, fmt.Sprintf("%s runs no Alloy: it lacks its credential for the ingest, %s. Make it with `autark8s secret new --k8s-secret alloy/alloy-ingest %s username password`, fill it in with `sops edit`, and run `autark8s cluster sync %s`", cluster, a.Lacks, a.Lacks, cluster))

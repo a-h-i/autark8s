@@ -14,6 +14,7 @@ What each cluster runs follows from it, and `autark8s cluster sync` writes it:
 | is another, and has its credential | Alloy, which writes to the ingest                    |
 | is another, without its credential | no Alloy, and `cluster sync` names the file it lacks |
 | is in a project with no ingest     | no Alloy                                             |
+| lists no `telemetry.signals`       | no Alloy, and `cluster sync` says so                 |
 
 ## Tenants and passwords
 

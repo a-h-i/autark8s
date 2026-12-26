@@ -30,7 +30,7 @@ var observabilityHeader = RenameText{Path: projectFile, Pairs: [][2]string{{
 
 // ObservabilityIngest states observability.ingest as what the project does today, in place of base_remote_url, and moves the
 // Alloy entries of each cluster that has what the ingest gives it to its generated folder, with the settings that hold the
-// address. A cluster with anything else keeps its entries and is named. Two clusters with the local writer stop it until the
+// address. A cluster with anything else keeps its entries and is named, and one without Alloy gets nothing written. Two clusters with the local writer stop it until the
 // person states the ingest.
 type ObservabilityIngest struct{}
 
@@ -58,11 +58,11 @@ const (
 		"  - observability-vars.yaml\n"
 )
 
-// The signals in the order the generated folder lists them, and those of a cluster that states none.
-var (
-	ingestSignals        = []string{"metrics", "logs", "audit", "traces"}
-	ingestDefaultSignals = []string{"metrics", "logs", "audit"}
-)
+// signalsComment is what a new cluster's topology file says above its signals.
+const signalsComment = "# What the cluster sends to the project's ingest, observability.ingest in autark8s.yaml. In a project with none it runs no Alloy.\n"
+
+// ingestSignals are the signals in the order the generated folder lists them.
+var ingestSignals = []string{"metrics", "logs", "audit", "traces"}
 
 // alloyOf is what a cluster's own kustomization lists of the platform's Alloy.
 type alloyOf struct {
@@ -255,7 +255,8 @@ func alloyOfClusters(root string) ([]alloyOf, error) {
 	var clusters []alloyOf
 	for _, e := range entries {
 		c := alloyOf{cluster: e.Cluster, own: project.OwnControllers(e.Cluster)}
-		file := filepath.Join(root, c.own)
+		file := kustomization.File(filepath.Join(root, path.Dir(c.own)))
+		c.own = path.Join(path.Dir(c.own), filepath.Base(file))
 		resources, err := kustomization.Values(file, "resources")
 		if os.IsNotExist(err) {
 			continue
@@ -334,17 +335,14 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 		return nil, nil
 	}
 	if why := c.keeps(env.Root, ingest); why != "" {
-		fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: %s. To let it follow observability.ingest, take its Alloy entries out, a writer of its own included, and run `autark8s cluster sync %s`\n", c.cluster, c.own, why, c.cluster)
+		fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: %s. To let it follow observability.ingest, take its Alloy entries out, a writer of its own included, list what it sends in telemetry.signals of topology/clusters/%s.yaml, and run `autark8s cluster sync %s`\n", c.cluster, c.own, why, c.cluster, c.cluster)
 		return nil, nil
 	}
 	signals := slices.DeleteFunc(slices.Clone(ingestSignals), func(s string) bool { return !slices.Contains(c.signals, s) })
-	var changed []string
-	if !slices.Equal(signals, ingestDefaultSignals) {
-		file := path.Join("topology", "clusters", c.cluster+".yaml")
-		changed = append(changed, file)
-		if err := stateSignals(filepath.Join(env.Root, file), signals); err != nil {
-			return changed, err
-		}
+	topologyFile := path.Join("topology", "clusters", c.cluster+".yaml")
+	changed := []string{topologyFile}
+	if err := stateSignals(filepath.Join(env.Root, topologyFile), signals); err != nil {
+		return changed, err
 	}
 	entries := []kustomization.Entry{{List: "resources", Value: alloyEntry}}
 	for _, s := range signals {
@@ -370,13 +368,20 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 	return changed, nil
 }
 
-// stateSignals adds the cluster's signals at the end of its topology file, and changes nothing else in it.
+// stateSignals adds the cluster's signals at the end of its topology file, and changes nothing else in it. One that states them keeps its own.
 func stateSignals(file string, signals []string) error {
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	out := strings.TrimRight(string(raw), "\n") + "\ntelemetry:\n  signals: [" + strings.Join(signals, ", ") + "]\n"
+	before, err := yamledit.Decode(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	if len(before) > 0 && len(before[0].Content) > 0 && yamledit.Key(before[0].Content[0], "telemetry") != nil {
+		return nil
+	}
+	out := strings.TrimRight(string(raw), "\n") + "\n" + signalsComment + "telemetry:\n  signals: [" + strings.Join(signals, ", ") + "]\n"
 	docs, err := yamledit.Decode([]byte(out))
 	if err != nil || len(docs) != 1 || len(docs[0].Content) == 0 || yamledit.Get(docs[0].Content[0], "telemetry") == nil {
 		return fmt.Errorf("can't add telemetry.signals to %s: it is not one block mapping", file)

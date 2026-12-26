@@ -113,7 +113,7 @@ func (p syncProject) stubbed(t *testing.T, name string) string {
 
 func (p syncProject) setNode(t *testing.T, node string) {
 	t.Helper()
-	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n")
+	p.write(t, "topology/clusters/ci.yaml", "name: ci\nid: 7\napi_hostname: api.ci.infra.example.com\ntelemetry: { signals: [metrics, logs, audit] }\nnode_pools:\n  controlplane:\n    role: controlplane\n    nodes:\n      "+node+"\n")
 }
 
 // sync runs cluster sync ci with args and fails the test when the run left anything in its private folder.

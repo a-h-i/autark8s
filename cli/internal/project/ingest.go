@@ -205,14 +205,20 @@ func SetIngest(root string, ingest Ingest) error {
 			return err
 		}
 		for _, kv := range [][2]string{{"cluster", ingest.Cluster}, {"url", ingest.URL}} {
-			switch value := yamledit.Get(node, kv[0]); {
-			case kv[1] == "":
+			if kv[1] == "" {
 				removeKey(node, kv[0])
-			case value != nil:
-				value.Value = kv[1]
-			default:
-				node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[1]})
+				continue
 			}
+			value := yamledit.Get(node, kv[0])
+			if value == nil {
+				value = &yaml.Node{}
+				node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, value)
+			}
+			value.SetString(kv[1])
+		}
+		if old := yamledit.Get(section, "base_remote_url"); old != nil && old.LineComment != "" {
+			address := node.Content[len(node.Content)-1]
+			address.LineComment = joinLines(address.LineComment, old.LineComment)
 		}
 		removeIngest(file, "base_remote_url")
 		return nil

@@ -120,7 +120,7 @@ autark8s cluster sync <cluster>
 ```
 
 - `username` is the cluster's name, which the ingest takes as its tenant. `password` is a random one, such as `openssl rand -hex 32`, and its hash goes into `ingest-htpasswd` (above).
-- **What it sends** is `metrics`, `logs` and `audit`, unless the cluster's topology file lists others in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends), such as `traces`.
+- **What it sends** is what its topology file lists in [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends). `autark8s cluster add` writes `metrics`, `logs` and `audit`; add `traces` for a cluster whose apps send them. A cluster that lists none runs no Alloy.
 - **An addition of the cluster's own,** such as a `metrics-drop.alloy`, goes in its `controllers/kustomization.yaml` and applies over what sync writes. Take it out before you take the cluster's Alloy away: the commands stop and name it.
 - **A cluster with a writer of its own** lists the platform's Alloy itself, `../../autark8s/controllers/alloy` and its components, in `controllers/kustomization.yaml`. Sync then writes none for it, and says so.
 

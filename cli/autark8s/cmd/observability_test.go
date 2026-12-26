@@ -96,6 +96,18 @@ func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
 	return files
 }
 
+func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
+	p := newIngestProject(t, []string{"mon", "ci"}, "ci")
+	p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { delete(c, "telemetry") })
+	saysAll(t, p.must(t, "observability", "set", "--url", ingestOutside, "--apply"), "ci runs no Alloy: it states no signals", "topology/clusters/ci.yaml")
+	saysAll(t, p.must(t, "cluster", "sync", "ci", "--files-only"), "ci runs no Alloy: it states no signals")
+	p.runs(t, "ci", noAlloy)
+	p.edit(t, "topology/clusters/ci.yaml", func(c map[string]any) { c["telemetry"] = map[string]any{"signals": []any{}} })
+	if out := p.must(t, "cluster", "sync", "ci", "--files-only"); strings.Contains(out, "states no signals") {
+		t.Errorf("names a cluster that says it sends nothing:\n%s", out)
+	}
+}
+
 func TestAnIngestEditedByHandGivesTheFilesTheCommandWrites(t *testing.T) {
 	byHand := newIngestProject(t, []string{"mon", "ci"}, "ci")
 	command := byHand.copied(t)

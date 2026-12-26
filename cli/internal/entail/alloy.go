@@ -45,6 +45,8 @@ type Alloy struct {
 	ByHand bool
 	// Lacks is the credential file, relative to the project's root, that the cluster needs before it runs Alloy.
 	Lacks string
+	// NoSignals says the project has an ingest, and the cluster's topology file does not say what it sends there.
+	NoSignals bool
 	// NoCluster is the ingest's cluster while the project does not have it.
 	NoCluster string
 }
@@ -83,6 +85,7 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 	if p.Alloy.ByHand, err = project.ListsAlloy(p.root, c.Name); err != nil || p.Alloy.ByHand {
 		return alloyParts{}, err
 	}
+	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
 	credential := path.Join(controllers, CredentialFile)
 	parts := alloyParts{signals: signals}
 	switch {
@@ -119,13 +122,16 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 		return err
 	}
 	why := "it would run none"
+	if p.Alloy.NoSignals {
+		why = "it would run none without telemetry.signals in its topology file"
+	}
 	if p.Alloy.Lacks != "" {
 		why = "it would run none without its credential, " + p.Alloy.Lacks
 	}
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s out of %s first", cluster, why, strings.Join(added, ", "), path.Join(controllers, "kustomization.yaml"))
 }
 
-// refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself or runs LGTM.
+// refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself, adds to it or runs LGTM.
 func refuseNoIngest(root string) error {
 	clusters, err := topology.EntryFiles(root)
 	if err != nil {
@@ -139,6 +145,14 @@ func refuseNoIngest(root string) error {
 		}
 		if byHand {
 			needs = append(needs, fmt.Sprintf("the cluster %s lists Alloy itself: take the entries of %s and %s out of %s first", c.Cluster, project.PlatformAlloy, CredentialFile, project.OwnControllers(c.Cluster)))
+		} else {
+			added, err := additions(filepath.Join(root, "kubernetes", c.Cluster, "controllers"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if len(added) > 0 {
+				needs = append(needs, fmt.Sprintf("the cluster %s adds to Alloy, and it would run none: take %s out of %s first", c.Cluster, strings.Join(added, ", "), project.OwnControllers(c.Cluster)))
+			}
 		}
 		lgtm, err := project.RunsLGTM(root, c.Cluster)
 		if err != nil {
@@ -301,7 +315,7 @@ func inAlloy(raw []byte) bool {
 
 func readOverlay(folder string) (overlay, error) {
 	var k overlay
-	file := filepath.Join(folder, "kustomization.yaml")
+	file := kustomization.File(folder)
 	raw, err := os.ReadFile(file)
 	if err != nil {
 		return k, err

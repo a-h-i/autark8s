@@ -1977,7 +1977,7 @@ Sets `observability.ingest` in `autark8s.yaml`, where every host and cluster of 
 
 `--cluster` names the cluster of the project that is the ingest; it need not exist yet. Its address is `https://<cluster>.<dns.infra.zone>`, unless `--url` gives another. `--url` alone is an ingest outside the project. The command states the whole ingest: a `--url` you leave out is taken out.
 
-The ingest's own cluster runs Alloy with the local writer. Any other runs it with the remote writer once it has its credential file, `controllers/alloy/alloy-ingest.sops.yaml`, and runs none until then. A cluster whose own kustomization lists Alloy is left as it is.
+A cluster runs Alloy when its topology file lists what it sends in `telemetry.signals`, as `autark8s cluster add` writes it. The ingest's own cluster runs it with the local writer. Any other runs it with the remote writer once it has its credential file, `controllers/alloy/alloy-ingest.sops.yaml`, and runs none until then. A cluster whose own kustomization lists Alloy is left as it is.
 
 It stops before it changes a file when a cluster would lose an Alloy that its own kustomization adds to. In a terminal it asks before it writes; elsewhere it writes nothing without `--apply`. It ends with what is left for you.
 
