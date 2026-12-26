@@ -1,13 +1,18 @@
 # Recovering every control plane with a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the control plane's VM is gone and a snapshot of it exists ([a control plane has failed](../troubleshooting/control-plane-failed.md) says which case you are in). This page was run, by the test that proves it, with the VM and its volumes destroyed on a host that kept running and the control plane made again on the same host. On another host it was run once by hand ([step 2](#2-where-it-comes-back)).
+- **Triggered by:** the cluster's only control plane's VM and volumes are gone, and a snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot.
+- **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
+- **Time:** about 10 minutes on a small cluster, on the same host.
 
-The snapshot is the only copy of the cluster's state: an app changed or a Secret rotated since it is undone. The workers keep their disks: a volume claim made before the snapshot comes back bound, and the data on the worker's disk stays. That was tried with a volume on the worker's disk; a snapshot of etcd restores no volume's contents, so each app's own backup still covers what a disk lost. Without a snapshot, [a control plane has failed](../troubleshooting/control-plane-failed.md) says what is possible.
+This page was run with the VM and its volumes destroyed on a host that kept running, and the control plane made again on the same host. On another host it was run once by hand (step 2).
 
-`<cluster>` is the cluster, `<cp>` its control plane and `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. Run every command from the project's root, in one shell.
+`<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<new-host>` the host it comes back on (the same host, or another) and `<old-host>` the host it ran on. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
-If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a snapshot or a secret there.
+Run every command from the project's root, in one shell.
+
+If a result is not what a step says, stop, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
 ## 1. Before
 
@@ -73,7 +78,13 @@ autark8s check --only topology-schema --only host-capacity
 autark8s host configure <new-host>
 ```
 
-In step 3 the plan then differs from the same host's: it also moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s, and destroys the cluster's network and Talos ISO on `<old-host>`, which runs no other VM of it. The apply takes about two minutes, and the recovery then goes as on the same host.
+In step 3 the plan then differs from the same host's:
+
+- It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
+- It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet (not run; from the module).
+- If `topology/clusters/<cluster>.yaml` puts no other VM of `<cluster>` on `<old-host>`, it destroys the cluster's network and Talos ISO on `<old-host>`; if it does, it must leave both, otherwise answer `no` (keeping both was not run).
+
+The apply takes about two minutes, and the recovery then goes as on the same host.
 
 ## 3. Make the VM again
 
@@ -96,7 +107,7 @@ talosctl -n <ip> get etcdmembershipstatus
 
 ## 4. Recover
 
-Follow [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md).
+In this shell, follow all seven steps of [starting etcd from a snapshot](../procedures/start-etcd-from-a-snapshot.md), then come back for step 5.
 
 ## 5. Check
 
@@ -118,4 +129,4 @@ Every volume claim made before the snapshot is `Bound`; read a file you know in 
 kubectl get pvc -A
 ```
 
-Remove the snapshot when it is no longer needed, and only after both checks.
+Remove the snapshot when it is no longer needed, and only after all three checks.
