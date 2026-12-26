@@ -101,17 +101,42 @@ Compared with the VM spike's `17-dryrun.log` and `34-clean-run.log`.
 
 ### Our command can reach such a cluster
 
-Tried with `autark8s cluster talosconfig` in R3, which then drove `talosctl version` and an upgrade dry run with the talosconfig it wrote. `cluster upgrade` does not exist yet. What the throwaway project needs, all in the test's script, with no code in the command:
+Tried with `autark8s cluster talosconfig` in R3, which then drove `talosctl version` and an upgrade dry run with the talosconfig it wrote. `cluster upgrade` was not built yet. What the throwaway project needs, all in the test's script, with no code in the command:
 
 - `--subnet 10.32.<id>.0/24`, so the nodes are at `ip_last_octet` 2 and 3.
 - The control plane's address as `api_hostname`.
 - The cluster's OS CA read back from the control plane (`get mc`) into a sops-encrypted `talos/<cluster>/secrets.sops.yaml`, with an age key made for the run. `cluster create docker` takes no secrets in.
 
-### A job that guards the recorded output
+## `cluster upgrade` on Talos nodes in rootless containers
 
-A proposal, not built:
+A spike of 2026-12-26: `autark8s cluster upgrade small` on `images/talos-test-node`, from Kubernetes v1.37.3 to v1.37.4, on Talos v1.15.0, on three control planes and a worker. Its code is on branch `upgrade-container-spike` at `b05f7484`, `spike/upgrade-containers/`; its draft pull request [#1483](https://github.com/a-h-i/autark8s/pull/1483) was closed unmerged. The runner run is [51924101271](https://github.com/a-h-i/autark8s/actions/runs/51924101271), three jobs. The local runs' logs are not tracked.
 
-- **What it runs:** create, dry run, an interrupted upgrade, the second run, and the two refusals. About 5 minutes of one runner (estimated from the times above), no secrets.
-- **What it checks:** the step lines, filtered and with addresses and versions blanked, as a set against the recording the Go tests use; the two refusal messages; the interrupt's last two lines; and each exit code. So a recording that goes stale fails the job. The job can't refresh a VM recording byte for byte, but its own output is uploaded, ready to commit.
-- **When it runs:** on a change to `mise.toml`, `mise.lock`, the recording or the job.
-- **Not shown:** that such a check goes red on a `talosctl` that prints other lines. No other `talosctl` version was run.
+### What runs
+
+- **A real cluster,** about 70 s after the containers start: etcd bootstrapped, four nodes Ready, every pod ready. The node image is used as it is, with the podman flags of the `kubeconfig-containers` test and a plain `talosctl gen config`. The CNI is Talos's default, flannel, with kube-proxy.
+- **Our command, whole:** on a pseudo-terminal, the dry run, the question, `y`, the upgrade, exit 0. Afterwards the four kubelets, the three API servers, controller managers and schedulers, and the control planes' machine configs named v1.37.4. The worker's machine config was not read.
+- **The step lines are those of the Go tests' recording,** with addresses and versions blanked, in the four runs compared. The only extra lines are the manifests of flannel and kube-proxy, which the recording's cluster doesn't have.
+- **On a hosted runner too:** `ubuntu-24.04`, podman 4.9.3, no root.
+
+### What it costs
+
+|                              | Workstation, 3 GiB a node (3 runs) | Workstation, 1 GiB a node (1 run) | `ubuntu-24.04`, 3 GiB a node (3 runs) |
+| ---------------------------- | ---------------------------------- | --------------------------------- | ------------------------------------- |
+| Whole run                    | 451 to 454 s                       | 483 s                             | 476 to 572 s                          |
+| Containers to all pods ready | 67 s                               | 67 s                              | 67 to 74 s                            |
+| The upgrade command          | 380 to 382 s                       | 412 s                             | 378 to 466 s                          |
+| Of which the dry run         | 32 to 33 s                         | 33 s                              | 19 to 23 s                            |
+| Memory, summed peaks         | about 6 GiB                        | about 3.8 GiB                     | about 6 GiB                           |
+
+- **A runner job** takes 9 to 10.5 minutes with the tools' install.
+- **Disk:** about 4.2 GiB of volumes a run, plus the node image's 249 MB.
+- **Pulls:** about 46 images a run from `registry.k8s.io` and `ghcr.io`, so the nodes need the network. Nothing is cached between runs.
+- **Steadiness:** every run that started a cluster correctly passed, 5 of 5 on the workstation and 3 of 3 on the runner. Eight runs say little about a rare flake.
+
+### What it can't show
+
+- **A Service whose backend is on the pod's own node doesn't answer:** the host has no `br_netfilter`, and a rootless container can't load it. Pod to pod across nodes works, and so does a Service from another node. The upgrade doesn't notice; a test of an app would. Measured on the workstation, not on the runner.
+- **Cilium can't run on these nodes,** because the kernel refuses eBPF in a rootless container. Told by another session and not run by us: branch `cilium-container-spike`, `spike/cilium-containers/REPORT.md`.
+- **VMs, config ISOs, OpenTofu and `cluster sync`** are not there.
+
+**Not checked:** an interrupted upgrade and its resume, the refusals (the docker spike ran both, above), one control plane, less than 1 GiB a node, whether workloads keep serving, a loaded machine, macOS, and that the comparison goes red on a `talosctl` that prints other lines. No other version was run.
