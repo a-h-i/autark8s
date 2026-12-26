@@ -136,12 +136,13 @@ def test_a_disk_the_host_file_does_not_name_is_a_target_and_said():
 
 
 def test_a_disk_that_shows_no_size_is_said_to_fail_the_wipe():
-    empty = node("/dev/sdc", "disk", size=0)
-    verdict = wipe_guard(observed(lsblk={"blockdevices": [DISK_A, DISK_B, empty]}), declared())
+    empty, reader = node("/dev/sdc", "disk", size=0), node(DEV_B, "disk", size=0)
+    verdict = wipe_guard(observed(lsblk={"blockdevices": [DISK_A, reader, empty]}), declared())
     assert verdict["ok"], verdict["errors"]
-    assert [note for note in verdict["notes"] if "/dev/sdc" in note] == [
-        "the disk /dev/sdc shows a size of 0: the others are erased, and the wipe then fails; "
-        "detach it first if it is an empty card reader or virtual medium"
+    fails = "shows a size of 0: the others are erased, and the wipe then fails"
+    assert [note for note in verdict["notes"] if "size of 0" in note] == [
+        f"the disk {DEV_B} {fails}",
+        f"the disk /dev/sdc {fails}; detach it first if it is an empty card reader or virtual medium",
     ]
 
 

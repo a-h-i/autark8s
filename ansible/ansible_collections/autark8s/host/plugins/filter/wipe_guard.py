@@ -40,9 +40,11 @@ class WipeGuard(Guard):
         named = {did: (self.links or {}).get(did) for did in self.d.get("hardware_drives") or []}
         for disk, observed in (self.disks or {}).items():
             if not observed.get("size"):
+                # One the host file names fails the wipe when it is missing too.
+                advice = "; detach it first if it is an empty card reader or virtual medium"
                 self.notes.append(
-                    f"the disk {disk} shows a size of 0: the others are erased, and the wipe then fails; "
-                    "detach it first if it is an empty card reader or virtual medium"
+                    f"the disk {disk} shows a size of 0: the others are erased, and the wipe then fails"
+                    + ("" if disk in named.values() else advice)
                 )
             elif disk not in named.values():
                 self.notes.append(f"the disk {disk} isn't in the host file: it is erased too")
