@@ -17,6 +17,7 @@
 # `dns.default.host` of the root autark8s.yaml, else Quad9's.
 # Every host gets admin_ssh_keys: each admin's `ssh_key` in autark8s.yaml, followed by the admin's name, and
 # alloy_ingest_url_unencrypted: observability_remote_url, when it gives one; a group_vars file overrides it.
+# Every string is printed as {"__ansible_unsafe": "..."}, so Ansible reads it as data: a template goes in a group_vars or host_vars file.
 # The rules are autark8s-tools/lib/lib.sh's.
 set -euo pipefail
 _self=${BASH_SOURCE[0]}
@@ -131,4 +132,4 @@ printf '{"hosts": {"hosts": [%s], "vars": {"admin_ssh_keys": %s%s}}, "_meta": {"
   IFS=,
   echo "${vars[*]}"
 )" \
-  | yq -p json -o json
+  | yq -p json -o json '(.. | select(tag == "!!str")) |= {"__ansible_unsafe": .}'
