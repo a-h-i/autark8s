@@ -41,7 +41,7 @@ Not every build is there yet. A new one starts this way, and an existing one is 
   - **The effort** it costs an adopter to take the release. A step that `autark8s update` carries out for them costs little.
   - **Documented behaviour** that it takes away or changes. Behaviour no page describes was never offered.
   - **What `autark8s update` can't do for them,** and they must change by hand.
-- **In doubt, the maintainer decides,** and the pull request says why it is or is not breaking.
+- **In doubt, the maintainer decides,** and that pull request says why.
 - **A release note is for adopters only** ([the notes](release-flow.md#2-the-notes-and-scriptsprepare-release)).
 - **It says how it was proven live,** or `no` with the reason ([live proofs](live-proofs.md)). Most tests run on fixtures and stubs, and the VM tests in CI cover the install and the host roles only. [testing.md](testing.md) lists what no test shows.
 - **It claims no more than its state:** verified, accepted or validated. What failed and what was not checked is said, because the reader decides on it.
