@@ -32,3 +32,27 @@
 
 - **Decided (maintainer, 2026-12-26):** the step writes the address the project sends to today, also where nothing answers there.
 - **Why:** nothing in the files says whether an ingest exists. The hosts' password is in every project.
+
+## The commands and the signals
+
+### A cluster's signals are a list in its topology file
+
+- **Decided (maintainer, 2026-12-26):** `telemetry.signals` in `topology/clusters/<cluster>.yaml`, with `metrics`, `logs` and `audit` when it is missing, and commands that add, remove and list.
+- **Why:** a writer does not mean every signal. With a list, stating an ingest is one edit for the whole project, and dropping it leaves nothing to take out of each cluster.
+- **Rejected:** signals stay components a person adds to the cluster's kustomization. Adding an ingest later would mean adding them on every cluster, and they would break the build when the ingest goes.
+
+### One command states the ingest
+
+- **Decided (maintainer, 2026-12-26):** `autark8s observability set` and `unset`, after `autark8s repo set`. A hand edit and a sync do the same.
+- **Rejected:** the fact follows from `cluster component add <cluster> app:lgtm`. It would hide a setting of the whole project in one cluster's component, and an ingest outside the project has no component.
+
+### The clusters whole, then the hosts
+
+- **Decided (maintainer, 2026-12-26):** the first iteration brings the key, the derivation, the commands and the update together. The hosts follow in a later one.
+- **Why:** a release with the key and no derivation leaves "add an ingest later" as work by hand on every cluster.
+- **Rejected:** the key first and the derivation in a second release, as certificate issuers split it. It ships sooner, and the scenarios showed a cluster made in between has no command that gives it Alloy.
+
+### The ingest's cluster need not exist
+
+- **Decided (maintainer, 2026-12-26):** `check` notes a named cluster that is missing and refuses nothing.
+- **Why:** the address is stated, and hosts are set up, before the cluster behind it exists.

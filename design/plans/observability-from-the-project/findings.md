@@ -34,6 +34,14 @@ Read on `main` at `102c15aa`, 2026-12-26.
 - **The `substitution` check refuses a variable with no key,** so a project with no ingest keeps both keys, empty (a reviewer's reading, not run).
 - **A sync makes a TSIG secret with sops and the cluster's rule, and no age key** (`cli/internal/entail/tsig.go`, a reviewer's reading).
 
+## What writing the first scenarios found
+
+- **`component add <cluster> infra:alloy:write-remote` adds only the writer.** On the `small` fixture without its Alloy entries the cluster then does not build (the specification agent's run).
+- **`autark8s update` does nothing on a project that pins the release already:** with v0.2.2 it prints `already on v0.2.2` (the same run).
+- **`app:lgtm` with both keys of `observability-vars.yaml` empty fails `check`** on two objects with no host name, and neither message names the setting (the same run, on the `forgejo` fixture).
+- **`alloy_ingest_url_unencrypted` is a documented setting** that replaces the address for hosts; the reference project and the `forgejo` fixture have it.
+- **`autark8s repo set` is the neighbour for a command that sets a project's fact:** it writes the key, renders the shared settings file, and asks before it writes or takes `--apply` (`docs/cli/autark8s.md`).
+
 ## Tried
 
 - **Alloy builds from inside `generated/`.** With `alloy`, the three signals and `write/remote` in `controllers/generated/kustomization.yaml`, and a `metrics-drop.alloy` of the cluster's own and `signals/traces` as components of the cluster's kustomization, `kustomize build` (v5.8.3, a scratch copy of `kubernetes/controllers/alloy`) gives one `alloy-node` ConfigMap with all nine files, the cluster's `metrics-drop.alloy` in it, and the writer's patch on both HelmReleases.
