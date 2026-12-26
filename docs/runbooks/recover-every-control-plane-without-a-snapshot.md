@@ -57,7 +57,7 @@ talosctl -n <ip> get etcdmembershipstatus
 
 ## 3. Bootstrap etcd
 
-**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (replace `v1.15` in the URL for `v1.14` or another minor version).
+**This cannot be undone:** it starts an empty etcd. Go on only if step 1 showed no VM or volume of a control plane of `<cluster>` and no snapshot, and step 2 ended with etcd waiting. For what `bootstrap` does, read [Talos's disaster recovery](https://docs.siderolabs.com/talos/v1.15/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) for the version in `topology/clusters/<cluster>.yaml` (put that version in the URL).
 
 ```sh
 talosctl -n <ip> bootstrap
