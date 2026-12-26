@@ -136,6 +136,9 @@ func checkNewCluster(root, name, apiHostname string, settings Settings) error {
 	if err := d.CheckInfraName(name, apiHostname); err != nil {
 		return err
 	}
+	if _, err := ReadCertificates(root); err != nil {
+		return err
+	}
 	if _, err := ReadRepo(root); err != nil {
 		return err
 	}

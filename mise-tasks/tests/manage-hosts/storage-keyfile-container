@@ -74,11 +74,6 @@ setup() {
   inside sh -c 'rm -f /dev/shm/fill /etc/luks/*'
 }
 
-# inside <command>: runs the command in the container, with standard input.
-inside() {
-  podman exec -i "$host_id" "$@"
-}
-
 # role <tasks file> <variables as JSON>: runs the role from that tasks file.
 role() {
   run ansible-playbook -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e "storage_test_from=$1" -e "$2"

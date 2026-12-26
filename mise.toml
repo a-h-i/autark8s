@@ -3,7 +3,7 @@
 # pin in the starter's mise/autark8s.toml and in fixture-projects/forgejo/, whose lock is its own.
 # Never add an [env] section: no cache notices it, so stored results would be replayed as if nothing had changed.
 
-min_version = "2026.12.5"
+min_version = "2026.12.18"
 
 [tools]
 # The tools only this repository runs.
@@ -26,7 +26,7 @@ go = "1.27.5"
 ripgrep = "16.0.0"
 fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the lint:schemas task).
-jsonschema = "17.3.3"
+jsonschema = "17.3.4"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
 hadolint = "2.17.0"
 trivy = "0.77.0"

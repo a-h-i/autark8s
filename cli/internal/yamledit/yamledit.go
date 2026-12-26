@@ -71,6 +71,14 @@ func Decode(raw []byte) ([]*yaml.Node, error) {
 	}
 }
 
+// Deref returns the target of an alias node, or node itself otherwise.
+func Deref(node *yaml.Node) *yaml.Node {
+	if node != nil && node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
 // Get is the value of key in the mapping m, or nil when m is not a mapping or lacks the key.
 func Get(m *yaml.Node, key string) *yaml.Node {
 	_, v := entry(m, key)

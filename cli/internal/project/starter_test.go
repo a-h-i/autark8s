@@ -143,7 +143,7 @@ func TestInitGivesAProjectNoDNSSettingsFile(t *testing.T) {
 	}
 }
 
-func TestInitStatesTheDomainAndTheACMEAddressInTheProjectFile(t *testing.T) {
+func TestInitStatesTheDomainAndTheACMEIssuerInTheProjectFile(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir, Platform{}); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,12 @@ func TestInitStatesTheDomainAndTheACMEAddressInTheProjectFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Infra.Zone == "" || d.ACMEEmail == "" {
-		t.Errorf("the starter's dns states zone %q and acme_email %q", d.Infra.Zone, d.ACMEEmail)
+	certs, err := ReadCertificates(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	le := certs.Issuers[LetsEncryptDNS01].ACME
+	if d.Infra.Zone == "" || le == nil || le.Server != LetsEncryptProductionServer || le.Email == "" || le.Challenge != "dns01" {
+		t.Errorf("starter has zone %q and letsencrypt-dns01 %+v", d.Infra.Zone, le)
 	}
 }

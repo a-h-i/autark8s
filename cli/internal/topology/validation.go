@@ -58,17 +58,8 @@ func SchemaFile(path string) bool {
 	return path == "autark8s.yaml" || dir != "." && schemas[dir] != nil && strings.HasSuffix(path, ".yaml")
 }
 
-// Validate returns the checked document for a project-relative path.
+// Validate returns the one checked document of a project-relative path.
 func Validate(path string, raw []byte) (map[string]any, error) {
-	return validate(path, raw, false)
-}
-
-// ValidateInventory requires one document per topology file.
-func ValidateInventory(path string, raw []byte) (map[string]any, error) {
-	return validate(path, raw, true)
-}
-
-func validate(path string, raw []byte, single bool) (map[string]any, error) {
 	if !SchemaFile(path) {
 		return nil, fmt.Errorf("%s: no schema", path)
 	}
@@ -81,7 +72,7 @@ func validate(path string, raw []byte, single bool) (map[string]any, error) {
 	if err := decoder.Decode(&value); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("%s: invalid YAML%s", path, NearLine(err))
 	}
-	if single && decoder.Decode(new(yaml.Node)) != io.EOF {
+	if decoder.Decode(new(yaml.Node)) != io.EOF {
 		return nil, fmt.Errorf("%s: expected one YAML document", path)
 	}
 	if err := s.Validate(value); err != nil {

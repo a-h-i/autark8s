@@ -131,7 +131,7 @@ gone() { ! kill -0 "$1" 2>/dev/null; }
   command -v python3 >/dev/null || skip "python3 is not installed"
   run dbus-run-session -- "$repo/scripts/test-slice" --available
   [ "$status" -ne 0 ]
-  python3 -c 'import socket, sys, time
+  python3 -I -c 'import socket, sys, time
 s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(60)' "$BATS_TEST_TMPDIR/bus" 3>&- &
   wait_for test -S "$BATS_TEST_TMPDIR/bus"
   SECONDS=0

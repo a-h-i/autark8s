@@ -94,7 +94,7 @@ func documents(root, kind string) (map[string]object, error) {
 		if err != nil {
 			return nil, err
 		}
-		doc, err := topology.ValidateInventory(path, raw)
+		doc, err := topology.Validate(path, raw)
 		if err != nil {
 			return nil, err
 		}

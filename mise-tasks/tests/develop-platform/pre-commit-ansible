@@ -79,6 +79,29 @@ stage_play() {
   }
 }
 
+@test "refuses a staged file that is not formatted when its change is undone in the working tree, and leaves that alone" {
+  stage_play '---' '- name: Play' '  hosts: all'
+  git -c user.name=t -c user.email=t@example.invalid commit -qm play
+  stage_play '---' '- name:   Play' '  hosts: all'
+  printf '%s\n' '---' '- name: Play' '  hosts: all' >"$file"
+  run scripts/pre-commit
+  [ "$status" -eq 1 ]
+  [[ $output == *"Left alone"*"$file"* ]]
+  [ "$(cat "$file")" = $'---\n- name: Play\n  hosts: all' ]
+}
+
+@test "runs no formatter for a kind of file whose only change is not staged" {
+  stage_play '---' '- name: Play' '  hosts: all'
+  git -c user.name=t -c user.email=t@example.invalid commit -qm play
+  echo '# more' >>"$file"
+  echo text >notes.txt
+  git add notes.txt
+  run scripts/pre-commit
+  [ "$status" -eq 0 ]
+  # The formatter's dependency makes this folder.
+  [ ! -e ansible/collections ]
+}
+
 @test "picks its formatters by the checkout, whatever commit a CI's variables name" {
   export GITHUB_ACTIONS=true GITHUB_SHA=0123456789012345678901234567890123456789 GITHUB_BASE_REF=no-such-branch
   stage_play '---' '- name: Play' '  hosts: all' '  tasks:' '  -   name: Say' '      ansible.builtin.debug:' '          msg: a'

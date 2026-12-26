@@ -2556,7 +2556,7 @@ def test_a_degraded_data_array_whose_removed_member_keeps_its_superblock_is_refu
     ]
 
 
-def test_after_a_reinstall_an_array_assembled_under_another_name_is_found_by_its_superblock_and_kept():
+def test_an_array_assembled_under_another_name_is_found_by_its_superblock_and_kept():
     sc = hdd_built()
     sc["arrays"]["hdd"].update(dev="/dev/md126", name="rescue:hdd")
     assert actions(sc, hdd_declared()) == []
@@ -3414,7 +3414,7 @@ def test_a_new_mirror_goes_in_the_first_free_space_on_every_system_drive():
     ]
 
 
-def test_a_reinstalled_mirrored_host_keeps_a_vms_mirror_it_finds():
+def test_a_vms_mirror_assembled_under_another_name_is_kept():
     sc = mirror_built()
     sc["arrays"]["vms"].update(name="rescue:vms", dev="/dev/md126")
     assert actions(sc, mirror_declared()) == []

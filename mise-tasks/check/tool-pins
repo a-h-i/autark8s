@@ -11,7 +11,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
 # The tools `autark8s init` and `autark8s update` pin in a project, in the starter's mise/autark8s.toml, are pinned alike in
 # this repository's mise.toml and in the Forgejo fixture's, which build and test the platform with them; so is mise's
-# own minimum version. Passes when the tree has no starter.
+# own minimum version, which this repository's may exceed. Passes when the tree has no starter.
 check_tool_pins() {
   local starter=cli/internal/project/starter/mise/autark8s.toml file want got tool version bad=0
   [[ -f $REPO_ROOT/$starter ]] || return 0
@@ -19,6 +19,9 @@ check_tool_pins() {
   for file in mise.toml fixture-projects/forgejo/mise.toml; do
     got=$(tool_pins "$file") || return 1
     while IFS=$'\t' read -r tool version; do
+      if [[ $file/$tool == mise.toml/min_version ]] && newer_minimum "$version" "$got"; then
+        continue
+      fi
       grep -qxF -- "$tool"$'\t'"$version" <<<"$got" || {
         echo "$file: $tool is not $version, as $starter pins it"
         bad=1
@@ -26,6 +29,13 @@ check_tool_pins() {
     done <<<"$want"
   done
   return "$bad"
+}
+
+# newer_minimum <version> <pins>: the pins' min_version is that version or a later one, both plain release numbers.
+newer_minimum() {
+  local own
+  own=$(sed -n $'s/^min_version\t//p' <<<"$2")
+  [[ $own =~ ^\"[0-9]+(\.[0-9]+)*\"$ && $(printf '%s\n' "$1" "$own" | sort -V | head -n 1) == "$1" ]]
 }
 
 # tool_pins <file>: a line for mise's minimum version and for each tool of a mise.toml, with its definition as JSON.

@@ -70,6 +70,16 @@ Each judgement has a break. For example, `tests/e2e/run cluster --break commit` 
 
 Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval` command to use its kubeconfig, then `kubectl get nodes` or `flux get kustomizations -A`. Follow the printed cleanup command when finished. Without `--keep`, even an interrupted run removes the namespace with both servers, their VMs and the vSwitch, the project copy and the run's private runtime files.
 
+### The `cluster-3-cp` stage
+
+`tests/e2e/run cluster-3-cp` runs `cluster` on a copy with three control planes on three hosts ([three.sh](../../tests/e2e/three.sh)). Use it with `--keep` to get a cluster with three control planes to work on, by the printed commands as for `cluster`. For `talosctl`, set `export TALOSCONFIG="$(<folder>/adopter autark8s cluster talosconfig small)"`, with `<folder>` as in the printed `eval` command. It needs what `cluster` needs, with 34 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s. Allow about 30 minutes, the host stage about 20 of them.
+
+It judges what `cluster` judges, with three control planes and the worker Ready, and one thing more:
+
+| `--break` | What passes                                                                                         | What the break changes          |
+| --------- | --------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `etcd`    | etcd has a voting member on each control plane, and the three answer, naming one leader, no errors. | Pauses the third control plane. |
+
 ### The `move` stage
 
 `tests/e2e/run move` runs `cluster`, then moves the small cluster's control plane from the first host to the second, which runs the worker, by the commands of [the runbook](../runbooks/move-a-control-plane.md). It needs what `cluster` needs. Allow about 50 minutes: the cluster stage takes about 29, the move about 21, of which 10 are the host changes of step 2, 8 the host changes and the wait for the API name's TTL of step 4, and 1.5 the reset.
@@ -147,7 +157,7 @@ With the old control plane reset and still in the topology, it prints the same `
 
 ### The `quorum` stage
 
-`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 26, the rest about 3.
+`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 27, the rest about 4.
 
 | `--break`  | What passes                                                                                                                                                   | What the break changes         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |

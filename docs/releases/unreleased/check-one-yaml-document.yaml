@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  Before, `topology-schema` in `autark8s check` read only the first YAML document of a topology file or `autark8s.yaml`, so a mistake after a second `---` went unseen, and `autark8s host install` and `host configure` then refused the topology file, as `tofu` does either file. The check now refuses such a file too. One `---` at the top is still fine.
+custom:
+  Title: |-
+    `autark8s check` refuses a second YAML document, as the host commands do.

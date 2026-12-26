@@ -331,11 +331,18 @@
       "enabled": false
     },
     {
-      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request, a patch apart from a new minor, which waits for a Talos version that supports it. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
+      "description": "The clusters' Kubernetes version, the kube-apiserver image the Talos validation runs, and kubectl: one pull request, a patch apart from a new minor, which waits for a Talos version that supports it. No check builds a cluster on the new version, so all but a patch is listed on the dashboard and gets no pull request until it is asked for there",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
       "groupName": "kubernetes",
       "separateMinorPatch": true,
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A Kubernetes patch carries the release line's security fixes: its pull request opens by itself, without the 3-day wait, and is proven on a cluster before it merges",
+      "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
+      "matchUpdateTypes": ["patch"],
+      "dependencyDashboardApproval": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "The clusters' Talos version and talosctl: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
@@ -353,6 +360,11 @@
       "description": "Forgejo's major version as its image policy has it (image-automation.yaml)",
       "matchDepNames": ["code.forgejo.org/forgejo/forgejo"],
       "allowedVersions": "/^15\\.[0-9]+\\.[0-9]+$/"
+    },
+    {
+      "description": "Alloy 1.23.0 crashes on AlmaLinux 10 when it reads a journal entry of 512 bytes or more: https://github.com/grafana/alloy/issues/8046",
+      "matchDepNames": ["grafana/alloy"],
+      "allowedVersions": "!/^1\\.23\\.0$/"
     },
     {
       "description": "nginx's stable line only: an even minor version",

@@ -133,7 +133,7 @@ if checking == "accept-new" and not jumped and known and not os.path.exists(stat
     line = "autark8s-install %s\n" % env("STUB_RUNNING_KEY", RUNNING)
     if line not in open(known.group(1)).read():
         open(known.group(1), "a").write(line)
-if env("STUB_JUMP") == "silent" and os.path.exists(state("fires")):
+if env("STUB_JUMP") == "silent" and os.path.exists(state("fires")) or os.path.exists(state("off")):
     sys.stderr.write("ssh: connect to host port 22: Connection timed out\n")
     sys.exit(255)
 if jumped and checking == "no":
@@ -232,6 +232,18 @@ elif cmd == "rm -rf /run/autark8s-install; test ! -e /run/autark8s-install || ex
     mark("removed")
 elif cmd == "true":
     pass
+elif cmd == "cat /run/autark8s-wipe.json":
+    # What the wipe has done to every disk of the server: $STUB_WIPE_FAILED could not be erased.
+    links = [line.split() for line in observed["by-id"]["stdout"].splitlines()]
+    disks = [disk["name"] for disk in json.loads(observed["lsblk"]["stdout"])["blockdevices"]]
+    drives = {disk: {"state": "overwritten", "ids": [name for name, target in links if target == disk]} for disk in disks}
+    for drive in drives.values():
+        if env("STUB_WIPE_FAILED") in drive["ids"]:
+            drive.update(state="failed", error="[Errno 5] Input/output error")
+    print(json.dumps({"ended": env("STUB_WIPE") != "never", "problems": [], "drives": drives}))
+elif cmd == "systemctl poweroff":
+    mark("poweroff" if env("STUB_POWEROFF") == "ignored" else "off")
+    sys.exit(255)
 elif cmd.startswith("test -e /tmp/autark8s-installed -o "):
     # The play's own command runs here, against an installer's files under $STUB_SERVER/installer.
     root, how = state("installer"), env("STUB_INSTALL", "installed")
@@ -348,11 +360,11 @@ passphrase() {
 # snapshot: every file under HOME except Ansible's own folder, with its checksum.
 snapshot() { (cd "$HOME" && find . -path ./.ansible -prune -o -type f -print0 | sort -z | xargs -0 -r sha256sum); }
 
-# play <args>...: runs the real install playbook of the fixture's collection.
+# play <args>...: runs the real install playbook of the fixture's collection, or the one $playbook names.
 play() {
   cd "$fx/ansible" || return
   capture_inventory "$repo/.cache/bin/autark8s" "$fx" >"$fx/inventory/hosts.yaml" || return 1
-  run ansible-playbook autark8s.host.install -e "install_tree=$tree_url" "$@"
+  run ansible-playbook "autark8s.host.${playbook:-install}" -e "install_tree=$tree_url" "$@"
   cd - >/dev/null
 }
 

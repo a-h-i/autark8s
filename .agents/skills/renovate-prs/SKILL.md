@@ -32,7 +32,8 @@ A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../r
 
 ```sh
 scripts/board work renovate bumps
-gh pr view <n> --json body,statusCheckRollup
+scripts/comments <n>
+gh pr view <n> --json statusCheckRollup
 ```
 
 `waiting` gives the ones the last runs left waiting, and on what. Check that first: a rebase may have finished, or the maintainer may have acted.
@@ -49,9 +50,9 @@ gh pr view <n> --json body,statusCheckRollup
    - **Otherwise** the bump caused it: find the cause.
 
    ```sh
-   gh issue view 3 --json body -q .body > /tmp/dashboard.md
-   sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md
-   gh issue edit 3 --body-file /tmp/dashboard.md
+   scripts/comments 3 | jq -er .body > /tmp/dashboard.md &&
+     sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md &&
+     gh issue edit 3 --body-file /tmp/dashboard.md
    ```
 
 Then one verdict each:
@@ -113,8 +114,8 @@ Step 7 covers a fix `main` carries as the same bump. This step covers the rest: 
 For each line that still gets fixes (`SECURITY.md`, "Supported versions"), of the branches `scripts/board work renovate lines` gives:
 
 ```sh
-git worktree add .claude/worktrees/deps-vX.Y origin/release/vX.Y
-(cd .claude/worktrees/deps-vX.Y && scripts/outdated)
+git worktree add ../deps-vX.Y origin/release/vX.Y
+(cd ../deps-vX.Y && scripts/outdated)
 ```
 
 Take only the lines of kind **patch**, for a pin in a part the autark8s tag publishes (step 7's second rule). For each, read upstream's notes between the two versions, then keep it when:
@@ -128,12 +129,12 @@ Leave it out when the patch brings a changed default, a migration or anything an
 Drop one that an open pull request into the line already makes, and one step 7 has labelled. Then, one pull request per dependency and line:
 
 ```sh
-git -C .claude/worktrees/deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
+git -C ../deps-vX.Y switch -c fix/<dependency>-<version>-vX.Y
 ```
 
 1. Change the pin, and what the bump itself needs, as step 3 says, with its note in the branch's `docs/releases/unreleased/` when an adopter must act or sees a change.
 2. Run the checks that cover it, and commit as `fix(deps): update <dependency> to <version>`.
-3. Push the branch: `git -C .claude/worktrees/deps-vX.Y push -u origin fix/<dependency>-<version>-vX.Y`.
+3. Push the branch: `git -C ../deps-vX.Y push -u origin fix/<dependency>-<version>-vX.Y`.
 4. Open it into the line: `gh pr create --base release/vX.Y --head fix/<dependency>-<version>-vX.Y`, titled as the commit. The description's first lines say what upstream fixed, with a link to its notes or advisory, why this line needs it, and why it is not a cherry-pick from `main`. Labels: the `area/` label, `agent/renovate`, and `security` for a vulnerability.
 5. Prove it as step 4 says, from this branch, and comment the command and its result on the pull request.
 6. Once its review has ended (`docs/contributing/merging.md`), enable auto merge to merge after CI passes. Turn it off before pushing to the branch again.

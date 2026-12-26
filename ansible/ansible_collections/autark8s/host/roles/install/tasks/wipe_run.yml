@@ -1,0 +1,83 @@
+---
+# The install's observation and jump with the wipe's own guard; then, in the installer, every drive erased, and the power off.
+# Every task is per host: a host that is refused or fails leaves the others to go on. A drive that fails leaves its server on.
+- name: Refuse a run that names no host
+  ansible.builtin.assert:
+    that: ansible_limit is defined
+    fail_msg: >-
+      No host is named: the playbook wipes only the hosts its limit names (autark8s host wipe <host>...,
+      or --limit <host>). Nothing was contacted.
+    quiet: true
+
+- name: Observe, judge and wipe the host
+  vars:
+    install_run_name: wipe
+    install_kickstart_template: wipe.cfg.j2
+    install_kickstart_left: 'The kickstart could not be removed: run "rm -rf /run/autark8s-install" on {{ ansible_host }} once it answers.'
+    install_kickstart_maybe_left: 'If its old system is still running, run "rm -rf /run/autark8s-install" on it.'
+  block:
+    - name: Trust one host key for this run
+      ansible.builtin.include_tasks: connect.yml
+
+    - name: Observe the server
+      ansible.builtin.include_tasks: observe.yml
+
+    - name: Judge the server
+      ansible.builtin.set_fact:
+        install_verdict: "{{ install_raw.results | autark8s.host.install_collect | autark8s.host.wipe_guard(install_declared) }}"
+
+    - name: Write the kickstart
+      ansible.builtin.include_tasks: kickstart.yml
+      when: install_verdict.ok is true
+
+    - name: Show what the wipe erases
+      ansible.builtin.debug:
+        msg:
+          host: "{{ inventory_hostname }} ({{ ansible_host }})"
+          erases: "{{ install_verdict.targets }}"
+          running: "{{ install_verdict.running }}"
+          refusals: "{{ install_verdict.errors + (install_kickstart_problems | default([])) }}"
+          information: "{{ install_verdict.notes + (install_wipe_unencrypted if install_verdict.unencrypted | length > 0 else []) }}"
+      vars:
+        install_wipe_unencrypted:
+          - >-
+            not encrypted: {{ install_verdict.unencrypted | join(', ') }}. An SSD can keep old copies of such data
+            where no command reaches them
+
+    - name: Refuse before any change
+      ansible.builtin.assert:
+        that:
+          - install_verdict.ok is true
+          - install_verdict.errors | length == 0
+          - install_kickstart_problems | default([]) | length == 0
+        fail_msg: "{{ (install_verdict.errors + (install_kickstart_problems | default([]))) | join('\n') }}\nNothing was erased."
+        quiet: true
+
+    - name: Read the installer's checksums
+      ansible.builtin.include_tasks: checksums.yml
+
+    - name: Stop the preview here
+      ansible.builtin.debug:
+        msg: >-
+          Nothing was changed. To erase every drive of {{ inventory_hostname }} and power it off,
+          run autark8s host wipe {{ inventory_hostname }} --apply, which does not ask.
+      when: ansible_check_mode
+
+    - name: Jump into the installer
+      ansible.builtin.include_tasks: jump.yml
+      when: not ansible_check_mode
+
+    - name: Erase the drives
+      ansible.builtin.include_tasks: wipe.yml
+      when: not ansible_check_mode
+
+  always:
+    - name: Remove this run's known_hosts files
+      ansible.builtin.file:
+        path: "{{ install_known_hosts.path ~ item }}"
+        state: absent
+      loop: ["", .installer]
+      delegate_to: localhost
+      changed_when: false
+      check_mode: false
+      when: install_known_hosts.path is defined
