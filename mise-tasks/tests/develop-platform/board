@@ -47,7 +47,10 @@ esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   PATH=$BATS_TEST_TMPDIR/bin:$PATH
-  cd "$BATS_TEST_TMPDIR"
+  mkdir "$BATS_TEST_TMPDIR/checkout"
+  cd "$BATS_TEST_TMPDIR/checkout"
+  git init -q
+  add a/one b/one
   for list in merged open issues also authored; do echo '[]' >"$GH/$list.json"; done
   echo '{"people": ["owner"], "reporters": ["reporter"], "apps": ["bot"]}' >"$TRUSTED_ACCOUNTS"
   : >"$GH/closed"
@@ -79,6 +82,27 @@ STUB
   }
 }
 BOARDS
+}
+
+# add <path>...: tracked files of two lines each, in the checkout the test runs in.
+add() {
+  local path
+  for path in "$@"; do
+    mkdir -p "$(dirname "$path")"
+    printf 'one\ntwo\n' >"$path"
+  done
+  git add -- "$@"
+}
+
+# rotation <json>: the test board's rotate scope.
+rotation() {
+  python3 - "$BOARDS_FILE" "$1" <<'PY'
+import json, pathlib, sys
+file = pathlib.Path(sys.argv[1])
+boards = json.loads(file.read_text())
+boards["test-board"]["scopes"]["rotate"] = json.loads(sys.argv[2])
+file.write_text(json.dumps(boards))
+PY
 }
 
 # merged <number> <merged at> <author> <path>...: one merged pull request, as `gh pr list --json` gives it.
@@ -287,6 +311,60 @@ titles() { python3 -c 'import json, sys; print(*[item["title"] for item in json.
   [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
   board work test-board rotate
   [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
+}
+
+@test "rotate ends with the tracked files no part has, then comes round again" {
+  add c/new d
+  board record test-board rotate --run https://example.test/1 --part first
+  board record test-board rotate --run https://example.test/2 --part second
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "everything else", "files": ["c/new", "d"]}' ]
+  [ "$(field rest)" = '{"files": 2, "lines": 4}' ]
+  board record test-board rotate --run https://example.test/3 --part "everything else"
+  [ "$status" -eq 0 ]
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "first", "paths": ["a"]}' ]
+}
+
+@test "rotate has what a part excepts in everything else, and what leave_out names in no part" {
+  add a/sub/new x.lock y/x.lock
+  rotation '{"leave_out": ["**/x.lock"], "parts": [{"name": "first", "paths": ["a"], "except": ["a/sub"]}, {"name": "second", "paths": ["b"]}]}'
+  board record test-board rotate --run https://example.test/1 --part first
+  board record test-board rotate --run https://example.test/2 --part second
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "everything else", "files": ["a/sub/new"]}' ]
+  [ "$(field leave_out)" = '["**/x.lock"]' ]
+}
+
+@test "rotate has only what the scope covers in everything else" {
+  add c/new.go c/new.md
+  rotation '{"covers": ["**/*.md"], "parts": [{"name": "first", "paths": ["a"]}]}'
+  board record test-board rotate --run https://example.test/1 --part first
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "everything else", "files": ["c/new.md"]}' ]
+}
+
+@test "rotate has the files under a folder that a part's glob does not reach in everything else" {
+  add a/three.md a/deep/four.md
+  rotation '{"parts": [{"name": "first", "paths": ["a/one", "a/*.md"]}, {"name": "second", "paths": ["b"]}]}'
+  board record test-board rotate --run https://example.test/1 --part first
+  board record test-board rotate --run https://example.test/2 --part second
+  board work test-board rotate
+  [ "$(field part)" = '{"name": "everything else", "files": ["a/deep/four.md"]}' ]
+}
+
+@test "rotate names the listed paths that match no tracked file" {
+  rotation '{"leave_out": ["old.lock"], "parts": [{"name": "first", "paths": ["a", "moved"], "except": ["a/old"]}, {"name": "second", "paths": ["b"]}]}'
+  board work test-board rotate
+  [ "$(field gone)" = '["old.lock", "moved", "a/old"]' ]
+}
+
+@test "rotate on another board's parts leaves out what that board leaves out" {
+  add c/new x.lock
+  rotation '{"leave_out": ["x.lock"], "parts": [{"name": "first", "paths": ["a"]}, {"name": "second", "paths": ["b"]}]}'
+  board record other-board rotate --run https://example.test/1 --part second
+  board work other-board rotate
+  [ "$(field part)" = '{"name": "everything else", "files": ["c/new"]}' ]
 }
 
 @test "rotate refuses a part that is not the next one, and writes nothing" {

@@ -22,8 +22,13 @@ which is its name unless the file gives one, decides what it gets:
   `changed_files` above the number of `files` means the list is cut short.
 - rotate: the next part after the one the last run read. A scope's `parts` is
   its list, or the name of the board whose list it shares. Its first run starts
-  at the part its `first` names. A part's `except` lists what in its paths a
-  run does not read.
+  at the part its `first` names. A part's `except` lists what in its paths is
+  not in the part. The last part is "everything else": the tracked files that no
+  other part has, of the ones the scope `covers` (all of them, unless the file
+  says), so a new file is always in some part. No part reads what `leave_out`
+  names. `rest` gives the size of "everything else", and `gone` the paths of the
+  list that match no tracked file. A path is a file, a folder or a glob, in
+  which `*` stays within a folder and `**` does not.
 - open: the board's own open pull requests, and its open issues, the one changed
   longest ago first, then the open issues of the scope's `also` label, up to the
   scope's `issues` in all. Under `waiting` it gives every open entry of the
@@ -58,7 +63,7 @@ the comment at its end, which only an account that may edit the issue can change
 Two runs that record at the same moment can lose one record: schedule a board's
 scopes apart.
 
-Needs `gh`, logged in. BOARDS_FILE names another boards file, and
+Needs `git`, and `gh`, logged in. BOARDS_FILE names another boards file, and
 TRUSTED_ACCOUNTS another accounts file.
 """
 
@@ -77,13 +82,18 @@ BOARDS = pathlib.Path(__file__).resolve().parent.parent / ".agents/review-boards
 ACCOUNTS = BOARDS.parent.parent / "trusted-accounts.json"
 STATE = re.compile(r"<!-- board-state\n(.*?)\n-->", re.S)
 MOST = 1000
+REST = "everything else"
+
+
+def output_of(command, *args):
+    done = subprocess.run([command, *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit(f"board: {command} {' '.join(args[:2])} failed: {done.stderr.strip()}")
+    return done.stdout
 
 
 def gh(*args):
-    done = subprocess.run(["gh", *args], capture_output=True, text=True)
-    if done.returncode != 0:
-        sys.exit(f"board: gh {' '.join(args[:2])} failed: {done.stderr.strip()}")
-    return done.stdout
+    return output_of("gh", *args)
 
 
 def title_by(login, what, title):
@@ -182,6 +192,42 @@ def unread(board, scope):
     return take, skip, queued, len(found) >= MOST
 
 
+def tracked(root, paths, left_out=()):
+    """The tracked files that paths match and left_out does not."""
+    wanted = [f":(glob){path}" for path in paths]
+    unwanted = [f":(exclude,glob){path}" for path in left_out]
+    found = output_of("git", "-C", root, "ls-files", "-z", "--", *wanted, *unwanted)
+    return {path for path in found.split("\0") if path}
+
+
+def rest_of(root, scope):
+    """The files the scope covers that no part has and leave_out does not name."""
+    rest = tracked(root, scope.get("covers", ["**"]), scope.get("leave_out", []))
+    for part in scope["parts"]:
+        rest -= tracked(root, part["paths"], part.get("except", []))
+    return sorted(rest)
+
+
+def gone(root, scope):
+    """The paths the scope's list names that match no tracked file."""
+    named = [*scope.get("leave_out", [])]
+    for part in scope["parts"]:
+        named += [*part["paths"], *part.get("except", [])]
+    return [path for path in named if not tracked(root, [path])]
+
+
+def line_count(root, paths):
+    files = [pathlib.Path(root, path) for path in paths]
+    return sum(file.read_bytes().count(b"\n") for file in files if file.is_file())
+
+
+def with_rest(scope, rest):
+    """The scope with "everything else" as its last part, when any file is in it."""
+    if not rest:
+        return scope
+    return {**scope, "parts": [*scope["parts"], {"name": REST, "files": rest}]}
+
+
 def next_part(scope, last_run):
     names = [part["name"] for part in scope["parts"]]
     last = last_run.get("part")
@@ -253,7 +299,12 @@ def work(board, name, scope, _):
     if kind == "merged":
         out["take"], out["skip"], out["queued"], out["more"] = unread(board, scope)
     elif kind == "rotate":
-        out["part"] = next_part(scope, read_state(board)["scopes"].get(name, {}))
+        root = output_of("git", "rev-parse", "--show-toplevel").strip()
+        rest = rest_of(root, scope)
+        out["part"] = next_part(with_rest(scope, rest), read_state(board)["scopes"].get(name, {}))
+        out["leave_out"] = scope.get("leave_out", [])
+        out["rest"] = {"files": len(rest), "lines": line_count(root, rest)}
+        out["gone"] = gone(root, scope)
     elif kind == "open":
         waiting = still_waiting(read_state(board)["waiting"], {})
         out["pull_requests"], issues, out["waiting"] = open_work(board, scope, pull_requests, waiting)
@@ -281,6 +332,8 @@ def record(board, name, scope, args):
         run["read"] = ", ".join(f"#{number}" for number in args.seen) or "nothing"
         run["queued"] = f"{left} pull requests{' or more' if more else ''}"
     elif kind == "rotate":
+        root = output_of("git", "rev-parse", "--show-toplevel").strip()
+        scope = with_rest(scope, rest_of(root, scope))
         part = next_part(scope, state["scopes"].get(name, {}))
         if args.part != part["name"]:
             sys.exit(f"board: the next part is {part['name']!r}, not {args.part!r}")
@@ -321,7 +374,8 @@ def main():
         sys.exit(f"board: {args.board} has no scope {args.scope!r}: {', '.join(board['scopes'])}")
     scope = board["scopes"][args.scope]
     if isinstance(scope.get("parts"), str):
-        scope["parts"] = boards[scope["parts"]]["scopes"][args.scope]["parts"]
+        shared = boards[scope["parts"]]["scopes"][args.scope]
+        scope = {**shared, **scope, "parts": shared["parts"]}
     if args.command == "record" and not args.run:
         sys.exit("board: record needs --run, the link to the run's comment on the dashboard")
     if not all(re.match(r"\d+=", pair) for pair in args.waiting):

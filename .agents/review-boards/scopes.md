@@ -26,6 +26,8 @@ scripts/board record <board> <scope> --run <the run's comment> ...
 What is the run's own is judgement:
 
 - **Read what `work` gave, and say what you could not.** The dashboard will say it was read. Only the run's `Not checked` can say how much.
+- **In `rotate`, the list groups the files and never decides whether they are read.** What no part has is in the last part, "everything else", and only what `leave_out` names is never read. When `rest` is more than one run can read, or `gone` is not empty, say so under `Beyond the scope`: the list needs an edit by the maintainer.
+- **A Go module's `go.mod` is judged against the whole module,** also when the part holds only some of its code.
 - **Check what waits.** `open`, and a scope of one author's pull requests, give every run the entries of the dashboard's Waiting table they cover, under `waiting`, with what each waits on. Check that, not the issue's activity: a blocker can move where GitHub shows nothing, such as a token's scope. Work the one whose blocker moved, and restate with `--waiting` the one whose wait has changed.
 - **A finding is worth acting on when it costs someone:** a reader, a later change, an adopter, an operator. Name the cost. What is taste alone is dropped.
 - **Change what you can prove,** one concern per pull request ([`changes.md`](../../docs/contributing/changes.md)). What you can't prove, or what needs a decision, is an issue when it is worth someone's time, and nothing when it is not.
