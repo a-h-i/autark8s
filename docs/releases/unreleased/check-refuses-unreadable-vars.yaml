@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When `yq` stopped partway through a cluster's `cluster-vars.yaml`, or a `kubernetes/settings/*-vars.yaml` file, the `kustomize` check went on without the variables it had not read. The manifests were then checked with their defaults, or with nothing, in place of your values, and the check could pass. It now fails and names the file. A NUL character in a value, a map or a list as a value, and a file that is not valid YAML all do this.
+custom:
+  Title: |-
+    `autark8s check` refuses a variables file it can't read whole.
