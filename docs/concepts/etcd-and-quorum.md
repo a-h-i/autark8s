@@ -51,10 +51,8 @@ flowchart LR
 Run this in the project's root. `<cp ips>` is the address of every control plane, with commas between them.
 
 ```sh
-export TALOSCONFIG=/dev/null
-config="$(autark8s cluster talosconfig <cluster>)" &&
-  export TALOSCONFIG="$config" &&
-  talosctl -n <cp ips> etcd status
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
+talosctl -n <cp ips> etcd status
 ```
 
 On a healthy cluster with three control planes, you see for example:

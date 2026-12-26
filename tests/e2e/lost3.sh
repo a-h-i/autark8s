@@ -169,9 +169,7 @@ e2e_lost3_loss() {
     e2e_lost3_destroy
   fi
   e2e_wait 300 e2e_lost3_only_survivors_answer || e2e_fail loss "after the loss ${L_KEEP[*]} must answer an etcd status, and $L_DEAD must not"
-  e2e_runbook 'export TALOSCONFIG=/dev/null
-config="$(autark8s cluster talosconfig small)" &&
-  export TALOSCONFIG="$config"
+  e2e_runbook 'export TALOSCONFIG="$(autark8s cluster talosconfig small)"
 talosctl -n '"${L_KEEP_IPS[0]}"' etcd members' || e2e_fail loss "with $L_DEAD lost, step 1 gives no Talos credentials"
   stops=$(e2e_lost3_ask_quorum "${L_KEEP_IPS[0]}" "${L_KEEP_IPS[1]}")
   [[ -z $stops ]] || e2e_fail loss "the page stops: $(tr '\n' ';' <<<"$stops")"
@@ -186,6 +184,8 @@ talosctl -n '"${L_KEEP_IPS[0]}"' etcd members' || e2e_fail loss "with $L_DEAD lo
   e2e_runbook "git log -1 --oneline
 git status --short"
   e2e_move_api loss "${L_ADDRS[@]}"
+  e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
+kubectl get nodes' || e2e_fail loss "with $L_DEAD lost, cluster kubeconfig does not reach the cluster"
   e2e_wait 300 eval '[[ $(kubectl --request-timeout=30s get node "$L_DEAD" -o jsonpath="{.status.conditions[?(@.type==\"Ready\")].status}") =~ ^(False|Unknown)$ ]]' \
     || e2e_fail loss "$L_DEAD is still Ready after the loss"
 }
@@ -218,8 +218,7 @@ e2e_lost3_joined() {
   echo "$members"
   stops=$(e2e_lost3_not_replaced "$members" "$(<"$E2E_WORK/lost3-old-id")" "$L_DEAD" "$L_DEAD" "${L_KEEP[@]}")
   [[ -z $stops ]] || e2e_fail joined "5 minutes after the apply: $(tr '\n' ';' <<<"$stops")"
-  e2e_runbook 'export KUBECONFIG=/dev/null
-eval "$(autark8s cluster kubeconfig small)"
+  e2e_runbook 'eval "$(autark8s cluster kubeconfig small)"
 kubectl version' || e2e_fail joined "the replacement's kubeconfig does not reach the cluster"
   e2e_wait "$(e2e_lost3_left)" e2e_nodes_ready || e2e_fail joined "not every node is Ready 5 minutes after the apply"
   e2e_wait "$(e2e_lost3_left)" e2e_layers_ready || e2e_fail joined "not every Flux layer is Ready 5 minutes after the apply"

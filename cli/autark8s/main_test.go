@@ -294,3 +294,29 @@ echo ended >>` + record + `/seen; exit 99`}
 		t.Errorf("left %v, %v", left, err)
 	}
 }
+
+func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
+	root := project(t)
+	const kubeconfig, talosconfig = "export KUBECONFIG=/dev/null\n", "/dev/null\n"
+	for _, c := range []struct {
+		args         []string
+		prints, says string
+	}{
+		{[]string{"cluster", "kubeconfig", "gone"}, kubeconfig, "the project has no cluster gone"},
+		{[]string{"cluster", "kubeconfig", "gone", "--oidc"}, kubeconfig, "the project has no cluster gone"},
+		{[]string{"cluster", "kubeconfig", "c", "--oicd"}, kubeconfig, "unknown flag: --oicd"},
+		{[]string{"cluster", "talosconfig", "gone"}, talosconfig, "the project has no cluster gone"},
+		{[]string{"cluster", "talosconfig", "c", "--hour", "1"}, talosconfig, "unknown flag: --hour"},
+	} {
+		cmd, _ := command(t, root, nil, c.args...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		var exit *exec.ExitError
+		if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Errorf("%v: %v, want exit 1", c.args, err)
+		}
+		if stdout.String() != c.prints || !strings.Contains(stderr.String(), c.says) {
+			t.Errorf("%v: stdout %q, stderr %q", c.args, stdout.String(), stderr.String())
+		}
+	}
+}

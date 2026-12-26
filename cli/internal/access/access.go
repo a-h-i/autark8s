@@ -177,9 +177,10 @@ func Kubeconfig(ctx context.Context, env tool.Env, cluster, dir string, wait Wai
 		return "", err
 	}
 	fetched := filepath.Join(work, "kubeconfig")
+	// The control plane that takes the connection answers for itself, so no other one has to be up.
 	for try := 1; ; try++ {
 		err := wait.try(ctx, func(ctx context.Context) error {
-			_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--force", "--merge=false", fetched)
+			_, err := env.Output(ctx, nil, "talosctl", "--talosconfig", talosconfig, "kubeconfig", "--nodes", "127.0.0.1", "--force", "--merge=false", fetched)
 			return err
 		})
 		if err == nil {

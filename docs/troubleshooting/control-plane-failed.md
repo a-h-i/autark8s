@@ -37,9 +37,7 @@ Every other answer leads to a stop, named under its question.
 etcd holds the cluster's state. In the project's root:
 
 ```sh
-export TALOSCONFIG=/dev/null
-config="$(autark8s cluster talosconfig <cluster>)" &&
-  export TALOSCONFIG="$config"
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
 - **An error:** [the secrets can't be read](#the-secrets-cant-be-read).

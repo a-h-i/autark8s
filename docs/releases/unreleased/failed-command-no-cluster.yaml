@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When `autark8s cluster kubeconfig` fails, it now prints `export KUBECONFIG=/dev/null` on stdout, and when `autark8s cluster talosconfig` fails, `/dev/null`, so the shell no longer stays on an earlier cluster. The exit code and the error are as before: a script of yours should check the exit code, not whether the output is empty. `cluster kubeconfig` also works when the first control plane by name is down.
+custom:
+  Title: |-
+    A failed `cluster kubeconfig` or `cluster talosconfig` leaves the shell on no cluster.

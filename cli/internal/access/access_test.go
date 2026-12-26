@@ -244,6 +244,7 @@ func TestAClusterWithoutTalosSecretsIsNamed(t *testing.T) {
 }
 
 // fakeTalos stubs talosctl, whose kubeconfig command fails the first fails times, and sops; it returns the file that counts them.
+// The same path with .args has the arguments of the last one.
 func fakeTalos(t *testing.T, fails string) (root, count string) {
 	t.Helper()
 	root, count = t.TempDir(), filepath.Join(t.TempDir(), "count")
@@ -251,6 +252,7 @@ func fakeTalos(t *testing.T, fails string) (root, count string) {
 	write(t, filepath.Join(root, "talos", "t", "secrets.sops.yaml"), "", 0o644)
 	stub(t, "sops", `case "$*" in `+tooltest.TalosCA(t)+` esac`)
 	stub(t, "talosctl", `echo x >>`+count+`
+echo "$*" >`+count+`.args
 [ "$(wc -l <`+count+`)" -gt `+fails+` ] || { echo "rpc error: proxy refused" >&2; exit 1; }
 for last; do :; done
 echo fetched >"$last"`)
@@ -289,6 +291,19 @@ func TestTheKubeconfigFetchGivesUpWithWhatTheAPISaid(t *testing.T) {
 	asked, _ := os.ReadFile(count)
 	if bytes.Count(asked, []byte("x")) != 3 || len(entries(t, dir)) != 0 {
 		t.Errorf("asked %d times, left %v", bytes.Count(asked, []byte("x")), entries(t, dir))
+	}
+}
+
+func TestTheKubeconfigRequestNamesTheControlPlaneThatTakesIt(t *testing.T) {
+	inMemory(t)
+	root, count := fakeTalos(t, "0")
+	env := envOf(t, root)
+	if _, err := Kubeconfig(context.Background(), env, "t", clusterFolder(t, env), Wait{Tries: 1, Log: &bytes.Buffer{}}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(count + ".args")
+	if !strings.Contains(string(args), " kubeconfig --nodes 127.0.0.1 ") {
+		t.Errorf("talosctl got %q", args)
 	}
 }
 

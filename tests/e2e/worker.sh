@@ -230,8 +230,7 @@ autark8s check --only topology-schema --only host-capacity --only cluster-files 
 e2e_worker_cordon() {
   local pod
   pod=$(kubectl --request-timeout=30s -n default get pod e2e-leaves-0 -o jsonpath='{.metadata.uid}')
-  e2e_runbook "export KUBECONFIG=/dev/null
-eval \"\$(autark8s cluster kubeconfig $W_CLUSTER)\"
+  e2e_runbook "eval \"\$(autark8s cluster kubeconfig $W_CLUSTER)\"
 kubectl cordon $W_GONE
 kubectl get nodes"
   e2e_worker_ask_volumes >"$E2E_WORK/worker-lists.cordoned"
