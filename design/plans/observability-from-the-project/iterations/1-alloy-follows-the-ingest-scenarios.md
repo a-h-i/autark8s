@@ -212,9 +212,7 @@ The maintainer approved each recommendation below with the scenarios, and [the d
 - **P3. The journey stopped on GitHub's request limit** (403, 2026-12-26), not on a difference. The first cut's author saw it pass on this branch. It also needs a new `tests/update-journey/make/` script, as the last one adds the components scenario 14 refuses.
 - **P4. A live `autark8s update` waits for a release candidate.** Scenarios 10 to 12 are proven on files, which is all the update changes.
 
-- **P5. A level between the files and the dev platform, in CI: a kind cluster.** Today no test applies a cluster's manifests, so 1 and 8 are shown only by the live run. [The ADI bridge's live run](../../../../adi/bridge/live/run) makes a kind cluster with Flux's controllers, Cilium in default deny and HelmReleases to Ready, in about twelve minutes and with docker; a run of that shape holds 1 and 8.
-  - **Not the Talos nodes in rootless podman:** Cilium can't run in them, as the kernel refuses eBPF in a rootless container ([findings](../findings.md#a-cluster-in-rootless-containers)), and a cluster's controllers layer holds Cilium. They stay for tests that need Talos and the Kubernetes API alone.
-  - **Alloy's own start is not promised in kind either:** its DaemonSet runs in the node's network namespace and reads the node's paths. That a cluster is Ready without Alloy, and stays Ready while a writer waits for its credential, needs neither.
+- **P5. A kind cluster in CI could hold 1 and 8; it is not built, as the dev platform shows them** (the maintainer, 2026-12-26).
 
 **Shown at acceptance:** the live run of 1 and 8, the comparison of 10 with the journey's report, and the output of `observability set`, `observability unset` and one refusal as an adopter reads them.
 

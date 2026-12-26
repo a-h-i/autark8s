@@ -11,3 +11,4 @@
 | [decisions.md](decisions.md)                                                                             | The decisions in force, and the alternatives rejected |
 | [findings.md](findings.md)                                                                               | What was read and tried, with its source              |
 | [iterations/1-alloy-follows-the-ingest-scenarios.md](iterations/1-alloy-follows-the-ingest-scenarios.md) | The scenarios of iteration 1                          |
+| [iterations/1-alloy-follows-the-ingest.md](iterations/1-alloy-follows-the-ingest.md)                     | The builder's plan of iteration 1                     |
