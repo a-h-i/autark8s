@@ -1,15 +1,19 @@
 # Replacing a control plane while etcd has quorum
 
 - **The goal:** a cluster with three control planes that lost one control plane's VM has three again, with no restore.
-- **Triggered by:** a control plane's VM and its volumes are gone, its host lost them or they were deleted, the other two control planes run and the API answers, and that host can run the replacement. Not sure which case you are in: [a control plane has failed](../troubleshooting/control-plane-failed.md). This page was run on the dev platform, with the VM and its volumes destroyed, and the replacement on the same host.
+- **Triggered by:** a control plane's VM and its volumes are gone, the other two control planes run and the API answers, and that host can run the replacement. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Don't:** follow the restore page for lost quorum: it wipes a control plane's etcd data, and here that data is good. Run this page's `cluster sync` instead.
+- **You lose:** nothing. Etcd keeps quorum on the two control planes that run, and one `cluster sync` makes the lost one again with the same name and address.
 
-Etcd with three members keeps its quorum on two, and the cluster's state is on the two that run: nothing is restored. **Don't follow [the restore page](restore-etcd-after-quorum-is-lost.md):** it wipes a control plane's etcd data, and here that data is good. With two of the three lost, etcd has no quorum: that is not this page.
+This page was run with the VM and its volumes destroyed, and the replacement on the same host. With two of the three lost, etcd has no quorum: that is not this page.
 
-One `cluster sync` makes the lost control plane again, with the same name and address. You remove no etcd member, delete no node and leave the topology as it is.
+You remove no etcd member, delete no node and leave the topology as it is.
 
-**Stop means:** change nothing more, keep every disk, and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions). Never attach a secret there. **If a result is not what a step says, stop.**
+**Stop means:** change nothing more, keep every disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there. **If a result is not what a step says, stop.**
 
-`<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`. Run every command from the project's root, in one shell.
+`<cluster>` is the cluster, `<dead>` the lost control plane, `<host>` its host, `<dead ip>` its address and `<ip>` and `<other ip>` those of the two that run. An address is `10.32.<id>.<ip_last_octet>`, and `<pool>` is `<dead>`'s `storage_pool`, all from `topology/clusters/<cluster>.yaml`.
+
+Run every command from the project's root, in one shell.
 
 ## 1. Check the case
 
