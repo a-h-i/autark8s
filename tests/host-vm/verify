@@ -37,6 +37,30 @@ ok() {
   bad=1
 }
 
+# journal_of <unit>: where its crash starts, as a Go program's fills hundreds of lines, and the end of its journal.
+journal_of() {
+  journalctl --no-pager -o cat -u "$1" | grep -E -m1 -A40 '^(panic|fatal error|runtime: |unexpected fault|SIG[A-Z]+|Error)' | cut -c1-300
+  echo "the end of the journal of $1:"
+  journalctl --no-pager -u "$1" -n 20 | cut -c1-300
+}
+
+# services_hold: no unit has failed, and systemd had to start no service again by itself.
+services_hold() {
+  local unit count
+  while read -r unit; do
+    echo "not as expected: the unit $unit failed"
+    journal_of "$unit"
+    bad=1
+  done < <(systemctl list-units --all --state=failed --plain --no-legend | awk '{ print $1 }')
+  while IFS='=' read -r unit count; do
+    # At each boot systemd stops the initramfs's journald and starts it again on the real root.
+    [[ $unit == systemd-journald.service && $count == 1 ]] && continue
+    echo "not as expected: the unit $unit ended by itself, and systemd started it $count times"
+    journal_of "$unit"
+    bad=1
+  done < <(systemctl show '*.service' -p Id -p NRestarts | awk -F= '$1 == "Id" { id = $2 } $1 == "NRestarts" { n = $2 } !NF { if (n > 0) print id "=" n; n = 0 } END { if (n > 0) print id "=" n }')
+}
+
 # eventually <what> <pattern> <command...>: within 20 seconds, the command's output matches the glob pattern.
 eventually() {
   local what=$1 want=$2 got n
@@ -112,6 +136,7 @@ for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socke
   smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
   is "the unit $unit" "active" systemctl is-active "$unit"
 done
+services_hold
 is "sysstat's collection, which the distribution's preset enables" "enabled" systemctl is-enabled sysstat-collect.timer
 
 is "root's login over SSH" "permitrootlogin without-password" bash -c "sshd -T | grep '^permitrootlogin '"

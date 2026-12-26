@@ -37,5 +37,5 @@ Not part of v0.2.0, and it does not wait for v0.3.0: pages and tests go out with
 ## Not in this plan
 
 - One command that performs a move or a recovery. It becomes an issue when this plan closes, with what the iterations taught.
-- The rest of [#184](https://github.com/a-h-i/autark8s/issues/184): retiring a host, the wipe, the provider's cancellation ([#379](https://github.com/a-h-i/autark8s/issues/379)).
+- Retiring a host, which has [its page](../../../docs/runbooks/retire-a-host.md), and the provider's side of it ([#379](https://github.com/a-h-i/autark8s/issues/379)).
 - A cluster with two control planes, or more than three.

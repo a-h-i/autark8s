@@ -4,6 +4,17 @@
     name: alloy
     state: restarted
 
+# A reload's SIGHUP ends an Alloy that is still starting.
+- name: Wait until Alloy is ready, for up to a minute
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/-/ready
+  register: alloy_ready
+  until: alloy_ready is success
+  retries: 30
+  delay: 2
+  when: not ansible_check_mode
+  listen: Reload alloy
+
 - name: Reload alloy
   ansible.builtin.systemd_service:
     name: alloy

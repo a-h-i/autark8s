@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Usage: scripts/stack-pull-request NUMBER
+#
+# Makes the open pull request NUMBER, and the open ones its branch builds on or that build on it, a GitHub stack, or
+# adds those that are missing to the top of the stack the others are in. It changes nothing for a pull request that
+# builds on no other, and says why when the chain can't be one stack.
+# Needs jq, and gh with write access to pull requests. STACK_RETRY_SECONDS is the wait before another try, 5 if unset.
+set -euo pipefail
+[[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || {
+  echo "usage: scripts/stack-pull-request NUMBER" >&2
+  exit 2
+}
+
+# Prints the API path to post to and the numbers to post, or `-` and what there is to say.
+# shellcheck disable=SC2016 # jq's variables
+plan='
+  [add[] | select(.head.repo.full_name == .base.repo.full_name)] as $open
+  | def below: . as $c | [$open[] | select(.head.ref == $c[0].base.ref and (.number | IN($c[].number) | not))] as $n
+      | if $n == [] then . else [$n[0]] + . | below end;
+    def above: . as $c | [$open[] | select(.base.ref == $c[-1].head.ref and (.number | IN($c[].number) | not))] as $n
+      | if ($n | length) == 1 then . + $n | above else . end;
+    def names: map("#\(.number)") | join(", ");
+  [$open[] | select(.number == $number)]
+  | if . == [] then ["-", "#\($number) is not an open pull request of a branch in this repository"] else
+      below | above
+      | . as $chain
+      | map(select(.stack)) as $in
+      | ($in | map(.stack.number) | unique) as $stacks
+      | if length == 1 then ["-", "#\($number) builds on no open pull request, and no single one builds on it"]
+        elif $in == [] then ["stacks", (map(.number) | tojson)]
+        elif ($stacks | length) > 1 then ["-", "\(names) are in the stacks \($stacks | join(", ")): left as they are"]
+        elif $in == $chain then ["-", "\(names) are stack \($stacks[0])"]
+        elif $chain[:$in | length] != $in or $in[-1].stack.position != $in[-1].stack.size
+        then ["-", "stack \($stacks[0]) can only grow at its top, so \($chain - $in | names) can not join it"]
+        else ["stacks/\($stacks[0])/add", ($chain - $in | map(.number) | tojson)] end
+    end
+  | @tsv'
+
+# Another run, or `gh stack submit`, can make the same stack in between: what is open is read again before each try.
+for try in 1 2 3; do
+  open=$(gh api --paginate --slurp 'repos/{owner}/{repo}/pulls?state=open&per_page=100')
+  IFS=$'\t' read -r path what < <(jq -r --argjson number "$1" "$plan" <<<"$open")
+  if [[ $path == - ]]; then
+    echo "$what"
+    exit
+  fi
+  if jq -n --argjson numbers "$what" '{pull_requests: $numbers}' \
+    | gh api --method POST "repos/{owner}/{repo}/$path" --input - --jq '"stack \(.number): \(.pull_requests | map("#\(.number)") | join(", "))"'; then
+    exit
+  fi
+  [[ $try -eq 3 ]] || sleep "${STACK_RETRY_SECONDS:-5}"
+done
+echo "${GITHUB_ACTIONS:+::error::}stack-pull-request: GitHub refused $path for $what" >&2
+exit 1

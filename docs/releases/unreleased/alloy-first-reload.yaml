@@ -1,0 +1,10 @@
+component: Fixed
+kind: host
+body: |-
+  On a host's first `autark8s host configure --apply`, the config reload could reach Alloy while it was still starting, which ended it. systemd started it again, so only a few seconds of metrics were lost. The reload now waits until Alloy is ready, and the run fails when that takes longer than a minute.
+
+  Nothing to do.
+time: 2026-12-26T12:30:00.000000000+00:00
+custom:
+  Title: |-
+    The first configure of a host no longer ends Alloy while it starts.

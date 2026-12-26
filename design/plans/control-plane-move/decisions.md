@@ -123,6 +123,17 @@
 - **Rejected:** "answer no" at every prompt, then `--apply`. And the text of v0.2.0, which never mentions the prompt.
 - **Cost:** a stage cannot answer a prompt, so it runs the plain command and then `--apply`: the same code after the prompt, not the same keystrokes.
 
+### The replace page stops when the project may have changed
+
+- **Decided (Ahmed, 2026-12-24):** the replace page goes on only when the project is what was last applied to the cluster.
+- **Why:** a sync applies the whole project, and the expected changes don't show that no other change is waiting.
+- **Cost:** a reader with any commit or edit since their last apply, or who noted no commit, is left on two control planes and asks for help. It ends when autark8s can show what changed since the last apply ([#1158](https://github.com/a-h-i/autark8s/issues/1158)).
+
+### A failed apply on the replace page is a stop
+
+- **Decided (Ahmed, 2026-12-24):** no second sync after a failed apply.
+- **Why:** nobody has seen a plain sync's retry plan, so there is nothing to judge one against. A recorded one would bring the retry back.
+
 ### A page's test provenance lives with the tests
 
 - **Decided (lead, 2026-12-23):** what a stage ran is said in [dev-platform-tests.md](../../../docs/contributing/dev-platform-tests.md). A page keeps one line where a limit changes what the reader does ("on another host: done once, by hand").
