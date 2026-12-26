@@ -16,13 +16,7 @@ if [[ $(stat -f -c %T /dev/shm 2>/dev/null) == tmpfs ]]; then echo "/dev/shm tmp
 if "$(dirname "$0")/test-slice" --available; then echo "user systemd: yes"; else echo "user systemd: no"; fi
 if [[ $(id -u) == 0 ]]; then echo "root: yes"; else echo "root: no"; fi
 
-# A mode is in no key of mise's, so a script that loses its execute bit would replay a pass. The test files are
-# left out: scripts/check-test-modes holds their modes.
 cd "$(dirname "$0")/.." || exit 1
-executables=$(git ls-files -coz --exclude-standard -- . ':!mise-tasks/tests' | while IFS= read -r -d '' path; do
-  if [[ -f $path && -x $path ]]; then echo "$path"; fi
-done | LC_ALL=C sort -u | git hash-object --stdin) || exit 1
-echo "executables: $executables"
 
 # The paths bats and the compiler cache look for beside any task. Each one that exists is named here with its
 # contents, so no task lists them in its sources: scripts/traced reads them from the `ambient:` line.

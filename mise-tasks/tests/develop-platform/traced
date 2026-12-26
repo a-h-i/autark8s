@@ -228,8 +228,6 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
 
 @test "a git that can't say what is ignored fails the test" {
   task '"data/one"' 'cat data/one'
-  # scripts/test-capabilities asks git too, and would fail the run before traced does.
-  sed -i 's/, command_inputs=\[[^]]*\]//' mise-tasks/tests/a/one
   rm -rf .git
   GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR one
   [ "$status" -ne 0 ]
@@ -491,19 +489,15 @@ push() {
   [[ $output == *"mise-tasks/tests/a/two: not executable"* && $output != *it-ran* ]]
 }
 
-@test "a script a test runs that loses its execute bit runs the test again" {
-  printf '#!/bin/sh\necho from-the-script\n' >data/run.sh
-  chmod +x data/run.sh
-  git add data/run.sh
-  task '"data/run.sh"' 'data/run.sh'
+@test "a new executable file that a test doesn't use replays its pass" {
+  task '"data/one"' 'cat data/one'
   one
   [ "$status" -eq 0 ]
+  printf '#!/bin/sh\n' >data/unrelated.sh
+  chmod +x data/unrelated.sh
+  git add data/unrelated.sh
   one
   replayed
-  chmod -x data/run.sh
-  one
-  [ "$status" -ne 0 ]
-  ran
 }
 
 # warned <task file body>: runs the task tests:a:one with that body into run.log, in colour as on CI.
