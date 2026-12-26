@@ -97,6 +97,68 @@ func TestCertificateIssuersRemovesEmptyOrNullWithoutAddingCertificates(t *testin
 	}
 }
 
+func TestCertificateIssuersKeepsACommentAfterTheEmailWhereItWas(t *testing.T) {
+	t.Parallel()
+	const providers = "# providers:\n  #   main:\n  #     driver: azure\n"
+	const commentedDNS = "# dns:\n#   providers:\n#     main:\n#       driver: azure\n"
+	certificates := "certificates:\n" +
+		"  issuers:\n" +
+		"    letsencrypt-dns01:\n" +
+		"      acme:\n" +
+		"        server: " + project.LetsEncryptProductionServer + "\n" +
+		"        email: ops@example.com\n" +
+		"        challenge: dns01\n"
+	for name, tc := range map[string]struct {
+		input string
+		want  string
+	}{
+		"after another key": {
+			input: "dns:\n  infra:\n    zone: infra.example.com\n  acme_email: ops@example.com\n  " + providers + "\n  default: {}\n",
+			want:  "dns:\n  infra:\n    zone: infra.example.com\n  " + providers + "\n  default: {}\n" + certificates,
+		},
+		"the email comes first": {
+			input: "dns:\n  acme_email: ops@example.com\n  " + providers + "\n  # The project's zone.\n  infra:\n    zone: infra.example.com\n",
+			want:  "dns:\n  " + providers + "\n  # The project's zone.\n  infra:\n    zone: infra.example.com\n" + certificates,
+		},
+		"an empty email": {
+			input: "dns:\n  infra:\n    zone: infra.example.com\n  acme_email: \"\"\n  " + providers + "\n  default: {}\n",
+			want:  "dns:\n  infra:\n    zone: infra.example.com\n  " + providers + "\n  default: {}\n",
+		},
+		"the email alone, and a comment after the section": {
+			input: "dns:\n  acme_email: ops@example.com\n# end of dns\n\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  certificates + "# end of dns\n\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"an empty email alone, and a comment after the section": {
+			input: "dns:\n  acme_email:\n# end of dns\n\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  "# end of dns\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"the email alone, and commented settings of dns": {
+			input: "dns:\n  acme_email: ops@example.com\n  " + providers + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  certificates + commentedDNS + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"an empty email alone, and commented settings of dns": {
+			input: "dns:\n  acme_email: \"\"\n  " + providers + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  commentedDNS + "repo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"an empty email alone in the last section, and a comment after it": {
+			input: "repo:\n  url: ssh://git@github.com/o/p\ndns:\n  acme_email:\n# end of dns\n",
+			want:  "repo:\n  url: ssh://git@github.com/o/p\n# end of dns\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			write(t, root, "autark8s.yaml", tc.input)
+			if _, err := (update.CertificateIssuers{}).Apply(update.Env{Root: root}); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, root, "autark8s.yaml"); got != tc.want {
+				t.Errorf("autark8s.yaml:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCertificateIssuersTransfersHeaderAndLineCommentWhenDNSWasOnlyACMEEmail(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
