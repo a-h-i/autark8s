@@ -49,6 +49,9 @@ func syncCommand() *cobra.Command {
 			"It writes the files, then applies the plan it showed; the files stay written when the apply fails. Commit and push them, and Flux applies them.\n\n" +
 			"When the last data disk goes, TopoLVM goes with it. The dry run names that, and lists the TopoLVM volumes the cluster still holds when it can read them. " +
 			"It names it too when trust-manager comes or goes.\n\n" +
+			"When OpenTofu's plan changes a node's machine config or adds a node, sync reads from each node's machine config which Kubernetes version it names; a new cluster, and any other plan, asks no node. " +
+			"While a node names another than `kubernetes_version`, sync refuses a plan that changes a machine config beyond the version or adds a node: run `autark8s cluster upgrade <cluster>` first. " +
+			"For a plan that carries only the version, it says after OpenTofu's output that the upgrade is still to be run.\n\n" +
 			"A data disk or a node you remove from the topology loses its volumes when the plan is applied. Before it asks, the command lists each volume the plan deletes or replaces.\n\n" +
 			"`--check` and `--files-only` run no OpenTofu and need no cluster, so the `repo` role can use them. They leave `kubernetes-ca.crt` as it is, and make no DNS. " +
 			"Both ask the DNS providers' drivers, without their credentials, so the drivers must be installed; `--check` refuses DNS that needs a capability a driver lacks. " +
@@ -225,10 +228,10 @@ func (s sync) run() error {
 		return s.withoutPlan(err)
 	}
 
-	planFile, vmChanges := filepath.Join(private, "plan"), false
+	planFile, vmChanges, gapLine := filepath.Join(private, "plan"), false, ""
 	if taking.found {
 		fmt.Fprintf(out, "OpenTofu's plan for %s comes with the sync after the takeover\n", s.cluster)
-	} else if vmChanges, err = s.plan(ctx, root, planFile); err != nil {
+	} else if vmChanges, gapLine, err = s.plan(ctx, root, private); err != nil {
 		return s.withoutPlan(err)
 	}
 	if !vmChanges && len(s.files.Changes) == 0 && dnsPlan.Empty() && !taking.found {
@@ -237,8 +240,17 @@ func (s sync) run() error {
 	}
 
 	yes, err := interact.New(s.cmd).Confirm("make these changes to "+s.cluster+"?", nothing)
-	if err != nil || !yes {
+	if err != nil {
 		return err
+	}
+	sayGap := func() {
+		if gapLine != "" {
+			fmt.Fprintln(out, gapLine)
+		}
+	}
+	if !yes {
+		sayGap()
+		return nil
 	}
 
 	if err := dnsPlan.Apply(ctx, out); err != nil {
@@ -262,29 +274,38 @@ func (s sync) run() error {
 	if root, err = root.WithCertificate(ctx); err != nil {
 		return err
 	}
-	return root.Apply(ctx, planFile, out, errOut)
+	if err := root.Apply(ctx, planFile, out, errOut); err != nil {
+		return err
+	}
+	sayGap()
+	return nil
 }
 
-// plan makes OpenTofu's plan into planFile, and says whether it has changes. It refuses a plan that deletes DNS, and
-// names the volumes it deletes.
-func (s sync) plan(ctx context.Context, root tofu.Root, planFile string) (bool, error) {
+// plan makes OpenTofu's plan in private, and says whether it has changes and what to print after it. It refuses a plan
+// that deletes DNS or that guardGap refuses, and names the volumes it deletes.
+func (s sync) plan(ctx context.Context, root tofu.Root, private string) (bool, string, error) {
+	planFile := filepath.Join(private, "plan")
 	root, err := root.WithCertificate(ctx)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	changes, err := root.Plan(ctx, planFile, s.cmd.OutOrStdout(), s.cmd.ErrOrStderr())
 	if err != nil || !changes {
-		return false, err
+		return false, "", err
 	}
 	plan, err := root.ReadPlan(ctx, planFile)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if err := s.refuseDNSDeletion(plan.DeletedDNS()); err != nil {
-		return false, err
+		return false, "", err
+	}
+	gapLine, err := s.guardGap(ctx, private, plan.Machines())
+	if err != nil {
+		return false, "", err
 	}
 	s.nameDeleted(plan.DeletedVolumes())
-	return true, nil
+	return true, gapLine, nil
 }
 
 // planDNS lists what the cluster's DNS providers hold and what would change; a cluster with no DNS has an empty plan.
