@@ -34,7 +34,7 @@ Iteration 1 of [the plan](../design.md#iterations): the dry run, then the upgrad
 
 - **Given** a cluster on v1.37.4 whose file says v1.37.4
 - **When** I run the upgrade with `--apply`
-- **Then** the dry run lists no version change, the command succeeds, and no Kubernetes component restarts on any node
+- **Then** the dry run goes through every node's steps with no `update ...: 1.37.3 -> 1.37.4` line, the command succeeds, and no Kubernetes component restarts on any node
 - **Level:** live. It still asks in a terminal: knowing that nothing is left means reading every node's version, which comes with iteration 2
 
 ### What it refuses
@@ -46,7 +46,7 @@ Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-ref
 - **Given** a cluster on v1.37.3 whose file skips a minor (v1.39.0) or names a lower one (v1.36.0)
 - **When** I run the upgrade, with or without `--apply`
 - **Then** it fails with the reason, `unsupported upgrade path 1.37->1.39`, asks nothing and changes nothing
-- **Level:** a Go test in which the dry run fails: the reason is shown and no upgrade starts. The refusal itself is `talosctl`'s, seen live for the skipped minor and read in its source for the lower one
+- **Level:** a Go test in which the dry run fails: the reason is shown and no upgrade starts. The refusal itself is `talosctl`'s, seen live for both ([findings](../findings.md#what-it-shows-like-the-vms-and-what-it-doesnt)); the lower minor was run without `--dry-run` only
 
 **A cluster the project doesn't have**
 
@@ -58,6 +58,8 @@ Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-ref
 ### When it stops halfway
 
 A step is one component on one node, such as the kubelet of `small-cp-2`. The upgrade goes component by component, so a node is done only after its last step, the kubelet's.
+
+On a step that was already done, `talosctl` still prints `starting update` and `successfully updated`, but no `update kubelet: 1.37.3 -> 1.37.4` line. So a run that carries on starts the clock on those steps too, and counts them as done.
 
 **A step that doesn't end is stopped**
 
@@ -125,7 +127,7 @@ Read in review, against the live run.
 On `barn`, on the installed dev platform:
 
 1. **A new stage, `tests/e2e/run upgrade`,** starts from what `tests/e2e/run cluster-3-cp` builds, three control planes and a worker, here at v1.37.3. That stage comes in a pull request of its own, ahead of this one. `upgrade` bumps the file to v1.37.4, then judges in turn: sync doesn't upgrade; the dry run; the upgrade, interrupted once and run again; a run with nothing left to do; a last sync that changes nothing. It is in this iteration's pull request, as [live proofs](../../../../docs/contributing/live-proofs.md#2-which-run-proves-what) asks when no run proves a change. No stage changes a version today, and later iterations add to this one. It needs about 34 GiB of memory, as `lost3` does.
-2. **One run by hand on one control plane and a worker,** from the page: `tests/e2e/run cluster --keep`, the file set to v1.37.3 and upgraded to it, then bumped to v1.37.4, upgraded and synced in the page's order. The spikes ran three control planes only, and one is what a first cluster has. It also shows a lower patch.
+2. **One run by hand on one control plane and a worker,** from the page: `tests/e2e/run cluster --keep`, the file set to v1.37.3 and upgraded to it, then bumped to v1.37.4, upgraded and synced in the page's order. One control plane is what a first cluster has, and its upgrade was only run in containers, with `talosctl` itself. It also shows a lower patch.
 
 ## How they are shown
 
