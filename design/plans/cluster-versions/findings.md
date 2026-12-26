@@ -65,3 +65,44 @@ Read before the spikes, in the source of siderolabs/terraform-provider-talos v0.
 - **Nothing reads the running version.** `talos_cluster`'s Read returns the state ([`talos_cluster_resource.go#L315-L325`](https://github.com/siderolabs/terraform-provider-talos/blob/v0.12.0/pkg/talos/talos_cluster_resource.go#L315-L325)), so a cluster upgraded by hand shows no drift.
 - **One timeout covers the whole upgrade:** `timeouts.update`, 30 minutes by default. The module sets none.
 - **Not checked:** the provider's own upgrade live, and whether 30 minutes is enough for a large cluster.
+
+## `talosctl upgrade-k8s` on a `talosctl cluster create docker` cluster, in CI
+
+A spike on GitHub-hosted `ubuntu-24.04` runners (4 CPUs, 16 GB): Talos v1.15.0, `talosctl` 1.15.0 from `mise.lock`, one control plane and one worker, Kubernetes v1.37.3 to v1.37.4. Its workflow and scripts are in commit `0adfa9bb` of draft pull request [#1423](https://github.com/a-h-i/autark8s/pull/1423), closed unmerged. The runs: [R1](https://github.com/a-h-i/autark8s/actions/runs/51870756064), [R2](https://github.com/a-h-i/autark8s/actions/runs/51873194679), [R3](https://github.com/a-h-i/autark8s/actions/runs/51875880178). Each job keeps its raw output as an artifact for 30 days.
+
+### It runs on a hosted runner
+
+- **10 of 10 jobs passed,** five in R1 and five in R2. In R1 the script's interrupt never reached `talosctl`, so the interrupt and the resume count from R2 only.
+- **Times, over the 10 jobs** (`times.txt` in each artifact): create 58 to 120 s, dry run 6 to 13 s, a whole upgrade 126 to 180 s, destroy about 31 s. R2: interrupt after 53 to 78 s, the second run 51 to 63 s. A job took about 9 minutes, with a 120 s pause and runs a guard would not need.
+- **Memory** (`memory.txt`): the host's used memory rose from 1.0-1.4 GiB to 1.8-1.9 GiB. The control plane's container peaked near 660 MiB, the worker's near 240 MiB.
+- **Three control planes can't be made this way:** `cluster create docker` has no `--controlplanes`; only the `dev` (QEMU) and `qemu` commands add it ([`cmd_qemu.go`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/mgmt/cluster/create/cmd_qemu.go), [`cmd_dev.go`](https://github.com/siderolabs/talos/blob/v1.15.0/cmd/talosctl/cmd/mgmt/cluster/create/cmd_dev.go)). Adding control-plane containers by hand was not tried.
+- **Not run on the workstation:** the node containers are privileged, and Talos in a container still sets host sysctls such as `kernel.panic` and `vm.overcommit_memory` ([`kernel_param_defaults.go`](https://github.com/siderolabs/talos/blob/v1.15.0/internal/app/machined/pkg/controllers/runtime/kernel_param_defaults.go), source read).
+
+### What it shows like the VMs, and what it doesn't
+
+Compared with the VM spike's `17-dryrun.log` and `34-clean-run.log`.
+
+- **The step lines are the same.** With addresses and versions blanked, the lines for the detected version, the nodes, the pre-pulls, each component's steps, `machine configuration patched`, `waiting for`, `successfully updated` and `done` are the same set as on the VMs. They were identical in all 10 jobs.
+- **Some lines vary with timing:** how many `waiting, ...` lines there are, and whether `pod is not ready, waiting` shows at all.
+- **The manifests differ:** the docker cluster has flannel and kube-proxy, so their manifests are listed, and a version change prints a YAML diff of the kube-proxy `DaemonSet`.
+- **An interrupted run resumes** (R2, 5 of 5): SIGINT during the controller manager's step gave `Signal received, aborting` and `failed updating service "kube-controller-manager": ... context canceled`, exit 1. The node finished that step by itself within 120 s. The second run finished the upgrade and printed no `update ...:` line for what was done.
+- **The refusals:** `unsupported upgrade path 1.37->1.39 (from "1.37.3" to "1.39.0")`, as on the VMs, and `1.37->1.36` for the lower minor, which had not been run before. Exit 1, with and without `--dry-run`.
+- **The dry run writes to stdout only** (`dry-run.stderr` is empty in every job).
+- **Not shown:** several control planes (order, etcd), Cilium in place of kube-proxy, VMs and their config ISOs, `cluster sync`, and a kubelet that does not come back (not tried).
+
+### Our command can reach such a cluster
+
+Tried with `autark8s cluster talosconfig` in R3, which then drove `talosctl version` and an upgrade dry run with the talosconfig it wrote. `cluster upgrade` does not exist yet. What the throwaway project needs, all in the test's script, with no code in the command:
+
+- `--subnet 10.32.<id>.0/24`, so the nodes are at `ip_last_octet` 2 and 3.
+- The control plane's address as `api_hostname`.
+- The cluster's OS CA read back from the control plane (`get mc`) into a sops-encrypted `talos/<cluster>/secrets.sops.yaml`, with an age key made for the run. `cluster create docker` takes no secrets in.
+
+### A job that guards the recorded output
+
+A proposal, not built:
+
+- **What it runs:** create, dry run, an interrupted upgrade, the second run, and the two refusals. About 5 minutes of one runner (estimated from the times above), no secrets.
+- **What it checks:** the step lines, filtered and with addresses and versions blanked, as a set against the recording the Go tests use; the two refusal messages; the interrupt's last two lines; and each exit code. So a recording that goes stale fails the job. The job can't refresh a VM recording byte for byte, but its own output is uploaded, ready to commit.
+- **When it runs:** on a change to `mise.toml`, `mise.lock`, the recording or the job.
+- **Not shown:** that such a check goes red on a `talosctl` that prints other lines. No other `talosctl` version was run.
