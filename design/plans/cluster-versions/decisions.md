@@ -1,10 +1,14 @@
 # Decisions
 
-### The CI guard is its own pull request
+### The guard of the recorded output is a container test
 
-- **Decided (maintainer, 2026-12-26):** the CI job that compares the pinned `talosctl`'s output with the Go tests' recording comes right after the command, as iteration 1b.
-- **Why:** the recording exists only once the command's Go tests do. The job needs its own proof that it goes red when `talosctl`'s lines change. Only the maintainer merges a change under `.github/`.
-- **Rejected:** inside iteration 1's pull request. The command would not land without its guard, at the cost of a larger review.
+- **Decided (maintainer, 2026-12-26):** iteration 1b is one test. It runs `autark8s cluster upgrade small` on three control planes and a worker of `images/talos-test-node` in rootless podman, checks every component's version, and compares `talosctl`'s step lines with the Go tests' recording. It is a pull request of its own, after the command's.
+  - **It may depend on the network,** because the nodes pull their images. The [test-writing guide](../../../docs/contributing/test-writing-guide.md) states it as an exception, in the test's pull request. Its cost: a registry outage fails the run.
+  - **It runs only when what it tests changes:** the tool pins, the recording, the upgrade code, the node image, the fixture or the test. A run takes about 8 minutes.
+  - **The starting version is pinned in the test,** one patch below the fixture's, and is bumped by hand at a new minor, whose first patch has none below it.
+- **Why:** it tests our command and not bare `talosctl`, on three control planes, on a workstation too, and it is not under `.github/`, where only the maintainer merges ([findings](findings.md#cluster-upgrade-on-talos-nodes-in-rootless-containers)).
+- **Not in it:** interrupt and resume, the refusals, Cilium and `cluster sync`. So nothing in CI compares the recorded lines of an interrupt or a refusal with a new `talosctl`'s.
+- **Rejected:** a CI job on a `talosctl cluster create` docker cluster, the earlier decision. It has one control plane and can't have more, drives `talosctl` itself, needs privileged containers, so it was kept off the workstation, and is under `.github/`. It is about 3 minutes shorter.
 
 ### The change to sync is `Changed`, not `Breaking`
 
