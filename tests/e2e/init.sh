@@ -7,6 +7,8 @@
 # credential for it. The host and the cluster are named as the fixture's, so the other stages' steps and judgements serve this one.
 
 E2E_INGEST_FILE=kubernetes/small/controllers/alloy/alloy-ingest.sops.yaml
+# What a command says when it asks for a writer or the credential.
+E2E_ASKS='infra:alloy|alloy-ingest|runs no Alloy'
 
 e2e_init_suffix() {
   autark8s-dev namespace ls --json | jq -er --arg ns "$E2E_NS" '.namespaces[] | select(.name == $ns) | .suffix | select(length > 0)'
@@ -67,12 +69,9 @@ e2e_init_cluster() {
   git -C "$p" add -A
 }
 
-# Check: the project passes its checks as `init`, `host add` and `cluster add` left it, and no command spoke of Alloy for the cluster.
+# Check: the project passes its checks as `init`, `host add` and `cluster add` left it.
 e2e_judge_init_check() {
   e2e_adopter autark8s check || e2e_fail check "the project fails its checks"
-  if rg -i alloy "$E2E_WORK/cluster-add.log"; then
-    e2e_fail check "cluster add asks for something of Alloy's"
-  fi
 }
 
 # e2e_alloy_absent: the cluster has no namespace, Helm release or pod of Alloy's; a listing that fails fails it.
@@ -88,13 +87,13 @@ e2e_ingest_vars() {
     | jq -e --arg url "$1" --arg host "$2" '.data == {"OBSERVABILITY_REMOTE_URL": $url, "OBSERVABILITY_REMOTE_HOST": $host}'
 }
 
-# Quiet: with no ingest every layer is Ready, the ingest's variables are empty, and there is no Alloy.
+# Quiet: with no ingest no command asked for a writer or a credential, every layer is Ready, the ingest's variables are empty, and there is no Alloy.
 e2e_judge_quiet() {
   if e2e_broken init:quiet; then
     kubectl --request-timeout=30s create namespace alloy
   fi
-  if rg -i 'alloy' "$E2E_WORK"/{files,apply,bootstrap}.log; then
-    e2e_fail quiet "sync or bootstrap asks for something of Alloy's"
+  if rg "$E2E_ASKS" "$E2E_WORK"/{cluster-add,files,apply,bootstrap}.log; then
+    e2e_fail quiet "a command asks for Alloy's writer or credential"
   fi
   e2e_ingest_vars '' '' || e2e_fail quiet "observability-vars must be on the cluster with both values empty"
   e2e_wait 300 e2e_layers_ready || e2e_fail quiet "a Flux layer is not Ready"

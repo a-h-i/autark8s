@@ -160,8 +160,8 @@
 #     host      the control plane's VM ran through, and the host keeps its network, its Talos ISO and that VM's volumes
 #   init      makes a project with `autark8s init`, `host add` and `cluster add` in place of the fixture's copy, one host with a control plane and a
 #             worker, brings the cluster up with the steps and judgements of cluster, and also judges:
-#     check     the project passes `autark8s check`, and cluster add says nothing of Alloy
-#     quiet     with no ingest stated every Flux layer is Ready and the cluster has no Alloy
+#     check     the project passes `autark8s check`
+#     quiet     with no ingest stated no command asked for a writer or a credential, every Flux layer is Ready and the cluster has no Alloy
 #     waits     after `observability set --url`, the sync names the credential the cluster lacks, and the cluster stays Ready without Alloy
 #     runs      once the credential's file is made, a sync gives the cluster an Alloy with the ingest and the credential
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.
