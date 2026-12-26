@@ -1,0 +1,10 @@
+component: Fixed
+kind: host
+body: |-
+  v0.2.2 installs Alloy 1.23.0, which crashes on AlmaLinux 10 as soon as it reads a journal entry with a field of 512 bytes or more ([grafana/alloy#8046](https://github.com/grafana/alloy/issues/8046)). systemd starts it again and it crashes again, so most of the host's metrics and logs never arrive, and alerts that need them can't be trusted. VMs and clusters are not affected. The hosts are back on Alloy 1.22.1, which doesn't crash.
+time: 2026-12-26T12:00:00.000000000+00:00
+custom:
+  Title: |-
+    Alloy no longer crashes over and over on a host.
+  Action: |-
+    if you ran `autark8s host configure --apply` with v0.2.2, run it again on each of those hosts after this update: it puts Alloy 1.22.1 back. `systemctl show -P NRestarts alloy` on the host then prints 0.
