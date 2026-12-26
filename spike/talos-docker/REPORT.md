@@ -24,7 +24,7 @@ To put the known one back: `sudo sysctl -w fs.inotify.max_user_instances=256`. A
 
 ## 1. Does the cluster come up with no CNI and no kube-proxy? Yes
 
-`spike.sh render`, then `spike.sh up`. Both nodes registered, `NotReady` as expected without a CNI, about 40 s after the containers started.
+`spike.sh render`, then `spike.sh up`. Both nodes registered, `NotReady` as expected without a CNI, about 80 s after the containers started (from log times and node ages, not a timed run).
 
 ```text
 small-cp-1       NotReady   control-plane   v1.37.4   10.32.1.10   Talos (v1.15.0)

@@ -5,7 +5,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 work=${WORK:-/dev/shm/tdspike} MEM=${MEM:-4gb}
-name=tdspike cp=10.32.1.10 worker=10.32.1.11 image=ghcr.io/siderolabs/talos:v1.15.0
+name=tdspike cp=10.32.1.10 image=ghcr.io/siderolabs/talos:v1.15.0
 small=$repo/fixture-projects/small
 export SOPS_AGE_KEY_FILE=$small/age.key TALOSCONFIG=$work/talosconfig KUBECONFIG=$work/kubeconfig
 export HELM_CACHE_HOME=$work/helm HELM_CONFIG_HOME=$work/helm
@@ -80,7 +80,7 @@ node() {
 refused() {
   local n
   for n in small-cp-1 small-worker-1; do
-    docker logs "$name-$n" 2>&1 | grep -m1 'failed to validate config' && return 0
+    docker logs "$name-$n" 2>&1 | grep 'failed to validate config' && return 0
   done
   return 1
 }
@@ -98,7 +98,7 @@ up() {
   node small-worker-1 11
   t "containers started"
   sleep 5
-  ! refused
+  if refused; then return 1; fi
   wait_for 40 "talos API answers" tc -n $cp get hostname
   wait_for 60 "bootstrap accepted" tc -n $cp bootstrap
   wait_for 120 "kubeconfig" tc -n $cp kubeconfig --force --merge=false "$KUBECONFIG"
