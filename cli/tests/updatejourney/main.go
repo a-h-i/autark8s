@@ -253,14 +253,14 @@ func snapshotVersions() []string {
 	return out
 }
 
-// project is a project, the folder of the CLI that made it, and the release that CLI is of.
-type project struct{ root, cli, release string }
+// project is a project, the folder of the CLI that made it, the release that CLI is of, and the version whose make script creates it.
+type project struct{ root, cli, release, make string }
 
 // makeProjects makes a project of the oldest version, one of the latest and one of this source, at the same time.
 func makeProjects(m *machine, repo, folder, clis string, r route) (old, latest, next project, err error) {
-	next = project{root: filepath.Join(m.work, "new-next"), cli: filepath.Join(m.work, "cli-next"), release: r.Latest}
-	old = project{root: filepath.Join(m.work, "updated"), release: r.Oldest}
-	latest = project{root: filepath.Join(m.work, "new-latest"), release: r.Latest}
+	next = project{root: filepath.Join(m.work, "new-next"), cli: filepath.Join(m.work, "cli-next"), release: r.Latest, make: r.Next}
+	old = project{root: filepath.Join(m.work, "updated"), release: r.Oldest, make: r.Oldest}
+	latest = project{root: filepath.Join(m.work, "new-latest"), release: r.Latest, make: r.Latest}
 	if err := buildCLI(repo, next.cli, r.Latest); err != nil {
 		return old, latest, next, err
 	}
@@ -276,7 +276,7 @@ func makeProjects(m *machine, repo, folder, clis string, r route) (old, latest, 
 	for i, p := range made {
 		wait.Go(func() {
 			started := time.Now()
-			script, err := makeScript(folder, p.release)
+			script, err := makeScript(folder, p.make)
 			if err != nil {
 				errs[i] = err
 				return

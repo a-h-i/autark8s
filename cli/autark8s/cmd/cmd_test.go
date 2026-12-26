@@ -1181,3 +1181,13 @@ func envOf(t *testing.T, root string) tool.Env {
 	}
 	return env
 }
+
+func TestInitNextStepsNameCertificatesIssuers(t *testing.T) {
+	out, err := run(t, "init", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "certificates.issuers.letsencrypt-dns01.acme.email") || strings.Contains(out, "dns.acme_email") {
+		t.Errorf("unexpected init output:\n%s", out)
+	}
+}

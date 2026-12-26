@@ -40,10 +40,10 @@ Rule, enforced by `diff` in `cli/internal/dns/plan.go`. For each wanted record, 
 
 ## 4. Taking a cluster off `dns.tf`
 
-`dns.infra.zone` also names the platform's own domain and `dns.acme_email` its ACME address: sync writes them into each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL` (`cli/internal/entail`), whether or not the project states a provider.
+`dns.infra.zone` also names the platform's own domain and `certificates.issuers.letsencrypt-dns01.acme.email` its ACME address: sync writes them into each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL` (`cli/internal/entail`), whether or not the project states a provider.
 
 - **Choice: the domain is stated once.** With stated `dns`, sync already knows it, and a second hand-set copy can only disagree. The variable keeps the name `DNS_DOMAIN` because adopters' own manifests name it, and it is in `cluster-vars.yaml` because every layer, a project's own included, substitutes from that file.
-- **Rule: a project with a cluster states `dns.infra.zone`; a cluster with an ACME issuer states `dns.acme_email`; a `dns-vars.yaml` that sets `DNS_DOMAIN` or `ACME_EMAIL` is refused.** `check` and sync give each refusal with the line to add or remove (`entail.For`). The platform's layers substitute from `dns-vars` after `cluster-vars`, so a leftover would silently win; a refusal is one rule where a fallback is two sources and an order.
+- **Rule: a project with a cluster states `dns.infra.zone`; a cluster with an ACME issuer states `certificates.issuers.letsencrypt-dns01.acme.email`; a `dns-vars.yaml` that sets `DNS_DOMAIN` or `ACME_EMAIL` is refused.** `check` and sync give each refusal with the line to add or remove (`entail.For`). The platform's layers substitute from `dns-vars` after `cluster-vars`, so a leftover would silently win; a refusal is one rule where a fallback is two sources and an order.
 - **`AWS_REGION` stays in a v0.1 project's `dns-vars.yaml`** until v0.3.0, because only v0.1's manifests read it. A project from `autark8s init` has no such file.
 - **The takeover starts only when `dns.infra.provider` is stated.** An infra zone at a provider with no driver keeps its `dns.tf`, and taking it off would leave the API record to nobody; an app zone at a provider is not enough. A zone with no provider moves nothing at any provider and takes nothing over: a `dns.tf` in the root stays, and the dry run names it as the maker of the API record.
 

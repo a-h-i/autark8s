@@ -657,6 +657,53 @@ topology_reset() {
   [[ "$output" == *"/trust/roots/0"* ]]
 }
 
+@test "topology-schema refuses leftover dns.acme_email including empty and null" {
+  topology
+  for val in '"admin@example.com"' '""' 'null'; do
+    yq ".dns.acme_email = $val" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"additional properties 'acme_email' not allowed"* ]]
+  done
+}
+
+@test "topology-schema accepts valid certificates.issuers and refuses invalid declarations" {
+  topology
+  yq 'del(.dns.acme_email) | .certificates.issuers = {"letsencrypt-dns01": {"acme": {"server": "https://acme-v02.api.letsencrypt.org/directory", "email": "admin@example.com", "challenge": "dns01"}}, "company-ca": {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01"}}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+
+  for expr in \
+    '.certificates = {}' \
+    '.certificates = {"issuers": {}}' \
+    '.certificates = {"issuers": {"Bad": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"selfsigned": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}, "other": {}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "http://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://u:p@acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir?a=1", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir#x", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/a b", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/\"dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/${X}", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "nope", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a\"b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "${E}@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "http01"}}}}'
+  do
+    yq "del(.dns.acme_email) | $expr" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ] || {
+      echo "expected failure for: $expr"; return 1
+    }
+    [[ "$output" == *"/certificates"* ]] || {
+      echo "missing /certificates for: $expr -> $output"; return 1
+    }
+  done
+}
+
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
   topology
   yq '.dns.default.host |= del(.secondary)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"

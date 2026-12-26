@@ -117,7 +117,7 @@ func TestAnOlderVersionIsRaisedAndTheRestOfTheFileIsKept(t *testing.T) {
 	next := newStarters(t, "v0.3.0")
 	next[requirementsFile] += own
 	next[yqPatch] = want[yqPatch]
-	if got := leftLines(raiseTo(t, root, "v0.2.1", "v0.3.0").out); got != nil {
+	if got := leftLines(raiseTo(t, root, "v0.2.1", "v0.2.3", "v0.3.0").out); got != nil {
 		t.Errorf("left on the next update: %v", got)
 	}
 	assertFiles(t, root, next)
@@ -365,7 +365,7 @@ func TestOnlyTheTargetsCommitRaisesTheVersions(t *testing.T) {
 	t.Parallel()
 	root := versionsProject(t, older(t, "v0.2.0"))
 
-	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.3.0")
+	raiseTo(t, root, "v0.2.0", "v0.2.1", "v0.2.3", "v0.3.0")
 
 	if got := git(t, root, "show", "--format=", "--name-only", "HEAD~1"); strings.Contains(got, yqPatch) {
 		t.Errorf("the commit before the target's raised:\n%s", got)

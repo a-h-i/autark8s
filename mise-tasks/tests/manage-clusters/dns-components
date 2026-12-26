@@ -118,7 +118,7 @@ generated_dns() {
   git -C "$fx" init -q
   [ ! -e "$fx/kubernetes/settings/azure-dns-vars.yaml" ]
   [ ! -e "$fx/kubernetes/settings/dns-vars.yaml" ]
-  [ "$(yq '.dns.infra.zone + " " + .dns.acme_email' "$fx/autark8s.yaml")" = "infra.example.com admin@example.com" ]
+  [ "$(yq '.dns.infra.zone + " " + .certificates.issuers.letsencrypt-dns01.acme.email' "$fx/autark8s.yaml")" = "infra.example.com admin@example.com" ]
   cd "$fx" || return
   run autark8s check
   [ "$status" -eq 0 ] || {
