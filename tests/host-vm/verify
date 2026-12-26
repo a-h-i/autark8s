@@ -53,6 +53,8 @@ services_hold() {
     bad=1
   done < <(systemctl list-units --all --state=failed --plain --no-legend | awk '{ print $1 }')
   while IFS='=' read -r unit count; do
+    # At each boot systemd stops the initramfs's journald and starts it again on the real root.
+    [[ $unit == systemd-journald.service && $count == 1 ]] && continue
     echo "not as expected: the unit $unit ended by itself, and systemd started it $count times"
     journal_of "$unit"
     bad=1
