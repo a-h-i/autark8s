@@ -1,13 +1,13 @@
 # Retiring a host
 
-- **The goal:** a host holds none of your data, nothing in the project names it, and it is cancelled.
+- **The goal:** the host holds none of your data, the project forgets it, and it is cancelled.
 - **Triggered by:** a server is replaced, or leaves every cluster.
 
 **Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that doesn't answer, with a VM of a cluster still on it, is [not covered](https://github.com/a-h-i/autark8s/issues/378).
 
 **Can't be undone:** the wipe and the cancellation.
 
-`<host>` names its file in `topology/hosts/`. Note the `<address>` in it: step 5 removes the file. Work in the project's root.
+Work in the project's root. Note the `<address>` in `topology/hosts/<host>.yaml`: step 5 removes that file.
 
 ## 1. Move or remove its VMs
 
@@ -15,7 +15,7 @@
 
 ## 2. Take it out of each cluster
 
-For each cluster that lists it in `hosts`, do steps 1 and 2 of [taking a host out of a cluster](../procedures/take-a-host-out-of-a-cluster.md). Skip step 3: the wipe covers it.
+For each cluster that lists it, do [steps 1 and 2](../procedures/take-a-host-out-of-a-cluster.md) only: the wipe covers step 3.
 
 ## 3. Take it off its vSwitches
 
@@ -25,7 +25,7 @@ Only for a host on a Hetzner vSwitch. For each file in `topology/vswitches/`:
 autark8s hetzner vswitch sync <vswitch>
 ```
 
-It must add no server, and remove only this one, by its number in `autark8s hetzner host list`. Then, unless it says `No changes`:
+It may remove only this server (`autark8s hetzner host list` shows its number) and add none. Unless it says `No changes`:
 
 ```sh
 autark8s hetzner vswitch sync <vswitch> --apply
@@ -39,7 +39,7 @@ autark8s hetzner vswitch sync <vswitch> --apply
    grep -rnw '<host>' topology/clusters/
    ```
 
-   A line that names `<host>` itself, not one such as `<host>-2`, sends you back to step 2.
+   A line with `<host>` itself, not `<host>-2`: back to step 2.
 
 2. Preview the wipe:
 
@@ -47,7 +47,7 @@ autark8s hetzner vswitch sync <vswitch> --apply
    autark8s host wipe <host>
    ```
 
-   A running VM sends you back to step 1. **Stop** on a refusal, or an address or drive you don't mean.
+   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop.
 
 3. Wipe it. **This does not ask, and can't be undone.**
 
@@ -56,11 +56,11 @@ autark8s hetzner vswitch sync <vswitch> --apply
    ```
 
    - A large hard disk takes hours.
-   - A drive it could not erase still holds data: stop before cancelling.
-   - At the end, check at your provider that the server is off.
+   - A drive it could not erase still holds data: don't cancel.
+   - Check at your provider that the server is off.
 
-- An SSD can keep data the preview calls not encrypted: have your provider erase that drive before you cancel.
-- Its own system doesn't start? A rescue system or any Linux from the network will do.
+- An SSD can keep unencrypted data (the preview names it): have your provider erase it before you cancel.
+- System won't start? A rescue system or any network-booted Linux will do.
 
 ## 5. Remove its files
 
@@ -71,8 +71,8 @@ autark8s cluster sync <cluster>
 git grep -w <host>
 ```
 
-- Expected: the checks pass, and the sync, run for each cluster you took it from, says `nothing changed`.
-- Remove what else `git grep` shows of `<host>` itself, commit and push.
+- Expected: the checks pass, and each cluster it left syncs `nothing changed`.
+- Remove other mentions of `<host>` itself, commit and push.
 
 ## 6. Cancel it
 
