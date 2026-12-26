@@ -78,7 +78,7 @@ A step is one component on one node, such as the kubelet of `small-cp-2`. The up
 
 - **Given** a `talosctl` whose dry run succeeds without printing a step the command knows, such as one the adopter pinned
 - **When** I run the upgrade, with or without `--apply`
-- **Then** it shows the dry run, says it can't follow this `talosctl`'s steps, and fails before it asks or upgrades
+- **Then** it shows the dry run, says it can't follow this `talosctl`'s steps, and fails before it asks or upgrades ([decision](../decisions.md#a-talosctl-the-command-cant-read-stops-it))
 - **Level:** a Go test. The output of the pinned `talosctl` is recorded once from the live run and kept as test data. The `upgrade` stage runs the pinned one itself, so a bump that changes the lines fails there. The recording alone can't show that
 
 **An interrupted upgrade carries on when run again**
@@ -116,7 +116,7 @@ Read in review, against the live run.
 - **The dry run is not free of effects:** it pulls the new images onto every node and applies each control plane's machine config again.
 - **What was run:** patch upgrades within 1.37. Another minor was not run, and several components the platform ships don't list 1.38 yet. The version is the operator's choice.
 - **With one control plane** the API doesn't answer while its API server restarts.
-- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node, how to look at that kubelet, and to ask for help.
+- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node, how to look at that kubelet, and to ask for help. It has no repair ([decision](../decisions.md#the-page-has-no-repair-of-a-dead-kubelet)).
 
 **The release note** says that `autark8s cluster upgrade` exists and links to the page, that `cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes, and that a cluster on v1.37.3 can now move to v1.37.4.
 
@@ -133,9 +133,8 @@ Each outcome fits in a line, so no separate acceptance test is written. The buil
 
 ## Open questions
 
-1. **Does the page have the repair of a dead kubelet, as [the design](../design.md#iterations) says?**
-   - **Pick:** no, only how to look at the kubelet. The spike broke it with an image that doesn't exist, through a `talosctl` flag this command doesn't pass, and the image pre-pull fails on such an image before any node changes. The repair cures only that fault, and its commands were not recorded.
-   - **Alternative:** break a kubelet the same way in the run by hand, and write the repair from that. It costs a longer proof and page.
+1. **Can a test on a real cluster made with `talosctl cluster create`, in CI, replace the Go tests with a fake `talosctl`?** Asked by the maintainer on 2026-12-26.
+   A spike is answering it, and the Level lines may change with it. The rest of the scenarios is approved.
 
 ## Against the design
 

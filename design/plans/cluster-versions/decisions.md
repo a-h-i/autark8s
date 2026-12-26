@@ -36,12 +36,26 @@
 ### The limit is per node and step
 
 - **Decided (maintainer, 2026-12-26):** the deadline is per node. The command reports on each node, and the next upgrade carries on from there.
-- **How (the specifier's and the lead's, settled with the yes to the scenarios):** `talosctl` goes component by component and comes back to each node, so the clock starts again at each `"<node>": starting update` line. A step has 10 minutes. So have the start, each image pull and the manifests, in the dry run too.
+- **How:** `talosctl` goes component by component and comes back to each node, so the clock starts again at each `"<node>": starting update` line. A step has 10 minutes. So have the start, each image pull and the manifests, in the dry run too.
 - **Why:** the size of the cluster no longer matters, and a stop names the node and what it waited for.
 - **Why 10 minutes:** `talosctl` ends its own pod wait after 5 and gives the reason, so the limit must be longer. A normal step took up to about 75 s in the spikes (`33-clean-run-samples.txt`).
-- **Its cost:** it reads `talosctl`'s output. A `talosctl` whose dry run shows no step the command knows stops it before the upgrade.
+- **Its cost:** it reads `talosctl`'s output.
 - **Rejected:** one deadline for the run, 10 minutes and 5 per node. It waits over two hours for a dead kubelet on 25 nodes.
 - **Rejected:** stopping after 10 minutes without output. It depends on how often `talosctl` prints while it waits, and doesn't say which node is done.
+
+### A `talosctl` the command can't read stops it
+
+- **Decided (maintainer, 2026-12-26):** when the dry run succeeds but shows no step the command knows, the command stops before it asks or upgrades.
+- **Why:** the limit reads those steps. Without them it would cut a healthy upgrade halfway.
+- **Its cost:** an adopter who pinned a `talosctl` with other output can't use the command.
+- **Rejected:** a warning, and an upgrade with no limit. A kubelet that does not come back then makes it wait forever.
+
+### The page has no repair of a dead kubelet
+
+- **Decided (maintainer, 2026-12-26):** the procedure page says only how to look at the kubelet, and to ask for help.
+- **Why:** the spike broke the kubelet with an image that doesn't exist, through a `talosctl` flag the command doesn't pass, and the pre-pull fails on such an image before any node changes. The repair cures only that fault.
+- **Rejected:** breaking a kubelet the same way in the live proof and writing the repair from it. It costs a longer proof and page.
+- **Reopen when:** a kubelet is seen not to come back for another reason.
 
 ## Scope
 
