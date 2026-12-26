@@ -296,13 +296,30 @@ func TestVSwitchNamesAreShownWithoutTextDirection(t *testing.T) {
 
 func TestHetznerVSwitchCancellationUnread(t *testing.T) {
 	for fault, want := range map[string]string{"detail failed": "/vswitch/42", "list failed": "/vswitch"} {
-		t.Run(fault, func(t *testing.T) {
-			f := newSwitchRobot(t)
-			writeFile(t, switchFile, emptyBlue)
-			f.fault = fault
-			f.afterWrite = func() { f.catalog, f.detail = "[]", "" }
-			out := f.invoke(false, false, []string{"cancel cancellation_date=now"}, cancelBlue)
-			keyReport(t, out, "unconfirmed for ID 42, kept .*verify in Robot: Robot GET "+want+"[: ]")
-		})
+		for _, answer := range []string{"", "already cancelled"} {
+			t.Run(fault+" "+answer, func(t *testing.T) {
+				f := newSwitchRobot(t)
+				writeFile(t, switchFile, emptyBlue)
+				f.fault = answer
+				f.afterWrite = func() { f.catalog, f.detail = "[]", "" }
+				http.DefaultTransport = afterCancel{f, fault}
+				out := f.invoke(false, false, []string{"cancel cancellation_date=now"}, cancelBlue)
+				keyReport(t, out, "unconfirmed for ID 42, kept .*verify in Robot: Robot GET "+want+"[: ]")
+			})
+		}
 	}
+}
+
+// afterCancel gives the fake its next fault once it has answered the cancellation.
+type afterCancel struct {
+	*switchRobot
+	next string
+}
+
+func (r afterCancel) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.switchRobot.RoundTrip(req)
+	if req.Method == http.MethodDelete {
+		r.fault = r.next
+	}
+	return resp, err
 }

@@ -48,8 +48,12 @@ func accountRobot(ctx context.Context, root string) (robot, error) {
 		return robot{}, err
 	}
 	values, err := secrets.Values(ctx, env, account)
+	if ctx.Err() != nil {
+		return robot{}, ctx.Err()
+	}
 	if err != nil {
-		return robot{}, err
+		// The error quotes what sops printed.
+		return robot{}, errors.New("cannot read " + account + " with sops: check that your age key opens it and that it is a mapping of strings")
 	}
 	if values["username"] == "" || values["password"] == "" {
 		return robot{}, errors.New("no Robot username or password in " + account)

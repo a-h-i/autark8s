@@ -378,11 +378,11 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 	if err == nil || alreadyCancelled(err) {
 		cancelled, unread = r.confirmed(ctx, d.ID, name)
 	}
-	if err != nil && !cancelled {
-		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
-	}
 	if unread != nil {
 		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot: %w", d.ID, d.Path, unread)
+	}
+	if err != nil && !cancelled {
+		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
 	}
 	if !cancelled {
 		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", d.ID, d.Path)
