@@ -338,10 +338,11 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "A Kubernetes patch carries the release line's security fixes: its pull request opens by itself, and is proven on a cluster before it merges",
+      "description": "A Kubernetes patch carries the release line's security fixes: its pull request opens by itself, without the 3-day wait, and is proven on a cluster before it merges",
       "matchDepNames": ["kubernetes/kubernetes", "registry.k8s.io/kube-apiserver", "kubectl"],
       "matchUpdateTypes": ["patch"],
-      "dependencyDashboardApproval": false
+      "dependencyDashboardApproval": false,
+      "minimumReleaseAge": null
     },
     {
       "description": "The clusters' Talos version and talosctl: one pull request, a patch apart from a new minor. No check builds a cluster on the new version, so it is listed on the dashboard and gets no pull request until it is asked for there",
