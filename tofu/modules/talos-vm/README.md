@@ -38,7 +38,7 @@ One libvirt VM for a Talos node, with its disks and its config ISO.
 
 A node reads its ISO each time it installs: on a new system disk, and after a `talosctl reset` that wipes STATE. [design/config-iso.md](../../../design/config-iso.md) says why it is written this way.
 
-- **The provider makes the volume empty,** at 512 KiB, and never replaces it for a config change.
+- **The provider makes the volume empty,** at 512 KiB (volumes created by earlier releases keep their original size), and never replaces it for a config change.
 - **`terraform_data.config_iso` fills it,** again whenever the config or the volume changes, and the domain waits for it. `write-iso.sh` builds the ISO in a folder of its own below `build_dir`, removes that folder at the end, and refuses an ISO over 512 KiB.
 - **On the host,** `host-write-iso.sh` takes the whole ISO into a file in `/dev/shm` and compares its sha256, writes the volume with `virsh vol-upload`, then reads as many bytes back and compares again. An older, longer ISO can leave bytes behind the new one.
 - **No restart:** `vol-upload` writes into the file QEMU holds open.
@@ -65,7 +65,7 @@ The sync fails, and its message says why.
 - **The next good sync** of the same config does the rest.
 - **When you go back to the old config instead,** the next good sync writes the old config into the ISOs again. But a node that installed since the failed sync stays on the new one, and no plan shows it: on each such node, check a value that the change had set. A `talosctl reset` of a node that has the new one installs the old config from its ISO.
 
-**"`<vm>` must be restarted":** someone deleted the ISO's volume on the host while the VM ran. QEMU still reads the deleted file, so the new volume would not be used. Shut the VM down as the message says and sync again. Until then each sync fails. The step tells by the empty volume's owner, which libvirt makes `qemu` when it starts a VM with it, and by the VM's state: only a VM that is not there or `shut off` counts as off.
+**"`<vm>` must be restarted":** someone deleted the ISO's volume on the host while the VM ran. QEMU still reads the deleted file, so the new volume would not be used. Shut the VM down as the message says and sync again. Until then each sync fails. The step tells by the empty volume's owner, which libvirt makes `qemu` or `libvirt-qemu` when it starts a VM with it, and by the VM's state: only `absent` or `shut off` counts as off, so any other state (such as `paused` or unknown) triggers the same refusal.
 
 ### When the state is wrong about an ISO
 
@@ -94,7 +94,7 @@ A host that crashes during its own copy, or a volume deleted while a sync applie
   - ACPI and APIC, the 300 s clean shutdown, `domain_id` as the UUID, and the boot order.
 - **`tests/libvirt_uri.tftest.hcl`:** what `ssh` is given for each accepted `libvirt_uri`, and that the plan fails for each refused one.
 - **`mise-tasks/tests/manage-clusters/build-iso`:** the ISO's label and content, a build folder with shell characters in its path, and an ISO larger than its volume. It skips without `xorriso`.
-- **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: an `ssh_config` that would change the connection, a wrong host key, a broken connection, a missing volume, a stopped libvirt, and other bytes read back. It has no QEMU, so no VM. It needs podman, on Linux.
+- **`mise-tasks/tests/manage-clusters/write-iso`:** the write into a real libvirt's volume, in a container, with and without a real `ssh`: an `ssh_config` that would change the connection, a wrong host key, a broken connection, a missing volume, a stopped libvirt, other bytes read back, an empty volume refused and an existing ISO written while `vm_state` reports `running`. It has no QEMU, so no VM. It needs podman, on Linux.
 - **`mise-tasks/tests/manage-clusters/empty-iso-volume`:** when an empty volume may be written, by the VM's state and the volume's owner. The container test shows how both are read, except for a VM that is there.
 - A mock can't know what libvirt does, so only a real apply proves the provider accepts a change.
 
@@ -104,7 +104,7 @@ A host that crashes during its own copy, or a volume deleted while a sync applie
   - The volume `<vm>-config.iso` stays in the storage pool, attached as `sdb`.
   - It holds the node's whole machine config, secrets included. Root and `qemu` on the host can read it.
   - The node's system disk holds the same config.
-- **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh images` on the host. The volume is then gone as after `virsh vol-delete`.
-- **A volume on the host that is not in the state:** each sync fails and says that the volume exists. Delete it on the host with `virsh vol-delete`.
+- **A volume file deleted with `rm`:** the plan fails until `virsh pool-refresh <iso_pool>` (`images` from `topology`) on the host. The volume is then gone as after `virsh vol-delete --pool <iso_pool> <vm>-config.iso`.
+- **A volume on the host that is not in the state:** each sync fails and says that the volume exists. Delete it on the host with `virsh vol-delete --pool <iso_pool> <vm>-config.iso`.
 - **A config that keeps the sync from reaching the node:** a corrected one does not reach the running node either. Its ISO is right, so a reset or a new disk is enough.
 - **No Mac has run the write over `ssh`:** the container test skips there.
