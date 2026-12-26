@@ -111,6 +111,13 @@ posts() {
   leaves 12 "stack 7 can only grow at its top, so #12 can not join it"
 }
 
+@test "a pull request put between two of a stack is left, with the reason" {
+  open 10 first main 7 1 2
+  open 12 between first
+  open 11 second between 7 2 2
+  leaves 12 "stack 7 can only grow at its top, so #12 can not join it"
+}
+
 @test "a pull request below a stack is left, with the reason" {
   open 10 first main
   open 11 second first 7 1 2
