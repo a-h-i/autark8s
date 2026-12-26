@@ -149,7 +149,7 @@ The branch can be reset to a commit of `main` when `main` has everything on it a
    ```
 
 3. **Close the open pull requests into the branch.**
-4. **Prepare the notes on `main`** (section 2), then reset the branch in place of the push of section 3, and start the VM workflows, which [a reset can leave out](release-flow.md#what-starts-on-the-branch). `<old-commit>` is the branch's head you checked: the push is refused if the branch has moved since.
+4. **Prepare the notes on `main`** (section 2), then reset the branch in place of the push of section 3, and start the VM workflows, which [a reset can leave out](release-flow.md#what-starts-on-the-branch). `<old-commit>` is the branch's head you checked (the top commit from step 1, or `git rev-parse origin/release/vX.Y`): the push is refused if the branch has moved since.
 
    ```sh
    git push --force-with-lease=release/vX.Y:<old-commit> origin <commit>:refs/heads/release/vX.Y
