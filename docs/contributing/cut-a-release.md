@@ -111,12 +111,19 @@ For the newest minor line, when `main` holds nothing [a patch can't carry](relea
 ### A patch by cherry-pick
 
 1. **The cherry-picks are merged** into `release/vX.Y`, each by its pull request, which the backport workflow opens for a `main` pull request labelled `backport/vX.Y` ([Backporting a fix](release-flow.md#8-backporting-a-fix)). Every step `main` registers under the patch's version [is among them](release-flow.md#6-a-snapshot-for-autark8s-update).
-2. **Prepare the notes on the branch,** as in section 2, and merge the commit into `release/vX.Y`. `scripts/prepare-release` takes the branch's own note files.
+2. **Prepare the notes on a short-lived branch** from `release/vX.Y`, as in section 2, and merge the pull request into `release/vX.Y`. `scripts/prepare-release` takes the branch's own note files.
 
    ```sh
-   git switch release/vX.Y
-   git pull
+   git fetch origin
+   git switch -c docs/prepare-vX.Y.Z origin/release/vX.Y
    scripts/prepare-release vX.Y.Z
+   ```
+
+   Commit with the `git add` and `git commit` the script prints, then push the branch and open a pull request into `release/vX.Y`:
+
+   ```sh
+   git push -u origin docs/prepare-vX.Y.Z
+   gh pr create --base release/vX.Y --fill
    ```
 
 3. **Tag the head of the branch** once its CI is green, as in section 4. If the gate names a workflow with no run on the branch, start it: `gh workflow run <workflow>.yaml --ref release/vX.Y`.
