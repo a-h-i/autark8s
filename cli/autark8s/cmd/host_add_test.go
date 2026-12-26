@@ -22,24 +22,34 @@ func TestAddHostNamesWhatIsMissingOrDoesNotFit(t *testing.T) {
 	for name, c := range map[string]struct {
 		args []string
 		want string
+		// says are the parts of an error whose wording is the flag library's.
+		says []string
 	}{
-		"only an address":           {[]string{"--address", address}, "missing --region, --cpus, --memory-mib"},
-		"no address":                {[]string{"--region", region, "--cpus", "4", "--memory-mib", "65536"}, "missing --address"},
-		"no region":                 {[]string{"--address", address, "--cpus", "4", "--memory-mib", "65536"}, "missing --region"},
-		"no CPUs and no memory":     {[]string{"--address", address, "--region", region}, "missing --cpus, --memory-mib"},
-		"CPUs without memory":       {[]string{"--address", address, "--region", region, "--cpus", "4"}, "missing --memory-mib"},
-		"memory without CPUs":       {[]string{"--address", address, "--region", region, "--memory-mib", "65536"}, "missing --cpus"},
-		"a negative number of CPUs": {[]string{"--address", address, "--region", region, "--cpus", "-1", "--memory-mib", "65536"}, "cpus must be 1 or more"},
-		"--read-hardware with --cpus": {[]string{"--address", address, "--region", region, "--read-hardware", "--cpus", "4"},
-			"if any flags in the group [read-hardware cpus] are set none of the others can be; [cpus read-hardware] were all set"},
-		"--read-hardware with memory": {[]string{"--address", address, "--region", region, "--read-hardware", "--memory-mib", "65536"},
-			"if any flags in the group [read-hardware memory-mib] are set none of the others can be; [memory-mib read-hardware] were all set"},
-		"--read-hardware with no address": {[]string{"--region", region, "--read-hardware"}, "missing --address"},
-		"--read-hardware with a name":     {[]string{"--address", "host.example.com", "--region", region, "--read-hardware"}, `address "host.example.com" is not an IPv4 address`},
-		"--from, which no longer exists":  {[]string{"--from", address, "--region", region}, "unknown flag: --from"},
+		"only an address":                 {[]string{"--address", address}, "missing --region, --cpus, --memory-mib", nil},
+		"no address":                      {[]string{"--region", region, "--cpus", "4", "--memory-mib", "65536"}, "missing --address", nil},
+		"no region":                       {[]string{"--address", address, "--cpus", "4", "--memory-mib", "65536"}, "missing --region", nil},
+		"no CPUs and no memory":           {[]string{"--address", address, "--region", region}, "missing --cpus, --memory-mib", nil},
+		"CPUs without memory":             {[]string{"--address", address, "--region", region, "--cpus", "4"}, "missing --memory-mib", nil},
+		"memory without CPUs":             {[]string{"--address", address, "--region", region, "--memory-mib", "65536"}, "missing --cpus", nil},
+		"a negative number of CPUs":       {[]string{"--address", address, "--region", region, "--cpus", "-1", "--memory-mib", "65536"}, "cpus must be 1 or more", nil},
+		"--read-hardware with --cpus":     {[]string{"--address", address, "--region", region, "--read-hardware", "--cpus", "4"}, "", []string{"none of the others can be", "read-hardware", "cpus"}},
+		"--read-hardware with memory":     {[]string{"--address", address, "--region", region, "--read-hardware", "--memory-mib", "65536"}, "", []string{"none of the others can be", "read-hardware", "memory-mib"}},
+		"--read-hardware with no address": {[]string{"--region", region, "--read-hardware"}, "missing --address", nil},
+		"--read-hardware with a name":     {[]string{"--address", "host.example.com", "--region", region, "--read-hardware"}, `address "host.example.com" is not an IPv4 address`, nil},
+		"--from, which no longer exists":  {[]string{"--from", address, "--region", region}, "", []string{"unknown flag", "--from"}},
 	} {
-		if _, err := run(t, append([]string{"--project", root, "host", "add", "host-1"}, c.args...)...); err == nil || err.Error() != c.want {
+		_, err := run(t, append([]string{"--project", root, "host", "add", "host-1"}, c.args...)...)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if c.want != "" && err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", name, err, c.want)
+		}
+		for _, part := range c.says {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%s: got %v, want %q in it", name, err, part)
+			}
 		}
 	}
 	if entries, _ := os.ReadDir(filepath.Join(root, "topology", "hosts")); len(entries) != 0 {
