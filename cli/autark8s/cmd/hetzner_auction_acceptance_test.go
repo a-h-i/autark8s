@@ -41,6 +41,10 @@ ddr5_bonus = 1.25
 "Intel Core i5-12500" = [15000, 3000]
 `
 
+const playerStub = `#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/sounds"
+`
+
 const auctionPage = "https://www.hetzner.com/sb/?freetext="
 
 type auctionFixture struct {
@@ -81,10 +85,8 @@ printf '%s\n' "$@" >> "$HOME/pages"
 `)
 	}
 	openerPath := os.Getenv("PATH")
-	for _, tool := range []string{"afplay", "pw-play", "paplay", "aplay"} {
-		stubTool(t, tool, `#!/bin/sh
-printf '%s\n' "$*" >> "$HOME/sounds"
-`)
+	for _, tool := range []string{"afplay", "pw-play", "paplay"} {
+		stubTool(t, tool, playerStub)
 	}
 	a := &auctionFixture{t: t, openerPath: openerPath, config: home + "/config/hetzner-auction-watch/config.toml", state: home + "/state/hetzner-auction-watch/", stamp: "Mon, 21 Dec 2026 02:29:02 GMT"}
 	if config != "" {
@@ -393,13 +395,21 @@ func TestAuctionWithoutLinuxPlayers(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux terminal bell fallback")
 	}
-	a := newAuction(t, auctionConfig)
-	t.Setenv("PATH", a.openerPath)
-	a.body = auctionFeed(auctionRow(3132443, auctionCore, 32, "FSN1-DC8", 85))
-	a.execute("", 1, "watch", "--once")
-	a.effects(5, auctionPage+"Core%20i7-6700#auction-watch-order=3132443")
-	writeFile(t, a.state+"robot-sign-in", "signed-out\n")
-	a.body = auctionFeed(auctionRow(3132443, auctionCore, 32, "HEL1-DC8", 85))
-	a.execute("", 1, "watch", "--once")
-	a.effects(2, "https://robot.hetzner.com/server")
+	for _, tools := range [][]string{nil, {"aplay"}} {
+		t.Run(fmt.Sprint(tools), func(t *testing.T) {
+			a := newAuction(t, auctionConfig)
+			t.Setenv("PATH", a.openerPath)
+			for _, tool := range tools {
+				stubTool(t, tool, playerStub)
+			}
+			a.openerPath = os.Getenv("PATH")
+			a.body = auctionFeed(auctionRow(3132443, auctionCore, 32, "FSN1-DC8", 85))
+			a.execute("", 1, "watch", "--once")
+			a.effects(5, auctionPage+"Core%20i7-6700#auction-watch-order=3132443")
+			writeFile(t, a.state+"robot-sign-in", "signed-out\n")
+			a.body = auctionFeed(auctionRow(3132443, auctionCore, 32, "HEL1-DC8", 85))
+			a.execute("", 1, "watch", "--once")
+			a.effects(2, "https://robot.hetzner.com/server")
+		})
+	}
 }
