@@ -1,0 +1,34 @@
+name: spike-talos-docker-upgrade
+# A spike, never merged: talosctl upgrade-k8s on a talosctl cluster create docker cluster.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/spike-talos-docker-upgrade.yaml
+      - .github/spike-upgrade/**
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.15
+          cache: false
+          install_args: --locked talosctl kubectl
+      - name: Spike
+        run: .github/spike-upgrade/run.sh "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: spike-run-${{ matrix.run }}
+          path: ${{ runner.temp }}/out
+          retention-days: 30
