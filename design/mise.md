@@ -36,7 +36,11 @@ For a development project, build the CLI on PATH, run `mise run collection-build
 - **In a shell without `mise activate`,** run a tool as `mise exec -- <tool>`.
 - **The lock covers six platforms:** Linux and macOS, on x86-64 and ARM, and Linux with musl.
 - **mise's own version is pinned where it is installed for you:** in the workflows.
-- **Start mise inside the checkout you work on.** mise applies `!@gitignore` with the rules of the git repository that holds the outermost config, so a worktree below `.claude/worktrees/` can be judged by the main checkout's rules: its tasks find no sources, and pass without running. [.miserc.toml](../.miserc.toml) stops mise looking for config above the checkout. mise reads it from the folder it is started in, not from the folder `-C` names: started outside the repository, `mise -C <worktree>` can still pass so. The `task-sources` check fails a task that finds no sources where the check runs.
+- **Start mise inside the checkout you work on,** or in the main checkout with `mise -C <worktree>`.
+- **[.miserc.toml](../.miserc.toml) stops mise looking for config above the checkout.** Without it, `!@gitignore` uses the outermost config's repository, so tasks in a worktree below `.claude/worktrees/` find no sources and pass without running.
+- **mise reads `.miserc.toml` from its starting folder, not from `-C`.** Started outside the repository, `mise -C <worktree>` can still pass a task without running.
+- **`MISE_CEILING_PATHS`, if set, overrides `.miserc.toml`.**
+- **The `task-sources` check** fails a task that finds no sources where the check runs.
 
 ## 4. What it costs
 
