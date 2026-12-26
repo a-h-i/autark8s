@@ -25,7 +25,7 @@ How traffic from outside reaches an app: one Gateway, HTTPS only, with the app b
   - With a `ListenerSet` the listener sits in the app's namespace beside its routes and comes and goes with the app. A hostname the settings build, such as `radar.${CLUSTER_NAME}.${DNS_DOMAIN}`, keeps it the same in every cluster. An app on a name of its own sets the listener's hostname in each cluster's folder for it, and the Gateway stays untouched.
   - The cost: `ListenerSet` is a newer part of the Gateway API, and cert-manager can't yet read a certificate request from one, so each app writes a `Certificate` of its own.
 - **HTTPS only.** With port 80 holding nothing but a redirect, no app can serve plain HTTP by mistake. HSTS with subdomains covers every name under a domain after one visit.
-- **Certificates come from Let's Encrypt by DNS-01,** so a name gets a certificate before anything answers on it, and wildcard names work. cert-manager proves the name and external-dns writes its record, in the same zone.
+- **Certificates come from ACME issuers by DNS-01** (Let's Encrypt by default), so a name gets a certificate before anything answers on it, and wildcard names work. cert-manager proves the name and external-dns writes its record, in the same zone.
 - **A backend opts in twice:** by the label, and by its own policy. The label alone opens nothing, and a broad policy alone opens nothing.
 - **The gateway-attach label is a marker, not a guard.** A namespace sets it on itself, so review of the repo is what decides who may add a listener.
 
@@ -89,6 +89,6 @@ Nothing enforces a name. This is the convention the platform's own services foll
 
 ## 6. Samples
 
-- **The DNS provider is stated,** in `dns.providers` of `autark8s.yaml`: `autark8s cluster sync` writes the cluster's external-dns, the ADI bridge with the provider's driver, and the issuer `letsencrypt-dns01`, once the cluster has its writer file. Each signs in with the keys of that file, a Secret in the cluster's folder ([DNS](../docs/project/dns.md#the-clusters-records-and-certificates)).
-- **The domain and the ACME email** are `dns.infra.zone` and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`: `autark8s cluster sync` writes them to each cluster's `cluster-vars.yaml` as `DNS_DOMAIN` and `ACME_EMAIL`, where every layer of the platform and of the project substitutes from. `dns-vars.yaml` is v0.1's file; one that still sets either is refused.
+- **The DNS provider and ACME issuers are stated** in `dns.providers` and `certificates.issuers` of `autark8s.yaml`: `autark8s cluster sync` writes the cluster's `external-dns`, and when `certificates.issuers` is present also writes the standalone ADI bridge and `configs/generated/clusterissuers.yaml`, once the cluster has its writer file. Each signs in with the keys of that file, a Secret in the cluster's folder ([DNS](../docs/project/dns.md#the-clusters-records-and-certificates)).
+- **The domain and the legacy ACME email** are `dns.infra.zone` and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`: `autark8s cluster sync` writes `DNS_DOMAIN` and (when set) `ACME_EMAIL` to each cluster's `cluster-vars.yaml`, where every layer of the platform and of the project substitutes from. `dns-vars.yaml` is v0.1's file; one that still sets either is refused.
 - [Quickstart](../docs/quickstart.md) walks through each, and shows other providers.
