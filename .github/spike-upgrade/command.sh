@@ -37,7 +37,7 @@ sops encrypt --age "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" --in-place "$secrets"
 
 talosconfig=$("$work/autark8s" --project "$project" cluster talosconfig cmd)
 talosctl --talosconfig "$talosconfig" version
-talosctl --talosconfig "$talosconfig" upgrade-k8s --to 1.37.4 --dry-run | head -20
+talosctl --talosconfig "$talosconfig" upgrade-k8s --to 1.37.4 --dry-run
 echo "REACHED: the command's talosconfig drives the docker cluster"
 talosctl cluster destroy --name cmd
 rm -rf "$work" "$XDG_RUNTIME_DIR"
