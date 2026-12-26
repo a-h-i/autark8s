@@ -27,13 +27,13 @@ cilium-lzbt2                         0/1     Init:Error   2 (43s ago)
 mount: /sys/fs/bpf: permission denied.
 ```
 
-**With changed values,** each on top of the last line's first two. The agent container then starts and exits, with the same error every time:
+**With changed values,** the agent container then starts and exits, with the same error every time:
 
-| Change                                                                                                                                                   | Gives up                                                        | Result   |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
-| `bpf.autoMount.enabled=false`, `devices=eth0`                                                                                                            | pinned maps that outlive the agent; the NIC name of a real node | fatal    |
-| and off: kube-proxy replacement, socket LB, BPF masquerade, WireGuard and strict mode, L2 announcements, Hubble, L7 proxy, Envoy; legacy host routing on | nearly all the platform sets                                    | the same |
-| the first row, and the agent's hidden `dry-mode`                                                                                                         | the whole datapath, so also policies                            | the same |
+| Change                                                                                                                                                                  | Gives up                                                        | Result   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
+| `bpf.autoMount.enabled=false`, `devices=eth0`                                                                                                                           | pinned maps that outlive the agent; the NIC name of a real node | fatal    |
+| the first row, and off: kube-proxy replacement, socket LB, BPF masquerade, WireGuard and strict mode, L2 announcements, Hubble, L7 proxy, Envoy; legacy host routing on | nearly all the platform sets                                    | the same |
+| the first row, and the agent's hidden `dry-mode`                                                                                                                        | the whole datapath, so also policies                            | the same |
 
 ```text
 level=fatal msg="unable to set memory resource limits" ... error="failed to set memlock rlimit: operation not permitted"
