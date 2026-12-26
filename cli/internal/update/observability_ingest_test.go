@@ -7,6 +7,7 @@ package update_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,6 +146,9 @@ func TestAClusterTheUpdateCantDescribeKeepsItsEntries(t *testing.T) {
 					t.Errorf("does not say %q: %q", want, out)
 				}
 			}
+			if signals := strings.Contains(c.cluster.components, threeSignals); signals != strings.Contains(out, "list its signals, `telemetry: {signals: [metrics, logs, audit]}`, in topology/clusters/ci.yaml") {
+				t.Errorf("names the signals to list: %v: %q", !signals, out)
+			}
 			if read(t, root, ownFile("ci")) != before || strings.Contains(read(t, root, "kubernetes/ci/controllers/generated/kustomization.yaml"), "alloy") {
 				t.Errorf("its files changed:\n%s", read(t, root, ownFile("ci")))
 			}
@@ -154,6 +158,49 @@ func TestAClusterTheUpdateCantDescribeKeepsItsEntries(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestALocalWriterWithACredentialIsKept(t *testing.T) {
+	t.Parallel()
+	root := v023Project(t, v023Settings, map[string]alloyCluster{"observability": {local.resources + credential, local.components, true}})
+	before := read(t, root, ownFile("observability"))
+	out, _, err := stateIngest(t, root)
+	if err != nil || !strings.Contains(out, "it has the local writer and lists a credential") || read(t, root, ownFile("observability")) != before {
+		t.Errorf("%v, said %q, and has:\n%s", err, out, read(t, root, ownFile("observability")))
+	}
+}
+
+// moves is what the step leaves of the project's files that it writes for ci.
+func moves(t *testing.T, root string) string {
+	t.Helper()
+	return read(t, root, "topology/clusters/ci.yaml") + read(t, root, ownFile("ci")) + read(t, root, "kubernetes/ci/controllers/generated/kustomization.yaml")
+}
+
+func TestAStepThatFailedPartwayGoesOn(t *testing.T) {
+	t.Parallel()
+	project := func() string {
+		return v023Project(t, v023Settings, map[string]alloyCluster{"observability": local, "ci": remote})
+	}
+	whole := project()
+	if _, _, err := stateIngest(t, whole); err != nil {
+		t.Fatal(err)
+	}
+	const generated = "kubernetes/ci/controllers/generated/kustomization.yaml"
+	root := project()
+	text := read(t, root, generated)
+	if err := os.Remove(filepath.Join(root, generated)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := stateIngest(t, root); err == nil {
+		t.Fatal("did not fail without the generated folder's kustomization")
+	}
+	write(t, root, generated, text)
+	if _, err := (update.ObservabilityIngest{}).Continue(update.Env{Root: root, Out: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := moves(t, root), moves(t, whole); got != want {
+		t.Errorf("went on to:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -234,7 +281,7 @@ func TestTwoLocalWritersStopTheUpdateUntilThePersonStatesTheIngest(t *testing.T)
 	if got := read(t, root, "autark8s.yaml"); got != stated {
 		t.Errorf("changed what the person wrote:\n%s", got)
 	}
-	if !strings.Contains(res.out, "the cluster a as it is") || read(t, root, ownFile("a")) != local.kustomization() {
+	if !strings.Contains(res.out, "the cluster a as it is") || !strings.Contains(res.out, "it has the local writer, and the ingest gives it the remote one") || read(t, root, ownFile("a")) != local.kustomization() {
 		t.Errorf("a: said\n%s", res.out)
 	}
 	if strings.Contains(read(t, root, ownFile("b")), "autark8s/controllers/alloy") {

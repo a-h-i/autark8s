@@ -99,7 +99,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 		return err
 	}
 	root, out := env.Root(), cmd.OutOrStdout()
-	from, was, err := project.ReadIngestAddress(root)
+	from, err := project.ReadIngest(root)
 	if err != nil {
 		return err
 	}
@@ -107,6 +107,7 @@ func change(cmd *cobra.Command, to project.Ingest) error {
 	if err != nil {
 		return err
 	}
+	was, _ := from.Address(settings.Infra.Zone) // no address without the zone, which the change may be the way out of
 	is, err := to.Address(settings.Infra.Zone)
 	if err != nil {
 		return err
@@ -207,6 +208,9 @@ func describe(i project.Ingest, address string) string {
 		return "nowhere"
 	case i.Cluster == "":
 		return address + ", outside the project"
+	}
+	if address == "" {
+		return "the cluster " + i.Cluster
 	}
 	return address + ", the cluster " + i.Cluster
 }

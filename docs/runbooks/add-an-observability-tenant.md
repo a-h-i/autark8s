@@ -32,7 +32,7 @@ A tenant needs all of these. Without its Alertmanager config, a tenant falls bac
 
 **A cluster:**
 
-The cluster needs its age key and its creation rule in `.sops.yaml` first ([secrets.md](../../design/secrets.md)). Without them, `sops encrypt` fails with "no matching creation rules".
+The project states its [ingest](../project/settings.md#observabilityingest). The cluster needs its age key and its creation rule in `.sops.yaml` first ([secrets.md](../../design/secrets.md)). Without them, `sops encrypt` fails with "no matching creation rules".
 
 1. **What it sends:** check [`telemetry.signals`](../project/topology.md#telemetrysignals-what-a-cluster-sends) of `topology/clusters/<cluster>.yaml`. `autark8s cluster add` writes `metrics`, `logs` and `audit`; a cluster that lists none runs no Alloy. A cluster that accepts OpenTelemetry traces adds `traces`.
 2. **Its credential:** create `kubernetes/<cluster>/controllers/alloy/alloy-ingest.sops.yaml` for the Secret `alloy/alloy-ingest`, encrypted to the cluster:
@@ -49,7 +49,7 @@ The cluster needs its age key and its creation rule in `.sops.yaml` first ([secr
    autark8s cluster sync <cluster> --files-only
    ```
 
-   It writes Alloy and its writer to `kubernetes/<cluster>/controllers/generated/`. A cluster it still names as one without Alloy lacks the file of step 2, or the project states no [ingest](../project/settings.md#observabilityingest).
+   It writes Alloy and its writer to `kubernetes/<cluster>/controllers/generated/`. A cluster it still names as one without Alloy lists no signals (step 1), or lacks the file of step 2; the sync says which.
 
 **A host:** hosts share the tenant `hosts`, so there is nothing to add here. `autark8s host configure <host>...` installs Alloy on the hosts you name (it dry-runs first; pass `--apply` outside a terminal) ([install-a-host.md](../procedures/install-a-host.md)).
 

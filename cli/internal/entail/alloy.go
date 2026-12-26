@@ -41,8 +41,10 @@ var credentialEntry = kustomization.Entry{List: "resources", Value: CredentialFi
 
 // Alloy is what a person is told about a cluster's Alloy; the zero value is nothing.
 type Alloy struct {
-	// ByHand says the cluster's own kustomization lists Alloy, so none is derived for it.
+	// ByHand says the cluster's own kustomization lists Alloy or a part of it, so none is derived for it.
 	ByHand bool
+	// HandSignals are the signals it lists there, separated by commas.
+	HandSignals string
 	// Lacks is the credential file, relative to the project's root, that the cluster needs before it runs Alloy.
 	Lacks string
 	// NoSignals says the project has an ingest, and the cluster's topology file does not say what it sends there.
@@ -82,8 +84,15 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 			return alloyParts{}, err
 		}
 	}
-	if p.Alloy.ByHand, err = project.ListsAlloy(p.root, c.Name); err != nil || p.Alloy.ByHand {
+	if p.Alloy.ByHand, err = project.ListsAlloy(p.root, c.Name); err != nil {
 		return alloyParts{}, err
+	}
+	if p.Alloy.ByHand {
+		p.Alloy.HandSignals, err = handSignals(filepath.Join(p.root, controllers))
+		if err != nil {
+			return alloyParts{}, err
+		}
+		return alloyParts{}, p.refuseLeftParts(controllers, c.Name)
 	}
 	p.Alloy.NoSignals = ingest.Stated() && !c.StatesSignals()
 	credential := path.Join(controllers, CredentialFile)
@@ -115,8 +124,68 @@ func (p *Plan) planAlloy(controllers string, c topology.Cluster, ingest project.
 	return parts, nil
 }
 
-// refuseAdditions refuses a cluster that adds to Alloy in its own kustomization, for a plan that gives it none.
+// handSignals are the platform's signals that the kustomization in folder lists itself.
+func handSignals(folder string) (string, error) {
+	components, err := kustomization.Values(kustomization.File(folder), "components")
+	var out []string
+	for _, c := range components {
+		if _, signal, ok := strings.Cut(path.Clean(c), "autark8s/controllers/alloy/signals/"); ok {
+			out = append(out, signal)
+		}
+	}
+	return strings.Join(out, ", "), err
+}
+
+// runsDerived says whether the generated folder of the cluster's controllers lists Alloy.
+func runsDerived(root, controllers string) (bool, error) {
+	return lists(filepath.Join(root, controllers, Folder, "kustomization.yaml"), "resources", platformAlloy)
+}
+
+// refuseLeftParts refuses a cluster that lists parts of the platform's Alloy without Alloy itself, beside a derived one.
+func (p *Plan) refuseLeftParts(controllers, cluster string) error {
+	derived, err := runsDerived(p.root, controllers)
+	if err != nil || !derived {
+		return err
+	}
+	folder := filepath.Join(p.root, controllers)
+	whole, err := kustomization.Reaches(folder, "controllers/alloy", Folder)
+	if err != nil || whole {
+		return err
+	}
+	parts, err := platformParts(folder)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the cluster %s has its Alloy from %s/%s, and lists parts of the platform's Alloy itself: take %s out of %s first; a signal goes in telemetry.signals of topology/clusters/%s.yaml", cluster, controllers, Folder, strings.Join(parts, ", "), path.Join(controllers, "kustomization.yaml"), cluster)
+}
+
+// platformParts are the entries of the kustomization in folder that are the platform's Alloy or a part of it, or a folder that
+// lists one.
+func platformParts(folder string) ([]string, error) {
+	k, err := readOverlay(folder)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range slices.Concat(k.Resources, k.Components) {
+		part := strings.Contains("/"+path.Clean(e)+"/", "/autark8s/controllers/alloy/")
+		if !part && path.Clean(e) != Folder && !strings.Contains(e, "autark8s/") {
+			if part, err = kustomization.ReachesInto(filepath.Join(folder, e), "controllers/alloy"); err != nil {
+				return nil, err
+			}
+		}
+		if part {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// refuseAdditions refuses a cluster that adds to its derived Alloy in its own kustomization, for a plan that takes it away.
 func (p *Plan) refuseAdditions(controllers, cluster string) error {
+	if derived, err := runsDerived(p.root, controllers); err != nil || !derived {
+		return err
+	}
 	added, err := additions(filepath.Join(p.root, controllers))
 	if err != nil || len(added) == 0 {
 		return err
@@ -131,7 +200,8 @@ func (p *Plan) refuseAdditions(controllers, cluster string) error {
 	return fmt.Errorf("the cluster %s adds to Alloy, and %s: take %s out of %s first", cluster, why, strings.Join(added, ", "), path.Join(controllers, "kustomization.yaml"))
 }
 
-// refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself, adds to it or runs LGTM.
+// refuseNoIngest refuses to leave a project without an ingest while a cluster lists Alloy itself, adds to its derived one or runs
+// LGTM.
 func refuseNoIngest(root string) error {
 	clusters, err := topology.EntryFiles(root)
 	if err != nil {
@@ -139,15 +209,25 @@ func refuseNoIngest(root string) error {
 	}
 	var needs []string
 	for _, c := range clusters {
+		controllers := path.Join("kubernetes", c.Cluster, "controllers")
+		folder := filepath.Join(root, controllers)
 		byHand, err := project.ListsAlloy(root, c.Cluster)
 		if err != nil {
 			return err
 		}
+		derived, err := runsDerived(root, controllers)
+		if err != nil {
+			return err
+		}
 		if byHand {
-			needs = append(needs, fmt.Sprintf("the cluster %s lists Alloy itself: take the entries of %s and %s out of %s first", c.Cluster, project.PlatformAlloy, CredentialFile, project.OwnControllers(c.Cluster)))
-		} else {
-			added, err := additions(filepath.Join(root, "kubernetes", c.Cluster, "controllers"))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
+			parts, err := platformParts(folder)
+			if err != nil {
+				return err
+			}
+			needs = append(needs, fmt.Sprintf("the cluster %s lists Alloy itself: take %s, and %s where it is listed, out of %s first", c.Cluster, strings.Join(parts, ", "), CredentialFile, project.OwnControllers(c.Cluster)))
+		} else if derived {
+			added, err := additions(folder)
+			if err != nil {
 				return err
 			}
 			if len(added) > 0 {
@@ -302,14 +382,19 @@ func aimsAtAlloy(folder, entry string, depth int) bool {
 	return slices.ContainsFunc(files, func(e string) bool { return aimsAtAlloy(at, e, depth+1) })
 }
 
-// inAlloy says whether a document of raw is an object in Alloy's namespace.
+// inAlloy says whether a document of raw is an object in Alloy's namespace, or the namespace itself.
 func inAlloy(raw []byte) bool {
 	docs, err := yamledit.Decode(raw)
 	if err != nil {
 		return false
 	}
 	return slices.ContainsFunc(docs, func(d *yaml.Node) bool {
-		return len(d.Content) > 0 && yamledit.Scalar(yamledit.Get(d.Content[0], "metadata"), "namespace") == alloyNamespace
+		if len(d.Content) == 0 {
+			return false
+		}
+		metadata := yamledit.Get(d.Content[0], "metadata")
+		return yamledit.Scalar(metadata, "namespace") == alloyNamespace ||
+			yamledit.Scalar(d.Content[0], "kind") == "Namespace" && yamledit.Scalar(metadata, "name") == alloyNamespace
 	})
 }
 

@@ -160,7 +160,7 @@ func (o Options) continueState(st *state) error {
 			return o.stop(st, p.Version, stopped)
 		}
 		if o.raises(st, p.Version) {
-			if _, err := (raiseVersions{st}).Apply(Env{Root: o.Root, Version: p.Version, Out: o.Out}); err != nil {
+			if _, err := (raiseVersions{st}).Apply(o.env(st, p.Version)); err != nil {
 				return o.failed(st, p.Version, err, nil)
 			}
 		}
@@ -186,7 +186,7 @@ func (o Options) continueSteps(st *state, v string) ([]Unsettled, error) {
 		if !ok {
 			continue
 		}
-		written, err := c.Continue(Env{Root: o.Root, Version: v, From: st.From, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out})
+		written, err := c.Continue(o.env(st, v))
 		st.Pending.Changed = unionOf(st.Pending.Changed, written)
 		var stop *Stop
 		if errors.As(err, &stop) {

@@ -166,8 +166,10 @@ func checkMoved(root string, section *yaml.Node, ingest Ingest) error {
 	}
 	return fmt.Errorf("this project has not moved to observability.ingest:\n  %s\n"+
 		"run `autark8s update`; it changes nothing on a project that is on this release already, which you move by hand:\n"+
-		"  with an ingest: state observability.ingest in %s, as {cluster: <one of yours>}, {url: <its address>} or both, and remove base_remote_url\n"+
-		"  with none: remove base_remote_url, and each cluster's entries of %s and alloy/alloy-ingest.sops.yaml from its controllers/kustomization.yaml\n"+
+		"  with an ingest: state observability.ingest in %s, as {cluster: <one of yours>}, {url: <its address>} or both, and remove base_remote_url;\n"+
+		"    a cluster that lists Alloy goes on as it is, or follows the ingest once its Alloy entries are out and telemetry.signals of its topology file lists its signals\n"+
+		"  with none: remove base_remote_url, and each cluster's entries of %s and alloy/alloy-ingest.sops.yaml from its controllers/kustomization.yaml;\n"+
+		"    a host goes on sending, to https://observability.<dns.infra.zone> from its next `autark8s host configure`\n"+
 		"  then run `autark8s cluster sync <cluster> --files-only` for each cluster",
 		strings.Join(found, "\n  "), File, PlatformAlloy)
 }
@@ -177,9 +179,10 @@ func OwnControllers(cluster string) string {
 	return path.Join("kubernetes", cluster, "controllers", "kustomization.yaml")
 }
 
-// ListsAlloy says whether the cluster's own controllers list the platform's Alloy, themselves or through a folder of theirs.
+// ListsAlloy says whether the cluster's own controllers list the platform's Alloy or a component of it, themselves or through a
+// folder of theirs.
 func ListsAlloy(root, cluster string) (bool, error) {
-	return kustomization.Reaches(filepath.Join(root, "kubernetes", cluster, "controllers"), "controllers/alloy", "generated")
+	return kustomization.ReachesInto(filepath.Join(root, "kubernetes", cluster, "controllers"), "controllers/alloy", "generated")
 }
 
 // RunsLGTM says whether the cluster's apps list the platform's LGTM.

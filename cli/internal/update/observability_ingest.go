@@ -69,7 +69,7 @@ type alloyOf struct {
 	cluster    string
 	own        string // the kustomization, relative to the project's root
 	base       bool
-	nested     bool // a folder of the cluster's own lists Alloy
+	nested     bool // without base: a folder of the cluster's own lists Alloy, or the cluster lists parts of it
 	credential bool
 	generated  bool // the kustomization lists the generated folder
 	signals    []string
@@ -305,6 +305,8 @@ func (c alloyOf) keeps(root string, ingest project.Ingest) string {
 		gives = "local"
 	}
 	switch {
+	case !c.base && len(c.signals)+len(c.writers)+len(c.unknown) > 0:
+		return "it lists parts of the platform's Alloy without Alloy itself"
 	case !c.base:
 		return "it lists Alloy in a folder of its own"
 	case len(c.unknown) > 0:
@@ -329,16 +331,28 @@ func (c alloyOf) keeps(root string, ingest project.Ingest) string {
 	return ""
 }
 
+// sends are the signals the cluster lists, in the order of the generated folder.
+func (c alloyOf) sends() []string {
+	return slices.DeleteFunc(slices.Clone(ingestSignals), func(s string) bool { return !slices.Contains(c.signals, s) })
+}
+
+func (c alloyOf) signalsToList() string {
+	if len(c.signals) == 0 {
+		return "list what it sends in telemetry.signals"
+	}
+	return "list its signals, `telemetry: {signals: [" + strings.Join(c.sends(), ", ") + "]}`,"
+}
+
 // follow moves the cluster's entries to its generated folder, and its signals to its topology file, or says why it does not.
 func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 	if !c.base && !c.nested {
 		return nil, nil
 	}
 	if why := c.keeps(env.Root, ingest); why != "" {
-		fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: %s. To let it follow observability.ingest, take its Alloy entries out, a writer of its own included, list what it sends in telemetry.signals of topology/clusters/%s.yaml, and run `autark8s cluster sync %s`\n", c.cluster, c.own, why, c.cluster, c.cluster)
+		fmt.Fprintf(env.Out, "left the Alloy of the cluster %s as it is in %s: %s. To let it follow observability.ingest, take its Alloy entries out, a writer of its own included, %s in topology/clusters/%s.yaml, and run `autark8s cluster sync %s`\n", c.cluster, c.own, why, c.signalsToList(), c.cluster, c.cluster)
 		return nil, nil
 	}
-	signals := slices.DeleteFunc(slices.Clone(ingestSignals), func(s string) bool { return !slices.Contains(c.signals, s) })
+	signals := c.sends()
 	topologyFile := path.Join("topology", "clusters", c.cluster+".yaml")
 	changed := []string{topologyFile}
 	if err := stateSignals(filepath.Join(env.Root, topologyFile), signals); err != nil {
@@ -360,12 +374,7 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 		return changed, err
 	}
 	changed = append(changed, c.own)
-	for _, e := range entries {
-		if err := kustomization.Remove(filepath.Join(env.Root, c.own), e); err != nil {
-			return changed, err
-		}
-	}
-	return changed, nil
+	return changed, kustomization.Remove(filepath.Join(env.Root, c.own), entries...)
 }
 
 // stateSignals adds the cluster's signals at the end of its topology file, and changes nothing else in it. One that states them keeps its own.

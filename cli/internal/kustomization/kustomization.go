@@ -60,54 +60,64 @@ func Add(path string, edits []Entry) (int, error) {
 	return added, err
 }
 
-// Remove takes out each entry of a list that is e, with its comment, and the list's key once the list is empty.
-func Remove(file string, e Entry) error {
+// Remove takes the entries out of their lists, in one write: each with its comment, and a list's key once the list is empty.
+func Remove(file string, entries ...Entry) error {
 	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
 		root, err := kustomizationRoot(file, docs)
 		if err != nil {
 			return false, err
 		}
-		list := yamledit.Get(root, e.List)
-		if list == nil || list.Kind != yaml.SequenceNode {
-			return false, nil
-		}
-		kept := list.Content[:0]
-		var left []string
-		for _, n := range list.Content {
-			switch {
-			case !matches(n, e):
-				kept = append(kept, n)
-			case len(kept) > 0:
-				kept[len(kept)-1].FootComment = joinComments(kept[len(kept)-1].FootComment, n.FootComment)
-			default:
-				left = append(left, n.FootComment)
+		changed := false
+		for _, e := range entries {
+			if removeEntry(root, e) {
+				changed = true
 			}
-		}
-		changed := len(kept) < len(list.Content)
-		list.Content = kept
-		if len(kept) > 0 {
-			if len(left) > 0 {
-				kept[0].HeadComment = joinComments(append(left, kept[0].HeadComment)...)
-			}
-			return changed, nil
-		}
-		for i := 0; i+1 < len(root.Content); i += 2 {
-			if root.Content[i+1] != list {
-				continue
-			}
-			comment := joinComments(append([]string{root.Content[i].HeadComment}, left...)...)
-			root.Content = append(root.Content[:i], root.Content[i+2:]...)
-			switch {
-			case comment == "":
-			case i < len(root.Content):
-				root.Content[i].HeadComment = joinComments(comment, root.Content[i].HeadComment)
-			case i > 0:
-				root.Content[i-1].FootComment = joinComments(root.Content[i-1].FootComment, comment)
-			}
-			break
 		}
 		return changed, nil
 	})
+}
+
+func removeEntry(root *yaml.Node, e Entry) bool {
+	list := yamledit.Get(root, e.List)
+	if list == nil || list.Kind != yaml.SequenceNode {
+		return false
+	}
+	before := len(list.Content)
+	kept := list.Content[:0]
+	var left []string
+	for _, n := range list.Content {
+		switch {
+		case !matches(n, e):
+			kept = append(kept, n)
+		case len(kept) > 0:
+			kept[len(kept)-1].FootComment = joinComments(kept[len(kept)-1].FootComment, n.FootComment)
+		default:
+			left = append(left, n.FootComment)
+		}
+	}
+	list.Content = kept
+	if len(kept) > 0 {
+		if len(left) > 0 {
+			kept[0].HeadComment = joinComments(append(left, kept[0].HeadComment)...)
+		}
+		return len(kept) < before
+	}
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i+1] != list {
+			continue
+		}
+		comment := joinComments(append([]string{root.Content[i].HeadComment}, left...)...)
+		root.Content = append(root.Content[:i], root.Content[i+2:]...)
+		switch {
+		case comment == "":
+		case i < len(root.Content):
+			root.Content[i].HeadComment = joinComments(comment, root.Content[i].HeadComment)
+		case i > 0:
+			root.Content[i-1].FootComment = joinComments(root.Content[i-1].FootComment, comment)
+		}
+		break
+	}
+	return len(kept) < before
 }
 
 // Replace puts the path value in the place of old in the list, with the comments of old, or adds it when old is not there.
@@ -154,10 +164,17 @@ func File(folder string) string {
 // Reaches says whether the kustomization in folder, or a folder of its own that it takes in, lists the platform's part, such
 // as controllers/alloy. Entries named in skip are not followed.
 func Reaches(folder, part string, skip ...string) (bool, error) {
-	return reaches(folder, part, skip, map[string]bool{})
+	is := func(entry string) bool { return strings.HasSuffix("/"+entry, "/autark8s/"+part) }
+	return reaches(folder, is, skip, map[string]bool{})
 }
 
-func reaches(folder, part string, skip []string, seen map[string]bool) (bool, error) {
+// ReachesInto is Reaches for the platform's part or anything below it.
+func ReachesInto(folder, part string, skip ...string) (bool, error) {
+	is := func(entry string) bool { return strings.Contains("/"+entry+"/", "/autark8s/"+part+"/") }
+	return reaches(folder, is, skip, map[string]bool{})
+}
+
+func reaches(folder string, is func(entry string) bool, skip []string, seen map[string]bool) (bool, error) {
 	if folder = filepath.Clean(folder); seen[folder] {
 		return false, nil
 	}
@@ -172,7 +189,7 @@ func reaches(folder, part string, skip []string, seen map[string]bool) (bool, er
 		}
 		for _, v := range values {
 			v = path.Clean(v)
-			if strings.HasSuffix("/"+v, "/autark8s/"+part) {
+			if is(v) {
 				return true, nil
 			}
 			if slices.Contains(skip, v) || strings.Contains("/"+v, "/autark8s/") {
@@ -181,7 +198,7 @@ func reaches(folder, part string, skip []string, seen map[string]bool) (bool, er
 			if info, err := os.Stat(filepath.Join(folder, v)); err != nil || !info.IsDir() {
 				continue
 			}
-			if there, err := reaches(filepath.Join(folder, v), part, skip, seen); err != nil || there {
+			if there, err := reaches(filepath.Join(folder, v), is, skip, seen); err != nil || there {
 				return there, err
 			}
 		}

@@ -411,11 +411,7 @@ func (o Options) startedBy() string {
 // apply moves the pins and runs the version's snapshot with the verified digests, and saves what each step changed or could
 // not settle before the next one runs. It returns the files not settled, those of the steps before a failing one included.
 func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
-	from := st.From
-	if len(st.Taken) > 0 {
-		from = st.Taken[len(st.Taken)-1]
-	}
-	env := Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
+	env := o.env(st, v)
 	for _, step := range append([]Step{pinStep{st: st, embeddedTools: o.Snapshots.embedsTools(v)}}, o.Snapshots.For(v).Steps...) {
 		written, err := step.Apply(env)
 		st.Pending.Changed = unionOf(st.Pending.Changed, written)
@@ -438,6 +434,15 @@ func (o Options) apply(st *state, v string) (stopped []Unsettled, err error) {
 		return stopped, err
 	}
 	return stopped, nil
+}
+
+// env is what the steps of version v work with: From is the last version taken.
+func (o Options) env(st *state, v string) Env {
+	from := st.From
+	if len(st.Taken) > 0 {
+		from = st.Taken[len(st.Taken)-1]
+	}
+	return Env{Root: o.Root, Version: v, From: from, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out}
 }
 
 // raises says whether the commit of version v raises the versions of the platform's core parts: the target's alone, so no

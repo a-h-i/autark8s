@@ -199,10 +199,10 @@ func TestAClustersOwnAdditionsKeepItsAlloy(t *testing.T) {
 		"a component that merges into its config": {"components:\n  - drop\n", map[string]string{"kustomization.yaml": metricsFilter}, "drop"},
 		"a component under another name":          {"components:\n  - drop\n", map[string]string{"kustomization.yml": metricsFilter}, "drop"},
 		"a component of components":               {"components:\n  - drop\n", map[string]string{"kustomization.yaml": "kind: Component\ncomponents: [more]\n", "more/kustomization.yaml": metricsFilter}, "drop"},
-		"a signal of the platform's":              {"components:\n  - ../../autark8s/controllers/alloy/signals/traces\n", nil, "signals/traces"},
 		"a policy in its namespace":               {"resources:\n  - drop/policy.yaml\n", map[string]string{"policy.yaml": "kind: NetworkPolicy\nmetadata: { name: p, namespace: alloy }\n"}, "drop/policy.yaml"},
 		"a patch of its release":                  {"patches:\n  - path: drop/patch.yaml\n", map[string]string{"patch.yaml": "kind: HelmRelease\nmetadata: { name: alloy, namespace: alloy }\n"}, "drop/patch.yaml"},
 		"a patch aimed at its release":            {"patches:\n  - path: drop/patch.yaml\n    target: { kind: HelmRelease, name: alloy-rules }\n", map[string]string{"patch.yaml": "- op: remove\n"}, "drop/patch.yaml"},
+		"a patch of its namespace":                {"patches:\n  - path: drop/patch.yaml\n", map[string]string{"patch.yaml": "kind: Namespace\nmetadata: { name: alloy }\n"}, "drop/patch.yaml"},
 		"a patch written in place":                {"patches:\n  - target: { name: alloy }\n    patch: '[]'\n", nil, "the patch of alloy"},
 		"a generator":                             {"configMapGenerator:\n  - { name: alloy-node, namespace: alloy, behavior: merge }\n", nil, "alloy-node"},
 		"another namespace's":                     {"resources:\n  - drop/policy.yaml\npatches:\n  - target: { name: alloy, namespace: monitoring }\n    patch: '[]'\n", map[string]string{"policy.yaml": "kind: NetworkPolicy\nmetadata: { name: alloy, namespace: ours }\n"}, ""},
@@ -255,9 +255,42 @@ func TestTheIngestStaysWhileAnyClusterAddsToAlloy(t *testing.T) {
 	write(t, root, "kubernetes/ci/ci.autark8s.yaml", "")
 	write(t, root, "kubernetes/ci/controllers/kustomization.yaml", "kind: Kustomization\ncomponents:\n  - drop\n")
 	write(t, root, "kubernetes/ci/controllers/drop/kustomization.yaml", metricsFilter)
+	write(t, root, "kubernetes/ci/controllers/generated/kustomization.yaml", "resources: [../../../autark8s/controllers/alloy]\n")
 	state(t, root, "")
 	if p, err := For(root, "t", nil); err == nil || !strings.Contains(err.Error(), "cluster ci adds to Alloy") || !strings.Contains(err.Error(), "drop") {
 		t.Errorf("a sync of another cluster: %v, %v", changes(p), err)
+	}
+}
+
+func TestAnAgentOfTheClustersOwnInItsNamespaceIsNoAddition(t *testing.T) {
+	for _, ingest := range []string{"", "{ cluster: t }", "{ url: https://x.example.com }"} {
+		root := withIngest(t, ingest)
+		sends(t, root, "[]")
+		write(t, root, ownFile, "kind: Kustomization\nresources:\n  - drop\n")
+		write(t, root, filterFolder+"kustomization.yaml", "resources: [agent.yaml]\n")
+		write(t, root, filterFolder+"agent.yaml", "kind: Namespace\nmetadata: { name: alloy }\n---\nkind: ConfigMap\nmetadata: { name: ours, namespace: alloy }\n")
+		sync(t, root)
+		if p := sync(t, root); len(p.Changes) > 0 || len(alloyOf(t, root)) > 0 {
+			t.Errorf("%q: changes %v, runs %v", ingest, changes(p), alloyOf(t, root))
+		}
+	}
+}
+
+func TestAPlatformPartInTheClustersOwnFileGetsNoSecondOne(t *testing.T) {
+	for _, part := range []string{"write/local", "signals/traces"} {
+		own := "kind: Kustomization\nresources:\n  - generated\ncomponents:\n  - ../../autark8s/controllers/alloy/" + part + "\n"
+		root := withIngest(t, "{ cluster: t }")
+		write(t, root, ownFile, own)
+		if p := sync(t, root); !p.Alloy.ByHand || strings.Contains(read(t, root, generatedFile), "alloy") {
+			t.Errorf("%s: says %+v, generated:\n%s", part, p.Alloy, read(t, root, generatedFile))
+		}
+
+		derived := withIngest(t, "{ cluster: t }")
+		sync(t, derived)
+		write(t, derived, ownFile, own)
+		if _, err := For(derived, "t", nil); err == nil || !strings.Contains(err.Error(), part) || !strings.Contains(err.Error(), "cluster t") {
+			t.Errorf("%s beside a derived Alloy: %v", part, err)
+		}
 	}
 }
 

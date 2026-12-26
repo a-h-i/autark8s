@@ -41,6 +41,10 @@ func TestObservabilitySetShowsBothAddressesAndWhatIsLeft(t *testing.T) {
 		"autark8s cluster add later", "mon still runs LGTM", "mon runs no Alloy: it lacks its credential for the ingest, "+p.credential("mon"))
 	p.states(t, map[string]any{"cluster": "later"})
 
+	p.must(t, "observability", "set", "--cluster", "ci", "--apply")
+	p.runs(t, "ci", localAlloy)
+	p.must(t, "observability", "set", "--cluster", "later", "--apply")
+
 	out = p.must(t, "observability", "set", "--cluster", "later")
 	saysAll(t, out, "states https://later."+ingestZone+", the cluster later already", "autark8s cluster add later")
 
@@ -94,6 +98,16 @@ func (p ingestProject) writtenFiles(t *testing.T) map[string]string {
 		}
 	}
 	return files
+}
+
+func TestAnIngestWithoutAnAddressCanBeGivenOne(t *testing.T) {
+	p := newIngestProject(t, nil)
+	p.edit(t, "autark8s.yaml", func(project map[string]any) {
+		project["observability"] = map[string]any{"ingest": map[string]any{"cluster": "mon"}}
+		delete(project["dns"].(map[string]any)["infra"].(map[string]any), "zone")
+	})
+	saysAll(t, p.must(t, "observability", "set", "--cluster", "mon", "--url", ingestOutside, "--apply"), "sends its telemetry to: the cluster mon\n")
+	p.states(t, map[string]any{"cluster": "mon", "url": ingestOutside})
 }
 
 func TestAClusterThatStatesNoSignalsIsNamed(t *testing.T) {
