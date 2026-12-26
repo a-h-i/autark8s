@@ -157,7 +157,7 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 - **It costs more than a fake:** seconds per test, and in CI the image is built for every run that isn't replayed. A step that fakes can hold stays with them.
 - **It has no kernel, drive, network card or initramfs of its own.** What needs one is for [the VM tests](#the-vm-tests).
 - **The test proves that it is in the container before it changes anything,** with `assert_in_test_host`. The container gets no socket, device or namespace of this machine.
-- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile`. The packages in the image are the newest when it was built, which no source shows.
+- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows.
 - **It runs with rootless podman on Linux,** skips elsewhere, and fails in CI where podman is missing.
 
 ### The VM tests
