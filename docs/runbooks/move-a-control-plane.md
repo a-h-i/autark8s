@@ -20,7 +20,7 @@ flowchart TB
   end
 ```
 
-**If you don't see what a step says, stop:** answer no, keep every running control plane running, and [ask for help](../troubleshooting/control-plane-failed.md#ask-for-help). Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
+**If you don't see what a step says, stop:** answer no, keep every running control plane running, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there. Until the reset in step 3.3, a stop loses no data. But a cluster that had one control plane needs both while both are voters.
 
 ## 1. Check that you can start
 
