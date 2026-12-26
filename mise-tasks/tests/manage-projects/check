@@ -1654,14 +1654,38 @@ planted() {
   echo "$BATS_TEST_TMPDIR/planted"
 }
 
+# The object is invalid, so that kubeconform prints its name: the value, as substituted.
 @test "kustomize substitutes a value of several lines whole, and runs none of its lines" {
-  overlay_cm "'\${CLUSTER_NAME}'"
-  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/ci/cluster-vars.yaml"
+  overlay_cm 1
+  yq -i '.metadata.name = "\"${NOTE}\""' "$fx/kubernetes/ci/apps/cm.yaml"
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED) + "\nlast=1"' "$fx/kubernetes/ci/cluster-vars.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
-  [ "$status" -eq 0 ] || {
+  [[ "$output" == *"ConfigMap \"first $BATS_TEST_TMPDIR/planted last=1\" is invalid"* ]] || {
     echo "$output"; return 1
   }
+}
+
+# kubeconform skips the CustomResourceDefinition that comes first, so it can't fail the check on yq's error text.
+@test "kustomize refuses a variables file with a value that holds a NUL, and names the file" {
+  overlay_cm "'\${CLUSTER_NAME:-unset}'"
+  printf 'apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: xs.example.com\n' >"$fx/kubernetes/ci/apps/crd.yaml"
+  yq -i '.resources = ["crd.yaml", "cm.yaml"]' "$fx/kubernetes/ci/apps/kustomization.yaml"
+  rm -r "$fx/kubernetes/ci/controllers"
+  printf '  NOTE: "a\\0b"\n' >>"$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: Flux's variable substitution failed"*"kubernetes/ci/cluster-vars.yaml: its variables can't be read"* ]]
+  [[ "$output" != *"kubeconform failed"* ]]
+}
+
+@test "kustomize refuses a settings file with a map as a value, and names the file" {
+  overlay_cm "'\${CLUSTER_NAME}'"
+  yq -i '.data.NOTE = {"a": "b"}' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/apps: Flux's variable substitution failed"*"kubernetes/settings/operator-oidc-vars.yaml: its variables can't be read"* ]]
+  [[ "$output" != *"kubernetes/ci/apps: kubeconform failed"* ]]
 }
 
 @test "kustomize runs nothing a settings file's value of several lines names" {
