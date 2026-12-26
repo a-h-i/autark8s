@@ -28,6 +28,7 @@ class Server:
         self.by_id.mkdir()
         self.calls = []
         self.breaks = {}
+        self.loses = set()
         self.listed = None
         self.status = folder / "status.json"
         spec = importlib.util.spec_from_file_location("wipe_drives", SCRIPT)
@@ -38,7 +39,9 @@ class Server:
         monkeypatch.setattr(self.wipe, "PIECE", 16 * MIB)
         monkeypatch.setattr(self.wipe, "call", self.call)
         self.os = self.wipe.os
-        monkeypatch.setattr(self.wipe, "os", types.SimpleNamespace(**{**vars(self.os), "write": self.write}))
+        monkeypatch.setattr(
+            self.wipe, "os", types.SimpleNamespace(**{**vars(self.os), "write": self.write, "fsync": self.fsync})
+        )
 
     def disk(self, name, *ids, size=SIZE):
         """A disk full of data, with these by-id names."""
@@ -48,10 +51,18 @@ class Server:
             (self.by_id / did).symlink_to(path)
         return path
 
+    def name(self, fd):
+        return pathlib.Path(self.os.readlink(f"/proc/self/fd/{fd}")).name
+
+    def fsync(self, fd):
+        """Fails for a disk that took the writes and could not keep them."""
+        if self.name(fd) in self.loses:
+            raise OSError(5, "Input/output error")
+        self.os.fsync(fd)
+
     def write(self, fd, data):
         """Writes less than it is given, as a kernel may, and fails where a disk breaks."""
-        name = pathlib.Path(self.os.readlink(f"/proc/self/fd/{fd}")).name
-        left = self.breaks.get(name, SIZE) - self.os.lseek(fd, 0, self.os.SEEK_CUR)
+        left = self.breaks.get(self.name(fd), SIZE) - self.os.lseek(fd, 0, self.os.SEEK_CUR)
         if left <= 0:
             raise OSError(5, "Input/output error")
         return self.os.write(fd, data[: min(left, 5 * MIB)])
@@ -113,6 +124,17 @@ def test_a_drive_of_the_host_file_that_is_missing_is_named_and_the_others_are_er
 def test_a_disk_that_breaks_is_named_and_the_others_are_erased(server, at):
     server.disk("sda", "ata-A")
     server.breaks = {"sda": at}
+    other = server.disk("sdb", "ata-B")
+    assert server.followed(["ata-A", "ata-B"]) == {
+        "erased": ["ata-B"],
+        "problems": ["ata-A was not erased: [Errno 5] Input/output error"],
+    }
+    assert other.read_bytes() == bytes(SIZE)
+
+
+def test_a_disk_that_takes_the_writes_and_loses_them_is_named_and_the_others_are_erased(server):
+    server.disk("sda", "ata-A")
+    server.loses = {"sda"}
     other = server.disk("sdb", "ata-B")
     assert server.followed(["ata-A", "ata-B"]) == {
         "erased": ["ata-B"],
