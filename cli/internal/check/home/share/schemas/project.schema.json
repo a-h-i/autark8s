@@ -43,6 +43,7 @@
       "properties": {
         "issuers": {
           "description": "Named certificate issuers, keyed by ClusterIssuer name (selfsigned is reserved)",
+          "$comment": "Uses patternProperties instead of propertyNames because jsonschema/v6 v6.0.3 aliases vd.vloc on propertyNames errors (validator.go:296).",
           "type": "object",
           "minProperties": 1,
           "properties": { "selfsigned": false },

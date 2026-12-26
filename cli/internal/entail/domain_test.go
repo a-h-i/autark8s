@@ -83,42 +83,20 @@ func TestForAcceptsDNSVarsThatKeepOnlyAWSRegion(t *testing.T) {
 }
 
 func TestForRefusesAnACMEIssuerWithoutAnACMEAddress(t *testing.T) {
-	t.Run("listed from v0.1", func(t *testing.T) {
-		root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
-		write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
-		if msg := forError(t, root); !strings.Contains(msg, "certificates.issuers.letsencrypt-dns01") {
-			t.Errorf("the message doesn't say what to state: %s", msg)
-		}
-	})
-	t.Run("rendered by sync", func(t *testing.T) {
-		root := dnsProject(t, "main", "aws")
-		write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n")
-		_, err := For(root, "t", twoProviders)
-		if err == nil || !strings.Contains(err.Error(), "certificates.issuers.letsencrypt-dns01") {
-			t.Errorf("For: %v", err)
-		}
-	})
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n")
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
+	if msg := forError(t, root); !strings.Contains(msg, "certificates.issuers.letsencrypt-dns01") {
+		t.Errorf("the message doesn't say what to state: %s", msg)
+	}
 }
 
-func TestForRefusesCustomOrNonProductionIssuerOnBridgedCluster(t *testing.T) {
-	for name, tc := range map[string]struct{ certs, want string }{
-		"custom issuer": {
-			leIssuer[:len(leIssuer)-5] + ", company-ca: { acme: { server: https://acme.corp.internal:8443/acme/acme/directory, challenge: dns01 } } } }\n",
-			"certificates.issuers.company-ca is not supported: remove it from autark8s.yaml",
-		},
-		"staging server": {
-			"certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-staging-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n",
-			"set it to https://acme-v02.api.letsencrypt.org/directory",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := dnsProject(t, "main", "aws")
-			write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+tc.certs)
-			_, err := For(root, "t", twoProviders)
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("For: %v, want %q", err, tc.want)
-			}
-		})
+func TestForAllowsLegacyClusterWithACMEEmailAlongsideCustomIssuers(t *testing.T) {
+	certs := "certificates:\n  issuers:\n    letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } }\n    company-ca: { acme: { server: https://acme.corp.internal:8443/acme/acme/directory, challenge: dns01 } }\n"
+	root := domainProject(t, "dns: { infra: { zone: infra.example.com } }\n"+certs)
+	write(t, root, "kubernetes/t/configs/kustomization.yaml", "kind: Kustomization\nresources:\n  - "+letsencrypt+"\n")
+	sync(t, root)
+	if got := read(t, root, varsFile); !strings.Contains(got, "  ACME_EMAIL: admin@example.com\n") {
+		t.Errorf("cluster-vars.yaml lacks ACME_EMAIL:\n%s", got)
 	}
 }
 

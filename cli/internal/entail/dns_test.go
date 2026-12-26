@@ -139,13 +139,121 @@ func TestTwoDNSProvidersBuildABridgeAnExternalDNSEachAndASolverEach(t *testing.T
 
 	configs := documents[object](t, build(t, root, "kubernetes/t/configs"))
 	solvers := fmt.Sprint(find(t, configs, "ClusterIssuer", "letsencrypt-dns01").Spec)
-	for _, want := range []string{"dnsZones:[shop.example.org]", "tsigKeyName:aws", "dnsZones:[t.infra.example.com apps.example.com]", "tsigKeyName:main", "key:main name:adi-bridge-tsig"} {
+	for _, want := range []string{"dnsZones:[shop.example.org]", "tsigKeyName:aws", "dnsZones:[t.infra.example.com apps.example.com]", "tsigKeyName:main", "key:main name:adi-bridge-tsig", "server:https://acme-v02.api.letsencrypt.org/directory", "email:admin@example.com", "privateKeySecretRef:map[name:letsencrypt-dns01-account]"} {
 		if !strings.Contains(solvers, want) {
 			t.Errorf("the issuer lacks %s: %s", want, solvers)
 		}
 	}
 	if again, _ := For(root, "t", twoProviders); len(again.Changes) != 0 {
 		t.Errorf("a second sync changes %v", changes(again))
+	}
+}
+
+func TestMultipleAndCustomACMEIssuersRenderInNameOrderAndRemoveLegacyPatch(t *testing.T) {
+	root := dnsProject(t, "main", "aws")
+	write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n"+
+		"certificates:\n"+
+		"  issuers:\n"+
+		"    staging:\n"+
+		"      acme:\n"+
+		"        server: https://acme-staging-v02.api.letsencrypt.org/directory\n"+
+		"        email: ops@example.com\n"+
+		"        challenge: dns01\n"+
+		"    company-ca:\n"+
+		"      acme:\n"+
+		"        server: https://acme.corp.internal:8443/acme/acme/directory\n"+
+		"        challenge: dns01\n")
+	write(t, root, "kubernetes/t/configs/generated/clusterissuer-patch.yaml", "legacy\n")
+	p := syncDNS(t, root, twoProviders)
+	if !slices.Contains(changes(p), "remove t/configs/generated/clusterissuer-patch.yaml") {
+		t.Fatalf("legacy patch not removed: %v", changes(p))
+	}
+	if _, err := os.Stat(filepath.Join(root, "kubernetes/t/configs/generated/clusterissuer-patch.yaml")); err == nil {
+		t.Error("legacy clusterissuer-patch.yaml still exists")
+	}
+	raw := read(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml")
+	if strings.Contains(raw, "email: \"\"") || strings.Contains(raw, "&") || strings.Contains(raw, "*") {
+		t.Errorf("unexpected empty email or YAML anchor in clusterissuers.yaml:\n%s", raw)
+	}
+	issuers := documents[object](t, raw)
+	if len(issuers) != 2 || issuers[0].Metadata.Name != "company-ca" || issuers[1].Metadata.Name != "staging" {
+		t.Fatalf("expected [company-ca staging], got %+v", issuers)
+	}
+	if acme := issuers[0].Spec["acme"].(map[string]any); acme["server"] != "https://acme.corp.internal:8443/acme/acme/directory" {
+		t.Errorf("company-ca server = %v", acme["server"])
+	} else if _, hasEmail := acme["email"]; hasEmail {
+		t.Errorf("company-ca should omit email, got %v", acme["email"])
+	} else if ref := acme["privateKeySecretRef"].(map[string]any); ref["name"] != "company-ca-account" {
+		t.Errorf("company-ca privateKeySecretRef = %v", ref)
+	}
+	if acme := issuers[1].Spec["acme"].(map[string]any); acme["email"] != "ops@example.com" || acme["privateKeySecretRef"].(map[string]any)["name"] != "staging-account" {
+		t.Errorf("staging acme = %v", acme)
+	}
+	if vars := read(t, root, varsFile); strings.Contains(vars, "ACME_EMAIL") {
+		t.Errorf("cluster-vars.yaml should omit ACME_EMAIL when letsencrypt-dns01 is absent:\n%s", vars)
+	}
+	configs := documents[object](t, build(t, root, "kubernetes/t/configs"))
+	find(t, configs, "ClusterIssuer", "company-ca")
+	find(t, configs, "ClusterIssuer", "staging")
+	find(t, configs, "CiliumNetworkPolicy", "cert-manager-to-adi-bridge")
+}
+
+func TestDNSWritersWithoutCertificatesOmitSolversAndKeepGeneratedEmpty(t *testing.T) {
+	for name, configsListed := range map[string]bool{"unlisted": false, "listed": true} {
+		t.Run(name, func(t *testing.T) {
+			root := newProject(t, node)
+			write(t, root, "autark8s.yaml", settingsHead+"dns: { infra: { zone: infra.example.com } }\n")
+			write(t, root, ownFile, "kind: Kustomization\nresources: []\n")
+			configsBody := "kind: Kustomization\nresources: []\n"
+			if configsListed {
+				configsBody = "kind: Kustomization\nresources:\n  - generated\n"
+			}
+			write(t, root, "kubernetes/t/configs/kustomization.yaml", configsBody)
+			platform, err := filepath.Abs("../../../kubernetes")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(platform, filepath.Join(root, "kubernetes", "autark8s")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, "kubernetes/t/controllers/dns-main.sops.yaml", "apiVersion: v1\nkind: Secret\nmetadata: { name: dns-main, namespace: external-dns }\n")
+			write(t, root, "kubernetes/t/configs/generated/clusterissuers.yaml", "stale\n")
+			write(t, root, "kubernetes/t/configs/generated/clusterissuer-patch.yaml", "legacy\n")
+
+			syncDNS(t, root, twoProviders[:1])
+
+			controllers := documents[object](t, build(t, root, "kubernetes/t/controllers"))
+			find(t, controllers, "HelmRelease", "external-dns-main")
+			if slices.ContainsFunc(controllers, func(d object) bool { return d.Kind == "Deployment" && d.Metadata.Name == "adi-bridge" }) {
+				t.Error("controllers should not deploy standalone adi-bridge without ACME issuers")
+			}
+			if strings.Contains(read(t, root, ownFile), TSIGFile) {
+				t.Errorf("controllers should not add %s without ACME issuers:\n%s", TSIGFile, read(t, root, ownFile))
+			}
+			for _, absent := range []string{
+				"kubernetes/t/controllers/generated/adi-bridge-patch.yaml",
+				"kubernetes/t/controllers/" + TSIGFile,
+				"kubernetes/t/configs/" + TSIGFile,
+				"kubernetes/t/configs/generated/clusterissuers.yaml",
+				"kubernetes/t/configs/generated/clusterissuer-patch.yaml",
+			} {
+				if _, err := os.Stat(filepath.Join(root, absent)); err == nil {
+					t.Errorf("expected %s to be absent", absent)
+				}
+			}
+			genPath := filepath.Join(root, "kubernetes/t/configs/generated/kustomization.yaml")
+			if configsListed {
+				got := read(t, root, "kubernetes/t/configs/generated/kustomization.yaml")
+				if !strings.Contains(got, "resources: []\n") {
+					t.Errorf("expected empty resources in configs/generated/kustomization.yaml:\n%s", got)
+				}
+				if out := build(t, root, "kubernetes/t/configs"); strings.Contains(out, "ClusterIssuer") {
+					t.Errorf("configs should contain no ClusterIssuer:\n%s", out)
+				}
+			} else if _, err := os.Stat(genPath); err == nil {
+				t.Error("expected configs/generated/kustomization.yaml to be absent when unlisted")
+			}
+		})
 	}
 }
 
