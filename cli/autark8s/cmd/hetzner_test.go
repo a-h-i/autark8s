@@ -82,6 +82,21 @@ func TestRobotReportsMiseFailure(t *testing.T) {
 	}
 }
 
+func TestRobotReportsWhyCredentialsCannotBeRead(t *testing.T) {
+	for _, tc := range []struct{ name, sops, want string }{
+		{"locked key", `printf 'fixture-pass \033[31mraw-sentinel' >&2; exit 1`, "cannot read accounts/hetzner-robot.sops.yaml with sops: check that your age key opens it and that it is a mapping of strings"},
+		{"no username", `echo '{"username":"","password":"fixture-pass"}'`, "no Robot username or password in accounts/hetzner-robot.sops.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRobotReads(t)
+			stubTool(t, "sops", "#!/bin/sh\n"+tc.sops+"\n")
+			if _, err := f.query(nil, "list"); err == nil || err.Error() != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
 type robotErrorResponse struct {
 	inventory *robotReads
 	status    int

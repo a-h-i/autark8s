@@ -364,3 +364,12 @@ func TestProjectFileEditsKeepItsMode(t *testing.T) {
 		t.Errorf("mode became %v", info.Mode().Perm())
 	}
 }
+
+func TestAdminSSHKeysNamesTheLineOfBrokenSettings(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, File), "admins:\n\tada: key-sentinel\n")
+	_, err := AdminSSHKeys(root)
+	if want := "cannot read settings in autark8s.yaml near line 2"; err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}

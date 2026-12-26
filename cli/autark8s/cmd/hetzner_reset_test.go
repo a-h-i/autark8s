@@ -59,6 +59,9 @@ func TestResetBootAmbiguity(t *testing.T) {
 			if fault == "multiple" {
 				keyReport(t, out, "rescue", "windows", "ambiguous")
 			}
+			if fault == "BOOT_NOT_AVAILABLE" {
+				keyReport(t, out, `GET /boot/101: 404 Not Found \(BOOT_NOT_AVAILABLE\)`)
+			}
 		})
 	}
 }
