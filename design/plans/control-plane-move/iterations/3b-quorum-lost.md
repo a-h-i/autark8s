@@ -1,6 +1,6 @@
 # Iteration 3b: quorum lost
 
-Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices))
+Status: approved 2026-12-23, amended 2026-12-24 ([the pages' rules](#the-choices)). Built: 4a-i and 4a-ii, which are scenarios 1, 7, 16, 17, 18, the first half of 12, and the part of 2 that names what is left. Next: 4b, then 6.
 
 **Decided (Ahmed, 2026-12-23).** The reasons, and what was rejected, are in [The choices](#the-choices).
 
@@ -158,18 +158,18 @@ Proven by `lost` and `rebuild`, each also run on three control planes. All three
 
 ## Pull requests
 
-Each is a page change with the stage that proves it. Nothing starts before [#1054](https://github.com/a-h-i/autark8s/pull/1054) and [#1081](https://github.com/a-h-i/autark8s/pull/1081) have merged.
+Each is a page change with the stage that proves it. 4a-i merged as [#1209](https://github.com/a-h-i/autark8s/pull/1209) and [#1210](https://github.com/a-h-i/autark8s/pull/1210), and 4a-ii as [#1250](https://github.com/a-h-i/autark8s/pull/1250) and [#1251](https://github.com/a-h-i/autark8s/pull/1251).
 
-| Order | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
-| ----- | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
-| 1st   | 4a-i  | Both all-lost pages refuse when a control plane is left                   | 7, 17        | nothing more                                  | 55 min        |
-| 2nd   | 4a-ii | Stopped control planes are started, or the survivor's reader stops safely | 16, 18, 1, 2 | 4a-i, the editor's rename of the restore page | 55 min        |
-| 3rd   | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
-| 4th   | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
-| later | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
-| later | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
-| later | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
-| last  | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
+| Order  | #     | Outcome                                                                   | Scenarios    | Also waits for                                | One clean run |
+| ------ | ----- | ------------------------------------------------------------------------- | ------------ | --------------------------------------------- | ------------- |
+| merged | 4a-i  | Both all-lost pages refuse when a control plane is left                   | 7, 17        | nothing more                                  | 55 min        |
+| merged | 4a-ii | Stopped control planes are started, or the survivor's reader stops safely | 16, 18, 1, 2 | 4a-i, the editor's rename of the restore page | 55 min        |
+| 3rd    | 4b    | One survives, the others are gone                                         | 3, 4, 11     | 4a-ii                                         | 65 min        |
+| 4th    | 6     | One survives, the others' hosts are dead                                  | 6            | 4b, the dead-host page (3a)                   | 95 min        |
+| later  | 2     | Every control plane lost, with a snapshot                                 | 8            | 4a-i                                          | 60 min        |
+| later  | 3     | Every control plane lost, without a snapshot                              | 9            | 2                                             | 65 min        |
+| later  | 1     | A damaged snapshot is retried safely                                      | 12           | 4a-ii                                         | 45 min        |
+| last   | 5     | One survives and has restarted                                            | 5            | 4b                                            | 85 min        |
 
 - **13, 14 and 15** hold in each of them, and so does one warning: no restart before the snapshot. 14 costs up to 110 minutes when all three stages run.
 - **A troubleshooting page, "A control plane's VM is stopped", comes from a spike:** why it stopped is often not known, so no page demands it. It comes with 4a-ii. It doesn't look at the disk: a wiped one that is started waits and changes nothing, and the page's last step stops the reader.
@@ -213,7 +213,6 @@ Each is a page change with the stage that proves it. Nothing starts before [#105
 - Whether a survivor can lack the last writes, and which of several disks is newest.
 - From one control plane back to three on new hosts, and every control plane's host dead.
 - More than one worker, and a real volume driver: the claim is a hand-made `hostPath` volume.
-- The replace page's claim about a plain sync: its row stays open.
 
 ## Unsure
 

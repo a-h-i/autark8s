@@ -150,7 +150,7 @@ Two syncs on one workstation can't mix their ISOs, since each run builds in a fo
   - OpenTofu hides a provisioner's normal output here, since the config is sensitive, and shows all of it when the step fails, after the whole command. So the command is one short call of the script, and each message says everything by itself.
   - No shell trace, and no `virsh` output on the apply's log but its messages.
   - Pages that list what a sync plans, or tell an adopter when to answer no, have to name the new entry: the control plane runbooks in `docs/runbooks/`, `docs/contributing/dev-platform-tests.md` and the stages in `tests/e2e/`.
-  - [The scenarios for replacing a lost control plane](../control-plane-move/iterations/replace-by-sync.md) count six actions that a reader may accept. Without `terraform_data.system_disk` there are five. Whichever of the two is built second brings them in line. They never grow to accept another node's change.
+  - [The page that replaces a lost control plane](../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md) lists the five changes a reader may accept, since `terraform_data.system_disk` is gone. They never grow to accept another node's change.
 
 ## What each run covers
 
