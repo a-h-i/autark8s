@@ -90,7 +90,7 @@ The judgements run in the order of the table. Each step's output is in its log.
 | ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
 | `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
-| `interrupt` | Interrupted after the first API server, it fails, lists what is done on each node and leaves no `talosctl`.       | Doesn't interrupt.                       |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
 | `resume`    | The next run succeeds, names `cluster sync`, and everything runs v1.37.4.                                         | Skips the second run.                    |
 | `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
 | `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |

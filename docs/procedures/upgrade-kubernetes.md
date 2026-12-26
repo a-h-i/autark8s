@@ -40,7 +40,7 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 
 ## When it stops
 
-A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. In each case it lists the components done on each node, and a node that was in the middle of a step may still finish it by itself. Run `autark8s cluster upgrade <cluster>` again: it carries on from there.
+A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished is not in that list. A node that was in the middle of a step may still finish it by itself. Run `autark8s cluster upgrade <cluster>` again: it carries on from there.
 
 If the dry run then says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
 

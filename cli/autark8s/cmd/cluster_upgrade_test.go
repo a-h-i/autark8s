@@ -5,9 +5,11 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -20,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/release"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 	"github.com/a-h-i/autark8s/cli/internal/upgrade"
 )
@@ -277,7 +280,7 @@ func TestUpgradeStopsAStepThatTakesTooLongAndListsWhatIsDone(t *testing.T) {
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v", err)
 	}
-	holds(t, out, "done on each node:\n"+
+	holds(t, out, "this run finished, on each node:\n"+
 		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n"+
 		"  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n"+
 		"  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n"+
@@ -376,7 +379,7 @@ func TestAnInterruptedUpgradeListsWhatIsDoneAndLeavesNoTalosctl(t *testing.T) {
 			if err == nil || err.Error() != "context canceled" {
 				t.Errorf("got %v", err)
 			}
-			holds(t, out, "the upgrade of small was interrupted\ndone on each node:\n",
+			holds(t, out, "the upgrade of small was interrupted\nthis run finished, on each node:\n",
 				"  small-cp-1 (10.32.1.10): kube-apiserver\n  small-cp-2 (10.32.1.12): nothing\n",
 				"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
 			p.gone(t)
@@ -394,6 +397,55 @@ func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
 	contains(t, out,
 		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-worker-1 (10.32.1.11): nothing\n",
 		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
+}
+
+// A run that carries on and stops before any step has finished nothing itself, whatever an earlier run did.
+func TestAStoppedUpgradeListsOnlyWhatThisRunFinished(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = time.Second
+	p.hang(t, "upgrade", "upgrade", "pre-pulling registry.k8s.io/kube-scheduler", 1)
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil {
+		t.Error("the upgrade did not fail")
+	}
+	holds(t, out, "this run finished, on each node:\n  small-cp-1 (10.32.1.10): nothing\n  small-cp-2 (10.32.1.12): nothing\n"+
+		"  small-cp-3 (10.32.1.13): nothing\n  small-worker-1 (10.32.1.11): nothing\n")
+}
+
+// The command runs in a process of its own here, so that its standard output is a real pipe whose reader goes away.
+func TestUpgradeWaitsForTalosctlWhenTheReaderOfItsOutputIsGone(t *testing.T) {
+	if root := os.Getenv("AUTARK8S_TEST_UPGRADE_IN"); root != "" {
+		cmd := NewWith("test", func(string) release.Verifier { return fakeVerifier{} })
+		cmd.SetArgs([]string{"--project", root, "cluster", "upgrade", "small", "--apply"})
+		_ = cmd.Execute()
+		os.Exit(0) // before the test runner prints into the closed pipe
+	}
+	p := newUpgradeProject(t)
+	started, closed, ended := filepath.Join(p.answers, "started"), filepath.Join(p.answers, "closed"), filepath.Join(p.answers, "ended")
+	p.script(t, "upgrade", ": >"+started+"\nwhile [ ! -e "+closed+" ]; do sleep 0.05; done\necho 'updating manifests'\nsleep 1\n: >"+ended+"\n")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$")
+	child.Env = append(os.Environ(), "AUTARK8S_TEST_UPGRADE_IN="+p.root)
+	out, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, out) }()
+	for _, err := os.Stat(started); err != nil && ctx.Err() == nil; _, err = os.Stat(started) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	out.Close()
+	writeFile(t, closed, "")
+	if err := child.Wait(); err != nil {
+		t.Errorf("the command ended with %v", err)
+	}
+	if _, err := os.Stat(ended); err != nil {
+		t.Error("the command ended before talosctl did")
+	}
 }
 
 func TestUpgradeRefusesAClusterWithNoKubernetesVersion(t *testing.T) {

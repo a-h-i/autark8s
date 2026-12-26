@@ -9,10 +9,7 @@ import (
 	"slices"
 )
 
-// kubeProxy is the component whose step talosctl starts and never ends.
-const kubeProxy = "kube-proxy"
-
-var components = []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", kubeProxy, "kubelet"}
+var components = []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", "kube-proxy", "kubelet"}
 
 var (
 	headingLine   = regexp.MustCompile(`^updating "?([a-z-]+)"? to version `)
@@ -55,7 +52,7 @@ func (p Progress) Followed() bool { return p.known }
 // Step is the step talosctl was in last.
 func (p Progress) Step() Step { return p.step }
 
-// Done are the components that talosctl finished on the node at address, in the order it did; kube-proxy is never among them.
+// Done are the components that talosctl finished on the node at address, in the order it did; it never says so of kube-proxy.
 func (p Progress) Done(address string) []string { return p.done[address] }
 
 // Addresses are the nodes that talosctl finished a component on.
@@ -89,7 +86,7 @@ func (p *Progress) read(line string) bool {
 		p.known = p.known || slices.Contains(components, p.component)
 		return true
 	case message == "successfully updated":
-		if p.component != kubeProxy && !slices.Contains(p.done[node], p.component) {
+		if !slices.Contains(p.done[node], p.component) {
 			p.done[node] = append(p.done[node], p.component)
 		}
 		p.step.Waiting = message

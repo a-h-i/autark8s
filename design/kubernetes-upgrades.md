@@ -18,6 +18,8 @@ It is `talosctl`'s own, image pre-pull included: it prints each component's chan
 
 - **Each step has 10 minutes:** the start, each image pull, each component on each node, and the manifests. The clock starts again at each line `talosctl` prints for a new one, so the size of the cluster doesn't matter and a stop names the node and what it waited for.
   - `talosctl` waits without a limit for a kubelet that doesn't come back ([`kubelet.go`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L121-L157)). Its own pod wait ends after 5 minutes and gives the reason, so the limit is longer.
+  - **Not one deadline for the whole run,** which waits hours for a dead kubelet on a large cluster.
+  - **Not a stop after 10 minutes without output,** which depends on how often `talosctl` prints and doesn't say which node is done.
 - **It reads `talosctl`'s output,** so a dry run that shows no step the command knows stops it before it asks: without the steps, the limit would cut a healthy upgrade. An adopter who pinned a `talosctl` with other lines can't use the command. The tests replay the recorded output of the pinned one, [`talosctl-upgrade-k8s.yaml`](../cli/internal/upgrade/testdata/talosctl-upgrade-k8s.yaml).
 - **A stop kills `talosctl`,** with `SIGTERM` and after 5 seconds `SIGKILL`: one that lived on would go on to the next node. A node in the middle of a step may still finish it. Running the command again carries on: `talosctl` skips what is done.
 - **kube-proxy** is patched though the clusters run none, and `talosctl` never says it is done.
