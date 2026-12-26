@@ -1,0 +1,29 @@
+---
+# The sums the server checks the installer's files against, read on the workstation. Changes nothing.
+- name: Read the installer's checksums from the tree, on the workstation
+  ansible.builtin.uri:
+    url: "{{ install_tree }}/.treeinfo"
+    return_content: true
+  delegate_to: localhost
+  register: install_treeinfo_fetch
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse a tree the workstation cannot read
+  ansible.builtin.assert:
+    that: install_treeinfo_fetch.status | default(-1) == 200
+    fail_msg: >-
+      The workstation cannot read {{ install_tree }}/.treeinfo: {{ install_treeinfo_fetch.msg | default('no answer') }}.
+      The {{ install_run_name }} checks the installer against it. Nothing was changed.
+    quiet: true
+
+- name: Take the installer's checksums from the tree
+  ansible.builtin.set_fact:
+    install_checksums: "{{ install_treeinfo_fetch.content | autark8s.host.install_treeinfo }}"
+
+- name: Refuse a tree that lists no checksum for the installer
+  ansible.builtin.assert:
+    that: install_checksums.errors | length == 0
+    fail_msg: "{{ install_tree }}/.treeinfo has no sha256 for {{ install_checksums.errors | join(', ') }}. Nothing was changed."
+    quiet: true

@@ -32,7 +32,8 @@ A run is this round on one scope, as [`.agents/review-boards/scopes.md`](../../r
 
 ```sh
 scripts/board work renovate bumps
-gh pr view <n> --json body,statusCheckRollup
+scripts/comments <n>
+gh pr view <n> --json statusCheckRollup
 ```
 
 `waiting` gives the ones the last runs left waiting, and on what. Check that first: a rebase may have finished, or the maintainer may have acted.
@@ -49,9 +50,9 @@ gh pr view <n> --json body,statusCheckRollup
    - **Otherwise** the bump caused it: find the cause.
 
    ```sh
-   gh issue view 3 --json body -q .body > /tmp/dashboard.md
-   sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md
-   gh issue edit 3 --body-file /tmp/dashboard.md
+   scripts/comments 3 | jq -er .body > /tmp/dashboard.md &&
+     sed -i 's|- \[ \] \(<!-- rebase-branch=<headRefName> -->\)|- [x] \1|' /tmp/dashboard.md &&
+     gh issue edit 3 --body-file /tmp/dashboard.md
    ```
 
 Then one verdict each:

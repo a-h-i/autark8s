@@ -2,7 +2,8 @@ name: install-vm
 # Runs the install playbook against throwaway VMs, one for each shape of host: UEFI or
 # BIOS, the system on one drive or on a mirror, and one that the host playbook set up and
 # that is installed over while it runs (tests/host-vm/install). One job only jumps into the
-# installer, from Debian and from AlmaLinux (tests/host-vm/jump). The install takes a host's
+# installer, from Debian and from AlmaLinux (tests/host-vm/jump), and one wipes a host that
+# was installed and set up (tests/host-vm/wipe). The install takes a host's
 # packages as the commit builds them, signed with a key made in the job (tests/host-vm/repo.sh), so a
 # change to them runs this workflow too.
 # Its cli/ paths are the packages whose code its host verbs run, not all that they import.
@@ -16,6 +17,7 @@ on:
       - ansible/ansible_collections/autark8s/host/playbooks/install.yml
       - ansible/ansible_collections/autark8s/host/playbooks/host.yml
       - ansible/ansible_collections/autark8s/host/playbooks/reboot.yml
+      - ansible/ansible_collections/autark8s/host/playbooks/wipe.yml
       - ansible/requirements.yml
       - cli/go.mod
       - cli/go.sum
@@ -63,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [jump, uefi, uefi-mirror, bios, bios-mirror, running]
+        variant: [jump, uefi, uefi-mirror, bios, bios-mirror, running, wipe]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,7 +96,11 @@ jobs:
         env:
           VARIANT: ${{ matrix.variant }}
           IMAGE_RUNTIME: docker
-        run: if [[ $VARIANT == jump ]]; then tests/host-vm/jump; else tests/host-vm/install "$VARIANT"; fi
+        run: |
+          case $VARIANT in
+            jump | wipe) "tests/host-vm/$VARIANT" ;;
+            *) tests/host-vm/install "$VARIANT" ;;
+          esac
       - name: Keep the logs of a failed install
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -103,4 +109,5 @@ jobs:
           path: |
             .cache/host-vm/install/*/*.log
             .cache/host-vm/jump/*/*.log
+            .cache/host-vm/wipe/*/*.log
           include-hidden-files: true

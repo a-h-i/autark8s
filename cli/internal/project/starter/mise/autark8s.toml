@@ -47,7 +47,8 @@ flux-operator = "0.65.0"
 "aqua:prometheus/prometheus" = "3.17.0"
 # amtool checks the Alertmanager configs (the alertmanager-config check).
 "aqua:prometheus/alertmanager" = "0.35.1"
-# prettier formats YAML, JSON and Markdown (the format tasks).
+# prettier formats YAML, JSON and Markdown (the format tasks), and runs on node.
+node = "24.24.0"
 prettier = "3.10.3"
 
 # lokitool checks the rules Loki's ruler runs (the alert-rules check). It has the version of the Loki chart's app.

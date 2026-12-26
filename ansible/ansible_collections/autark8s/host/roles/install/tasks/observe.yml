@@ -1,0 +1,26 @@
+---
+# What the guard judges: the host as its host file declares it, and the server as it is. Changes nothing.
+- name: Describe the host as its host file declares it
+  ansible.builtin.set_fact:
+    install_declared:
+      name: "{{ inventory_hostname }}"
+      ansible_host: "{{ ansible_host }}"
+      hardware_drives: "{{ hardware_drives | default([]) }}"
+      uplink_mac: "{{ uplink_mac | default(none) }}"
+      storage: "{{ storage | default({}) }}"
+      clusters: "{{ clusters | default([]) | map(attribute='name') | list }}"
+      nameservers: "{{ install_nameservers }}"
+      project_nameservers: "{{ resolvers_servers | default([]) }}"
+
+- name: Observe the server, read only
+  ansible.builtin.raw: "{{ item.cmd }}"
+  loop: "{{ install_declared | autark8s.host.install_commands }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: install_raw
+  changed_when: false
+  failed_when: false
+  ignore_unreachable: true
+  check_mode: false
+  vars:
+    ansible_ssh_use_tty: false

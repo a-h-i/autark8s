@@ -7,8 +7,6 @@ min_version = "2026.12.18"
 
 [tools]
 # The tools only this repository runs.
-# node runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
-node = "24.24.0"
 # jq shapes Renovate's report in scripts/outdated.
 jq = "1.8.2"
 bats = "1.14.0"
@@ -26,7 +24,7 @@ go = "1.27.5"
 ripgrep = "16.0.0"
 fd = "10.5.2"
 # jsonschema lints the JSON Schemas (the lint:schemas task).
-jsonschema = "17.3.3"
+jsonschema = "17.3.4"
 # hadolint checks the images' Dockerfiles; trivy scans the built images (scripts/scan-image).
 hadolint = "2.17.0"
 trivy = "0.77.0"
@@ -63,6 +61,8 @@ flux-operator = "0.65.0"
 "aqua:grafana/alloy" = "1.23.0"
 "aqua:prometheus/prometheus" = "3.17.0"
 "aqua:prometheus/alertmanager" = "0.35.1"
+# node also runs Renovate for scripts/outdated, and its npm installs what scripts/diagrams pins.
+node = "24.24.0"
 prettier = "3.10.3"
 
 # lokitool checks the rules Loki's ruler runs (the alert-rules check). It has the version of the Loki chart's app.

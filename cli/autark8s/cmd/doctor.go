@@ -26,7 +26,7 @@ func doctorCommand() *cobra.Command {
 			"`repo`, the default, is for editing the project and running `autark8s check`: bash 5, mise and the project's tools at their pinned versions, `mise.lock`, and git's `origin`. " +
 			"`admin` adds what decrypting secrets and reaching hosts and clusters needs: your age key, where decrypted files go, `xorriso`, `ssh-keygen` and `ssh-keyscan`.\n\n" +
 			"It changes nothing. With `--fix` it first fixes the workstation's tools, and refuses to run as root: `mise self-update` when mise is older than the project needs, " +
-			"`mise lock` when `mise.lock` is missing, which writes it in the project, and `mise install --locked`. What needs root or an age key, it names the command or page for. " +
+			"`mise lock` when `mise.lock` is missing, which writes it in the project and needs the project's `uv`, installed first, and `mise install --locked`. What needs root or an age key, it names the command or page for. " +
 			"A fix that fails is printed, and the checks still run.",
 		Example: "  autark8s doctor\n  autark8s doctor admin --fix",
 		Args:    cobra.MatchAll(cobra.MaximumNArgs(1), cobra.OnlyValidArgs),

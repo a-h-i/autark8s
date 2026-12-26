@@ -6,7 +6,8 @@
 # Sourced by the host VM test: starts, reaches and stops one QEMU VM.
 # The caller sets HOST_VM_STATE, a folder for this VM's disks, keys and logs.
 #   vm_variant <name>          the VM's shape: uefi (the default) and uefi-mirror have UEFI firmware and NVMe
-#                              drives, bios and bios-mirror have BIOS and virtio drives; a mirror has two system drives
+#                              drives, bios and bios-mirror have BIOS and virtio drives; a mirror has two system drives;
+#                              wipe is uefi-mirror with a host file of its own (tests/host-vm/wipe)
 #   vm_drive_id <serial>       the name a drive with that serial has under /dev/disk/by-id on the VM
 #   vm_prepare <qcow2...>      the VM's drives: those system drives and two blank data drives
 #   vm_launch [qemu args...]   starts QEMU in the background, its SSH on VM_PORT and its 6443 on VM_API_PORT
@@ -49,10 +50,10 @@ vm_variant() {
   HOST_VM_VARIANT=$1
   case $1 in
     uefi) HOST_VM_FIRMWARE=uefi HOST_VM_BUS=nvme HOST_VM_SYSTEM_SERIALS=(VMSYS0001) ;;
-    uefi-mirror) HOST_VM_FIRMWARE=uefi HOST_VM_BUS=nvme HOST_VM_SYSTEM_SERIALS=(VMSYS0001 VMSYS0002) ;;
+    uefi-mirror | wipe) HOST_VM_FIRMWARE=uefi HOST_VM_BUS=nvme HOST_VM_SYSTEM_SERIALS=(VMSYS0001 VMSYS0002) ;;
     bios) HOST_VM_FIRMWARE=bios HOST_VM_BUS=virtio HOST_VM_SYSTEM_SERIALS=(VMSYS0001) ;;
     bios-mirror) HOST_VM_FIRMWARE=bios HOST_VM_BUS=virtio HOST_VM_SYSTEM_SERIALS=(VMSYS0001 VMSYS0002) ;;
-    *) vm_die "no variant $1: uefi, uefi-mirror, bios or bios-mirror" ;;
+    *) vm_die "no variant $1: uefi, uefi-mirror, bios, bios-mirror or wipe" ;;
   esac
 }
 vm_variant uefi
