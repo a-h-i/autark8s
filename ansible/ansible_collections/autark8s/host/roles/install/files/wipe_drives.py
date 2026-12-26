@@ -60,23 +60,27 @@ def call(*argv):
 
 
 def refuse_other_disks(ids):
-    """Raises when the installer has a disk that is none of the targets, or can't list them; zram is memory."""
+    """Raises when the installer has a disk that is none of the targets, or lists none; zram is memory."""
     listed = call("lsblk", "-dnpo", "NAME,TYPE")
     if listed.returncode != 0:
         raise OSError(f"the disks could not be listed: {listed.stderr.strip()}; nothing was erased")
-    disks = [name for name, kind in map(str.split, listed.stdout.splitlines()) if kind == "disk"]
+    listing = [line.split() for line in listed.stdout.splitlines()]
+    disks = [name for name, kind in listing if kind == "disk" and not name.startswith("/dev/zram")]
+    if not disks:
+        raise OSError("the server lists no disk; nothing was erased")
     targets = {os.path.realpath(BY_ID + did) for did in ids}
-    others = [disk for disk in disks if disk not in targets and not disk.startswith("/dev/zram")]
+    others = [disk for disk in disks if disk not in targets]
     if others:
         raise OSError(f"the disk {', '.join(others)} is on the server and was not in the preview; nothing was erased")
 
 
-def release_drives(status):
+def release_drives(ids, status):
     """Erases the key of every LUKS volume, then takes down what holds the drives: volume groups and arrays."""
     # An array that lacks a member, or a volume group on one, can hide a LUKS volume until it is started.
     call("mdadm", "--incremental", "--run", "--scan")
     call("vgchange", "-ay")
     call("udevadm", "settle")
+    refuse_other_disks(ids)
     listed = call("lsblk", "-nlpo", "NAME,FSTYPE")
     if listed.returncode != 0:
         status.problem(f"the LUKS volumes could not be listed: {listed.stderr.strip()}")
@@ -173,7 +177,7 @@ def main(sizes):
     try:
         call("udevadm", "settle")
         refuse_other_disks(sizes)
-        release_drives(status)
+        release_drives(sizes, status)
         with concurrent.futures.ThreadPoolExecutor(len(sizes)) as pool:
             list(pool.map(lambda did: erase(did, sizes[did], status), sizes))
     except Exception as error:

@@ -155,6 +155,43 @@ def test_a_disk_that_is_no_target_ends_the_wipe_before_anything_is_touched(serve
     assert b"PATTERN" in path.read_bytes()
 
 
+def test_a_disk_that_shows_up_once_the_arrays_run_ends_the_wipe_before_anything_is_erased(server, monkeypatch):
+    path = server.drive("a")
+    server.luks = ["/dev/sdz1"]
+
+    def call(*argv):
+        if argv[0] == "vgchange":
+            server.others = ["/dev/sdz disk"]
+        return server.call(*argv)
+
+    monkeypatch.setattr(server.wipe, "call", call)
+    verdict = server.followed(["a"])
+    assert verdict["erased"] == {} and verdict["luks"] == []
+    assert verdict["problems"] == [
+        "the wipe stopped: the disk /dev/sdz is on the server and was not in the preview; nothing was erased",
+        "a is not known to be erased: waiting",
+    ]
+    assert [c for c in server.calls if c.startswith("cryptsetup")] == []
+    assert b"PATTERN" in path.read_bytes()
+
+
+@pytest.mark.parametrize("listed", ["", "/dev/zram0 disk\n/dev/loop0 loop\n"])
+def test_a_list_without_a_disk_ends_the_wipe_before_anything_is_touched(server, monkeypatch, listed):
+    path = server.drive("a")
+    server.luks = ["/dev/sdz1"]
+
+    def call(*argv):
+        done = server.call(*argv)
+        return subprocess.CompletedProcess(argv, 0, listed, "") if "-dnpo" in argv else done
+
+    monkeypatch.setattr(server.wipe, "call", call)
+    verdict = server.followed(["a"])
+    assert verdict["erased"] == {} and verdict["luks"] == []
+    assert verdict["problems"][0] == "the wipe stopped: the server lists no disk; nothing was erased"
+    assert [c for c in server.calls if c.split()[0] in ("cryptsetup", "vgchange", "mdadm")] == []
+    assert b"PATTERN" in path.read_bytes()
+
+
 def test_disks_that_cannot_be_listed_end_the_wipe_before_anything_is_touched(server):
     path = server.drive("a")
     server.fails = {"lsblk -dnpo NAME,TYPE": (1, "lsblk: failed to access sysfs directory\n")}
@@ -177,13 +214,18 @@ def test_a_drive_that_fails_is_named_and_the_others_are_erased(server, overwrite
     assert not any(other.read_bytes())
 
 
-def test_a_drive_that_is_gone_or_not_a_whole_disk_is_named(server, monkeypatch):
+def test_a_drive_that_is_gone_or_not_a_whole_disk_is_named_and_the_others_are_erased(server, monkeypatch):
     path = server.drive("part")
-    monkeypatch.setattr(
-        server.wipe, "call", lambda *argv: subprocess.CompletedProcess(argv, 0, "part\n" if "-dno" in argv else "", "")
-    )
-    verdict = server.followed(["gone", "part"])
-    assert verdict["erased"] == {}
+    del server.answers[str(path)]
+    server.drive("a")
+
+    def call(*argv):
+        done = server.call(*argv)
+        return subprocess.CompletedProcess(argv, 0, "part\n", "") if argv[-1] == str(path) else done
+
+    monkeypatch.setattr(server.wipe, "call", call)
+    verdict = server.followed(["gone", "part", "a"])
+    assert verdict["erased"] == {"a": "discarded"}
     assert verdict["problems"] == [
         "gone was not erased: it isn't on the server",
         f"part was not erased: it is {path}, not a whole disk",
