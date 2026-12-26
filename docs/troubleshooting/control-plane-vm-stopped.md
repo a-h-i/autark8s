@@ -7,7 +7,7 @@ For a control plane whose VM is `shut off`, on a host that answers. If its disk 
 
 **If you don't see what a step says, stop:** keep every VM and disk, ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
-`<vm>` is the stopped control plane, `<host>` its host and `<ip>` a control plane's address, `10.32.<id>.<ip_last_octet>`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file. Use the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader).
+`<vm>` is the stopped control plane, `<host>` its host and `<ip>` a control plane's address, `10.32.<id>.<ip_last_octet>`, all from `topology/clusters/<cluster>.yaml`. If the host's name doesn't resolve, use the `address` in its own file.
 
 ## 1. Has a recovery begun since it stopped?
 
@@ -15,21 +15,34 @@ If one has, the old VM can bring the old cluster back beside the new one, and wr
 
 **Ask everyone who can run a recovery,** and have them begin none until you are done. If one has begun, or you can't be sure, stop, whatever the cluster says below: don't start `<vm>`, and ask for help.
 
-Then ask each control plane that runs. If none does, go to step 2.
+Then use the shell from [a control plane has failed](control-plane-failed.md#1-does-etcd-name-a-leader) and ask each control plane that runs. If none does, go to step 2.
 
 ```sh
 talosctl -n <ip> service etcd
+```
+
+```sh
 talosctl -n <ip> get etcdmembershipstatus
+```
+
+On Talos 1.14 this prints an error, which is expected.
+
+```sh
 talosctl -n <ip> etcd status
+```
+
+```sh
 talosctl -n <ip> etcd members
 ```
 
-On Talos 1.14 the second command prints an error, which is expected. The first line here that fits any of them is yours:
+The first line here that fits any of them is yours:
 
 1. **`PHASE` is `joining`, or on Talos 1.14 `STATE` is `Preparing`:** its etcd has no data, so a recovery may have begun. Don't start `<vm>`, and ask for help.
-2. **`etcdserver: no leader`:** the cluster can't tell you. Go on.
-3. **An ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start it, and ask for help.
-4. **An ID under `LEADER`, and `<vm>` is among the members:** go on.
+2. **Different nonzero IDs under `LEADER`:** two clusters may run at once. Don't start `<vm>`, and go to [an old VM came back](#an-old-vm-came-back).
+3. **A nonzero ID under `LEADER`, and `<vm>` is not among the members:** the cluster went on without it. Don't start `<vm>`, and ask for help.
+4. **A timeout or another error from a running control plane** (other than `etcdserver: no leader`, or `get etcdmembershipstatus` on Talos 1.14)**:** it can't show that `<vm>` is still a member. Don't start `<vm>`, and ask for help.
+5. **The same nonzero ID under `LEADER`, and `<vm>` is among the members:** go on.
+6. **`etcdserver: no leader`, or all zeros under `LEADER`:** the cluster can't tell you. Go on.
 
 ## 2. Look at why it stopped
 
@@ -37,6 +50,11 @@ You may not find out, and you don't have to.
 
 ```sh
 ssh root@<host> "grep -a 'shutting down' /var/log/libvirt/qemu/<vm>.log | tail -n 1"
+```
+
+If it says `reason=crashed`, check whether the host ran out of memory:
+
+```sh
 ssh root@<host> "journalctl -k | grep -E 'Out of memory|oom-kill'"
 ```
 
@@ -52,18 +70,25 @@ With several stopped, do steps 1 and 2 for each, then start them all:
 ssh root@<host> virsh start <vm>
 ```
 
-- **You should see** `Domain '<vm>' started`.
+- Expected: `Domain '<vm>' started`.
 
 ## 4. Check that etcd is whole
 
-Ask every control plane, and again for a few minutes:
+Ask every control plane, and again for a few minutes (`<ip>,...` is each control plane's `<ip>`, separated by commas):
 
 ```sh
-talosctl -n <ip>,<ip>,<ip> etcd status
+talosctl -n <ip>,... etcd status
+```
+
+- Expected: a line for each, all with the same nonzero ID under `LEADER` and nothing under `ERRORS`.
+
+Then check the members:
+
+```sh
 talosctl -n <ip> etcd members
 ```
 
-- **You should see** a line for each in the first, all with the same nonzero ID under `LEADER` and nothing under `ERRORS`. The second lists every control plane, with `LEARNER` `false`.
+- Expected: every control plane is listed, with `LEARNER` `false`.
 - **The VM you started waits for `talosctl bootstrap`, or its etcd still has no data, as the first line of [step 1](#1-has-a-recovery-begun-since-it-stopped) says:** stop, even if the others name a leader. Don't bootstrap it, and ask for help.
 - **Different nonzero IDs under `LEADER`:** go to [an old VM came back](#an-old-vm-came-back).
 - **Still `no leader`:** go to [several are lost](control-plane-failed.md#several-are-lost), which saves the state you have.
