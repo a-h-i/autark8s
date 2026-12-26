@@ -1,0 +1,409 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cmd
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+// recorded is one run of talosctl in the recording.
+type recorded struct {
+	Exit           int
+	Stdout, Stderr string
+}
+
+func recording(t *testing.T, name string) recorded {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "upgrade", "testdata", "talosctl-upgrade-k8s.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct{ Runs map[string]recorded }
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	run, found := file.Runs[name]
+	if !found {
+		t.Fatalf("the recording has no run %s", name)
+	}
+	return run
+}
+
+// upgradeProject is a project with the cluster small, and a talosctl that runs answers/dry and answers/upgrade and records each
+// run in answers/calls and its process in answers/pid.
+type upgradeProject struct {
+	root, answers string
+}
+
+func newUpgradeProject(t *testing.T) upgradeProject {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("findmnt is Linux's")
+	}
+	p := upgradeProject{t.TempDir(), t.TempDir()}
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	stubTool(t, "findmnt", "#!/bin/sh\necho tmpfs\n")
+	stubTool(t, "sops", "#!/bin/sh\ncase \"$*\" in "+tooltest.TalosCA(t)+" *) exit 1 ;; esac\n")
+	stubTool(t, "talosctl", `#!/bin/sh
+shift 2
+echo "$*" >>`+p.answers+`/calls
+echo $$ >`+p.answers+`/pid
+case "$*" in *--dry-run*) . `+p.answers+`/dry ;; *) . `+p.answers+`/upgrade ;; esac
+`)
+	node := func(name, host, octet string) string {
+		return "      " + name + ": { host: " + host + ", storage_pool: vms, ip_last_octet: " + octet + " }\n"
+	}
+	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"),
+		"name: small\nid: 1\napi_hostname: api.small.example.com\nkubernetes_version: v1.37.4\nnode_pools:\n"+
+			"  controlplane:\n    role: controlplane\n    nodes:\n"+node("small-cp-1", "a", "10")+node("small-cp-2", "b", "12")+node("small-cp-3", "c", "13")+
+			"  workers:\n    role: worker\n    nodes:\n"+node("small-worker-1", "a", "11"))
+	writeFile(t, filepath.Join(p.root, "talos/small/secrets.sops.yaml"), "{}\n")
+	writeFile(t, filepath.Join(p.root, "autark8s.yaml"), "repo: { url: \"ssh://git@github.com/o/p\" }\n")
+	t.Cleanup(func() { upgrade.Limit = 10 * time.Minute })
+	p.replay(t, "dry", "dry-run")
+	p.replay(t, "upgrade", "upgrade")
+	return p
+}
+
+func (p upgradeProject) script(t *testing.T, which, text string) {
+	t.Helper()
+	writeFile(t, filepath.Join(p.answers, which), text)
+}
+
+// output is a shell command that prints text on stream 1 or 2.
+func (p upgradeProject) output(t *testing.T, name, text string, stream int) string {
+	t.Helper()
+	path := filepath.Join(p.answers, name)
+	writeFile(t, path, text)
+	return "cat " + path + " >&" + strconv.Itoa(stream) + "\n"
+}
+
+// replay makes the talosctl of the run which, dry or upgrade, print the recorded run and exit as it did.
+func (p upgradeProject) replay(t *testing.T, which, run string) {
+	t.Helper()
+	r := recording(t, run)
+	p.script(t, which, p.output(t, which+".out", r.Stdout, 1)+p.output(t, which+".err", r.Stderr, 2)+"exit "+strconv.Itoa(r.Exit)+"\n")
+}
+
+// cut is the recorded standard output of run up to and with its nth line that holds mark.
+func cut(t *testing.T, run, mark string, nth int) string {
+	t.Helper()
+	var kept strings.Builder
+	for _, line := range strings.SplitAfter(recording(t, run).Stdout, "\n") {
+		kept.WriteString(line)
+		if strings.Contains(line, mark) {
+			if nth--; nth == 0 {
+				return kept.String()
+			}
+		}
+	}
+	t.Fatalf("the run %s has no such line: %s", run, mark)
+	return ""
+}
+
+// hang makes the talosctl of which print the recorded run up to a line and then stay, printing nothing more.
+func (p upgradeProject) hang(t *testing.T, which, run, mark string, nth int) {
+	t.Helper()
+	text := ""
+	if mark != "" {
+		text = cut(t, run, mark, nth)
+	}
+	p.script(t, which, p.output(t, which+".out", text, 1)+"exec sleep 60\n")
+}
+
+func (p upgradeProject) upgrade(t *testing.T, in io.Reader, args ...string) (string, error) {
+	t.Helper()
+	os.Remove(filepath.Join(p.answers, "calls"))
+	return runIn(t, in, append([]string{"--project", p.root, "cluster", "upgrade", "small"}, args...)...)
+}
+
+func (p upgradeProject) calls(t *testing.T) []string {
+	t.Helper()
+	raw, _ := os.ReadFile(filepath.Join(p.answers, "calls"))
+	if len(raw) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+}
+
+// gone fails the test when the talosctl of the last run still runs.
+func (p upgradeProject) gone(t *testing.T) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(p.answers, "pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("talosctl %d still runs (%v)", pid, err)
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+}
+
+const (
+	dryCall     = "upgrade-k8s --to v1.37.4 --dry-run"
+	upgradeCall = "upgrade-k8s --to v1.37.4"
+	unchanged   = "small's Kubernetes version is unchanged"
+)
+
+func holds(t *testing.T, out string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+}
+
+func TestUpgradeShowsTheDryRunAndChangesNothingWithoutAYes(t *testing.T) {
+	for name, c := range map[string]struct {
+		in   io.Reader
+		want string
+	}{
+		"a no":        {interact.AsTerminal(strings.NewReader("n\n")), "upgrade small to Kubernetes v1.37.4? [y/N] " + unchanged},
+		"no terminal": {noTerminal(), "dry run: " + unchanged + "; pass --apply to make the change"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			out, err := p.upgrade(t, c.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			holds(t, out, "update kubelet: 1.37.3 -> 1.37.4", c.want)
+			if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
+				t.Errorf("talosctl ran %q", got)
+			}
+		})
+	}
+}
+
+func TestUpgradeRunsTheDryRunThenTheUpgradeAndNamesSync(t *testing.T) {
+	for name, c := range map[string]struct {
+		in   io.Reader
+		args []string
+	}{
+		"a yes": {interact.AsTerminal(strings.NewReader("y\n")), nil},
+		"apply": {noTerminal(), []string{"--apply"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			out, err := p.upgrade(t, c.in, c.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.calls(t); !slices.Equal(got, []string{dryCall, upgradeCall}) {
+				t.Errorf("talosctl ran %q", got)
+			}
+			holds(t, out, "skipped in dry-run", `"10.32.1.11": successfully updated`)
+			if last := "upgraded small to Kubernetes v1.37.4: run `autark8s cluster sync small` next\n"; !strings.HasSuffix(out, last) {
+				t.Errorf("the last line is not %q in:\n%s", last, out)
+			}
+		})
+	}
+}
+
+func TestUpgradeShowsWhyTheDryRunFailedAndUpgradesNothing(t *testing.T) {
+	for name, reason := range map[string]string{
+		"skipped-minor": "unsupported upgrade path 1.37->1.39",
+		"lower-minor":   "unsupported upgrade path 1.37->1.36",
+	} {
+		for how, args := range map[string][]string{"in a terminal": nil, "with --apply": {"--apply"}} {
+			t.Run(name+" "+how, func(t *testing.T) {
+				p := newUpgradeProject(t)
+				p.replay(t, "dry", name)
+				out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
+				if err == nil || !strings.Contains(err.Error(), reason) || !strings.Contains(err.Error(), "no version changed") {
+					t.Errorf("got %v", err)
+				}
+				holds(t, out, reason)
+				if strings.Contains(out, "[y/N]") {
+					t.Errorf("it asked:\n%s", out)
+				}
+				if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
+					t.Errorf("talosctl ran %q", got)
+				}
+			})
+		}
+	}
+}
+
+func TestUpgradeStopsATalosctlWhoseStepsItCannotRead(t *testing.T) {
+	for how, args := range map[string][]string{"in a terminal": nil, "with --apply": {"--apply"}} {
+		t.Run(how, func(t *testing.T) {
+			p := newUpgradeProject(t)
+			p.script(t, "dry", "echo 'upgrading node 10.32.1.10 kubelet'\necho done\n")
+			out, err := p.upgrade(t, interact.AsTerminal(strings.NewReader("y\n")), args...)
+			if err == nil || !strings.Contains(err.Error(), "can't follow this talosctl's steps") {
+				t.Errorf("got %v", err)
+			}
+			holds(t, out, "upgrading node 10.32.1.10 kubelet")
+			if strings.Contains(out, "[y/N]") {
+				t.Errorf("it asked:\n%s", out)
+			}
+			if got := p.calls(t); !slices.Equal(got, []string{dryCall}) {
+				t.Errorf("talosctl ran %q", got)
+			}
+		})
+	}
+}
+
+func TestUpgradeStopsAStepThatTakesTooLongAndListsWhatIsDone(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = time.Second
+	p.hang(t, "upgrade", "upgrade", "waiting for kubelet restart", 2)
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	want := "the upgrade of small was stopped: kubelet on small-cp-2 (10.32.1.12) took more than 1s: the last talosctl said of it was \"waiting for kubelet restart\""
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v", err)
+	}
+	holds(t, out, "done on each node:\n"+
+		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n"+
+		"  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n"+
+		"  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n"+
+		"  small-worker-1 (10.32.1.11): nothing\n"+
+		"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
+	p.gone(t)
+}
+
+func TestUpgradeLimitsEachStepAndNotTheWholeRun(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = 2 * time.Second
+	writeFile(t, filepath.Join(p.answers, "upgrade.out"), recording(t, "upgrade").Stdout)
+	p.script(t, "upgrade", "while IFS= read -r line; do printf '%s\\n' \"$line\"; case \"$line\" in *'starting update') sleep 0.15 ;; esac; done <"+filepath.Join(p.answers, "upgrade.out")+"\n")
+	begun := time.Now()
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if took := time.Since(begun); took < upgrade.Limit {
+		t.Errorf("the run took %s, under the limit of %s", took, upgrade.Limit)
+	}
+}
+
+func TestUpgradeLimitsTheStartEachImageAndTheManifests(t *testing.T) {
+	for name, c := range map[string]struct {
+		mark, stopped string
+	}{
+		"the start":     {"", "the start took more than 1s: talosctl showed no step"},
+		"an image":      {"pre-pulling registry.k8s.io/kube-scheduler", "pulling registry.k8s.io/kube-scheduler:v1.37.4 on small-cp-1 (10.32.1.10) took more than 1s"},
+		"the manifests": {"updating manifests", "updating the manifests took more than 1s"},
+	} {
+		for _, which := range []string{"dry", "upgrade"} {
+			t.Run(name+" in "+which, func(t *testing.T) {
+				p := newUpgradeProject(t)
+				upgrade.Limit = time.Second
+				run := "upgrade"
+				if which == "dry" {
+					run = "dry-run"
+				}
+				p.hang(t, which, run, c.mark, 1)
+				_, err := p.upgrade(t, noTerminal(), "--apply")
+				if err == nil || !strings.Contains(err.Error(), c.stopped) {
+					t.Errorf("got %v", err)
+				}
+				if which == "dry" && (err == nil || !strings.Contains(err.Error(), "no version changed")) {
+					t.Errorf("a stopped dry run doesn't say that no version changed: %v", err)
+				}
+				p.gone(t)
+			})
+		}
+	}
+}
+
+func TestUpgradeKillsATalosctlThatDoesNotStop(t *testing.T) {
+	p := newUpgradeProject(t)
+	upgrade.Limit = time.Second
+	p.script(t, "dry", "trap '' TERM\nexec sleep 60\n")
+	begun := time.Now()
+	if _, err := p.upgrade(t, noTerminal()); err == nil || !strings.Contains(err.Error(), "the start took more than 1s") {
+		t.Errorf("got %v", err)
+	}
+	if took := time.Since(begun); took > 30*time.Second {
+		t.Errorf("it took %s", took)
+	}
+	p.gone(t)
+}
+
+// signalOnce sends the test's own process, and it alone, the signal once the talosctl has made the file.
+func signalOnce(t *testing.T, file string, sig syscall.Signal) {
+	t.Helper()
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		for {
+			if _, err := os.Stat(file); err == nil {
+				_ = syscall.Kill(os.Getpid(), sig)
+				return
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}()
+}
+
+func TestAnInterruptedUpgradeListsWhatIsDoneAndLeavesNoTalosctl(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) {
+			p := newUpgradeProject(t)
+			ready := filepath.Join(p.answers, "ready")
+			p.script(t, "upgrade", p.output(t, "upgrade.out", cut(t, "interrupted-at-the-apiserver", "waiting for kube-apiserver pod update", 2), 1)+": >"+ready+"\nexec sleep 60\n")
+			signalOnce(t, ready, sig)
+			out, err := p.upgrade(t, noTerminal(), "--apply")
+			if err == nil || err.Error() != "context canceled" {
+				t.Errorf("got %v", err)
+			}
+			holds(t, out, "the upgrade of small was interrupted",
+				"  small-cp-1 (10.32.1.10): kube-apiserver\n  small-cp-2 (10.32.1.12): nothing\n",
+				"run `autark8s cluster upgrade small` again: it carries on from there once small-cp-2 (10.32.1.12) is healthy\n")
+			p.gone(t)
+		})
+	}
+}
+
+func TestAFailedUpgradeListsWhatIsDone(t *testing.T) {
+	p := newUpgradeProject(t)
+	p.replay(t, "upgrade", "interrupted-at-a-kubelet")
+	out, err := p.upgrade(t, noTerminal(), "--apply")
+	if err == nil || !strings.Contains(err.Error(), "talosctl upgrade-k8s failed: failed upgrading kubelet") {
+		t.Errorf("got %v", err)
+	}
+	contains(t, out,
+		"  small-cp-1 (10.32.1.10): kube-apiserver, kube-controller-manager, kube-scheduler, kubelet\n  small-cp-2 (10.32.1.12): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-cp-3 (10.32.1.13): kube-apiserver, kube-controller-manager, kube-scheduler\n  small-worker-1 (10.32.1.11): nothing\n",
+		"it carries on from there once small-cp-2 (10.32.1.12) is healthy")
+}
+
+func TestUpgradeRefusesAClusterWithNoKubernetesVersion(t *testing.T) {
+	p := newUpgradeProject(t)
+	writeFile(t, filepath.Join(p.root, "topology/clusters/small.yaml"), "name: small\nid: 1\n")
+	_, err := p.upgrade(t, noTerminal())
+	if err == nil || !strings.Contains(err.Error(), "states no kubernetes_version") {
+		t.Errorf("got %v", err)
+	}
+	if got := p.calls(t); got != nil {
+		t.Errorf("talosctl ran %q", got)
+	}
+}

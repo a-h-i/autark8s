@@ -1,0 +1,190 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/interact"
+	"github.com/a-h-i/autark8s/cli/internal/access"
+	"github.com/a-h-i/autark8s/cli/internal/runtimedir"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/upgrade"
+)
+
+// upgradeHours is how long the certificate of one run lasts.
+const upgradeHours = 12
+
+func upgradeCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "upgrade <cluster>",
+		Short: "Upgrade a cluster's Kubernetes to the version of its topology file",
+		Long: "Brings the cluster to `kubernetes_version` of `topology/clusters/<cluster>.yaml`, with the `talosctl upgrade-k8s` of the project. No flag takes a version.\n\n" +
+			"It first runs `talosctl`'s dry run and shows it: each component's change on each node. The dry run changes no version, but it pulls the new images onto every node and applies each control plane's machine config again.\n\n" +
+			"In a terminal it then asks before it upgrades; elsewhere it ends after the dry run unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.\n\n" +
+			"The start, one image pull, one component on one node, and the manifests may each take 10 minutes; a step that takes longer is stopped. " +
+			"When the upgrade stops, for that or because `talosctl` failed or you interrupted it, it lists the components done on each node, and running the command again carries on from there. " +
+			"A node that was in the middle of a step may finish it by itself. No `talosctl` is left running when the command ends.\n\n" +
+			"It reaches the cluster with a talosconfig whose certificate lasts 12 hours, made for this run and removed after it, so it needs your age key.",
+		Example: "  autark8s cluster upgrade ci\n  autark8s cluster upgrade ci --apply",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			defer interact.Interruptible(cmd)()
+			// A reader of the output that is gone must not end the command before talosctl does.
+			broken := make(chan os.Signal, 1)
+			signal.Notify(broken, syscall.SIGPIPE)
+			defer signal.Stop(broken)
+			name, err := clusterName(cmd, args)
+			if err != nil {
+				return err
+			}
+			env, err := open(cmd, name)
+			if err != nil {
+				return err
+			}
+			c, err := topology.ReadCluster(env.Root(), name)
+			if err != nil {
+				return err
+			}
+			if c.KubernetesVersion == "" {
+				return fmt.Errorf("%s states no kubernetes_version", topology.ClusterFile("", name))
+			}
+			dir, remove, err := runtimedir.Private(cmd.Context(), env, name)
+			if err != nil {
+				return err
+			}
+			defer remove()
+			certificate, err := access.Mint(cmd.Context(), env, name, access.AdminRole, upgradeHours)
+			if err != nil {
+				return err
+			}
+			talosconfig, err := certificate.Talosconfig(env.Root(), name, dir)
+			if err != nil {
+				return err
+			}
+			u := upgrading{cmd: cmd, cluster: c, run: upgrade.Run{
+				Env: env, Talosconfig: talosconfig, Version: c.KubernetesVersion, Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr(),
+			}}
+			return u.do(cmd.Context())
+		},
+	}
+	interact.AddApply(cmd)
+	return cmd
+}
+
+// upgrading is one run of cluster upgrade.
+type upgrading struct {
+	cmd     *cobra.Command
+	cluster topology.Cluster
+	run     upgrade.Run
+}
+
+func (u upgrading) do(ctx context.Context) error {
+	name, version := u.cluster.Name, u.run.Version
+	shown, err := u.run.Do(ctx, true)
+	if err != nil {
+		return u.stopped("the dry run", shown, err, "no version changed")
+	}
+	if !shown.Followed() {
+		return fmt.Errorf("autark8s can't follow this talosctl's steps: its dry run of %s showed none it knows, so nothing is upgraded. It follows the talosctl the platform pins", name)
+	}
+	yes, err := interact.New(u.cmd).Confirm(fmt.Sprintf("upgrade %s to Kubernetes %s?", name, version), name+"'s Kubernetes version is unchanged")
+	if err != nil || !yes {
+		return err
+	}
+	done, err := u.run.Do(ctx, false)
+	if err != nil {
+		u.listDone(done)
+		return u.stopped("the upgrade", done, err, "")
+	}
+	fmt.Fprintf(u.cmd.OutOrStdout(), "upgraded %s to Kubernetes %s: run `autark8s cluster sync %s` next\n", name, version, name)
+	return nil
+}
+
+// stopped is the error of a run of talosctl that did not end well; more is what else the person should know of it.
+func (u upgrading) stopped(what string, p upgrade.Progress, err error, more string) error {
+	var long upgrade.TooLong
+	switch {
+	case errors.As(err, &long):
+		err = fmt.Errorf("%s of %s was stopped: %s", what, u.cluster.Name, u.slow(long))
+		if more != "" {
+			err = fmt.Errorf("%w; %s", err, more)
+		}
+		return err
+	case errors.Is(err, context.Canceled):
+		fmt.Fprintf(u.cmd.ErrOrStderr(), "%s of %s was interrupted\n", what, u.cluster.Name)
+		if more != "" {
+			fmt.Fprintln(u.cmd.ErrOrStderr(), more)
+		}
+		return err
+	}
+	if more != "" {
+		return fmt.Errorf("%w; %s", err, more)
+	}
+	return err
+}
+
+// slow says which step took too long, and what talosctl waited for.
+func (u upgrading) slow(long upgrade.TooLong) string {
+	step, limit := long.Step, upgrade.Lasting(upgrade.Limit)
+	switch step.Kind {
+	case upgrade.Pull:
+		return fmt.Sprintf("pulling %s on %s took more than %s", step.Image, u.node(step.Node), limit)
+	case upgrade.Manifests:
+		return fmt.Sprintf("updating the manifests took more than %s", limit)
+	case upgrade.Component:
+		if step.Waiting == "" {
+			return fmt.Sprintf("%s on %s took more than %s: talosctl had started its update", step.Component, u.node(step.Node), limit)
+		}
+		return fmt.Sprintf("%s on %s took more than %s: the last talosctl said of it was %q", step.Component, u.node(step.Node), limit, step.Waiting)
+	}
+	return fmt.Sprintf("the start took more than %s: talosctl showed no step", limit)
+}
+
+// node names the node at address as the cluster's file does, with the address talosctl prints.
+func (u upgrading) node(address string) string {
+	for _, n := range u.cluster.Nodes {
+		if u.cluster.Address(n) == address {
+			return n.Name + " (" + address + ")"
+		}
+	}
+	return address
+}
+
+// listDone lists every node with what is done on it, and says how the upgrade carries on.
+func (u upgrading) listDone(p upgrade.Progress) {
+	out := u.cmd.ErrOrStderr()
+	var addresses []string
+	for _, n := range u.cluster.Nodes {
+		addresses = append(addresses, u.cluster.Address(n))
+	}
+	for _, a := range p.Addresses() {
+		if !slices.Contains(addresses, a) {
+			addresses = append(addresses, a)
+		}
+	}
+	fmt.Fprintln(out, "done on each node:")
+	for _, a := range addresses {
+		done := strings.Join(p.Done(a), ", ")
+		if done == "" {
+			done = "nothing"
+		}
+		fmt.Fprintf(out, "  %s: %s\n", u.node(a), done)
+	}
+	healthy := "the cluster is healthy"
+	if step := p.Step(); step.Node != "" {
+		healthy = u.node(step.Node) + " is healthy"
+	}
+	fmt.Fprintf(out, "run `autark8s cluster upgrade %s` again: it carries on from there once %s\n", u.cluster.Name, healthy)
+}

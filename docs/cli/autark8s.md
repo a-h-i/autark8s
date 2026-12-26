@@ -249,6 +249,7 @@ Add a cluster, reach it, and bring it in line with the project
 * [autark8s cluster sync](#autark8s-cluster-sync)	 - Bring a cluster in line with its topology
 * [autark8s cluster talosconfig](#autark8s-cluster-talosconfig)	 - Make a talosconfig and print its path
 * [autark8s cluster tofu](#autark8s-cluster-tofu)	 - Run OpenTofu in a cluster's root
+* [autark8s cluster upgrade](#autark8s-cluster-upgrade)	 - Upgrade a cluster's Kubernetes to the version of its topology file
 
 ## autark8s cluster add
 
@@ -746,6 +747,50 @@ autark8s cluster tofu <cluster> -- <tofu args>... [flags]
 
 ```text
   -h, --help   help for tofu
+```
+
+**Options inherited from parent commands**
+
+```text
+      --project string   a folder inside the project to work on (default ".")
+```
+
+**SEE ALSO**
+
+* [autark8s cluster](#autark8s-cluster)	 - Add a cluster, reach it, and bring it in line with the project
+
+## autark8s cluster upgrade
+
+Upgrade a cluster's Kubernetes to the version of its topology file
+
+**Synopsis**
+
+Brings the cluster to `kubernetes_version` of `topology/clusters/<cluster>.yaml`, with the `talosctl upgrade-k8s` of the project. No flag takes a version.
+
+It first runs `talosctl`'s dry run and shows it: each component's change on each node. The dry run changes no version, but it pulls the new images onto every node and applies each control plane's machine config again.
+
+In a terminal it then asks before it upgrades; elsewhere it ends after the dry run unless given `--apply`. The upgrade goes one component and one node at a time, and its progress is shown as it happens. When it succeeds, run `autark8s cluster sync <cluster>`.
+
+The start, one image pull, one component on one node, and the manifests may each take 10 minutes; a step that takes longer is stopped. When the upgrade stops, for that or because `talosctl` failed or you interrupted it, it lists the components done on each node, and running the command again carries on from there. A node that was in the middle of a step may finish it by itself. No `talosctl` is left running when the command ends.
+
+It reaches the cluster with a talosconfig whose certificate lasts 12 hours, made for this run and removed after it, so it needs your age key.
+
+```text
+autark8s cluster upgrade <cluster> [flags]
+```
+
+**Examples**
+
+```text
+  autark8s cluster upgrade ci
+  autark8s cluster upgrade ci --apply
+```
+
+**Options**
+
+```text
+      --apply   make the change without asking; outside a terminal the change is made only with it
+  -h, --help    help for upgrade
 ```
 
 **Options inherited from parent commands**
