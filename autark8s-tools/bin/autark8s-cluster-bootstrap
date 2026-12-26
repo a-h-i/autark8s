@@ -149,8 +149,8 @@ phase_security() {
 
   # Only the settings ConfigMaps, as Flux's postBuild sees them; strict, so a missing one fails here.
   local vars rendered
-  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' "$vars_file" "${settings[@]}")
-  rendered=$(kustomize build "$dir" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict)
+  mapfile -d '' -t vars < <(yq -0 -N -e '.data | to_entries | .[] | .key + "=" + .value' "$vars_file" "${settings[@]}")
+  rendered=$(kustomize build "$dir" | env -i -- "${vars[@]}" "$(command -v flux)" envsubst --strict)
 
   # Under Flux's own field manager, so Flux owns every field once it adopts them.
   echo "security: ${dir#"$work/tree/"}"
@@ -175,9 +175,9 @@ phase_flux() {
     yq -N 'select(.kind == "Kustomization") | (.spec.components // [])[] | "  - ../autark8s/cluster/" + .' "$autark8s"
   } >"$work/tree/kubernetes/.bootstrap/kustomization.yaml"
   local vars built instance operator_version
-  mapfile -t vars < <(yq -N -e '.data | to_entries | .[] | .key + "=" + .value' \
+  mapfile -d '' -t vars < <(yq -0 -N -e '.data | to_entries | .[] | .key + "=" + .value' \
     "$clusterdir/cluster-vars.yaml" "$root/$(settings_dir)"/*-vars.yaml)
-  built=$(kustomize build "$work/tree/kubernetes/.bootstrap" | env -i "${vars[@]}" "$(command -v flux)" envsubst --strict) \
+  built=$(kustomize build "$work/tree/kubernetes/.bootstrap" | env -i -- "${vars[@]}" "$(command -v flux)" envsubst --strict) \
     || die "the platform's cluster/ does not build and substitute for $cluster"
   instance=$(yq -e 'select(.kind == "FluxInstance" and .metadata.name == "flux")' <<<"$built") \
     || die "the platform's cluster/ builds no FluxInstance named flux"

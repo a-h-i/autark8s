@@ -1192,6 +1192,37 @@ YAML
   [[ "$output" == *"does not match pattern"* ]]
 }
 
+# planted: a program that leaves $BATS_TEST_TMPDIR/ran when something runs it; prints its path.
+planted() {
+  printf '#!/bin/sh\ntouch "%s"\n' "$BATS_TEST_TMPDIR/ran" >"$BATS_TEST_TMPDIR/planted"
+  chmod +x "$BATS_TEST_TMPDIR/planted"
+  echo "$BATS_TEST_TMPDIR/planted"
+}
+
+@test "kustomize substitutes a value of several lines whole, and runs none of its lines" {
+  overlay_cm "'\${CLUSTER_NAME}'"
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "kustomize runs nothing a settings file's value of several lines names" {
+  overlay_cm "'\${CLUSTER_NAME}'"
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
+@test "kustomize takes a key that starts with a dash as a name, never as an option of env" {
+  overlay_cm "'\${CLUSTER_NAME}'"
+  PLANTED=$(planted) yq -i '.data = {"-S" + strenv(PLANTED) + " x": "y"} + .data' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
 @test "substitution passes on a variable cluster-vars has" {
   overlay_cm "'\${CLUSTER_NAME}.infra.example.com'"
   run autark8s_check --root "$fx" --only substitution

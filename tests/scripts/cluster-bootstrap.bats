@@ -166,6 +166,61 @@ cluster_policy() {
   fi
 }
 
+# planted: a program that leaves $BATS_TEST_TMPDIR/ran when something runs it; prints its path.
+planted() {
+  printf '#!/bin/sh\ntouch "%s"\n' "$BATS_TEST_TMPDIR/ran" >"$BATS_TEST_TMPDIR/planted"
+  chmod +x "$BATS_TEST_TMPDIR/planted"
+  echo "$BATS_TEST_TMPDIR/planted"
+}
+
+@test "security phase runs nothing a value of several lines in the cluster's variables names" {
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "security phase runs nothing a value of several lines in a settings file names" {
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "security phase takes a key that starts with a dash as a name, never as an option of env" {
+  PLANTED=$(planted) yq -i '.data = {"-S" + strenv(PLANTED) + " x": "y"} + .data' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
+@test "flux phase runs nothing a value of several lines in the cluster's variables names" {
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "flux phase runs nothing a value of several lines in a settings file names" {
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/settings/operator-oidc-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+  [ "$status" -eq 0 ] || {
+    echo "$output"; return 1
+  }
+}
+
+@test "flux phase takes a key that starts with a dash as a name, never as an option of env" {
+  PLANTED=$(planted) yq -i '.data = {"-S" + strenv(PLANTED) + " x": "y"} + .data' "$fx/kubernetes/ci/cluster-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}
+
 # Flux owns every field from the start, so a field later removed from git
 # leaves the object instead of staying under another manager.
 @test "security phase applies under Flux's field manager" {
