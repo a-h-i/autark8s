@@ -1199,14 +1199,24 @@ planted() {
   echo "$BATS_TEST_TMPDIR/planted"
 }
 
+# The object is invalid, so that kubeconform prints its name: the value, as substituted.
 @test "kustomize substitutes a value of several lines whole, and runs none of its lines" {
-  overlay_cm "'\${CLUSTER_NAME}'"
-  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED)' "$fx/kubernetes/ci/cluster-vars.yaml"
+  overlay_cm 1
+  yq -i '.metadata.name = "\"${NOTE}\""' "$fx/kubernetes/ci/apps/cm.yaml"
+  PLANTED=$(planted) yq -i '.data.NOTE = "first\n" + strenv(PLANTED) + "\nlast=1"' "$fx/kubernetes/ci/cluster-vars.yaml"
   run autark8s_check --root "$fx" --only kustomize
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
-  [ "$status" -eq 0 ] || {
+  [[ "$output" == *"ConfigMap \"first $BATS_TEST_TMPDIR/planted last=1\" is invalid"* ]] || {
     echo "$output"; return 1
   }
+}
+
+@test "kustomize refuses a variables file with a value yq can't hand on, and names the file" {
+  overlay_cm "'\${CLUSTER_NAME}'"
+  printf '  NOTE: "a\\0b"\n' >>"$fx/kubernetes/ci/cluster-vars.yaml"
+  run autark8s_check --root "$fx" --only kustomize
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml: "*"can't be read"* ]]
 }
 
 @test "kustomize runs nothing a settings file's value of several lines names" {

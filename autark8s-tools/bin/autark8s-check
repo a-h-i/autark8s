@@ -109,14 +109,11 @@ cluster_builds() {
 # (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in.
 # shellcheck disable=SC2329 # the check scripts call it
 cluster_substitute() {
-  local c=$1 vars=() f built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
+  local c=$1 flux_vars built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
   shift
-  for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
-    [[ -f $f ]] || continue
-    mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f")
-  done
+  read_vars "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml || return 1
   built=$(cat)
-  yq "select(($opts_out) | not)" <<<"$built" | env -i -- ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
+  yq "select(($opts_out) | not)" <<<"$built" | env -i -- "${flux_vars[@]}" "$(command -v flux)" envsubst "$@" || return 1
   kept=$(yq "select($opts_out)" <<<"$built")
   [[ -z $kept ]] || printf -- '---\n%s\n' "$kept"
 }

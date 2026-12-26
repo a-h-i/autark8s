@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  A value of several lines in a cluster's `cluster-vars.yaml`, or in a `kubernetes/settings/*-vars.yaml` file, made `autark8s-check` (`mise run check`) and `autark8s-cluster-bootstrap` run the value's second line as a command, with the rights of whoever ran them. A key that starts with a dash could do the same. Both now hand every key and value to Flux's substitution as data.
+  A value of several lines in a cluster's `cluster-vars.yaml`, or in a `kubernetes/settings/*-vars.yaml` file, could make `autark8s-check` (`mise run check`) and `autark8s-cluster-bootstrap` run one of its lines as a command, with the rights of whoever ran them. A key that starts with a dash could do the same. Both now keep each key and its value together, and never read a key as an option. They refuse a file they can't read whole, such as one with a NUL character in a value.
 
   **If you ran either of them on a branch or a pull request you had not read,** look at those two kinds of file in it for a value of several lines or a key that starts with `-`.
 time: 2026-12-26T13:00:00.000000000+00:00

@@ -221,6 +221,22 @@ planted() {
   [ ! -e "$BATS_TEST_TMPDIR/ran" ]
 }
 
+@test "security phase applies nothing when a variables file has a value yq can't hand on" {
+  printf '  NOTE: "a\\0b"\n' >>"$fx/kubernetes/ci/cluster-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only security
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"kubernetes/ci/cluster-vars.yaml: "*"can't be read"* ]]
+  [ -z "$(ls "$APPLIED")" ]
+}
+
+@test "flux phase applies nothing when a variables file has a value yq can't hand on" {
+  printf '  NOTE: "a\\0b"\n' >>"$fx/kubernetes/settings/repo-vars.yaml"
+  run "$repo/autark8s-tools/bin/autark8s-cluster-bootstrap" ci --only flux
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"kubernetes/settings/repo-vars.yaml: "*"can't be read"* ]]
+  [ -z "$(ls "$APPLIED")" ]
+}
+
 # Flux owns every field from the start, so a field later removed from git
 # leaves the object instead of staying under another manager.
 @test "security phase applies under Flux's field manager" {
