@@ -7,6 +7,7 @@ package cluster
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd/completion"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/flags"
 	"github.com/a-h-i/autark8s/cli/autark8s/cmd/report"
 	"github.com/a-h-i/autark8s/cli/internal/project"
@@ -31,8 +32,9 @@ func patchAddCommand() *cobra.Command {
 			"`pools/<pool>/<name>.yaml` with `--pool`, or `nodes/<vm>.yaml` with `--node <vm>`, which takes no name. " +
 			"The role, pool or node must be in `topology/clusters/<cluster>.yaml`. A patch that exists is left as it is.\n\n" +
 			project.TalosDocs + " says what a patch holds and in which order they apply.",
-		Example: "  autark8s cluster patch add ci sysctls\n  autark8s cluster patch add ci kubelet --role worker\n  autark8s cluster patch add ci runners-disk --pool runners\n  autark8s cluster patch add ci --node ci-services",
-		Args:    cobra.RangeArgs(1, 2),
+		Example:           "  autark8s cluster patch add ci sysctls\n  autark8s cluster patch add ci kubelet --role worker\n  autark8s cluster patch add ci runners-disk --pool runners\n  autark8s cluster patch add ci --node ci-services",
+		Args:              cobra.RangeArgs(1, 2),
+		ValidArgsFunction: completion.Names(completion.Cluster),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := flags.ProjectRoot(cmd)
 			if err != nil {

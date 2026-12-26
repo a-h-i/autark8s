@@ -21,9 +21,9 @@ The [outline](outline.md) says what is wanted. The page is fixed first, because 
 ## 2. `cluster add` writes a cluster that syncs
 
 - **Outcome:** a cluster made by `cluster add` and bootstrapped without further edits has every Flux layer Ready.
-- **Holds:** a worker pool; `infra:alloy:write-remote` with a generated credential; the root's provider lock file; the quickstart without the steps these replace.
+- **Holds:** a worker pool; the root's provider lock file; the quickstart without the steps these replace. Alloy's writer is [a plan of its own](../observability-from-the-project/design.md).
 - **Shown by:** the same run, with the shorter page.
-- **Watch:** the observability cluster takes `write-local`, never both. With several hosts, which one gets the worker.
+- **Watch:** with several hosts, which one gets the worker.
 
 ## 3. The quickstart is run again before each release
 
