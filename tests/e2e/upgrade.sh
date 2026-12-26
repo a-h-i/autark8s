@@ -74,8 +74,9 @@ e2e_upgrade_instances() {
     "\(.metadata.name) \(.status.containerStatuses[0].containerID) \(.status.containerStatuses[0].restartCount)"' | sort || return 1
   for node in "${E2E_UPGRADE_NODES[@]}"; do
     address=$(e2e_upgrade_address "$node") || return 1
-    pids=$(e2e_adopter talosctl -n "$address" containers) || return 1
-    pids=$(awk '$3 == "kubelet" { print $(NF - 1) }' <<<"$pids")
+    pids=$(e2e_adopter talosctl -n "$address" service kubelet) || return 1
+    # The events come newest first, so the first start names the process that runs.
+    pids=$(sed -n 's/.*Started task kubelet (PID \([0-9]*\)).*/\1/p' <<<"$pids" | head -n 1)
     [[ $pids =~ ^[0-9]+$ ]] || return 1
     echo "$node kubelet $pids"
   done
@@ -136,7 +137,8 @@ e2e_judge_upgrade_dryrun() {
 e2e_upgrade_interrupt() {
   local log=$1 pid child status=0 first
   first=$(e2e_upgrade_address small-cp-1)
-  e2e_adopter autark8s cluster upgrade small --apply >"$log" 2>&1 &
+  # The script itself, not e2e_adopter: it execs, so $! is the command that the signal is for.
+  "$E2E_ADOPTER" autark8s cluster upgrade small --apply >"$log" 2>&1 &
   pid=$!
   e2e_wait 900 grep -qF "< \"$first\": successfully updated" "$log" || {
     cat "$log"

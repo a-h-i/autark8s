@@ -118,13 +118,15 @@ runs:
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-apiserver pod update
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-apiserver: pod is not ready, waiting
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
@@ -134,13 +136,12 @@ runs:
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-apiserver pod update
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
        > "10.32.1.12": kube-apiserver: pod is not ready, waiting
        > "10.32.1.12": kube-apiserver: pod is not ready, waiting
        > "10.32.1.12": kube-apiserver: pod is not ready, waiting
@@ -150,13 +151,12 @@ runs:
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-apiserver pod update
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "7", expected "8"
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
@@ -167,10 +167,10 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-controller-manager pod update
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
@@ -179,11 +179,10 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-controller-manager pod update
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
@@ -192,11 +191,11 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-controller-manager pod update
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "7", expected "8"
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
@@ -206,11 +205,11 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-scheduler pod update
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.10": kube-scheduler: pod is not ready, waiting
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
@@ -219,10 +218,11 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-scheduler pod update
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.12": kube-scheduler: pod is not ready, waiting
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
@@ -231,10 +231,10 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-scheduler pod update
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "3", expected "4"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "7", expected "8"
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
@@ -314,14 +314,13 @@ runs:
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-apiserver pod update
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
        > "10.32.1.10": kube-apiserver: pod is not ready, waiting
@@ -331,6 +330,7 @@ runs:
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-apiserver pod update
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
     stderr: |
       Signal received, aborting, press Ctrl+C once again to abort immediately...
       failed updating service "kube-apiserver": error updating node "10.32.1.12": context canceled
@@ -365,18 +365,26 @@ runs:
        > "10.32.1.12": starting update
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-apiserver pod update
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.12": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.12": kube-apiserver: pod is not ready, waiting
        < "10.32.1.12": successfully updated
        > "10.32.1.13": starting update
        > update kube-apiserver: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-apiserver pod update
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-apiserver: pod is not ready, waiting
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-apiserver: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
        > "10.32.1.13": kube-apiserver: pod is not ready, waiting
@@ -387,11 +395,10 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-controller-manager pod update
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.10": kube-controller-manager: pod is not ready, waiting
@@ -400,10 +407,10 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-controller-manager pod update
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.12": kube-controller-manager: pod is not ready, waiting
@@ -412,9 +419,10 @@ runs:
        > update kube-controller-manager: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-controller-manager pod update
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "2", expected "3"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-controller-manager: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
        > "10.32.1.13": kube-controller-manager: pod is not ready, waiting
@@ -425,9 +433,10 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.10": machine configuration patched
        > "10.32.1.10": waiting for kube-scheduler pod update
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.10": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
        > "10.32.1.10": kube-scheduler: pod is not ready, waiting
@@ -436,9 +445,10 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.12": machine configuration patched
        > "10.32.1.12": waiting for kube-scheduler pod update
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.12": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
        > "10.32.1.12": kube-scheduler: pod is not ready, waiting
@@ -448,9 +458,10 @@ runs:
        > update kube-scheduler: 1.37.3 -> 1.37.4
        > "10.32.1.13": machine configuration patched
        > "10.32.1.13": waiting for kube-scheduler pod update
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
-       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "2", expected "3"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
+       > "10.32.1.13": kube-scheduler: waiting, config version mismatch: got "5", expected "6"
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
        > "10.32.1.13": kube-scheduler: pod is not ready, waiting
@@ -477,12 +488,12 @@ runs:
   skipped-minor:
     exit: 1
     stdout: |
-      automatically detected the lowest Kubernetes version 1.37.3
+      automatically detected the lowest Kubernetes version 1.37.4
     stderr: |
-      unsupported upgrade path 1.37->1.39 (from "1.37.3" to "1.39.0")
+      unsupported upgrade path 1.37->1.39 (from "1.37.4" to "1.39.0")
   lower-minor:
     exit: 1
     stdout: |
-      automatically detected the lowest Kubernetes version 1.37.3
+      automatically detected the lowest Kubernetes version 1.37.4
     stderr: |
-      unsupported upgrade path 1.37->1.36 (from "1.37.3" to "1.36.0")
+      unsupported upgrade path 1.37->1.36 (from "1.37.4" to "1.36.0")
