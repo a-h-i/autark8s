@@ -47,7 +47,7 @@ autark8s hetzner vswitch sync <vswitch> --apply
    autark8s host wipe <host>
    ```
 
-   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop.
+   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop. If the server's own system doesn't start, boot a rescue system first.
 
 3. Wipe it. **This does not ask, and can't be undone.**
 
@@ -55,12 +55,9 @@ autark8s hetzner vswitch sync <vswitch> --apply
    autark8s host wipe <host> --apply
    ```
 
-   - A large hard disk takes hours.
-   - A drive it could not erase still holds data: don't cancel.
+   - It takes hours on a large hard disk.
+   - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
    - Check at your provider that the server is off.
-
-- An SSD can keep unencrypted data (the preview names it): have your provider erase it before you cancel.
-- System won't start? A rescue system or any network-booted Linux will do.
 
 ## 5. Remove its files
 
