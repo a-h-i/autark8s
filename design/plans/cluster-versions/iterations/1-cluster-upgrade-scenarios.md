@@ -48,33 +48,30 @@ Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-ref
 - **Then** it fails with the reason, `unsupported upgrade path 1.37->1.39`, asks nothing and changes nothing
 - **Level:** a Go test in which the dry run fails: the reason is shown and no upgrade starts. The refusal itself is `talosctl`'s, seen live for both ([findings](../findings.md#what-it-shows-like-the-vms-and-what-it-doesnt)); the lower minor was run without `--dry-run` only
 
-**A cluster the project doesn't have**
-
-- **Given** a project without a cluster of that name
-- **When** I run the upgrade for it
-- **Then** it fails, says the project has no such cluster and names the file it looked for. No cluster is contacted
-- **Level:** a Go test
-
 ### When it stops halfway
 
-A step is one component on one node, such as the kubelet of `small-cp-2`. The upgrade goes component by component, so a node is done only after its last step, the kubelet's.
+A step is one component on one node, such as the kubelet of `small-cp-2`. The upgrade goes component by component, so a node is done only after its last step, the kubelet's. The command names a node by its name in the cluster's file and the address `talosctl` prints, as in `small-cp-2 (10.32.1.12)`.
+
+When the command ends, by itself, on Ctrl-C or on SIGTERM, no `talosctl` is left running: one that lived on would go on to the next node after the command has reported.
 
 On a step that was already done, `talosctl` still prints `starting update` and `successfully updated`, but no `update kubelet: 1.37.3 -> 1.37.4` line. So a run that carries on starts the clock on those steps too, and counts them as done.
+
+kube-proxy is the exception. `talosctl` prints `starting update` for it on each control plane and nothing when it is done, so its step ends at the next step's line. It has the limit, and the list of what is done leaves it out: the platform's clusters run no kube-proxy.
 
 **A step that doesn't end is stopped**
 
 - **Given** a node whose kubelet never comes back during the upgrade
 - **When** that step has taken 10 minutes, however long the steps before it took
-- **Then** the command stops and fails. It names the node, the component and what it was waiting for
+- **Then** the command stops and fails. It names the node, the component and what it was waiting for, and no `talosctl` is left running
 - **And** it lists every node of the cluster with the components that are done on it, and says that running it again carries on from there once that node is healthy
-- **Level:** Go tests with a short limit and a `talosctl` that replays recorded output: one stops at a kubelet, and one takes longer than the limit in all while no step does, and succeeds
+- **Level:** Go tests with a short limit and a `talosctl` that replays recorded output: one stops at a kubelet, and one takes longer than the limit in all while no step does, and succeeds. The first also checks that the `talosctl` it started is gone
 
 **The limit also holds outside the nodes' steps**
 
 - **Given** a dry run or an upgrade that hangs before the first node, while pulling an image, or while updating the manifests
 - **When** 10 minutes pass on the start, on one image on one node, or on the manifests
-- **Then** the command stops, fails and says which it was. After a dry run it also says that no version changed
-- **Level:** a Go test for each
+- **Then** the command stops, fails and says which it was, and no `talosctl` is left running. After a dry run it also says that no version changed
+- **Level:** a Go test for each, which also checks that the `talosctl` is gone
 
 **A `talosctl` whose steps the command can't read**
 
@@ -88,8 +85,8 @@ On a step that was already done, `talosctl` still prints `starting update` and `
 - **Given** an upgrade I interrupt once the first control plane's API server is on the new version
 - **When** I run the same command again
 - **Then** it finishes, and every node runs the file's version
-- **And** the interrupted run failed with the same list of nodes and the same words on running it again. A node in the middle of a step may still finish it by itself
-- **Level:** live for the second run and for the list; a Go test for the words, also when `talosctl` fails by itself
+- **And** the interrupted run failed with the same list of nodes and the same words on running it again, and left no `talosctl` running. A node in the middle of a step may still finish it by itself
+- **Level:** live for the second run and for the list; a Go test for the words, also when `talosctl` fails by itself, and for the `talosctl` being gone when only the command gets the signal
 
 ### OpenTofu
 
@@ -105,7 +102,7 @@ On a step that was already done, `talosctl` still prints `starting update` and `
 - **Given** a cluster just upgraded, in the page's order: bump, upgrade, sync
 - **When** I run `autark8s cluster sync <cluster> --apply`
 - **Then** its plan updates each node's `talos_machine` and replaces each config ISO, and nothing else. No Kubernetes component restarts, and the next sync changes nothing
-- **Level:** live
+- **Level:** live, in the run by hand, which has the page's order. The `upgrade` stage syncs before the upgrade, so its last sync has nothing left to write
 
 ## What the pages say
 
@@ -118,16 +115,19 @@ Read in review, against the live run.
 - **The dry run is not free of effects:** it pulls the new images onto every node and applies each control plane's machine config again.
 - **What was run:** patch upgrades within 1.37. Another minor was not run, and several components the platform ships don't list 1.38 yet. The version is the operator's choice.
 - **With one control plane** the API doesn't answer while its API server restarts.
-- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node, how to look at that kubelet, and to ask for help. It has no repair ([decision](../decisions.md#the-page-has-no-repair-of-a-dead-kubelet)).
+- **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node ([`kubelet.go#L90`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L90), source read, not run), how to look at that kubelet, and to ask for help. It has no repair ([decision](../decisions.md#the-page-has-no-repair-of-a-dead-kubelet)).
 
-**The release note** says that `autark8s cluster upgrade` exists and links to the page, that `cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes, and that a cluster on v1.37.3 can now move to v1.37.4.
+**The release notes** are two:
+
+- **The change to sync:** `cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes. What to do instead: after a change of `kubernetes_version`, run `autark8s cluster upgrade <cluster>`, then `cluster sync`.
+- **The new command:** `autark8s cluster upgrade`, with a link to the page. A cluster on v1.37.3 can now move to v1.37.4.
 
 ## The live proof
 
 On `barn`, on the installed dev platform:
 
-1. **A new stage, `tests/e2e/run upgrade`,** starts from what `tests/e2e/run cluster-3-cp` builds, three control planes and a worker, here at v1.37.3. That stage comes in a pull request of its own, ahead of this one. `upgrade` bumps the file to v1.37.4, then judges in turn: sync doesn't upgrade; the dry run; the upgrade, interrupted once and run again; a run with nothing left to do; a last sync that changes nothing. It is in this iteration's pull request, as [live proofs](../../../../docs/contributing/live-proofs.md#2-which-run-proves-what) asks when no run proves a change. No stage changes a version today, and later iterations add to this one. It needs about 34 GiB of memory, as `lost3` does.
-2. **One run by hand on one control plane and a worker,** from the page: `tests/e2e/run cluster --keep`, the file set to v1.37.3 and upgraded to it, then bumped to v1.37.4, upgraded and synced in the page's order. One control plane is what a first cluster has, and its upgrade was only run in containers, with `talosctl` itself. It also shows a lower patch.
+1. **A new stage, `tests/e2e/run upgrade`,** starts from what `tests/e2e/run cluster-3-cp` builds, three control planes and a worker, here at v1.37.3. That stage comes in a pull request of its own, ahead of this one. `upgrade` bumps the file to v1.37.4, then judges in turn: sync doesn't upgrade; the dry run; the upgrade, interrupted once and run again; a run with nothing left to do; a last sync that changes nothing. Each judgement gets a `--break`, or the stage's section in [dev-platform-tests.md](../../../../docs/contributing/dev-platform-tests.md) says that it has none. It is in this iteration's pull request, as [live proofs](../../../../docs/contributing/live-proofs.md#2-which-run-proves-what) asks when no run proves a change. No stage changes a version today, and later iterations add to this one. It needs about 34 GiB of memory, as `lost3` does.
+2. **One run by hand on one control plane and a worker,** from the page: `tests/e2e/run cluster --keep`, the file set to v1.37.3 and upgraded to it, then bumped to v1.37.4, upgraded and synced in the page's order. It reads that sync's plan against the scenario, and runs a second sync, which changes nothing. One control plane is what a first cluster has, and its upgrade was only run in containers, with `talosctl` itself. It also shows a lower patch.
 
 ## How they are shown
 
@@ -135,15 +135,12 @@ Each outcome fits in a line, so no separate acceptance test is written. The buil
 
 The Go tests keep their recording of the pinned `talosctl`'s output, the refusals and the interrupt included, in one file that iteration 1b's guard can read and compare against.
 
-## Against the design
-
-The design says that a control plane whose kubelet is dead fails the next run after 5 minutes without naming the kubelet. That was `talosctl`'s upgrade alone. This command's dry run comes first, waits for no pod, and should fail at once with that node and `kubelet is not healthy` ([`kubelet.go#L90`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L90), source read, not run). Iteration 3 then has less left to do.
-
 ## Not covered
 
 - **etcd's and the nodes' health, a snapshot, the check after, and a sync that refuses:** iterations 2 to 6.
 - **A CI job that notices when the pinned `talosctl` prints other lines:** iteration 1b.
 - **Minor upgrades:** iteration 7.
+- **A cluster the project doesn't have:** reading the cluster's file already refuses it and names the file, with a test of its own.
 - **A real kubelet that doesn't come back, up to the limit:** the spike saw the wait, and the test has the limit.
 - **A warning for a version the platform doesn't support:** iteration 8.
 - **A large cluster, and a control plane recovered or replaced between the bump and the upgrade:** not run.
