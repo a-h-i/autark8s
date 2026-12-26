@@ -1177,6 +1177,7 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
   git -C "$E2E_PROJECT" init -q
   git -C "$E2E_PROJECT" add -A
   git -C "$E2E_PROJECT" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm project
+  # shellcheck disable=SC2329 # worker.sh calls it
   e2e_runbook() { (cd "$E2E_PROJECT" && bash -euo pipefail -c "$1"); }
   cat >"$stub/autark8s" <<'STUB'
 #!/usr/bin/env bash
@@ -1184,7 +1185,6 @@ missing: module.host["small-host-3"].module.vm["small-worker-2"].libvirt_volume.
 echo "small matches its topology: nothing changed"
 STUB
   chmod +x "$stub/autark8s"
-  export PATH=$stub:$PATH
   run e2e_worker_forget
   [ "$status" -eq 0 ]
   [ "$(git -C "$E2E_PROJECT" status --porcelain)" = $'D  ansible/inventory/host_vars/small-host-3.sops.yaml\nD  topology/hosts/small-host-3.yaml' ]
