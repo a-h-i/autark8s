@@ -92,3 +92,5 @@ node_pools:
           data_disks: { nvme: { gib: 200, storage_pool: data } },
           ip_last_octet: 23,
         }
+telemetry:
+  signals: [metrics, logs, audit, traces]

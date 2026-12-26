@@ -370,24 +370,16 @@ func (c alloyOf) follow(env Env, ingest project.Ingest) ([]string, error) {
 	return changed, nil
 }
 
+// stateSignals adds the cluster's signals at the end of its topology file, and changes nothing else in it.
 func stateSignals(file string, signals []string) error {
-	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
-		if len(docs) != 1 || len(docs[0].Content) == 0 {
-			return false, fmt.Errorf("%s is not a cluster", file)
-		}
-		telemetry, err := yamledit.EnsureMap(docs[0].Content[0], "telemetry")
-		if err != nil {
-			return false, err
-		}
-		list, err := yamledit.EnsureSeq(telemetry, "signals")
-		if err != nil {
-			return false, err
-		}
-		list.Style = yaml.FlowStyle
-		list.Content = nil
-		for _, s := range signals {
-			list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: s})
-		}
-		return true, nil
-	})
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	out := strings.TrimRight(string(raw), "\n") + "\ntelemetry:\n  signals: [" + strings.Join(signals, ", ") + "]\n"
+	docs, err := yamledit.Decode([]byte(out))
+	if err != nil || len(docs) != 1 || len(docs[0].Content) == 0 || yamledit.Get(docs[0].Content[0], "telemetry") == nil {
+		return fmt.Errorf("can't add telemetry.signals to %s: it is not one block mapping", file)
+	}
+	return os.WriteFile(file, []byte(out), 0o644)
 }

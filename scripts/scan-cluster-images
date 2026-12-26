@@ -45,7 +45,7 @@ images_of() {
 # substitute <cluster>: stdin as Flux substitutes it from the cluster's settings.
 substitute() {
   local vars=() f manifests off='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
-  for f in "kubernetes/$1/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
+  for f in "kubernetes/$1/cluster-vars.yaml" kubernetes/settings/{,generated/}*-vars.yaml; do
     mapfile -t -O "${#vars[@]}" vars < <(yq '.data | to_entries | .[] | .key + "=" + .value' "$f")
   done
   manifests=$(cat)
