@@ -47,3 +47,20 @@ func TestNodeNamesAreUniqueWithinOneCluster(t *testing.T) {
 		}
 	}
 }
+
+func TestAFileHoldsOneYAMLDocument(t *testing.T) {
+	for path, doc := range map[string]string{
+		"topology/vswitches/sw.yaml": "name: sw\nvlan: 4000\nclusters: {}\n",
+		"autark8s.yaml":              "admins: {}\n",
+	} {
+		if _, err := Validate(path, []byte("---\n"+doc)); err != nil {
+			t.Errorf("one document after a ---: %v", err)
+		}
+		for _, second := range []string{doc, "private-marker: [", ""} {
+			_, err := Validate(path, []byte(doc+"---\n"+second))
+			if want := path + ": expected one YAML document"; err == nil || err.Error() != want {
+				t.Errorf("second document %q: got %v, want %q", second, err, want)
+			}
+		}
+	}
+}

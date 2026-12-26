@@ -1,5 +1,5 @@
 #!/usr/bin/env -S scripts/traced bash
-#MISE description="The scripts, the CLI and cluster-vars.yaml derive the topology module's network"
+#MISE description="The CLI and cluster-vars.yaml derive the topology module's network"
 #MISE tags=["check"]
 #MISE depends=["build:cli"]
 #MISE sources=[
@@ -26,27 +26,14 @@
 #MISE   ".config/mise/mise.local.toml",
 #MISE   ".config/mise/mise.toml",
 #MISE   ".config/miserc.toml",
-#MISE   ".mise.linux-x64.local.toml",
-#MISE   ".mise.linux-x64.toml",
-#MISE   ".mise.linux.local.toml",
-#MISE   ".mise.linux.toml",
-#MISE   ".mise.local.toml",
+#MISE   ".mise.*.toml",
 #MISE   ".mise.toml",
-#MISE   ".mise.unix.local.toml",
-#MISE   ".mise.unix.toml",
-#MISE   ".miserc.local.toml",
-#MISE   ".miserc.toml",
+#MISE   ".miserc*.toml",
 #MISE   ".tool-versions",
 #MISE   "autark8s.yaml",
 #MISE   "mise",
-#MISE   "mise.linux-x64.local.toml",
-#MISE   "mise.linux-x64.toml",
-#MISE   "mise.linux.local.toml",
-#MISE   "mise.linux.toml",
+#MISE   "mise.*.toml",
 #MISE   "mise.local.lock",
-#MISE   "mise.local.toml",
-#MISE   "mise.unix.local.toml",
-#MISE   "mise.unix.toml",
 #MISE   "mise/conf.d",
 #MISE   "mise/config.local.toml",
 #MISE   "mise/config.toml",
@@ -64,11 +51,11 @@
 # shellcheck source=scripts/lib/check-task.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 
-# The bash rules in scripts/lib/lib.sh, the CLI inventory, and the cluster-vars.yaml
-# the autark8s CLI renders, derive the same network as the topology module, which is the authority:
-# every cluster's node network, bridge, VLAN and MTU, each VM's address and every control plane's way-out address. The module runs through the test-only
-# root tofu/tests/network over the topology/ of the fixture project, fixture-projects/forgejo, or of
-# the checked tree itself when it has no such folder. Passes when there is no cluster.
+# The CLI inventory, and the cluster-vars.yaml the autark8s CLI renders, derive the same network as the topology
+# module, which is the authority: every cluster's node network, bridge, VLAN and MTU, and every control plane's
+# way-out address. The module runs through the test-only root tofu/tests/network over the topology/ of the fixture
+# project, fixture-projects/forgejo, or of the checked tree itself when it has no such folder. Passes when there is no
+# cluster.
 
 # network_module_lines <work dir>: the module's lines, from tofu/tests/network.
 network_module_lines() {
@@ -86,40 +73,9 @@ network_module_lines() {
       "cluster " + $c + " bridge " + $v.bridge,
       "cluster " + $c + " vlan " + (($v.vlan // "none") | tostring),
       "cluster " + $c + " mtu " + ($v.mtu | tostring),
-      ($v.vms | to_entries[] | "node " + $c + " " + .key + " ip " + .value.ip),
       ($v.vms | to_entries[] | select(.value.role == "controlplane") | "controlplane_out " + $c + " " + .value.host + " " + .value.out_ip)
     )'
 }
-
-# network_lib_lines: the same lines from the lib.sh functions, in a subshell
-# that sources the checked tree's lib.sh. A function that fails gives FAILED.
-network_lib_lines() (
-  source "$REPO_ROOT/scripts/lib/lib.sh" || exit 1
-  export AUTARK8S_PROJECT=$PWD
-  # value <function> <args>...: the function's output, or FAILED with its message on stderr.
-  value() {
-    local v
-    if v=$("$@" 2>&1); then
-      echo "$v"
-    else
-      echo "scripts/lib/lib.sh: $* failed: $v" >&2
-      echo FAILED
-    fi
-  }
-  for f in topology/clusters/*.yaml; do
-    c=${f##*/}
-    c=${c%.yaml}
-    echo "cluster $c bridge $(value cluster_bridge "$c")"
-    vlan=$(value cluster_vlan "$c")
-    echo "cluster $c vlan ${vlan:-none}"
-    echo "cluster $c mtu $(value node_mtu)"
-    cps=" $(value controlplanes "$c" | xargs) "
-    while read -r vm host <&3; do
-      echo "node $c $vm ip $(value node_ip "$c" "$vm")"
-      [[ $cps != *" $vm "* ]] || echo "controlplane_out $c $host $(value node_out_ip "$c" "$vm")"
-    done 3< <(yq '.node_pools[].nodes | to_entries[] | .key + " " + .value.host' "$f")
-  done
-)
 
 # network_rendered_lines: each cluster's node network in the cluster-vars.yaml it has.
 network_rendered_lines() {
@@ -156,7 +112,7 @@ network_differ() {
 
 check_network_agreement() {
   set -o pipefail
-  local work module lib rendered inventory bad=0
+  local work module rendered inventory bad=0
   [[ ! -d fixture-projects/forgejo/topology ]] || cd fixture-projects/forgejo || return 1
   compgen -G 'topology/clusters/*.yaml' >/dev/null || return 0
   work=$(mktemp -d) || return 1
@@ -166,13 +122,11 @@ check_network_agreement() {
   fi
   rm -rf -- "$work"
   module=$(sort -u <<<"$module")
-  lib=$(network_lib_lines | sort -u) || bad=1
   if ! inventory=$(network_inventory_lines) || [[ -z $inventory ]]; then
     echo "hosts.yaml: cannot read the generated inventory" >&2
     return 1
   fi
   inventory=$(sort -u <<<"$inventory") || return 1
-  network_differ scripts/lib/lib.sh "$(grep -vE '^cluster [^ ]+ cidr ' <<<"$module")" "$lib" && bad=1
   rendered=$(network_rendered_lines | sort -u)
   [[ -z $rendered ]] || { network_differ cluster-vars.yaml "$(grep -E '^cluster [^ ]+ cidr ' <<<"$module")" "$rendered" && bad=1; }
   network_differ hosts.yaml "$(grep -E '^(cluster [^ ]+ (bridge|vlan|mtu)|controlplane_out) ' <<<"$module")" "$inventory" && bad=1

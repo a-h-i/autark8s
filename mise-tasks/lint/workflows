@@ -6,6 +6,7 @@
 #MISE   "mise.lock",
 #MISE   ".github/**",
 #MISE   ".gitignore",
+#MISE   "packaging/lib.sh",
 #MISE   "-",
 #MISE ]
 #MISE outputs=[".cache/lint/workflows"]

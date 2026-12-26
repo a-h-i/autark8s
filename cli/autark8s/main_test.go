@@ -86,7 +86,7 @@ func clusterFolder(t *testing.T, runtimeDir string) string {
 func project(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com }, acme_email: admin@example.com }\n", 0o644)
+	write(t, filepath.Join(root, "autark8s.yaml"), "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n", 0o644)
 	write(t, filepath.Join(root, "topology", "hosts", "a.yaml"), "name: a\naddress: 192.0.2.8\nregion: west\nlibvirt_uri: qemu:///system\nreserve_mib: 0\ncpus: {exclusive: [], shared: [0]}\nhardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}}\n", 0o644)
 	write(t, filepath.Join(root, "ansible", "inventory", "host_vars", "a.sops.yaml"), "{}\n", 0o644)
 	write(t, filepath.Join(root, "topology", "clusters", "c.yaml"), "name: c\nid: 1\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\nhosts: [a]\napi_hostname: api.c.infra.example.com\nnode_pools: { cp: { role: controlplane, nodes: { n: { host: a, ip_last_octet: 10, vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10 } } } }\n", 0o644)

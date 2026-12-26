@@ -144,20 +144,22 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
   - A change to the storage planner is also dry-run on every existing host, expecting an empty plan, before the work and after it. It is the only check of new planner code against real hosts.
 - **A test gives devices in an order the code doesn't expect,** and with names that changed: code finds a device by its ID ([design/hosts.md](../../design/hosts.md#how-a-device-is-found)).
 - **A capture from a real host becomes a fixture before the code is written.** A real install on a mirror has a third array and two signatures on the EFI array's members, which a design taken from the docs missed.
-- **Tasks that change a machine run against fakes that answer from a scenario,** a "before" until the first change and an "after" from then on, and record every call ([network-activate](../../mise-tasks/tests/manage-hosts/network-activate)).
+- **A test of calls and their order runs the real tools where a container holds them,** with a wrapper that notes each call and runs the tool ([network-activate](../../mise-tasks/tests/manage-hosts/network-activate)).
 - **A playbook runs whole in a fixture repo** whose hosts have TEST-NET addresses (RFC 5737), with a fake `ssh` that plays the server ([install-play-real-run](../../mise-tasks/tests/manage-hosts/install-play-real-run)).
 - **A test of a guard checks which tasks ran,** not only the exit code. A run that stops early can exit 0 having run nothing.
 - **A procedure's guards are shell, and are exercised like shell:** against a fake device tree, in an interactive shell without `set -e`, for each mistyped or empty name. A guard that looks only at the arrays the good drive belongs to passes with the two ids swapped.
 
 ### A host in a container
 
-[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts.
+[reboot-container](../../mise-tasks/tests/manage-hosts/reboot-container) runs a playbook on an AlmaLinux container with systemd and SSH, which [test_host.bash](../../tests/scripts/test_host.bash) starts. [network-activate](../../mise-tasks/tests/manage-hosts/network-activate) and [network-unlock](../../mise-tasks/tests/manage-hosts/network-unlock) run the real NetworkManager, `grubby` and `nm-initrd-generator` there.
 
 - **It is for a step that would change the machine the tests run on,** such as a reboot, and whose fake would have to answer as the test expects. A fake `ssh-keyscan` hid that the reboot playbook took a running host for a rebooted one.
 - **It costs more than a fake:** seconds per test, and in CI the image is built for every run that isn't replayed. A step that fakes can hold stays with them.
 - **It has no kernel, drive, network card or initramfs of its own.** What needs one is for [the VM tests](#the-vm-tests).
+- **It has a network namespace of its own.** With `NET_ADMIN`, which reaches nothing outside it, a veth stands for a card.
+- **A fake stays for what the test must make happen at one exact moment,** as a wrapper that does it and then runs the real tool.
 - **The test proves that it is in the container before it changes anything,** with `assert_in_test_host`. The container gets no socket, device or namespace of this machine.
-- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile`. The packages in the image are the newest when it was built, which no source shows.
+- **Its pass can be stored.** podman has no daemon, so `strace` follows it, and `sources` names the image's `Containerfile*` (the `Containerfile` and its ignore file). The packages in the image are the newest when it was built, which no source shows.
 - **It runs with rootless podman on Linux,** skips elsewhere, and fails in CI where podman is missing.
 
 ### The VM tests
@@ -166,7 +168,8 @@ These are tested on rendered scenarios and fakes, on this machine, or on [a host
 
 - **What a playbook must leave is one line per expectation:** [tests/host-vm/verify](../../tests/host-vm/verify) for the `host` playbook, [tests/host-vm/check-install](../../tests/host-vm/check-install) for the install. A role that sets up something new, or a change to what the kickstart makes, adds its line there.
 - **A change that must not alter a host,** such as a refactor of a role, is run with `tests/host-vm/run upgrade --base <commit> --no-change`.
-- **A change to how the storage role resizes a volume group** is run with `tests/host-vm/run resize`, by hand: no CI job does. `--only data` and `--only plain` run its two halves apart, in two VMs at once.
+- **A change to a step of the storage role** is tested in CI by `tests/host-vm/run in-use`, on a host whose volume groups hold data. Each of its runs names the kinds of steps it must take, so a new kind of step is added to the run that reaches it.
+- **A change to how the storage role resizes a volume group** is also run with `tests/host-vm/run resize`, by hand: no CI job does. `--only data` and `--only plain` run its two halves apart, in two VMs at once.
 - **A change to how the storage role finds, removes or creates a device** is run with `tests/host-vm/run clone --only data` and `--only plain`, by hand too: each copies a group's drive onto a spare one, and shows that a run refuses to change either and leaves the copy as it was.
 
 ### Both sets of tools

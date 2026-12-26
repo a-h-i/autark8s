@@ -17,7 +17,6 @@ setup:
   yaml_merge:
     autark8s.yaml:
       dns:
-        acme_email: admin@example.com
         default:
           host:
             primary: 9.9.9.9
@@ -47,6 +46,13 @@ setup:
             parent: example.com
           internal.example.com:
             provider: bind
+      certificates:
+        issuers:
+          letsencrypt-dns01:
+            acme:
+              server: https://acme-v02.api.letsencrypt.org/directory
+              email: admin@example.com
+              challenge: dns01
     topology/clusters/ci.yaml:
       dns:
         app_zones:

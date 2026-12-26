@@ -103,7 +103,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -130,7 +130,7 @@ jobs:
           fetch-tags: true
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -200,7 +200,7 @@ jobs:
           path: ${{ runner.temp }}/assets
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           # The release is built from tools downloaded fresh, never from a cache another run wrote.
           cache: false
           install_args: --locked
@@ -337,7 +337,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.15
+          version: 2026.12.18
           install: false
           cache: false
       # The bot's user id in its address attributes the commits to the app's account.

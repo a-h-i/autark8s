@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // DNS is the project's DNS: its providers, its infra domain and its app zones.
@@ -19,11 +21,25 @@ type DNS struct {
 		Zone     string `yaml:"zone"`
 		Provider string `yaml:"provider"`
 	} `yaml:"infra"`
-	// ACMEEmail is the address Let's Encrypt writes to about the account and its certificates.
-	ACMEEmail string                 `yaml:"acme_email"`
 	Providers map[string]DNSProvider `yaml:"providers"`
 	// Zones are the app zones, by name.
 	Zones map[string]DNSZone `yaml:"zones"`
+
+	hasACMEEmail bool
+}
+
+// UnmarshalYAML records a leftover acme_email key (including empty or null) without failing ReadSettings callers.
+func (d *DNS) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			if node.Content[i].Value == "acme_email" {
+				d.hasACMEEmail = true
+				break
+			}
+		}
+	}
+	type plain DNS
+	return node.Decode((*plain)(d))
 }
 
 // DNSProvider is one account at a DNS provider.
@@ -48,7 +64,6 @@ var (
 	dnsLabel           = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	dnsDriver          = regexp.MustCompile(`^[a-z0-9]+$`)
 	dnsCredentialsFile = regexp.MustCompile(`^dns/[^/]+\.sops\.ya?ml$`)
-	acmeEmail          = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 	dnsImage           = regexp.MustCompile(`^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$`)
 )
 
@@ -96,8 +111,8 @@ func (d DNS) check() error {
 			return fmt.Errorf("dns.providers.%s.image: %q is not an image's repository without a tag or digest, such as registry.example.com/acme/adi-driver-acme: sync tags it with the driver's version", name, p.Image)
 		}
 	}
-	if d.ACMEEmail != "" && !acmeEmail.MatchString(d.ACMEEmail) {
-		return fmt.Errorf("dns.acme_email: %q is not an email address, such as admin@example.com", d.ACMEEmail)
+	if d.hasACMEEmail {
+		return fmt.Errorf("dns.acme_email was moved to certificates.issuers.%s.acme.email: run `autark8s update`, or move it to certificates.issuers.%s if already on this release", LetsEncryptDNS01, LetsEncryptDNS01)
 	}
 	if d.Infra.Zone != "" {
 		if err := checkZoneName(d.Infra.Zone); err != nil {

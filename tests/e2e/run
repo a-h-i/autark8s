@@ -6,6 +6,7 @@
 # Usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
 #        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
 #        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
+#        tests/e2e/run cluster-3-cp [--keep] [--break etcd]
 #        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
 #        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
 #        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -35,6 +36,8 @@
 #     commit   a new commit puts its ConfigMap on the cluster
 #     oidc     the API server authenticates the namespace's user and role
 #     bundle   a pod reaches S3 with autark8s-trust-roots and rejects its certificate without the bundle
+#   cluster-3-cp  is cluster on a copy with three control planes on three hosts (tests/e2e/three.sh), and also judges:
+#     etcd     etcd has a voting member on each control plane, and the three answer, naming one leader without an error
 #   move      runs cluster, then moves the small cluster's control plane to the second host by the commands of
 #             docs/runbooks/move-a-control-plane.md, in the copy, and judges:
 #     etcd      etcd has one member, the new control plane, after the reset
@@ -164,6 +167,7 @@ source "$here/lib.sh"
 usage="usage: tests/e2e/run services [--keep] [--break trust|state|repository|issuer]
        tests/e2e/run host [--keep] [--break install|configure|trust|vms]
        tests/e2e/run cluster [--keep] [--break nodes|flux|commit|oidc|bundle]
+       tests/e2e/run cluster-3-cp [--keep] [--break etcd]
        tests/e2e/run move [--keep] [--break etcd|nodes|flux|api|disk|gone|settled|replace]
        tests/e2e/run move3 [--keep] [--break quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost]
        tests/e2e/run lost3 [--keep] [--break loss|quorum|plan|nodes|pods|flux|settled|cilium]
@@ -178,6 +182,10 @@ case $E2E_STAGE in
   services) breaks='trust|state|repository|issuer' range=private ;;
   host) breaks='install|configure|trust|vms' range=documentation ;;
   cluster) breaks='nodes|flux|commit|oidc|bundle' range=documentation ;;
+  cluster-3-cp)
+    breaks='etcd' range=documentation
+    E2E_HOSTS=(small-host small-host-2 small-host-3) E2E_HOST_MEMORY_MIB=${caller_memory:-34816} E2E_HOST_DISK_GIB=${caller_disk:-48}
+    ;;
   move) breaks='etcd|nodes|flux|api|disk|gone|settled|replace' range=documentation ;;
   move3)
     breaks='quorum|etcd|nodes|pods|flux|api|disk|gone|settled|replace|newhost' range=documentation
@@ -295,7 +303,7 @@ export SOPS_AGE_KEY_FILE=$E2E_PROJECT/age.key
 export AUTARK8S_PLATFORM=$E2E_ROOT/kubernetes
 export TF_PLUGIN_CACHE_DIR=${TF_PLUGIN_CACHE_DIR:-$E2E_ROOT/.cache/tofu-providers}
 e2e_step setup "$E2E_WORK/setup.log" e2e_make_project
-if [[ $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; then
+if [[ $E2E_STAGE == cluster-3-cp || $E2E_STAGE == move3 || $E2E_STAGE == lost3 || $E2E_STAGE == quorum ]]; then
   # shellcheck source=tests/e2e/three.sh
   source "$here/three.sh"
   e2e_three_names
@@ -329,6 +337,11 @@ if e2e_has_cluster; then
     e2e_step worker-disks "$E2E_WORK/worker-disks.log" e2e_worker_disks
   fi
   e2e_cluster_stage
+fi
+if [[ $E2E_STAGE == cluster-3-cp ]]; then
+  # shellcheck source=tests/e2e/quorum.sh
+  source "$here/quorum.sh"
+  e2e_three_stage
 fi
 if [[ $E2E_STAGE == move ]]; then
   # shellcheck source=tests/e2e/move.sh

@@ -1,10 +1,10 @@
-# The project's settings. A section is optional, and keeps its built-in default when missing, except that a project with a cluster states dns.infra.zone and repo.url, and dns.acme_email for a Let's Encrypt issuer.
+# The project's settings. A section is optional, and keeps its built-in default when missing, except that a project with a cluster states dns.infra.zone and repo.url, and certificates.issuers for an ACME issuer.
 #
 # dns.default.host: the resolvers every host asks, unless its topology file has its own `dns`.
 # dns.default.cluster: the resolvers every node of every cluster asks, unless its cluster file has its own `dns`.
 # dns.infra.zone: the domain every cluster's names are under, <cluster>.<zone>: `autark8s cluster sync` writes it to each cluster as DNS_DOMAIN. Set yours before a cluster is made.
 # dns.infra.provider: the provider `autark8s cluster sync` makes each cluster's infra zone and the API's record at; without one, you make the API's record.
-# dns.acme_email: the address Let's Encrypt writes to about the account and its certificates; `autark8s cluster sync` writes it to each cluster as ACME_EMAIL. Needed by a cluster with a Let's Encrypt issuer.
+# certificates.issuers.<name>.acme: a named ACME DNS-01 issuer (`server`, optional `email`, `challenge: dns01`).
 # state.default.s3: the S3-compatible bucket a new cluster keeps its OpenTofu state in, unless `autark8s cluster add` is given another; the first cluster sets it.
 # repo.url: this repository, which every cluster's Flux syncs from; `autark8s repo set` sets it.
 # repo.known_hosts: the SSH host keys Flux checks the repository's host with, as known_hosts lines; `autark8s repo host-keys` renews them. A repository on github.com needs none.
@@ -15,7 +15,6 @@
 # clusters.<name>.age_key: a cluster's age recipient; `autark8s cluster add` sets it.
 # .sops.yaml is written from the age keys: `autark8s secret sync`.
 dns:
-  acme_email: admin@example.com
   default:
     host:
       primary: 9.9.9.9
@@ -25,6 +24,13 @@ dns:
       secondary: 149.112.112.112
   infra:
     zone: infra.example.com
+certificates:
+  issuers:
+    letsencrypt-dns01:
+      acme:
+        server: https://acme-v02.api.letsencrypt.org/directory
+        email: admin@example.com
+        challenge: dns01
 admins:
   test-admin:
     ssh_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDxDCZpDPp5gmbsAMM37S8Kdlom46Wcbnw2LEOrDjgtZ

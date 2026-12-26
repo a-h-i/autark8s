@@ -24,7 +24,7 @@ test_host_image() {
   podman image exists "$image" || podman build -q -t "$image" -f "$folder/Containerfile" "$folder" >/dev/null
 }
 
-# start_test_host: starts the host, and writes $inventory with it as host-1. Sets $host_id and $host_port.
+# start_test_host [podman run options]: starts the host, and writes $inventory with it as host-1. Sets $host_id and $host_port.
 # $BATS_TEST_TMPDIR/boot_id is the host's boot ID: the kernel's own is this machine's, and stays when a container restarts.
 start_test_host() {
   test_host_image || return
@@ -34,7 +34,7 @@ start_test_host() {
   new_boot_id
   # --timeout ends the container of a run that was killed before its teardown.
   host_id=$(podman run -d --systemd=always --cap-add SYS_CHROOT,AUDIT_WRITE --timeout 300 "${slice[@]}" \
-    -p 127.0.0.1::22 -v "$BATS_TEST_TMPDIR/boot_id:/proc/sys/kernel/random/boot_id:ro,z" "$image") || return
+    -p 127.0.0.1::22 -v "$BATS_TEST_TMPDIR/boot_id:/proc/sys/kernel/random/boot_id:ro,z" "$@" "$image") || return
   host_port=$(podman port "$host_id" 22) && host_port=${host_port##*:}
   ssh-keygen -q -t ed25519 -N '' -f "$key" || return
   podman exec -i "$host_id" sh -c 'mkdir -p -m 700 /root/.ssh && cat >/root/.ssh/authorized_keys' <"$key.pub" || return
@@ -61,6 +61,11 @@ assert_in_test_host() {
   [ "$(tail -n 1 <<<"$there")" = "${host_id:0:12}" ] || {
     echo "Ansible is not in the container: $there"; return 1
   }
+}
+
+# inside <command>: runs the command in the container, with standard input.
+inside() {
+  podman exec -i "$host_id" "$@"
 }
 
 # new_boot_id: writes a random boot ID in place, as the file is mounted.

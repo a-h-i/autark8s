@@ -64,9 +64,8 @@ func TestTheUpdateBringsTheStartersWords(t *testing.T) {
 func TestANewProjectHasTheWordsTheUpdateToV021Brings(t *testing.T) {
 	t.Parallel()
 	fresh := newProject(t, "v0.2.1", "a")
-	header, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "dns:\n")
 	for file, got := range map[string]string{
-		"after.autark8s.yaml": header, "after.outputs.tf": read(t, fresh, rootA+"outputs.tf"), "after.agents.txt": read(t, fresh, "AGENTS.md"),
+		"after.outputs.tf": read(t, fresh, rootA+"outputs.tf"), "after.agents.txt": read(t, fresh, "AGENTS.md"),
 	} {
 		if want := read(t, leftBehindData, file); got != want {
 			t.Errorf("%s, in a new project:\n%s\nwant:\n%s", file, got, want)

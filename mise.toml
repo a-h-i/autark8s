@@ -3,7 +3,7 @@
 # pin in the starter's mise/autark8s.toml and in fixture-projects/forgejo/, whose lock is its own.
 # Never add an [env] section: no cache notices it, so stored results would be replayed as if nothing had changed.
 
-min_version = "2026.12.5"
+min_version = "2026.12.18"
 
 [tools]
 # The tools only this repository runs.

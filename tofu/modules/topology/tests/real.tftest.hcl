@@ -77,6 +77,27 @@ run "observability" {
   }
 }
 
+run "production" {
+  command = plan
+
+  variables {
+    topology_dir = "../../../fixture-projects/forgejo/topology"
+    cluster      = "production"
+  }
+
+  assert {
+    condition = { for name, vm in output.vms : name => vm.ip } == {
+      production-cp-1     = "10.32.3.10"
+      production-cp-2     = "10.32.3.11"
+      production-cp-3     = "10.32.3.12"
+      production-worker-1 = "10.32.3.21"
+      production-worker-2 = "10.32.3.22"
+      production-worker-3 = "10.32.3.23"
+    }
+    error_message = "Every VM of production, control plane or worker, is at 10.32.<id>.<ip_last_octet>."
+  }
+}
+
 run "observability_public_routes" {
   command = plan
 
