@@ -8,7 +8,7 @@ A release is a tag, `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. A candidate is a
 
 Release versions are decoupled from GitHub milestones. Milestones track outcomes; versions signal what shipped and what changed.
 
-- **`v0.X.Y` (patch):** cut when a fix, security fix, dependency update or non-breaking feature is ready. Nothing breaking.
+- **`v0.X.Y` (patch):** cut when a fix, security fix, dependency update or non-breaking feature is ready. Nothing [breaking](changes.md#what-it-says-about-itself).
 - **`v0.X.0` (minor):** change-boxed. Cut when a coherent breaking change or user-facing capability is ready and proven live, with its release notes and an `autark8s update` snapshot if a project needs changes beyond moving pins.
 - **`v1.0.0`:** cut when the stability bar is met, regardless of milestone number: CLI commands and project config format settled, and a full deploy and upgrade path covered across the supported setup.
 
@@ -61,13 +61,13 @@ custom:
 | `custom.Action` | What the adopter must do, shown as `**What to do:**`. A `Breaking` note has one, and no other note does.                                                                             |
 | `time`          | Orders the notes of one area; without it they follow the file names. Optional.                                                                                                       |
 
-| Heading    | What goes under it                                                              |
-| ---------- | ------------------------------------------------------------------------------- |
-| `Breaking` | Something the adopter must do before or after the upgrade, with the step        |
-| `Added`    | A component, command, setting or check they can now use                         |
-| `Changed`  | A default, a behaviour or a check's rule they will meet, different from before  |
-| `Fixed`    | A fault of a published release that they could have hit, and what happens now   |
-| `Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks |
+| Heading    | What goes under it                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `Breaking` | A [breaking change](changes.md#what-it-says-about-itself), with the step the adopter takes |
+| `Added`    | A component, command, setting or check they can now use                                    |
+| `Changed`  | A default, a behaviour or a check's rule they will meet, different from before             |
+| `Fixed`    | A fault of a published release that they could have hit, and what happens now              |
+| `Notes`    | Anything else about the release the adopter should know, and a sponsor's thanks            |
 
 - **Areas are the adopter-run `area/` labels** of [CONTRIBUTING.md](../../CONTRIBUTING.md#area-labels): `cli`, `host` and `cluster`. Never `ci`, `docs` or `dev-platform`: an adopter does not run them; never `adi`: ADI's parts are released on their own tags, with notes of their own ([section 9](#9-adis-releases)); never the cross-cutting topic labels `networking`, `talos` or `storage`: they cut across the parts. A `Notes` note that belongs to no part, a sponsor's thanks for one, has the kind `general`, listed last; it is allowed under `Notes` only. The list is in `.changie.yaml`.
 - **The `release-notes` check** refuses a file that is not `*.yaml` in `unreleased/`, a key outside the table above, another heading or area, the kind `general` outside `Notes`, no title or a title of more than one line, a `Breaking` note with no action or an action on another note, and a body that opens with a table, code fence, heading, list or quote. It reads the folders `docs/releases/vX.Y.Z/` too.
