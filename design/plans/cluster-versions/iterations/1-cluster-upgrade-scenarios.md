@@ -117,10 +117,10 @@ Read in review, against the live run.
 - **With one control plane** the API doesn't answer while its API server restarts.
 - **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node ([`kubelet.go#L90`](https://github.com/siderolabs/talos/blob/v1.15.0/pkg/cluster/kubernetes/kubelet.go#L90), source read, not run), how to look at that kubelet, and to ask for help. It has no repair ([decision](../decisions.md#the-page-has-no-repair-of-a-dead-kubelet)).
 
-**The release notes** are two:
+**The release notes** are two ([decision](../decisions.md#the-change-to-sync-is-changed-not-breaking)):
 
-- **The change to sync:** `cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes. What to do instead: after a change of `kubernetes_version`, run `autark8s cluster upgrade <cluster>`, then `cluster sync`.
-- **The new command:** `autark8s cluster upgrade`, with a link to the page. A cluster on v1.37.3 can now move to v1.37.4.
+- **`Changed`:** `cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes. Its body says what to do instead: after a change of `kubernetes_version`, run `autark8s cluster upgrade <cluster>`, then `cluster sync`.
+- **`Added`:** `autark8s cluster upgrade`, with a link to the page. A cluster on v1.37.3 can now move to v1.37.4.
 
 ## The live proof
 

@@ -56,6 +56,13 @@
 - **Why:** the recording exists only once the command's Go tests do. The job needs its own proof that it goes red when `talosctl`'s lines change. Only the maintainer merges a change under `.github/`.
 - **Rejected:** inside iteration 1's pull request. The command would not land without its guard, at the cost of a larger review.
 
+### The change to sync is `Changed`, not `Breaking`
+
+- **Decided (maintainer, 2026-12-26):** two release notes. The command is `Added`. That `cluster sync` no longer upgrades Kubernetes is `Changed`, and its body says what to do instead.
+- **Why:** an adopter needs to do nothing to take the release, and the upgrade by sync was never documented or tested. A v0.2 patch can then carry the command.
+- **Its cost:** an adopter who relied on a bump and a sync gets a sync that upgrades nothing, without a message. Iteration 2's guard doesn't change that for a sync that carries only the bump, which it lets through.
+- **Rejected:** `Breaking`, which [changes.md](../../../docs/contributing/changes.md#what-it-says-about-itself) reads towards, since clusters behave differently after the release. It would keep the command out of the v0.2 patches and end releasing them from `main`.
+
 ### The page has no repair of a dead kubelet
 
 - **Decided (maintainer, 2026-12-26):** the procedure page says only how to look at the kubelet, and to ask for help.
