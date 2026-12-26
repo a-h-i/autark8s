@@ -59,6 +59,7 @@ A finding that an open code scanning alert covers is dropped (`gh api 'repos/a-h
   - **The run records `--stopped 'see the report to the maintainer'`,** and nothing more.
 - **A medium or low finding is public.** A fix is a pull request and a problem is an issue, as for any other work.
 - **A live secret goes to the maintainer too.** A key, token or password found in the repository or its history is told to the maintainer in the home chat, with where it is and never its value. Nothing of it goes in a pull request, an issue or the dashboard until the maintainer says it is rotated. The run records `--stopped 'see the report to the maintainer'`, and nothing more.
+- **What goes to the maintainer first also gets an item of its own,** set to need them (in Orca: `orca bot item add`, then `orca bot item set <n> --status needs-you --ask`). A report in the home chat scrolls away under the next runs' reports; the item stays open until the fix is published or the secret is rotated. It names the report and the local branch, asks one question, and holds nothing of the path or the secret's value.
 
 ## In `open`: follow a fix to a release
 
