@@ -308,6 +308,50 @@ func TestTheAddressOfTodayIsKeptWhereverTheProjectHasIt(t *testing.T) {
 	}
 }
 
+// issuerPatch is where v0.2.3 kept a cluster's solvers.
+func issuerPatch(cluster string) string {
+	return "kubernetes/" + cluster + "/configs/generated/clusterissuer-patch.yaml"
+}
+
+// projectOfV023 is a committed v0.2.3 project whose clusters have the local writer, and a has the issuer patch.
+func projectOfV023(t *testing.T, patch string, clusters ...string) string {
+	t.Helper()
+	root := newProject(t, "v0.2.3", clusters...)
+	for _, c := range clusters {
+		write(t, root, ownFile(c), local.kustomization())
+	}
+	write(t, root, issuerPatch("a"), patch)
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "as in v0.2.3")
+	return root
+}
+
+func TestTheSyncAFailedIssuersStepAsksForIsAccepted(t *testing.T) {
+	t.Parallel()
+	root := projectOfV023(t, strings.Replace(legacyPatch, "- op: add", "- op: replace", 1), "a")
+	opts := update.Options{Releases: releases("v0.2.3", "v0.2.4"), Snapshots: update.Registered(), Apply: true}
+	if res, err := runUpdate(t, root, opts); err == nil || !strings.Contains(err.Error(), "run `autark8s cluster sync a --files-only`") {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	autark8s(t, "--project", root, "cluster", "sync", "a", "--files-only")
+	if res, err := runWith(t, root, opts, update.Continue); err != nil || !strings.Contains(res.out, "committed v0.2.4") {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	autark8s(t, "--project", root, "cluster", "sync", "a", "--check")
+}
+
+func TestTheIssuersMoveAlsoWhenTheIngestStops(t *testing.T) {
+	t.Parallel()
+	root := projectOfV023(t, legacyPatch, "a", "b")
+	res, err := runUpdate(t, root, update.Options{Releases: releases("v0.2.3", "v0.2.4"), Snapshots: update.Registered(), Apply: true})
+	if !errors.Is(err, update.ErrStopped) {
+		t.Fatalf("%v\n%s", err, res.out)
+	}
+	if _, err := os.Stat(filepath.Join(root, issuerPatch("a"))); !os.IsNotExist(err) {
+		t.Errorf("the old issuer patch is still there: %v", err)
+	}
+}
+
 func TestTwoLocalWritersStopTheUpdateUntilThePersonStatesTheIngest(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, "v0.2.3", "a", "b")
