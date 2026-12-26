@@ -146,6 +146,23 @@ replayed() { [[ $output == *"skipping"* || $output == *"restored"* ]]; }
   [ "$status" -eq 0 ]
 }
 
+@test "a task gets neither the caller's project nor its git settings" {
+  task '"data/one"' 'cat data/one; ! env | grep -e "^AUTARK8S_PROJECT=" -e "^GIT_AUTHOR_NAME="'
+  AUTARK8S_PROJECT=/the/callers GIT_AUTHOR_NAME=caller one
+  [ "$status" -eq 0 ]
+}
+
+@test "a task whose sources lack scripts/traced fails, traced or not" {
+  task '"data/one"' 'cat data/one'
+  sed -i 's|"scripts/traced", ||' mise-tasks/tests/a/one
+  for TRACED in 1 ""; do
+    export TRACED
+    one
+    [ "$status" -ne 0 ]
+    [[ $output == *"add scripts/traced to the sources of tests:a:one"* ]]
+  done
+}
+
 @test "a failing test keeps its exit status and runs again" {
   task '"data/one"' 'cat data/one; exit 3'
   one
@@ -689,6 +706,39 @@ teardown_file() { cat data/teardown_file >/dev/null; }
 }
 
 # A process that forbids dumps: strace can't name its descriptors, nor, without CAP_SYS_PTRACE, read its paths.
+# python <lines>: a task that runs them. No shell looks up a path in between, which would tell the trace the folder.
+python() {
+  mkdir -p data/sub
+  printf '#!/bin/sh\necho ran\n' | tee data/program >data/sub/program
+  chmod +x data/program data/sub/program
+  printf '%s\n' "$1" >data/start.py
+  task "\"data/start.py\", $2" 'exec python3 -IS data/start.py'
+}
+
+@test "a child that changes its folder leaves its parent's as it was" {
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  python 'import os
+os.chdir("data")
+if os.fork() == 0:
+    os.chdir("sub")
+    os._exit(0)
+os.wait()
+os.execv("./program", ["program"])' '"data/program"'
+  one
+  [ "$status" -eq 0 ]
+  [[ $output == *ran* ]]
+}
+
+@test "a folder changed to by its descriptor is the one a relative path is read in" {
+  command -v python3 >/dev/null || skip "python3 is not installed"
+  python 'import os
+os.fchdir(os.open("data/sub", os.O_PATH))
+os.execv("./program", ["program"])' '"data/sub/program"'
+  one
+  [ "$status" -eq 0 ]
+  [[ $output == *ran* ]]
+}
+
 @test "a descriptor strace can't name lists every folder the process, or its parent, opened" {
   task '"data/one"' true
   fake_strace 'printf "%s\n" "1 execve(\"/bin/sh\", [], []) = 0" "1 openat(AT_FDCWD<'"$co"'>, \"data\", O_RDONLY|O_DIRECTORY) = 3" \
