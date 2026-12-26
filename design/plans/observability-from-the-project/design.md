@@ -30,7 +30,7 @@ observability:
 - **`observability.base_remote_url` goes.** The update folds it into `ingest.url`, and a project with both is refused.
 - **`alloy_ingest_url_unencrypted` stays** the hosts' own override, in their `group_vars`.
 
-**A cluster's signals,** in its topology file. Without the key a cluster sends `metrics`, `logs` and `audit`.
+**A cluster's signals,** in its topology file. Without the key a cluster sends nothing, as with `[]`. `autark8s cluster add` writes `[metrics, logs, audit]` into a new cluster's file, also where the project has no ingest yet.
 
 ```yaml
 telemetry:
@@ -47,7 +47,7 @@ autark8s.yaml: observability.ingest ────> the host inventory ─> the ho
 
 | The cluster                                   | Its `controllers/generated/` lists          |
 | --------------------------------------------- | ------------------------------------------- |
-| is in a project with no ingest, or sends `[]` | no Alloy                                    |
+| is in a project with no ingest, or lists none | no Alloy                                    |
 | is the ingest's                               | `alloy`, its signals, `write/local`         |
 | is any other, and has its credential file     | `alloy`, its signals, `write/remote`        |
 | is any other, and has no credential file      | no Alloy, and `cluster sync` names the file |
@@ -88,7 +88,7 @@ A command that would change its files refuses, and names both `autark8s update` 
 One release, and it states what the project does today:
 
 1. **The fact.** A cluster with `write/local` gives `ingest: { cluster }`, with the `url` the project sends to today when that differs from the cluster's own name. Without one, `ingest: { url }` at today's address. `base_remote_url` is removed.
-2. **Each cluster whose Alloy entries are all the platform's,** with the writer the fact gives it: the entries leave its kustomization and `generated/` gains them, in the bytes `cluster sync` would write. Signals other than the three of the default are written to its topology file.
+2. **Each cluster whose Alloy entries are all the platform's,** with the writer the fact gives it: the entries leave its kustomization and `generated/` gains them, in the bytes `cluster sync` would write. The signals it has are written to its topology file, always. A cluster with no Alloy entries gets nothing written, and goes on sending nothing.
 3. **Any other cluster** keeps its entries, so that its manifests do not change, and the step says what it found and how to let the cluster follow the ingest: a writer of its own, both writers, a remote writer with no credential file, the second of two local writers, or no writer. The last is the cluster of #639: it goes on crash-looping until its Alloy entries are taken out and it is synced.
 4. **`observability-vars.yaml`** moves, and the settings kustomization lists `generated`.
 

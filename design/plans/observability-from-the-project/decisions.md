@@ -37,9 +37,16 @@
 
 ### A cluster's signals are a list in its topology file
 
-- **Decided (maintainer, 2026-12-26):** `telemetry.signals` in `topology/clusters/<cluster>.yaml`, with `metrics`, `logs` and `audit` when it is missing, and commands that add, remove and list.
+- **Decided (maintainer, 2026-12-26):** `telemetry.signals` in `topology/clusters/<cluster>.yaml`, and commands that add, remove and list.
 - **Why:** a writer does not mean every signal. With a list, stating an ingest is one edit for the whole project, and dropping it leaves nothing to take out of each cluster.
 - **Rejected:** signals stay components a person adds to the cluster's kustomization. Adding an ingest later would mean adding them on every cluster, and they would break the build when the ingest goes.
+
+### A cluster's signals are opt-in: without the key it sends nothing
+
+- **Decided (maintainer, 2026-12-26):** a cluster without `telemetry.signals` sends nothing, as with `[]`. `autark8s cluster add` writes `[metrics, logs, audit]` into a new cluster's file, and the update writes each moved cluster's signals, always.
+- **Why:** no absent key switches something on, as with the ingest. A cluster's file shows what it sends. The update writes what each cluster has today, so a cluster that ran no Alloy needs nothing written to stay as it is.
+- **Rejected:** `metrics`, `logs` and `audit` when the key is missing. A cluster whose Alloy entries a person had taken out would have been given Alloy by the next sync after the update.
+- **Rejected:** a required key. A project that has not run the update would fail its schema in every cluster file, and the hosts' inventory checks topology files against the schemas, so it could stop a host command such as `host unlock`. Which files the inventory reads was not checked.
 
 ### One command states the ingest
 
