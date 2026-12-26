@@ -1,7 +1,7 @@
 component: Fixed
 kind: cli
 body: |-
-  `autark8s host` commands now hand every value of `autark8s.yaml` and `topology/` to Ansible as text. Before, Ansible evaluated a template in such a value, a lookup that runs a command on your machine included.
+  `autark8s host` commands now have Ansible treat the strings it gets from `autark8s.yaml` and `topology/` as literal data. Before, Ansible evaluated a template in such a value, a lookup that runs a command on your machine included.
 custom:
   Title: |-
     A template in a project value is no longer evaluated.
