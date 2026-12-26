@@ -33,6 +33,14 @@
 
 - **Decided (maintainer, 2026-12-26):** the package with the cluster kind and its lister, and one `ValidArgsFunction` line on each of the eight cluster commands. Hosts, nodes, flag values and the rest are later iterations.
 
-### Delivery goes through mise
+### Delivery goes through mise's `[completions]`
 
-- **Decided (maintainer, 2026-12-26):** completion reaches the adopter through mise, as an iteration of its own. The route is [open](questions.md).
+- **Decided (maintainer, 2026-12-26):** a project declares the completion in mise's `[completions]`. The minimum mise version rises, and `experimental` is turned on.
+- **Objection (the planning session's lead):** what is experimental in mise may change or be removed in any release, and `[completions]` is 11 days old.
+- **Rejected:** an enter hook in `.mise/autark8s.toml`. The lead and the spike recommended it, since it works at today's minimum version without `experimental`. Its costs: it runs a script of ours in the adopter's shell, and leaving the project does not undo it.
+- **Rejected:** the `packslip:` backend. It needs signed release manifests and another backend for the CLI in every project.
+
+### `cluster component add` takes the topology's clusters
+
+- **Decided (maintainer, 2026-12-26):** like every other command, with a release note, in iteration 4.
+- **Rejected:** a second kind for clusters that have a `kubernetes/` folder. "A cluster" would then have two meanings.

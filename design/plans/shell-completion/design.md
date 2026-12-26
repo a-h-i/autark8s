@@ -62,12 +62,12 @@ None of this is built before the iteration that uses it, and the lines that comm
 
 Four places in a project name clusters, and they can differ while a cluster is being added or removed.
 
-| Set                                            | Who means it                                                                                                          | In iteration 1                 |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `topology/clusters/<cluster>.yaml`             | `cluster talosconfig`, `runtime-folder`, `kubeconfig`, `tofu`, `sync`, `bootstrap`, `patch add`, `prove public-reply` | Yes: `completion.Cluster`      |
-| `kubernetes/<cluster>/`                        | `cluster component add`                                                                                               | No: [question 1](questions.md) |
-| `kubernetes/<cluster>/<cluster>.autark8s.yaml` | checks and `update`, never an argument                                                                                | No                             |
-| `clusters.<cluster>` in `autark8s.yaml`        | settings, never an argument                                                                                           | No                             |
+| Set                                            | Who means it                                                                                                          | In iteration 1                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `topology/clusters/<cluster>.yaml`             | `cluster talosconfig`, `runtime-folder`, `kubeconfig`, `tofu`, `sync`, `bootstrap`, `patch add`, `prove public-reply` | Yes: `completion.Cluster`                  |
+| `kubernetes/<cluster>/`                        | `cluster component add`                                                                                               | No: iteration 4 moves it to the topology's |
+| `kubernetes/<cluster>/<cluster>.autark8s.yaml` | checks and `update`, never an argument                                                                                | No                                         |
+| `clusters.<cluster>` in `autark8s.yaml`        | settings, never an argument                                                                                           | No                                         |
 
 - **One kind is enough for iteration 1:** its eight commands all mean the topology file.
 - **`cluster add` takes a new name,** so nothing is offered.
@@ -78,12 +78,12 @@ Flags work before, between and after the names today, for the commands and for c
 
 ## Iterations
 
-Each ships alone in a patch release. After the first, none needs another, so the order can change.
+Each ships alone in a patch release, except perhaps delivery ([question 1](questions.md)). After the first, none needs another, so the order can change.
 
 1. **Cluster names.** Tab offers the project's clusters in the eight commands above, for whoever loads `autark8s completion <shell>`. It holds the package with the cluster kind, and one line on each command. [Scenarios](iterations/1-cluster-names-scenarios.md).
-2. **Delivery.** Completion works in an adopter's shell with nothing to set up. Its design is [open](#delivery-is-open).
+2. **Delivery.** Completion works in an adopter's shell inside a project, through mise. [Its design](#delivery-through-mise).
 3. **Host names.** Tab offers hosts, one or several, in the `host` commands and the `hetzner host` commands that take one. It adds the list of a project's hosts, which nothing has today.
-4. **`cluster component add`.** Tab offers the cluster, then the component.
+4. **`cluster component add`.** Tab offers the topology's clusters, then the component. The command takes only those clusters. Today it takes any folder under `kubernetes/`, and writes into one that is no cluster ([#1439](https://github.com/a-h-i/autark8s/issues/1439)). A release note says that a cluster with no topology file is refused.
 5. **Flag values.** Tab offers what `--cluster`, `--host`, `--node`, `--pool`, `--role` and `--only` take.
 6. **The other names.** Tab offers vSwitches, admins and OpenTofu roots.
 7. **A choice in place of the question.** A forgotten name is picked from the list, several for `host configure`.
@@ -94,20 +94,45 @@ Each ships alone in a patch release. After the first, none needs another, so the
 - **`docs/cli/autark8s.md` must not change.** `mise run check:cli-docs` shows it.
 - **A release note** says what Tab offers, and that `autark8s completion <shell>` loads it until delivery ships.
 
-### Delivery is open
+### Delivery through mise
 
-It goes through mise. A spike found three routes, and the maintainer chooses ([question 2](questions.md)):
+mise loads a tool's completion itself when a project's config declares it under `[completions]`. The facts are from [a spike](findings.md#mise-delivers-completion-through-completions).
 
-| Route                                                | What it needs                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| An enter hook in the project's `.mise/autark8s.toml` | No step by the adopter, at the mise version a project already requires               |
-| mise's `[completions]`                               | mise 2026.12.9 or later, and `experimental = true`. A new project requires 2026.12.5 |
-| mise's `packslip:` backend                           | Signed release manifests, and another backend for the CLI than `github:`             |
+- **Outcome:** in a project, with `mise activate`, Tab completes `autark8s` in bash, zsh and fish, and the adopter adds nothing to their shell's files.
+- **What a project gets:** a new file in `.mise/conf.d/`, which `autark8s init` writes and `autark8s update` adds:
+
+  ```toml
+  [settings]
+  experimental = true
+
+  [completions]
+  autark8s = "autark8s completion {shell}"
+  ```
+
+- **`min_version` rises** from 2026.12.5 to 2026.12.18. `[completions]` needs 2026.12.9, and the later ones fix it.
+
+What an adopter meets:
+
+- **An older mise is refused** in the project until they upgrade it, so the release note says so. [Question 1](questions.md) is which release may carry that.
+- **`experimental = true` turns on every experimental feature of mise in the project.** Tab then also completes other tools that mise's registry has completions for, such as `kubectl` and `helm`.
+- **With shims, nothing completes.** There, `mise completion <shell> --tool autark8s --install` does it once by hand.
+- **The shell needs its own completion set up:** bash needs bash-completion. That zsh needs `compinit` was seen with the enter hook only. The set-up page says what holds.
+
+Watch:
+
+- **Never put these lines in `.mise/autark8s.toml`.** mise rejects `settings` and `completions` in an included file, and the project's whole config then fails to load.
+- **`design/mise.md` rules out `conf.d`** for the tools' file, because mise writes a second `mise.lock` beside it. The spike saw none for this file, which pins no tool. The page gets that exception.
+
+Not tried by the spike, and to be settled before or in the build:
+
+- macOS;
+- a real `autark8s update` from an older release;
+- the mise versions between 2026.12.5 and 2026.12.18.
 
 ## Calls made without the maintainer
 
 1. The package is named `completion`, for what it does.
-2. Delivery is second, because each later iteration then reaches every adopter. If its route is not chosen when iteration 1 merges, host names go first.
+2. `min_version` goes to 2026.12.18, not to 2026.12.9, as the spike advises.
 
 ## Left to the builder
 

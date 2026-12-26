@@ -41,7 +41,20 @@ In a completion function, `ArgsLenAtDash()` gives the number of names also when 
 - **One name is not affected:** the position alone decides.
 - **Several names are:** right after `--`, the function would offer hosts where Ansible's arguments begin. From the second word after it on, the two cases differ. The iteration for host names settles it.
 
+## mise delivers completion through `[completions]`
+
+From a separate spike on 2026-12-26, on Linux x86_64, with real Tab presses in bash, zsh and fish.
+
+- **Today, no completion** in any of the three, after the quickstart, at mise 2026.12.5 and 2026.12.18.
+- **`[completions]` with `experimental = true` worked at 2026.12.18,** in a project's `mise.toml`, in the global config and in `.mise/conf.d/<name>.toml`. At 2026.12.5 it is ignored with a warning.
+- **In `.mise/conf.d/`** it worked in a project that was trusted before the file was added, with no new `mise trust`, and `mise lock` wrote no second lock file.
+- **In `.mise/autark8s.toml`,** which `mise.toml` includes, mise rejects both tables at 2026.12.5 and 2026.12.18, and the project's config fails to load.
+- **It follows the project:** Tab runs the version the project pins, and leaving the project removes the completion.
+- **From mise's changelog:** added in 2026.12.9, with fixes up to 2026.12.18.
+- **From mise's registry, not tried:** with `experimental` it also completes `uv`, `talosctl`, `sops`, `yq`, `gitleaks`, `cosign`, `flux2`, `kubectl`, `helm` and `kustomize`.
+- **bash needs bash-completion,** whichever way the script is delivered. Without it Cobra's script fails on Tab.
+
 ## Not checked
 
-- **A real shell:** the scripts that call `__complete` are Cobra's. They were read, not run.
-- **zsh, fish and macOS.**
+- **Cluster names in a real shell, by this plan:** Cobra's scripts were read, not run. The mise spike pressed Tab for real, with a scratch completion of cluster names.
+- **macOS.**
