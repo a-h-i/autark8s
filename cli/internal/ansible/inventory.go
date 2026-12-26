@@ -66,6 +66,8 @@ func inventory(root string, selected []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Ansible templates none of the strings below !unsafe; on a string itself the tag would drop its quotes.
+	node.Tag = "!unsafe"
 	return yaml.Marshal(node)
 }
 
