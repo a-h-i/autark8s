@@ -486,7 +486,7 @@ e2e_worker_off() {
   git -C "$E2E_PROJECT" checkout -q -- "$M_TOPOLOGY"
 }
 
-# Step 6 of docs/runbooks/retire-a-host.md, for the switched-off host: without its files the checks pass and a sync changes nothing.
+# Step 5 of docs/runbooks/retire-a-host.md, for the switched-off host: without its files the checks pass and a sync changes nothing.
 e2e_worker_forget() {
   # shellcheck disable=SC2034 # move.sh's judgements read them
   local M_CLUSTER=$W_CLUSTER M_TOPOLOGY=topology/clusters/$W_CLUSTER.yaml
