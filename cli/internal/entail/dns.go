@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/project"
 	"github.com/a-h-i/autark8s/cli/internal/release"
 )
 
@@ -49,13 +50,17 @@ const (
 
 	bridgeFile       = "bridge.yaml"
 	bridgePatchFile  = "adi-bridge-patch.yaml"
-	issuerPatchFile  = "clusterissuer-patch.yaml"
+	issuersFile      = "clusterissuers.yaml"
 	instancePatch    = "helmrelease-patch.yaml"
 	sockets          = "/run/adi"
 	platformImage    = "ghcr.io/a-h-i/autark8s/adi-driver-"
 	tsigAlgorithm    = "HMACSHA512"
 	dnsSource        = "autark8s.yaml's dns, the cluster's topology and its writer files"
+	issuerSource     = "autark8s.yaml's certificates.issuers, dns, the cluster's topology and its writer files"
 	bridgeNameserver = "adi-bridge.external-dns.svc.cluster.local:53"
+
+	// LegacyIssuerPatchFile is the v0.2 JSON-patch file replaced by clusterissuers.yaml.
+	LegacyIssuerPatchFile = "clusterissuer-patch.yaml"
 )
 
 // platformDrivers are the drivers whose images the platform publishes.
@@ -301,34 +306,89 @@ func instanceKustomization(provider string) any {
 	}
 }
 
-// solverPatches add a DNS-01 solver for each provider, through the bridge, for the provider's zones.
-func solverPatches(providers []DNSProvider) []jsonPatch {
+// DNS01Solver is one cert-manager RFC 2136 DNS-01 solver entry pointing at the ADI bridge.
+type DNS01Solver struct {
+	Selector struct {
+		DNSZones []string `yaml:"dnsZones"`
+	} `yaml:"selector"`
+	DNS01 struct {
+		RFC2136 struct {
+			Nameserver    string `yaml:"nameserver"`
+			TSIGKeyName   string `yaml:"tsigKeyName"`
+			TSIGAlgorithm string `yaml:"tsigAlgorithm"`
+			TSIGSecret    struct {
+				Name string `yaml:"name"`
+				Key  string `yaml:"key"`
+			} `yaml:"tsigSecretSecretRef"`
+		} `yaml:"rfc2136"`
+	} `yaml:"dns01"`
+}
+
+// dns01Solvers builds one DNS-01 solver per written provider, through the ADI bridge, for the provider's names.
+func dns01Solvers(providers []DNSProvider) []DNS01Solver {
+	solvers := make([]DNS01Solver, 0, len(providers))
+	for _, p := range providers {
+		var s DNS01Solver
+		s.Selector.DNSZones = p.Names
+		r := &s.DNS01.RFC2136
+		r.Nameserver = bridgeNameserver
+		r.TSIGKeyName = p.Name
+		r.TSIGAlgorithm = tsigAlgorithm
+		r.TSIGSecret.Name = tsigSecret
+		r.TSIGSecret.Key = p.Name
+		solvers = append(solvers, s)
+	}
+	return solvers
+}
+
+// clusterIssuerDocs builds one ClusterIssuer per declared ACME DNS-01 issuer in sorted name order.
+func clusterIssuerDocs(certs project.Certificates, solvers []DNS01Solver) []any {
 	type secretRef struct {
 		Name string `yaml:"name"`
-		Key  string `yaml:"key"`
 	}
-	type rfc2136 struct {
-		Nameserver    string    `yaml:"nameserver"`
-		TSIGKeyName   string    `yaml:"tsigKeyName"`
-		TSIGAlgorithm string    `yaml:"tsigAlgorithm"`
-		TSIGSecret    secretRef `yaml:"tsigSecretSecretRef"`
+	type acme struct {
+		Server              string        `yaml:"server"`
+		Email               string        `yaml:"email,omitempty"`
+		PrivateKeySecretRef secretRef     `yaml:"privateKeySecretRef"`
+		Solvers             []DNS01Solver `yaml:"solvers"`
 	}
-	type solver struct {
-		Selector struct {
-			DNSZones []string `yaml:"dnsZones"`
-		} `yaml:"selector"`
-		DNS01 struct {
-			RFC2136 rfc2136 `yaml:"rfc2136"`
-		} `yaml:"dns01"`
+	type spec struct {
+		ACME acme `yaml:"acme"`
 	}
-	var patches []jsonPatch
-	for _, p := range providers {
-		var s solver
-		s.Selector.DNSZones = p.Names
-		s.DNS01.RFC2136 = rfc2136{bridgeNameserver, p.Name, tsigAlgorithm, secretRef{tsigSecret, p.Name}}
-		patches = append(patches, jsonPatch{"add", "/spec/acme/solvers/-", s})
+	var docs []any
+	for _, name := range certs.Names() {
+		a := certs.Issuers[name].ACME
+		if a == nil {
+			continue
+		}
+		docs = append(docs, struct {
+			APIVersion string   `yaml:"apiVersion"`
+			Kind       string   `yaml:"kind"`
+			Metadata   metadata `yaml:"metadata"`
+			Spec       spec     `yaml:"spec"`
+		}{
+			APIVersion: "cert-manager.io/v1",
+			Kind:       "ClusterIssuer",
+			Metadata:   metadata{Name: name},
+			Spec: spec{ACME: acme{
+				Server:              a.Server,
+				Email:               a.Email,
+				PrivateKeySecretRef: secretRef{Name: name + "-account"},
+				Solvers:             solvers,
+			}},
+		})
 	}
-	return patches
+	return docs
+}
+
+// RenderClusterIssuers renders configs/generated/clusterissuers.yaml as cluster sync writes it.
+func RenderClusterIssuers(certs project.Certificates, solvers []DNS01Solver) ([]byte, error) {
+	return render(issuerSource, clusterIssuerDocs(certs, solvers))
+}
+
+// RenderConfigsKustomization renders configs/generated/kustomization.yaml as cluster sync writes it.
+func RenderConfigsKustomization(hasSolvers bool) ([]byte, error) {
+	return render(dnsSource, []any{configsKustomization(hasSolvers)})
 }
 
 type generatorEntry struct {
@@ -342,8 +402,8 @@ type generatorOptions struct {
 	Annotations map[string]string `yaml:"annotations"`
 }
 
-// dnsKustomization adds the bridge, each provider's external-dns and bridge.yaml to the controllers' generated
-// kustomization; with no provider, only the bridge's namespace, while the cluster's own Secrets there are listed.
+// dnsKustomization adds each provider's external-dns and bridge.yaml, plus the RFC 2136 bridge when solvers exist;
+// with no provider, only the bridge's namespace remains while the cluster's own Secrets there are listed.
 func dnsKustomization(b bridged) (resources []string, generators []generatorEntry, patches []patchEntry) {
 	common := platform + "/controllers/external-dns/common"
 	if len(b.providers) == 0 {
@@ -352,41 +412,35 @@ func dnsKustomization(b bridged) (resources []string, generators []generatorEntr
 		}
 		return nil, nil, nil
 	}
-	resources = []string{common, platform + "/controllers/adi-bridge"}
+	resources = []string{common}
+	if b.hasSolvers {
+		resources = append(resources, platform+"/controllers/adi-bridge")
+		patches = []patchEntry{{bridgePatchFile}}
+	}
 	for _, p := range b.providers {
 		resources = append(resources, instancePrefix+p.Name)
 	}
 	// The ConfigMap's name hashes bridge.yaml as written, so Flux substitutes nothing in it.
 	unsubstituted := generatorOptions{map[string]string{"kustomize.toolkit.fluxcd.io/substitute": "disabled"}}
-	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}, unsubstituted}}, []patchEntry{{bridgePatchFile}}
+	return resources, []generatorEntry{{"adi-bridge", bridgeNamespace, []string{bridgeFile}, unsubstituted}}, patches
 }
 
-// configsKustomization is the configs' generated kustomization: the DNS-01 issuer with a solver for each provider, or
-// nothing for a cluster with none.
-func configsKustomization(providers []DNSProvider) any {
-	type target struct {
-		Kind string `yaml:"kind"`
-		Name string `yaml:"name"`
-	}
-	type patch struct {
-		Path   string `yaml:"path"`
-		Target target `yaml:"target"`
-	}
+// configsKustomization is the configs' generated kustomization: the rendered ClusterIssuers and ADI policy when
+// solvers exist, or empty otherwise.
+func configsKustomization(hasSolvers bool) any {
 	type kustomization struct {
 		APIVersion string   `yaml:"apiVersion"`
 		Kind       string   `yaml:"kind"`
 		Resources  []string `yaml:"resources"`
 		Components []string `yaml:"components,omitempty"`
-		Patches    []patch  `yaml:"patches,omitempty"`
 	}
-	if len(providers) == 0 {
+	if !hasSolvers {
 		return kustomization{APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization", Resources: []string{}}
 	}
 	return kustomization{
 		APIVersion: "kustomize.config.k8s.io/v1beta1", Kind: "Kustomization",
-		Resources:  []string{platform + "/configs/letsencrypt-dns01"},
+		Resources:  []string{issuersFile},
 		Components: []string{platform + "/configs/letsencrypt-dns01/provider/adi"},
-		Patches:    []patch{{issuerPatchFile, target{"ClusterIssuer", "letsencrypt-dns01"}}},
 	}
 }
 
@@ -396,6 +450,10 @@ type bridged struct {
 	all []DNSProvider
 	// providers are those the cluster writes to whose writer file its controllers folder holds, by name.
 	providers []DNSProvider
+	// certs holds the project's declared ACME issuers.
+	certs project.Certificates
+	// hasSolvers says the cluster has both written DNS providers and declared ACME issuers.
+	hasSolvers bool
 	// secretsListed says the controllers list the TSIG keys: the bridge's namespace stays while they do.
 	secretsListed bool
 	// configsListed says the configs list their generated kustomization, which stays, empty, while they do.
@@ -404,14 +462,16 @@ type bridged struct {
 
 // planDNS finds the providers the bridge serves, their TSIG keys, and the entries the cluster's own kustomizations lack,
 // and refuses what they list that the bridge brings or that is gone.
-func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged, error) {
+func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider, certs project.Certificates) (bridged, error) {
 	var b bridged
 	own, ownConfigs := path.Join(controllers, "kustomization.yaml"), path.Join(configs, "kustomization.yaml")
 	if err := refuseMissingWriters(p.root, own); err != nil {
 		return b, err
 	}
 	b.all = dns
+	b.certs = certs
 	b.providers, p.Unwritten = written(filepath.Join(p.root, controllers), dns)
+	b.hasSolvers = len(b.providers) > 0 && len(certs.Issuers) > 0
 	for _, d := range b.providers {
 		if d.Version == "" || d.Version == "dev" {
 			return b, fmt.Errorf("the %s driver reports the version %q, whose image no cluster can pull: install a released driver", d.Driver, d.Version)
@@ -421,14 +481,16 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 		}
 	}
 	var err error
-	if p.tsig, err = readTSIG(p.root, controllers, configs, b.providers); err != nil {
-		return b, err
-	}
-	if len(b.providers) > 0 {
-		if err := p.refuseOwnDNS(own, ownConfigs); err != nil {
+	if b.hasSolvers {
+		if p.tsig, err = readTSIG(p.root, controllers, configs, b.providers); err != nil {
 			return b, err
 		}
-		if err := p.noteDNSEntries(own, ownConfigs, b.providers); err != nil {
+	}
+	if len(b.providers) > 0 {
+		if err := p.refuseOwnDNS(own, ownConfigs, b.hasSolvers); err != nil {
+			return b, err
+		}
+		if err := p.noteDNSEntries(own, ownConfigs, b.providers, b.hasSolvers); err != nil {
 			return b, err
 		}
 	}
@@ -441,12 +503,14 @@ func (p *Plan) planDNS(controllers, configs string, dns []DNSProvider) (bridged,
 
 // dnsFiles are the files the bridge's providers entail, in the controllers' and the configs' generated folders.
 func dnsFiles(generated, configsGenerated string, b bridged) []entailed {
-	none := len(b.providers) == 0
+	noProviders := len(b.providers) == 0
+	noSolvers := !b.hasSolvers
 	files := []entailed{
-		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(b.providers)}, none},
-		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(b.providers)}, none},
-		{path.Join(configsGenerated, "kustomization.yaml"), dnsSource, []any{configsKustomization(b.providers)}, none && !b.configsListed},
-		{path.Join(configsGenerated, issuerPatchFile), dnsSource, []any{solverPatches(b.providers)}, none},
+		{path.Join(generated, bridgeFile), dnsSource, []any{bridgeConfig(b.providers)}, noProviders},
+		{path.Join(generated, bridgePatchFile), dnsSource, []any{bridgePatch(b.providers)}, noSolvers},
+		{path.Join(configsGenerated, "kustomization.yaml"), dnsSource, []any{configsKustomization(b.hasSolvers)}, noSolvers && !b.configsListed},
+		{path.Join(configsGenerated, issuersFile), issuerSource, clusterIssuerDocs(b.certs, dns01Solvers(b.providers)), noSolvers},
+		{path.Join(configsGenerated, LegacyIssuerPatchFile), dnsSource, nil, true},
 	}
 	for _, d := range b.providers {
 		files = append(files, instanceFiles(generated, d, b.all)...)
@@ -498,10 +562,12 @@ type listEntry struct{ list, entry string }
 // platformDNS are the platform's parts the generated kustomizations list once a cluster writes DNS through the bridge,
 // which its own kustomizations must not list too; a prefix stands for each provider's Component.
 var (
-	platformDNS = []listEntry{
+	platformExternalDNS = []listEntry{
 		{"resources", "../../autark8s/controllers/external-dns"},
-		{"resources", "../../autark8s/controllers/adi-bridge"},
 		{"components", "../../autark8s/controllers/external-dns/provider/"},
+	}
+	platformBridge = []listEntry{
+		{"resources", "../../autark8s/controllers/adi-bridge"},
 	}
 	platformIssuer = []listEntry{
 		{"resources", "../../autark8s/configs/letsencrypt-dns01"},
@@ -510,11 +576,24 @@ var (
 )
 
 // refuseOwnDNS refuses what the cluster's own kustomizations list that the generated ones bring.
-func (p *Plan) refuseOwnDNS(controllers, configs string) error {
-	for _, own := range []struct {
+func (p *Plan) refuseOwnDNS(controllers, configs string, hasSolvers bool) error {
+	ownLists := []struct {
 		file  string
 		parts []listEntry
-	}{{controllers, platformDNS}, {configs, platformIssuer}} {
+	}{{controllers, platformExternalDNS}}
+	if hasSolvers {
+		ownLists = append(ownLists,
+			struct {
+				file  string
+				parts []listEntry
+			}{controllers, platformBridge},
+			struct {
+				file  string
+				parts []listEntry
+			}{configs, platformIssuer},
+		)
+	}
+	for _, own := range ownLists {
 		for _, part := range own.parts {
 			values, err := kustomization.Values(filepath.Join(p.root, own.file), part.list)
 			if errors.Is(err, os.ErrNotExist) {
@@ -532,15 +611,16 @@ func (p *Plan) refuseOwnDNS(controllers, configs string) error {
 	return nil
 }
 
-// noteDNSEntries notes the files the cluster's own kustomizations must list: the writers' and the TSIG keys in
-// controllers, the generated folder and the keys in configs.
-func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvider) error {
-	if !exists(filepath.Join(p.root, configs)) {
-		return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
-	}
-	want := map[string][]kustomization.Entry{
-		configs:     {generatedEntry, {List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys, for the DNS-01 solvers."}},
-		controllers: {{List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys."}},
+// noteDNSEntries notes the files the cluster's own kustomizations must list: the writers' in controllers, plus the
+// TSIG keys and generated configs folder when DNS-01 solvers are rendered.
+func (p *Plan) noteDNSEntries(controllers, configs string, providers []DNSProvider, hasSolvers bool) error {
+	want := map[string][]kustomization.Entry{}
+	if hasSolvers {
+		if !exists(filepath.Join(p.root, configs)) {
+			return fmt.Errorf("no %s: `autark8s cluster add` makes a cluster's Kubernetes folder", configs)
+		}
+		want[configs] = []kustomization.Entry{generatedEntry, {List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys, for the DNS-01 solvers."}}
+		want[controllers] = []kustomization.Entry{{List: "resources", Value: TSIGFile, Comment: "The ADI bridge's TSIG keys."}}
 	}
 	for _, d := range providers {
 		want[controllers] = append(want[controllers], kustomization.Entry{List: "resources", Value: fmt.Sprintf(WriterFile, d.Name), Comment: "The credentials external-dns and the ADI bridge write " + d.Name + " with."})

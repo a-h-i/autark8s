@@ -410,7 +410,7 @@ func TestSyncRendersTheBridgeInASharedInfraZoneLimitedToTheClustersNames(t *test
 		t.Errorf("the bridge serves the cluster's own zone:\n%s", bridge)
 	}
 	contains(t, p.read(t, "kubernetes/ci/controllers/generated/external-dns-main/helmrelease-patch.yaml"), "path: /spec/values/domainFilters\n  value:\n    - ci.infra.example.com\n")
-	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuer-patch.yaml"), "dnsZones:\n        - ci.infra.example.com\n")
+	contains(t, p.read(t, "kubernetes/ci/configs/generated/clusterissuers.yaml"), "dnsZones:\n            - ci.infra.example.com\n")
 }
 
 func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testing.T) {
