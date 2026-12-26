@@ -42,6 +42,16 @@ Read on `main` at `102c15aa`, 2026-12-26.
 - **`alloy_ingest_url_unencrypted` is a documented setting** that replaces the address for hosts; the reference project and the `forgejo` fixture have it.
 - **`autark8s repo set` is the neighbour for a command that sets a project's fact:** it writes the key, renders the shared settings file, and asks before it writes or takes `--apply` (`docs/cli/autark8s.md`).
 
+## A cluster in rootless containers
+
+From the spike of the Kubernetes upgrade plan, 2026-12-26 (branch `upgrade-container-spike`, commit `b05f7484`; its lead's summary of the worker's report, not run again here).
+
+- **A full Kubernetes runs on `images/talos-test-node` in rootless podman:** three control planes and a worker, all nodes Ready and all pods Running about 70 seconds after the containers start, with Talos's default network (flannel and kube-proxy). It passed three of three runs on a GitHub `ubuntu-24.04` runner.
+- **Ordinary pods reach Ready,** and pod to pod across nodes and service DNS from another node work.
+- **A pod can't reach a Service whose backend is on its own node:** the host has no `br_netfilter` and a rootless container can't load it. Seen locally, not on the runner.
+- **A run costs** about 4.2 GiB of volumes, a 249 MB node image and about 46 image pulls with nothing cached. The nodes must reach `registry.k8s.io` and `ghcr.io`.
+- **Not tried:** Flux's controllers, a HelmRelease, a DaemonSet with the node's paths such as Alloy's, Cilium, one control plane.
+
 ## Tried
 
 - **Alloy builds from inside `generated/`.** With `alloy`, the three signals and `write/remote` in `controllers/generated/kustomization.yaml`, and a `metrics-drop.alloy` of the cluster's own and `signals/traces` as components of the cluster's kustomization, `kustomize build` (v5.8.3, a scratch copy of `kubernetes/controllers/alloy`) gives one `alloy-node` ConfigMap with all nine files, the cluster's `metrics-drop.alloy` in it, and the writer's patch on both HelmReleases.
