@@ -140,7 +140,7 @@ def test_a_disk_that_shows_no_size_is_said_to_fail_the_wipe():
     verdict = wipe_guard(observed(lsblk={"blockdevices": [DISK_A, reader, empty]}), declared())
     assert verdict["ok"], verdict["errors"]
     fails = "shows a size of 0: the others are erased, and the wipe then fails"
-    assert [note for note in verdict["notes"] if "size of 0" in note] == [
+    assert [note for note in verdict["notes"] if note.startswith("the disk ")] == [
         f"the disk {DEV_B} {fails}",
         f"the disk /dev/sdc {fails}; detach it first if it is an empty card reader or virtual medium",
     ]
