@@ -60,6 +60,19 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 - **Its cost:** once a sync has carried the bump, a lost node made again in the gap joins on the new version, and sync doesn't say so.
 - **Rejected:** reading the nodes for a change of a VM too, which needs a second rule on the VMs' changes. Reopen when the maintainer wants that notice, or with minor upgrades (iteration 7), where a node that joins on a newer minor than the API server is no longer harmless.
 
+### A node that does not answer is not checked
+
+- **Decided (line lead, 2026-12-26):** as long as one control plane answers, the nodes that answered decide. One that didn't is named and not checked.
+- **Why:** a dead worker doesn't hold up a change of the others, and OpenTofu can't apply a config to a node that doesn't answer.
+- **Its cost:** a node that comes back between the read and the apply can get the change, with the new images. Reopen at minor upgrades (iteration 7).
+- **Rejected:** refusing while any node doesn't answer.
+
+### The line is printed once, as the last thing
+
+- **Decided (line lead, 2026-12-26):** at the end of a dry run, or after the apply.
+- **Why:** it is what to do next, and OpenTofu's output would bury it anywhere else.
+- **Rejected:** before the question and again after the apply.
+
 ## Scope
 
 ### Kubernetes before Talos
