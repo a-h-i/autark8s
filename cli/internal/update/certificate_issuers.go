@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -120,7 +121,7 @@ func removeEmail(dnsKey, dnsVal *yaml.Node, emailIdx int) {
 	switch {
 	case foot == "":
 	case len(dnsVal.Content) == 0:
-		dnsKey.FootComment = joinComments(foot, dnsKey.FootComment)
+		dnsKey.FootComment = joinComments(commentedDNS(foot), dnsKey.FootComment)
 	case emailIdx > 0:
 		before := dnsVal.Content[emailIdx-2]
 		before.FootComment = joinComments(before.FootComment, foot)
@@ -128,6 +129,11 @@ func removeEmail(dnsKey, dnsVal *yaml.Node, emailIdx int) {
 		next := dnsVal.Content[0]
 		next.HeadComment = joinComments(foot+"\n", next.HeadComment)
 	}
+}
+
+// commentedDNS puts a comment from inside dns below a commented-out dns, as its settings mean nothing elsewhere.
+func commentedDNS(comment string) string {
+	return "# dns:\n" + strings.ReplaceAll("\n"+comment, "\n#", "\n#  ")[1:]
 }
 
 func removeEmptyDNS(doc, root *yaml.Node, dnsIdx int, dnsKey, dnsVal *yaml.Node) {
@@ -143,11 +149,12 @@ func removeEmptyDNS(doc, root *yaml.Node, dnsIdx int, dnsKey, dnsVal *yaml.Node)
 		doc.HeadComment = joinComments(head, doc.HeadComment)
 		return
 	}
-	target := dnsIdx
-	if target >= len(root.Content) {
-		target = len(root.Content) - 2
+	if dnsIdx == len(root.Content) {
+		last := root.Content[dnsIdx-2]
+		last.FootComment = joinComments(last.FootComment, head)
+		return
 	}
-	root.Content[target].HeadComment = joinComments(head, root.Content[target].HeadComment)
+	root.Content[dnsIdx].HeadComment = joinComments(head, root.Content[dnsIdx].HeadComment)
 }
 
 func joinComments(first, second string) string {

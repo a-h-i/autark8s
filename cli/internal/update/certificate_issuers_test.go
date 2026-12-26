@@ -100,6 +100,7 @@ func TestCertificateIssuersRemovesEmptyOrNullWithoutAddingCertificates(t *testin
 func TestCertificateIssuersKeepsACommentAfterTheEmailWhereItWas(t *testing.T) {
 	t.Parallel()
 	const providers = "# providers:\n  #   main:\n  #     driver: azure\n"
+	const commentedDNS = "# dns:\n#   providers:\n#     main:\n#       driver: azure\n"
 	certificates := "certificates:\n" +
 		"  issuers:\n" +
 		"    letsencrypt-dns01:\n" +
@@ -130,6 +131,18 @@ func TestCertificateIssuersKeepsACommentAfterTheEmailWhereItWas(t *testing.T) {
 		"an empty email alone, and a comment after the section": {
 			input: "dns:\n  acme_email:\n# end of dns\n\nrepo:\n  url: ssh://git@github.com/o/p\n",
 			want:  "# end of dns\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"the email alone, and commented settings of dns": {
+			input: "dns:\n  acme_email: ops@example.com\n  " + providers + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  certificates + commentedDNS + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"an empty email alone, and commented settings of dns": {
+			input: "dns:\n  acme_email: \"\"\n  " + providers + "\nrepo:\n  url: ssh://git@github.com/o/p\n",
+			want:  commentedDNS + "repo:\n  url: ssh://git@github.com/o/p\n",
+		},
+		"an empty email alone in the last section, and a comment after it": {
+			input: "repo:\n  url: ssh://git@github.com/o/p\ndns:\n  acme_email:\n# end of dns\n",
+			want:  "repo:\n  url: ssh://git@github.com/o/p\n# end of dns\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
