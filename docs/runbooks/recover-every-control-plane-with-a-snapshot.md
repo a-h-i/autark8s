@@ -1,10 +1,10 @@
 # Recovering every control plane with a snapshot
 
 - **The goal:** a cluster with one control plane, whose VM and volumes are gone, has a control plane again, on the same host or on another, with the state of its last snapshot: the API answers, every node is `Ready` and every Kustomization is `True`.
-- **Triggered by:** the control plane's VM is gone and a snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
+- **Triggered by:** the cluster's only control plane's VM and volumes are gone, and a snapshot of it exists. Not sure? [A control plane has failed](../troubleshooting/control-plane-failed.md).
 - **Don't:** run this recovery while a host does not answer, or while a control plane or its disk still exists. Change nothing and ask for help instead, because that disk may hold newer state than the snapshot.
-- **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. Workers keep their disks and volume claims made before the snapshot come back bound, though an etcd snapshot restores no volume's contents, so each app's own backup still covers what a disk lost.
-- **Time:** about 10 minutes on a small cluster.
+- **You lose:** every change made since the snapshot, such as an app update or a rotated Secret. A snapshot restores no volume's contents: what a disk lost comes from each app's own backup.
+- **Time:** about 10 minutes on a small cluster, on the same host.
 
 This page was run with the VM and its volumes destroyed on a host that kept running, and the control plane made again on the same host. On another host it was run once by hand (step 2).
 
@@ -28,8 +28,6 @@ ssh root@<host> virsh list --all
 ```sh
 ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pools; do echo "== $p"; virsh vol-list "$p" || exit 1; done'
 ```
-
-- **On the other-host path (step 2),** check the `virsh list --all` output above and `topology/clusters/<cluster>.yaml` to see whether `<old-host>` runs any other VM of `<cluster>`.
 
 Set the shell up:
 
@@ -80,7 +78,13 @@ autark8s check --only topology-schema --only host-capacity
 autark8s host configure <new-host>
 ```
 
-In step 3 the plan then differs from the same host's: it also moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s, and destroys the cluster's network and Talos ISO on `<old-host>` if it runs no other VM of `<cluster>` (checked in step 1). The apply takes about two minutes, and the recovery then goes as on the same host.
+In step 3 the plan then differs from the same host's:
+
+- It moves the API name's DNS record from `<old-host>`'s address to `<new-host>`'s.
+- It creates the cluster's network and Talos ISO on `<new-host>` if no VM of `<cluster>` ran there yet (not run; from the module).
+- If `topology/clusters/<cluster>.yaml` puts no other VM of `<cluster>` on `<old-host>`, it destroys the cluster's network and Talos ISO on `<old-host>`; if it does, it must leave both, otherwise answer `no` (keeping both was not run).
+
+The apply takes about two minutes, and the recovery then goes as on the same host.
 
 ## 3. Make the VM again
 
