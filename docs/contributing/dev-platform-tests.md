@@ -147,7 +147,7 @@ With the old control plane reset and still in the topology, it prints the same `
 
 ### The `quorum` stage
 
-`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 35 minutes: the cluster stage takes about 26, the rest about 3.
+`tests/e2e/run quorum` shuts off two of three control planes, `small-cp-1` cleanly and then `small-cp-3` by force, and starts them again by the commands of [the page on a stopped VM](../troubleshooting/control-plane-vm-stopped.md). In between it takes the snapshot of the one that is left, as [the entry page](../troubleshooting/control-plane-failed.md#several-are-lost) says. Then it shuts both off again, wipes and recovers the one that is left, and checks that step 1 of the page stops the reader each time. It needs what `lost3` needs. Allow about 31 minutes: the cluster stage takes about 26, the rest about 4.
 
 | `--break`  | What passes                                                                                                                                                   | What the break changes         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
