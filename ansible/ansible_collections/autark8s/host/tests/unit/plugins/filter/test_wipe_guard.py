@@ -135,6 +135,17 @@ def test_a_disk_the_host_file_does_not_name_is_a_target_and_said():
     assert f"the disk {DEV_B} isn't in the host file: it is erased too" in verdict["notes"]
 
 
+def test_a_disk_that_shows_no_size_is_said_to_fail_the_wipe():
+    empty, reader = node("/dev/sdc", "disk", size=0), node(DEV_B, "disk", size=0)
+    verdict = wipe_guard(observed(lsblk={"blockdevices": [DISK_A, reader, empty]}), declared())
+    assert verdict["ok"], verdict["errors"]
+    fails = "shows a size of 0: the others are erased, and the wipe then fails"
+    assert [note for note in verdict["notes"] if note.startswith("the disk ")] == [
+        f"the disk {DEV_B} {fails}",
+        f"the disk /dev/sdc {fails}; detach it first if it is an empty card reader or virtual medium",
+    ]
+
+
 def test_a_host_with_a_dead_system_drive_can_be_wiped():
     dead = {"rc": 1, "stdout": "", "stderr": "wipefs: error: /dev/disk/by-id/nvme-A: probing initialization failed"}
     alive = {
