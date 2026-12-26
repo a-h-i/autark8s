@@ -86,14 +86,19 @@ It judges what `cluster` judges, with three control planes and the worker Ready,
 
 The judgements run in the order of the table. Each step's output is in its log.
 
-| `--break`   | What passes                                                                                                       | What the break changes                   |
-| ----------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `sync`      | A sync with the new version succeeds, every node runs the old one and no component restarts.                      | Restarts the worker's kubelet.           |
-| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays. | Passes `--apply`.                        |
-| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.   | Doesn't interrupt.                       |
-| `resume`    | The next run succeeds, names `cluster sync`, and everything runs v1.37.4.                                         | Skips the second run.                    |
-| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                        | Sets the old version in the copy's file. |
-| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                   | Changes the worker's vCPUs in the copy.  |
+| `--break`   | What passes                                                                                                                                                                                                | What the break changes                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `sync`      | A sync with the new version succeeds and says after OpenTofu's output that the upgrade is left, every node runs the old one and no component restarts. A second sync has nothing to do and doesn't say it. | Restarts the worker's kubelet.                     |
+| `config`    | With a sysctl patch added, `sync --apply` is refused, no node gets the patch and no component restarts. With `kubernetes_version` set back, a dry run is not refused.                                      | Sets `kubernetes_version` back before the sync.    |
+| `node`      | With a second worker in the file, a dry run is refused and names it. No VM is made.                                                                                                                        | Sets `kubernetes_version` back before the dry run. |
+| `dryrun`    | Without `--apply`, the command shows each component's change on each node, names `--apply`, and every node stays.                                                                                          | Passes `--apply`.                                  |
+| `interrupt` | Interrupted after the first API server, it fails, lists what it finished on each node and leaves no `talosctl`.                                                                                            | Doesn't interrupt.                                 |
+| `resume`    | The next run succeeds, names `cluster sync`, and everything runs v1.37.4.                                                                                                                                  | Skips the second run.                              |
+| `again`     | A run with nothing left to do shows no `update` line and restarts nothing.                                                                                                                                 | Sets the old version in the copy's file.           |
+| `after`     | The sysctl patch then applies, the nodes have it, every component stays on v1.37.4 and sync says nothing of the upgrade.                                                                                   | Leaves the patch out.                              |
+| `settled`   | A sync then says `small matches its topology: nothing changed`.                                                                                                                                            | Changes the worker's vCPUs in the copy.            |
+
+The second worker of `node` has 512 MiB beside the other on `small-host-2`: that 16 GiB server has 15994 MiB of its own, which leaves 890 MiB for it.
 
 It doesn't show a kubelet that does not come back, which the CLI's tests stand in for, a minor upgrade, a single control plane, or the plan of a sync that follows the upgrade in the page's order.
 

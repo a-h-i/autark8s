@@ -2,14 +2,15 @@
 
 Brings a running cluster to a newer Kubernetes version. No node reboots and none is drained.
 
-- **Needs:** the cluster running, every node `Ready`, and no other change of the cluster waiting for a sync. Your age key.
+- **Needs:** the cluster running, every node `Ready`. Your age key.
 - **Leaves:** every node on the new version, and each VM's config ISO holding it.
 - **Run before:** patch upgrades within 1.37. An upgrade to another minor was not run, and several components the platform ships don't list 1.38 yet. The version is your choice.
 - **With one control plane,** the API doesn't answer while its API server restarts.
 
 1. **Change `kubernetes_version`** in `topology/clusters/<cluster>.yaml`, and commit it.
 
-   > **Warning:** run step 2 right after this. A `cluster sync` in between that carries another change of the machine config gives every node the new images at once, with no order and no check, and a node added then runs a kubelet newer than the API server.
+   - Until step 2 is done, `cluster sync` refuses a plan that changes a node's machine config in any other way or adds a node. Run step 2 first, or, where every node runs the same version, set `kubernetes_version` back to it.
+   - To go back a patch on purpose, lower the version and run step 2 right after.
 
 2. **Upgrade,** in the project's root:
 
@@ -41,6 +42,8 @@ Brings a running cluster to a newer Kubernetes version. No node reboots and none
 ## When it stops
 
 A step that takes more than 10 minutes is stopped, and the command says which one. A failure or an interrupt stops it too. When it is the upgrade that stops, not its dry run, the command lists the components that this run finished on each node. What an earlier run finished may be missing from the list. A node that was in the middle of a step may still finish it by itself. Run `autark8s cluster upgrade <cluster>` again: it carries on from there.
+
+If an upgrade stopped halfway and can't finish because a control plane is dead for good, `cluster sync` refuses to take that control plane out of the file, since that changes every other node's machine config. `autark8s cluster tofu <cluster> -- apply` is what is left. It has no guard: every node whose machine config it changes gets the file's version at once, with no order and no check, and the API may stop answering for a short time. This was not run.
 
 If the dry run then says `kubelet is not healthy` for a node, look at that node's kubelet, `<ip>` being the node's address:
 

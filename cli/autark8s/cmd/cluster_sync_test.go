@@ -62,7 +62,7 @@ case "$name" in
 init) [ ! -e `+p.answers+`/lock ] || echo new >>"`+p.root+`/tofu/clusters/ci/.terraform.lock.hcl" ;;
 plan) for a; do case "$a" in -out=*) echo saved >"${a#-out=}" ;; esac; done; echo "THE PLAN"; cat `+p.answers+`/stderr >&2 2>/dev/null ;;
 show) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/plan.json 2>/dev/null || echo '{"format_version":"1.2"}' ;;
-apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9 ;;
+apply) for last; do :; done; [ "$(cat "$last")" = saved ] || exit 9; cat `+p.answers+`/apply-says 2>/dev/null ;;
 state-pull) cat `+p.answers+`/state.json 2>/dev/null ;;
 state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answers+`/removed; cat `+p.answers+`/state-rm-out 2>/dev/null ;;
 esac
