@@ -46,7 +46,12 @@ unit_runs() {
     echo "not as expected: the unit $1 ended by itself, and systemd started it $(systemctl show -P NRestarts "$1") times"
     bad=1
   }
-  [[ $bad == 0 ]] || journalctl --no-pager -u "$1" -n 60
+  [[ $bad == 0 ]] || {
+    # A Go program's crash fills hundreds of lines, and its cause is in the first.
+    journalctl --no-pager -o cat -u "$1" | grep -E -m1 -A40 '^(panic|fatal error|runtime: |unexpected fault|SIG[A-Z]+|Error)' | cut -c1-300
+    echo "the end of its journal:"
+    journalctl --no-pager -u "$1" -n 20 | cut -c1-300
+  }
   bad=$((bad || before))
 }
 
