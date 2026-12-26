@@ -53,7 +53,6 @@ Nothing in CI reaches a real host or cluster: a change to what one runs is trust
   - Stubs and scenarios cover the install's refusals and a run on several hosts.
 - **A real host's setup.** The host VM test runs the network and storage roles on one host file, with QEMU's drives and network card. It doesn't show a second kernel or a boot after a package update. Only a real host shows:
   - a change to a drive in use on SATA. `tests/host-vm/run in-use` shows one on NVMe, in CI;
-  - how `partx` treats a held partition;
   - whether `sgdisk` keeps GRUB's boot code ([host-boot-and-unlock.md](../troubleshooting/host-boot-and-unlock.md));
   - the LVM devices file after a reinstall;
   - the boot order with an unencrypted volume group.
