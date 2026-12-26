@@ -70,6 +70,18 @@ Each judgement has a break. For example, `tests/e2e/run cluster --break commit` 
 
 Use `tests/e2e/run cluster --keep` to work on the cluster. Run the printed `eval` command to use its kubeconfig, then `kubectl get nodes` or `flux get kustomizations -A`. Follow the printed cleanup command when finished. Without `--keep`, even an interrupted run removes the namespace with both servers, their VMs and the vSwitch, the project copy and the run's private runtime files.
 
+### The `cluster-3-cp` stage
+
+`tests/e2e/run cluster-3-cp` runs `cluster` on a copy with three control planes on three hosts ([three.sh](../../tests/e2e/three.sh)). Use it with `--keep` to get a cluster with three control planes to work on, by the printed commands as for `cluster`. It needs what `cluster` needs, with 34 GiB of available memory (the run refuses below that) and 48 GiB of free disk in place of `cluster`'s. Allow about 30 minutes, the host stage about 20 of them.
+
+It judges what `cluster` judges, with three control planes and the worker Ready, and one thing more:
+
+| `--break` | What passes                                                                                         | What the break changes          |
+| --------- | --------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `etcd`    | etcd has a voting member on each control plane, and the three answer, naming one leader, no errors. | Pauses the third control plane. |
+
+The breaks of `cluster` belong to that stage and are refused here.
+
 ### The `move` stage
 
 `tests/e2e/run move` runs `cluster`, then moves the small cluster's control plane from the first host to the second, which runs the worker, by the commands of [the runbook](../runbooks/move-a-control-plane.md). It needs what `cluster` needs. Allow about 50 minutes: the cluster stage takes about 29, the move about 21, of which 10 are the host changes of step 2, 8 the host changes and the wait for the API name's TTL of step 4, and 1.5 the reset.
