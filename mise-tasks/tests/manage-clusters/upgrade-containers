@@ -72,8 +72,8 @@ print_what_nodes_say() {
   for node in "${nodes[@]}"; do
     [ -f "$BATS_TEST_TMPDIR/$node.log" ] || continue
     if [ -n "$talosconfig" ] && answers "$node" >/dev/null 2>&1; then
-      said=$(talos -n "$net.${octet[$node]}" logs kubelet 2>&1 | grep -i 'too many open files' | tail -n 1) || continue
-      echo "== $node's kubelet: $said"
+      said=$(talos -n "$net.${octet[$node]}" logs kubelet 2>&1 | grep -i 'too many open files' | tail -n 1)
+      [ -z "$said" ] || echo "== $node's kubelet: $said"
     else
       echo "== $node does not answer; the end of its podman logs:"
       tail -n 80 "$BATS_TEST_TMPDIR/$node.log" | cut -c1-400
@@ -81,8 +81,8 @@ print_what_nodes_say() {
   done
   [ -n "${kubeconfig:-}" ] || return 0
   kube -n kube-system get pods -o wide || true
-  said=$(kube -n kube-system logs -l tier=node --tail=200 --prefix 2>&1 | grep -i 'too many open files' | tail -n 5) || return 0
-  printf '== pods on the nodes:\n%s\n' "$said"
+  said=$(kube -n kube-system logs -l tier=node --tail=200 --prefix 2>&1 | grep -i 'too many open files' | tail -n 5)
+  [ -z "$said" ] || printf '== pods on the nodes:\n%s\n' "$said"
 }
 
 # starts_earlier <version>: true when $upgrade_from was chosen for the minor of that version and is before it.
@@ -117,18 +117,19 @@ new_network() {
 
 # start_nodes: the control planes and the worker, with machine configs made from the project's Talos secrets.
 start_nodes() {
-  local node role slice=()
+  local node role alias slice=()
   [ -z "$("$repo/scripts/test-slice" --container podman)" ] || slice=(--cgroup-parent "${AUTARK8S_TEST_SLICE-autark8s_tests.slice}")
   sops -d "$project/talos/small/secrets.sops.yaml" >"$runtime/secrets.yaml" || return
   talosctl gen config small "https://$api:6443" --with-secrets "$runtime/secrets.yaml" --additional-sans "$api" \
-    --kubernetes-version "${upgrade_from#v}" --output-types controlplane,worker \
+    --kubernetes-version "${upgrade_from#v}" --output-types controlplane,worker --with-cluster-discovery=false \
     --with-docs=false --with-examples=false -o "$runtime/configs" || return
   for node in "${nodes[@]}"; do
-    role=controlplane
-    [[ $node != *-worker-* ]] || role=worker
+    # The nodes resolve the API's name to the control planes, and so find each other without a discovery service.
+    role=controlplane alias=(--network-alias "$api")
+    [[ $node != *-worker-* ]] || role=worker alias=()
     # --timeout and --rm remove the containers of a run that was killed before its teardown; the log file stays.
     USERDATA=$(base64 -w0 "$runtime/configs/$role.yaml") podman run -d --rm --timeout "$containers_timeout" \
-      --name "$name-$node" --hostname "$node" --network "$name" --ip "$net.${octet[$node]}" --memory 1536m "${slice[@]}" \
+      --name "$name-$node" --hostname "$node" --network "$name" --ip "$net.${octet[$node]}" "${alias[@]}" --memory 1536m "${slice[@]}" \
       --log-driver k8s-file --log-opt "path=$BATS_TEST_TMPDIR/$node.log" \
       --cap-add all --read-only --security-opt seccomp=unconfined --security-opt unmask=all --security-opt label=disable \
       --tmpfs /run --tmpfs /system --tmpfs /tmp -v /system/state -v /var -v /etc/cni -v /etc/kubernetes \
