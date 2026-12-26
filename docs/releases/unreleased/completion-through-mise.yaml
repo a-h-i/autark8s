@@ -1,0 +1,12 @@
+component: Changed
+kind: cli
+body: |-
+  In a project, with `mise activate`, Tab completes `autark8s` in bash, zsh and fish, with nothing added to your shell's files. `autark8s update` adds `.mise/conf.d/autark8s-completion.toml`, which it writes whole at each update, and raises the `min_version` of `.mise/autark8s.toml`. An older mise refuses to run in the project.
+
+  - **The file turns on mise's `experimental` setting in your project.** By itself, that also completes other tools that mise's registry has completions for, such as `kubectl` and `helm`, and lets a tool's registry name resolve to an experimental backend. To turn it off, set `experimental = false` under `[settings]` in `mise.toml`, which also turns this completion off.
+  - **bash needs bash-completion.** Without it, Tab after `autark8s` prints an error. zsh and fish need nothing more.
+custom:
+  Title: |-
+    The tools need mise 2026.12.18 or later, and Tab completes `autark8s` in a project.
+  Action: |-
+    Update mise (`mise self-update`, or the way you installed it) on every machine and in CI before taking this release.
