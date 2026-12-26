@@ -1,0 +1,57 @@
+---
+# In the installer: follows the wipe its kickstart runs, and powers the server off only when every drive was erased.
+- name: Follow the wipe
+  autark8s.host.wipe_follow:
+    ssh: "{{ install_ssh }}"
+    drives: "{{ install_declared.hardware_drives }}"
+    wait: "{{ install_wipe_wait }}"
+    poll: "{{ install_jump_poll }}"
+  delegate_to: localhost
+  register: install_wipe_end
+
+- name: Refuse to power off a server that is not wiped
+  ansible.builtin.assert:
+    that:
+      - install_wipe_end.problems | length == 0
+      - install_wipe_end.erased | length > 0
+    fail_msg: |-
+      {{ inventory_hostname }} is not wiped:
+      {{ install_wipe_end.problems | join('\n') }}
+      Erased: {{ install_wipe_end.erased | join(', ') or 'no drive that is known' }}.
+      The server stays on, in the installer, in memory: its old system is gone. Look at it with ssh root@{{ ansible_host }}, or run
+      autark8s host wipe {{ inventory_hostname }} --apply -- -e install_accept_new_host_key=true
+      again, which trusts the key it shows.
+    quiet: true
+
+# The connection can end before the command answers.
+- name: Power the server off
+  ansible.builtin.command:
+    argv: "{{ install_ssh + ['systemctl poweroff'] }}"
+  delegate_to: localhost
+  changed_when: true
+  failed_when: false
+
+- name: Wait until the server no longer answers
+  ansible.builtin.command:
+    argv: "{{ install_ssh + ['true'] }}"
+  delegate_to: localhost
+  register: install_wipe_answers
+  until: install_wipe_answers.rc == 255
+  retries: "{{ install_poweroff_tries }}"
+  delay: "{{ install_jump_poll }}"
+  changed_when: false
+  failed_when: false
+
+- name: Refuse to call a server off that still answers
+  ansible.builtin.assert:
+    that: install_wipe_answers.rc == 255
+    fail_msg: >-
+      Every drive of {{ inventory_hostname }} was erased, but the server still answers after it was told to power off.
+      Power it off through its provider.
+    quiet: true
+
+- name: Say what was erased
+  ansible.builtin.debug:
+    msg:
+      - "Every drive of {{ inventory_hostname }} was erased. The server was told to power off and no longer answers. Check at the provider that it is off."
+      - "Overwritten from start to end: {{ install_wipe_end.erased | join(', ') }}."

@@ -14,8 +14,9 @@ autark8s host <verb> <host>... [--apply] -- <arguments>     # arguments for ansi
 | `host configure` | `host`    |
 | `host update`    | `update`  |
 | `host reboot`    | `reboot`  |
+| `host wipe`      | `wipe`    |
 
-- Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing.
+- Without `--apply` it shows the dry run first. In a terminal it then asks whether to make the change; outside one it changes nothing. `host wipe` never asks.
 - Every named host needs its host file, and the run is limited to those hosts.
 - Before the first run on a machine, `mise run ansible-deps` installs the collections the playbooks use, pinned in `ansible/requirements.yml`.
 
@@ -92,3 +93,23 @@ autark8s host reboot <host>... --apply
 - It knows the host has started anew by its boot ID (`/proc/sys/kernel/random/boot_id`), which it reads over SSH before the reboot and then until it is another one. Only then does it unlock the host.
 - A reboot that can't be confirmed within 20 minutes fails the run, which says whether the host answers now. No further host is rebooted. Look at the host before you reboot it again: it may still be going down, or wait for its unlock. For a host whose VMs take longer to stop, `-- -e reboot_timeout=<seconds>` sets the limit.
 - It reaches the host as the other plays do, with the inventory's `ansible_port` and `ansible_ssh_common_args`. The unlock runs `ssh` itself: `-- -e '{"reboot_ssh_args": ["-o", "ProxyJump=admin@bastion.example.com"]}'` gives it extra ssh options.
+
+## `host wipe`
+
+Erases every drive of a server and powers it off, at any provider. Nothing is installed, and **nothing on the drives can be recovered**.
+
+```sh
+autark8s host wipe <host>...              # shows what it would erase; changes nothing
+autark8s host wipe <host>... --apply      # erases it at once
+```
+
+- **It never asks,** in a terminal either. `--apply` is the only yes, and it ends the VMs that run on the host.
+- **It erases every drive the server has,** those its host file doesn't name too. The preview lists them, with what each holds, the running VMs, and the data that isn't encrypted.
+- It refuses a server whose SSH key isn't the one `known_hosts` holds for the host, or that has no network card with the host file's uplink MAC and address: the installer needs both.
+- It starts from the installed system or from a rescue system, and jumps into AlmaLinux's installer as [`host install`](#host-install) does. It needs the same tools on the server, and no passphrase.
+- Each drive is overwritten with zeros from start to end, all at the same time. That takes hours on a large hard disk. The run prints how far each drive is every ten minutes, and gives up only when no drive moved for 30 minutes (`-- -e install_wipe_wait=<seconds>`).
+- A drive that can't be erased doesn't stop the others, and neither does a drive of the host file that is missing, such as a dead one. The command then names it and fails, and the server stays on, in the installer.
+- The command knows only that the server no longer answers. Check at the provider that it is off.
+- If the command is interrupted after the jump, the wipe goes on, and the server stays on when it ends.
+
+**What it can't promise:** an SSD can keep old copies of data in cells no command reaches. Data that was encrypted stays unreadable there without its passphrase. The preview names what was never encrypted.
