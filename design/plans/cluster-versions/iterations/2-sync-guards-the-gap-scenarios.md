@@ -9,7 +9,7 @@ Iteration 2 of [the plan](../design.md#iterations). The gap is the time between 
 
 ## The rule
 
-**When the plan touches a machine config or a node,** sync reads which Kubernetes images each node's machine config names. It touches one when it changes a machine config, the version alone included, or adds a node. Whether a node's VM alone counts is [open](#open-question). Any other sync reads no node.
+**When the plan touches a machine config or a node,** sync reads which Kubernetes images each node's machine config names. It touches one when it changes a machine config, the version alone included, or adds a node. In the plan, that is a `talos_machine` created or updated. A plan that changes only a node's VM, such as a lost node made again or a worker with more memory, doesn't count. Any other sync reads no node.
 
 **The gap is open** while the API server, controller manager, scheduler or kubelet of a node names another version than the file.
 
@@ -98,7 +98,7 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 **7. A sync that touches no machine config and no node stays as it is**
 
 - **Given** I bumped and synced, and did not upgrade, so the gap is open and the plan no longer shows the bump
-- **When** I sync again, with nothing to do or with only a DNS record to change
+- **When** I sync again, with nothing to do or with only a DNS record or a node's VM to change
 - **Then** no node is read, whether the nodes answer or not, and I see what I see today, such as `small matches its topology: nothing changed`. The line of scenario 6 is absent
 - **Level:** a Go test whose `talosctl` fails the test when a node's machine config is asked for; live for what is printed
 
@@ -122,7 +122,7 @@ The cluster is `small`: it runs v1.37.3, and its file says v1.37.4, unless a sce
 
 - **Given** a control plane whose VM and disks are gone, whether the gap is open or not
 - **When** I sync, as [its runbook](../../../../docs/runbooks/replace-a-control-plane-while-etcd-has-quorum.md) says
-- **Then** it is not refused, also when no other node answers. When the plan also carries the bump, the line of scenario 6 is printed. When a sync has carried the bump before, whether it is printed is [open](#open-question)
+- **Then** it is not refused, also when no other node answers. When the plan also carries the bump, the line of scenario 6 is printed. When a sync has carried the bump before, no node is read and the line is absent
 - **Level:** Go tests; live with the gap closed, in `lost3` and `lost`
 
 **11. A node that leaves**
@@ -169,23 +169,16 @@ Each node has 20 seconds, all are asked at once, and none is asked twice. An ans
 
 ## What was decided
 
-The maintainer decided these on 2026-12-26. Why, and what was rejected, is in [the decisions](../decisions.md#sync-guards-the-gap).
+The maintainer decided these on 2026-12-26, and the line lead the last. Why, and what was rejected, is in [the decisions](../decisions.md#sync-guards-the-gap).
 
 1. **The running version is read** from each node's machine config, through `talosctl`.
 2. **When no control plane answers,** a sync that changes a machine config beyond the version or adds a node is refused, and one that carries only the bump goes on (scenario 13).
 3. **A lost node made again** is not refused in the gap (scenario 10).
 4. **The refusal has no override flag.**
 5. **The nodes are read, and the line printed,** only when the plan touches a machine config or a node, in the dry run too (scenarios 6 and 7).
+6. **A plan that changes only a node's VM** reads no node (scenarios 7 and 10).
 
 An added node is refused on a patch bump too: one rule for patches and minors.
-
-## Open question
-
-**Does a plan that changes only a node's VM touch a node?** Such as a lost node made again, or a worker with more memory, once a sync has carried the bump. None of them is refused either way, so it decides only whether the nodes are read and the line is printed.
-
-- **Pick:** no. Only an added node counts, so every read follows from a `talos_machine` the plan creates or updates. A recovery whose plan shows nothing but the lost node, as the runbooks ask, then never waits up to 20 s for nodes that are down.
-- **Its cost:** a lost node made again in the gap joins on the new version, and sync doesn't say so.
-- **Alternative:** yes, for a lost node made again or for any change of a VM. The adopter is told, and a second rule has to read the VMs' changes.
 
 ## Left out
 

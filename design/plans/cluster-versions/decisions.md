@@ -53,6 +53,13 @@ The gap is the time between a change of `kubernetes_version` and the end of `aut
 - **Why:** a plain sync stays as fast as today and does not depend on the nodes answering. A forgotten upgrade is still caught by the refusal at the next machine config change.
 - **Rejected:** the notice on every sync while the gap is open. Every sync would read every node, up to 20 s when one is down. The reminder on a sync with nothing to do belongs to the view of each node's version, iteration 5.
 
+### A plan that changes only a node's VM reads no node
+
+- **Decided (line lead, 2026-12-26):** the nodes are read when the plan creates or updates a `talos_machine`, and not when it changes only a node's VM, such as a lost node made again or a worker with more memory.
+- **Why:** sync reads as little as the refusal needs, and no such plan is refused. A recovery doesn't wait up to 20 s for nodes that are down.
+- **Its cost:** once a sync has carried the bump, a lost node made again in the gap joins on the new version, and sync doesn't say so.
+- **Rejected:** reading the nodes for a change of a VM too, which needs a second rule on the VMs' changes. Reopen when the maintainer wants that notice, or with minor upgrades (iteration 7), where a node that joins on a newer minor than the API server is no longer harmless.
+
 ## Scope
 
 ### Kubernetes before Talos
