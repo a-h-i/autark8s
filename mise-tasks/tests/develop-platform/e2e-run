@@ -695,6 +695,7 @@ STUB
   for ip in 10.32.1.10 10.32.1.12 10.32.1.13; do
     STATUS+=$'\n'"$ip   a784cee9de3b196f   43 MB     24 MB (55.63%)   a784cee9de3b196f   11215        3           11215                false     3.7.4      3.7.0     "
   done
+  # shellcheck disable=SC2329 # quorum.sh calls it
   e2e_adopter() {
     case $* in
       *"etcd status") echo "$STATUS" ;;
