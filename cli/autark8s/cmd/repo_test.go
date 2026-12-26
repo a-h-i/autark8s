@@ -147,6 +147,9 @@ func TestRepoHostKeysOfAHostWithNoKeyYetAreAllNew(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	contains(t, out, "new keys of [git.example.com]:2222", "ssh-ed25519 SHA256:dlY0CzUT8CwhJKqoG967xwmCzp8AYFbYtxvZ5w8178M\n", "ssh-ed25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU\n")
+	if shown := strings.Count(out, "ssh-ed25519 SHA256:"); shown != 2 {
+		t.Errorf("shows %d keys, want both:\n%s", shown, out)
+	}
 	if strings.Contains(out, "no longer has") {
 		t.Errorf("names a key that was never there:\n%s", out)
 	}
