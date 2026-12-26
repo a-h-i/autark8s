@@ -1,0 +1,124 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's move and move3 stages"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-move"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The move and move3 stages of tests/e2e/run: their breaks, and their judgements of the plan, etcd and the old host.
+
+load ../../../tests/scripts/e2e_run
+
+@test "move accepts its eight breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in etcd nodes flux api disk gone settled replace; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" move --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"move stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" move --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "move3 accepts its eleven breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in quorum etcd nodes pods flux api disk gone settled replace newhost; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" move3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"move3 stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" move3 --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+}
+
+@test "a plan that replaces or taints talos_cluster is refused, and an in-place change passes" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/move.sh"
+  plan() { printf '%s\n' "  # module.cluster.module.talos_cluster.talos_cluster.this $1" >"$BATS_TEST_TMPDIR/plan"; }
+  plan "will be updated in-place"
+  run e2e_move_no_replace "$BATS_TEST_TMPDIR/plan" join
+  [ "$status" -eq 0 ]
+  for change in "is tainted, so it must be replaced" "must be replaced" "will be replaced"; do
+    plan "$change"
+    run e2e_move_no_replace "$BATS_TEST_TMPDIR/plan" join
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"the plan replaces talos_cluster"* ]]
+  done
+}
+
+@test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {
+  source "$repo/tests/e2e/move.sh"
+  e2e_adopter() {
+    if [[ $5 == members ]]; then
+      printf '%s\n' \
+        'NODE         ID                 HOSTNAME     PEER URLS                 CLIENT URLS               LEARNER' \
+        '10.32.1.10   3fb11b8a133dd306   small-cp-2   https://10.32.1.12:2380   https://10.32.1.12:2379   false' \
+        '10.32.1.10   5d0d12a43b2d2c28   small-cp-1   https://10.32.1.10:2380   https://10.32.1.10:2379   true'
+    else
+      printf '%s\n' \
+        'NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS' \
+        '10.32.1.12   3fb11b8a133dd306   41 MB     17 MB (41.75%)   5d0d12a43b2d2c28   8231         2           8231                 false     3.7.4      3.7.0     ' \
+        '10.32.1.10   5d0d12a43b2d2c28   41 MB   17 MB (41.76%)   5d0d12a43b2d2c28   8230   2   8230   true   3.7.4   3.7.0     '
+    fi
+  }
+  [ "$(e2e_move_members 10.32.1.10)" = "small-cp-1 true
+small-cp-2 false" ]
+  [ "$(e2e_move_raft_indexes 10.32.1.10,10.32.1.12)" = "8231
+8230" ]
+}
+
+@test "a VM is gone from a host only when every listing answers and none names it" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  source "$repo/tests/e2e/move.sh"
+  step1_hosts
+  M_OLD=small-cp-1 M_OLD_HOST=small-host
+  local host=hosts/192.0.2.4 listing file
+  for file in vms pool-images pool-vms lvs; do : >"$host/$file"; done
+  e2e_judge_move_gone
+  for file in vms pool-images pool-vms lvs; do
+    echo ' small-cp-1-left' >"$host/$file"
+    run e2e_judge_move_gone
+    [[ $status -eq 1 && $output == *"small-host still has:"*small-cp-1-left* ]]
+    : >"$host/$file"
+  done
+  for listing in list pool-list vol-list lvs; do
+    STUB_FAIL="192.0.2.4 $listing" run e2e_judge_move_gone
+    [[ $status -eq 1 && $output == *"could not list the VMs and volumes of small-host"* ]]
+  done
+}
+
+@test "the move accepts two members a few raft entries apart, and refuses one that does not answer or is far behind" {
+  source "$repo/tests/e2e/move.sh"
+  header='NODE         MEMBER             DB SIZE   IN USE           LEADER             RAFT INDEX   RAFT TERM   RAFT APPLIED INDEX   LEARNER   PROTOCOL   STORAGE   ERRORS'
+  e2e_adopter() {
+    printf '%s\n' "$header"
+    [[ -z $first ]] || echo "10.32.1.12   3fb11b8a133dd306   41 MB   17 MB (41.75%)   5d0d12a43b2d2c28   $first   2   $first   false   3.7.4   3.7.0     "
+    [[ -z $second ]] || echo "10.32.1.10   5d0d12a43b2d2c28   41 MB   17 MB (41.76%)   5d0d12a43b2d2c28   $second   2   $second   false   3.7.4   3.7.0     "
+  }
+  first=8231 second=8233
+  e2e_move_raft_close 10.32.1.10,10.32.1.12
+  first=8231 second=
+  run e2e_move_raft_close 10.32.1.10,10.32.1.12
+  [ "$status" -ne 0 ]
+  first=8231 second=9000
+  run e2e_move_raft_close 10.32.1.10,10.32.1.12
+  [ "$status" -ne 0 ]
+}

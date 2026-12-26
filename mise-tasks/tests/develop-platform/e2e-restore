@@ -1,0 +1,101 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's restore, lost and rebuild stages"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-restore"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The stages of tests/e2e/run that recover etcd: restore's breaks, and what restore, lost and rebuild share: step 1 of the recovery pages, and etcd waiting without data.
+
+load ../../../tests/scripts/e2e_run
+
+@test "restore accepts its ten breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in down bootstrap recover nodes pods flux object marker secret sync; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" restore --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"restore stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" restore --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+# The outputs are recorded from a control plane on the dev platform with Talos 1.15.0, and the service's from 1.14.7.
+@test "etcd waits without data by what Talos 1.14 or 1.15 prints, and not while the node boots, joins with a service or runs" {
+  source "$repo/tests/e2e/cluster.sh"
+  local head='NODE         NAMESPACE   TYPE                   ID     VERSION   PHASE     MEMBER ID   ERROR'
+  local gone='service "etcd" is not registered on any nodes' joining="$head"$'\n10.32.1.10   etcd        EtcdMembershipStatus   etcd   2         joining               '
+  local member="${joining/joining/member }" unknown='error: resource type "etcdmembershipstatus" is not registered'
+  service() { printf '%s\n' 'NODE     10.32.1.10' 'ID       etcd' "STATE    $1" 'HEALTH   ?' 'EVENTS   [Preparing]: Running pre state (3s ago)'; }
+  e2e_etcd_no_data "$gone" "$joining"
+  e2e_etcd_no_data "$(service Preparing)" "$unknown"
+  ! e2e_etcd_no_data "$gone" "$head" || false
+  ! e2e_etcd_no_data "$gone" "$member" || false
+  ! e2e_etcd_no_data "$gone" "$unknown" || false
+  ! e2e_etcd_no_data "$(service Running)" "$joining" || false
+  ! e2e_etcd_no_data "" "" || false
+}
+
+# What virsh printed in a run: the VMs of a host, or a pool's volumes.
+vms() { printf '%s\n' ' Id   Name             State' '--------------------------------' "$@" ''; }
+volumes() { printf '%s\n' ' Name                    Path' '---------------------------------------------------------' "$@" ''; }
+
+@test "step 1 of the recovery pages names a control plane that runs, is shut off or left its disk, on any host" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  step1_hosts
+  local first=hosts/192.0.2.4 second=hosts/192.0.2.5
+  volumes ' talos-small.iso   /var/lib/libvirt/images/talos-small.iso' | tee "$first/pool-images" >"$second/pool-images"
+  vms ' 1    small-worker-1   running' >"$second/vms"
+  volumes ' small-worker-1-system   /dev/vms/small-worker-1-system' >"$second/pool-vms"
+  volumes ' small-cp-1-system   /dev/vms/small-cp-1-system' >"$first/pool-vms"
+
+  vms ' 1    small-cp-1   running' >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host VM running" "small-host volume small-cp-1-system"
+  run e2e_step1_finds down small-cp-1
+  [[ $status -eq 1 && $output == *"must name of small-cp-1: nothing; it names: small-host VM running"* ]]
+  vms ' -    small-cp-1   shut off' >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host VM shut off" "small-host volume small-cp-1-system"
+  vms >"$first/vms"
+  e2e_step1_finds down small-cp-1 "small-host volume small-cp-1-system"
+  volumes >"$first/pool-vms"
+  e2e_step1_finds down small-cp-1
+  run e2e_step1_finds down small-cp-1 "small-host volume small-cp-1-system"
+  [[ $status -eq 1 && $output == *"it names: nothing"* ]]
+  volumes ' small-cp-1-system       /dev/vms/small-cp-1-system' ' small-worker-1-system   /dev/vms/small-worker-1-system' >"$second/pool-vms"
+  e2e_step1_finds down small-cp-1 "small-host-2 volume small-cp-1-system"
+}
+
+@test "step 1 of the recovery pages stops at a host that is silent and at any listing that fails" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  step1_hosts
+  local host listing
+  for host in 192.0.2.4 192.0.2.5; do
+    vms >"hosts/$host/vms"
+    volumes | tee "hosts/$host/pool-images" >"hosts/$host/pool-vms"
+  done
+  e2e_step1_finds down small-cp-1
+  for host in 192.0.2.4 192.0.2.5; do
+    STUB_SILENT=$host run e2e_step1_finds down small-cp-1
+    [[ $status -eq 1 && $output == *"step 1 failed on a host that answers"* ]]
+    for listing in list pool-list vol-list; do
+      STUB_FAIL="$host $listing" run e2e_step1_finds down small-cp-1
+      [[ $status -eq 1 && $output == *"step 1 failed on a host that answers"* ]]
+    done
+  done
+}

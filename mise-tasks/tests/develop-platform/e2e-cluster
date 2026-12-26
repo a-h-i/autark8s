@@ -1,0 +1,244 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's cluster stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE   "adi/**",
+#MISE   "cli/**",
+#MISE   "fixture-projects/small/**",
+#MISE   "go.work",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-cluster"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The cluster stage of tests/e2e/run, with a stub autark8s-dev: its breaks, refusals and cleanup, its pushes and DNS, and its judgements of nodes and Flux.
+
+load ../../../tests/scripts/e2e_run
+
+@test "cluster refuses a host-only dev platform before making a namespace" {
+  require_cluster_tools
+  run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "cluster refuses insufficient memory or disk before making a namespace" {
+  require_cluster_tools
+  run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage needs 999999999 MiB"* ]]
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" cluster
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cluster stage needs 999999999 GiB"* ]]
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+cluster_after_setup() {
+  require_cluster_tools
+  cp "$repo/tests/e2e/"{run,lib.sh} "$BATS_TEST_TMPDIR/"
+  cat >>"$BATS_TEST_TMPDIR/lib.sh" <<'STUB'
+e2e_make_project() { mkdir "$E2E_PROJECT"; }
+e2e_judge_trust() { :; }
+e2e_judge_state() { :; }
+e2e_judge_repository() { :; }
+e2e_judge_issuer() { :; }
+e2e_host_project() {
+  test -d "$E2E_PROJECT"
+  test -d "$E2E_RUNS/cp-$E2E_NS"
+  echo ready >>"$STUB_LOG"
+  if [[ ${HANG:-} ]]; then
+    sleep 60 &
+    echo $! >"$STUB_LOG.child"
+    wait
+  fi
+  exit 3
+}
+STUB
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$BATS_TEST_TMPDIR/run" cluster
+  [ "$status" -eq 1 ]
+  rg -qx ready "$STUB_LOG"
+  name=$(made_namespace)
+  [[ -n $name ]]
+  rg -qx "namespace rm $name" "$STUB_LOG"
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [ ! -e "$XDG_RUNTIME_DIR/autark8s-e2e/cp-$name" ]
+}
+
+@test "a failed cluster run removes its namespace, project and private runtime" {
+  cluster_after_setup
+  [[ "$output" == *"FAIL host-project"* ]]
+}
+
+@test "a deadline ends the hanging child and cleans up the cluster run" {
+  export HANG=1 E2E_STEP_SECONDS=2
+  cluster_after_setup
+  [[ "$output" == *"FAIL host-project: timed out"* ]]
+  run kill -0 "$(cat "$STUB_LOG.child")"
+  [ "$status" -ne 0 ]
+}
+
+@test "a log directory failure preserves the exit status and cleanup" {
+  cat >"$stub/mkdir" <<'STUB'
+#!/usr/bin/env bash
+[[ $* != *'/logs-e2e-'* ]] || exit 73
+exec /bin/mkdir "$@"
+STUB
+  chmod +x "$stub/mkdir"
+  cluster_after_setup
+  [[ "$output" == *"could not keep logs"* ]]
+}
+
+@test "repository push, clone and cluster pushes trust only the run key and known hosts" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/cluster.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR E2E_PROJECT=$BATS_TEST_TMPDIR/project E2E_NS=test E2E_BREAK=
+  export SSH_AUTH_SOCK=$stub/agent GIT_SSH_VARIANT=ssh
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  export TEST_REMOTE=$BATS_TEST_TMPDIR/remote
+  TEST_SSH=$(command -v ssh)
+  export TEST_SSH
+  git init -q --bare -b main "$TEST_REMOTE"
+  git init -q "$E2E_PROJECT"
+  echo 'repo: {url: "ssh://git@example.invalid:2222/small.git", known_hosts: [test-key]}' >"$E2E_PROJECT/autark8s.yaml"
+  e2e_service() { echo '{"address":"example.invalid:2222","known_hosts":"test-key"}'; }
+  ssh-keyscan() { :; }
+  autark8s() { :; }
+  echo 'HostKeyAlias user-config' >"$STUB_LOG.config"
+  cat >"$stub/ssh" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ ! -v SSH_AUTH_SOCK ]]
+"$TEST_SSH" -G -F "$STUB_LOG.config" "$@" >>"$STUB_LOG.settings"
+case ${!#} in
+  git-receive-pack*) exec git receive-pack "$TEST_REMOTE" ;;
+  git-upload-pack*) exec git upload-pack "$TEST_REMOTE" ;;
+  *) exit 1 ;;
+esac
+STUB
+  chmod +x "$stub/ssh"
+  e2e_judge_repository
+  for change in bootstrap marker; do
+    touch "$E2E_PROJECT/$change"
+    e2e_push "$change"
+  done
+  settings=$STUB_LOG.settings
+  for option in 'identitiesonly yes' 'identityagent none' "identityfile $E2E_WORK/git-key" \
+    "userknownhostsfile $E2E_WORK/known_hosts" 'globalknownhostsfile /dev/null'; do
+    [ "$(rg --include-zero -Fxc "$option" "$settings")" -eq 4 ]
+  done
+  [ "$(rg -c '^identityfile ' "$settings")" -eq 4 ]
+  [ "$(rg -c '^stricthostkeychecking (true|yes)$' "$settings")" -eq 4 ]
+  run rg -q '^hostkeyalias user-config$' "$settings"
+  [ "$status" -eq 1 ]
+}
+
+@test "cluster commands use a private runtime directory for the cluster's files" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_STAGE=cluster E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  run e2e_adopter printenv XDG_RUNTIME_DIR
+  [ "$status" -eq 0 ]
+  [ "$output" = "$E2E_RUNS/cp-$E2E_NS" ]
+  [ -d "$output" ]
+}
+
+@test "cluster DNS uses the namespace zone and encrypts the driver credentials" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_STAGE=cluster E2E_ROOT=$repo E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_WORK/bin"
+  cp -a "$repo/fixture-projects/small" "$E2E_PROJECT"
+  git -C "$E2E_PROJECT" init -q
+  git -C "$E2E_PROJECT" add -A
+  go build -C "$repo/cli" -trimpath -o "$E2E_WORK/bin/autark8s" ./autark8s
+  PATH=$E2E_WORK/bin:$PATH
+  e2e_host_home
+  cat >"$stub/autark8s-dev" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "namespace ls") echo '{"namespaces":[{"name":"other","suffix":"wrong.test"},{"name":"e2e-x-123456","suffix":"example.test"}]}' ;;
+  "service show") echo '{"address":"192.0.2.1:10053","key":{"name":"test","secret":"DNS_SENTINEL","algorithm":"hmac-sha256"}}' ;;
+esac
+STUB
+  yq -i '.dns.default.host = {"primary":"192.0.2.1","secondary":"192.0.2.1"}' "$E2E_PROJECT/autark8s.yaml"
+  run e2e_cluster_dns
+  [ "$status" -eq 0 ]
+  [[ "$output" != *DNS_SENTINEL* ]]
+  run rg -q DNS_SENTINEL "$E2E_PROJECT/dns/main.sops.yaml"
+  [ "$status" -eq 1 ]
+  [ "$(e2e_adopter sops decrypt dns/main.sops.yaml | yq .tsig_secret)" = DNS_SENTINEL ]
+  [ "$(yq .api_hostname "$E2E_PROJECT/topology/clusters/small.yaml")" = api.small.example.test ]
+  yq -e '.dns.default.cluster.primary == "192.0.2.1" and .dns.default.cluster.secondary == "192.0.2.1" and .dns.infra.zone == "example.test" and .dns.providers.main.settings.port == 10053' "$E2E_PROJECT/autark8s.yaml"
+  e2e_adopter autark8s cluster sync small --files-only
+  e2e_adopter autark8s cluster sync small --check
+  [ "$(yq .data.DNS_DOMAIN "$E2E_PROJECT/kubernetes/small/cluster-vars.yaml")" = example.test ]
+}
+
+@test "cluster accepts its five breaks and refuses the host and service breaks" {
+  require_cluster_tools
+  for step in nodes flux commit oidc bundle; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" cluster --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"cluster stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in trust issuer vms; do
+    run "$repo/tests/e2e/run" cluster --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "nodes must include both expected machines with Ready true" {
+  source "$repo/tests/e2e/cluster.sh"
+  kubectl() { echo "$nodes"; }
+  nodes='{"items":[]}'
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+  nodes=$(jq -n '{items: ["small-cp-1","small-worker-1"] | map({metadata:{name:.},status:{conditions:[{type:"Ready",status:"True"}]}})}')
+  e2e_nodes_ready
+  nodes=$(jq '.items[1].status.conditions[0].status = "Unknown"' <<<"$nodes")
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+  nodes=$(jq 'del(.items[1])' <<<"$nodes")
+  run e2e_nodes_ready
+  [ "$status" -ne 0 ]
+}
+
+@test "a missing, suspended, stale or unready Flux layer cannot pass" {
+  source "$repo/tests/e2e/cluster.sh"
+  kubectl() { echo "$layers"; }
+  ready=$(jq -n '{items:["apps","infra-configs","infra-controllers","autark8s","flux-system"] | map({metadata:{name:.,generation:2},status:{observedGeneration:2,conditions:[{type:"Ready",status:"True"}]}})}')
+  layers=$ready
+  e2e_layers_ready
+  for change in 'del(.items[0])' '.items[0].spec.suspend=true' '.items[0].status.observedGeneration=1' '.items[0].status.conditions[0].status="False"'; do
+    layers=$(jq "$change" <<<"$ready")
+    run e2e_layers_ready
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "the API record must resolve to the control plane host" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_HOST_ADDRESS=192.0.2.21
+  getent() { echo "$answer STREAM $2"; }
+  answer=192.0.2.21
+  e2e_api_resolves api.small.example.test
+  answer=192.0.2.22
+  run e2e_api_resolves api.small.example.test
+  [ "$status" -ne 0 ]
+}

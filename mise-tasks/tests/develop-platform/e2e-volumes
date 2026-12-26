@@ -1,0 +1,70 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's volumes stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE   "fixture-projects/small/**",
+#MISE   "!@gitignore",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-volumes"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The volumes stage of tests/e2e/run: its breaks, its data disk and its judgement of LVM's archive.
+
+load ../../../tests/scripts/e2e_run
+
+@test "volumes accepts its five breaks and refuses the cluster and host breaks" {
+  require_cluster_tools
+  for step in ready create remove archive log; do
+    run env STUB_NO_CLUSTER=1 "$repo/tests/e2e/run" volumes --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"volumes stage needs DNS, registry and OIDC users"* ]]
+  done
+  for step in commit oidc vms; do
+    run "$repo/tests/e2e/run" volumes --break "$step"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"usage:"* ]]
+  done
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "volumes finds a new LVM archive in the worker's /tmp, passes without one, and refuses a node that does not answer" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/volumes.sh"
+  e2e_volumes_names
+  E2E_WORK=$BATS_TEST_TMPDIR
+  names=(archive archive/data_00000-1.vg other)
+  e2e_adopter() {
+    [[ -z ${silent:-} ]] || return 1
+    printf '%s\n' . "${names[@]}"
+  }
+  e2e_volumes_archives >"$E2E_WORK/archives.before"
+  [ "$(cat "$E2E_WORK/archives.before")" = archive/data_00000-1.vg ]
+  run e2e_judge_volumes_archive
+  [ "$status" -eq 0 ]
+  names+=(archive/data_00001-2.vg)
+  run e2e_judge_volumes_archive
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL archive: LVM wrote to the worker's /tmp: archive/data_00001-2.vg"* ]]
+  silent=1
+  run e2e_judge_volumes_archive
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL archive: the worker's /tmp cannot be listed"* ]]
+}
+
+@test "a node's data disk goes in the volume group data of its host" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_PROJECT=$BATS_TEST_TMPDIR/project
+  cp -R "$repo/fixture-projects/small" "$E2E_PROJECT"
+  e2e_data_disk small-worker-1 fast 20
+  run yq -o json -I 0 '[.node_pools[].nodes[] | select(has("data_disks")) | .data_disks]' "$E2E_PROJECT/topology/clusters/small.yaml"
+  [ "$output" = '[{"fast":{"gib":20,"storage_pool":"data"}}]' ]
+}
