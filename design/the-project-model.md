@@ -43,7 +43,7 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 
 ## The shell completes a project's names
 
-On Tab, a command that takes a name of something in the project offers the names its files hold. It works for whoever loads the script of `autark8s completion <shell>`.
+On Tab, a command that takes a name of something in the project offers the names its files hold. In an activated shell, mise loads the completion itself; `autark8s completion <shell>` prints the script for anyone else.
 
 - **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
 - **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`. A misspelled kind does not compile. No other code can read the kind back from the function.
@@ -52,6 +52,22 @@ On Tab, a command that takes a name of something in the project offers the names
 - **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. After the first argument the shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
 - **Rejected:** the kind in `cmd.Annotations`, or inferred from the command's name. Both are strings: a misspelled kind compiles and completes nothing.
 - **Rejected:** one declaration that sets the usage, the count, the completion and the check together. It is more layer than the need, and for clusters a shared check would refuse nothing that reading the file does not refuse already.
+
+### mise delivers it
+
+`autark8s init` writes `.mise/conf.d/autark8s-completion.toml`, and `autark8s update` writes it whole each time, as it does the tools' file. It turns on mise's `experimental` setting and declares `autark8s completion {shell}` under `[completions]`. `mise.toml` wins over it.
+
+- **mise registers it only when one of the project's active tools provides `autark8s`** ([tool_completions.rs](https://github.com/jdx/mise/blob/v2026.12.18/src/tool_completions.rs)). A release project pins it. A development project, made with `--checkout`, pins none, so nothing is completed there.
+- **It follows the project:** Tab runs the version the project pins, and leaving the project removes the completion.
+- **`min_version` refuses an older mise.** `[completions]` came in mise 2026.12.9, and later releases fixed it.
+- **What `experimental` turns on by itself:** the completions of mise's registry, and registry names that resolve to experimental backends.
+- **With shims nothing is loaded:** `mise completion <shell> --tool autark8s --install` does it once.
+- **bash needs bash-completion.** Accepted: leaving bash out would leave those who have it with nothing.
+- **Not tried:** macOS.
+- **Rejected:** an enter hook in the tools' file. It runs a script of ours in the adopter's shell, and leaving the project does not undo it.
+- **Rejected:** mise's `packslip:` backend. It needs signed release manifests and another backend for the CLI in every project.
+- **Rejected:** adding the file once and leaving it to the adopter. A later fix would have to merge with their edits.
+- **Rejected:** a check of mise's version in `update`. The release note says to update mise first.
 
 ## How the platform reads topology and settings
 
