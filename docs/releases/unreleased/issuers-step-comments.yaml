@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  When it moved `dns.acme_email` to `certificates.issuers`, a comment block right after `acme_email`, such as commented-out settings, moved into the issuer with it, or was lost when the address was empty. It now stays in `dns`. A project that is already past v0.2.3 has the comment in its Git history.
+custom:
+  Title: |-
+    `autark8s update` leaves the comment after `dns.acme_email` where it is.
