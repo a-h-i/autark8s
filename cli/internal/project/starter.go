@@ -25,9 +25,13 @@ type starterFile struct {
 // PinsPath is the project's file of the tools the CLI runs, which mise.toml includes.
 const PinsPath = ".mise/autark8s.toml"
 
+// CompletionPath is the project's file that has mise load the CLI's shell completion.
+const CompletionPath = ".mise/conf.d/autark8s-completion.toml"
+
 var starterFiles = []starterFile{
 	{"mise.toml.tmpl", "mise.toml", true},
 	{"mise/autark8s.toml", PinsPath, false},
+	{"mise/conf.d/autark8s-completion.toml", CompletionPath, false},
 	{"ansible/requirements.yml.tmpl", "ansible/requirements.yml", true},
 	{"AGENTS.md.tmpl", "AGENTS.md", true},
 	{"gitignore", ".gitignore", false},
@@ -59,6 +63,11 @@ func writeIfAbsent(path string, content []byte) (bool, error) {
 
 // Pins returns the file of the tools the CLI runs, at this release's versions.
 func Pins() ([]byte, error) { return starter.ReadFile("starter/mise/autark8s.toml") }
+
+// Completion returns the file that has mise load the CLI's shell completion.
+func Completion() ([]byte, error) {
+	return starter.ReadFile("starter/mise/conf.d/autark8s-completion.toml")
+}
 
 // Requirements returns a new project's ansible/requirements.yml, for an unnamed release of the platform.
 func Requirements() ([]byte, error) {

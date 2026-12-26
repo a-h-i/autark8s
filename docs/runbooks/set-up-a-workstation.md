@@ -67,7 +67,7 @@ brew install bash
 
 <!-- /tabs -->
 
-Install [mise](https://mise.jdx.dev/installing-mise.html) (`>= 2026.12.5`). It installs per user, without root. Then:
+Install [mise](https://mise.jdx.dev/installing-mise.html) (`>= 2026.12.18`). It installs per user, without root. Then:
 
 ```sh
 mise trust
@@ -75,6 +75,12 @@ mise install --locked
 ```
 
 `--locked` installs only what `mise.lock` records, and checks each download against its checksum.
+
+**Tab completion:** with [mise activated](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell, Tab completes `autark8s` commands and your clusters' names inside the project.
+
+- **bash** needs [bash-completion](https://github.com/scop/bash-completion), loaded by your shell. Without it, Tab after `autark8s` prints an error.
+- **zsh and fish** need nothing more.
+- **With mise's shims instead of `mise activate`,** run `mise completion <shell> --tool autark8s --install` once in the project, and add what it prints to your shell's file.
 
 **The CLI without mise:** get the archive `autark8s-<version>-<os>-<arch>.tar.gz` from [the release](https://github.com/a-h-i/autark8s/releases/tag/@AUTARK8S_TAG@), where `<version>` is the tag without its `v`, and verify it with the GitHub CLI:
 

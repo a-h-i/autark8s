@@ -361,6 +361,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "The mise of the shells' test image is the starter's min_version, which moves by hand: no pull request",
+      "matchFileNames": ["images/shell-test-host/Containerfile"],
+      "matchDepNames": ["ghcr.io/jdx/mise"],
+      "enabled": false
+    },
+    {
       "description": "mise in the workflows and the mise image the images build Go in: one pull request",
       "matchDepNames": ["jdx/mise", "ghcr.io/jdx/mise"],
       "groupName": "mise"
