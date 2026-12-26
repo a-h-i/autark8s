@@ -11,7 +11,7 @@ spec:
       app.kubernetes.io/name: alloy
   egress:
     - toFQDNs:
-        # The ingest's host, from kubernetes/settings/observability-vars.yaml.
+        # The ingest's host, from kubernetes/settings/generated/observability-vars.yaml.
         - matchName: ${OBSERVABILITY_REMOTE_HOST}
       toPorts:
         - ports:

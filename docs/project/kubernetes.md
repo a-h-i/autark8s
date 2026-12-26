@@ -9,7 +9,7 @@ kubernetes/
 │   ├── image-automation-vars.yaml
 │   │                            optional: where image automation pushes, and as whom
 │   ├── operator-oidc-vars.yaml  the sign-in of Grafana, Radar and OpenBao
-│   └── observability-vars.yaml  generated: the ingest every cluster sends to
+│   └── generated/               generated: observability-vars.yaml, the ingest every cluster sends to
 └── <cluster>/
     ├── kustomization.yaml       the cluster's entry: the files below, and ../settings
     ├── <cluster>.autark8s.yaml  the platform's release, and what applies it
@@ -18,7 +18,8 @@ kubernetes/
     ├── controllers/             CRDs, operators and controllers
     │   ├── adi-bridge-tsig.sops.yaml
     │   │                        generated: TSIG keys for each DNS provider the cluster writes to
-    │   └── generated/           generated: TopoLVM and its storage classes, while a node has a data disk;
+    │   └── generated/           generated: Alloy, its signals and its writer, while the project has an ingest;
+    │                            TopoLVM and its storage classes, while a node has a data disk;
     │                            trust-manager and your roots, while autark8s.yaml names one;
     │                            the ADI bridge and external-dns-<provider>, while the cluster has DNS writer files
     ├── configs/                 cluster-wide resources: issuers, the Gateway, alerts, RBAC
@@ -38,7 +39,7 @@ autark8s cluster sync <cluster> --files-only
 
 - `cluster add` pins the CLI's own release. `--tag @AUTARK8S_TAG@` pins another; `--artifact <oci:// address>` takes the same release from a mirror.
 - It pins the release's content as well as its tag: it reads the digest of autark8s's own release and verifies its signature. For a mirror or a fork, give the digest with `--digest sha256:...`.
-- `cluster-vars.yaml`, which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN` and `ACME_EMAIL`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots`, `dns` (`dns.infra.zone`) and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/observability-vars.yaml` comes from `observability.base_remote_url` or `dns.infra.zone` of `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
+- `cluster-vars.yaml`, which holds `CLUSTER_NAME`, `NODE_CIDR`, `DNS_DOMAIN` and `ACME_EMAIL`, `lb-pools.yaml`, `controllers/generated/`, `configs/generated/` and the `adi-bridge-tsig.sops.yaml` files come from the cluster's topology file, its vSwitch file and its hosts' files, from `trust.roots`, `dns` (`dns.infra.zone`) and `certificates.issuers.letsencrypt-dns01.acme.email` in `autark8s.yaml`, and from the cluster's `dns` and `controllers/dns-<provider>.sops.yaml` writer files. While `trust.roots` names a root, `cluster sync` also lists the trusted roots' callers under `components:` in `controllers/kustomization.yaml` and `apps/kustomization.yaml`, and takes the lines out when it names none ([Trusted roots](../capabilities/trusted-roots.md)); `kubernetes/settings/generated/observability-vars.yaml` comes from `observability.ingest` and `dns.infra.zone` of `autark8s.yaml`, and `kubernetes/settings/repo-vars.yaml` from its `repo.url`. The `cluster-files` check fails while one is out of date.
 - `--files-only` runs no OpenTofu, leaves `kubernetes-ca.crt` as it is, and makes no DNS, so it works in the [`repo` role](../concepts/admin-and-repo-roles.md#repo) (the DNS providers' drivers must be installed, and an age key is needed only when updating existing TSIG files). Without it, `autark8s cluster sync <cluster>` plans the files, the cluster's DNS, `talos/<cluster>/kubernetes-ca.crt` and OpenTofu's plan for the cluster's VMs; on your yes, or with `--apply`, it applies the DNS, writes the files and then applies the OpenTofu plan ([OpenTofu](opentofu.md#running-a-root)).
 
 ## How the platform and your files meet
@@ -69,10 +70,12 @@ autark8s cluster component add <cluster> <component>
 
 It adds the part's lines to the cluster's layers, keeping what is there. `autark8s cluster component add --help` lists the parts.
 
-- **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:alloy:write-remote`.
+- **`infra:<name>`** is a controller or a cluster-wide config, such as `infra:cloudnative-pg`. Some have variants, such as `infra:cert-manager:selfsigned`.
 - **`app:<name>`** is an app of the platform, such as `app:lgtm`. It also gets a folder of starter files under `apps/<name>/`, which are yours to change.
 - The command prints the secrets the part needs and the values to change. Make each secret's file with `autark8s secret new --k8s-secret <namespace>/<name> <file> <key>...`, and fill it in with the `sops edit` command it prints.
 - **Storage** isn't a part you add: a cluster whose nodes have data disks runs TopoLVM, and `autark8s cluster sync` lists it and writes its storage classes. When the last data disk goes, so does TopoLVM. The command names that, and lists the TopoLVM volumes the cluster still holds when it can read them: make sure no valuable data is left on them before Flux applies the change from `main`.
+
+- **Alloy** isn't one either: it follows the project's ingest and the cluster's signals ([Observability](../capabilities/observability.md#6-what-sends-to-the-ingest)).
 
 Your own app goes into `apps/` the same way as a platform app's folder: [Adding an app](../runbooks/add-an-app.md).
 

@@ -91,6 +91,31 @@ How every cluster and host is observed: one observability cluster that all of th
 - **A cluster can drop more of its own.** The metrics and traces components each ship a file of drop rules that drops nothing: `metrics-drop.alloy` for per-pod series, `traces-drop.alloy` for spans. A cluster replaces either with its own file, in a component listed after the signal's.
   - The example: `ci` keeps only a few series of its runner pods, since each runs one job and goes (`examples/reference/kubernetes/ci/controllers/alloy-metrics-drop/`).
 
+### What decides a cluster's Alloy
+
+One fact of the project, `observability.ingest`, says where telemetry goes. The cluster's `telemetry.signals` say what it sends. `autark8s cluster sync` derives the rest into `controllers/generated/`, as it does for storage and DNS:
+
+| The cluster                                              | What is derived                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------ |
+| is in a project with no ingest, or has `signals: []`     | no Alloy                                                     |
+| is the ingest's                                          | Alloy, its signals and the local writer                      |
+| is another, and has its credential file                  | Alloy, its signals and the remote writer                     |
+| is another, without that file                            | no Alloy, and the command names the file                     |
+| lists the platform's Alloy itself, in a project with one | nothing: it is the way out for a cluster with its own writer |
+
+- **Why derived, not picked:** Alloy without a writer crash-loops and holds its Flux layer back. A person who picks the writer by hand can write such a cluster; a derived one always has somewhere to send.
+- **No ingest means no Alloy,** not an Alloy that collects and sends nothing, which would cost memory on every node for nothing anyone can look at.
+- **A missing credential means no Alloy** for the same reason: a pod without its Secret never starts, and the layer never becomes Ready.
+- **The credential's entry is in the cluster's own kustomization,** since `generated/` can't list a file outside its folder. Sync adds the entry and takes it out; the file stays.
+- **The named cluster need not exist yet,** as hosts and clusters are set up before the cluster behind the ingest.
+- **The settings file keeps both its keys with no ingest,** empty: the Flux layers require the ConfigMap, and the `substitution` check a key for every variable.
+- **Alloy is not taken from what needs it.** A cluster's own addition, a patch or a `metrics-drop.alloy`, doesn't build without Alloy, and LGTM's listener needs the ingest's name. A command that would remove either stops before it writes, and names what to take out first. It looks at every cluster, since the settings file is shared.
+- **A project that states no ingest and still has v0.2's setup** (`base_remote_url`, or a cluster that lists Alloy) is refused by `check`, `cluster sync`, `cluster add` and the `observability` commands, and pointed to `autark8s update`. A sync would empty the address its clusters send to.
+- **Rejected: `cluster add` writes the remote writer with a generated credential.** A new project would send to an ingest it doesn't have.
+- **Rejected: a base Alloy whose writer has no endpoint,** or Alloy arriving with a writer component. Either stops the crash loop and leaves the choice of a writer to a hand edit on every cluster.
+- **Rejected: the ingest follows from the cluster that has LGTM.** It would hide a setting of the whole project in one cluster's component, and an ingest outside the project has none.
+- **Rejected: signals as components a person lists.** They break the build when the ingest goes, and stating one later would mean adding them on every cluster.
+
 ## 7. What runs on a host
 
 Beside Alloy on a host are the pieces that give it something to send. Ansible installs them all, with the host playbook, in this order: the two exporters, then Alloy.

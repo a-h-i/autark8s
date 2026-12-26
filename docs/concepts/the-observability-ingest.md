@@ -4,7 +4,16 @@ One cluster, the observability cluster, receives the metrics, logs and traces of
 
 ## Where it is
 
-The ingest is `observability.base_remote_url` of `autark8s.yaml`, else `https://observability.<dns.infra.zone>`. The project sets it once for every host and cluster, so they can be set up before the cluster behind it exists ([Project settings](../project/settings.md#observabilitybase_remote_url)). The default name needs a cluster named `observability`, or another name in `observability.base_remote_url` ([DNS and certificates](../capabilities/dns-and-certificates.md)).
+The project states it once, for every host and cluster, as `observability.ingest` in `autark8s.yaml`: a cluster of its own, whose address is `https://<cluster>.<dns.infra.zone>` unless a `url` gives another, or an address outside the project ([Project settings](../project/settings.md#observabilityingest)). Hosts and clusters can be set up before the cluster behind it exists.
+
+What each cluster runs follows from it, and `autark8s cluster sync` writes it:
+
+| The cluster                        | What it runs                                         |
+| ---------------------------------- | ---------------------------------------------------- |
+| is the ingest                      | Alloy, which writes to the stores beside it          |
+| is another, and has its credential | Alloy, which writes to the ingest                    |
+| is another, without its credential | no Alloy, and `cluster sync` names the file it lacks |
+| is in a project with no ingest     | no Alloy                                             |
 
 ## Tenants and passwords
 

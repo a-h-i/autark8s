@@ -1,0 +1,13 @@
+component: Changed
+kind: cluster
+body: |-
+  A cluster's Alloy, its signals and its writer now follow from `observability.ingest` in `autark8s.yaml`, and `autark8s cluster sync` writes them to `controllers/generated/`. `autark8s observability set` states the ingest and `autark8s observability unset` drops it. A cluster made by `autark8s cluster add` no longer needs a writer added by hand: with no ingest, or without its credential, it runs no Alloy and its Flux layers become Ready ([Observability](https://github.com/a-h-i/autark8s/blob/main/docs/capabilities/observability.md)).
+
+  `autark8s update` states the ingest your project sends to today, moves each cluster's Alloy entries and `observability-vars.yaml` to the `generated/` folders, and writes `telemetry.signals` to the topology file of a cluster that sends other signals than `metrics`, `logs` and `audit`. It removes `observability.base_remote_url`. What your clusters run does not change. A cluster with a writer of its own keeps its entries, and the update names it. The update stops when two clusters have the local writer, and asks you to state which one is the ingest.
+
+  `autark8s cluster component add` refuses `infra:alloy:write-local`, `infra:alloy:write-remote` and `infra:alloy:traces`, and says what replaces each. It refuses `app:lgtm` on a cluster that is not the ingest's.
+custom:
+  Title: |-
+    A cluster's Alloy follows from the project's stated ingest, `observability.ingest`.
+  Action: |-
+    Run `autark8s update`. Then, if nothing receives your telemetry, run `autark8s observability unset`: the update states an ingest for every project, as no file says whether one exists. A cluster the update names as having no writer runs a crash-looping Alloy until you take its Alloy entries out of `controllers/kustomization.yaml` and sync it.
