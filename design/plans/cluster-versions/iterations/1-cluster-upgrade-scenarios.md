@@ -39,6 +39,8 @@ Iteration 1 of [the plan](../design.md#iterations): the dry run, then the upgrad
 
 ### What it refuses
 
+Only the versions `talosctl` refuses ([decision](../decisions.md#the-command-refuses-only-the-versions-talosctl-refuses)). A lower patch and the next minor go through, and the dry run shows them first.
+
 **A version Kubernetes can't be upgraded to**
 
 - **Given** a cluster on v1.37.3 whose file skips a minor (v1.39.0) or names a lower one (v1.36.0)
@@ -55,21 +57,37 @@ Iteration 1 of [the plan](../design.md#iterations): the dry run, then the upgrad
 
 ### When it stops halfway
 
-**An upgrade that doesn't end is stopped**
+A step is one component on one node, such as the kubelet of `small-cp-2`. The upgrade goes component by component, so a node is done only after its last step, the kubelet's.
+
+**A step that doesn't end is stopped**
 
 - **Given** a node whose kubelet never comes back during the upgrade
-- **When** the deadline passes: 10 minutes, and 5 more for each node in the cluster's file
-- **Then** the command stops and fails. It says how long it waited, that some nodes may already run the new version, and that running it again carries on. The last progress line names the node and what it waited for
-- **And** the deadline was named when the upgrade started. The dry run has the same one
-- **Level:** a Go test, with a `talosctl` that never ends and a short deadline
+- **When** that step has taken 10 minutes, however long the steps before it took
+- **Then** the command stops and fails. It names the node, the component and what it was waiting for
+- **And** it lists every node of the cluster with the components that are done on it, and says that running it again carries on from there once that node is healthy
+- **Level:** Go tests with a short limit and a `talosctl` that replays recorded output: one stops at a kubelet, and one takes longer than the limit in all while no step does, and succeeds
+
+**The limit also holds outside the nodes' steps**
+
+- **Given** a dry run or an upgrade that hangs before the first node, while pulling an image, or while updating the manifests
+- **When** 10 minutes pass on the start, on one image on one node, or on the manifests
+- **Then** the command stops, fails and says which it was. After a dry run it also says that no version changed
+- **Level:** a Go test for each
+
+**A `talosctl` whose steps the command can't read**
+
+- **Given** a `talosctl` whose dry run succeeds without printing a step the command knows, such as one the adopter pinned
+- **When** I run the upgrade, with or without `--apply`
+- **Then** it shows the dry run, says it can't follow this `talosctl`'s steps, and fails before it asks or upgrades
+- **Level:** a Go test. The output of the pinned `talosctl` is recorded once from the live run and kept as test data. The `upgrade` stage runs the pinned one itself, so a bump that changes the lines fails there. The recording alone can't show that
 
 **An interrupted upgrade carries on when run again**
 
 - **Given** an upgrade I interrupt once the first control plane's API server is on the new version
 - **When** I run the same command again
 - **Then** it finishes, and every node runs the file's version
-- **And** the interrupted run failed, with the same words on what may have changed and on running it again
-- **Level:** live for the second run; a Go test for the words, also when `talosctl` fails by itself
+- **And** the interrupted run failed with the same list of nodes and the same words on running it again. A node in the middle of a step may still finish it by itself
+- **Level:** live for the second run and for the list; a Go test for the words, also when `talosctl` fails by itself
 
 ### OpenTofu
 
@@ -96,7 +114,7 @@ Read in review, against the live run.
 - **The order:** change `kubernetes_version`, upgrade, sync, then check with `kubectl get nodes`.
 - **The warning:** run the upgrade right after the bump. A sync in between that carries another machine config change gives every node the new images at once, and a node added then runs a kubelet newer than the API server.
 - **The dry run is not free of effects:** it pulls the new images onto every node and applies each control plane's machine config again.
-- **What was run:** patch upgrades within 1.37. Stay on 1.37 for now.
+- **What was run:** patch upgrades within 1.37. Another minor was not run, and several components the platform ships don't list 1.38 yet. The version is the operator's choice.
 - **With one control plane** the API doesn't answer while its API server restarts.
 - **When it stops:** run it again. When the dry run then says `kubelet is not healthy` for a node, how to look at that kubelet, and to ask for help.
 
@@ -115,15 +133,9 @@ Each outcome fits in a line, so no separate acceptance test is written. The buil
 
 ## Open questions
 
-1. **How long is the deadline?**
-   - **Pick:** 10 minutes and 5 per node: 30 minutes for three control planes and a worker, which took 7 min 20 s with the images cached. It is easy to explain, and slow image pulls or restarts don't trip it.
-   - **Alternative:** stop after 10 minutes without a line of progress. It finds a dead kubelet as fast on a large cluster, where the pick waits over two hours for 25 nodes. It depends on how often `talosctl` prints, which nobody promises.
-2. **Does the page have the repair of a dead kubelet, as [the design](../design.md#iterations) says?**
+1. **Does the page have the repair of a dead kubelet, as [the design](../design.md#iterations) says?**
    - **Pick:** no, only how to look at the kubelet. The spike broke it with an image that doesn't exist, through a `talosctl` flag this command doesn't pass, and the image pre-pull fails on such an image before any node changes. The repair cures only that fault, and its commands were not recorded.
    - **Alternative:** break a kubelet the same way in the run by hand, and write the repair from that. It costs a longer proof and page.
-3. **Does the command refuse more than `talosctl` does?**
-   - **Pick:** no. A lower patch goes through, which is the way back from a bad one, and so does the next minor, 1.38 included. The dry run shows both before anything changes, and the page says to stay on 1.37.
-   - **Alternative:** refuse any other minor until iteration 7 proves one. It needs the running version, which this iteration otherwise doesn't read.
 
 ## Against the design
 
@@ -133,5 +145,6 @@ The design says that a control plane whose kubelet is dead fails the next run af
 
 - **etcd's and the nodes' health, a snapshot, the check after, and a sync that refuses:** iterations 2 to 6.
 - **Minor upgrades:** iteration 7.
-- **A real kubelet that doesn't come back, up to the deadline:** the spike saw the wait, and the test has the deadline.
+- **A real kubelet that doesn't come back, up to the limit:** the spike saw the wait, and the test has the limit.
+- **A warning for a version the platform doesn't support:** iteration 8.
 - **A large cluster, and a control plane recovered or replaced between the bump and the upgrade:** not run.

@@ -25,13 +25,14 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
-1. **`cluster upgrade`: the dry run, then the upgrade.** Kubernetes only, with a deadline of its own that allows for the number of nodes, since a kubelet that does not come back makes `talosctl` wait without a limit. Running it again carries on from where it stopped. With it: `ignore_changes` on `talos_cluster`, a procedure page, which also has the repair of a kubelet that does not come back, and the release note.
+1. **`cluster upgrade`: the dry run, then the upgrade.** Kubernetes only, with a limit of 10 minutes on each node's step, since a kubelet that does not come back makes `talosctl` wait without one. When it stops it says what is done on each node, and running it again carries on from there. With it: `ignore_changes` on `talos_cluster`, a procedure page, which also has the repair of a kubelet that does not come back, and the release note.
 2. **Sync guards the gap:** while the images in a node's machine config differ from the file's version, it refuses a plan that changes a machine config beyond the version or adds a node, and says to run the upgrade. A sync that carries only the bump goes through: its plan keeps each machine's `machine_configuration_hash`.
 3. **Checks before the upgrade:** etcd is healthy and every node is Ready. A control plane whose kubelet is dead otherwise fails the upgrade after 5 minutes without naming the kubelet.
 4. **Verification after:** every node is Ready on the new version.
 5. **A view of the version each node runs.**
 6. **An etcd snapshot before the upgrade,** from [the snapshot procedure](../../../docs/procedures/take-an-etcd-snapshot.md), once taking and restoring one are commands.
 7. **Minor upgrades,** proven live from v1.36 to v1.37.
+8. **The CLI knows the Kubernetes versions it supports,** and warns, never refuses, when a cluster is outside them or behind.
 
 **Until iteration 2,** a sync between the bump and the upgrade that carries another machine config change gives every node the new images at once, with no order, wait or check, and a node added then joins on a kubelet newer than the API server. The procedure page of iteration 1 says to run the upgrade right after the bump.
 

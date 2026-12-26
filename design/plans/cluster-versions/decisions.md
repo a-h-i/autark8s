@@ -27,6 +27,22 @@
 - **Decided (maintainer, 2026-12-25):** the command takes the version from `kubernetes_version` in the cluster's file, and has no `--to` flag.
 - **Why:** a flag would let the file and the cluster disagree.
 
+### The command refuses only the versions `talosctl` refuses
+
+- **Decided (maintainer, 2026-12-26):** a lower patch and the next minor go through, 1.38 included.
+- **Why:** the version is the operator's choice, and the dry run shows it before anything changes. A warning for a version the CLI doesn't support is a later iteration.
+- **Rejected:** refusing any other minor until one is proven. It takes the choice from the operator, and needs the running version, which iteration 1 doesn't read.
+
+### The limit is per node and step
+
+- **Decided (maintainer, 2026-12-26):** the deadline is per node. The command reports on each node, and the next upgrade carries on from there.
+- **How (the specifier's and the lead's, settled with the yes to the scenarios):** `talosctl` goes component by component and comes back to each node, so the clock starts again at each `"<node>": starting update` line. A step has 10 minutes. So have the start, each image pull and the manifests, in the dry run too.
+- **Why:** the size of the cluster no longer matters, and a stop names the node and what it waited for.
+- **Why 10 minutes:** `talosctl` ends its own pod wait after 5 and gives the reason, so the limit must be longer. A normal step took up to about 75 s in the spikes (`33-clean-run-samples.txt`).
+- **Its cost:** it reads `talosctl`'s output. A `talosctl` whose dry run shows no step the command knows stops it before the upgrade.
+- **Rejected:** one deadline for the run, 10 minutes and 5 per node. It waits over two hours for a dead kubelet on 25 nodes.
+- **Rejected:** stopping after 10 minutes without output. It depends on how often `talosctl` prints while it waits, and doesn't say which node is done.
+
 ## Scope
 
 ### The first version has no snapshot and no verification
