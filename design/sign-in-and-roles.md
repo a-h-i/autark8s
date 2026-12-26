@@ -30,7 +30,7 @@ How people sign in to the clusters, to Grafana and to Radar, and what they may d
 ## 3. Signing in to a cluster
 
 - **Every API server trusts the provider in `talos/oidc.yaml`,** which the `talos-config` module renders into every control plane. No cluster opts in or out. Left empty, as shipped, no API server accepts a token.
-  - A person's name and groups come from the token's claims, each with the `prefix` in front, such as `oidc:developer`. The prefix keeps them apart from the cluster's own names.
+  - A person's name and groups come from the token's claims, each with the `prefix` in front, such as `oidc:developer`. The prefix keeps them apart from the cluster's own names, and whatever the prefix, an API server refuses a name or a group that starts with `system:`.
   - `required_claims` narrows who is let in, such as to one directory.
 - **RBAC binds groups, never people.**
   - The defaults for every cluster are in `kubernetes/configs/oidc-rbac/`: the group `admin` gets `cluster-admin`, and `developer` gets `view`, cluster-wide, each named with the prefix in front (`oidc:admin` as shipped; `OIDC_PREFIX` in the settings). `view` reads workloads but not Secrets, which makes it a safe floor.

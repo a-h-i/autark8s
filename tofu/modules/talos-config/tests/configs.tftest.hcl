@@ -570,6 +570,28 @@ run "custom_claims" {
   }
 }
 
+run "system_names_refused" {
+  command = plan
+
+  variables {
+    secrets_bundle = run.setup.bundle
+    oidc           = { issuer_url = "https://issuer.example.com", client_id = "test-client", prefix = "" }
+  }
+
+  # Whatever the prefix, a token never becomes one of the cluster's own users or groups.
+  assert {
+    condition = anytrue([
+      for d in [for d in split("\n---\n", output.machine_configs["t-cp-1"]) : yamldecode(d)] :
+      [for r in try(d.configuration.jwt[0].userValidationRules, []) : r.expression] == [
+        "!user.username.startsWith('system:')",
+        "user.groups.all(g, !g.startsWith('system:'))",
+      ]
+      if try(d.kind, "") == "KubeAuthenticationConfig"
+    ])
+    error_message = "t-cp-1 must refuse a user name or a group that starts with system:."
+  }
+}
+
 run "required_claims" {
   command = plan
 
