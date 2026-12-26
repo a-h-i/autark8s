@@ -712,7 +712,8 @@ python() {
   printf '#!/bin/sh\necho ran\n' | tee data/program >data/sub/program
   chmod +x data/program data/sub/program
   printf '%s\n' "$1" >data/start.py
-  task "\"data/start.py\", $2" 'exec python3 -IS data/start.py'
+  # Under mise's shims python3 is mise, which reads the project's mise.toml.
+  task "\"data/start.py\", $2" "exec '$(python3 -c 'import sys; print(sys.executable)')' -IS data/start.py"
 }
 
 @test "a child that changes its folder leaves its parent's as it was" {
