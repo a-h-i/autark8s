@@ -29,7 +29,7 @@ const tools = "sops age talosctl opentofu yq cosign"
 var hosts = []string{
 	"github.com", "githubusercontent.com", "ghcr.io", "mise-versions.jdx.dev", "mise.jdx.dev", "mise.en.dev",
 	"registry.opentofu.org", "sigstore.dev", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org",
-	"dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh", "api.osv.dev",
+	"dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh", "api.osv.dev", "nodejs.org",
 }
 
 // machine is the environment commands run in.

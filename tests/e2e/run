@@ -146,6 +146,7 @@
 #     leave     with the host out of hosts, a sync changes nothing, and the topology file alone is to commit
 #     unbridge  host configure takes the bridge and VLAN port off the host, which has nothing of the cluster left and still answers
 #     off       with the host switched off a sync changes nothing, and fails once the host is in hosts again
+#     forget    with the host file and host vars of that host removed, the project's checks pass and a sync changes nothing
 #   worker-shared  is worker, with the second worker beside the control plane on the first host, and also judges:
 #     host      the control plane's VM ran through, and the host keeps its network, its Talos ISO and that VM's volumes
 # The dev platform's vSwitch create and attach stand in for the provider's VLAN 4000 network.

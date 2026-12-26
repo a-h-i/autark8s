@@ -1,11 +1,83 @@
 # Retiring a host
 
-- **The goal:** a host holds none of your data and is out of the repo, ready to be cancelled or reused.
-- **Triggered by:** a server is cancelled at its provider, or leaves every cluster.
+- **The goal:** the host holds none of your data, the project forgets it, and it is cancelled.
+- **Triggered by:** a server is replaced, or leaves every cluster.
 
-**Missing:** no steps are recorded for this goal. A runbook is written from a real run ([runbook-writing-guide.md](../contributing/runbook-writing-guide.md)).
+**Stop if a result is not what a step says:** change nothing more, and ask in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), never with a secret. A host that doesn't answer, with a VM of a cluster still on it, is [not covered](https://github.com/a-h-i/autark8s/issues/378).
 
-What is known:
+**Can't be undone:** the wipe and the cancellation.
 
-- Not covered: moving or removing its VMs, wiping its drives, taking it off its vSwitches, removing its host file, host vars and the provider's name for it, and cancelling it.
-- The running system can wipe the drives it doesn't run from. The drives its root is on are wiped from a rescue system, where the provider has one: at Hetzner, `autark8s hetzner host rescue <host> --reset`, check the server number and address, then run `autark8s hetzner host rescue <host> --reset --apply`. Without one, the provider's own reinstall of its image overwrites the system drive; an encrypted root's data is unreadable without its passphrase either way.
+Work in the project's root. Note the `<address>` in `topology/hosts/<host>.yaml`: step 5 removes that file.
+
+## 1. Move or remove its VMs
+
+[Move](move-a-control-plane.md) each control plane on it, and [remove](../procedures/remove-a-worker.md) each worker.
+
+## 2. Take it out of each cluster
+
+For each cluster that lists it, do [steps 1 and 2](../procedures/take-a-host-out-of-a-cluster.md) only: the wipe covers step 3.
+
+## 3. Take it off its vSwitches
+
+Only for a host on a Hetzner vSwitch. For each file in `topology/vswitches/`:
+
+```sh
+autark8s hetzner vswitch sync <vswitch>
+```
+
+It may remove only this server (`autark8s hetzner host list` shows its number) and add none. Unless it says `No changes`:
+
+```sh
+autark8s hetzner vswitch sync <vswitch> --apply
+```
+
+## 4. Wipe it
+
+1. Check that no cluster lists it:
+
+   ```sh
+   grep -rnw '<host>' topology/clusters/
+   ```
+
+   A line with `<host>` itself, not `<host>-2`: back to step 2.
+
+2. Preview the wipe:
+
+   ```sh
+   autark8s host wipe <host>
+   ```
+
+   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop. If the server's own system doesn't start, boot a rescue system first: the refusal of its new host key says how to go on.
+
+3. Wipe it. **This does not ask, and can't be undone.**
+
+   ```sh
+   autark8s host wipe <host> --apply
+   ```
+
+   - It takes hours on a large hard disk.
+   - A drive it could not erase still holds data: have your provider erase or destroy it before you cancel. The same goes for an SSD that held a volume of yours without encryption, as it can keep old copies.
+   - Check at your provider that the server is off.
+
+## 5. Remove its files
+
+```sh
+git rm topology/hosts/<host>.yaml ansible/inventory/host_vars/<host>.sops.yaml
+autark8s check
+autark8s cluster sync <cluster>
+git grep -w <host>
+```
+
+- Expected: the checks pass, and each cluster it left syncs `nothing changed`.
+- Remove other mentions of `<host>` itself, commit and push.
+
+## 6. Cancel it
+
+1. Cancel the server through your provider. First note what may go with it, such as the end date.
+2. Each admin forgets its key:
+
+   ```sh
+   ssh-keygen -R <address>
+   ```
+
+`HostSilent` fires when the host stops and ends within a day: silence it if it would page someone.
