@@ -240,8 +240,8 @@
     },
     {
       "customType": "regex",
-      "description": "The HAProxy image the kubeconfig test runs in front of its control planes",
-      "managerFilePatterns": ["/^mise-tasks/tests/manage-clusters/kubeconfig-containers$/"],
+      "description": "The HAProxy image the container tests run in front of their Talos control planes",
+      "managerFilePatterns": ["/^tests/scripts/talos_containers\\.bash$/"],
       "matchStrings": [
         "proxy_image=docker\\.io/library/(?<depName>haproxy):(?<currentValue>[0-9.]+-alpine)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],
