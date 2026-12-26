@@ -91,6 +91,9 @@ written() { inside sh -c 'grep -h ^options /boot/loader/entries/*.conf; cat /etc
 # updates: how many times grubby was told to change a kernel.
 updates() { inside grep -c -- --update-kernel /calls || true; }
 
+# updated_all: grubby was told once to change a kernel, and the call was for every one.
+updated_all() { [ "$(updates)" = 1 ] && inside grep -q -- '^grubby --update-kernel=ALL ' /calls; }
+
 # unlock [ansible-playbook args]: runs the tasks.
 unlock() {
   run ansible-playbook -i "$inventory" "$BATS_FILE_TMPDIR/play.yml" -e ansible_host=198.51.100.70 \
@@ -116,6 +119,7 @@ root=/dev/mapper/system-root $1 $new" ] || {
   host "$old" "$old" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $old"
   unlock
   ended_well
+  updated_all
   holds_the_new_line rd.luks.uuid=0a1b
 }
 
@@ -123,12 +127,12 @@ root=/dev/mapper/system-root $1 $new" ] || {
   host "$new" "$new" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $old"
   unlock
   ended_well
-  [ "$(updates)" = 1 ]
+  updated_all
   holds_the_new_line rd.luks.uuid=0a1b
   host "$new" "$old" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new"
   unlock
   ended_well
-  [ "$(updates)" = 1 ]
+  updated_all
   holds_the_new_line rd.luks.uuid=0a1b
 }
 
@@ -155,6 +159,7 @@ left_alone() {
   host "$new" "$new" ""
   unlock
   ended_well
+  updated_all
   [ "$(inside cat /etc/kernel/cmdline)" = "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new" ]
 }
 
@@ -169,13 +174,13 @@ left_alone() {
   host "$new $override" "$new $override" "root=/dev/mapper/system-root rd.luks.uuid=0a1b $new $override"
   unlock
   ended_well
-  [ "$(updates)" = 1 ]
+  updated_all
   holds_the_new_line rd.luks.uuid=0a1b
 }
 
 @test "a line the host's generator reads otherwise is refused, and nothing is written" {
   # A VLAN of its own on the card: the generator makes profiles for it too.
-  host "$old" "$old" "root=/dev/mapper/system-root $old" "rd.luks.uuid=0a1b vlan=vlan5:enp0s4"
+  host "$old" "$old" "$old" "rd.luks.uuid=0a1b vlan=vlan5:enp0s4"
   local before
   before=$(written)
   unlock
