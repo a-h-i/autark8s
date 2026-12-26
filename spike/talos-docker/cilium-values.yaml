@@ -1,0 +1,2 @@
+# What the platform's Cilium values need on Talos nodes in docker: the NICs are eth0 and eth1, not enp*.
+devices: eth+
