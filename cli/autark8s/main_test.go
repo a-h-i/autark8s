@@ -379,8 +379,10 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 	}
 	outside := t.TempDir()
 	commands := takingACluster(cmd.New("test"))
-	if len(commands) == 0 {
-		t.Fatal("no command takes a cluster")
+	for _, known := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "upgrade", "bootstrap", "patch add", "prove public-reply"} {
+		if !slices.Contains(commands, "cluster "+known) {
+			t.Errorf("cluster %s is not among the commands that take a cluster: %q", known, commands)
+		}
 	}
 	for _, command := range commands {
 		line := append(strings.Fields(command), "")
