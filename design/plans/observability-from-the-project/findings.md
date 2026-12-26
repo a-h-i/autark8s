@@ -22,7 +22,7 @@ Read on `main` at `102c15aa`, 2026-12-26.
 
 ## A neighbour
 
-- **[Certificate issuers](../certificate-issuers/design.md) is the pattern this plan follows.** A project without `certificates` has no ACME issuer, the update of v0.2.3 writes the key for a project that has one, and `check`, `cluster sync` and `cluster add` refuse a leftover `dns.acme_email` and name the update (`docs/releases/unreleased/certificate-issuers.yaml`). A cluster that lists the old issuer by hand keeps working.
+- **[Certificate issuers](../../dns.md#5-what-the-cluster-runs) is the pattern this plan follows.** A project without `certificates` has no ACME issuer, the update of v0.2.3 writes the key for a project that has one, and `check`, `cluster sync` and `cluster add` refuse a leftover `dns.acme_email` and name the update (`docs/releases/v0.2.3/certificate-issuers.yaml`). A cluster that lists the old issuer by hand keeps working.
 - **sops leaves key names in clear** (`cli/internal/entail/tsig.go:41`), so a command can see that `hosts.sops.yaml` has `alloy_ingest_password` without a key.
 
 ## What the reviews found

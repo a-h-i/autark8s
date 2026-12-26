@@ -83,12 +83,12 @@ scripts/prepare-release vX.Y.Z
 - **What it refuses:** a version that is not `vX.Y.Z`, a version that is already tagged, and uncommitted changes outside `docs/releases/` and those two folders of the journey, so a note can be edited and the script run again without a commit between.
 - **What it leaves to you:** it commits and tags nothing. It prints the `git add`, `git commit` and `git tag -s` commands, the tag signed: the next candidate's number, or the version itself for the release.
 
-The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag goes on it once the branch's CI is green: the workflow reads the notes from the tag's commit.
+The commit goes to `main` like any other. `release/vX.Y` is then created at it or moved up to it ([section 7](#7-release-branches)), and the tag waits: [Cutting a release](cut-a-release.md#4-tag-it) puts it on the commit of `release/vX.Y` once its CI is green; the workflow reads the notes from the tag's commit.
 
 A patch made of cherry-picks is prepared the same way on its line's branch:
 
 - **The branch has its own `docs/releases/unreleased/`.** A cherry-pick brings the fix's file with it, and `scripts/prepare-release` runs on the branch.
-- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` folder, so it merges as it is. For a patch of the newest line, it also deletes from `main`'s `docs/releases/unreleased/` the files of the same names. For an older line's patch they stay: the newer line's next release has yet to carry them. A note that was backported and reverted before the release is not in the folder, so it stays. It doesn't bring the update journey's scripts: [a patch by cherry-pick](cut-a-release.md#a-patch-by-cherry-pick) says how they get there.
+- **The patch's notes also land on `main`,** so `main` holds every release's notes. The release workflow opens the pull request ([section 4](#4-the-release-workflow)). It adds the patch's notes file and also brings the patch's `docs/releases/vX.Y.Z/` and `tests/update-journey/vX.Y.Z/` folders, so it merges as it is. For a patch of the newest line, it also deletes from `main`'s `docs/releases/unreleased/` the files of the same names, and from `tests/update-journey/unreleased/` the scripts whose copy on `main` matches the released one. For an older line's patch they stay: the newer line's next release has yet to carry them. A note that was backported and reverted before the release is not in the folder, so it stays.
 - **The next minor's notes and Dependencies are relative to the last patch,** not to the line's first release: `prepare-release` compares against the highest release below the version.
 
 ## 3. The gate

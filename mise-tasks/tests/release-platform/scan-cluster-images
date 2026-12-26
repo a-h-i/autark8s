@@ -187,3 +187,104 @@ STUB
   [ "$status" -eq 1 ]
   [[ $output == *"the ADI bridge names no image"* ]]
 }
+
+# listing_cluster: gives listing_repo's fixture one cluster, whose layers render the manifests on stdin, a chart that renders
+# $CHART, and a Flux that installs $FLUX. The real yq and jq read them.
+listing_cluster() {
+  command -v yq >/dev/null || skip "yq is not installed"
+  local project=$fake/fixture-projects/forgejo name
+  cat >"$fake/scripts/lib/lib.sh" <<'LIB'
+flux_clusters() { echo small; }
+compose_cluster() { mkdir -p "$1/kubernetes/small/apps" && : >"$1/kubernetes/small/apps/kustomization.yaml"; }
+LIB
+  mkdir -p "$project/topology/clusters" "$project/kubernetes/small" "$project/kubernetes/settings"
+  echo 'kubernetes_version: 1.37.0' >"$project/topology/clusters/small.yaml"
+  echo 'data: {tag: 1.2.3}' >"$project/kubernetes/small/cluster-vars.yaml"
+  echo 'data: {}' >"$project/kubernetes/settings/platform-vars.yaml"
+  echo 'kind: Kustomization' >"$project/kubernetes/small/small.autark8s.yaml"
+  cat >"$BATS_TEST_TMPDIR/layer.yaml"
+  cat >"$BATS_TEST_TMPDIR/base.yaml" <<'BASE'
+kind: FluxInstance
+---
+kind: ResourceSet
+metadata: {name: flux-operator}
+spec: {inputs: [{version: 0.65.0}]}
+BASE
+  # Which of the two it builds, by the folder.
+  cat >"$BATS_TEST_TMPDIR/bin/kustomize" <<STUB
+#!/usr/bin/env bash
+case \$2 in */base) cat "$BATS_TEST_TMPDIR/base.yaml" ;; *) cat "$BATS_TEST_TMPDIR/layer.yaml" ;; esac
+STUB
+  printf '#!/usr/bin/env bash\nsed "s/\${tag}/$tag/"\n' >"$BATS_TEST_TMPDIR/bin/flux"
+  for name in helm:CHART flux-operator:FLUX; do
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$%s"\n' "${name#*:}" >"$BATS_TEST_TMPDIR/bin/${name%:*}"
+  done
+  chmod +x "$BATS_TEST_TMPDIR"/bin/*
+}
+
+@test "the listing names an image in each form a manifest, a chart or Flux gives it" {
+  listing_repo
+  export CHART='{kind: StatefulSet, spec: {template: {spec: {containers: [{image: docker.io/a/chart:3.7.11}]}}}}'
+  export FLUX='{kind: Deployment, spec: {template: {spec: {containers: [{image: ghcr.io/a/flux-controller:v1.10.3}]}}}}'
+  local digest
+  digest=sha256:$(printf '0%.0s' {1..64})
+  listing_cluster <<LAYER
+kind: Deployment
+spec:
+  template:
+    spec:
+      initContainers: [{image: short:1.6.47-alpine}]
+      containers:
+        - image: quay.io/a/container:v1@$digest
+          args: ["--reloader=quay.io/a/argument:v0.94.2@$digest", "--other registry.example.org/a/spaced:2 --more"]
+---
+{kind: Cluster, spec: {imageName: a/postgresql:19.0-standard-trixie}}
+---
+{kind: Deployment, spec: {image: "ghcr.io/a/substituted:\${tag}"}}
+---
+kind: ConfigMap
+data:
+  pod.yaml: |
+    containers:
+      - image: "a/in-text:2.44.6"
+---
+{kind: OCIRepository, metadata: {name: c, namespace: n}, spec: {url: "oci://registry.example.org/charts/c", ref: {tag: 1.0.0}}}
+---
+{kind: HelmRelease, metadata: {name: c, namespace: n}, spec: {chartRef: {kind: OCIRepository, name: c}}}
+LAYER
+  run "$fake/scripts/scan-cluster-images" --list
+  [ "$status" -eq 0 ]
+  # The bridge's and Envoy's images come from elsewhere than a manifest.
+  diff - <(grep -v -e /adi-bridge: -e /envoy: <<<"$output" | LC_ALL=C sort) <<IMAGES
+a/in-text:2.44.6
+a/postgresql:19.0-standard-trixie
+docker.io/a/chart:3.7.11
+ghcr.io/a/flux-controller:v1.10.3
+ghcr.io/a/substituted:1.2.3
+ghcr.io/controlplaneio-fluxcd/flux-operator:v0.65.0
+quay.io/a/argument:v0.94.2@$digest
+quay.io/a/container:v1@$digest
+registry.example.org/a/spaced:2
+short:1.6.47-alpine
+IMAGES
+}
+
+@test "the listing leaves out a chart's tests, CRDs, and what only looks like an image" {
+  listing_repo
+  export CHART='{kind: Pod, metadata: {annotations: {helm.sh/hook: test-success}}, spec: {containers: [{image: example.org/a/chart-test:1}]}}' FLUX=''
+  listing_cluster <<'LAYER'
+{kind: CustomResourceDefinition, spec: {example: {image: "example.org/a/crd:1"}}}
+---
+kind: ConfigMap
+data:
+  url: https://example.org:8080/a/b
+  untagged: "image: example.org/a/untagged"
+---
+{kind: OCIRepository, metadata: {name: c, namespace: n}, spec: {url: "oci://registry.example.org/charts/c", ref: {tag: 1.0.0}}}
+---
+{kind: HelmRelease, metadata: {name: c, namespace: n}, spec: {chartRef: {kind: OCIRepository, name: c}}}
+LAYER
+  run "$fake/scripts/scan-cluster-images" --list
+  [ "$status" -eq 0 ]
+  [ "$(grep -v -e /adi-bridge: -e /envoy: <<<"$output")" = ghcr.io/controlplaneio-fluxcd/flux-operator:v0.65.0 ]
+}

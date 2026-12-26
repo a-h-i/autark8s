@@ -10,6 +10,7 @@ The CLI carries the versions of the tools it runs, in one file built into it: [m
 - **A project's own `mise.toml` wins.** A tool pinned in its `[tools]` replaces the release's definition of that tool, whole. `autark8s update` leaves such a pin and names it at each update. The project's own tools go there too.
 - **A file of its own, not pins written into `mise.toml`:** the update overwrites one file instead of editing the project's, a tool a release drops leaves with it, and a project can hold one tool back, as [upgrading Talos](../docs/procedures/upgrade-talos.md) needs.
 - **An explicit `include`, not one of mise's `conf.d` folders:** mise writes a second `mise.lock` beside a `conf.d` file, and one lock for an include.
+- **The exception is `.mise/conf.d/autark8s-completion.toml`,** which declares the [shell completion](the-project-model.md#the-shell-completes-a-projects-names): mise rejects `settings` and `completions` in an included file, and this one pins no tool, so no second lock is written.
 - **A clean install needs** `.mise/autark8s.toml`, `mise.lock` and the dependency files it references under `.mise/locks/`, all tracked.
 
 This repository's [mise.toml](../mise.toml) pins the same tools at the same versions, beside those only its contributors run, and so does the Forgejo fixture. The `tool-pins` check holds the three alike, and Renovate moves a shared tool in all of them in one pull request.

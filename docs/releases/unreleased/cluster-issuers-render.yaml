@@ -1,0 +1,9 @@
+component: Added
+kind: cli
+body: |-
+  `autark8s cluster sync` now renders a `ClusterIssuer/<name>` with the cluster's ADI-bridge DNS-01 solvers in `configs/generated/clusterissuers.yaml` for every issuer declared under `certificates.issuers` in `autark8s.yaml`, including multiple issuers, custom ACME server URLs, and issuers without an `email`. The account Secret is `<name>-account`. When a project omits `certificates`, clusters with DNS writer files now get `external-dns` and `bridge.yaml` without the standalone RFC 2136 `adi-bridge` Deployment, new TSIG Secrets, or `ClusterIssuer`s, and `autark8s cluster sync` no longer refuses them.
+
+  `autark8s update` automatically replaces each cluster's legacy `configs/generated/clusterissuer-patch.yaml` with `configs/generated/clusterissuers.yaml` and updates `configs/generated/kustomization.yaml` using the solvers already in the patch file, leaving `autark8s check` passing immediately. Legacy `v0.1` clusters whose `configs/kustomization.yaml` still lists `../../autark8s/configs/letsencrypt-dns01` keep receiving `ACME_EMAIL` from `certificates.issuers.letsencrypt-dns01.acme.email` and still require that email and Let's Encrypt's production server.
+custom:
+  Title: |-
+    `autark8s cluster sync` renders a `ClusterIssuer` for every issuer in `certificates.issuers`, and `autark8s update` migrates `configs/generated/`.

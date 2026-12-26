@@ -150,11 +150,11 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	if err != nil {
 		return p, err
 	}
-	bridge, err := p.planDNS(controllers, configs, dns)
+	bridge, err := p.planDNS(controllers, configs, dns, d.certs)
 	if err != nil {
 		return p, err
 	}
-	if err := p.refuseMissingACMEEmail(d, path.Join(configs, "kustomization.yaml"), bridge); err != nil {
+	if err := p.refuseMissingACMEEmail(d, path.Join(configs, "kustomization.yaml")); err != nil {
 		return p, err
 	}
 

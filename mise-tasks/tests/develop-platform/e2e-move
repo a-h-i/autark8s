@@ -63,6 +63,29 @@ load ../../../tests/scripts/e2e_run
   done
 }
 
+@test "the hazard step fails when the plan does not start the old VM again, and passes when it does" {
+  source "$repo/tests/e2e/lib.sh"
+  source "$repo/tests/e2e/move.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR M_CLUSTER=small M_OLD=small-cp-1 M_OLD_HOST=small-host
+  # shellcheck disable=SC2329 # move.sh calls it
+  e2e_runbook() { cat "$BATS_TEST_TMPDIR/sync"; }
+  # plan <host> <VM> <running>: a sync's plan, coloured as OpenTofu's, that changes this VM and then starts the worker's.
+  plan() {
+    printf '\033[1m  # module.host["%s"].module.vm["%s"].libvirt_domain.this\033[0m will be updated in-place\n      \033[33m~\033[0m running = %s\n' \
+      "$1" "$2" "$3" small-host-2 small-worker-1 "false -> true" >"$BATS_TEST_TMPDIR/sync"
+  }
+  plan small-host small-cp-1 "false -> true"
+  run e2e_move_hazard
+  [ "$status" -eq 0 ]
+  for other in "small-host small-cp-1 true" "small-host small-cp-2 false -> true" "small-host-2 small-cp-1 false -> true"; do
+    read -r host vm running <<<"$other"
+    plan "$host" "$vm" "$running"
+    run e2e_move_hazard
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL hazard: with small-cp-1 reset and in the topology, sync's plan does not start its VM again"* ]]
+  done
+}
+
 @test "the move reads etcd's members and raft indexes from talosctl's tables, and a member that is a learner or behind shows" {
   source "$repo/tests/e2e/move.sh"
   e2e_adopter() {

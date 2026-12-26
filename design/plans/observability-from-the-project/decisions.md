@@ -14,7 +14,7 @@
 
 ### A project without the key has no ingest
 
-- **Decided (maintainer, 2026-12-26):** a missing `observability.ingest` means nothing is sent. `autark8s update` writes the key for a project on v0.2, and the commands refuse a project that has not moved. It is the pattern of [certificate issuers](../certificate-issuers/decisions.md).
+- **Decided (maintainer, 2026-12-26):** a missing `observability.ingest` means nothing is sent. `autark8s update` writes the key for a project on v0.2, and the commands refuse a project that has not moved. It is the pattern of [certificate issuers](../../dns.md#5-what-the-cluster-runs).
 - **Why:** the key has one meaning, and the setting behaves as its neighbour does.
 - **Rejected:** a project without the key stays as in v0.2, and the key turns derivation on. Two ways of running Alloy would live side by side with no end, and a missing key would go on naming a cluster that may not exist.
 
