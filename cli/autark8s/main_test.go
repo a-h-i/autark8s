@@ -17,6 +17,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"github.com/a-h-i/autark8s/cli/autark8s/cmd"
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
@@ -327,6 +330,20 @@ func TestAFailedCommandPrintsAConfigThatReachesNothing(t *testing.T) {
 	}
 }
 
+// takingACluster is every command under c whose first argument is an existing cluster, without the program's name.
+// `cluster component add` takes a folder under kubernetes/ instead.
+func takingACluster(c *cobra.Command) []string {
+	var found []string
+	path := strings.TrimPrefix(c.CommandPath(), "autark8s ")
+	if words := strings.Fields(c.Use); len(words) > 1 && words[1] == "<cluster>" && path != "cluster component add" {
+		found = append(found, path)
+	}
+	for _, sub := range c.Commands() {
+		found = append(found, takingACluster(sub)...)
+	}
+	return found
+}
+
 func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 	root, other, record := t.TempDir(), project(t), filepath.Join(t.TempDir(), "mise-calls")
 	write(t, filepath.Join(root, "autark8s.yaml"), "{}\n", 0o644)
@@ -361,8 +378,12 @@ func TestTabOffersTheClustersOfTheProject(t *testing.T) {
 		}
 	}
 	outside := t.TempDir()
-	for _, command := range []string{"talosconfig", "runtime-folder", "kubeconfig", "tofu", "sync", "bootstrap", "patch add", "prove public-reply"} {
-		line := append(append([]string{"cluster"}, strings.Fields(command)...), "")
+	commands := takingACluster(cmd.New("test"))
+	if len(commands) == 0 {
+		t.Fatal("no command takes a cluster")
+	}
+	for _, command := range commands {
+		line := append(strings.Fields(command), "")
 		tab(nested, line...)
 		tab(nested, append([]string{"--project", other}, line...)...)
 		tab(outside, line...)
