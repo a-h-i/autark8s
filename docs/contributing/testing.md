@@ -9,6 +9,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
+  - [completion-container](../../mise-tasks/tests/manage-projects/completion-container) makes a project, and presses Tab in bash, zsh and fish with the real mise in rootless podman;
   - [kubeconfig-containers](../../mise-tasks/tests/manage-clusters/kubeconfig-containers) starts three Talos control planes and the API proxy in rootless podman, removes the first one by name, and runs `cluster kubeconfig`;
   - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services on a workstation or the test rig; its `host` stage (`tests/e2e/run host`) installs both hosts on two dev platform servers, `cluster` runs the small cluster through Flux, `volumes` adds a data disk and TopoLVM, and `worker` removes a worker that has one; [dev-platform-tests.md](dev-platform-tests.md) has every stage, such as moving, restoring and rebuilding a control plane;
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on [the test rig](live-proofs.md#3-the-machines), or on a workstation of your own.

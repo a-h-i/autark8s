@@ -24,6 +24,7 @@ func initCommand(build buildinfo.Build) *cobra.Command {
 		Long: "Makes the folder a git repository if it is not in one, and writes:\n\n" +
 			"- `" + project.File + "`, which marks it as a project's root;\n" +
 			"- `mise.toml`, which pins this command, and `.mise/autark8s.toml`, which pins the tools it runs;\n" +
+			"- `" + project.CompletionPath + "`, which has mise load the shell's Tab completion for this command in a project on a release;\n" +
 			"- `AGENTS.md`, the rules for coding agents working in the project;\n" +
 			"- `.gitignore`, `.editorconfig`, `.gitleaks.toml` and Prettier's two files;\n" +
 			"- `talos/oidc.yaml`, `ansible/requirements.yml` and `kubernetes/settings/`, with placeholder values;\n" +

@@ -1,0 +1,20 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# A workstation for tests that press Tab: mise at the projects' min_version, bash with bash-completion, zsh, fish and tmux.
+# The tests run it with podman only, and the image scan in CI also builds it with docker: an instruction has to work in both.
+
+# mise moves with min_version in cli/internal/project/starter/mise/autark8s.toml, not by itself.
+FROM ghcr.io/jdx/mise:2026.12.18-debian@sha256:be3c27c4f603c8bba9a4ab09ab9d6d1ed98ec06133f20c53ced9de7d54ffca30 AS mise
+
+FROM docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+# Upgraded at build, so the image has the release's fixes without a pin per package.
+RUN export DEBIAN_FRONTEND=noninteractive \
+  && apt-get update \
+  && apt-get -y upgrade \
+  && apt-get -y install --no-install-recommends bash-completion fish tmux zsh \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
+# tmux and the shells draw names and prompts as UTF-8.
+ENV LANG=C.UTF-8
