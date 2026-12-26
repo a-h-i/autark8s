@@ -607,7 +607,7 @@ func requireEmbeddedTools(t *testing.T, config map[string]any) {
 		t.Errorf("starter still depends on an external include: %v", config["include"])
 	}
 	tools := config["tools"].(map[string]any)
-	for _, key := range strings.Fields("python uv pipx:ansible-core opentofu talosctl sops age yq aqua:santhosh-tekuri/jsonschema gitleaks editorconfig-checker cosign flux2 kubectl kubelogin helm kustomize kubeconform flux-operator aqua:grafana/alloy aqua:prometheus/prometheus aqua:prometheus/alertmanager prettier") {
+	for _, key := range strings.Fields("python uv pipx:ansible-core opentofu talosctl sops age yq aqua:santhosh-tekuri/jsonschema gitleaks editorconfig-checker cosign flux2 kubectl kubelogin helm kustomize kubeconform flux-operator aqua:grafana/alloy aqua:prometheus/prometheus aqua:prometheus/alertmanager node prettier") {
 		v := tools[key]
 		if table, ok := v.(map[string]any); ok {
 			v = table["version"]

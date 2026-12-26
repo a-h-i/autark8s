@@ -1,0 +1,7 @@
+component: Fixed
+kind: cli
+body: |-
+  `prettier` runs on Node.js, which nothing in a project installed, so `mise run format` failed on a machine without it. `.mise/autark8s.toml` now pins `node`, and `autark8s update` brings it. A `node` you pin in your own `mise.toml` still wins.
+custom:
+  Title: |-
+    `mise run format` works on a machine without Node.js.
