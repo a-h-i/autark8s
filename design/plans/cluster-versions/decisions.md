@@ -50,6 +50,12 @@
 - **Its cost:** an adopter who pinned a `talosctl` with other output can't use the command.
 - **Rejected:** a warning, and an upgrade with no limit. A kubelet that does not come back then makes it wait forever.
 
+### The CI guard is its own pull request
+
+- **Decided (maintainer, 2026-12-26):** the CI job that compares the pinned `talosctl`'s output with the Go tests' recording comes right after the command, as iteration 1b.
+- **Why:** the recording exists only once the command's Go tests do. The job needs its own proof that it goes red when `talosctl`'s lines change. Only the maintainer merges a change under `.github/`.
+- **Rejected:** inside iteration 1's pull request. The command would not land without its guard, at the cost of a larger review.
+
 ### The page has no repair of a dead kubelet
 
 - **Decided (maintainer, 2026-12-26):** the procedure page says only how to look at the kubelet, and to ask for help.

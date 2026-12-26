@@ -1,4 +1,4 @@
-Status: draft
+Status: approved 2026-12-26
 
 # `autark8s cluster upgrade`: scenarios
 
@@ -133,10 +133,7 @@ On `barn`, on the installed dev platform:
 
 Each outcome fits in a line, so no separate acceptance test is written. The builder's tests and the live run state it, and review reads them against the scenarios.
 
-## Open questions
-
-1. **Does this iteration carry a CI job on a real cluster made with `talosctl cluster create`, and what does it check?** It would guard against a change in what the pinned `talosctl` prints, which recorded output can't notice.
-   A spike is answering it. The job would be an addition: the scenarios and their Levels stand, the Go tests with a fake `talosctl` included.
+The Go tests keep their recording of the pinned `talosctl`'s output, the refusals and the interrupt included, in one file that iteration 1b's guard can read and compare against.
 
 ## Against the design
 
@@ -145,6 +142,7 @@ The design says that a control plane whose kubelet is dead fails the next run af
 ## Not covered
 
 - **etcd's and the nodes' health, a snapshot, the check after, and a sync that refuses:** iterations 2 to 6.
+- **A CI job that notices when the pinned `talosctl` prints other lines:** iteration 1b.
 - **Minor upgrades:** iteration 7.
 - **A real kubelet that doesn't come back, up to the limit:** the spike saw the wait, and the test has the limit.
 - **A warning for a version the platform doesn't support:** iteration 8.

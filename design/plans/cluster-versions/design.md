@@ -26,6 +26,8 @@ What the spikes showed, with its evidence, is in [findings.md](findings.md).
 Each is one pull request, proven live. An iteration's detail is written when the one before it is accepted.
 
 1. **`cluster upgrade`: the dry run, then the upgrade.** Kubernetes only, with a limit of 10 minutes on each node's step, since a kubelet that does not come back makes `talosctl` wait without one. When it stops it says what is done on each node, and running it again carries on from there. With it: `ignore_changes` on `talos_cluster`, a procedure page, which also says how to look at a kubelet that does not come back, and the release note.
+   **1b, right after it: a CI job guards the recorded output.** It runs `talosctl` itself on a docker cluster with one control plane, and compares its step lines, refusals, interrupt messages and exit codes with the recording the Go tests use. It runs when the `talosctl` pin, the recording or the job changes ([findings](findings.md#a-job-that-guards-the-recorded-output)).
+
 2. **Sync guards the gap:** while the images in a node's machine config differ from the file's version, it refuses a plan that changes a machine config beyond the version or adds a node, and says to run the upgrade. A sync that carries only the bump goes through: its plan keeps each machine's `machine_configuration_hash`.
 3. **Checks before the upgrade:** etcd is healthy and every node is Ready. A control plane whose kubelet is dead otherwise fails the upgrade after 5 minutes without naming the kubelet.
 4. **Verification after:** every node is Ready on the new version.
