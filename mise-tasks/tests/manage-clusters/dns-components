@@ -63,17 +63,22 @@ v01_entries() {
   done | rg '^\.\./\.\./autark8s/(controllers/external-dns|configs/letsencrypt-dns01)(/provider/.*)?$' || true
 }
 
-# generated_dns <cluster>: fails unless sync's generated folders list the cluster's external-dns, the bridge and the DNS-01 issuer.
+# generated_dns <cluster>: fails unless sync's generated folders list the cluster's external-dns, the bridge, the rendered ClusterIssuers and the ADI network policy.
 generated_dns() {
-  local listed
+  local listed components
   listed=$(yq -N '.resources[]' "kubernetes/$1/controllers/generated/kustomization.yaml" "kubernetes/$1/configs/generated/kustomization.yaml")
+  components=$(yq -N '.components[]' "kubernetes/$1/configs/generated/kustomization.yaml")
   local want
-  for want in external-dns-main controllers/adi-bridge configs/letsencrypt-dns01; do
+  for want in external-dns-main controllers/adi-bridge clusterissuers.yaml; do
     [[ $listed == *"$want"* ]] || {
       echo "the generated folders of $1 do not list $want:"
       echo "$listed"; return 1
     }
   done
+  [[ $components == *"configs/letsencrypt-dns01/provider/adi"* ]] || {
+    echo "configs/generated of $1 does not list the adi component:"
+    echo "$components"; return 1
+  }
 }
 
 @test "a cluster that lists v0.1's DNS entries and has no writer file is left alone by check and sync" {

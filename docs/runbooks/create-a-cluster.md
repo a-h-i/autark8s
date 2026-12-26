@@ -90,7 +90,7 @@ Expected:
 For a cluster with `infra:envoy-gateway`, also:
 
 - `kubectl get gateway -A`: the Gateway `public` is programmed, with an address from the vSwitch.
-- `kubectl get clusterissuer letsencrypt-dns01`: ready.
+- `kubectl get clusterissuer`: ready.
 
 For the cluster with `app:lgtm`, also:
 
