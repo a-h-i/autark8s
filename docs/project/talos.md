@@ -84,6 +84,6 @@ These steps were run on a Talos node in Docker with one control plane, not yet o
 
 ## Reaching a cluster
 
-- **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, with `--role` taking one or several comma-separated Talos roles (default `os:admin`; [CLI reference](../cli/autark8s.md#autark8s-cluster-talosconfig)). It prints the path of a talosconfig in memory (`XDG_RUNTIME_DIR` on tmpfs, or a RAM disk on macOS).
+- **Talos:** `autark8s cluster talosconfig <cluster>` mints a client certificate from the cluster's OS CA, valid 12 hours unless `--hours` says otherwise, with `--role` taking one or several comma-separated Talos roles (default `os:admin`, e.g. `--role os:reader`). It prints the path of a talosconfig in memory (`XDG_RUNTIME_DIR` on tmpfs, or a RAM disk on macOS).
 - **Kubernetes, as an admin:** `eval "$(autark8s cluster kubeconfig <cluster>)"` fetches an admin kubeconfig with a fresh talosconfig. Its certificate lasts 12 hours. It needs your age key.
 - **Kubernetes, signed in through your provider:** `eval "$(autark8s cluster kubeconfig <cluster> --oidc)"` writes a kubeconfig that signs in with [kubelogin](https://github.com/int128/kubelogin) through the provider in `oidc.yaml`. It holds no secret, only the API's address, the cluster's public CA certificate and the issuer and client ID, so it needs no age key.
