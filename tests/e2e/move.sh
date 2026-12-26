@@ -162,20 +162,22 @@ kubectl delete node $M_OLD"
   e2e_move_api reset "$M_OLD_ADDR" "$M_NEW_ADDR"
 }
 
-# The old VM is reset and still in the topology. Nothing is applied: the dry run shows whether sync would start the VM again.
+# e2e_move_starts_old <plan without colours>: whether the plan starts the old VM again.
+e2e_move_starts_old() {
+  awk -v header="module.host[\"$M_OLD_HOST\"].module.vm[\"$M_OLD\"].libvirt_domain.this will be updated in-place" '
+    /^  # / { inside = index($0, header) > 0 }
+    inside && /running +=.*false -> true/ { found = 1 }
+    END { exit !found }' "$1"
+}
+
+# The old VM is reset and still in the topology. Nothing is applied: the dry run shows what the runbook warns of.
 e2e_move_hazard() {
   local dry=$E2E_WORK/sync-hazard.log
   e2e_runbook "autark8s cluster sync $M_CLUSTER" >"$dry"
   e2e_plain "$dry"
   rg -n 'libvirt_domain\.this will be|running +=|^Plan:' "$dry.plain" || true
-  if awk -v header="module.host[\"$M_OLD_HOST\"].module.vm[\"$M_OLD\"].libvirt_domain.this will be updated in-place" '
-    /^  # / { inside = index($0, header) > 0 }
-    inside && /running +=.*false -> true/ { found = 1 }
-    END { exit !found }' "$dry.plain"; then
-    e2e_say "finding: with $M_OLD reset and in the topology, sync's plan starts its VM again (running = false -> true)"
-  else
-    e2e_say "finding: with $M_OLD reset and in the topology, sync's plan does not start its VM again"
-  fi
+  e2e_move_starts_old "$dry.plain" \
+    || e2e_fail hazard "with $M_OLD reset and in the topology, sync's plan does not start its VM again (running = false -> true), as the runbook says"
 }
 
 # The addresses a sync's DNS plan gives the API name, sorted and joined by commas.
