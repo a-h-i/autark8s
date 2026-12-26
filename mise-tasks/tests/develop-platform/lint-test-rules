@@ -108,6 +108,13 @@ setup() {
   [[ $output == *"skips without tofu"* ]]
 }
 
+@test "skip-capabilities: a helper the tests load is read too" {
+  echo "command -v tofu >/dev/null || $s \"tofu is not installed\"" >tests/scripts/helper.bash
+  run "$lint/skip-capabilities"
+  [ "$status" -ne 0 ]
+  [[ $output == *"tests/scripts/helper.bash:1: skips without tofu"* ]]
+}
+
 @test "skip-capabilities: a line of the capabilities that is no tool names none" {
   echo "command -v executables >/dev/null || $s \"x\"" >mise-tasks/tests/a/one
   run "$lint/skip-capabilities"

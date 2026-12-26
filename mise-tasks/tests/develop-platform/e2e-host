@@ -1,0 +1,169 @@
+#!/usr/bin/env -S scripts/traced bats
+#MISE description="Tests for the end-to-end test's host stage"
+#MISE sources=[
+#MISE   "scripts/traced",
+#MISE   "tests/e2e/**",
+#MISE   "tests/scripts/e2e_run.bash",
+#MISE ]
+#MISE outputs=[".cache/test-notes/develop-platform-e2e-host"]
+#MISE output="summary"
+#MISE cache={enabled=true, command_inputs=["scripts/test-capabilities"]}
+# shellcheck shell=bats
+# shellcheck disable=SC1091,SC2154 # setup and the variables come from the file `load` reads.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The host stage of tests/e2e/run, with a stub autark8s-dev: its breaks and refusals, its servers' addresses and the adopter's script.
+
+load ../../../tests/scripts/e2e_run
+
+@test "it knows the host stage, and the breaks of each stage only" {
+  run "$repo/tests/e2e/run" host --break nothing
+  [ "$status" -eq 1 ]
+  [[ "$output" == "e2e: usage: tests/e2e/run services"* && "$output" == *"tests/e2e/run host [--keep] [--break install|configure|trust|vms]"* ]]
+  run "$repo/tests/e2e/run" host --break issuer
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+  run "$repo/tests/e2e/run" services --break vms
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"usage:"* ]]
+}
+
+@test "the host stage's namespace is a /28 of a documentation range, and its host's address is four above the gateway" {
+  source "$repo/tests/e2e/lib.sh"
+  for _ in 1 2 3 4 5 6 7 8; do
+    e2e_gateway documentation
+    [[ $E2E_GATEWAY =~ ^(192\.0\.2|198\.51\.100|203\.0\.113)\.([0-9]+)/28$ ]]
+    prefix=${BASH_REMATCH[1]} first=$((BASH_REMATCH[2] - 1))
+    [ $((first % 16)) -eq 0 ]
+    [ "$(e2e_host_address)" = "$prefix.$((first + 5))" ]
+  done
+}
+
+@test "the host stage refuses a dev platform that cannot make a server, before anything is made" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  export STUB_OLD=1
+  run "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot make a server"* && "$output" == *"dev-platform/README.md"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "the host stage refuses a machine without the memory for its server, and says how much" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  run env E2E_HOST_MEMORY_MIB=999999999 "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"needs 999999999 MiB of free memory"* && "$output" == *"stop other VMs"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "the host stage refuses a machine without the disk for its server, and says where" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  run env E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=999999999 "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"needs 999999999 GiB of free disk under"* ]]
+  run grep -c "namespace create" "$STUB_LOG"
+  [ "$output" = 0 ]
+}
+
+@test "a run that fails removes the namespace and the copy, and keeps its logs where it says" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  run env STUB_FAIL_START=s3 E2E_HOST_MEMORY_MIB=1 E2E_HOST_DISK_GIB=1 "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  name=$(made_namespace)
+  grep -qx "namespace rm $name" "$STUB_LOG"
+  grep -qE "^namespace create $name --gateway (192\.0\.2|198\.51\.100|203\.0\.113)\." "$STUB_LOG"
+  [ -z "$(ls -A "$TMPDIR")" ]
+  [[ "$output" == *"logs of this run: $XDG_RUNTIME_DIR/autark8s-e2e/logs-$name"* ]]
+  [ -e "$XDG_RUNTIME_DIR/autark8s-e2e/logs-$name/create.log" ]
+}
+
+@test "the adopter's script runs a command in the copy with the run's home, ssh and keys, and --keep says how to use it" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456 E2E_ROOT=$repo E2E_RUNS=$BATS_TEST_TMPDIR/runs
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes E2E_HOST_ADDRESS=192.0.2.5
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  run e2e_adopter bash -c 'pwd; echo "$HOME"; echo "$PATH" | cut -d: -f1; echo "$SOPS_AGE_KEY_FILE"; echo "$AUTARK8S_PLATFORM"; echo "$ANSIBLE_SSH_CONTROL_PATH_DIR"'
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "$E2E_PROJECT" ]
+  [ "${lines[1]}" = "$E2E_WORK/home" ]
+  [ "${lines[2]}" = "$E2E_WORK/ssh-bin" ]
+  [ "${lines[3]}" = "$E2E_PROJECT/age.key" ]
+  [ "${lines[4]}" = "$repo/kubernetes" ]
+  [ "${lines[5]}" = "$E2E_RUNS/cp-$E2E_NS" ]
+  grep -q "^  IdentityFile $E2E_WORK/host-key$" "$E2E_WORK/home/.ssh/config"
+  grep -q -- "-F $E2E_WORK/home/.ssh/config" "$E2E_WORK/ssh-bin/ssh"
+  run e2e_host_kept
+  [[ "$output" == *"ssh -F $E2E_HOME/.ssh/config root@192.0.2.5"* ]]
+  [[ "$output" == *"$E2E_WORK/adopter autark8s host unlock small-host"* ]]
+  touch "$E2E_RUNS/$E2E_NS.kept"
+  run bash -ec "${output##*to remove everything: }"
+  [ "$status" -eq 0 ]
+  rg -qx "namespace rm $E2E_NS" "$STUB_LOG"
+  [ ! -e "$E2E_WORK" ]
+  [ ! -e "$E2E_RUNS/cp-$E2E_NS" ]
+  [ ! -e "$E2E_RUNS/$E2E_NS.kept" ]
+}
+
+@test "the adopter's commands run without the user's agent or ssh overrides" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_WORK=$BATS_TEST_TMPDIR/work E2E_NS=e2e-x-123456 E2E_ROOT=$repo E2E_RUNS=$BATS_TEST_TMPDIR/runs
+  E2E_PROJECT=$E2E_WORK/project SOPS_AGE_KEY_FILE=$E2E_WORK/project/age.key AUTARK8S_PLATFORM=$repo/kubernetes
+  mkdir -p "$E2E_PROJECT"
+  e2e_host_home
+  export SSH_AUTH_SOCK=/tmp/agent SSH_ASKPASS=/bin/true SSH_ASKPASS_REQUIRE=force GIT_SSH=/bin/true GIT_SSH_COMMAND=/bin/true
+  run e2e_adopter bash -c 'env | grep -E "^(SSH_AUTH_SOCK|SSH_ASKPASS|SSH_ASKPASS_REQUIRE|GIT_SSH|GIT_SSH_COMMAND)=" || echo none'
+  [ "$output" = none ]
+}
+
+@test "the two servers have different addresses and a switch in the same namespace" {
+  source "$repo/tests/e2e/lib.sh"
+  E2E_GATEWAY=192.0.2.17/28 E2E_NS=e2e-x-123456 E2E_WORK=$BATS_TEST_TMPDIR
+  e2e_select_host small-host
+  [ "$E2E_HOST_ADDRESS" = 192.0.2.21 ]
+  e2e_select_host small-host-2
+  [ "$E2E_HOST_ADDRESS" = 192.0.2.22 ]
+  cat >"$stub/autark8s-dev" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_LOG"
+if [[ ! -f $STUB_LOG.first ]]; then
+  touch "$STUB_LOG.first"
+  echo "gateways overlap" >&2
+  exit 1
+fi
+echo '{"id":"vsw-test"}'
+STUB
+  e2e_switch
+  [ "$E2E_SWITCH" = vsw-test ]
+  [ "$E2E_GATEWAY" = 192.0.2.17/28 ]
+  [ "$(rg -c "vswitch create --namespace $E2E_NS --vlan 4000" "$STUB_LOG")" = 2 ]
+}
+
+@test "an installation failure on either host fails the pair" {
+  source "$repo/tests/e2e/lib.sh"
+  e2e_install_host() {
+    echo "$1" >>"$STUB_LOG"
+    [[ $1 != "$failed_host" ]]
+  }
+  for failed_host in small-host small-host-2; do
+    run bash -ec "$(declare -f e2e_install_pair e2e_install_host); E2E_HOSTS=(small-host small-host-2); failed_host=$failed_host; e2e_install_pair"
+    [ "$status" -eq 1 ]
+  done
+  failed_host=none
+  e2e_install_pair
+  rg -qx small-host "$STUB_LOG"
+  rg -qx small-host-2 "$STUB_LOG"
+}
+
+@test "host refuses a server build without vSwitch support" {
+  [[ $host_tools == true ]] || skip "the host stage runs on Linux with its tools installed"
+  run env STUB_NO_SWITCH=1 "$repo/tests/e2e/run" host
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"vSwitch support"* ]]
+  run rg -q "namespace create" "$STUB_LOG"
+  [ "$status" -eq 1 ]
+}
