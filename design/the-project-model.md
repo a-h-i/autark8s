@@ -41,6 +41,18 @@ A project holds three kinds of thing. Put in logical terms, the files you write 
 - **One rule for a destructive step.** The dry run names it, and `--apply` runs it, nothing more: no typed name, no second force flag.
 - **Plain files throughout.** What you state and what follows are files for standard tools, and nothing in them needs a service of ours ([Principles](../README.md#principles)).
 
+## The shell completes a project's names
+
+On Tab, a command that takes a name of something in the project offers the names its files hold. It works for whoever loads the script of `autark8s completion <shell>`.
+
+- **A kind lists one sort of name** (`cli/autark8s/cmd/completion/`). `completion.Cluster` is every `topology/clusters/<cluster>.yaml`, and each `cluster` command that takes an existing cluster offers it, `cluster component add` excepted.
+- **A command says which kind in one line,** `ValidArgsFunction: completion.Names(completion.Cluster)`. A misspelled kind does not compile. No other code can read the kind back from the function.
+- **The command keeps its `Args`,** `Use`, question and refusal. Cobra gives the completion the arguments typed so far, so nothing declares a count a second time.
+- **Tab only reads the project's files.** It finds the project as the command does, `--project` or upwards, never from `AUTARK8S_PROJECT`. It runs no tool, asks and decrypts nothing, uses no network and makes no runtime folder.
+- **Outside a project,** or when the names can't be listed, it offers nothing and prints no error. After the first argument the shell offers file names, which `cluster tofu <cluster> -- plan -out ...` needs.
+- **Rejected:** the kind in `cmd.Annotations`, or inferred from the command's name. Both are strings: a misspelled kind compiles and completes nothing.
+- **Rejected:** one declaration that sets the usage, the count, the completion and the check together. It is more layer than the need, and for clusters a shared check would refuse nothing that reading the file does not refuse already.
+
 ## How the platform reads topology and settings
 
 Every subsystem reads the same source files under `topology/` and `autark8s.yaml`:
