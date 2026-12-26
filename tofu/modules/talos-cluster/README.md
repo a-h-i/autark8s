@@ -1,6 +1,6 @@
 # talos-cluster
 
-Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kubernetes, once the VMs exist. The Talos client certificate and the drain kubeconfig are write-only, so neither reaches state.
+Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kubernetes, once the VMs exist. It doesn't upgrade Kubernetes. The Talos client certificate and the drain kubeconfig are write-only, so neither reaches state.
 
 - **Inputs:**
   - `cluster` and `vms`: the topology module's outputs;
@@ -20,6 +20,7 @@ Applies each node's machine config, upgrades Talos, and bootstraps etcd and Kube
   - upgrades the node when `installer_image` changes, draining it first with a 1-hour admin kubeconfig signed from the cluster's secrets (the ephemeral `talos_cluster_kubeconfig`);
   - doesn't treat the node's Kubernetes version as drift (`ignore_kubernetes_upgrade_drift`).
 - **`talos_cluster`:** bootstraps etcd on the first control plane, once, and waits until the cluster is healthy. Its health check requires the etcd members to be exactly the control-plane nodes.
+  - ignores changes of `kubernetes_version`, so a sync doesn't upgrade Kubernetes; `autark8s cluster upgrade` does ([upgrading Kubernetes](../../../docs/procedures/upgrade-kubernetes.md)).
 
 ## Tests
 

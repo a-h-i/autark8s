@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  Before, a change of `kubernetes_version` and `autark8s cluster sync` upgraded Kubernetes, with no dry run. Now the sync upgrades nothing, and `autark8s cluster upgrade` does.
+custom:
+  Title: |-
+    `autark8s cluster sync` no longer upgrades Kubernetes when `kubernetes_version` changes.
+  Action: |-
+    after a change of `kubernetes_version`, run `autark8s cluster upgrade <cluster>`, then `autark8s cluster sync <cluster>`.

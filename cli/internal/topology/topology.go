@@ -90,13 +90,15 @@ func EntryFiles(root string) ([]Entry, error) {
 
 // Cluster is what the commands read from a cluster's topology file.
 type Cluster struct {
-	Name         string
-	ID           int
-	APIHostname  string
-	Pools        []string // sorted
-	Nodes        []Node   // sorted by name
-	HasDataDisks bool     // a node of the cluster has a data disk
-	DNS          ClusterDNS
+	Name        string
+	ID          int
+	APIHostname string
+	// KubernetesVersion is as the file states it, such as v1.37.4.
+	KubernetesVersion string
+	Pools             []string // sorted
+	Nodes             []Node   // sorted by name
+	HasDataDisks      bool     // a node of the cluster has a data disk
+	DNS               ClusterDNS
 }
 
 // ClusterDNS is the DNS a cluster's file states beside its resolvers.
@@ -158,6 +160,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 		Name        string     `yaml:"name"`
 		ID          int        `yaml:"id"`
 		APIHostname string     `yaml:"api_hostname"`
+		Kubernetes  string     `yaml:"kubernetes_version"`
 		DNS         ClusterDNS `yaml:"dns"`
 		NodePools   map[string]struct {
 			Role  string `yaml:"role"`
@@ -174,7 +177,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools))}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools))}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
 		for name, node := range p.Nodes {

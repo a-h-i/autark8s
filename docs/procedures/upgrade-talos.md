@@ -46,4 +46,4 @@ It worked when every node shows the new version in `OS-IMAGE` and none shows `Sc
 
 A drain that fails stops the apply with `error draining node`, and leaves the node cordoned. Read the eviction errors it prints, fix the blocker, `kubectl uncordon <node>`, and apply that node again.
 
-This upgrades Talos only. A change to `kubernetes_version` is a change of its own.
+This upgrades Talos only. A change to `kubernetes_version` is a change of its own: [upgrading Kubernetes](upgrade-kubernetes.md).
