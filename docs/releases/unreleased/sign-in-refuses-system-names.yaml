@@ -1,0 +1,7 @@
+component: Fixed
+kind: cluster
+body: |-
+  Before, with an empty `prefix` in `talos/oidc.yaml`, or one that starts with `system:`, the API servers took a token's user name and groups as they came, so a role named `system:masters` or a user name such as `system:kube-controller-manager` signed in as that identity of the cluster. Each control plane now refuses such a token, after the next `autark8s cluster sync`. With the default prefix `oidc:`, or any other that does not start with `system:`, nothing changes. If you run with an empty prefix, sync each cluster, and check your provider for a role or a user name that starts with `system:`.
+custom:
+  Title: |-
+    An API server refuses a sign-in token whose user name or group starts with `system:`.
