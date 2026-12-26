@@ -230,7 +230,7 @@ func TestAddClusterRefusesAClusterWithAnyPartAndWritesNothing(t *testing.T) {
 			_ = setValue(root, []string{"dns", "infra", "zone"}, "other.example.org")
 		}, "not below the cluster's infra zone ci.other.example.org"},
 		"no infra zone": {func(root string) {
-			_ = setValue(root, []string{"observability", "base_remote_url"}, "https://ingest.example.com/acme")
+			_ = SetIngest(root, Ingest{URL: "https://ingest.example.com/acme"})
 			_ = setValue(root, []string{"dns", "infra", "zone"}, "")
 		}, "states no dns.infra.zone"},
 	} {
@@ -373,7 +373,7 @@ func TestAddClusterRefusesLeftoverACMEEmailAndInvalidCertificates(t *testing.T) 
 					t.Fatal(err)
 				}
 			}
-			write(File, "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+tc.edit)
+			write(File, "observability: { ingest: { url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\n"+tc.edit)
 			before := tree(t, root)
 			_, err := addCluster(t, root, newCluster("ci", bucketA))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {

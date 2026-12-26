@@ -39,6 +39,12 @@ type Step interface {
 	Apply(env Env) ([]string, error)
 }
 
+// Continuer is a step that needs the person's answer before its work: --continue runs it again once the files of its stop are fixed.
+type Continuer interface {
+	Step
+	Continue(env Env) ([]string, error)
+}
+
 // Snapshot is what it takes to reach a version beyond moving the pins: the layout its tools are locked in, its
 // steps, run in order after pinStep, and whether the version ends an update.
 type Snapshot struct {
@@ -62,6 +68,7 @@ type Snapshots map[string]Snapshot
 const signatureCheckRelease = "v0.1.0"
 
 var registered = Snapshots{
+	"v0.2.4":              {Steps: []Step{observabilityHeader, ObservabilityIngest{}}},
 	"v0.2.3":              {Steps: []Step{certificateIssuersHeader, CertificateIssuers{}}},
 	"v0.2.1":              {RaisesVersions: true, Steps: slices.Concat(hostAlertLinks, leftBehind, []Step{runtimeFolderRule, BuildDirDescription{}})},
 	"v0.2.0":              {EmbeddedTools: true, Steps: slices.Concat(commandRenames, []Step{secretsRule, VolumeRule{}, GeneratedFolder{}, ClusterResolvers{}, gitleaksConfig}, clusterCommands, repository, secretCommands, checkCommands, dashboardSteps(), []Step{hostAlerts})},

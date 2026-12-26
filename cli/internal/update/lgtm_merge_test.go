@@ -49,7 +49,7 @@ func lgtmProject(t *testing.T, withLGTM []string, others ...string) (string, upd
 	patch, rules := lgtmMerges(t, "")
 	files := map[string]string{}
 	for _, c := range withLGTM {
-		autark8s(t, "--project", root, "cluster", "component", "add", c, "app:lgtm")
+		addLGTM(t, root, c)
 		files[strings.ReplaceAll(patchFile, "%s", c)] = patch.Bases["v0.0.1"]
 		files[strings.ReplaceAll(rulesFile, "%s", c)] = rules.Bases["v0.0.1"]
 	}
@@ -272,7 +272,7 @@ func TestAnEditToAV004ProjectsMimirRulesMergesAgainstWhatV004Shipped(t *testing.
 	main, repo := "tofu/clusters/a/main.tf", "kubernetes/a/a.autark8s.yaml"
 	write(t, root, main, strings.ReplaceAll(read(t, root, main), "?tag="+pinned, "?tag=v0.0.4"))
 	write(t, root, repo, strings.ReplaceAll(strings.ReplaceAll(read(t, root, repo), "tag: "+pinned, "tag: v0.0.4"), digestOf(pinned), digestOf("v0.0.4")))
-	autark8s(t, "--project", root, "cluster", "component", "add", "a", "app:lgtm")
+	addLGTM(t, root, "a")
 	patch, rules := lgtmMerges(t, "")
 	ours := replaceOnce(t, rules.Bases["v0.0.4"], "          for: 5m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager", "          for: 10m\n          labels:\n            severity: critical\n          annotations:\n            summary: A tenant has no Alertmanager")
 	commitFiles(t, root, map[string]string{at(patchFile, "a"): patch.Bases["v0.0.4"], at(rulesFile, "a"): ours})

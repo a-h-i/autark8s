@@ -150,10 +150,8 @@ func groupVars(root string) (object, []any, error) {
 	var settings struct {
 		Admins        yaml.Node
 		Trust         struct{ Roots any }
-		Observability struct {
-			URL string `yaml:"base_remote_url"`
-		}
-		DNS struct {
+		Observability yaml.Node
+		DNS           struct {
 			Default struct {
 				Host *struct{ Primary, Secondary string }
 			}
@@ -176,7 +174,7 @@ func groupVars(root string) (object, []any, error) {
 		return nil, nil, err
 	}
 	vars := object{"admin_ssh_keys": keys, "trust_roots_pem": bundle}
-	url, err := project.OptionalIngestURL(settings.Observability.URL, settings.DNS.Infra.Zone)
+	url, err := project.HostIngestAddress(&settings.Observability, settings.DNS.Infra.Zone)
 	if err != nil {
 		return nil, nil, err
 	}

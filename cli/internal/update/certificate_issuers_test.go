@@ -254,6 +254,10 @@ func TestUpdateV023MigratesV022HeaderAndMatchesInitHeader(t *testing.T) {
 		t.Fatalf("%v\n%s", err, res.out)
 	}
 
+	// A new project's header has the line of v0.2.4 too.
+	if _, err := update.Registered()["v0.2.4"].Steps[0].Apply(update.Env{Root: root}); err != nil {
+		t.Fatal(err)
+	}
 	fresh := newProject(t, "v0.2.3", "a")
 	want, _, _ := strings.Cut(read(t, fresh, "autark8s.yaml"), "repo:\n")
 	if got := read(t, root, "autark8s.yaml"); got != want {

@@ -5,8 +5,11 @@
 package kustomization
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -105,6 +108,74 @@ func Remove(file string, e Entry) error {
 		}
 		return changed, nil
 	})
+}
+
+// Replace puts the path value in the place of old in the list, with the comments of old, or adds it when old is not there.
+// A list that has both loses old.
+func Replace(file, list, old, value string) error {
+	was, is := Entry{List: list, Value: old}, Entry{List: list, Value: value}
+	if there, err := Has(file, []Entry{is}); err != nil {
+		return err
+	} else if there {
+		return Remove(file, was)
+	}
+	if there, err := Has(file, []Entry{was}); err != nil {
+		return err
+	} else if !there {
+		_, err := Add(file, []Entry{is})
+		return err
+	}
+	return yamledit.Edit(file, func(docs []*yaml.Node) (bool, error) {
+		root, err := kustomizationRoot(file, docs)
+		if err != nil {
+			return false, err
+		}
+		for _, n := range yamledit.Get(root, list).Content {
+			if matches(n, was) {
+				n.Value = value
+				break
+			}
+		}
+		return true, nil
+	})
+}
+
+// Reaches says whether the kustomization in folder, or a folder of its own that it takes in, lists the platform's part, such
+// as controllers/alloy. Entries named in skip are not followed.
+func Reaches(folder, part string, skip ...string) (bool, error) {
+	return reaches(folder, part, skip, map[string]bool{})
+}
+
+func reaches(folder, part string, skip []string, seen map[string]bool) (bool, error) {
+	if folder = filepath.Clean(folder); seen[folder] {
+		return false, nil
+	}
+	seen[folder] = true
+	file := filepath.Join(folder, "kustomization.yaml")
+	for _, list := range []string{"resources", "components"} {
+		values, err := Values(file, list)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		for _, v := range values {
+			v = path.Clean(v)
+			if strings.HasSuffix("/"+v, "/autark8s/"+part) {
+				return true, nil
+			}
+			if slices.Contains(skip, v) || strings.Contains("/"+v, "/autark8s/") {
+				continue
+			}
+			if info, err := os.Stat(filepath.Join(folder, v)); err != nil || !info.IsDir() {
+				continue
+			}
+			if there, err := reaches(filepath.Join(folder, v), part, skip, seen); err != nil || there {
+				return there, err
+			}
+		}
+	}
+	return false, nil
 }
 
 // joinComments joins the comments that are not empty, one per line.

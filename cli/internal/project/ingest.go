@@ -5,41 +5,291 @@
 package project
 
 import (
+	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/a-h-i/autark8s/cli/internal/kustomization"
+	"github.com/a-h-i/autark8s/cli/internal/topology"
+	"github.com/a-h-i/autark8s/cli/internal/yamledit"
 )
 
 var ingestURL = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$`)
 
-// IngestURL is the base URL the project's clusters send their telemetry to: observability.base_remote_url of autark8s.yaml,
-// else https://observability.<dns.infra.zone>.
-func IngestURL(root string) (string, error) {
-	s, err := ReadSettings(root)
-	if err != nil {
-		return "", err
+const (
+	ingestRule = "must be https://<host>[/<path>], with no port, query or trailing slash"
+
+	// PlatformAlloy is the platform's Alloy as a cluster's own controllers/kustomization.yaml lists it.
+	PlatformAlloy = "../../autark8s/controllers/alloy"
+)
+
+// Ingest is where the project's telemetry goes: observability.ingest of autark8s.yaml. The zero value is no ingest.
+type Ingest struct {
+	// Cluster is the project's cluster that is the ingest; empty when the ingest is outside the project.
+	Cluster string
+	// URL is the address as stated; empty for the cluster's own name.
+	URL string
+}
+
+// Stated says the project has an ingest.
+func (i Ingest) Stated() bool { return i != Ingest{} }
+
+// Address is the base URL telemetry is sent to, or empty with no ingest. zone is dns.infra.zone.
+func (i Ingest) Address(zone string) (string, error) {
+	switch {
+	case i.URL != "" || i.Cluster == "":
+		return i.URL, nil
+	case zone == "":
+		return "", fmt.Errorf("set dns.infra.zone or observability.ingest.url in %s: the address of the ingest %s is https://%s.<dns.infra.zone>", File, i.Cluster, i.Cluster)
 	}
-	if s.Observability.BaseRemoteURL != "" {
-		return OptionalIngestURL(s.Observability.BaseRemoteURL, "")
+	return "https://" + i.Cluster + "." + zone, nil
+}
+
+// Check refuses a cluster that is no cluster's name and a URL that is no ingest's.
+func (i Ingest) Check() error {
+	if i.Cluster != "" && !dnsLabel.MatchString(i.Cluster) {
+		return fmt.Errorf("observability.ingest.cluster: %q is not a cluster's name", i.Cluster)
+	}
+	if i.URL != "" && !ingestURL.MatchString(i.URL) {
+		return fmt.Errorf("observability.ingest.url %s", ingestRule)
+	}
+	return nil
+}
+
+// ReadIngest reads the project's ingest. It refuses a value it does not understand, and a project that has not moved to
+// observability.ingest.
+func ReadIngest(root string) (Ingest, error) {
+	section, err := readObservability(root)
+	if err != nil {
+		return Ingest{}, err
+	}
+	ingest, err := ParseIngest(section)
+	if err != nil {
+		return Ingest{}, fmt.Errorf("%s: %w", File, err)
+	}
+	return ingest, checkMoved(root, section, ingest)
+}
+
+// ReadIngestAddress is ReadIngest with the address telemetry is sent to.
+func ReadIngestAddress(root string) (Ingest, string, error) {
+	ingest, err := ReadIngest(root)
+	if err != nil {
+		return Ingest{}, "", err
 	}
 	d, err := ReadDNS(root)
 	if err != nil {
-		return "", err
+		return Ingest{}, "", err
 	}
-	if d.Infra.Zone == "" {
-		return "", fmt.Errorf("set observability.base_remote_url or dns.infra.zone in %s", File)
-	}
-	return OptionalIngestURL("", d.Infra.Zone)
+	url, err := ingest.Address(d.Infra.Zone)
+	return ingest, url, err
 }
 
-// OptionalIngestURL returns an empty URL for hosts without an ingest destination.
-func OptionalIngestURL(url, zone string) (string, error) {
-	if url != "" {
-		if !ingestURL.MatchString(url) {
-			return "", fmt.Errorf("observability.base_remote_url in %s must be https://<host>[/<path>], with no port, query or trailing slash", File)
+func readObservability(root string) (*yaml.Node, error) {
+	if _, err := ReadSettings(root); err != nil {
+		return nil, err
+	}
+	docs, err := yamledit.Read(filepath.Join(root, File))
+	if err != nil {
+		return nil, err
+	}
+	if len(docs[0].Content) == 0 {
+		return nil, nil
+	}
+	return yamledit.Get(docs[0].Content[0], "observability"), nil
+}
+
+// ParseIngest reads ingest of the observability section, nil for none. No malformed value is read as no ingest.
+func ParseIngest(section *yaml.Node) (Ingest, error) {
+	section = yamledit.Deref(section)
+	if section == nil || section.Kind == 0 {
+		return Ingest{}, nil
+	}
+	if section.Kind != yaml.MappingNode {
+		return Ingest{}, errors.New("observability: must be a mapping")
+	}
+	if err := section.Decode(new(map[string]any)); err != nil {
+		return Ingest{}, fmt.Errorf("observability: %w", err)
+	}
+	if yamledit.Key(section, "ingest") == nil {
+		return Ingest{}, nil
+	}
+	const shape = "observability.ingest: must have cluster, url or both"
+	node := yamledit.Deref(yamledit.Get(section, "ingest"))
+	if node.Kind != yaml.MappingNode || len(node.Content) == 0 {
+		return Ingest{}, errors.New(shape)
+	}
+	var ingest Ingest
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		field := map[string]*string{"cluster": &ingest.Cluster, "url": &ingest.URL}[key]
+		if field == nil {
+			return Ingest{}, fmt.Errorf("observability.ingest.%s: unknown setting; %s", key, shape)
+		}
+		value, ok := stringScalar(node.Content[i+1])
+		if !ok || value == "" {
+			return Ingest{}, fmt.Errorf("observability.ingest.%s: must be a string that is not empty", key)
+		}
+		*field = value
+	}
+	return ingest, ingest.Check()
+}
+
+// checkMoved refuses a project that still has what observability.ingest replaces, naming each and the ways to move.
+func checkMoved(root string, section *yaml.Node, ingest Ingest) error {
+	var found []string
+	if yamledit.Key(yamledit.Deref(section), "base_remote_url") != nil {
+		found = append(found, File+" has observability.base_remote_url, which observability.ingest replaces")
+	}
+	if !ingest.Stated() {
+		clusters, err := topology.EntryFiles(root)
+		if err != nil {
+			return err
+		}
+		for _, c := range clusters {
+			own := OwnControllers(c.Cluster)
+			listed, err := ListsAlloy(root, c.Cluster)
+			if err != nil {
+				return err
+			}
+			if listed {
+				found = append(found, fmt.Sprintf("%s lists Alloy for the cluster %s, and %s states no observability.ingest", own, c.Cluster, File))
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this project has not moved to observability.ingest:\n  %s\n"+
+		"run `autark8s update`; it changes nothing on a project that is on this release already, which you move by hand:\n"+
+		"  with an ingest: state observability.ingest in %s, as {cluster: <one of yours>}, {url: <its address>} or both, and remove base_remote_url\n"+
+		"  with none: remove base_remote_url, and each cluster's entries of %s and alloy/alloy-ingest.sops.yaml from its controllers/kustomization.yaml\n"+
+		"  then run `autark8s cluster sync <cluster> --files-only` for each cluster",
+		strings.Join(found, "\n  "), File, PlatformAlloy)
+}
+
+// OwnControllers is the kustomization of the cluster's controllers that its people edit, relative to the project's root.
+func OwnControllers(cluster string) string {
+	return path.Join("kubernetes", cluster, "controllers", "kustomization.yaml")
+}
+
+// ListsAlloy says whether the cluster's own controllers list the platform's Alloy, themselves or through a folder of theirs.
+func ListsAlloy(root, cluster string) (bool, error) {
+	return kustomization.Reaches(filepath.Join(root, "kubernetes", cluster, "controllers"), "controllers/alloy", "generated")
+}
+
+// RunsLGTM says whether the cluster's apps list the platform's LGTM.
+func RunsLGTM(root, cluster string) (bool, error) {
+	return kustomization.Reaches(filepath.Join(root, "kubernetes", cluster, "apps"), "apps/lgtm")
+}
+
+// SetIngest states the ingest in the project file, or takes the key out for the zero value, keeping the file's comments. It takes
+// out base_remote_url, which the ingest replaces.
+func SetIngest(root string, ingest Ingest) error {
+	return editProject(root, func(file *yaml.Node) error {
+		if !ingest.Stated() {
+			removeIngest(file, "base_remote_url", "ingest")
+			return nil
+		}
+		section, err := yamledit.EnsureMap(file, "observability")
+		if err != nil {
+			return err
+		}
+		section.Style = 0
+		node, err := yamledit.EnsureMap(section, "ingest")
+		if err != nil {
+			return err
+		}
+		for _, kv := range [][2]string{{"cluster", ingest.Cluster}, {"url", ingest.URL}} {
+			switch value := yamledit.Get(node, kv[0]); {
+			case kv[1] == "":
+				removeKey(node, kv[0])
+			case value != nil:
+				value.Value = kv[1]
+			default:
+				node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[0]}, &yaml.Node{Kind: yaml.ScalarNode, Value: kv[1]})
+			}
+		}
+		removeIngest(file, "base_remote_url")
+		return nil
+	})
+}
+
+// removeIngest takes the keys out of the observability section, and the section once it is empty.
+func removeIngest(file *yaml.Node, keys ...string) {
+	key, section := yamledit.Key(file, "observability"), yamledit.Get(file, "observability")
+	var left string
+	for _, k := range keys {
+		left = joinLines(left, removeKey(section, k))
+	}
+	if section != nil && len(section.Content) == 0 {
+		key.HeadComment = joinLines(key.HeadComment, left)
+		removeKey(file, "observability")
+	}
+}
+
+// removeKey takes key and its value out of the mapping m. A comment above the key stays, above what follows it; it is
+// returned when nothing is left in m.
+func removeKey(m *yaml.Node, key string) string {
+	if m == nil {
+		return ""
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value != key {
+			continue
+		}
+		k, v := m.Content[i], m.Content[i+1]
+		m.Content = append(m.Content[:i], m.Content[i+2:]...)
+		comment := joinLines(k.HeadComment, k.FootComment, v.FootComment)
+		switch {
+		case comment == "":
+		case i < len(m.Content):
+			m.Content[i].HeadComment = joinLines(comment, m.Content[i].HeadComment)
+		case i > 0:
+			m.Content[i-2].FootComment = joinLines(m.Content[i-2].FootComment, comment)
+		default:
+			return comment
+		}
+		break
+	}
+	return ""
+}
+
+// joinLines joins the texts that are not empty, one per line.
+func joinLines(texts ...string) string {
+	var kept []string
+	for _, t := range texts {
+		if t != "" {
+			kept = append(kept, t)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// HostIngestAddress is the address the project's hosts send to: the ingest's, else base_remote_url of a project that has
+// not moved, else https://observability.<dns.infra.zone>. It is empty when the project states none of them.
+func HostIngestAddress(section *yaml.Node, zone string) (string, error) {
+	ingest, err := ParseIngest(section)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", File, err)
+	}
+	old := yamledit.Get(yamledit.Deref(section), "base_remote_url")
+	switch {
+	case old != nil && ingest.Stated():
+		return "", fmt.Errorf("%s has both observability.base_remote_url and observability.ingest: remove base_remote_url", File)
+	case ingest.Stated():
+		return ingest.Address(zone)
+	case old != nil:
+		url, ok := stringScalar(old)
+		if !ok || !ingestURL.MatchString(url) {
+			return "", fmt.Errorf("observability.base_remote_url in %s %s", File, ingestRule)
 		}
 		return url, nil
-	}
-	if zone == "" {
+	case zone == "":
 		return "", nil
 	}
 	return "https://observability." + zone, nil

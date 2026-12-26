@@ -1,0 +1,32 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package report
+
+import (
+	"fmt"
+
+	"github.com/a-h-i/autark8s/cli/internal/entail"
+	"github.com/a-h-i/autark8s/cli/internal/project"
+)
+
+// Alloy is what a person needs to know of the cluster's Alloy, a line each.
+func Alloy(cluster string, a entail.Alloy) []string {
+	var lines []string
+	if a.NoCluster != "" {
+		lines = append(lines, NoIngestCluster(a.NoCluster))
+	}
+	if a.ByHand {
+		lines = append(lines, fmt.Sprintf("%s lists Alloy itself in %s: none is derived for it. To let it follow the ingest, take its Alloy entries out and run `autark8s cluster sync %s`", cluster, project.OwnControllers(cluster), cluster))
+	}
+	if a.Lacks != "" {
+		lines = append(lines, fmt.Sprintf("%s runs no Alloy: it lacks its credential for the ingest, %s. Make it with `autark8s secret new --k8s-secret alloy/alloy-ingest %s username password`, fill it in with `sops edit`, and run `autark8s cluster sync %s`", cluster, a.Lacks, a.Lacks, cluster))
+	}
+	return lines
+}
+
+// NoIngestCluster says that the ingest is a cluster the project does not have.
+func NoIngestCluster(cluster string) string {
+	return fmt.Sprintf("the ingest is the cluster %s, which the project does not have yet: add it with `autark8s cluster add %s`", cluster, cluster)
+}

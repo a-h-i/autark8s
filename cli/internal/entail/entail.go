@@ -69,6 +69,8 @@ type Plan struct {
 	Unwritten []string
 	// TrustRoots is Create when the plan adds the trusted roots' part, Remove when it takes it out, else "".
 	TrustRoots Action
+	// Alloy is what to say of the cluster's Alloy.
+	Alloy Alloy
 
 	root string
 	tsig tsig
@@ -132,8 +134,18 @@ type entailed struct {
 
 var generatedEntry = kustomization.Entry{List: "resources", Value: Folder, Comment: "What the topology entails, written by `autark8s cluster sync`."}
 
-// For compares the cluster's files with what its topology and its DNS providers entail. It changes nothing.
+// For compares the cluster's files with what its topology, its DNS providers and the project's ingest entail. It changes
+// nothing, and refuses a project that has not moved to observability.ingest.
 func For(root, cluster string, dns []DNSProvider) (Plan, error) {
+	ingest, err := project.ReadIngest(root)
+	if err != nil {
+		return Plan{root: root}, err
+	}
+	return ForIngest(root, cluster, dns, ingest)
+}
+
+// ForIngest is For as if the project stated this ingest.
+func ForIngest(root, cluster string, dns []DNSProvider, ingest project.Ingest) (Plan, error) {
 	p := Plan{root: root, lists: map[string][]kustomization.Entry{}}
 	c, err := topology.ReadCluster(root, cluster)
 	if err != nil {
@@ -158,7 +170,16 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		return p, err
 	}
 
-	url, err := project.IngestURL(root)
+	if !ingest.Stated() {
+		if err := refuseNoIngest(root); err != nil {
+			return p, err
+		}
+	}
+	url, err := ingest.Address(d.zone)
+	if err != nil {
+		return p, err
+	}
+	alloy, err := p.planAlloy(controllers, c, ingest)
 	if err != nil {
 		return p, err
 	}
@@ -184,8 +205,7 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 	files := []entailed{
 		{path.Join(folder, "cluster-vars.yaml"), source + " and autark8s.yaml", []any{clusterVars(c, d)}, false},
 		{path.Join(folder, "lb-pools.yaml"), "the cluster's address blocks in topology/vswitches/", pools(blocks), false},
-		{"kubernetes/settings/observability-vars.yaml", "autark8s.yaml", []any{observabilityVars(url)}, false},
-		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge)}, false},
+		{kustomizationFile, source, []any{generatedKustomization(len(disks) > 0, roots != nil, bridge, alloy)}, false},
 		{path.Join(generated, classesFile), source + " and the hosts' storage", classes(disks), len(disks) == 0},
 		{path.Join(generated, nodesFile), source + " and the hosts' storage", []any{nodesPatch(disks)}, len(disks) == 0},
 		{path.Join(generated, rootsFile), "the files trust.roots lists in autark8s.yaml", []any{rootsConfigMap(roots)}, roots == nil},
@@ -212,6 +232,9 @@ func For(root, cluster string, dns []DNSProvider) (Plan, error) {
 		if err := p.compare(f.path, content); err != nil {
 			return p, err
 		}
+	}
+	if err := p.compareIngest(url); err != nil {
+		return p, err
 	}
 	if err := p.compareRepo(); err != nil {
 		return p, err
@@ -247,6 +270,20 @@ func (p *Plan) edit(rel string, edit func(file string) error) {
 		}
 		return edit(file)
 	}
+}
+
+// ForSettings compares the shared settings that hold the ingest's address, for a project with no cluster.
+func ForSettings(root string, ingest project.Ingest) (Plan, error) {
+	p := Plan{root: root}
+	d, err := project.ReadDNS(root)
+	if err != nil {
+		return p, err
+	}
+	url, err := ingest.Address(d.Infra.Zone)
+	if err != nil {
+		return p, err
+	}
+	return p, p.compareIngest(url)
 }
 
 // compareList notes whether own lists the generated kustomization, and refuses what both would list.

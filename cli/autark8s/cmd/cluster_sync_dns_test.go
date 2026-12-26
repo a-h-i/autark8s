@@ -18,7 +18,7 @@ import (
 	"github.com/a-h-i/autark8s/cli/internal/tool/tooltest"
 )
 
-const dnsProject = `observability: { base_remote_url: https://ingest.example.com/acme }
+const dnsProject = `observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }
 repo: { url: "ssh://git@github.com/o/p" }
 dns: { infra: { zone: infra.example.com, provider: main },
 providers: { main: { driver: fake, credentials: dns/main.sops.yaml, image: registry.example.com/adi-driver-fake } },
@@ -428,7 +428,7 @@ func TestSyncServesTheInfraZoneOnceWhenTheClusterAlsoNamesItAsAnAppZone(t *testi
 }
 
 // v01Settings states the two values a v0.1 project adds to take v0.2: the domain and the ACME address, with no provider.
-const v01Settings = `observability: { base_remote_url: https://ingest.example.com/acme }
+const v01Settings = `observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }
 repo: { url: "ssh://git@github.com/o/p" }
 dns: { infra: { zone: infra.example.com } }
 certificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }

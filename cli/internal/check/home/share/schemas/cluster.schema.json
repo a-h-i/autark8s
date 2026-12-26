@@ -37,6 +37,20 @@
     "hosts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } },
     "max_pods": { "$ref": "#/$defs/max_pods" },
     "dns": { "$ref": "#/$defs/dns" },
+    "telemetry": {
+      "description": "What the cluster sends to the project's observability.ingest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signals"],
+      "properties": {
+        "signals": {
+          "description": "The signals its Alloy sends. Without telemetry: metrics, logs and audit. An empty list sends nothing, and the cluster runs no Alloy",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["metrics", "logs", "audit", "traces"] }
+        }
+      }
+    },
     "node_pools": {
       "type": "object",
       "minProperties": 1,

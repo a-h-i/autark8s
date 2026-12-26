@@ -103,6 +103,8 @@ func TestInventoryRereadsAndRefusesIncompleteInputs(t *testing.T) {
 	check("secondary")
 	write(t, settings, "observability: {base_remote_url: http://example.org}", 0600)
 	check("base_remote_url")
+	write(t, settings, "observability: {ingest: {}}", 0600)
+	check("observability.ingest")
 	write(t, settings, "admins: {}\ndns: private-marker\n", 0600)
 	raw, err = inventory(root, []string{"a"})
 	if want := "autark8s.yaml: invalid inventory settings near line 2"; err == nil || err.Error() != want || len(raw) != 0 {

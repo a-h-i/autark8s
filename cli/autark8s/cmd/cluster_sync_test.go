@@ -68,7 +68,7 @@ state-rm) shift 2; [ "$1" = -no-color ] || exit 8; shift; echo "$*" >>`+p.answer
 esac
 exit "$(cat `+p.answers+`/$name 2>/dev/null || echo 0)"
 `)
-	p.write(t, "autark8s.yaml", "observability: { base_remote_url: https://ingest.example.com/acme }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
+	p.write(t, "autark8s.yaml", "observability: { ingest: { cluster: ci, url: https://ingest.example.com/acme } }\nrepo: { url: \"ssh://git@github.com/o/p\" }\ndns: { infra: { zone: infra.example.com } }\ncertificates: { issuers: { letsencrypt-dns01: { acme: { server: https://acme-v02.api.letsencrypt.org/directory, email: admin@example.com, challenge: dns01 } } } }\n")
 	host, err := os.ReadFile(filepath.Join("..", "..", "internal", "entail", "testdata", "hosts", "h6.yaml"))
 	if err != nil {
 		t.Fatal(err)

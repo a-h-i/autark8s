@@ -154,6 +154,11 @@ func (o Options) continueState(st *state) error {
 		return fmt.Errorf("fix these files first:\n%s", strings.Join(lines, "\n"))
 	}
 	if p.Stopped {
+		if stopped, err := o.continueSteps(st, p.Version); err != nil {
+			return o.failed(st, p.Version, err, stopped)
+		} else if len(stopped) > 0 {
+			return o.stop(st, p.Version, stopped)
+		}
 		if o.raises(st, p.Version) {
 			if _, err := (raiseVersions{st}).Apply(Env{Root: o.Root, Version: p.Version, Out: o.Out}); err != nil {
 				return o.failed(st, p.Version, err, nil)
@@ -171,6 +176,26 @@ func (o Options) continueState(st *state) error {
 		}
 	}
 	return o.proceed(st)
+}
+
+// continueSteps runs the steps of the stopped version that wait for the person's answer. It returns the files still not settled.
+func (o Options) continueSteps(st *state, v string) ([]Unsettled, error) {
+	var stopped []Unsettled
+	for _, step := range o.Snapshots.For(v).Steps {
+		c, ok := step.(Continuer)
+		if !ok {
+			continue
+		}
+		written, err := c.Continue(Env{Root: o.Root, Version: v, From: st.From, Digests: verified{Platform: st.Digests, Modules: st.ModuleDigests}, Run: o.Run, Out: o.Out})
+		st.Pending.Changed = unionOf(st.Pending.Changed, written)
+		var stop *Stop
+		if errors.As(err, &stop) {
+			stopped = append(stopped, stop.Files...)
+		} else if err != nil {
+			return stopped, err
+		}
+	}
+	return stopped, nil
 }
 
 // Abort checks out where the update started, removes the files its steps added and the branch; the target's CLI does it.

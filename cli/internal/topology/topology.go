@@ -99,6 +99,9 @@ type Cluster struct {
 	Nodes             []Node   // sorted by name
 	HasDataDisks      bool     // a node of the cluster has a data disk
 	DNS               ClusterDNS
+
+	path      string
+	telemetry *yaml.Node
 }
 
 // ClusterDNS is the DNS a cluster's file states beside its resolvers.
@@ -162,6 +165,7 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 		APIHostname string     `yaml:"api_hostname"`
 		Kubernetes  string     `yaml:"kubernetes_version"`
 		DNS         ClusterDNS `yaml:"dns"`
+		Telemetry   yaml.Node  `yaml:"telemetry"`
 		NodePools   map[string]struct {
 			Role  string `yaml:"role"`
 			Nodes map[string]struct {
@@ -177,7 +181,10 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 	if err := yaml.Unmarshal(raw, &file); err != nil {
 		return Cluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools))}
+	c := Cluster{Name: file.Name, ID: file.ID, APIHostname: file.APIHostname, KubernetesVersion: file.Kubernetes, DNS: file.DNS, Pools: make([]string, 0, len(file.NodePools)), path: path}
+	if file.Telemetry.Kind != 0 {
+		c.telemetry = &file.Telemetry
+	}
 	for pool, p := range file.NodePools {
 		c.Pools = append(c.Pools, pool)
 		for name, node := range p.Nodes {
@@ -198,6 +205,20 @@ func ParseCluster(path string, raw []byte) (Cluster, error) {
 // Clusters returns the names of the clusters the topology of the project at root has, sorted.
 func Clusters(root string) ([]string, error) {
 	files, err := fs.Glob(os.DirFS(root), ClusterFile("", "*"))
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(files))
+	for _, file := range files {
+		names = append(names, strings.TrimSuffix(filepath.Base(file), ".yaml"))
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// Hosts returns the names of the hosts the topology of the project at root has, sorted.
+func Hosts(root string) ([]string, error) {
+	files, err := fs.Glob(os.DirFS(root), HostFile("", "*"))
 	if err != nil {
 		return nil, err
 	}

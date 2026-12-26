@@ -9,10 +9,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "base_remote_url": {
-          "description": "The base URL hosts and clusters send metrics, logs and traces to: https://<host>[/<path>], no port, query or trailing slash. Unset: https://observability.<dns.infra.zone>",
-          "type": "string",
-          "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
+        "ingest": {
+          "description": "Where hosts and clusters send metrics, logs and traces. Without it no cluster runs Alloy",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "cluster": {
+              "description": "The project's cluster that is the ingest; it need not exist yet",
+              "type": "string",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+            },
+            "url": {
+              "description": "The ingest's base URL: https://<host>[/<path>], no port, query or trailing slash. Without it, https://<cluster>.<dns.infra.zone>",
+              "type": "string",
+              "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)*$"
+            }
+          }
         }
       }
     },
