@@ -293,3 +293,16 @@ func TestVSwitchNamesAreShownWithoutTextDirection(t *testing.T) {
 		}
 	}
 }
+
+func TestHetznerVSwitchCancellationUnread(t *testing.T) {
+	for fault, want := range map[string]string{"detail failed": "/vswitch/42", "list failed": "/vswitch"} {
+		t.Run(fault, func(t *testing.T) {
+			f := newSwitchRobot(t)
+			writeFile(t, switchFile, emptyBlue)
+			f.fault = fault
+			f.afterWrite = func() { f.catalog, f.detail = "[]", "" }
+			out := f.invoke(false, false, []string{"cancel cancellation_date=now"}, cancelBlue)
+			keyReport(t, out, "unconfirmed for ID 42, kept .*verify in Robot: Robot GET "+want+"[: ]")
+		})
+	}
+}

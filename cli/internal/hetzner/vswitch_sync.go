@@ -316,13 +316,14 @@ func SyncSwitch(ctx context.Context, root, name string, out io.Writer, apply boo
 	return nil
 }
 
-func (r robot) confirmed(ctx context.Context, id int, name string) bool {
+// confirmed says whether Robot shows the vSwitch as cancelled or gone; it fails when Robot can't be asked.
+func (r robot) confirmed(ctx context.Context, id int, name string) (bool, error) {
 	n, err := r.detail(ctx, id)
 	if err == missingSwitch {
 		rows, err := r.switches(ctx, true)
-		return err == nil && !slices.ContainsFunc(rows, func(s summary) bool { return s.ID == id })
+		return err == nil && !slices.ContainsFunc(rows, func(s summary) bool { return s.ID == id }), err
 	}
-	return err == nil && n.Name == name && *n.Cancelled
+	return err == nil && n.Name == name && *n.Cancelled, err
 }
 
 // alreadyCancelled accepts the documented 409 and the 404 that Robot sends.
@@ -372,9 +373,16 @@ func DeleteSwitch(ctx context.Context, root, name string, out io.Writer, apply b
 		return err
 	}
 	err = r.request(ctx, http.MethodDelete, switchPath(d.ID), strings.NewReader("cancellation_date=now"), nil)
-	cancelled := (err == nil || alreadyCancelled(err)) && r.confirmed(ctx, d.ID, name)
+	var cancelled bool
+	var unread error
+	if err == nil || alreadyCancelled(err) {
+		cancelled, unread = r.confirmed(ctx, d.ID, name)
+	}
 	if err != nil && !cancelled {
 		return fmt.Errorf("cancellation %s for ID %d, verify in Robot before retry: %w", outcome(err), d.ID, err)
+	}
+	if unread != nil {
+		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot: %w", d.ID, d.Path, unread)
 	}
 	if !cancelled {
 		return fmt.Errorf("cancellation unconfirmed for ID %d, kept %s, verify in Robot", d.ID, d.Path)

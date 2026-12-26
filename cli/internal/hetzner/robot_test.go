@@ -5,11 +5,15 @@
 package hetzner
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 type robotReply struct {
@@ -104,5 +108,63 @@ func TestARobotVSwitchHasAVLANInTheRange(t *testing.T) {
 		if ok && err != nil || !ok && (err == nil || err.Error() != "invalid or duplicate Robot vSwitch identity") {
 			t.Errorf("vlan %d: %v", vlan, err)
 		}
+	}
+}
+
+func TestRobotSaysWhyNoReplyCame(t *testing.T) {
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/slow":
+			<-r.Context().Done()
+		case "/cut":
+			panic(http.ErrAbortHandler)
+		case "/half":
+			w.Header().Set("Content-Length", "100")
+			fmt.Fprint(w, "raw-sentinel")
+		}
+	}))
+	server.Config.ErrorLog = nil
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	trusting := server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	trusting.ServerName = "example.com"
+	to := func(address string) func(context.Context, string, string) (net.Conn, error) {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, address)
+		}
+	}
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	unknown := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host"}}
+	}}
+	reached := &http.Transport{DialContext: to(server.Listener.Addr().String()), TLSClientConfig: trusting}
+	for _, tc := range []struct {
+		name, path string
+		transport  *http.Transport
+		limit      time.Duration
+		want       string
+	}{
+		{"name", "/server", unknown, time.Minute, "Robot GET /server failed: cannot resolve robot-ws.your-server.de"},
+		{"refused", "/server", &http.Transport{DialContext: to(closed.Addr().String())}, time.Minute, "Robot GET /server failed: cannot connect to robot-ws.your-server.de"},
+		{"certificate", "/server", &http.Transport{DialContext: to(server.Listener.Addr().String())}, time.Minute, "Robot GET /server failed: the certificate of robot-ws.your-server.de is not trusted"},
+		{"slow", "/slow", reached, 200 * time.Millisecond, "Robot GET /slow failed: timed out"},
+		{"cut", "/cut", reached, time.Minute, "Robot GET /cut failed: the connection broke"},
+		{"half", "/half", reached, time.Minute, "cannot read Robot /half: the connection broke"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			http.DefaultTransport = tc.transport
+			ctx, cancel := context.WithTimeout(t.Context(), tc.limit)
+			defer cancel()
+			err := (robot{"user-sentinel", "password-sentinel"}).get(ctx, tc.path, &struct{}{})
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
 	}
 }
