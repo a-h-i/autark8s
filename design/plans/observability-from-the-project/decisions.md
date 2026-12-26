@@ -20,15 +20,15 @@
 
 ### What marks a project that has not moved
 
-- **Decided (plan, 2026-12-26, for the maintainer's yes):** no ingest stated, and `base_remote_url`, a cluster that lists `controllers/alloy`, or the hosts' `alloy_ingest_password`.
+- **Decided (maintainer, 2026-12-26):** no ingest stated, and `base_remote_url`, a cluster that lists `controllers/alloy`, or the hosts' `alloy_ingest_password`.
 - **Why:** `kubernetes/settings/observability-vars.yaml` is shared and written by every sync, so a sync of such a project would empty the URL its clusters send to. The password is the only trace of hosts that send.
 
 ### One key with two shapes
 
-- **Decided (plan, 2026-12-24, for the maintainer's yes):** `ingest` is a cluster with an optional `url`, or a `url`.
+- **Decided (maintainer, 2026-12-26):** `ingest` is a cluster with an optional `url`, or a `url`.
 - **Rejected:** `observability.cluster` beside `base_remote_url`: the URL's meaning would depend on the other key.
 
 ### The update always writes the key
 
-- **Decided (plan, 2026-12-24, for the maintainer's yes):** the step writes the address the project sends to today, also where nothing answers there.
+- **Decided (maintainer, 2026-12-26):** the step writes the address the project sends to today, also where nothing answers there.
 - **Why:** nothing in the files says whether an ingest exists. The hosts' password is in every project.

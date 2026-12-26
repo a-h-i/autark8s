@@ -1,6 +1,6 @@
 # Outline
 
-Status: draft
+Status: approved 2026-12-26
 
 **Problem:** nothing in a project says where its telemetry goes. A person picks each cluster's Alloy writer by hand, in a file they own, and a cluster without one crash-loops and never syncs ([#639](https://github.com/a-h-i/autark8s/issues/639)). A host refuses to be set up until someone makes up a password for an ingest the project may not have ([#1040](https://github.com/a-h-i/autark8s/issues/1040)).
 

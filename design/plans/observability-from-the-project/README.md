@@ -2,7 +2,7 @@
 
 **Goal:** where a project's telemetry goes is one stated fact, and each cluster's and host's Alloy follows from it.
 
-**Tracked by:** [#639](https://github.com/a-h-i/autark8s/issues/639), with [#416](https://github.com/a-h-i/autark8s/issues/416) and [#1040](https://github.com/a-h-i/autark8s/issues/1040).
+**Tracked by:** [#1466](https://github.com/a-h-i/autark8s/issues/1466), which resolves [#639](https://github.com/a-h-i/autark8s/issues/639), [#416](https://github.com/a-h-i/autark8s/issues/416) and [#1040](https://github.com/a-h-i/autark8s/issues/1040).
 
 | File                         | Holds                                                 |
 | ---------------------------- | ----------------------------------------------------- |
