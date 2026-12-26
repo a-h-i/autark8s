@@ -103,7 +103,7 @@ func documents(root, kind string) (map[string]object, error) {
 	return docs, nil
 }
 
-// inventoryNode quotes string keys and values for Ansible's YAML 1.1 reader.
+// inventoryNode quotes strings for Ansible's YAML 1.1 reader, and tags values !unsafe so Ansible never templates them.
 func inventoryNode(value any) (*yaml.Node, error) {
 	node := new(yaml.Node)
 	switch v := value.(type) {
@@ -126,7 +126,8 @@ func inventoryNode(value any) (*yaml.Node, error) {
 			node.Content = append(node.Content, child)
 		}
 	case string:
-		return quoted(v), nil
+		node = quoted(v)
+		node.Tag = "!unsafe"
 	case float64:
 		node.Kind = yaml.ScalarNode
 		node.Tag = "!!float"

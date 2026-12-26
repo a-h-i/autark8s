@@ -65,6 +65,60 @@ func TestInventoryOrderAndScalarTypes(t *testing.T) {
 	}
 }
 
+func TestInventoryTagsEveryStringValueUnsafe(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "autark8s.yaml"), "admins: {ada: {ssh_key: key}}\ndns: {infra: {zone: example.org}, default: {host: {primary: 192.0.2.8, secondary: 192.0.2.9}}}\n", 0600)
+	storage := "storage: {system: {on: nvme-1, boot_gib: 1, root_gib: 20, encrypted: false, fs: xfs}, volume_groups: {vms: {on: nvme-1, encrypted: true}}}\n"
+	hardware := "hardware: {memory_mib: 1, uplink: {mac: '02:00:00:00:00:01'}, drives: [{id: nvme-1, model: m, type: nvme, capacity_gib: 20}]}"
+	for _, name := range []string{"a", "b"} {
+		host := "name: " + name + "\nprovider_id: server\n" + strings.Replace(hostFields, "hardware: {memory_mib: 1}", hardware, 1) + storage
+		write(t, filepath.Join(root, "topology/hosts", name+".yaml"), host, 0600)
+	}
+	node := "vcpu: 1, cpu_pool: shared, cpu_shares: 1024, memory_mib: 1024, storage_pool: vms, system_disk_gib: 10"
+	cluster := "name: blue\nid: 7\nrequirements: {data: internal}\ntalos_version: v1.10.0\nkubernetes_version: v1.33.0\nextensions: []\napi_hostname: api.example.org\nhosts: [a, b]\nnode_pools:\n"
+	cluster += "  cp: {role: controlplane, nodes: {one: {host: a, ip_last_octet: 10, " + node + "}, two: {host: b, ip_last_octet: 11, " + node + "}}}\n"
+	write(t, filepath.Join(root, "topology/clusters/blue.yaml"), cluster, 0600)
+	raw, err := inventory(root, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(raw, &document); err != nil {
+		t.Fatal(err)
+	}
+	unsafe := map[string]bool{}
+	var walk func(path string, n *yaml.Node)
+	walk = func(path string, n *yaml.Node) {
+		switch n.Kind {
+		case yaml.MappingNode:
+			for i := 0; i < len(n.Content); i += 2 {
+				walk(path+"."+n.Content[i].Value, n.Content[i+1])
+			}
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, item := range n.Content {
+				walk(path, item)
+			}
+		case yaml.ScalarNode:
+			switch n.Tag {
+			case "!unsafe":
+				unsafe[path] = true
+			case "!!str":
+				t.Errorf("%s: %q is a string Ansible would template", path, n.Value)
+			}
+		}
+	}
+	walk("", &document)
+	for _, path := range []string{
+		".hosts.vars.admin_ssh_keys", ".hosts.vars.trust_roots_pem", ".hosts.vars.alloy_ingest_url_unencrypted",
+		".hosts.hosts.a.ansible_host", ".hosts.hosts.a.provider_id", ".hosts.hosts.a.storage.system.on",
+		".hosts.hosts.a.hardware_drives", ".hosts.hosts.a.resolvers_servers", ".hosts.hosts.a.clusters.api_peers.address",
+	} {
+		if !unsafe[path] {
+			t.Errorf("%s: not tagged !unsafe", path)
+		}
+	}
+}
+
 func TestAnAdminsSSHKeyIsOneNonEmptyString(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "topology/hosts/a.yaml"), "name: a\n"+hostFields, 0600)

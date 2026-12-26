@@ -1,0 +1,9 @@
+component: Changed
+kind: cli
+body: |-
+  `autark8s host` commands now hand every value of `autark8s.yaml` and `topology/` to Ansible as text. Before, Ansible evaluated a template in such a value, a lookup that runs a command on your machine included.
+custom:
+  Title: |-
+    A template in a project value is no longer evaluated.
+  Action: |-
+    if you wrote a template in `autark8s.yaml` or a topology file on purpose, move it to a variable in `ansible/inventory/group_vars` or `host_vars`.
