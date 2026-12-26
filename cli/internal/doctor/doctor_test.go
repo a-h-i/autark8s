@@ -144,6 +144,49 @@ func TestFixLeavesALockThatExistsAndAnUpToDateMise(t *testing.T) {
 	}
 }
 
+// newUnlockedMise is a project with no mise.lock, and a mise that lists the tools of the JSON in list, and whose lock
+// fails until uv is installed.
+func newUnlockedMise(t *testing.T, list string) fakeMise {
+	t.Helper()
+	m := newFakeMise(t)
+	uv := filepath.Join(t.TempDir(), "uv")
+	write(t, filepath.Join(m.bin, "mise"), `#!/bin/sh
+echo "$*" >>`+m.log+`
+case "$*" in
+	"ls --local --current --json") echo '`+list+`' ;;
+	"install uv@"*) touch `+uv+` ;;
+	lock)
+		case '`+list+`' in *ansible-core*) [ -e `+uv+` ] || exit 1 ;; esac
+		touch mise.lock ;;
+	"install --locked "*) [ -e mise.lock ] ;;
+esac
+`, 0o755)
+	return m
+}
+
+func TestFixInstallsUvBeforeItLocks(t *testing.T) {
+	m := newUnlockedMise(t, `{
+	"pipx:ansible-core": [{"version": "2.22.1", "requested_version": "2.22.1", "installed": false}],
+	"uv": [{"version": "0.14.0", "requested_version": "0.14.0", "installed": false}]
+}`)
+	if err := (Doctor{Env: tool.Plain(m.root)}).Fix(context.Background(), &bytes.Buffer{}); err != nil {
+		t.Fatalf("%v, after:\n%s", err, m.calls(t))
+	}
+	if calls := m.calls(t); !strings.Contains(calls, "install --locked pipx:ansible-core@2.22.1 uv@0.14.0\n") {
+		t.Errorf("did not install the locked tools:\n%s", calls)
+	}
+}
+
+func TestFixInstallsNoUvInAProjectThatDoesNotListIt(t *testing.T) {
+	m := newUnlockedMise(t, `{"jq": [{"version": "1.8.2", "requested_version": "1.8.2", "installed": false}]}`)
+	if err := (Doctor{Env: tool.Plain(m.root)}).Fix(context.Background(), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if calls := m.calls(t); strings.Contains(calls, "uv") {
+		t.Errorf("installed uv:\n%s", calls)
+	}
+}
+
 func TestTheAdminRoleNamesTheKeyAndWhatInstallsAMissingTool(t *testing.T) {
 	m := newFakeMise(t)
 	for _, name := range []string{"sh", "bash", "git"} {
