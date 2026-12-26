@@ -1,0 +1,7 @@
+component: Added
+kind: cli
+body: |-
+  In a project, Tab offers, after `cluster sync`, `bootstrap`, `kubeconfig`, `talosconfig`, `runtime-folder`, `tofu`, `patch add` and `prove public-reply`, the cluster names in `topology/clusters/`, for the project `--project` names when it is on the line. Until the CLI's completion is set up for you, load it yourself with `autark8s completion <shell>`, for example `source <(autark8s completion bash)`; `autark8s completion bash --help` says what your shell needs.
+custom:
+  Title: |-
+    Tab offers your project's cluster names.
