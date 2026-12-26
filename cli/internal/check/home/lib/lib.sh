@@ -76,13 +76,17 @@ cluster_builds() {
 # cluster_substitute <cluster>: stdin with ${VARS} replaced as the layers' postBuild does, from the
 # cluster's cluster-vars.yaml and the settings in kubernetes/settings/*-vars.yaml. Extra arguments go to
 # `flux envsubst`, such as --strict. An object that opts out
-# (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in.
+# (kustomize.toolkit.fluxcd.io/substitute: disabled) comes out as it went in. Returns 1, with nothing
+# substituted, on a variables file yq can't read whole.
 cluster_substitute() {
   local c=$1 vars=() f built kept opts_out='.metadata.annotations["kustomize.toolkit.fluxcd.io/substitute"] == "disabled"'
   shift
   for f in "kubernetes/$c/cluster-vars.yaml" kubernetes/settings/*-vars.yaml; do
     [[ -f $f ]] || continue
     mapfile -d '' -t -O "${#vars[@]}" vars < <(yq -0 '.data | to_entries | .[] | .key + "=" + .value' "$f")
+    wait "$!" || {
+      echo "$f: its variables can't be read" >&2; return 1
+    }
   done
   built=$(cat)
   yq "select(($opts_out) | not)" <<<"$built" | env -i -- ${vars[@]+"${vars[@]}"} "$(command -v flux)" envsubst "$@" || return 1
