@@ -33,7 +33,8 @@ load ../../../tests/scripts/talos_containers
 
 # No BATS_TEST_TIMEOUT: every wait here has a limit of its own, and bats 1.14 on bash 5.3 holds a failed test's report
 # back until that timeout. The containers of a killed run end by themselves.
-containers_timeout=3000
+# The limits, here and in the test, leave room for the nightly's traced run, which takes about three times as long.
+containers_timeout=7200
 
 # The Kubernetes version the cluster starts on, an earlier patch, and the fixture's minor it was chosen for.
 upgrade_from=v1.37.3
@@ -233,14 +234,14 @@ same_steps() {
   start_proxy
   talosconfig=$(there autark8s cluster talosconfig small)
   for node in "${nodes[@]}"; do
-    eventually 180 answers "$node"
+    eventually 600 answers "$node"
   done
-  eventually 60 talos -n "$net.10" bootstrap
-  eventually 300 fetch_kubeconfig
-  eventually 300 is_on "$upgrade_from"
-  eventually 180 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
+  eventually 300 talos -n "$net.10" bootstrap
+  eventually 900 fetch_kubeconfig
+  eventually 1200 is_on "$upgrade_from"
+  eventually 600 kube -n kube-system wait --for=condition=Ready pod --all --timeout=5s
 
-  run there timeout 1200 python3 "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
+  run there timeout 3600 python3 -P "$repo/tests/scripts/answer_yes.py" "$question" autark8s cluster upgrade small
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || {
     echo "cluster upgrade ended with $status; machine limit: $(cat /proc/sys/fs/inotify/max_user_instances) inotify instances per user"
@@ -248,7 +249,7 @@ same_steps() {
   }
 
   # kube-proxy's pods are replaced after the command ends.
-  eventually 180 is_on "$version"
+  eventually 600 is_on "$version"
   dry=$(awk -v question="$question" 'index($0, question) { exit } /^automatically detected/ { on = 1 } on' <<<"$output")
   upgrade=$(awk -v question="$question" 'index($0, question) { on = 1; next } on { print } on && /^done\r?$/ { exit }' <<<"$output")
   same_steps dry-run "$dry"
