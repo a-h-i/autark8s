@@ -27,9 +27,10 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../scripts/lib/check-task.sh"
 # docs/releases/unreleased/ and docs/releases/adi/<part>/unreleased/ hold only note files, `*.yaml`. Each note file
 # there and in the vX.Y.Z/ folder beside it has only the keys component, kind, body, time and custom (Title, Action);
 # a component its configuration lists; a kind it lists, the kind general only under Notes, or no kind when it lists
-# none; a custom.Title of one line; an Action when the component is Breaking and none unless it is Breaking, Changed or Fixed; and a body whose first line
-# opens no table, code fence, heading, list or quote; docs/releases/adi/ holds only its configuration and the folders
-# of parts that have a module in adi/. A configuration the tree lacks checks nothing.
+# none; a custom.Title of one line; an Action on a Breaking note, optional on Changed and Fixed, refused on the
+# others; and a body whose first line opens no table, code fence, heading, list or quote; docs/releases/adi/ holds
+# only its configuration and the folders of parts that have a module in adi/. A configuration the tree lacks checks
+# nothing.
 check_release_notes() {
   local adi='docs/releases/adi/(bridge|drivers/[a-z0-9]+)' file part bad=0
   check_notes_under .changie.yaml 'docs/releases' || bad=1

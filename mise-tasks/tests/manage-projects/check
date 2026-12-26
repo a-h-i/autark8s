@@ -2804,11 +2804,13 @@ raw_note() {
   done
 }
 
-@test "release-notes names an Action on an Added note" {
+@test "release-notes names an Action on an Added and on a Notes note" {
   note_file odd Added cli "A title." "do this"
+  note_file other Notes general "Another title." "do that"
   run autark8s_check --root "$fx" --only release-notes
   [ "$status" -eq 1 ]
   [[ $output == *"docs/releases/unreleased/odd.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
+  [[ $output == *"docs/releases/unreleased/other.yaml: only a Breaking, Changed or Fixed note has custom.Action"* ]]
 }
 
 @test "release-notes accepts an Action on a Changed and on a Fixed note" {
