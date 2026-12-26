@@ -47,7 +47,7 @@ autark8s hetzner vswitch sync <vswitch> --apply
    autark8s host wipe <host>
    ```
 
-   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop. If the server's own system doesn't start, boot a rescue system first.
+   A running VM: back to step 1. A refusal, or an address or drive you don't mean: stop. If the server's own system doesn't start, boot a rescue system first: the refusal of its new host key says how to go on.
 
 3. Wipe it. **This does not ask, and can't be undone.**
 
