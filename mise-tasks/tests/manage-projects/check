@@ -657,6 +657,53 @@ topology_reset() {
   [[ "$output" == *"/trust/roots/0"* ]]
 }
 
+@test "topology-schema refuses leftover dns.acme_email including empty and null" {
+  topology
+  for val in '"admin@example.com"' '""' 'null'; do
+    yq ".dns.acme_email = $val" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"additional properties 'acme_email' not allowed"* ]]
+  done
+}
+
+@test "topology-schema accepts valid certificates.issuers and refuses invalid declarations" {
+  topology
+  yq 'del(.dns.acme_email) | .certificates.issuers = {"letsencrypt-dns01": {"acme": {"server": "https://acme-v02.api.letsencrypt.org/directory", "email": "admin@example.com", "challenge": "dns01"}}, "company-ca": {"acme": {"server": "https://acme.corp.internal:8443/acme/acme/directory", "challenge": "dns01"}}}' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+  run autark8s_check --root "$fx" --only topology-schema
+  [ "$status" -eq 0 ]
+
+  for expr in \
+    '.certificates = {}' \
+    '.certificates = {"issuers": {}}' \
+    '.certificates = {"issuers": {"Bad": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"selfsigned": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "dns01"}, "other": {}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "http://acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://u:p@acme.example.com/dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir?a=1", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir#x", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/a b", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/\"dir", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/${X}", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "nope", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a\"b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "a b@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "email": "${E}@example.com", "challenge": "dns01"}}}}' \
+    '.certificates = {"issuers": {"a": {"acme": {"server": "https://acme.example.com/dir", "challenge": "http01"}}}}'
+  do
+    yq "del(.dns.acme_email) | $expr" "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
+    run autark8s_check --root "$fx" --only topology-schema
+    [ "$status" -eq 1 ] || {
+      echo "expected failure for: $expr"; return 1
+    }
+    [[ "$output" == *"/certificates"* ]] || {
+      echo "missing /certificates for: $expr -> $output"; return 1
+    }
+  done
+}
+
 @test "topology-schema fails for a project file section with only a primary, or a bad address" {
   topology
   yq '.dns.default.host |= del(.secondary)' "$repo/fixture-projects/forgejo/autark8s.yaml" >"$fx/autark8s.yaml"
@@ -866,15 +913,14 @@ sed_file() {
   sed "$1" "$2" >"$BATS_TEST_TMPDIR/sed_file.out" && cat "$BATS_TEST_TMPDIR/sed_file.out" >"$2"
 }
 
-# network_tree: a tree for network-agreement: the real lib.sh, inventory, topology
+# network_tree: a tree for network-agreement: the real inventory, topology
 # module and tofu/tests/network, over a topology where clusters a and b share the
 # vSwitch v (VLAN 4001) on hosts h1 and h2, and c is on h3 in no vSwitch.
 network_tree() {
   mkdir -p "$fx/scripts"
   cp "$repo/scripts/capture-inventory.sh" "$fx/scripts/"
-  mkdir -p "$fx/scripts/lib" "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
+  mkdir -p "$fx/tofu/modules/topology" "$fx/tofu/tests/network" \
     "$fx/topology/hosts" "$fx/topology/clusters" "$fx/topology/vswitches"
-  cp -R "$repo/scripts/lib/." "$fx/scripts/lib/"
   printf "{}\n" >"$fx/autark8s.yaml"
   cp "$repo"/tofu/modules/topology/*.tf "$fx/tofu/modules/topology/"
   cp "$repo/tofu/tests/network/main.tf" "$fx/tofu/tests/network/"
@@ -911,7 +957,7 @@ HOST
   printf 'name: v\nvlan: 4001\nclusters:\n  a: { addresses: [] }\n  b: { addresses: [] }\n' >"$fx/topology/vswitches/v.yaml"
 }
 
-# network_check runs the fixture's shell rules and records the built CLI's inventory.
+# network_check runs the check on the fixture, with the built CLI's inventory.
 network_check() {
   autark8s_check --root "$fx" --only network-agreement
 }
@@ -921,18 +967,7 @@ autark8s_vars() {
   yq '{"data": {"CLUSTER_NAME": .name, "NODE_CIDR": "10.32.\(.id).0/24"}}' "$fx/topology/clusters/$1.yaml"
 }
 
-# network_break <sed expression> [file]: edit the tree's lib.sh (or another file), failing if nothing changed.
-network_break() {
-  local f=$fx/${2:-scripts/lib/lib.sh}
-  cp "$f" "$BATS_TEST_TMPDIR/broken.orig"
-  sed_file "$1" "$f"
-  if cmp -s "$f" "$BATS_TEST_TMPDIR/broken.orig"; then
-    echo "the sed expression changed nothing in ${2:-scripts/lib/lib.sh}: $1"
-    return 1
-  fi
-}
-
-@test "network-agreement passes when lib.sh and the inventory agree with the topology module" {
+@test "network-agreement passes when the inventory agrees with the topology module" {
   network_tree
   # a second control plane of a, on the other host.
   yq -i '.node_pools.p1.nodes."a-cp-2" = .node_pools.p1.nodes."a-cp-1" | .node_pools.p1.nodes."a-cp-2".host = "h1" | .node_pools.p1.nodes."a-cp-2".ip_last_octet = 12' \
@@ -942,21 +977,6 @@ network_break() {
     echo "$output"; return 1
   }
   [ "$output" = "PASS network-agreement" ]
-}
-
-@test "network-agreement names the vSwitch clusters' bridge lines when lib.sh names every bridge br-local-<id>" {
-  network_tree
-  network_break 's/if \[\[ -n \$vlan \]\]/if false/'
-  run network_check
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
-  [[ "$output" == *"scripts/lib/lib.sh: cluster a bridge br-local-5"* ]]
-  [[ "$output" == *"scripts/lib/lib.sh: cluster b bridge br-local-6"* ]]
-  [[ "$output" != *"hosts.yaml disagrees"* ]]
-  if [[ "$output" == *"cluster c bridge"* ]]; then
-    echo "only the bridge lines of a and b should differ"
-    return 1
-  fi
 }
 
 @test "network-agreement names a cluster's node network when its cluster-vars.yaml has another" {
@@ -976,19 +996,6 @@ network_break() {
   [[ "$output" != *"cluster b cidr"* ]]
 }
 
-@test "network-agreement names only the controlplane_out lines when lib.sh derives the way-out address from the wrong network" {
-  network_tree
-  network_break 's/echo "10.33.${ip#10.32.}"/echo "10.34.${ip#10.32.}"/'
-  run network_check
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
-  [[ "$output" == *"scripts/lib/lib.sh: controlplane_out a h2 10.34.5.10"* ]]
-  if [[ "$output" == *" bridge "* || "$output" == *" ip "* || "$output" == *" cidr "* ]]; then
-    echo "only the controlplane_out lines should differ"
-    return 1
-  fi
-}
-
 mutate_inventory() {
   mv "$fx/scripts/capture-inventory.sh" "$fx/scripts/original.sh"
   cat >"$fx/scripts/capture-inventory.sh" <<EOF
@@ -997,16 +1004,6 @@ capture_inventory() {
   (source "$fx/scripts/original.sh"; capture_inventory "\$@") | yq '$1'
 }
 EOF
-}
-
-@test "network-agreement isolates a worker IP error in the shell calculation" {
-  network_tree
-  network_break 's/echo "$(topo/if [[ $node == a-w-1 ]]; then echo 10.32.5.99; return; fi; echo "$(topo/'
-  run network_check
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"module: node a a-w-1 ip 10.32.5.11"* ]]
-  [[ "$output" == *"lib.sh: node a a-w-1 ip 10.32.5.99"* ]]
-  [[ "$output" != *"hosts.yaml disagrees"* && "$output" != *"controlplane_out"* ]]
 }
 
 @test "network-agreement fails if hosts.yaml cannot be read or parsed" {
@@ -1026,7 +1023,7 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: cluster a bridge br-vlan4001"* ]]
   [[ "$output" == *"hosts.yaml: cluster a bridge br-wrong"* ]]
-  [[ "$output" != *"lib.sh disagrees"* && "$output" != *"controlplane_out"* ]]
+  [[ "$output" != *"controlplane_out"* ]]
 }
 
 @test "network-agreement names only the inventory's control plane lines when the inventory puts the control plane on the wrong host" {
@@ -1036,7 +1033,7 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"module: controlplane_out a h2 10.33.5.10"* ]]
   [[ "$output" == *"hosts.yaml: controlplane_out a h1 10.33.5.10"* ]]
-  if [[ "$output" == *"scripts/lib/lib.sh disagrees"* || "$output" == *" bridge "* ]]; then
+  if [[ "$output" == *" bridge "* ]]; then
     echo "only the inventory's controlplane_out lines should differ"
     return 1
   fi
