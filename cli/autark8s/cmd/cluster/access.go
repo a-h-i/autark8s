@@ -44,6 +44,9 @@ func open(cmd *cobra.Command, cluster string) (tool.Env, error) {
 	return tool.For(root)
 }
 
+// OnFailure is the annotation of the line a command prints on stdout when it fails.
+const OnFailure = "on-failure"
+
 func talosconfigCommand() *cobra.Command {
 	var hours int
 	var role string
@@ -51,10 +54,12 @@ func talosconfigCommand() *cobra.Command {
 		Use:   "talosconfig <cluster>",
 		Short: "Make a talosconfig and print its path",
 		Long: "Signs a short-lived Talos client certificate with the cluster's OS CA, from `talos/<cluster>/secrets.sops.yaml`, " +
-			"and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path.\n\n" +
+			"and writes it as `talosconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. Prints its path. " +
+			"When it fails, it prints `/dev/null` in place of the path, so `talosctl` given it reaches no cluster.\n\n" +
 			"It needs your age key. The runtime folder is in memory: `XDG_RUNTIME_DIR` on tmpfs; on macOS, `XDG_RUNTIME_DIR` on a RAM disk, else the RAM disk at `/Volumes/autark8s-runtime`, which it makes when it is missing.",
-		Example: "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
-		Args:    cobra.MaximumNArgs(1),
+		Example:     "  talosctl --talosconfig \"$(autark8s cluster talosconfig ci)\" dmesg",
+		Args:        cobra.MaximumNArgs(1),
+		Annotations: map[string]string{OnFailure: os.DevNull},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			if hours < 1 {
@@ -127,11 +132,13 @@ func kubeconfigCommand() *cobra.Command {
 		Use:   "kubeconfig <cluster>",
 		Short: "Make a kubeconfig and print the line to export",
 		Long: "Fetches an admin kubeconfig through the hosts' API proxy and writes it as `kubeconfig` in the cluster's runtime folder (`autark8s cluster runtime-folder`), which only you can read. " +
-			"Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes.\n\n" +
+			"Its certificate lasts 12 hours. It needs your age key. While the API doesn't answer, it tries again for up to 5 minutes. " +
+			"When it fails, with or without `--oidc`, it prints `export KUBECONFIG=/dev/null`, so the `eval` leaves the shell on no cluster.\n\n" +
 			"With `--oidc`, writes a kubeconfig that signs in through the OpenID Connect provider in `talos/oidc.yaml`, with kubelogin, to " +
 			"`autark8s/<project-name>/<path-hash>/<cluster>/kubeconfig-oidc` under `${XDG_CONFIG_HOME:-~/.config}`, so each project's folder has its own. It holds no secret and needs no age key.",
-		Example: "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
-		Args:    cobra.MaximumNArgs(1),
+		Example:     "  eval \"$(autark8s cluster kubeconfig ci)\"\n  eval \"$(autark8s cluster kubeconfig ci --oidc)\"",
+		Args:        cobra.MaximumNArgs(1),
+		Annotations: map[string]string{OnFailure: exportKubeconfig(os.DevNull)},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			defer interact.Interruptible(cmd)()
 			cluster, err := clusterName(cmd, args)
@@ -162,13 +169,16 @@ func kubeconfigCommand() *cobra.Command {
 					return err
 				}
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "export KUBECONFIG=%s\n", shellQuote(path))
+			fmt.Fprintln(cmd.OutOrStdout(), exportKubeconfig(path))
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&oidc, "oidc", false, "sign in through the project's OpenID Connect provider instead")
 	return cmd
 }
+
+// exportKubeconfig is the shell line that points kubectl at the file.
+func exportKubeconfig(path string) string { return "export KUBECONFIG=" + shellQuote(path) }
 
 func configHome() (string, error) {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {

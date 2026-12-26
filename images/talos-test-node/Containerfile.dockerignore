@@ -1,0 +1,5 @@
+# The image needs Go's pin and the runc shim.
+*
+!mise.toml
+!mise.lock
+!images/talos-test-node/runc.go

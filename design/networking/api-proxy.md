@@ -39,6 +39,10 @@ flowchart LR
 - **No loops:** connections from another control-plane host use a backend without backups, so a connection is forwarded once at most.
 - **Shared ports:** several clusters share 6443 and 50000 on one host, picked by server name.
 - **Certificates:** kubeconfig and talosconfig use the API name, carried in `machine.certSANs` and `certExtraSANs`.
+- **The node a Talos request is for:** the control plane that takes the connection passes it on to the node the request names. `talosctl` refuses a `kubeconfig` request that names none.
+  - **The CLI's kubeconfig request names `127.0.0.1`,** which each control plane takes as itself, so no other one has to be up.
+  - **The talosconfig of `cluster talosconfig` names the first control plane by name.** With `127.0.0.1`, a `talosctl reboot` without `-n` would reboot whichever one took the connection.
+  - **Rejected:** asking each control plane in turn, which needs a time limit for each try since a dead address can hang; signing the kubeconfig on the workstation, which decrypts the Kubernetes CA's key, something the CLI never does.
 
 ## 3. Inside a cluster
 

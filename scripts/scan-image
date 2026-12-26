@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Build each named image under images/ and scan it for vulnerabilities with trivy.
+# Build each named image under images/ and scan it for vulnerabilities with trivy; talos-test-node is only built.
 # Usage: scripts/scan-image [--sarif DIR] [NAME[:RELEASE]...] | --list
 #
 # With no NAME it scans every image --list prints. `mise run scan-images` and CI run this.
@@ -70,6 +70,11 @@ for name in "$@"; do
     podman) podman build -q "${release[@]}" -t "$image" -f "$file" "$repo" >/dev/null ;;
     *) die "unknown runtime: $runtime (podman or docker)" ;;
   esac
+  # Not scanned: a test-only image, never published, whose findings are in upstream Talos binaries.
+  if [[ $name == talos-test-node ]]; then
+    echo "== $name: built, not scanned (test-only, never published; upstream Talos binaries)"
+    continue
+  fi
   "$runtime" save -o "$tmp/$name.tar" "$image"
   if [[ -n $sarif ]]; then
     trivy image --quiet --scanners vuln --input "$tmp/$name.tar" --format sarif --output "$sarif/$name.sarif"

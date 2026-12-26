@@ -24,12 +24,10 @@ ssh root@<host> virsh list --all
 ssh root@<host> 'pools=$(virsh pool-list --all --name) || exit 1; for p in $pools; do echo "== $p"; virsh vol-list "$p" || exit 1; done'
 ```
 
-Set the shell up. Both variables point at nothing until each command has worked, so a failure cannot leave `talosctl` on another cluster's config:
+Set the shell up:
 
 ```sh
-export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-config="$(autark8s cluster talosconfig <cluster>)" &&
-  export TALOSCONFIG="$config"
+export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
 ```
 
 - Expected: no error. **If it prints an error, run nothing below.**

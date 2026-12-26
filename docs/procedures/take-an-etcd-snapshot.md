@@ -10,10 +10,8 @@ Take one before anything that can lose etcd's data, such as a reboot or an upgra
 1. **Get the credentials,** in the project's root:
 
    ```sh
-   export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
    eval "$(autark8s cluster kubeconfig <cluster>)"
-   config="$(autark8s cluster talosconfig <cluster>)" &&
-     export TALOSCONFIG="$config"
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
    ```
 
    - Expected: no error. If there is one, stop here.

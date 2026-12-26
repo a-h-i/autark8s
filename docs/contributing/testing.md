@@ -9,6 +9,7 @@ How the platform is tested, where the tests run, and what they can't prove, for 
   - the VM tests start throwaway QEMU VMs, and need KVM;
   - the DNS drivers' live tests reach a sandbox zone at each provider, with that account's credentials;
   - the ADI bridge's live test makes a kind cluster;
+  - [kubeconfig-containers](../../mise-tasks/tests/manage-clusters/kubeconfig-containers) starts three Talos control planes and the API proxy in rootless podman, removes the first one by name, and runs `cluster kubeconfig`;
   - the end-to-end test (`mise run e2e`) runs a project's commands against the dev platform's services on a workstation or the test rig; its `host` stage (`tests/e2e/run host`) installs both hosts on two dev platform servers, `cluster` runs the small cluster through Flux, `volumes` adds a data disk and TopoLVM, and `worker` removes a worker that has one; [dev-platform-tests.md](dev-platform-tests.md) has every stage, such as moving, restoring and rebuilding a control plane;
   - the dev platform's live tests ([dev-platform/tests/](../../dev-platform/tests/)) change the machine's network and trust store and call `sudo`, so they run on [the test rig](live-proofs.md#3-the-machines), or on a workstation of your own.
 - **A check holds files to a rule; a test runs code and judges what it does.** The checks of a project's files are in [cli/internal/check/home/check.d/](../../cli/internal/check/home/check.d/): `autark8s check` runs them, and every project runs them too. The checks of this repo's own files are file tasks in [mise-tasks/check/](../../mise-tasks/check/). `mise run check` runs both, with the linters: every task tagged `check`. Each check's header says what it holds and why.
@@ -47,6 +48,11 @@ How the platform is tested, where the tests run, and what they can't prove, for 
 Nothing in CI reaches a real host or cluster: a change to what one runs is trusted only after a real run, as [live-proofs.md](live-proofs.md) says.
 
 - **What a mocked provider or a stubbed tool does.** A mock or a stub shows the shape of a change, not what the real provider, kernel or tool does with it: a libvirt attribute's canonical form, a firewall rule against real packets. The real thing runs only in the live and VM tests above.
+- **What a kubeconfig from a lost control plane's cluster can do.** `kubeconfig-containers` shows that real Talos takes `127.0.0.1` as the control plane that took the connection, that `cluster kubeconfig` gets a kubeconfig through the proxy's config with the first one gone, and that the request without `--nodes 127.0.0.1` fails. Only [`tests/e2e/run lost3`](dev-platform-tests.md#the-lost3-stage) shows:
+  - that the kubeconfig works, as `kubectl get nodes` answers;
+  - that etcd keeps quorum and the lost control plane can be replaced;
+  - Talos on a VM, with its firewall and the platform's machine config, not `talosctl gen config`'s;
+  - the proxy as a host runs it, with its package and SELinux, its failover between hosts, and real DNS.
 - **The manifests on a cluster.** The checks build and validate every overlay a fixture cluster lists, and run none of them in CI. By hand, `tests/e2e/run cluster` applies the small cluster's platform manifests through Flux on Talos VMs, and the ADI bridge's live test applies its own in kind.
 - **A wipe of real drives.** The VM test reads a wiped disk from outside. What a real SSD keeps in spare cells, a hard disk's hours, and a server that doesn't power off are shown nowhere.
 - **A real server's install.** The install VM test is the only real run of the install's jump, install and reboot. A server's firmware, its rescue system and its network are proven only on a real server.

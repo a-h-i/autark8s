@@ -42,11 +42,8 @@ Nothing changes in this step.
 2. **Get the credentials,** in the project's root. Use this shell to the end.
 
    ```sh
-   export KUBECONFIG=/dev/null TALOSCONFIG=/dev/null
-   config="$(autark8s cluster talosconfig <cluster>)" &&
-     export TALOSCONFIG="$config" &&
-     talosctl -n <old ip> kubeconfig --force --merge=false "${config%/*}/kubeconfig" &&
-     export KUBECONFIG="${config%/*}/kubeconfig"
+   eval "$(autark8s cluster kubeconfig <cluster>)"
+   export TALOSCONFIG="$(autark8s cluster talosconfig <cluster>)"
    ```
 
    - **You should see** no error.
