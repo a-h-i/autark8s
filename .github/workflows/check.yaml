@@ -60,6 +60,10 @@ jobs:
       - name: strace may read a process that protects its memory
         if: env.UNCACHED == 'true' && !inputs.uncached
         run: sudo setcap cap_sys_ptrace+ep "$(readlink -f "$(command -v strace)")"
+      # Under strace newuidmap has no privilege; once podman has a user namespace, it is not called again.
+      - name: podman makes its user namespace before strace watches it
+        if: env.UNCACHED == 'true' && !inputs.uncached
+        run: podman unshare true
       - name: Every test file is a task
         run: scripts/check-test-modes
       - name: Every task file is run by something
