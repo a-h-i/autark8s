@@ -6,7 +6,7 @@
 - **You lose** the old VM, not the cluster's state. The API should stay up: retry a request that fails around the reset.
 - **Time:** 20 minutes with one control plane, 30 with three, in one sitting.
 
-**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. The old host's other VMs aren't covered.
+**Only for** a control plane that is the cluster's only one on its host, and a new host that runs none of its control planes. The project's DNS must be managed: `dns.infra.provider` is set in `autark8s.yaml`. The old host's other VMs aren't covered, and `<new-host>` running other exclusive-CPU VMs wasn't run.
 
 ```mermaid
 flowchart TB
@@ -176,7 +176,7 @@ Nothing changes in this step.
 
    ```sh
    talosctl -n <new ip> etcd members
-   ssh root@<old-host> virsh domstate <old>
+   ssh root@<old-host address> virsh domstate <old>
    ```
 
    - **You should see** `<n>` members without `<old>`, and `shut off`.
@@ -223,8 +223,8 @@ Nothing changes in this step.
 3. **Check that it is gone:**
 
    ```sh
-   ssh root@<old-host> virsh list --all
-   ssh root@<old-host> lvs
+   ssh root@<old-host address> virsh list --all
+   ssh root@<old-host address> lvs
    ```
 
    - **You should see** nothing of `<old>`.
