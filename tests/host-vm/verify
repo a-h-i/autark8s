@@ -37,6 +37,19 @@ ok() {
   bad=1
 }
 
+# unit_runs <unit>: the unit is active, and systemd never had to start it again by itself. Its journal says why not.
+unit_runs() {
+  local before=$bad
+  bad=0
+  is "the unit $1" "active" systemctl is-active "$1"
+  [[ $(systemctl show -P NRestarts "$1") =~ ^0?$ ]] || {
+    echo "not as expected: the unit $1 ended by itself, and systemd started it $(systemctl show -P NRestarts "$1") times"
+    bad=1
+  }
+  [[ $bad == 0 ]] || journalctl --no-pager -u "$1" -n 60
+  bad=$((bad || before))
+}
+
 # eventually <what> <pattern> <command...>: within 20 seconds, the command's output matches the glob pattern.
 eventually() {
   local what=$1 want=$2 got n
@@ -110,7 +123,7 @@ ok "firewalld is gone" bash -c "! rpm -q firewalld"
 for unit in sshd chronyd virtqemud.socket virtnetworkd.socket virtstoraged.socket virtproxyd.socket virtproxyd-ro.socket \
   libvirt-guests alloy prometheus-libvirt-exporter smartctl-exporter haproxy atop atop-rotate.timer mdmonitor \
   smart-selftest-short.timer smart-selftest-long.timer smart-report.timer; do
-  is "the unit $unit" "active" systemctl is-active "$unit"
+  unit_runs "$unit"
 done
 is "sysstat's collection, which the distribution's preset enables" "enabled" systemctl is-enabled sysstat-collect.timer
 
