@@ -86,7 +86,7 @@ Compared with the VM spike's `17-dryrun.log` and `34-clean-run.log`.
 - **Some lines vary with timing:** how many `waiting, ...` lines there are, and whether `pod is not ready, waiting` shows at all.
 - **The manifests differ:** the docker cluster has flannel and kube-proxy, so their manifests are listed, and a version change prints a YAML diff of the kube-proxy `DaemonSet`.
 - **An interrupted run resumes** (R2, 5 of 5): SIGINT during the controller manager's step gave `Signal received, aborting` and `failed updating service "kube-controller-manager": ... context canceled`, exit 1. The node finished that step by itself within 120 s. The second run finished the upgrade and printed no `update ...:` line for what was done.
-- **The refusals:** `unsupported upgrade path 1.37->1.39 (from "1.37.3" to "1.39.0")`, as on the VMs, and `1.37->1.36` for the lower minor, which had not been run before. Exit 1, with and without `--dry-run`.
+- **The refusals:** `unsupported upgrade path 1.37->1.39 (from "1.37.3" to "1.39.0")`, as on the VMs, and `1.37->1.36` for the lower minor, which had not been run before. Exit 1; the skipped minor was run with and without `--dry-run`, the lower one without.
 - **The dry run writes to stdout only** (`dry-run.stderr` is empty in every job).
 - **Not shown:** several control planes (order, etcd), Cilium in place of kube-proxy, VMs and their config ISOs, `cluster sync`, and a kubelet that does not come back (not tried).
 
