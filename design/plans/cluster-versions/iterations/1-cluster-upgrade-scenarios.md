@@ -133,8 +133,8 @@ Each outcome fits in a line, so no separate acceptance test is written. The buil
 
 ## Open questions
 
-1. **Can a test on a real cluster made with `talosctl cluster create`, in CI, replace the Go tests with a fake `talosctl`?** Asked by the maintainer on 2026-12-26.
-   A spike is answering it, and the Level lines may change with it. The rest of the scenarios is approved.
+1. **Does this iteration carry a CI job on a real cluster made with `talosctl cluster create`, and what does it check?** It would guard against a change in what the pinned `talosctl` prints, which recorded output can't notice.
+   A spike is answering it. The job would be an addition: the scenarios and their Levels stand, the Go tests with a fake `talosctl` included.
 
 ## Against the design
 
