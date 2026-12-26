@@ -19,7 +19,7 @@ setup() {
   lint=$(cd "$BATS_TEST_DIRNAME/../../lint" && pwd -P)
   cd "$BATS_TEST_TMPDIR"
   mkdir -p mise-tasks/tests/a tests/scripts scripts cli/internal/check/home/check.d cli/internal/check/home/lib
-  printf '#!/bin/sh\necho "jq: yes"\necho "nft: no"\necho "executables: abc"\n' >scripts/test-capabilities
+  printf '#!/bin/sh\necho "jq: yes"\necho "nft: no"\necho "ambient: abc"\n' >scripts/test-capabilities
   chmod +x scripts/test-capabilities
   s=skip
 }
@@ -116,7 +116,7 @@ setup() {
 }
 
 @test "skip-capabilities: a line of the capabilities that is no tool names none" {
-  echo "command -v executables >/dev/null || $s \"x\"" >mise-tasks/tests/a/one
+  echo "command -v ambient >/dev/null || $s \"x\"" >mise-tasks/tests/a/one
   run "$lint/skip-capabilities"
   [ "$status" -ne 0 ]
 }
