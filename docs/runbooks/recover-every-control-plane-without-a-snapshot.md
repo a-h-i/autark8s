@@ -8,9 +8,9 @@
 
 This page is for a cluster whose control plane's VM and disks are gone from the hosts in its topology. It was run with them destroyed on a host that kept running, and the control plane made again on the same host.
 
-If the cluster's Talos secrets bundle, `talos/<cluster>/secrets.sops.yaml`, and every age key that decrypts it are gone, the cluster cannot be recovered.
+If `talos/<cluster>/secrets.sops.yaml`, the cluster's Talos secrets bundle, or every age key that decrypts it is lost for good, the cluster cannot be recovered.
 
-If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a secret there.
+If a result is not what a step says, stop and ask for help in [GitHub Discussions](https://github.com/a-h-i/autark8s/discussions), and never attach a snapshot or a secret there.
 
 `<cluster>` is the cluster, `<cp>` its control plane, `<ip>` the control plane's address, `<worker>` a worker and `<worker-ip>` its address. An address is `10.32.<id>.<ip_last_octet>`, from `topology/clusters/<cluster>.yaml`.
 
@@ -129,4 +129,4 @@ The cluster is recovered. What it lost, listed under "You lose", is yours to dea
 
 ## Further reading
 
-- [What can't be recovered](../../design/secrets.md#6-what-cant-be-recovered): Talos secrets and age keys.
+- [What can't be recovered](../../design/secrets.md#6-what-cant-be-recovered): the passphrases and keys with no second copy.
